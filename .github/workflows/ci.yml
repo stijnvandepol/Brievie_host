@@ -1073,7 +1073,8 @@ jobs:
           settings="from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase, unnest(s.setconfig) c where d.datname = 'brievie'"
           # What a power cut during the back-up leaves: the database frozen, no migrating mark.
           sql "alter database brievie set default_transaction_read_only = on"
-          $COMPOSE up -d
+          # The same version as the refused step before: a new start of the container.
+          $COMPOSE up -d --force-recreate brievie
           # The release's migration sleeps for minutes; the mark says it has begun.
           marked=0
           for _ in $(seq 1 600); do
