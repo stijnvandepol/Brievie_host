@@ -1170,6 +1170,249 @@ jobs:
           docker volume rm brievie_documents || true
           sudo umount "$DOCUMENTS_DISK" || true
 
+  # Plan T9 (spec S 7.1, 7.2, 7.5): a compose-only install moves from the nine-service file to
+  # the two-container file. The oldest throwaway release runs in the nine-service form; then
+  # the moving variant (deploy/brievie/docker-compose.move.yml) with a release the gate
+  # refuses, and back; with a release stopped while it migrates (after the re-own), and back
+  # with `ownership --legacy`; then the plain file (the admin is told about the old key
+  # copies) and the moving variant (they are wiped, the check is gone). Never `-v` until Stop.
+  two-switch:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 100
+    defaults:
+      run:
+        shell: bash
+    env:
+      OLD: docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/ci.override.yml
+      MOVE: docker compose -f deploy/brievie/docker-compose.move.yml -f deploy/brievie/ci.override.yml
+      PLAIN: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      BRIEVIE_HOSTNAME: localhost
+      GIT_AUTHOR_NAME: CI
+      GIT_AUTHOR_EMAIL: ci@example.invalid
+      GIT_COMMITTER_NAME: CI
+      GIT_COMMITTER_EMAIL: ci@example.invalid
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make throwaway releases; the oldest in the nine-service form, the rest in two
+        id: releases
+        run: |
+          set -euo pipefail
+          git -C "$GITHUB_WORKSPACE" branch -f ci-update HEAD
+          git clone -q --no-hardlinks --branch ci-update "$GITHUB_WORKSPACE" "$RUNNER_TEMP/source"
+          python3 .github/scripts/update-releases.py --layout two "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
+          installed=$(sed -n 's/^installed=//p' "$GITHUB_OUTPUT")
+          git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$installed" "v$installed"
+          docker build --file "$RUNNER_TEMP/tree-$installed/deploy/Dockerfile" \
+            --tag "brievie/backend:$installed" "$RUNNER_TEMP/tree-$installed"
+          docker build --file "$RUNNER_TEMP/tree-$installed/deploy/Dockerfile.proxy" \
+            --tag "brievie/proxy:$installed" "$RUNNER_TEMP/tree-$installed"
+          for version in $(sed -n -E 's/^(good|slow|bad)=//p' "$GITHUB_OUTPUT"); do
+            git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$version" "v$version"
+            docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile" \
+              --tag "brievie/backend:$version" "$RUNNER_TEMP/tree-$version"
+            docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile.brievie" \
+              --build-arg "BACKEND=brievie/backend:$version" \
+              --tag "brievie/brievie:$version" "$RUNNER_TEMP/tree-$version"
+          done
+      # Read from the volumes with a throwaway container of the old image, as root, without a
+      # network: names, owners and digests only, never a key's value in the log.
+      - name: The checks every step uses
+        env:
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          cat > "$RUNNER_TEMP/switch.sh" <<SH
+          IMAGE=brievie/backend:$INSTALLED
+          SH
+          cat >> "$RUNNER_TEMP/switch.sh" <<'SH'
+          NAMES="postgres_password owner_password app_password backup_db_password secret_key installation_id backup_password master_key"
+          sql() { docker exec brievie-postgres-1 psql -U postgres -d brievie -tA -c "$1"; }
+          frozen() { sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'"; }
+          volume() {
+            local name=$1
+            shift
+            docker run --rm --user 0 --network none -v "brievie_$name:/v:ro" -w /v --entrypoint "$1" "$IMAGE" "${@:2}"
+          }
+          # The digest of the vault's eight files (a marker beside them does not count).
+          vault_digest() { volume secrets sha256sum $NAMES | sha256sum | cut -d' ' -f1; }
+          # Every file of the vault's names still in one of the four old role volumes.
+          key_copies() {
+            local role
+            for role in api keeper init intake; do
+              volume "secrets-$role" ls -A /v | grep -x -E "${NAMES// /|}" | sed "s/^/$role: /" || true
+            done
+          }
+          # Entries of a volume whose owner is not the nine-service form's uid 10001 (its group is
+          # the image's own `brievie` group, a system gid): owner, group, mode and path.
+          not_old_owner() { volume "$1" find /v ! -user 10001 -printf '%u:%g %m %p\n' | head -n 5; }
+          # The admin check of the status page, asked as the api (apps.access.status).
+          old_key_check() {
+            docker exec brievie-brievie-1 /app/deploy/brievie/run-as api python manage.py shell \
+              -c 'from apps.access.status import _legacy_codes; print("checks:", _legacy_codes(None, None))' 2>/dev/null |
+              grep '^checks:'
+          }
+          SH
+      - name: Start the oldest release from the nine-service file, seed it, keep its authority
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          umask 077
+          . "$RUNNER_TEMP/switch.sh"
+          $OLD up -d --wait --wait-timeout 600
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/old-root.pem"
+          $OLD exec -T api python manage.py shell -c "$(cat .github/scripts/restore-seed.py)" |
+            grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+          test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
+          vault_digest > "$RUNNER_TEMP/vault.sha"
+          # The old role volumes hold their copies, and the old form owns the documents.
+          key_copies > "$RUNNER_TEMP/copies.txt"
+          test -s "$RUNNER_TEMP/copies.txt"
+          test -z "$(not_old_owner documents)"
+      - name: A move the gate refuses (a jump too large) re-owns nothing, wipes nothing, backs up nothing
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.bad }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/switch.sh"
+          $OLD down
+          $MOVE up -d --remove-orphans
+          .github/scripts/two-check.sh idle "$($MOVE ps -q brievie)" refused:jump_too_large
+          $MOVE logs --no-color brievie > "$RUNNER_TEMP/refused.log"
+          grep -q 'niet in één keer' "$RUNNER_TEMP/refused.log"
+          # The vault was complete: no key was made.
+          grep -q ': 0 nieuw in de kluis' "$RUNNER_TEMP/refused.log"
+          test "$(vault_digest)" = "$(cat "$RUNNER_TEMP/vault.sha")"
+          test -z "$(not_old_owner documents)"
+          test "$(key_copies)" = "$(cat "$RUNNER_TEMP/copies.txt")"
+          test "$(sql "select count(*) from backup_backuprun where label like 'pre-update-%'")" = 0
+          test "$(frozen)" = 0
+          test "$(sql "select version from updates_installedversion")" = "$INSTALLED"
+      - name: The old file and number back, no other command, and the old server answers
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          $OLD up -d --remove-orphans --wait --wait-timeout 600
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$INSTALLED" '.server_version == $want'
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: A move stopped while it migrates (after the back-up, the re-own and the wipe)
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}
+          SLOW: ${{ steps.releases.outputs.slow }}
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/switch.sh"
+          $OLD down
+          $MOVE up -d --remove-orphans
+          # The release's migration sleeps for minutes; the mark says it has begun.
+          marked=0
+          for _ in $(seq 1 600); do
+            marked=$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase, unnest(s.setconfig) c where d.datname = 'brievie' and c like 'brievie.migrating=%'" 2>/dev/null || echo 0)
+            [ "$marked" = 1 ] && break
+            sleep 1
+          done
+          test "$marked" = 1
+          # As a power cut: no restart by Docker, so the next start is the user's.
+          container=$($MOVE ps -q brievie)
+          docker update --restart no "$container" > /dev/null
+          docker kill "$container"
+          # In this order: the back-up, then the owners, then the old copies.
+          test "$(sql "select status from backup_backuprun where label = 'pre-update-$SLOW'")" = succeeded
+          test "$(volume documents stat -c %u:%g /v)" = 10002:10010
+          test -z "$(key_copies)"
+          test "$(vault_digest)" = "$(cat "$RUNNER_TEMP/vault.sha")"
+      - name: The way back after the re-own is ownership --legacy and the old file
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/switch.sh"
+          $MOVE run --rm brievie ownership --legacy | tee "$RUNNER_TEMP/legacy.log"
+          test -z "$(not_old_owner documents)"
+          test -z "$(not_old_owner caddy-authority)"
+          BRIEVIE_CI_TAG=$INSTALLED $OLD up -d --remove-orphans --wait --wait-timeout 600
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$INSTALLED" '.server_version == $want'
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+          test "$(frozen)" = 0
+          test "$(sql "select version from updates_installedversion")" = "$INSTALLED"
+          # The old init-secrets filled the role volumes again from the vault.
+          test "$(key_copies)" = "$(cat "$RUNNER_TEMP/copies.txt")"
+          test "$(vault_digest)" = "$(cat "$RUNNER_TEMP/vault.sha")"
+      - name: The plain file (not the moving variant) updates, and the admin is told about old copies
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.good }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/switch.sh"
+          $OLD down
+          $PLAIN up -d --remove-orphans
+          .github/scripts/two-check.sh healthy "$($PLAIN ps -q brievie)"
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$GOOD" '.server_version == $want'
+          test "$(sql "select from_version || '>' || to_version from updates_serverupdate")" = "$INSTALLED>$GOOD"
+          test "$(sql "select status from backup_backuprun where label = 'pre-update-$GOOD'")" = succeeded
+          # restic's check of that back-up, a run of its own after it, passed.
+          test "$(sql "select status from backup_backuprun where kind = 'check' and requested_by = 'update' and created_at > (select created_at from backup_backuprun where label = 'pre-update-$GOOD') order by created_at limit 1")" = succeeded
+          test "$(vault_digest)" = "$(cat "$RUNNER_TEMP/vault.sha")"
+          # Brievie cannot see the old volumes: they still hold copies, and the admin is told.
+          test "$(key_copies)" = "$(cat "$RUNNER_TEMP/copies.txt")"
+          test "$(old_key_check)" = "checks: ['old_key_copies']"
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: The moving variant wipes the old copies, and the admin check is gone
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.good }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/switch.sh"
+          $MOVE up -d --remove-orphans
+          .github/scripts/two-check.sh healthy "$($MOVE ps -q brievie)"
+          $MOVE logs --no-color brievie > "$RUNNER_TEMP/moved.log"
+          grep -q 'De oude kopieën van de sleutels zijn gewist' "$RUNNER_TEMP/moved.log"
+          test -z "$(key_copies)"
+          for role in api keeper init intake; do
+            volume "secrets-$role" test -f /v/emptied
+          done
+          test "$(vault_digest)" = "$(cat "$RUNNER_TEMP/vault.sha")"
+          test "$(docker exec brievie-brievie-1 stat -c %a /run/brievie/flags/legacy-wiped)" = 644
+          test "$(old_key_check)" = "checks: []"
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$GOOD'")" = 1
+          test "$(sql "select version from updates_installedversion")" = "$GOOD"
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: Container state on failure
+        if: failure()
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.good }}
+        run: |
+          $MOVE ps --all || true
+          $MOVE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $OLD logs --no-color init init-secrets 2>&1 | tail -n 80 || true
+      - name: Stop
+        if: always()
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+        run: |
+          $MOVE down --volumes || true
+          $OLD down --volumes || true
+
   # The way a user installs it: fresh secrets, build the images, start everything.
   stack:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}

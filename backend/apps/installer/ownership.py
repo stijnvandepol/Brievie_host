@@ -14,8 +14,8 @@ refuses) raises and leaves the root as it was, so the next start walks the tree 
 entry already right is then a no-op. `entry` starts no service while a pass has not finished.
 
 `legacy` is the way back (S 7.5): the documents and the authority copy as the old form left
-them (10001, directories `0700`, files `0600`). Run as a one-off: `python -I -m
-apps.installer.ownership --legacy`.
+them (10001, directories `0700`, files `0600`). Run as a one-off: `docker compose run --rm
+brievie ownership --legacy` (`apps.installer.oneoff`).
 
 Pure standard library and `apps.backup.safepaths`; never prints a path or a file name.
 """

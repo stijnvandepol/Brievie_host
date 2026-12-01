@@ -336,7 +336,11 @@ def test_the_parser_state_is_a_check_in_the_two_container_form(
     # Spec S 5.1: when the kernel refuses the filter nothing is read; the admin is told.
     monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
     found = external_access_status(
-        request(), app_versions=list, admin_without_factor=lambda: False, parser_state=lambda: state
+        request(),
+        app_versions=list,
+        admin_without_factor=lambda: False,
+        parser_state=lambda: state,
+        update_history=list,
     )
     assert [check.code for check in found.checks] == expected
 
@@ -355,3 +359,54 @@ def test_the_nine_service_form_has_no_parser_check(monkeypatch: pytest.MonkeyPat
         parser_state=lambda: "unavailable",
     )
     assert found.checks == []
+
+
+# --- old key copies after a move to two containers (spec S 7.2, plan T9) ----------------------
+
+
+def legacy_codes(*, wiped: bool, history: list[str]) -> list[str]:
+    found = external_access_status(
+        request(),
+        app_versions=list,
+        admin_without_factor=lambda: False,
+        parser_state=lambda: "ready",
+        legacy_wiped=lambda: wiped,
+        update_history=lambda: history,
+    )
+    return [check.code for check in found.checks]
+
+
+def test_old_key_copies_are_shown_until_the_flag_is_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A move from the nine-service form is an update from a version before 0.6.0, and the
+    # role volumes are not mounted in the plain file: Brievie cannot see them.
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    assert legacy_codes(wiped=False, history=["0.5.0"]) == ["old_key_copies"]
+    assert legacy_codes(wiped=False, history=["0.6.0", "0.5.2"]) == ["old_key_copies"]
+    assert legacy_codes(wiped=True, history=["0.5.0"]) == []
+
+
+def test_an_install_that_began_with_two_containers_is_not_told(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    assert legacy_codes(wiped=False, history=[]) == []
+    assert legacy_codes(wiped=False, history=["0.6.0", "0.6.1", "1.0.0"]) == []
+    # A value that is no version is no evidence either way.
+    assert legacy_codes(wiped=False, history=["", "x.y.z"]) == []
+
+
+def test_the_nine_service_form_has_no_old_key_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    # There the role volumes are in use: their copies are not old.
+    monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    assert legacy_codes(wiped=False, history=["0.5.0"]) == []
+
+
+def test_the_old_key_check_is_a_warning() -> None:
+    assert status.CHECK_LEVELS["old_key_copies"] == "warning"
+    assert status.FIRST_TWO_CONTAINER_VERSION == "0.6.0"
+
+
+def test_the_flag_is_read_where_entry_publishes_it() -> None:
+    from apps.installer import legacy_keys
+
+    assert Path("/run/brievie/flags/legacy-wiped") == legacy_keys.FLAG

@@ -555,7 +555,7 @@ def test_a_one_off_command_does_not_re_own() -> None:
 
     assert "ownership" not in spies.calls
     assert "check" not in spies.calls
-    assert ran == [[oneoff.PYTHON, "-I", "-m", "apps.installer.ownership", "--legacy"]]
+    assert ran == [[oneoff.PYTHON, "-I", "-c", oneoff.OWNERSHIP_CODE, "--legacy"]]
 
 
 def test_the_ownership_step_reports_a_stopped_pass_as_false(

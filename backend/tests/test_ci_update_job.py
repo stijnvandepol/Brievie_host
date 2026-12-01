@@ -129,7 +129,9 @@ def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
     assert lines["good"] == f"{major}.{minor}.{patch + 1}"
     assert lines["slow"] == f"{major}.{minor}.{patch + 2}"
     assert lines["bad"] == f"{major}.{minor}.{patch + 3}"
-    for name, minimum in (("good", "installed"), ("slow", "good"), ("bad", "slow")):
+    # The slow one is reachable straight from the installed one (job two-switch, plan T9,
+    # interrupts a move from the nine-service form while it migrates); the failing one is not.
+    for name, minimum in (("good", "installed"), ("slow", "installed"), ("bad", "slow")):
         release = json.loads(version_at(source, f"v{lines[name]}", "deploy/release.json"))
         assert (release["version"], release["min_upgrade_from"]) == (lines[name], lines[minimum])
     slow = "backend/apps/updates/migrations/0002_ci_slow.py"

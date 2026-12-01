@@ -47,8 +47,18 @@ def test_manage_runs_any_management_command_then_the_usual_ownership_step() -> N
 
 def test_ownership_legacy_is_not_undone_afterwards() -> None:
     found = oneoff.resolve(["ownership", "--legacy"])
-    assert found.argv == [oneoff.PYTHON, "-I", "-m", "apps.installer.ownership", "--legacy"]
+    assert found.argv == [oneoff.PYTHON, "-I", "-c", oneoff.OWNERSHIP_CODE, "--legacy"]
     assert found.settle == oneoff.SETTLE_NONE
+
+
+def test_ownership_finds_the_app_although_python_is_isolated() -> None:
+    """`-I` leaves the working directory off the path (found by two-switch, plan T9: `-m
+    apps.installer.ownership` failed with ModuleNotFoundError): the code puts /app first."""
+    code = oneoff.OWNERSHIP_CODE
+    assert code.index(f"sys.path.insert(0, {oneoff.WORKDIR!r})") < code.index("apps.installer")
+    assert "ownership import main" in code
+    assert "sys.argv[1:]" in code
+    compile(code, "<ownership>", "exec")
 
 
 def test_import_keys_takes_exactly_one_file() -> None:
@@ -152,7 +162,7 @@ class OneOffRecorder(Recorder):
 def test_a_restore_runs_after_the_key_step_and_before_the_owners_never_s6() -> None:
     recorder = OneOffRecorder()
     assert entry.main(["restore_install", "--replace"], ENVIRON, recorder.steps()) == 0
-    assert recorder.calls == ["revision:2", "key_step", "run", "ownership_all"]
+    assert recorder.calls == ["revision:2", "forget_wiped", "key_step", "run", "ownership_all"]
     argv, environment = recorder.ran[0]
     assert argv == [*MANAGE, "restore_install", "--replace"]
     assert environment == oneoff.environment(ENVIRON)
@@ -173,7 +183,7 @@ def test_an_ownership_pass_that_stopped_fails_a_good_command() -> None:
 def test_the_way_back_of_the_ownership_is_not_undone() -> None:
     recorder = OneOffRecorder()
     assert entry.main(["ownership", "--legacy"], ENVIRON, recorder.steps()) == 0
-    assert recorder.calls == ["revision:2", "key_step", "run"]
+    assert recorder.calls == ["revision:2", "forget_wiped", "key_step", "run"]
 
 
 def test_an_unknown_command_runs_nothing() -> None:
@@ -200,7 +210,7 @@ def test_import_keys_is_the_key_step_and_nothing_else() -> None:
     # sheet's key would then be refused as different (Review Focus 1).
     recorder = OneOffRecorder()
     assert entry.main(["import-keys", "/import/env"], ENVIRON, recorder.steps()) == 0
-    assert recorder.calls == ["revision:2", "import_keys:/import/env"]
+    assert recorder.calls == ["revision:2", "forget_wiped", "import_keys:/import/env"]
 
 
 def test_a_refused_import_says_so_with_exit_1() -> None:

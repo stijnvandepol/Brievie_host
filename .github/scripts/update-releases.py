@@ -16,6 +16,8 @@ With `--layout two` (job two-update, plan T7) a release sits between those two:
 
 - vX.Y.(Z+2) "slow": one migration that sleeps for minutes, so the job can stop the
   container while it migrates; the failing release becomes vX.Y.(Z+3), on top of it.
+  Its `min_upgrade_from` is the installed release, so the job two-switch (plan T9) can move
+  to it straight from the nine-service form; the failing one stays a jump too large.
 
 It prints `installed=`, `good=`, (`slow=`) and `bad=` lines for $GITHUB_OUTPUT. Nothing is
 pushed.
@@ -104,9 +106,14 @@ SLOW = ("ci_slow", "A migration that takes minutes (CI job `two-update` only).",
 
 
 def release(
-    source: Path, old: str, new: str, *, migrations: tuple[tuple[str, str, str], ...]
+    source: Path,
+    old: str,
+    new: str,
+    *,
+    migrations: tuple[tuple[str, str, str], ...],
+    minimum: str = "",
 ) -> None:
-    set_version(source, old, new, minimum=old)
+    set_version(source, old, new, minimum=minimum or old)
     if migrations:
         add_migrations(source, migrations)
     git(source, "commit", "-q", "-am", f"release {new} (CI)")
@@ -139,7 +146,8 @@ def main(argv: list[str]) -> int:
     previous = versions["installed"]
     for name in names[1:]:
         migrations = {"good": (), "slow": (SLOW,), "bad": (OK, FAILS)}[name]
-        release(source, previous, versions[name], migrations=migrations)
+        minimum = versions["installed"] if name == "slow" else previous
+        release(source, previous, versions[name], migrations=migrations, minimum=minimum)
         previous = versions[name]
     print("\n".join(f"{name}={versions[name]}" for name in names))
     return 0
