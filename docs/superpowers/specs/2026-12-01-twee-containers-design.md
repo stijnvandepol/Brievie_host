@@ -504,7 +504,7 @@ machine: sheet's master key into the vault first (`import-keys`), as today.
 
 ## 8. The file a user pastes
 
-40 lines counted (36 of YAML, 2 header comments and the 2 optional folder lines; the nine-service file has 405). A user
+41 lines counted (37 of YAML, 2 header comments and the 2 optional folder lines; the nine-service file has 405). `stop_grace_period` was added by plan T6: Docker's own 10 s would kill the worker and the keeper in the middle of their minute (T1). A user
 always changes three lines (version on update, hostname, ports) and at most four more.
 
 ```yaml
@@ -515,6 +515,7 @@ services:
   brievie:
     image: ghcr.io/stijnvandepol/brievie:0.6.0 # <-- the version; change it only to update
     restart: unless-stopped
+    stop_grace_period: 70s # the services get a minute to stop
     environment:
       BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
       BRIEVIE_HTTPS_PORT: "443" # <-- the left number of the second port below

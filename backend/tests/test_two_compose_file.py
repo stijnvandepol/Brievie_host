@@ -80,7 +80,9 @@ def test_the_security_options_and_no_other_capability() -> None:
     assert "    cap_drop: [ALL]\n" in brievie
     added = re.search(r"^    cap_add: \[(.*)\]$", brievie, re.M)
     assert added
-    assert [c.strip() for c in added.group(1).split(",")] == list(ids.CONTAINER_CAPABILITIES)
+    assert sorted(c.strip() for c in added.group(1).split(",")) == sorted(
+        ids.CONTAINER_CAPABILITIES
+    )
     assert sorted(ids.CONTAINER_CAPABILITIES) == sorted(
         ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL"]
     )
@@ -90,7 +92,7 @@ def test_the_security_options_and_no_other_capability() -> None:
 
 
 def test_the_stop_grace_outlasts_the_supervisor() -> None:
-    grace = re.search(r"^    stop_grace_period: (\d+)s$", service("brievie"), re.M)
+    grace = re.search(r"^    stop_grace_period: (\d+)s(?: #|$)", service("brievie"), re.M)
     assert grace
     assert int(grace.group(1)) > S6_STOP_SECONDS
 
@@ -148,7 +150,7 @@ def test_the_volumes_the_start_needs_and_the_two_optional_folders() -> None:
         "update-backup:/update-backup",
         "pgdata:/var/lib/postgresql:ro",
     ):
-        assert f"      - {mount}\n" in brievie, mount
+        assert f"      - {mount}\n" in code(brievie) + "\n", mount
     assert "      # - /volume1/brievie-backup:/backup " in brievie
     assert "      # - /volume1/scans/brievie:/scan " in brievie
     assert 'tmpfs: ["/run:exec,mode=0755", "/tmp:mode=1777"]' in brievie
