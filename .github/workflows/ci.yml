@@ -537,23 +537,33 @@ jobs:
             --volume two-proof-secrets-postgres:/out/postgres \
             --volume two-proof-documents:/data/documents \
             --volume two-proof-backup-config:/data/backup-config \
+            --volume two-proof-pgdata:/var/lib/postgresql:ro \
             brievie/brievie:ci
       - name: Capabilities, uids, keys and environments per process, the read-only root, two starts
         env:
           PLANTED_TOKEN: two-proof-planted-setup-token-0123
           PLANTED_REST_PASSWORD: two-proof-planted-rest-password-0123
         run: .github/scripts/two-check.sh proof two-proof
+      - name: Never a key over existing data (database without vault; no pgdata mount)
+        run: .github/scripts/two-check.sh refusals brievie/brievie:ci
       - name: Container log on failure
         if: failure()
         # The log holds counts and sentences only; compose-secrets-check.sh two asserts it
         # holds no vault value.
-        run: docker logs two-proof 2>&1 | tail -n 100
+        run: |
+          for name in two-proof two-refuse two-nopg; do
+            echo "== $name"; docker logs "$name" 2>&1 | tail -n 60 || true
+          done
       - name: Stop
         if: always()
         run: |
-          docker rm --force two-proof || true
+          docker rm --force two-proof two-refuse two-nopg || true
           docker volume rm two-proof-secrets two-proof-secrets-postgres two-proof-documents \
-            two-proof-backup-config || true
+            two-proof-backup-config two-proof-pgdata two-refuse-pgdata || true
+          for name in two-refuse two-nopg; do
+            docker volume rm "$name-secrets" "$name-secrets-postgres" "$name-documents" \
+              "$name-backup-config" || true
+          done
 
   # The way a user installs it: fresh secrets, build the images, start everything.
   stack:

@@ -2123,6 +2123,10 @@ msgid "De map met gegevens kan niet worden gelezen (controleer de rechten of de 
 msgstr "The folder with data cannot be read (check the permissions or the network disk). Without knowing whether there is data, Brievie makes no new keys. Nothing has changed."
 
 #: apps/installer/init_secrets.py
+msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al gegevens zijn. Zet de regel '- pgdata:/var/lib/postgresql:ro' terug onder volumes van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "Brievie cannot see the database, so it cannot tell whether there is data already. Put the line '- pgdata:/var/lib/postgresql:ro' back under the volumes of brievie in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
 msgid "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
 msgstr "The own back-up password cannot be read. Nothing has changed."
 

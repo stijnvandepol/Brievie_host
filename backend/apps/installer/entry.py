@@ -386,9 +386,8 @@ def run_as(
 
 # --- the revision of the compose file ----------------------------------------------------
 
-# The revisions this image accepts (spec S 6.1). `apps.updates.gate.accepted_for("two")`
-# once T2 is on this branch.
-ACCEPTED_REVISIONS = frozenset({2})
+# The layout of this image (S 6.1): the gate's revisions for "two" are the accepted ones.
+LAYOUT = "two"
 
 
 def compose_revision(environ: Mapping[str, str]) -> int:
@@ -397,25 +396,17 @@ def compose_revision(environ: Mapping[str, str]) -> int:
     return int(value) if value.isascii() and value.isdigit() else 0
 
 
-def _revision_refusal_until_t2(compose_revision: int, accepted: frozenset[int]) -> str:
-    """The contract of T2's `gate.revision_refusal`, used only while the gate lacks it."""
-    if compose_revision in accepted:
-        return ""
-    if accepted and compose_revision > max(accepted):
-        return "compose_too_new"
-    return "compose_too_old"
+def accepted_revisions() -> frozenset[int]:
+    from apps.updates import gate  # imported here: entry stays light to import
+
+    return gate.accepted_for(LAYOUT)
 
 
 def revision_refusal(compose_revision: int, accepted: frozenset[int]) -> str:
-    """`""`, `"compose_too_old"` or `"compose_too_new"`; pure, no database."""
-    try:
-        from apps.updates.gate import (  # type: ignore[attr-defined,unused-ignore]
-            revision_refusal as gate_refusal,
-        )
-    except ImportError:  # T2 not on this branch yet
-        return _revision_refusal_until_t2(compose_revision, accepted)
-    result = gate_refusal(compose_revision, accepted)
-    return str(result)
+    """`""`, `"compose_too_old"` or `"compose_too_new"` (the gate's rule); no database."""
+    from apps.updates import gate
+
+    return gate.revision_refusal(compose_revision, accepted)
 
 
 # --- the key step ------------------------------------------------------------------------
@@ -437,6 +428,7 @@ KEY_STEP_CODES = frozenset(
         "directory_missing",
         "data_unreadable",
         "backup_password_invalid",
+        "pgdata_not_mounted",
     }
 )
 
@@ -518,11 +510,13 @@ def key_step(
 def say(code: str, environ: Mapping[str, str]) -> None:
     """The Dutch sentence of a refusal of the compose file, for the container log."""
     from apps.installer import init_secrets  # Django, only to print this sentence
+    from apps.updates import gate
     from apps.updates.release import REASONS
 
     init_secrets._bootstrap_translation()
     version = environ.get("BRIEVIE_VERSION", "").strip() or "?"
-    sentence = str(REASONS[code]) if code in REASONS else code
+    shown = gate.reason_code(code, LAYOUT)
+    sentence = str(REASONS[shown]) if shown in REASONS else code
     print(sentence.replace("{target}", version), file=sys.stderr)
 
 
@@ -555,7 +549,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
     """The start of the container (S 3.7). With arguments (a one-off command): the same
     checks and key step, then the command instead of the supervisor."""
     steps = steps or Steps()
-    refusal = steps.revision_refusal(compose_revision(environ), ACCEPTED_REVISIONS)
+    refusal = steps.revision_refusal(compose_revision(environ), accepted_revisions())
     if refusal:
         steps.say(refusal, environ)
         state = f"refused:{refusal}"

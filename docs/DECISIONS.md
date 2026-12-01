@@ -3864,3 +3864,16 @@ process runs in the new image.
 - **Provisional rulings, still to be confirmed by the owner:** O1, a new image
   `ghcr.io/stijnvandepol/brievie`; O6, PostgreSQL may restart a few times on the very first
   start.
+
+### pgdata in brievie, read-only (plan T3, 2026-12-01)
+
+The `brievie` service mounts PostgreSQL's data read-only (`pgdata:/var/lib/postgresql:ro`)
+in the user's two-container file, one line more (40). The key step looks at it only to see
+whether a database exists, as `init-secrets` does today: a database without a vault (and
+without the back-up's settings) refuses `data_without_keys` and nothing is made, so there is
+never a new master key over existing data. Without the mount the start refuses
+`pgdata_not_mounted` (fail closed) with a Dutch sentence naming the line. Rejected: relying on
+the documents and `backup-config/installation-id` alone, which misses a database whose
+settings volume was lost. Cost: `brievie` can read PostgreSQL's files as root during the key
+step (they hold no secret Brievie does not already have). Proven in `two-proof`
+(`two-check.sh refusals`). The owner may still overrule this.

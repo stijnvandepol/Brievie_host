@@ -226,12 +226,29 @@ def test_the_proof_job_runs_the_image_with_the_options_of_the_compose_file() -> 
             "two-proof-documents:/data/documents",
             "--volume",
             "two-proof-backup-config:/data/backup-config",
+            # Read-only, only so the start sees a database (DECISIONS: pgdata in brievie).
+            "--volume",
+            "two-proof-pgdata:/var/lib/postgresql:ro",
         ]
     )
     assert ".github/scripts/two-check.sh proof two-proof" in block
     stop = block.rsplit("- name: Stop", 1)[1]
     for volume in re.findall(r"--volume (two-proof-[a-z-]+):", block):
         assert volume in stop, volume
+    assert ".github/scripts/two-check.sh refusals brievie/brievie:ci" in block
+    assert "two-refuse-pgdata" in stop
+
+
+def test_the_refusal_check_covers_a_database_without_keys_and_no_pgdata_mount() -> None:
+    for needle in (
+        "PG_VERSION",
+        "data_without_keys",
+        "pgdata_not_mounted",
+        "/var/lib/postgresql:ro",
+        "RestartCount",
+        "ls -A /vault",
+    ):
+        assert needle in CHECK, needle
 
 
 def test_the_check_asserts_what_task_3_promises() -> None:

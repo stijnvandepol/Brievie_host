@@ -504,7 +504,7 @@ machine: sheet's master key into the vault first (`import-keys`), as today.
 
 ## 8. The file a user pastes
 
-39 lines counted (35 of YAML, 2 header comments and the 2 optional folder lines; the nine-service file has 405). A user
+40 lines counted (36 of YAML, 2 header comments and the 2 optional folder lines; the nine-service file has 405). A user
 always changes three lines (version on update, hostname, ports) and at most four more.
 
 ```yaml
@@ -529,6 +529,7 @@ services:
       - caddy-data:/caddy-data
       - caddy-authority:/data/authority
       - update-backup:/update-backup
+      - pgdata:/var/lib/postgresql:ro # only read: so Brievie sees a database
       # - /volume1/brievie-backup:/backup # <-- your back-up folder (owner uid 10001)
       # - /volume1/scans/brievie:/scan # <-- your scan folder
     networks: [default, db]

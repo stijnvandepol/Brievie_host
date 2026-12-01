@@ -5,6 +5,8 @@
 #                                    the keys and the environment per process (S 3.4, 3.5),
 #                                    a second start, nothing of a key in any output
 #   two-check.sh keys <container>    plan T3 only: the keys and environments of a running start
+#   two-check.sh refusals <image>    plan T3: never a key over existing data (a database with
+#                                    no vault and no back-up settings; no pgdata mount)
 #
 # What a process may do is read from /proc inside the container (`docker exec` as root, with
 # the container's capabilities), or tried as that process's uid in a forked child, never
@@ -389,8 +391,64 @@ vault_digest() {
   docker exec "$1" sh -c 'cd /vault && sha256sum postgres_password owner_password app_password backup_db_password secret_key installation_id backup_password master_key' | sha256sum | cut -d' ' -f1
 }
 
+# One start of <image> as the user's file starts it, with fresh volumes named <prefix>-*;
+# "$@" are extra docker run options (the pgdata mount or not).
+start_like_the_file() {
+  local name=$1 image=$2
+  shift 2
+  docker run --detach --name "$name" --read-only \
+    --tmpfs /run:exec,mode=0755 --tmpfs /tmp:mode=1777 \
+    --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
+    --cap-add SETUID --cap-add SETGID --cap-add KILL \
+    --security-opt no-new-privileges:true \
+    --env BRIEVIE_COMPOSE_REVISION=2 \
+    --volume "$name-secrets:/vault" \
+    --volume "$name-secrets-postgres:/out/postgres" \
+    --volume "$name-documents:/data/documents" \
+    --volume "$name-backup-config:/data/backup-config" \
+    "$@" "$image" >/dev/null
+}
+
+# Waits for /run/brievie/state, then asserts the refusal: the state, the Dutch sentence in
+# the log, an empty vault, no key placed, the container up (no restart loop) and idle.
+expect_refusal() {
+  local name=$1 code=$2 sentence=$3 state=""
+  for _ in $(seq 1 60); do
+    state=$(docker exec "$name" cat /run/brievie/state 2>/dev/null || true)
+    [ -n "$state" ] && break
+    sleep 1
+  done
+  [ "$state" = "refused:$code" ] || fail "$name: state '$state', expected refused:$code"
+  docker logs "$name" 2>&1 | grep -qF "$sentence" || fail "$name: the log does not say why"
+  [ -z "$(docker exec "$name" ls -A /vault)" ] || fail "$name: a key was made"
+  if docker exec "$name" test -e /run/brievie/keys; then fail "$name: keys were placed"; fi
+  sleep 5
+  [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$name")" = "running 0" ] ||
+    fail "$name: not up, or restarted"
+  if docker exec "$name" sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null' | tr '\0' ' ' |
+    grep -q /app/deploy/brievie/probe; then
+    fail "$name: a service started after a refusal"
+  fi
+  echo "$name: refused:$code, nothing made, idle"
+}
+
+refusals() {
+  local image=$1
+  # A database exists (PG_VERSION where postgres:18 keeps it), the vault and the back-up's
+  # settings are empty: a lost `secrets` volume. Never a new master key over it.
+  docker run --rm --user 0 --network none --entrypoint sh \
+    --volume two-refuse-pgdata:/p "$image" \
+    -c 'mkdir -p /p/18/docker && echo 18 > /p/18/docker/PG_VERSION'
+  start_like_the_file two-refuse "$image" --volume two-refuse-pgdata:/var/lib/postgresql:ro
+  expect_refusal two-refuse data_without_keys "Er zijn al gegevens, maar de sleutels ontbreken."
+  # A file without the pgdata line: the start cannot see a database, so it makes nothing.
+  start_like_the_file two-nopg "$image"
+  expect_refusal two-nopg pgdata_not_mounted "pgdata:/var/lib/postgresql:ro"
+}
+
 case "${1:-}" in
   proof) proof "${2:?container name}" ;;
   keys) keys "${2:?container name}" ;;
-  *) fail "usage: two-check.sh proof|keys <container>" ;;
+  refusals) refusals "${2:?image}" ;;
+  *) fail "usage: two-check.sh proof|keys <container> | refusals <image>" ;;
 esac

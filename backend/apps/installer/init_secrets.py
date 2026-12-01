@@ -126,6 +126,11 @@ REASONS = {
         "Zonder te weten of er gegevens zijn, maakt Brievie geen nieuwe sleutels. "
         "Er is niets veranderd."
     ),
+    "pgdata_not_mounted": gettext_lazy(
+        "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al "
+        "gegevens zijn. Zet de regel '- pgdata:/var/lib/postgresql:ro' terug onder volumes "
+        "van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
+    ),
     "backup_password_invalid": gettext_lazy(
         "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
     ),
@@ -166,6 +171,9 @@ class Layout:
     # (uid, gid) per "vault" and per role; "backup_config" for the installation id there
     # (the vault's owner when absent).
     owners: Mapping[str, tuple[int, int]]
+    # The two-container form: PostgreSQL's data is mounted read-only only to be looked at;
+    # without that mount a database cannot be seen, so nothing may be made (fail closed).
+    pgdata_must_be_mounted: bool = False
 
 
 # --- small file helpers (all relative to a directory descriptor) ---------------------
@@ -264,6 +272,10 @@ def _has_files(root: Path) -> bool:
         files
         for _current, _directories, files in os.walk(root, followlinks=False, onerror=_unreadable)
     )
+
+
+def _is_mount(path: Path) -> bool:
+    return os.path.ismount(path)
 
 
 def data_exists(layout: Layout, backup_config_id: str | None) -> bool:
@@ -386,6 +398,8 @@ def _run(
         if not value or not _mode_is_private(vault, name):
             raise InitSecretsError("vault_unsafe")
         present[name] = value
+    if layout.pgdata_must_be_mounted and (layout.pgdata is None or not _is_mount(layout.pgdata)):
+        raise InitSecretsError("pgdata_not_mounted")
     config_id = _read_config_id(config)
     data = data_exists(layout, config_id)
 
@@ -509,13 +523,15 @@ CONTAINER_LAYOUT = Layout(
 # The two-container form (spec S 3.4, 3.7): the vault belongs to root, only PostgreSQL's
 # password is written to a volume (the stock image reads it from a file); every process's
 # own keys are placed in memory by `placement.place`. The installation id in the back-up's
-# settings stays the keeper's (it reads it on every back-up).
+# settings stays the keeper's (it reads it on every back-up). PostgreSQL's data is mounted
+# read-only, only so a database is seen (DECISIONS 2026-12, "pgdata in brievie").
 CONTAINER_LAYOUT_TWO = Layout(
     vault=Path("/vault"),
     out={"postgres": Path("/out/postgres")},
     backup_config=Path("/data/backup-config"),
     documents=Path("/data/documents"),
-    pgdata=None,
+    pgdata=Path("/var/lib/postgresql"),
+    pgdata_must_be_mounted=True,
     owners={
         "vault": (0, 0),
         "backup_config": (ids.KEEPER, ids.KEEPER),

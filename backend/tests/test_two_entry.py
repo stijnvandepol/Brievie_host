@@ -176,7 +176,7 @@ def test_the_revision_is_a_plain_number_or_zero(value: str, number: int) -> None
     [(2, ""), (1, "compose_too_old"), (0, "compose_too_old"), (3, "compose_too_new")],
 )
 def test_the_image_accepts_revision_2_only(revision: int, code: str) -> None:
-    assert entry.revision_refusal(revision, entry.ACCEPTED_REVISIONS) == code
+    assert entry.revision_refusal(revision, entry.accepted_revisions()) == code
 
 
 def test_a_refused_key_step_writes_the_code_and_no_environment() -> None:
@@ -261,6 +261,66 @@ def test_an_installation_id_alone_is_data_without_keys(tmp_path: Path) -> None:
     assert result == "data_without_keys"
     assert files_under(tmp_path) == before
     assert not keys.exists()
+
+
+def with_pgdata(layout: Layout, root: Path) -> Layout:
+    (root / "pgdata").mkdir()
+    return dataclasses.replace(layout, pgdata=root / "pgdata", pgdata_must_be_mounted=True)
+
+
+def test_the_two_container_layout_looks_at_a_read_only_pgdata_mount() -> None:
+    from apps.installer import init_secrets
+
+    two = init_secrets.CONTAINER_LAYOUT_TWO
+    assert two.pgdata == Path("/var/lib/postgresql")
+    assert two.pgdata_must_be_mounted
+
+
+def test_a_database_without_keys_or_settings_refuses_and_makes_nothing(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Existing PostgreSQL data, but the vault and the back-up's settings are gone (a lost
+    # `secrets` volume): never a new master key over that database.
+    from apps.installer import init_secrets
+
+    monkeypatch.setattr(init_secrets, "_is_mount", lambda path: True)
+    layout = with_pgdata(make_layout(tmp_path), tmp_path)
+    (tmp_path / "pgdata" / "18" / "docker").mkdir(parents=True)
+    (tmp_path / "pgdata" / "18" / "docker" / "PG_VERSION").write_text("18\n")
+    keys = tmp_path / "keys"
+    before = files_under(tmp_path)
+    result = entry.key_step({}, layout=layout, keys_root=keys, chown=no_chown)
+    assert result == "data_without_keys"
+    assert files_under(tmp_path) == before
+    assert not keys.exists()
+
+
+def test_an_empty_database_mount_is_a_fresh_install(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.installer import init_secrets
+
+    monkeypatch.setattr(init_secrets, "_is_mount", lambda path: True)
+    layout = with_pgdata(make_layout(tmp_path), tmp_path)
+    assert entry.key_step({}, layout=layout, keys_root=tmp_path / "keys", chown=no_chown) == "ok"
+
+
+def test_without_the_pgdata_mount_nothing_is_made(tmp_path: Path) -> None:
+    layout = with_pgdata(make_layout(tmp_path), tmp_path)  # a plain folder, not a mount
+    keys = tmp_path / "keys"
+    before = files_under(tmp_path)
+    result = entry.key_step({}, layout=layout, keys_root=keys, chown=no_chown)
+    assert result == "pgdata_not_mounted"
+    assert files_under(tmp_path) == before
+    assert not keys.exists()
+
+
+def test_the_pgdata_sentence_is_dutch_and_names_the_line() -> None:
+    from apps.installer import init_secrets
+
+    sentence = str(init_secrets.REASONS["pgdata_not_mounted"])
+    assert "pgdata:/var/lib/postgresql:ro" in sentence
+    assert "Er is niets veranderd." in sentence
 
 
 def test_the_key_step_makes_the_vault_and_places_each_processs_keys(tmp_path: Path) -> None:
