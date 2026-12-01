@@ -3816,3 +3816,11 @@ An independent review found one high and five medium points; the owner ruled on 
   use the memory it has. "No internet" is no barrier on its own: the share is writable.
   **Follow-up, before a business roll-out: the parser in its own container without keys and
   without network.**
+
+## 2026-12-01: Index for the archive's kind and type
+
+`list_archive_kind_type` measured 90-200 ms in the archive perf job. Same pattern as the
+year index (PR #60): a partial index on `status = 'done'` over `workspace, kind,
+document_type, -created_at, -id` with the policy's columns included, so the list walks it in
+order and the policy reads the index alone. Only equality on plain columns, so the planner may
+use it under row security. No perf limit changed; no new dependency.
