@@ -9,7 +9,7 @@ import dataclasses
 import inspect
 import os
 import stat
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -860,8 +860,9 @@ def test_another_process_never_gets_the_scan_group(tmp_path: Path) -> None:
     root = tmp_path / "env"
     state = tmp_path / "state"
     entry.write_environments({**FULL, "BRIEVIE_SCAN_GID": "1000"}, root=root, lists=LISTS)
-    entry.write_state(READY, state)
     for process in ("api", "worker", "keeper", "caddy", "parser", "publish", "init"):
+        # init (the one-shot init-migrate) runs on the check's outcome, the others on ready.
+        entry.write_state("outcome:same" if process == "init" else READY, state)
         seen: list[list[str]] = []
 
         def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
@@ -1003,10 +1004,10 @@ class Runs:
     def __call__(
         self,
         process: str,
-        argv: list[str],
+        argv: Sequence[str],
         environ: Mapping[str, str],
         *,
-        extra_groups: tuple[int, ...] = (),
+        extra_groups: Sequence[int] = (),
         extra_env: Mapping[str, str] | None = None,
     ) -> int:
         self.seen.append((process, list(argv), tuple(extra_groups), dict(extra_env or {})))
