@@ -104,6 +104,16 @@ def owner_of(root: Path, layout: str) -> tuple[int, int]:
     return ids.KEEPER, ids.KEEPER
 
 
+def document_modes(layout: str) -> tuple[int | None, int | None]:
+    """The modes of new files and directories in the documents tree: the rule's in the
+    two-container form (three writers and a reader share the group `data`), else None (a
+    file `0600`, directories by the umask; one uid does everything)."""
+    if layout != LAYOUT_TWO:
+        return None, None
+    rule = rule_for(DOCUMENTS)
+    return rule.file_mode, rule.dir_mode
+
+
 def _is_right(descriptor: int, rule: Rule) -> bool:
     info = os.fstat(descriptor)
     return (info.st_uid, info.st_gid, info.st_mode & 0o7777) == (rule.uid, rule.gid, rule.dir_mode)
