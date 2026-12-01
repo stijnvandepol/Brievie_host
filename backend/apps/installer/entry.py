@@ -10,8 +10,8 @@ It runs as root with the container's six capabilities, before any other process 
    then (`after_keys`) the check (`prepare_server --phase check` as `init`), the emergency
    back-up for an update or an adoption (`--phase backup` as the keeper; a failure is
    thawed by `--phase check --thaw` as `init`), the owners of the volumes (`ownership`) and
-   the old key copies (T9), in that order: nothing is re-owned or wiped before the gate and
-   the back-up;
+   the old role volumes' key copies (`legacy_keys`, only from a complete vault), in that
+   order: nothing is re-owned or wiped before the gate and the back-up;
 3. each process's environment, from its closed list (`deploy/brievie/env/<process>`), to a
    file only root reads (`/run/brievie/env/<process>`); the container's environment does
    not reach the supervisor;
@@ -50,7 +50,7 @@ from typing import TYPE_CHECKING, Protocol
 from apps.common import ids, nosocket
 from apps.common.mountpoint import is_mount_point
 from apps.common.nosocket import deny_sockets
-from apps.installer import oneoff, placement
+from apps.installer import legacy_keys, oneoff, placement
 from apps.installer import state as start_state
 from apps.installer.state import OUTCOME, READY, StateFile
 
@@ -906,8 +906,64 @@ def ownership_step(*, every_tree: bool = False) -> bool:
     return True
 
 
-def wipe_legacy_keys() -> None:
-    """Stub until T9 (`legacy_keys.wipe`): the old role volumes' key copies (S 7.2)."""
+def legacy_sentence() -> str:
+    """The Dutch sentence a start says while the moving variant's four lines are still
+    there and the old role volumes hold no key any more (S 7.2)."""
+    from django.utils.translation import gettext
+
+    from apps.installer import init_secrets  # Django, only to print this sentence
+
+    init_secrets._bootstrap_translation()
+    return gettext(
+        "De oude kopieën van de sleutels zijn gewist. Je kunt de vier regels met /legacy-keys "
+        "uit het compose-bestand halen en daarna de volumes secrets-api, secrets-keeper, "
+        "secrets-init en secrets-intake verwijderen."
+    )
+
+
+def legacy_step(
+    outcome: str,
+    *,
+    root: Path = legacy_keys.ROOT,
+    vault: Path = legacy_keys.VAULT,
+    flags: Path = legacy_keys.FLAGS,
+    is_mount: Callable[[str], bool] = is_mount_point,
+    sentence: Callable[[], str] = legacy_sentence,
+) -> None:
+    """S 3.7 step 6, after the owners: the old role volumes' key copies (`legacy_keys`),
+    only from a vault that is complete (looked at here, by name, whatever the key step
+    said), then the flag the api reads, at every start.
+
+    An adoption marks the vault as wiped without looking for volumes: its data come from a
+    `./brievie` install, which kept its keys in deploy/.env and never had role volumes (a
+    nine-service install always has a recorded version, so its move is an update).
+
+    Never stops the start: a wipe that fails is said (its errno only) and tried again at the
+    next start; the flag then stays away, so the status page keeps saying it."""
+    try:
+        complete = legacy_keys.vault_is_complete(vault)
+        removed = legacy_keys.wipe(root, vault_complete=complete, vault=vault, is_mount=is_mount)
+        if outcome == "adopt" and complete:
+            legacy_keys.mark_wiped(vault)
+        marked = legacy_keys.publish(vault, flags)
+    except OSError as error:
+        name = errno.errorcode.get(error.errno or 0, type(error).__name__)
+        print(
+            f"brievie entry: old key copies not wiped ({name}); the next start tries again",
+            file=sys.stderr,
+        )
+        return
+    if removed:
+        print(f"brievie entry: old key copies: {removed} removed", flush=True)
+    if marked and len(legacy_keys.mounted_roles(root, is_mount=is_mount)) == len(legacy_keys.ROLES):
+        print(sentence(), flush=True)
+
+
+def forget_wiped_marker() -> None:
+    """Before the key step gives the vault to root: when the old form ran since the last
+    start (it owns the vault then), its role volumes were filled again and the marker goes
+    (`legacy_keys.forget_if_old_form_ran`)."""
+    legacy_keys.forget_if_old_form_ran(legacy_keys.VAULT)
 
 
 def after_keys(environ: Mapping[str, str], steps: "Steps") -> str:
@@ -924,7 +980,7 @@ def after_keys(environ: Mapping[str, str], steps: "Steps") -> str:
         return f"{start_state.FAILED}backup"
     if not steps.ownership():
         return f"{start_state.FAILED}ownership"
-    steps.wipe_legacy_keys()
+    steps.wipe_legacy_keys(outcome)
     return state
 
 
@@ -962,7 +1018,8 @@ class Steps:
     check: Callable[[Mapping[str, str]], str] = check
     backup: Callable[[Mapping[str, str], str], bool] = backup
     ownership: Callable[[], bool] = ownership_step
-    wipe_legacy_keys: Callable[[], None] = wipe_legacy_keys
+    wipe_legacy_keys: Callable[[str], None] = legacy_step
+    forget_wiped: Callable[[], None] = forget_wiped_marker
     drop_capabilities: Callable[[frozenset[int]], None] = drop_capabilities
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve
     execvpe: Callable[[str, list[str], dict[str, str]], None] = os.execvpe
@@ -1006,6 +1063,13 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
         steps.say(refusal, environ)
         state = f"refused:{refusal}"
     else:
+        try:
+            steps.forget_wiped()
+        except OSError as error:
+            print(
+                f"brievie entry: the old-key marker not judged ({type(error).__name__})",
+                file=sys.stderr,
+            )
         if command is not None and command.import_file:
             result = steps.import_keys(environ, command.import_file)
         else:
