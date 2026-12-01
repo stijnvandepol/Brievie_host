@@ -3,9 +3,10 @@
 It runs as root with the container's six capabilities, before any other process exists:
 
 1. the compose file's revision (no key is made for a wrong file);
-2. the key step, in a forked child that first forbids itself every socket (`deny_sockets`,
-   T5): `init_secrets` makes what is missing, the vault goes to root and each process's own
-   keys are placed in memory (`placement`). This process never reads a key itself;
+2. the key step, in a forked child that first forbids itself every socket
+   (`nosocket.deny_sockets`): `init_secrets` makes what is missing, the vault goes to root
+   and each process's own keys are placed in memory (`placement`). This process never
+   reads a key itself;
 3. each process's environment, from its closed list (`deploy/brievie/env/<process>`), to a
    file only root reads (`/run/brievie/env/<process>`); the container's environment does
    not reach the supervisor;
@@ -32,7 +33,8 @@ from dataclasses import dataclass
 from pathlib import Path
 from typing import TYPE_CHECKING
 
-from apps.common import ids
+from apps.common import ids, nosocket
+from apps.common.nosocket import deny_sockets
 from apps.installer import placement
 
 if TYPE_CHECKING:  # init_secrets imports Django; only the key step's child loads it
@@ -308,6 +310,29 @@ def read_environment(
 # --- the state of this start -------------------------------------------------------------
 
 
+PARSER_SOCKETS = "parser"
+
+
+def make_socket_directories(
+    root: Path = RUN_ROOT, *, chown: Callable[[int, int, int], None] = os.fchown
+) -> None:
+    """The parser's socket directory (spec S 5.1): owner `parser`, group `parse`, `2750`.
+    The set-group-id bit gives its socket and state file the group `parse`, which the api,
+    the worker and intake have; nobody else may enter. Made here, as the supervisor and the
+    run scripts keep no `CAP_CHOWN`. A link or anything but a directory there is refused."""
+    root.mkdir(mode=0o755, parents=True, exist_ok=True)
+    directory = root / PARSER_SOCKETS
+    with contextlib.suppress(FileExistsError):
+        directory.mkdir(mode=0o750)
+    # O_NOFOLLOW: a link there fails (ELOOP), and so does anything but a directory.
+    handle = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        chown(handle, ids.PARSER, ids.PARSE_GID)
+        os.fchmod(handle, 0o2750)
+    finally:
+        os.close(handle)
+
+
 def write_state(text: str, path: Path = STATE) -> None:
     """`ok`, `refused:<code>` or `failed:<step>`: what the health check and the services
     read. Readable by every process (`0644`); never a value."""
@@ -412,11 +437,6 @@ def revision_refusal(compose_revision: int, accepted: frozenset[int]) -> str:
 # --- the key step ------------------------------------------------------------------------
 
 
-def deny_sockets(scope: str) -> None:
-    """Stub until T5 (`apps.common.nosocket.deny_sockets`): the seccomp filter that forbids
-    the key step's child every socket. Until then the job asserts no filter."""
-
-
 KEY_STEP_OK = "ok"
 KEY_STEP_FAILED = "failed"
 # Every code the key step may report (init_secrets.REASONS and placement's two).
@@ -465,11 +485,12 @@ def key_step(
     layout: "Layout | None" = None,
     keys_root: Path = placement.KEYS_ROOT,
     chown: placement.Chown = os.fchown,
-    deny: Callable[[str], None] = deny_sockets,
+    deny: Callable[[nosocket.Mode], None] = deny_sockets,
 ) -> str:
     """Runs the key step in a forked child and returns `ok`, a refusal code or `failed`.
 
-    The child forbids itself every socket first; it reports one closed code over a pipe and
+    The child forbids itself every socket first (`nosocket.deny_sockets("all")`; a kernel
+    without seccomp filters is said and passed); it reports one closed code over a pipe and
     nothing else. The parent never opens the vault, so no key is ever in the memory of the
     process that becomes the supervisor.
     """
@@ -482,7 +503,12 @@ def key_step(
         os.close(read_end)
         code = KEY_STEP_FAILED
         try:
-            deny("all")
+            try:
+                deny("all")
+            except nosocket.NoSocketError:
+                # Only Brievie's own files are read here; without the filter the step still
+                # runs rather than stop the install on such a kernel (the parser refuses).
+                print("brievie entry: no socket filter on this kernel", file=sys.stderr)
             code = _make_and_place(environ, layout, keys_root, chown)
         except Exception as error:  # noqa: BLE001 (reported as a code; the type only)
             print(f"brievie entry: the key step failed ({type(error).__name__})", file=sys.stderr)
@@ -538,6 +564,7 @@ class Steps:
     revision_refusal: Callable[[int, frozenset[int]], str] = revision_refusal
     key_step: Callable[[Mapping[str, str]], str] = key_step
     write_environments: Callable[[Mapping[str, str]], int] = write_environments
+    socket_directories: Callable[[], None] = make_socket_directories
     write_state: Callable[[str], None] = write_state
     say: Callable[[str, Mapping[str, str]], None] = say
     drop_capabilities: Callable[[frozenset[int]], None] = drop_capabilities
@@ -575,6 +602,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
     if state == STATE_OK:
         try:
             steps.write_environments(environ)
+            steps.socket_directories()
         except (OSError, EnvironmentListError) as error:
             print(
                 f"brievie entry: environments not written ({type(error).__name__})", file=sys.stderr

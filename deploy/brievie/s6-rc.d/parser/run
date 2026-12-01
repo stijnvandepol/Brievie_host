@@ -1,0 +1,4 @@
+#!/bin/sh -e
+# The parser of a stranger's file (spec S 5.1): uid parser, no key, no socket but its own
+# (/run/brievie/parser, made by entry). Without the socket filter it says so and waits.
+exec /app/deploy/brievie/run-as parser /app/deploy/brievie/parser
