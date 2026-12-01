@@ -3911,3 +3911,53 @@ behaviour in the image on amd64 (`image`) and on a native arm64 runner
   is `/run/brievie/parser/state`, not `/run/brievie/state.parser`: the parser's uid cannot
   write `/run/brievie`. (5) The parser reads no setting: the file is bounded at 256 MiB and a
   header's time at an hour; the callers keep `BRIEVIE_MAX_UPLOAD_BYTES`.
+
+### The services (plan T6, 2026-12-01)
+
+The probes of T1 are gone; s6 starts `init` (one-shot: wait for PostgreSQL, then
+`prepare_server` as today; T7 splits it), then `api`, `worker`, `intake`, `keeper`, `parser`,
+`caddy` (after the api) and `publish` (after Caddy), each through `run-as <process>`.
+
+- **The api's socket: the directory is the gate.** gunicorn chowns its unix socket to its own
+  uid and gid right after the bind (`gunicorn.sock.UnixSocket.bind`), so a set-group-id
+  directory cannot give the socket the group `web`, and the api cannot chgrp it to a group it
+  is not in. So `/run/brievie/api` is `api:web 0750` (made by `entry`) and the socket is
+  `0666` (`--umask 0o111`): the api and Caddy's group pass the directory, nobody else does.
+  The spec's "socket `api:web 0660`" becomes this; what may connect is the same, and
+  `routes-check.sh isolation-two` asserts it per uid.
+- **The fixed values are `entry`'s, not the run scripts'.** The run scripts cannot see the
+  user's settings (s6 has only `PATH` and `S6_*`), and the scan group must be known where the
+  groups are set (`become`). So `entry.FIXED_VALUES` holds the literal values of the
+  nine-service file per process (`DATABASE_*_URL`, `BRIEVIE_PROXY_COUNT`,
+  `BRIEVIE_BEHIND_CADDY`, `BRIEVIE_COMPOSE_INSTALL` for the api alone, Caddy's ports,
+  upstream and data directories, `publish`'s places), `entry.DEFAULTS` the `${X:-default}`
+  values where Django's own default differs or the process is no Django (the HSTS `0`,
+  Caddy's limits and trusted proxies; a test compares every default with the nine-service
+  file), and `derived_environment` the public name Caddy matches and intake's
+  `BRIEVIE_SCAN_GID`. All of it is in the process's environment file and in
+  `allowed_names`, so `two-check.sh` checks every name a running process holds. The run
+  scripts keep a umask, a working directory and the command line.
+- **Caddy's admin endpoint is off** in this form (`admin {$BRIEVIE_CADDY_ADMIN:localhost:2019}`,
+  `off` here): in one container every uid could otherwise reach `localhost:2019` and replace
+  the route rules. The proxy image keeps Caddy's default. A fourth placeholder beside the
+  plan's three.
+- **init keeps the back-up role's database password** (`backup_db_password`, S 3.4 changed).
+  `prepare_server` sets the password of `brievie_backup` (roles of the stock postgres image
+  are made by `init`), and the role's password must come from somewhere; `init` already holds
+  the superuser's password, so it gains no right by it. It still has no restic password and
+  no remote destination secret. Plan T7 may move the role step and take it away again.
+- **intake runs only with a scan folder, and only with a real group.** `become` starts it
+  when `/scan` is a mount point (compared by device with `/`, without looking inside: the
+  share is closed to root without `DAC_OVERRIDE`), with `BRIEVIE_SCAN_GID` (default 100) as
+  an extra group. Not digits, 0, or any uid or gid of Brievie's own (`web` would open the
+  api's socket) is refused with a Dutch sentence and intake idles. Under `BRIEVIE_LAYOUT=two`
+  `BRIEVIE_BACKUP_DIR_SET` and `BRIEVIE_SCAN_DIR_SET` are the mount points
+  (`apps.common.mountpoint`), never a variable.
+- **The image owns the mount points** with T4's owners and modes, so a fresh named volume
+  starts right before the ownership pass ever runs.
+- **`stop_grace_period: 70s`** in the user's file (41 lines now): Docker's 10 s would kill the
+  worker and keeper inside their minute (T1). `S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0`: the
+  migrations may take longer than any fixed limit.
+- **Not done here:** the fallback volume `update-backup` at `/update-backup` for the
+  emergency back-up of an update (the back-up code still expects it at `/backup`); it is
+  used only by an update, which is T7's phase `backup` and job `two-update`.

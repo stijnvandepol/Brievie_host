@@ -48,6 +48,7 @@ COPY --from=s6 /s6/ /
 # The Caddy binary of the proxy image's pinned base (tests/test_two_image.py keeps them equal).
 COPY --from=caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b /usr/bin/caddy /usr/bin/caddy
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/caddy-publish-root.sh /etc/caddy/publish-root.sh
 COPY deploy/brievie/ /app/deploy/brievie/
 COPY deploy/brievie/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 COPY deploy/brievie/user-bundles.d/ /etc/s6-overlay/user-bundles.d/
@@ -67,14 +68,35 @@ RUN set -eu \
             --home-dir /nonexistent --shell /usr/sbin/nologin "${entry%%:*}"; \
     done
 
+# The mount points of the user's volumes with each process's owner and mode: a new named
+# volume starts as a copy of them, so a first start finds them right before the ownership
+# pass of `entry` (plan T4, the same owners) has run. The pass keeps them right afterwards.
+RUN set -eu \
+    && . /app/deploy/brievie/ids \
+    && own() { mkdir -p "$1" && chown "$2" "$1" && chmod "$3" "$1"; } \
+    && own /vault 0:0 0700 \
+    && own /caddy-data $CADDY:$CADDY 0700 \
+    && own /data/authority $CADDY:$AUTHORITY_GID 2750 \
+    && own /data/backup-config $KEEPER:$KEEPER 0700 \
+    && own /update-backup $KEEPER:$KEEPER 0700 \
+    && own /data/documents $API:$DATA_GID 2770
+
 # S6_SERVICES_GRACETIME: how long a stop waits for the services (the worker's and keeper's
 # minute). S6_KILL_GRACETIME is the wait after that, before what is left is killed; s6
-# waits it out in full on every stop (measured in two-proof), so it stays short.
+# waits it out in full on every stop (measured in two-proof), so it stays short. The user's
+# file gives Docker's stop more than both (stop_grace_period). S6_CMD_WAIT_FOR_SERVICES_MAXTIME
+# 0: no time limit on starting the services (the migrations of `init` may take a while).
 ENV BRIEVIE_LAYOUT=two \
     S6_READ_ONLY_ROOT=1 \
     S6_BEHAVIOUR_IF_STAGE2_FAILS=0 \
     S6_SERVICES_GRACETIME=60000 \
-    S6_KILL_GRACETIME=3000
+    S6_KILL_GRACETIME=3000 \
+    S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0
+
+# Healthy when the start was not refused and the api answers through its socket, asked as
+# Caddy (deploy/brievie/health). The compose file needs no health check of its own.
+HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=30s \
+    CMD ["/app/deploy/brievie/health"]
 
 ENTRYPOINT ["/app/deploy/brievie/entry"]
 CMD []

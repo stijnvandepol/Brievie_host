@@ -1,0 +1,6 @@
+#!/bin/sh -e
+# init (one-shot, before every other service): wait for PostgreSQL (at most two minutes;
+# on the very first start it restarts until entry wrote its password), then the roles, the
+# gate and the migrations. Plan T7 splits this into phases.
+cd /app
+exec /app/deploy/brievie/run-as init /bin/sh -c 'n=0; until pg_isready -h postgres -q; do n=$((n + 1)); [ "$n" -lt 120 ] || exit 1; sleep 1; done; exec python manage.py prepare_server'

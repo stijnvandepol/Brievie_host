@@ -278,9 +278,14 @@ def test_migrate_still_runs_before_every_app_container() -> None:
 def test_publish_root_copies_the_authority_for_the_keeper() -> None:
     for name in ("root.crt", "root.key", "intermediate.crt", "intermediate.key"):
         assert name in PUBLISH_ROOT, name
-    assert "chown 10001:10001" in PUBLISH_ROOT
-    assert "chmod 0600" in PUBLISH_ROOT
-    assert "chmod 0700 /authority" in PUBLISH_ROOT
+    # The proxy image's values are the defaults of the parameters (plan T6: the
+    # two-container image passes its own, apps.installer.entry FIXED_VALUES["publish"]).
+    assert "owner=${BRIEVIE_PUBLISH_OWNER:-10001:10001}" in PUBLISH_ROOT
+    assert "file_mode=${BRIEVIE_PUBLISH_FILE_MODE:-0600}" in PUBLISH_ROOT
+    assert "directory_mode=${BRIEVIE_PUBLISH_DIRECTORY_MODE:-0700}" in PUBLISH_ROOT
+    assert "authority=${BRIEVIE_PUBLISH_AUTHORITY:-/authority}" in PUBLISH_ROOT
+    assert 'chown "$owner" "$authority/$f.tmp"' in PUBLISH_ROOT
+    assert 'chmod "$file_mode" "$authority/$f.tmp"' in PUBLISH_ROOT
     assert re.search(r"^\s+- caddy-authority:/authority$", service("caddy"), re.MULTILINE)
 
 

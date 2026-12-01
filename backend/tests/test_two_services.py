@@ -6,7 +6,11 @@ replaces the environment by the process's own and takes its uid, gid and groups 
 proven by the CI jobs `two-stack`, `two-oldest` and `two-scan`.
 """
 
+import os
 import re
+import signal
+import subprocess
+import time
 from pathlib import Path
 
 import pytest
@@ -67,11 +71,13 @@ def test_every_run_script_becomes_its_process_and_names_no_number(name: str) -> 
     lines = code(run(name))
     process = lines[-1].split()[2] if len(lines[-1].split()) > 2 else ""
     assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), name
-    assert process in ids.PROCESSES and process != "entry", name
+    assert process in ids.PROCESSES, name
+    assert process != "entry", name
     # publish is the caddy uid with the authority group: its own row of the table.
     assert process == name, name
     # The uid, gid and groups come from apps.common.ids through run-as, never a literal here.
-    assert not re.search(r"\b(0|999|1000\d|1001\d)\b", "\n".join(lines).replace("0007", "")), name
+    assert not re.search(r"\b(999|100[01]\d)\b", "\n".join(lines)), name
+    assert not re.search(r"(-u|-g|-G|--user|--group)\s+\d", "\n".join(lines)), name
     assert "s6-applyuidgid" not in run(name), name
     assert "s6-setuidgid" not in run(name), name
 
@@ -97,13 +103,16 @@ def test_the_order_init_first_caddy_after_the_api() -> None:
 def test_the_api_listens_on_its_socket_only() -> None:
     text = run("api")
     assert "--bind unix:/run/brievie/api/api.sock" in text
-    assert "0.0.0.0" not in text
+    assert "0.0.0.0" not in text  # noqa: S104 (the text must not bind it)
     assert ":8000" not in text
     # gunicorn chowns its socket to its own uid and gid after the bind, so the directory
     # (api:web 0750, made by entry) is what lets only Caddy in; the socket itself is 0666.
     assert "--umask 0o111" in text
     # As the image's CMD: the master key is checked and the setup token prepared first.
-    assert "python manage.py check_master_key && python manage.py prepare_setup_token && exec gunicorn --config python:brievie.gunicorn_config brievie.wsgi:application" in text  # noqa: E501
+    assert (
+        "python manage.py check_master_key && python manage.py prepare_setup_token && exec "
+        "gunicorn --config python:brievie.gunicorn_config brievie.wsgi:application" in text
+    )
     for option in ("--workers 2", "--worker-class gthread", "--threads 4", "--timeout 120"):
         assert option in text, option
 
@@ -171,3 +180,46 @@ def test_fresh_volumes_get_each_processs_owner_from_the_image() -> None:
         ("/data/documents", "$API:$DATA_GID", "2770"),
     ):
         assert f"own {path} {owner} {mode}" in text, path
+
+
+def test_publish_copies_the_root_for_the_api_and_the_authority_for_the_keeper(
+    tmp_path: Path,
+) -> None:
+    """The real script, as the two-container image runs it (no Caddy of its own), on
+    directories under tmp_path with the test's own uid and gid as the owner."""
+    pki = tmp_path / "pki"
+    pki.mkdir()
+    for name in ("root.crt", "root.key", "intermediate.crt", "intermediate.key"):
+        (pki / name).write_text(f"{name}\n")
+    (tmp_path / "ca").mkdir()
+    publish = {
+        "PATH": os.environ.get("PATH", "/usr/bin:/bin"),
+        "BRIEVIE_PUBLISH_PKI": str(pki),
+        "BRIEVIE_PUBLISH_CA": str(tmp_path / "ca"),
+        "BRIEVIE_PUBLISH_AUTHORITY": str(tmp_path / "authority"),
+        "BRIEVIE_PUBLISH_OWNER": f"{os.getuid()}:{os.getgid()}",
+        "BRIEVIE_PUBLISH_FILE_MODE": "0640",
+        "BRIEVIE_PUBLISH_DIRECTORY_MODE": "0750",
+        "BRIEVIE_PUBLISH_RUN_CADDY": "false",
+    }
+    script = ROOT / "deploy" / "caddy-publish-root.sh"
+    process = subprocess.Popen(["/bin/sh", str(script)], env=publish)  # noqa: S603
+    try:
+        deadline = time.monotonic() + 20
+        last = tmp_path / "authority" / "intermediate.key"
+        while time.monotonic() < deadline and not (
+            last.exists() and (tmp_path / "ca" / "root.crt").exists()
+        ):
+            time.sleep(0.2)
+    finally:
+        process.send_signal(signal.SIGTERM)
+        assert process.wait(timeout=10) == 0
+    assert (tmp_path / "ca" / "root.crt").read_text() == "root.crt\n"
+    assert (tmp_path / "ca" / "root.crt").stat().st_mode & 0o777 == 0o644
+    assert not (tmp_path / "ca" / "root.key").exists()
+    authority = tmp_path / "authority"
+    assert authority.stat().st_mode & 0o7777 == 0o750
+    for name in ("root.crt", "root.key", "intermediate.crt", "intermediate.key"):
+        assert (authority / name).read_text() == f"{name}\n"
+        assert (authority / name).stat().st_mode & 0o777 == 0o640, name
+    assert not list(authority.glob("*.tmp"))

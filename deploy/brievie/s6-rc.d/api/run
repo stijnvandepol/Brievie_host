@@ -1,0 +1,8 @@
+#!/bin/sh -e
+# The api (spec S 4): gunicorn on a unix socket only, no TCP port. Its directory
+# /run/brievie/api (api:web 0750, made by entry) is the gate: gunicorn gives the socket its
+# own uid and gid after the bind, so the socket is 0666 and only the api and Caddy's group
+# `web` can reach it. The rest is the backend image's CMD.
+umask 0007
+cd /app
+exec /app/deploy/brievie/run-as api /bin/sh -c 'python manage.py check_master_key && python manage.py prepare_setup_token && exec gunicorn --config python:brievie.gunicorn_config brievie.wsgi:application --bind unix:/run/brievie/api/api.sock --umask 0o111 --workers 2 --worker-class gthread --threads 4 --timeout 120'

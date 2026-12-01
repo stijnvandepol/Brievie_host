@@ -126,10 +126,11 @@ the alternative is open question O2.
 | `worker` | `secret_key`, `app_password`, `master_key` |
 | `intake` | `secret_key`, `app_password`, `master_key` |
 | `keeper` | `secret_key`, `app_password`, `backup_db_password`, `backup_password` |
-| `init` | `secret_key`, `postgres_password`, `owner_password`, `app_password` |
+| `init` | `secret_key`, `postgres_password`, `owner_password`, `app_password`, `backup_db_password` (plan T6: it sets the back-up role's password) |
 | `caddy`, `parser`, `publish` | none |
 
-  `init` loses the back-up passwords: the emergency back-up moves to the keeper's uid (S 6.2).
+  `init` loses the restic password: the emergency back-up moves to the keeper's uid (S 6.2).
+  It keeps the back-up role's database password, which it sets (DECISIONS, plan T6).
 - `secrets-postgres` stays as a second, tiny volume with only `postgres_password` (uid 999):
   the stock postgres image must read its password from a file, and mounting the vault into it
   would show it the master key. A volume `subpath` would avoid the second volume but needs a

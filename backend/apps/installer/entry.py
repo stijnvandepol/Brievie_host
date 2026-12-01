@@ -34,6 +34,7 @@ from pathlib import Path
 from typing import TYPE_CHECKING
 
 from apps.common import ids, nosocket
+from apps.common.mountpoint import is_mount_point
 from apps.common.nosocket import deny_sockets
 from apps.installer import placement
 
@@ -165,6 +166,76 @@ IMAGE_NAMES = (
 )
 NO_FIXED = frozenset({"parser"})
 MAX_ENV_BYTES = 256 * 1024
+
+# What the nine-service file wrote into each service as a literal (spec S 3.5, plan T6): the
+# start writes it, whatever the container says. The flag of a compose install reaches the
+# api alone (it is the one that offers the recovery sheet).
+_APP_URL = "postgres://brievie_app@postgres:5432/brievie"
+_BACKUP_URL = "postgres://brievie_backup@postgres:5432/brievie"
+API_SOCKET = "/run/brievie/api/api.sock"
+CA_COPY = "/run/brievie/ca"
+FIXED_VALUES: dict[str, dict[str, str]] = {
+    "api": {
+        "DATABASE_URL": _APP_URL,
+        "BRIEVIE_PROXY_COUNT": "1",
+        "BRIEVIE_BEHIND_CADDY": "true",
+        "BRIEVIE_COMPOSE_INSTALL": "true",
+        # Caddy's data is not the api's: publish copies the CA's public root here.
+        "BRIEVIE_CA_CERT_PATH": f"{CA_COPY}/root.crt",
+    },
+    "worker": {"DATABASE_URL": _APP_URL},
+    "intake": {"DATABASE_URL": _APP_URL},
+    "keeper": {"DATABASE_URL": _APP_URL, "DATABASE_BACKUP_URL": _BACKUP_URL},
+    "init": {
+        "BRIEVIE_DB_ROLE": "owner",
+        "BRIEVIE_INIT_WRITABLE": "true",
+        "DATABASE_OWNER_URL": "postgres://brievie_owner@postgres:5432/brievie",
+        "DATABASE_BACKUP_URL": _BACKUP_URL,
+        "DATABASE_SUPERUSER_URL": "postgres://postgres@postgres:5432/postgres",
+    },
+    # Caddy is not root here: 8080 and 8443 inside, the api's socket as its upstream, and no
+    # admin endpoint (every process of the container could reach localhost:2019).
+    "caddy": {
+        "XDG_DATA_HOME": "/caddy-data",
+        "XDG_CONFIG_HOME": "/run/brievie/caddy-config",
+        "BRIEVIE_CADDY_HTTP": "8080",
+        "BRIEVIE_CADDY_HTTPS": "8443",
+        "BRIEVIE_API_UPSTREAM": f"unix/{API_SOCKET}",
+        "BRIEVIE_CADDY_ADMIN": "off",
+    },
+    # deploy/caddy-publish-root.sh with this form's places and owners (the keeper reads the
+    # authority copy through its group).
+    "publish": {
+        "BRIEVIE_PUBLISH_PKI": "/caddy-data/caddy/pki/authorities/local",
+        "BRIEVIE_PUBLISH_CA": CA_COPY,
+        "BRIEVIE_PUBLISH_AUTHORITY": "/data/authority",
+        "BRIEVIE_PUBLISH_OWNER": f"{ids.CADDY}:{ids.AUTHORITY_GID}",
+        "BRIEVIE_PUBLISH_FILE_MODE": "0640",
+        "BRIEVIE_PUBLISH_DIRECTORY_MODE": "2750",
+        "BRIEVIE_PUBLISH_RUN_CADDY": "false",
+    },
+}
+# The defaults of the nine-service file (`${X:-default}`) where Django's own default differs
+# or the process is no Django: used when the container leaves the name out or empty.
+DEFAULTS: dict[str, dict[str, str]] = {
+    "api": {"BRIEVIE_HSTS_SECONDS": "0"},
+    "caddy": {
+        "BRIEVIE_HSTS_SECONDS": "0",
+        "BRIEVIE_MAX_BODY_BYTES": "2621440",
+        "BRIEVIE_MAX_UPLOAD_BYTES": "33554432",
+        "BRIEVIE_TRUSTED_PROXIES": "127.0.0.1/32",
+    },
+    "init": {"BRIEVIE_HTTP_PORT": "80", "BRIEVIE_HTTPS_PORT": "443"},
+}
+PUBLIC_NAME_UNSET = "public-hostname-not-set.invalid"
+SCAN_GID = "BRIEVIE_SCAN_GID"
+SCAN_GID_DEFAULT = "100"
+SCAN_ROOT = "/scan"
+# Names the start derives from the container's environment for one process.
+DERIVED_NAMES: dict[str, frozenset[str]] = {
+    "caddy": frozenset({"BRIEVIE_PUBLIC_HOST_MATCH"}),
+    "intake": frozenset({SCAN_GID}),
+}
 _NAME_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
 
 
@@ -189,22 +260,40 @@ def load_list(process: str, directory: Path = ENV_LISTS) -> tuple[str, ...]:
     return tuple(names)
 
 
+def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
+    """What the nine-service file derived from another setting: the public name Caddy
+    matches (a name that resolves nowhere while unset), and intake's scan group."""
+    if process == "caddy":
+        public = environ.get("BRIEVIE_PUBLIC_HOSTNAME", "").strip()
+        return {"BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET}
+    if process == "intake":
+        return {SCAN_GID: environ.get(SCAN_GID, "").strip() or SCAN_GID_DEFAULT}
+    return {}
+
+
 def fixed_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
     """What the start writes for `process` whatever the container says: the image's own
-    settings, strict secret files and the paths of its key files."""
+    settings, strict secret files, the paths of its key files, the literal values of the
+    nine-service file and what it derived."""
     if process in NO_FIXED:
         return {}
     fixed = {name: environ[name] for name in IMAGE_NAMES if name in environ}
     fixed[STRICT_FLAG] = "true"
     fixed.update(placement.file_variables(process))
+    fixed.update(FIXED_VALUES.get(process, {}))
+    fixed.update(derived_environment(process, environ))
     return fixed
 
 
 def environment_for(
     process: str, environ: Mapping[str, str], *, lists: Path = ENV_LISTS
 ) -> dict[str, str]:
-    """An empty environment plus `process`'s list, then its fixed values (they win)."""
+    """An empty environment plus `process`'s list (a default where the container leaves a
+    name out or empty), then its fixed values (they win)."""
     listed = {name: environ[name] for name in load_list(process, lists) if name in environ}
+    for name, default in DEFAULTS.get(process, {}).items():
+        if not listed.get(name, "").strip():
+            listed[name] = default
     return {**listed, **fixed_environment(process, environ)}
 
 
@@ -213,7 +302,9 @@ def allowed_names(process: str, *, lists: Path = ENV_LISTS) -> frozenset[str]:
     fixed = set() if process in NO_FIXED else {*IMAGE_NAMES, STRICT_FLAG}
     if process not in NO_FIXED:
         fixed |= set(placement.file_variables(process))
-    return frozenset({*load_list(process, lists), *fixed})
+        fixed |= set(FIXED_VALUES.get(process, {}))
+        fixed |= DERIVED_NAMES.get(process, frozenset())
+    return frozenset({*load_list(process, lists), *DEFAULTS.get(process, {}), *fixed})
 
 
 def encode_environment(environment: Mapping[str, str]) -> bytes:
@@ -311,31 +402,45 @@ def read_environment(
 
 
 PARSER_SOCKETS = "parser"
+# The directories of /run/brievie a service needs and may not make itself (the supervisor
+# and the run scripts keep no CAP_CHOWN): name, owner, group, mode (spec S 4, S 5.1).
+RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
+    # The set-group-id bit gives the parser's socket and state file the group `parse`, which
+    # the api, the worker and intake have; nobody else may enter.
+    (PARSER_SOCKETS, ids.PARSER, ids.PARSE_GID, 0o2750),
+    # The api's socket. gunicorn gives the socket its own uid and gid after the bind, so
+    # this directory is the gate: the api and Caddy's group `web` pass, nobody else.
+    ("api", ids.API, ids.WEB_GID, 0o750),
+    # The CA's public root, copied by publish (uid caddy), read by the api.
+    ("ca", ids.CADDY, ids.CADDY, 0o755),
+    # Caddy's own configuration directory (its autosave).
+    ("caddy-config", ids.CADDY, ids.CADDY, 0o700),
+)
 
 
 def make_socket_directories(
     root: Path = RUN_ROOT, *, chown: Callable[[int, int, int], None] = os.fchown
 ) -> None:
-    """The parser's socket directory (spec S 5.1): owner `parser`, group `parse`, `2750`.
-    The set-group-id bit gives its socket and state file the group `parse`, which the api,
-    the worker and intake have; nobody else may enter. Made here, as the supervisor and the
-    run scripts keep no `CAP_CHOWN`. A link or anything but a directory there is refused."""
+    """The directories of `RUN_DIRECTORIES` under `root`, each with its owner, group and
+    mode. Made here, as the supervisor and the run scripts keep no `CAP_CHOWN`. A link or
+    anything but a directory there is refused."""
     root.mkdir(mode=0o755, parents=True, exist_ok=True)
-    directory = root / PARSER_SOCKETS
-    with contextlib.suppress(FileExistsError):
-        directory.mkdir(mode=0o750)
-    # O_NOFOLLOW: a link there fails (ELOOP), and so does anything but a directory.
-    handle = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
-    try:
-        # The mode first, while root's group owns it: without CAP_FSETID the kernel drops
-        # the set-group-id bit when root sets it on a group it is not in. A chown keeps it
-        # on a directory.
-        os.fchmod(handle, 0o2750)
-        chown(handle, ids.PARSER, ids.PARSE_GID)
-        if stat.S_IMODE(os.fstat(handle).st_mode) != 0o2750:
-            raise OSError(f"{directory} did not keep mode 2750")
-    finally:
-        os.close(handle)
+    for name, uid, gid, mode in RUN_DIRECTORIES:
+        directory = root / name
+        with contextlib.suppress(FileExistsError):
+            directory.mkdir(mode=0o700)
+        # O_NOFOLLOW: a link there fails (ELOOP), and so does anything but a directory.
+        handle = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+        try:
+            # The mode first, while root's group owns it: without CAP_FSETID the kernel
+            # drops the set-group-id bit when root sets it on a group it is not in. A chown
+            # keeps it on a directory.
+            os.fchmod(handle, mode)
+            chown(handle, uid, gid)
+            if stat.S_IMODE(os.fstat(handle).st_mode) != mode:
+                raise OSError(f"{directory} did not keep mode {mode:o}")
+        finally:
+            os.close(handle)
 
 
 def write_state(text: str, path: Path = STATE) -> None:
@@ -359,14 +464,49 @@ def read_state(path: Path = STATE) -> str:
 # --- starting a process under its own uid ------------------------------------------------
 
 
-def command(process: str, argv: Sequence[str]) -> list[str]:
+def command(process: str, argv: Sequence[str], extra_groups: Sequence[int] = ()) -> list[str]:
     """`argv` run by s6-applyuidgid as `process`: its uid, gid and supplementary groups (its
-    own gid first, as s6-applyuidgid lists it anyway)."""
+    own gid first, as s6-applyuidgid lists it anyway), then `extra_groups`."""
     if process == "entry" or process not in ids.PROCESSES or not argv:
         raise EnvironmentListError(f"no process {process!r} to start")
     row = ids.PROCESSES[process]
-    groups = ",".join(str(gid) for gid in (row.gid, *row.groups))
+    groups = ",".join(str(gid) for gid in (row.gid, *row.groups, *extra_groups))
     return [APPLYUIDGID, "-u", str(row.uid), "-g", str(row.gid), "-G", groups, *argv]
+
+
+# Brievie's own uids and gids, and root's: never the scan share's group (`web` would let
+# intake open the api's socket, `parse` is its own already).
+_OWN_IDS = frozenset(
+    {0, ids.DATA_GID, ids.WEB_GID, ids.PARSE_GID, ids.AUTHORITY_GID}
+    | {row.uid for row in ids.PROCESSES.values()}
+    | {row.gid for row in ids.PROCESSES.values()}
+)
+_MAX_GID = 2**31 - 1
+
+
+def scan_group(environment: Mapping[str, str]) -> int | None:
+    """The scan share's group from intake's environment (`BRIEVIE_SCAN_GID`): a plain
+    number of a group that is not root's or Brievie's own, else None."""
+    value = environment.get(SCAN_GID, SCAN_GID_DEFAULT).strip()
+    if not value or not value.isascii() or not value.isdigit():
+        return None
+    gid = int(value)
+    if gid > _MAX_GID or gid in _OWN_IDS:
+        return None
+    return gid
+
+
+def scan_group_sentence() -> str:
+    """The Dutch sentence intake prints when the scan group is not one (once: it then idles)."""
+    from django.utils.translation import gettext
+
+    from apps.installer import init_secrets  # Django, only to print this sentence
+
+    init_secrets._bootstrap_translation()
+    return gettext(
+        "De scanmap werkt niet: BRIEVIE_SCAN_GID moet het nummer van een groep zijn. Gebruik "
+        "alleen cijfers, niet 0 en geen nummer van Brievie zelf. Pas het aan en start opnieuw."
+    )
 
 
 def become(
@@ -377,16 +517,29 @@ def become(
     root: Path = ENV_ROOT,
     lists: Path = ENV_LISTS,
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve,
+    is_mount: Callable[[str], bool] = is_mount_point,
+    sentence: Callable[[], str] = scan_group_sentence,
 ) -> None:
     """A run script's one step (`deploy/brievie/run-as`): replace the environment by the
     process's own (written by `entry`), then exec `argv` under its uid. When this start was
-    refused, the service runs `IDLE` instead, with no environment at all."""
+    refused, the service runs `IDLE` instead, with no environment at all. intake runs only
+    when /scan is a mount, with the share's group added; a group that is not one is said
+    once and intake idles."""
+    environment: dict[str, str] = {}
+    target: list[str] = list(IDLE)
+    extra: tuple[int, ...] = ()
     if read_state(state) == STATE_OK:
         environment = read_environment(process, root=root, lists=lists)
         target = list(argv)
-    else:
-        environment, target = {}, list(IDLE)
-    full = command(process, target)
+        if process == "intake":
+            gid = scan_group(environment) if is_mount(SCAN_ROOT) else None
+            if gid is None:
+                if is_mount(SCAN_ROOT):
+                    print(sentence(), file=sys.stderr)
+                environment, target = {}, list(IDLE)
+            else:
+                extra = (gid,)
+    full = command(process, target, extra)
     execve(full[0], full, environment)
 
 

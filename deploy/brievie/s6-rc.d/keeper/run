@@ -1,0 +1,6 @@
+#!/bin/sh -e
+# The keeper: Procrastinate's queue `backup`. It reads the documents tree through the group
+# `data` and the CA copy through `authority`; it has no master key.
+umask 0007
+cd /app
+exec /app/deploy/brievie/run-as keeper /opt/venv/bin/python manage.py procrastinate worker --queues backup

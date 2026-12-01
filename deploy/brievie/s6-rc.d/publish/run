@@ -1,0 +1,5 @@
+#!/bin/sh -e
+# publish: the proxy image's script beside Caddy (uid caddy, group authority). It copies the
+# CA's public root for the api and the CA for the keeper's back-up (FIXED_VALUES["publish"]).
+cd /
+exec /app/deploy/brievie/run-as publish /bin/sh /etc/caddy/publish-root.sh

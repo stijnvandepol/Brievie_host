@@ -18,7 +18,9 @@ FILE = ROOT / "deploy" / "brievie" / "docker-compose.yml"
 TEXT = FILE.read_text()
 LINES = TEXT.splitlines()
 OVERRIDE = (ROOT / "deploy" / "brievie" / "ci.override.yml").read_text()
-SPEC = (ROOT / "docs" / "superpowers" / "specs" / "2026-12-01-twee-containers-design.md").read_text()
+SPEC = (
+    ROOT / "docs" / "superpowers" / "specs" / "2026-12-01-twee-containers-design.md"
+).read_text()
 # Docker stops a container after this; the services get S6_SERVICES_GRACETIME (60 s) and s6
 # then waits S6_KILL_GRACETIME (3 s): the file must give more than both (T1's finding).
 S6_STOP_SECONDS = 63
@@ -42,7 +44,9 @@ def service(name: str) -> str:
 
 def code(text: str) -> str:
     """The text without comments (a `#` after a value starts one)."""
-    return "\n".join(line.split(" #", 1)[0] for line in text.splitlines() if line.strip()[:1] != "#")
+    return "\n".join(
+        line.split(" #", 1)[0] for line in text.splitlines() if line.strip()[:1] != "#"
+    )
 
 
 def test_it_is_the_block_of_the_spec_byte_for_byte() -> None:
@@ -54,8 +58,9 @@ def test_it_is_the_block_of_the_spec_byte_for_byte() -> None:
 
 
 def test_two_services_and_at_most_41_lines() -> None:
-    assert re.findall(r"^  ([\w-]+):\n", TEXT.split("\nservices:\n", 1)[1].split("\nnetworks:")[0],
-                      re.M) == ["brievie", "postgres"]
+    assert re.findall(
+        r"^  ([\w-]+):\n", TEXT.split("\nservices:\n", 1)[1].split("\nnetworks:")[0], re.M
+    ) == ["brievie", "postgres"]
     assert len(LINES) <= 41
 
 

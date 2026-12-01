@@ -634,7 +634,9 @@ FULL = {
 
 
 def test_the_fixed_values_of_the_api() -> None:
-    api = entry.environment_for("api", {**FULL, "DATABASE_URL": "postgres://elsewhere"}, lists=LISTS)
+    api = entry.environment_for(
+        "api", {**FULL, "DATABASE_URL": "postgres://elsewhere"}, lists=LISTS
+    )
     assert api["DATABASE_URL"] == "postgres://brievie_app@postgres:5432/brievie"
     assert api["BRIEVIE_PROXY_COUNT"] == "1"
     assert api["BRIEVIE_BEHIND_CADDY"] == "true"
@@ -643,9 +645,12 @@ def test_the_fixed_values_of_the_api() -> None:
     assert api["BRIEVIE_CA_CERT_PATH"] == "/run/brievie/ca/root.crt"
     # The nine-service file's default, not Django's year (only Caddy sends HSTS).
     assert api["BRIEVIE_HSTS_SECONDS"] == "0"
-    assert entry.environment_for("api", {**FULL, "BRIEVIE_HSTS_SECONDS": "60"}, lists=LISTS)[
-        "BRIEVIE_HSTS_SECONDS"
-    ] == "60"
+    assert (
+        entry.environment_for("api", {**FULL, "BRIEVIE_HSTS_SECONDS": "60"}, lists=LISTS)[
+            "BRIEVIE_HSTS_SECONDS"
+        ]
+        == "60"
+    )
     assert set(api) <= entry.allowed_names("api", lists=LISTS)
 
 
@@ -742,8 +747,22 @@ def test_the_scan_group_is_a_plain_number(value: str | None, gid: int) -> None:
 
 @pytest.mark.parametrize(
     "value",
-    ["0", "abc", "10.0", "-5", "+5", "1e3", "١٠٠", str(ids.WEB_GID), str(ids.PARSE_GID),
-     str(ids.DATA_GID), str(ids.AUTHORITY_GID), str(ids.KEEPER), str(ids.CADDY), "99999999999"],
+    [
+        "0",
+        "abc",
+        "10.0",
+        "-5",
+        "+5",
+        "1e3",
+        "\u0661\u0660\u0660",  # Arabic-Indic digits: isdigit() but no plain number
+        str(ids.WEB_GID),
+        str(ids.PARSE_GID),
+        str(ids.DATA_GID),
+        str(ids.AUTHORITY_GID),
+        str(ids.KEEPER),
+        str(ids.CADDY),
+        "99999999999",
+    ],
 )
 def test_a_scan_group_that_is_no_group_or_brievies_own_is_refused(value: str) -> None:
     intake = entry.environment_for("intake", {**FULL, "BRIEVIE_SCAN_GID": value}, lists=LISTS)
@@ -784,9 +803,9 @@ def test_intake_gets_the_scan_group_when_the_share_is_mounted(tmp_path: Path) ->
 
 
 def test_intake_idles_without_a_scan_folder(tmp_path: Path) -> None:
-    argv, environment = become_intake(tmp_path, mounted=False)
+    argv, environment = become_intake(tmp_path, mounted=False, gid="1000")
     assert argv[-2:] == list(entry.IDLE)
-    assert "1000" not in argv[argv.index("-G") + 1]
+    assert "1000" not in argv[argv.index("-G") + 1].split(",")
     assert environment == {}
 
 
@@ -813,13 +832,17 @@ def test_another_process_never_gets_the_scan_group(tmp_path: Path) -> None:
     entry.write_state("ok", state)
     for process in ("api", "worker", "keeper", "caddy", "parser", "publish", "init"):
         seen: list[list[str]] = []
+
+        def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+            seen.append(argv)  # noqa: B023 (used before the loop moves on)
+
         entry.become(
             process,
             ["/app/x"],
             state=state,
             root=root,
             lists=LISTS,
-            execve=lambda path, argv, environment: seen.append(argv),
+            execve=execve,
             is_mount=lambda path: True,
         )
         assert "1000" not in seen[0][seen[0].index("-G") + 1].split(","), process
