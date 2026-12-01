@@ -27,6 +27,8 @@ deploy/.restore-in-progress.new.*
 deploy/.env.new.*
 # ./brievie update: the running copy of the wrapper and the unfinished-update marker
 deploy/.update/
+# ./brievie move: the ready two-container file (no secret, but this installation's own).
+deploy/.move/
 # A throwaway installation to prove an update for real (never committed)
 /.e2e/
 brievie-herstelblad.html.tmp.*
