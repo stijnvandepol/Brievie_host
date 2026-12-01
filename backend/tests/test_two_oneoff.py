@@ -109,8 +109,15 @@ def test_the_environment_is_the_old_admins_with_the_keys_read_from_the_vault() -
 
 
 class OneOffRecorder(Recorder):
-    def __init__(self, *, code: int = 0, settled: bool = True, **kwargs: str) -> None:
-        super().__init__(**kwargs)
+    def __init__(
+        self,
+        *,
+        code: int = 0,
+        settled: bool = True,
+        refusal: str = "",
+        key_result: str = entry.KEY_STEP_OK,
+    ) -> None:
+        super().__init__(refusal=refusal, key_result=key_result)
         self.code = code
         self.settled = settled
         self.ran: list[tuple[list[str], dict[str, str]]] = []

@@ -7,9 +7,11 @@ It runs as root with the container's six capabilities, before any other process 
    (`nosocket.deny_sockets`, T5): `init_secrets` makes what is missing, the vault goes to
    root and each process's own keys are placed in memory (`placement`). This process
    never reads a key itself;
-   then (`after_keys`) the check (T7), the emergency back-up for an update or an adoption
-   (T7), the owners of the volumes (`ownership`) and the old key copies (T9), in that
-   order: nothing is re-owned or wiped before the gate and the back-up;
+   then (`after_keys`) the check (`prepare_server --phase check` as `init`), the emergency
+   back-up for an update or an adoption (`--phase backup` as the keeper; a failure is
+   thawed by `--phase check --thaw` as `init`), the owners of the volumes (`ownership`) and
+   the old key copies (T9), in that order: nothing is re-owned or wiped before the gate and
+   the back-up;
 3. each process's environment, from its closed list (`deploy/brievie/env/<process>`), to a
    file only root reads (`/run/brievie/env/<process>`); the container's environment does
    not reach the supervisor;
@@ -19,10 +21,13 @@ With arguments (`docker compose run --rm brievie <command>`): the same revision 
 step, then one command of a closed list as root and the owners of the volumes; never the
 supervisor (`apps.installer.oneoff`; `import-keys` is the key step itself).
 
-A refusal writes `refused:<code>` to `/run/brievie/state` and still starts the supervisor,
-whose services then stay idle (`become`), so `restart: unless-stopped` does not run the
-step again every few seconds (S 6.3). An ownership pass that stopped writes
-`failed:ownership`: no service starts, and the next start walks the tree again.
+The state (`apps.installer.state`): the check writes `outcome:<...>`, and the one-shot
+`init-migrate` (s6) migrates on it and writes `ready`, after which the services start. A
+refusal writes `refused:<code>`, a failed step `failed:<step>`; the supervisor still starts,
+`init-migrate` then fails at once, so no service starts and the container stays up, idle,
+and `restart: unless-stopped` does not run the gate again every few seconds (S 6.3). An
+ownership pass that stopped writes `failed:ownership`, and the next start walks the tree
+again.
 
 Importable without Django (`ctypes` for `prctl` and `capset`): `.github/scripts/two-check.sh`
 imports it inside the container, and `deploy/brievie/run-as` runs `become` for every
@@ -40,12 +45,14 @@ import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from pathlib import Path
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Protocol
 
 from apps.common import ids, nosocket
 from apps.common.mountpoint import is_mount_point
 from apps.common.nosocket import deny_sockets
 from apps.installer import oneoff, placement
+from apps.installer import state as start_state
+from apps.installer.state import OUTCOME, READY, StateFile
 
 if TYPE_CHECKING:  # init_secrets imports Django; only the key step's child loads it
     from apps.installer.init_secrets import Layout
@@ -161,6 +168,7 @@ ENV_LISTS = Path("/app/deploy/brievie/env")
 APPLYUIDGID = "/command/s6-applyuidgid"
 # What an idle service runs (a refusal): nothing listens, nothing reads a key.
 IDLE = ("/bin/sleep", "infinity")
+# The key step passed (inside `main` only; the state file says `outcome:<...>` or `ready`).
 STATE_OK = "ok"
 STRICT_FLAG = "BRIEVIE_STRICT_SECRET_FILES"
 # Set by the image (deploy/Dockerfile, Dockerfile.brievie), given to every process but the
@@ -494,21 +502,13 @@ def write_settings_copy(
 
 
 def write_state(text: str, path: Path = STATE) -> None:
-    """`ok`, `refused:<code>` or `failed:<step>`: what the health check and the services
-    read. Readable by every process (`0644`); never a value."""
-    directory = _open_private_directory(path.parent, 0o755)
-    try:
-        _replace_file(directory, path.name, f"{text}\n".encode(), 0o644)
-    finally:
-        os.close(directory)
+    """A word of `apps.installer.state` (`outcome:<...>`, `refused:<code>`, `failed:<step>`).
+    Readable by every process (`0644`); written in place, so a file `init` owns stays its."""
+    StateFile(path).write(text)
 
 
 def read_state(path: Path = STATE) -> str:
-    try:
-        with open(path, encoding="ascii") as handle:
-            return handle.read(256).strip()
-    except (OSError, UnicodeDecodeError):
-        return ""
+    return StateFile(path).read()
 
 
 # --- starting a process under its own uid ------------------------------------------------
@@ -571,14 +571,24 @@ def become(
     sentence: Callable[[], str] = scan_group_sentence,
 ) -> None:
     """A run script's one step (`deploy/brievie/run-as`): replace the environment by the
-    process's own (written by `entry`), then exec `argv` under its uid. When this start was
-    refused, the service runs `IDLE` instead, with no environment at all. intake runs only
-    when /scan is a mount, with the share's group added; a group that is not one is said
-    once and intake idles."""
+    process's own (written by `entry`), then exec `argv` under its uid. A service runs only
+    once the state is `ready`, otherwise `IDLE`, with no environment at all; `init` (the
+    one-shot init-migrate) only on an outcome, otherwise it exits 1. intake runs only when
+    /scan is a mount, with the share's group added; a group that is not one is said once
+    and intake idles."""
     environment: dict[str, str] = {}
     target: list[str] = list(IDLE)
     extra: tuple[int, ...] = ()
-    if read_state(state) == STATE_OK:
+    current = read_state(state)
+    if process == "init":
+        # The one-shot init-migrate: only on a check that let the start go on. Otherwise it
+        # ends at once (never idles: s6 would wait on it), and no service starts after it.
+        if not current.startswith(OUTCOME):
+            print(f"brievie: {current or 'starting'}; no service starts", file=sys.stderr)
+            raise SystemExit(1)
+        environment = read_environment(process, root=root, lists=lists)
+        target = list(argv)
+    elif current == READY:
         environment = read_environment(process, root=root, lists=lists)
         target = list(argv)
         if process == "intake":
@@ -593,17 +603,36 @@ def become(
     execve(full[0], full, environment)
 
 
+def phase_command(
+    process: str,
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    *,
+    lists: Path = ENV_LISTS,
+    extra_groups: Sequence[int] = (),
+    extra_env: Mapping[str, str] | None = None,
+) -> tuple[list[str], dict[str, str]]:
+    """What `run_as` execs: `argv` as `process` (and `extra_groups`), with only its
+    environment plus `extra_env` (a setting for this one call, never in its file)."""
+    full = command(process, argv, extra_groups)
+    environment = {**environment_for(process, environ, lists=lists), **(extra_env or {})}
+    return full, environment
+
+
 def run_as(
     process: str,
     argv: Sequence[str],
     environ: Mapping[str, str],
     *,
     lists: Path = ENV_LISTS,
+    extra_groups: Sequence[int] = (),
+    extra_env: Mapping[str, str] | None = None,
 ) -> int:
     """Runs `argv` as `process` with only its environment and waits for it (the phases of a
-    start run this way; T7). Returns its exit code."""
-    full = command(process, argv)
-    environment = environment_for(process, environ, lists=lists)
+    start run this way). Returns its exit code."""
+    full, environment = phase_command(
+        process, argv, environ, lists=lists, extra_groups=extra_groups, extra_env=extra_env
+    )
     # Flushed first: a buffered line would otherwise be written by the child as well.
     sys.stdout.flush()
     sys.stderr.flush()
@@ -783,22 +812,74 @@ def supervisor_environment(environ: Mapping[str, str]) -> dict[str, str]:
 
 # --- after the keys: the check, the back-up, the owners, the old key copies (S 3.7) --------
 
-# What the check reports (T7 runs it as uid `init`: PostgreSQL, the gate, the freeze).
-CHECK_START = "start"
-CHECK_UPDATE = "update"
-CHECK_ADOPT = "adopt"
+# What the check leaves in the state file when the start may go on (`apps.installer.state`).
+CHECK_START = f"{OUTCOME}fresh"
+CHECK_UPDATE = f"{OUTCOME}update"
+CHECK_ADOPT = f"{OUTCOME}adopt"
+# `prepare_server --phase <phase>`, run by `run_as` (the image's python and manage.py).
+PHASE_ARGV = ("/opt/venv/bin/python", "/app/manage.py", "prepare_server", "--phase")
+_TRUE = frozenset({"1", "true", "yes", "on"})
 
 
-def check(environ: Mapping[str, str]) -> str:
-    """Stub until T7: `start`, `update`, `adopt` or `refused:<code>`. Until then every start
-    is a plain one (the image is not published before T7)."""
-    return CHECK_START
+class RunAs(Protocol):
+    def __call__(
+        self,
+        process: str,
+        argv: Sequence[str],
+        environ: Mapping[str, str],
+        *,
+        extra_groups: Sequence[int] = (),
+        extra_env: Mapping[str, str] | None = None,
+    ) -> int: ...
 
 
-def backup(environ: Mapping[str, str], outcome: str) -> bool:
-    """Stub until T7: the emergency back-up as uid `keeper` before an update or an
-    adoption; True when it was made and checked."""
-    return True
+def _prepare_state_for(uid: int) -> None:
+    start_state.prepare(STATE, uid)
+
+
+def check(
+    environ: Mapping[str, str],
+    *,
+    state: StateFile | None = None,
+    run: RunAs = run_as,
+    prepare_state: Callable[[int], None] = _prepare_state_for,
+) -> str:
+    """The check as `init` (S 6.2 phase 1): it waits for PostgreSQL, judges the database,
+    asks the gate, makes the roles and, for an update or an adoption, freezes. It writes
+    its word in the state file, which is given to `init` first. Returns that word when it
+    is an outcome, a refusal or a failure; anything else is `failed:check`.
+
+    With the group `data` added for this call: the space an update needs counts the
+    documents tree (the nine-service `init` read it through its `:ro` mount).
+    """
+    state = state or StateFile(STATE)
+    prepare_state(ids.INIT)
+    code = run("init", [*PHASE_ARGV, "check"], environ, extra_groups=(ids.DATA_GID,))
+    current = state.read()
+    if code == 0 and state.outcome():
+        return current
+    if code != 0 and current.startswith((start_state.REFUSED, start_state.FAILED)):
+        return current
+    return f"{start_state.FAILED}check"
+
+
+def wants_auto_init(environ: Mapping[str, str]) -> bool:
+    return environ.get("BRIEVIE_BACKUP_AUTO_INIT", "").strip().lower() in _TRUE
+
+
+def backup(environ: Mapping[str, str], outcome: str, *, run: RunAs = run_as) -> bool:
+    """The keeper's phase (S 6.2 phase 2): for an update or an adoption the emergency
+    back-up and its check; first the back-up folder's own preparation when
+    BRIEVIE_BACKUP_AUTO_INIT says so. Its sessions may write while the database is frozen
+    (`BRIEVIE_INIT_WRITABLE`, for this call only). When it fails, `init` lifts the freeze
+    (the keeper has no superuser password); True when it passed."""
+    extra = {"BRIEVIE_INIT_WRITABLE": "true"}
+    if "BRIEVIE_BACKUP_AUTO_INIT" in environ:
+        extra["BRIEVIE_BACKUP_AUTO_INIT"] = environ["BRIEVIE_BACKUP_AUTO_INIT"]
+    if run("keeper", [*PHASE_ARGV, "backup"], environ, extra_env=extra) == 0:
+        return True
+    run("init", [*PHASE_ARGV, "check", "--thaw"], environ)
+    return False
 
 
 def ownership_step(*, every_tree: bool = False) -> bool:
@@ -831,17 +912,20 @@ def wipe_legacy_keys() -> None:
 
 def after_keys(environ: Mapping[str, str], steps: "Steps") -> str:
     """S 3.7 steps 4 to 6, in this order: the check (a refusal stops here, nothing was
-    changed), the back-up for an update or an adoption, the owners, the old key copies.
-    Returns the state of this start."""
-    outcome = steps.check(environ)
-    if outcome.startswith("refused:"):
-        return outcome
-    if outcome in (CHECK_UPDATE, CHECK_ADOPT) and not steps.backup(environ, outcome):
-        return "failed:backup"
+    changed), the keeper's phase (the back-up for an update or an adoption), the owners,
+    the old key copies. Returns the state of this start: the check's outcome when every
+    step passed."""
+    state = steps.check(environ)
+    if not state.startswith(OUTCOME):
+        return state
+    outcome = state[len(OUTCOME) :]
+    backs_up = outcome in ("update", "adopt")
+    if (backs_up or wants_auto_init(environ)) and not steps.backup(environ, outcome):
+        return f"{start_state.FAILED}backup"
     if not steps.ownership():
-        return "failed:ownership"
+        return f"{start_state.FAILED}ownership"
     steps.wipe_legacy_keys()
-    return STATE_OK
+    return state
 
 
 def import_keys_step(environ: Mapping[str, str], path: str) -> str:
@@ -938,7 +1022,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
 
     if state == STATE_OK:
         state = after_keys(environ, steps)
-    if state == STATE_OK:
+    if state.startswith(OUTCOME):
         try:
             steps.settings_copy(environ)
         except OSError as error:
@@ -947,7 +1031,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
                 file=sys.stderr,
             )
             state = "failed:settings"
-    if state == STATE_OK:
+    if state.startswith(OUTCOME):
         try:
             steps.write_environments(environ)
             steps.socket_directories()
@@ -957,7 +1041,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
             )
             state = "failed:environment"
     steps.write_state(state)
-    if state != STATE_OK:
+    if not state.startswith(OUTCOME):
         print(f"brievie entry: {state}; no service starts", file=sys.stderr)
     try:
         steps.drop_capabilities(SUPERVISOR_CAPABILITIES)

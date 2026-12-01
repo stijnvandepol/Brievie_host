@@ -504,7 +504,8 @@ def test_entry_changes_nothing_before_the_gate() -> None:
     entry.main([], ENVIRON, update.steps())
 
     assert update.calls[:4] == ["check", "backup", "ownership", "wipe"]
-    assert update.states == [entry.STATE_OK]
+    # The check's outcome stays the state until `init-migrate` writes `ready` (T7).
+    assert update.states == [entry.CHECK_UPDATE]
 
 
 def test_an_adoption_backs_up_first_and_a_plain_start_does_not() -> None:
@@ -533,7 +534,7 @@ def test_no_service_starts_before_the_pass_has_finished() -> None:
 
     entry.main([], ENVIRON, spies.steps())
 
-    # The services idle on any state but ok (`become`); the old key copies stay until the
+    # The services idle on any state but ready (`become`); the old key copies stay until the
     # owners are right, and no environment is written.
     assert spies.states == ["failed:ownership"]
     assert "wipe" not in spies.calls

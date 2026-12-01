@@ -34,9 +34,13 @@ CADDY_LEAF = Path("/caddy-data/caddy/certificates/local")
 CADDY_AUTHORITY_TAIL = ("caddy", "pki", "authorities", "local")
 # The back-up disk and Caddy's volume: never emptied, never an output folder.
 BACKUP_MOUNT = Path("/backup")
+# The volume `update-backup` in the two-container form: the fallback of an update's
+# emergency back-up when no back-up folder is mounted (the nine-service form mounts the
+# same volume at /backup for that one call).
+UPDATE_BACKUP_MOUNT = Path("/update-backup")
 CADDY_DATA = Path("/caddy-data")
 # Everything a restore output folder must stay clear of.
-PRODUCTION_VOLUMES = (*PRODUCTION_DIRECTORIES, BACKUP_MOUNT, CADDY_DATA)
+PRODUCTION_VOLUMES = (*PRODUCTION_DIRECTORIES, BACKUP_MOUNT, UPDATE_BACKUP_MOUNT, CADDY_DATA)
 # Where ./brievie bind-mounts deploy/.restore for `restore_fetch --out`.
 RESTORE_STAGING = Path("/out")
 # The same in the two-container form: the one-off container's own tmpfs (its /out is on the
@@ -48,7 +52,8 @@ _SYSTEM_TOPS = frozenset(
     for name in (
         "etc", "usr", "bin", "sbin", "lib", "lib64", "var", "opt", "boot", "dev", "proc",
         "sys", "run", "root", "home", "Users", "System", "Library", "Applications",
-        "private", "Volumes", "data", "backup", "caddy-data", "tmp", "srv", "mnt", "media",
+        "private", "Volumes", "data", "backup", "update-backup", "caddy-data", "tmp", "srv",
+        "mnt", "media",
     )
 )  # fmt: skip
 _LEAF_DIR = "certificates"
@@ -420,9 +425,10 @@ def require_out_dir(out_dir: Path, *, avoid: Sequence[Path | str]) -> Path:
 
 
 def require_backup_mount(mount: Path) -> Path:
-    """The back-up mount by its text: `/backup`, or a folder inside the test root."""
+    """The back-up mount by its text: `/backup`, `/update-backup` (the two-container form's
+    fallback volume), or a folder inside the test root."""
     _plain_absolute(mount)
-    if mount == BACKUP_MOUNT or _lexically_in_test_root(mount):
+    if mount in (BACKUP_MOUNT, UPDATE_BACKUP_MOUNT) or _lexically_in_test_root(mount):
         return mount
     raise _unsafe()
 

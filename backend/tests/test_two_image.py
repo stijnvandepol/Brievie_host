@@ -121,7 +121,8 @@ def test_every_service_drops_to_its_own_uid_groups_and_environment() -> None:
         run = service / "run"
         assert run.stat().st_mode & 0o111, f"{service.name}/run is executable"
         lines = [line for line in run.read_text().splitlines() if line and line[0] != "#"]
-        process = service.name
+        # init-migrate (T7) is the process `init`; every other service is its own process.
+        process = "init" if service.name == "init-migrate" else service.name
         assert run.read_text().startswith("#!/bin/sh -e\n"), service.name
         assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), service.name
 
