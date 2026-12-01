@@ -1649,7 +1649,7 @@ jobs:
           # The same line; the CI override names the image built here.
           $COMPOSE run --rm --no-deps -v "$PWD/deploy/.env:/import/env:ro" brievie import-keys /import/env
           test "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key | sha256sum)" = \
-            "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' deploy/.env | tail -n 1 | tr -d '\n' | sha256sum)"
+            "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' deploy/.env | tail -n 1 | sha256sum)"
       - name: Start the new file; the data is taken over after its own back-up
         run: |
           set -euo pipefail
@@ -1679,7 +1679,7 @@ jobs:
           set -euo pipefail
           # The master key of the vault is still the one of deploy/.env.
           test "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key | sha256sum)" = \
-            "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' deploy/.env | tail -n 1 | tr -d '\n' | sha256sum)"
+            "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' deploy/.env | tail -n 1 | sha256sum)"
           bad=$(docker run --rm --user 0 --network none -v brievie_documents:/v:ro --entrypoint find \
             brievie/backend:ci /v \( ! -user 10002 -o ! -group 10010 \) -print | head -n 5)
           test -z "$bad"
