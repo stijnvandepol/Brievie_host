@@ -256,6 +256,9 @@ elif "restore_database" in argv:
 elif "verify_restore" in argv:
     sys.stdout.write("workspaces=2\\npages_opened=2\\n")
     sys.stdout.write("Het herstel is gecontroleerd. Alles klopt.\\n")
+elif "backup_status" in argv and "--recent-hours" in argv:
+    # ./brievie move: whether a back-up succeeded in the last hours (one machine line).
+    sys.stdout.write(os.environ.get("FAKE_RECENT_BACKUP", "recent_backup=yes") + "\\n")
 elif "backup_status" in argv:
     sys.stdout.write("Brievie: 1.4.0\\nBestemming: map (schijf)\\n")
 elif "manage.py" in argv and argv[-1] == "--safety":

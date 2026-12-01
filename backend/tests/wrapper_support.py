@@ -236,8 +236,10 @@ class UpdateInstall:
         minimum: str | None = None,
         wrapper: str | None = None,
         tag: bool = True,
+        legacy: bool = True,
     ) -> None:
-        """A commit in `source` that is release `version` (tagged v<version>)."""
+        """A commit in `source` that is release `version` (tagged v<version>). Without
+        `legacy` it has no deploy/docker-compose.yml: the release after the wrapper's end."""
         source = self.source
         (source / "deploy" / "postgres-init").mkdir(parents=True, exist_ok=True)
         (source / "backend").mkdir(exist_ok=True)
@@ -247,6 +249,8 @@ class UpdateInstall:
         shutil.copy(REPO / ".gitignore", source / ".gitignore")
         for name in DEPLOY_FILES:
             shutil.copy(REPO / "deploy" / name, source / "deploy" / name)
+        if not legacy:
+            (source / "deploy" / "docker-compose.yml").unlink()
         for script in (REPO / "deploy" / "postgres-init").iterdir():
             shutil.copy(script, source / "deploy" / "postgres-init" / script.name)
         (source / "backend" / "pyproject.toml").write_text(
