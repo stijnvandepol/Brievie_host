@@ -403,9 +403,11 @@ jobs:
 
   # The image as it ships: lint its Dockerfile, build it, scan what is inside (Debian
   # packages, the virtualenv, restic, the PostgreSQL client) for known vulnerabilities.
+  # The same for the proxy image and the two-container image `brievie` (the backend image
+  # plus s6-overlay and Caddy, built on the backend image of this run).
   image:
     runs-on: ubuntu-latest
-    timeout-minutes: 20
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -427,10 +429,21 @@ jobs:
         with:
           dockerfile: deploy/Dockerfile.proxy
           failure-threshold: warning
+      - name: Lint the Dockerfile of the brievie image
+        uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
+        with:
+          dockerfile: deploy/Dockerfile.brievie
+          failure-threshold: warning
       - name: Build the image
         run: docker build --file deploy/Dockerfile --tag brievie/backend:scan .
       - name: Build the proxy image
         run: docker build --file deploy/Dockerfile.proxy --tag brievie/proxy:scan .
+      # On the backend image just built (BACKEND names the local tag: without it the
+      # Dockerfile's default would be looked up on Docker Hub).
+      - name: Build the brievie image
+        run: |
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:scan \
+            --tag brievie/brievie:scan .
       # Plan T5 (spec S 5.2): in a forked child the filter takes every socket away (or all but
       # AF_UNIX) and a file still opens. As the parser's uid with no-new-privileges (the
       # parser), and as root (the key step of `entry`). No network: a socket would still be
@@ -494,6 +507,18 @@ jobs:
         with:
           version: v0.76.2
           image-ref: brievie/proxy:scan
+          scanners: vuln
+          severity: HIGH,CRITICAL
+          ignore-unfixed: true
+          exit-code: "1"
+          trivyignores: .trivyignore.yaml
+      # The same rules; the accepted restic and Caddy findings name the same binaries at the
+      # same paths (usr/local/bin/restic, usr/bin/caddy), so the same file applies.
+      - name: Scan the brievie image
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        with:
+          version: v0.76.2
+          image-ref: brievie/brievie:scan
           scanners: vuln
           severity: HIGH,CRITICAL
           ignore-unfixed: true
