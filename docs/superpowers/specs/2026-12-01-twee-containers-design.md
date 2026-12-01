@@ -153,11 +153,21 @@ where the 103 setting lines go.
   `security_opt: ["no-new-privileges:true"]`, `read_only: true`,
   `tmpfs: /run (exec), /tmp`. `no-new-privileges` blocks gaining rights through a setuid
   binary; it does not block root giving rights up, which is all the supervisor does.
-- **`entry` gives three of the six back.** After the first-start step it drops `CHOWN`,
-  `DAC_OVERRIDE` and `FOWNER` from its bounding, permitted and effective sets (`prctl` and
-  `capset` through `ctypes`; no new dependency) and only then `exec`s s6. The root process
-  that lives as long as the container keeps `SETUID`, `SETGID` and `KILL`: enough to start
-  and stop processes under their uids, not enough to read another uid's file directly.
+- **`entry` gives three of the six back.** After the first-start step it sets
+  `no_new_privs` itself, clears the ambient and inheritable sets and drops `CHOWN`,
+  `DAC_OVERRIDE` and `FOWNER` from its permitted and effective sets (`prctl` and `capset`
+  through `ctypes`; no new dependency), and only then `exec`s s6. The root process that
+  lives as long as the container keeps `SETUID`, `SETGID` and `KILL`: enough to start and
+  stop processes under their uids, not enough to read another uid's file directly.
+  **Corrected by plan T1 (measured in `two-proof`):** the *bounding* set cannot shrink, as
+  `PR_CAPBSET_DROP` needs `CAP_SETPCAP`, which the six do not include (`EPERM`). PID 1
+  measures `CapEff` = `CapPrm` = `00000000000000e0`, `CapBnd` = `00000000000000eb` (the
+  six), `CapInh` = `CapAmb` = 0, `NoNewPrivs` 1. What holds the three is `no_new_privs`: an
+  exec never raises the permitted set above what the process had, so a root run script or
+  s6 itself never regains `CHOWN`, `DAC_OVERRIDE` or `FOWNER`. `entry` sets it itself, so
+  this does not depend on the compose line. (Alternative for the owner: add `SETPCAP` to
+  `cap_add` and let `entry` drop it with the rest, for a bounding set of `e0`; one more
+  capability in the user's file, no change in what any process can do.)
 - Every other process has no capability at all (a non-root uid after `setuid`).
 - Caddy listens on 8080 and 8443 inside the container, so it needs no
   `NET_BIND_SERVICE` and is no longer root.

@@ -3816,3 +3816,39 @@ An independent review found one high and five medium points; the owner ruled on 
   use the memory it has. "No internet" is no barrier on its own: the share is writable.
   **Follow-up, before a business roll-out: the parser in its own container without keys and
   without network.**
+
+## 2026-12: Brievie in two containers
+
+Spec `docs/superpowers/specs/2026-12-01-twee-containers-design.md`, plan
+`docs/superpowers/plans/2026-12-01-host-twee-containers.md`. Task 1: the process model,
+proven in CI (job `two-proof`, `.github/scripts/two-check.sh proof`) before any Brievie
+process runs in the new image.
+
+- **New dependency: s6-overlay 3.2.3.2** (ISC licence), the process supervisor of the image
+  `ghcr.io/stijnvandepol/brievie` (`deploy/Dockerfile.brievie`). Three release tarballs,
+  each added by `ADD --checksum` (the spec said two: the architecture's tarball is picked
+  by `TARGETARCH`, so both are pinned): `s6-overlay-noarch.tar.xz`
+  `sha256:5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec58049b57eb2eda12`,
+  `s6-overlay-x86_64.tar.xz`
+  `sha256:e6befcc96a437a3831386ecfc51808c5d3e939dc5fe3c02ae9284599e8aa2408`,
+  `s6-overlay-aarch64.tar.xz`
+  `sha256:b17f17a82e7a515c682a91edaf2ffdabb73f891981b6c1fd712115693a2f8b4c`.
+  Unpacked with Python's `tarfile` (the image has no `xz`). Its `s6-overlay-suexec` ships
+  setuid root; the bit is removed, as the container always starts as root, and the build
+  fails if any setuid or setgid file is left in the unpacked tree.
+- **Capabilities measured** (container: `CHOWN DAC_OVERRIDE FOWNER SETUID SETGID KILL`,
+  `no-new-privileges`, read-only root): PID 1 (`s6-svscan`, root) `CapEff` = `CapPrm` =
+  `00000000000000e0` (`KILL SETGID SETUID`), `CapBnd` = `00000000000000eb`, `CapInh` =
+  `CapAmb` = 0, `NoNewPrivs` 1. Each service: its own uid and gid, `CapEff` = `CapPrm` = 0,
+  `NoNewPrivs` 1. s6-overlay starts with the three; the fallback of S 3.6 (keep six) is not
+  needed.
+- **What differed from the spec.** (1) The bounding set stays the container's six:
+  `PR_CAPBSET_DROP` needs `CAP_SETPCAP` (measured: `EPERM`). `no_new_privs`, which `entry`
+  now sets itself, keeps every exec from regaining the three (S 3.6 corrected). (2)
+  `s6-applyuidgid -G` also lists the primary gid among the supplementary groups; a process's
+  groups are its gid plus the groups of S 3.3. (3) Services are listed in
+  `/etc/s6-overlay/user-bundles.d/user/contents.d/`, not `s6-rc.d/user/`: s6-overlay writes
+  into the latter at start, which fails on a read-only root.
+- **Provisional rulings, still to be confirmed by the owner:** O1, a new image
+  `ghcr.io/stijnvandepol/brievie`; O6, PostgreSQL may restart a few times on the very first
+  start.
