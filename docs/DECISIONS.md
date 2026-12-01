@@ -3953,6 +3953,11 @@ The probes of T1 are gone; s6 starts `init` (one-shot: wait for PostgreSQL, then
   api's socket) is refused with a Dutch sentence and intake idles. Under `BRIEVIE_LAYOUT=two`
   `BRIEVIE_BACKUP_DIR_SET` and `BRIEVIE_SCAN_DIR_SET` are the mount points
   (`apps.common.mountpoint`), never a variable.
+- **The settings copy is `entry`'s in this form.** `prepare_server` wrote it at the end as the
+  old single uid; `init` (10007) may not write the keeper's back-up config (`0700`). `entry`
+  writes it as root after the gate and the ownership pass, `0600` for the keeper
+  (`write_settings_copy`), and `prepare_server` leaves it under layout `two`
+  (`runtime.settings_copy_store`). A copy that cannot be written starts no service.
 - **The image owns the mount points** with T4's owners and modes, so a fresh named volume
   starts right before the ownership pass ever runs.
 - **`stop_grace_period: 70s`** in the user's file (41 lines now): Docker's 10 s would kill the
