@@ -121,7 +121,8 @@ def test_every_proxy_to_the_api_sets_the_three_edge_headers() -> None:
     # One snippet holds the only reverse_proxy; header_up replaces a client's value.
     assert code(CADDYFILE).count("reverse_proxy") == 1
     to_api = block("(to_api) {")
-    assert "reverse_proxy api:8000 {" in to_api
+    # api:8000 in the nine services, the api's socket in the two-container form (plan T6).
+    assert "reverse_proxy {$BRIEVIE_API_UPSTREAM:api:8000} {" in to_api
     for line in (
         "header_up X-Brievie-Route {vars.brievie_route}",
         "header_up X-Brievie-Client-IP {client_ip}",
