@@ -22,8 +22,13 @@ FILES = (
     "deploy/release.json",
     "CHANGELOG.md",
     "deploy/compose/docker-compose.yml",
+    "deploy/brievie/docker-compose.yml",
+    "deploy/brievie/docker-compose.move.yml",
     "backend/apps/updates/gate.py",
 )
+CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+JOBS = ("check", "scan", "scan-brievie", "publish", "publish-proxy", "publish-brievie", "release")
+PUBLISHERS = ("publish", "publish-proxy", "publish-brievie")
 
 
 @pytest.fixture(autouse=True)
@@ -60,10 +65,17 @@ def check(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
     )
 
 
-def job(name: str) -> str:
-    match = re.search(rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", WORKFLOW, re.M | re.S)
+def job(name: str, text: str = WORKFLOW) -> str:
+    match = re.search(rf"^  {name}:\n(.*?)(?=^  [\w-]+:\n|\Z)", text, re.M | re.S)
     assert match, name
     return match.group(0)
+
+
+def permissions(name: str) -> set[str]:
+    block = job(name).split("    permissions:\n", 1)[1]
+    lines = re.match(r"((?:      [\w-]+: \w+\n)+)", block)
+    assert lines, name
+    return {line.strip() for line in lines.group(1).splitlines()}
 
 
 # --- the version check ------------------------------------------------------------------
@@ -133,14 +145,14 @@ def test_only_a_version_tag_or_a_run_by_hand_starts_it() -> None:
 
 def test_no_rights_by_default_and_each_job_names_its_own() -> None:
     assert "\npermissions: {}\n" in WORKFLOW
-    for name in ("check", "scan", "publish", "publish-proxy", "release"):
+    for name in JOBS:
         block = job(name)
         assert "    permissions:\n" in block, name
         assert re.search(r"timeout-minutes: \d+", block), name
 
 
 def test_only_publish_may_write_packages_and_only_release_may_write_contents() -> None:
-    for name in ("check", "scan", "publish", "publish-proxy", "release"):
+    for name in JOBS:
         block = job(name)
         assert ("packages: write" in block) == name.startswith("publish"), name
         assert ("id-token: write" in block) == name.startswith("publish"), name
@@ -148,18 +160,22 @@ def test_only_publish_may_write_packages_and_only_release_may_write_contents() -
 
 
 def test_publishing_happens_only_on_a_tag() -> None:
-    for name in ("publish", "publish-proxy", "release"):
+    for name in (*PUBLISHERS, "release"):
         assert "if: ${{ github.event_name == 'push' }}" in job(name), name
     assert "push: false" in job("scan")
     assert "push: true" not in job("scan")
-    assert "needs: [check, scan]" in job("publish")
-    assert "needs: [check, publish, publish-proxy]" in job("release")
-    assert "needs: [check, scan]" in job("publish-proxy")
+    for name in ("scan", "scan-brievie"):
+        assert "if:" not in job(name).split("steps:", 1)[0], name
+    # Nothing is pushed until all three images were built and scanned.
+    assert "needs: [check, scan, scan-brievie]" in job("publish")
+    assert "needs: [check, scan, scan-brievie]" in job("publish-proxy")
+    assert "needs: [check, scan, scan-brievie, publish]" in job("publish-brievie")
+    assert "needs: [check, publish, publish-proxy, publish-brievie]" in job("release")
 
 
 def test_no_checkout_keeps_credentials() -> None:
     checkouts = WORKFLOW.count("uses: actions/checkout@")
-    assert checkouts == 5
+    assert checkouts == len(JOBS)
     assert WORKFLOW.count("persist-credentials: false") == checkouts
 
 
@@ -278,6 +294,103 @@ def test_the_release_attaches_the_compose_file_and_its_pinned_copy() -> None:
     assert "outputs:\n      digest: ${{ steps.build.outputs.digest }}" in job("publish-proxy")
 
 
+# --- the brievie image (the two-container form) -------------------------------------
+
+
+def test_the_brievie_job_has_the_rights_of_publish_and_nothing_wider() -> None:
+    assert permissions("publish") == {
+        "contents: read",
+        "packages: write",
+        "id-token: write",
+        "attestations: write",
+    }
+    assert permissions("publish-brievie") == permissions("publish")
+    assert permissions("scan-brievie") == {"contents: read"}
+    for name in JOBS:
+        if name != "release":
+            assert permissions(name) <= permissions("publish"), name
+    assert permissions("release") == {"contents: write"}
+
+
+def test_the_brievie_image_is_built_from_the_pushed_backend_digest() -> None:
+    brievie = job("publish-brievie")
+    assert "file: deploy/Dockerfile.brievie" in brievie
+    assert "BACKEND=${{ env.IMAGE }}@${{ needs.publish.outputs.digest }}" in brievie
+    assert "VERSION=${{ env.VERSION }}" in brievie
+    assert "linux/amd64,linux/arm64" in brievie
+    assert "push-by-digest=true" in brievie
+    assert "provenance: false" in brievie
+    assert "BRIEVIE_IMAGE: ghcr.io/${{ github.repository_owner }}/brievie\n" in WORKFLOW
+
+
+def test_every_build_of_the_brievie_image_names_its_backend() -> None:
+    """Without BACKEND the Dockerfile's default `brievie/backend:ci` would be looked up on
+    Docker Hub, a name Brievie does not own."""
+    for text in (WORKFLOW, CI):
+        for match in re.finditer(r"Dockerfile\.brievie", text):
+            # The step that names the file also passes BACKEND (hadolint only lints it).
+            step = text[text.rfind("- name:", 0, match.start()) :]
+            step = step[: step.find("- name:", 1) if "- name:" in step[1:] else len(step)]
+            if "hadolint" in step:
+                continue
+            assert "BACKEND=" in step, step
+    scan = job("scan-brievie")
+    assert "setup-buildx-action" not in scan  # the local backend tag must stay visible
+    assert scan.count("--build-arg BACKEND=brievie/backend:release-scan ") == 1
+    assert scan.count("docker build --file deploy/Dockerfile ") == 1
+    assert scan.count("docker build --file deploy/Dockerfile.brievie ") == 1
+
+
+def test_the_brievie_image_is_scanned_on_both_architectures_before_a_push() -> None:
+    scan = job("scan-brievie")
+    assert "ubuntu-latest" in scan
+    assert "ubuntu-24.04-arm" in scan
+    assert "runs-on: ${{ matrix.runner }}" in scan
+    assert "image-ref: brievie/brievie:release-scan" in scan
+    assert "trivyignores: .trivyignore.yaml" in scan
+    assert "docker push" not in scan
+    brievie = job("publish-brievie")
+    tagging = brievie.index("imagetools create")
+    for platform in ("linux/amd64", "linux/arm64"):
+        assert brievie.index(f"TRIVY_PLATFORM: {platform}") < tagging, platform
+    pushed = "image-ref: ${{ env.BRIEVIE_IMAGE }}@${{ steps.build.outputs.digest }}"
+    assert brievie.count(pushed) == 2
+    assert 'imagetools create --tag "$BRIEVIE_IMAGE:$VERSION" "$BRIEVIE_IMAGE@$DIGEST"' in brievie
+    assert 'imagetools inspect "$BRIEVIE_IMAGE:$VERSION"' in brievie
+    assert brievie.index('test "$tagged" = "$DIGEST"') < brievie.index("attest-build-provenance")
+    assert "subject-name: ${{ env.BRIEVIE_IMAGE }}" in brievie
+    assert "push-to-registry: true" in brievie
+
+
+def test_the_three_images_are_scanned_before_they_are_pushed() -> None:
+    scans = {
+        "brievie/backend:release-scan": job("scan"),
+        "brievie/proxy:release-scan": job("scan"),
+        "brievie/brievie:release-scan": job("scan-brievie"),
+    }
+    for image, block in scans.items():
+        assert f"image-ref: {image}" in block, image
+    for name in PUBLISHERS:
+        block = job(name)
+        assert block.count('exit-code: "1"') == 2, name
+        assert block.count("trivyignores: .trivyignore.yaml") == 2, name
+        tagging = block.index("imagetools create")
+        assert all(m.start() < tagging for m in re.finditer("aquasecurity/trivy-action@", block))
+        assert "actions/attest-build-provenance@" in block, name
+        assert "provenance: false" in block, name
+
+
+def test_the_ci_image_job_lints_builds_and_scans_the_brievie_image() -> None:
+    image = job("image", CI)
+    assert "dockerfile: deploy/Dockerfile.brievie" in image
+    build = image.index("--file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:scan")
+    assert image.index("docker build --file deploy/Dockerfile --tag brievie/backend:scan") < build
+    scan = image.index("image-ref: brievie/brievie:scan")
+    assert build < scan
+    assert image[scan:].split("- name:", 1)[0].count("trivyignores: .trivyignore.yaml") == 1
+    assert "setup-buildx-action" not in image
+
+
 def test_the_compose_file_of_the_repository_is_checked_with_the_release(release: Path) -> None:
     assert check(release, "--tag", f"v{version()}").returncode == 0
 
@@ -322,29 +435,67 @@ def test_a_revision_in_the_set_of_its_layout_passes(release: Path) -> None:
 TWO_FILE = "deploy/brievie/docker-compose.yml"
 
 
+MOVE_FILE = "deploy/brievie/docker-compose.move.yml"
+
+
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
 @pytest.mark.parametrize(("revision", "returncode"), [("2", 0), ("1", 1), ("3", 1)])
-def test_the_two_container_file_is_checked_against_its_own_set(
-    release: Path, revision: str, returncode: int
+def test_the_two_container_files_are_checked_against_their_own_set(
+    release: Path, name: str, revision: str, returncode: int
 ) -> None:
-    two = release / TWO_FILE
-    two.parent.mkdir(parents=True, exist_ok=True)
-    two.write_text(
-        f'services:\n  brievie:\n    environment:\n      BRIEVIE_COMPOSE_REVISION: "{revision}"\n'
-    )
+    two = release / name
+    text = two.read_text()
+    assert 'BRIEVIE_COMPOSE_REVISION: "2"' in text
+    two.write_text(text.replace('REVISION: "2"', f'REVISION: "{revision}"'))
     done = check(release)
     assert done.returncode == returncode, done.stderr
     if returncode:
-        assert TWO_FILE in done.stderr
+        assert name in done.stderr
         assert "'two'" in done.stderr
 
 
-def test_the_two_container_file_must_name_its_revision(release: Path) -> None:
-    two = release / TWO_FILE
-    two.parent.mkdir(parents=True, exist_ok=True)
-    two.write_text("services:\n  brievie:\n    image: x\n")
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+def test_the_two_container_files_must_name_their_revision(release: Path, name: str) -> None:
+    two = release / name
+    two.write_text(re.sub(r"^.*BRIEVIE_COMPOSE_REVISION.*\n", "", two.read_text(), flags=re.M))
     done = check(release)
     assert done.returncode == 1
-    assert TWO_FILE in done.stderr
+    assert name in done.stderr
+
+
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+def test_both_two_container_files_name_the_release_version(release: Path, name: str) -> None:
+    """`./brievie move` refuses a moving variant on another version, and a user's file names
+    the image it starts: both follow pyproject.toml."""
+    assert f"ghcr.io/stijnvandepol/brievie:{version()} " in (ROOT / name).read_text()
+    two = release / name
+    two.write_text(two.read_text().replace(f"/brievie:{version()} ", "/brievie:9.9.9 ", 1))
+    done = check(release)
+    assert done.returncode == 1
+    assert name in done.stderr
+    assert "9.9.9" in done.stderr
+
+
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+def test_a_two_container_file_names_the_brievie_image_once(release: Path, name: str) -> None:
+    two = release / name
+    text = two.read_text()
+    line = next(x for x in text.splitlines() if "/brievie:" in x)
+    two.write_text(text.replace(line, line + "\n" + line.replace("image:", "# image:"), 1))
+    assert check(release).returncode == 0  # a comment is no image line
+    other = "    image: ghcr.io/stijnvandepol/brievie-backend:" + version()
+    two.write_text(text.replace(line, other))
+    done = check(release)
+    assert done.returncode == 1
+    assert name in done.stderr
+
+
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+def test_a_missing_two_container_file_fails_the_check(release: Path, name: str) -> None:
+    (release / name).unlink()
+    done = check(release)
+    assert done.returncode == 1
+    assert name in done.stderr
 
 
 def test_the_accepted_revisions_must_stay_a_literal(release: Path) -> None:
