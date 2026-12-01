@@ -4079,3 +4079,38 @@ phase fails `entry` runs `prepare_server --phase check --thaw` as `init`.
   (`restore.only_read_only_parents`). The restore itself gives Caddy's volume to Caddy
   (`restore.settle_caddy_volume`) before it says it succeeded, so an interrupted one-off leaves
   nothing that the next start's ownership step (which skips a root that looks right) would miss.
+
+### Moving a nine-service install, and the old key copies (plan T9, 2026-12-01)
+
+- **The moving variant** (`deploy/brievie/docker-compose.move.yml`) is the user's file plus
+  four lines that mount `secrets-api`, `-keeper`, `-init` and `-intake` at
+  `/legacy-keys/<role>`, and their four names; `tests/test_two_move_file.py` holds it equal to
+  the user's file otherwise.
+- **The wipe (`apps.installer.legacy_keys`) comes last** in a start: after the gate, the
+  emergency back-up and the ownership pass, never on a refusal, never in a one-off. It runs only
+  when `entry` itself sees all eight vault files as regular, non-empty files (by name; the key
+  step's `ok` alone is not taken for it). It removes regular files and links (unlinked, never
+  followed) whose name is in `VAULT_NAMES`, **and the old `init-secrets`' own temporary files**
+  (`.<name>.tmp-<16 hex>`, which hold a key when a write was interrupted); anything else stays,
+  and a directory with such a name keeps the marker away. A role directory counts only when it
+  is a mount point. A wipe that fails is said by its errno and tried at the next start; it never
+  stops the start (an exit would make `restart: unless-stopped` run the gate again and again).
+- **The marker `/vault/legacy-wiped`** is written when all four were mounted and hold no key;
+  `entry` publishes it at every start as `/run/brievie/flags/legacy-wiped` (`0644`, empty).
+  **It goes again when the old form ran since**: the old `init-secrets` gives the vault to 10001
+  at every start and fills the role volumes again, so before the key step gives the vault back
+  to root, a vault directory not owned by root drops the marker. Without it, going back to the
+  old file and then moving with the plain file would leave copies the admin is not told about.
+- **An adoption is marked at once** (outcome `adopt`, complete vault): its data come from a
+  `./brievie` install, which kept its keys in `deploy/.env` and never had role volumes, so it
+  has nothing to wipe; without this its admin would be told about copies that never existed, for
+  ever (the update history of a wrapper install holds versions before 0.6.0). A nine-service
+  install always has a recorded version, so its move is an `update`.
+- **The admin check `old_key_copies`** (warning, on the page "Van buiten bereikbaar"; the web
+  holds its sentence as for every check there) shows in the two-container form while the flag is
+  absent and `ServerUpdate.from_version` holds a version before 0.6.0
+  (`status.FIRST_TWO_CONTAINER_VERSION`). A server that began in two containers is never told.
+- **`update-releases.py --layout two`:** the slow release's `min_upgrade_from` is the installed
+  one, so `two-switch` stops a move from the nine-service form while it migrates (spec S 7.5,
+  "after the re-own but before a migration finished"); `two-update` is unchanged by it (it
+  reaches the slow release from the good one, and the failing one stays a jump too large).
