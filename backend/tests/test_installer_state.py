@@ -82,8 +82,8 @@ def test_a_state_is_one_plain_word_never_a_value_or_a_path(tmp_path: Path, value
 def test_a_link_in_place_of_the_state_is_refused(tmp_path: Path) -> None:
     (tmp_path / "elsewhere").write_text("")
     (tmp_path / "state").symlink_to(tmp_path / "elsewhere")
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=r"symbolic links|Too many levels"):
         StateFile(tmp_path / "state").write(READY)
-    with pytest.raises(OSError):
+    with pytest.raises(OSError, match=r"symbolic links|Too many levels"):
         start_state.prepare(tmp_path / "state", 10007, chown=lambda *_: None)
     assert (tmp_path / "elsewhere").read_text() == ""

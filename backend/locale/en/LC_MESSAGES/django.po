@@ -2144,6 +2144,10 @@ msgid "Gebruik: init_secrets [--import <bestand>]"
 msgstr "Usage: init_secrets [--import <file>]"
 
 #: apps/installer/management/commands/prepare_server.py
+msgid "--thaw hoort bij --phase check."
+msgstr "--thaw goes with --phase check."
+
+#: apps/installer/management/commands/prepare_server.py
 msgid "prepare_server draait als schema-eigenaar (BRIEVIE_DB_ROLE=owner)."
 msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
@@ -2225,6 +2229,19 @@ msgstr "The new version could not be recorded. The database stays read-only; sta
 msgid "Brievie %(version)s is klaar om te starten."
 msgstr "Brievie %(version)s is ready to start."
 
+#: apps/installer/prepare.py
+msgid "De back-up vóór het bijwerken is niet gemaakt: de controle ontbreekt."
+msgstr "The back-up before the update was not made: the check is missing."
+
+#: apps/installer/prepare.py
+msgid "De database is niet bereikbaar."
+msgstr "The database cannot be reached."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "Er is geen back-up %(label)s, dus er wordt niets bijgewerkt. Er is niets veranderd."
+msgstr "There is no back-up %(label)s, so nothing is updated. Nothing was changed."
+
 #: apps/installer/restore_install.py
 msgid "Brievie draait nog. Stop eerst de services die de database gebruiken: docker compose stop api worker intake keeper caddy. Er is niets veranderd."
 msgstr "Brievie is still running. First stop the services that use the database: docker compose stop api worker intake keeper caddy. Nothing has changed."
@@ -2287,6 +2304,10 @@ msgstr "A password file cannot be used (%(code)s)."
 #: apps/installer/runtime.py
 msgid "De wachtwoorden van de database ontbreken."
 msgstr "The database passwords are missing."
+
+#: apps/installer/runtime.py
+msgid "Deze stap heeft geen beheerder van de database."
+msgstr "This step has no administrator of the database."
 
 #: apps/installer/runtime.py
 #, python-format

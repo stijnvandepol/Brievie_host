@@ -6,8 +6,11 @@ import pytest
 from django.core.management import call_command
 from pytest_django import Settings
 
+from apps.backup import services as backup_services
 from apps.backup.envcopy import _leaks
+from apps.backup.errors import BackupError
 from apps.installer import runtime
+from apps.installer.prepare import Phase
 from apps.installer.settings_copy import settings_copy_text
 from apps.updates.release import parse_release
 
@@ -115,7 +118,7 @@ def init_environ() -> dict[str, str]:
 
 @pytest.mark.parametrize("phase", ["check", "migrate"])
 def test_the_phases_of_init_are_built_from_inits_files_and_make_no_back_up(
-    settings: Settings, monkeypatch: pytest.MonkeyPatch, phase: str
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, phase: Phase
 ) -> None:
     settings.DATABASE_SUPERUSER = {
         "USER": "postgres",
@@ -129,7 +132,7 @@ def test_the_phases_of_init_are_built_from_inits_files_and_make_no_back_up(
         raise AssertionError("init made a back-up")
 
     for name in ("run_update_safety", "run_update_fallback", "initialise_destination"):
-        monkeypatch.setattr(runtime.backup_services, name, touched)
+        monkeypatch.setattr(backup_services, name, touched)
     deps = runtime.build_deps(init_environ(), lambda _l: None, lambda _l: None, phase=phase)
     # init has no restic password and may not write the keeper's back-up folder: the
     # back-up and the folder's preparation are the keeper's phase.
@@ -149,9 +152,7 @@ def test_the_keepers_phase_is_built_without_a_superuser_or_owner_password(
         deps.connect("postgres")
 
 
-@pytest.mark.parametrize(
-    ("layout", "mount"), [("two", "/update-backup"), ("services", "/backup")]
-)
+@pytest.mark.parametrize(("layout", "mount"), [("two", "/update-backup"), ("services", "/backup")])
 def test_the_fallback_of_an_update_goes_to_the_volume_of_its_layout(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, layout: str, mount: str
 ) -> None:
@@ -168,10 +169,10 @@ def test_the_fallback_of_an_update_goes_to_the_volume_of_its_layout(
         return "folder"
 
     def fallback_run(*, label: str) -> object:
-        raise runtime.BackupError("backup_failed")
+        raise BackupError("backup_failed")
 
-    monkeypatch.setattr(runtime.backup_services, "initialise_destination", initialise)
-    monkeypatch.setattr(runtime.backup_services, "run_update_fallback", fallback_run)
+    monkeypatch.setattr(backup_services, "initialise_destination", initialise)
+    monkeypatch.setattr(backup_services, "run_update_fallback", fallback_run)
     assert runtime.backup_for(layout)("pre-update-0.5.0").ok is False
     assert seen == [(mount, True)]
 
