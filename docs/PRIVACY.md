@@ -424,11 +424,22 @@ for it; see the table above.
 
 The master key unlocks every document. Without it the files cannot be read: keep a copy in
 a safe place, apart from the back-up of the data. With `./brievie` it is `BRIEVIE_MASTER_KEY`
-in `deploy/.env`. With only a compose file it is made on the first start and kept as a file in
-the Docker volumes `secrets` and `secrets-api` (mode 0400, on the same disk as the data); it
-is no variable of any container, so not in `docker inspect`, `docker compose config`, a log or
-a process list, and the keeper (back-ups) has no copy. A theft of the disk or of a back-up
+in `deploy/.env`. With only a compose file it is made on the first start and kept as a file:
+in the two-container file (section 24 of `docs/SELFHOST.md`) in the vault, the Docker volume
+`secrets` (directory 0700 and files 0400 of root, on the same disk as the data). At every start
+the api, the worker and `intake` each get a copy in memory (`/run/brievie/keys/<process>`,
+only their own files, gone when the container stops); the keeper (back-ups), Caddy and the
+`parser` that reads strangers' files get none. In the nine-service file it is in the volumes
+`secrets` and `secrets-api` (mode 0400). It is no variable of any container, so not in
+`docker inspect`, `docker compose config`, a log or a process list.
+A theft of the disk or of a back-up
 exposes what `deploy/.env` exposed before: the disk holds the key next to the data, a back-up
 does not hold it. The recovery sheet (a server admin downloads it in the web interface after
 typing the password again, never cached, recorded in the log) is the other copy; the key goes
 over https to the browser of that admin, as the sheet file next to a checkout did before.
+
+The vault of the two-container file is mounted, as long as Brievie runs, in a container that
+has a network and a root process (the supervisor). That root process takes no input and no
+service runs as root, but a flaw in the Linux kernel that turns a service into root would give
+it every key, where in the nine-service file it gave the keys of one container. This is
+recorded as an accepted risk (`docs/DECISIONS.md`, "Brievie in two containers").

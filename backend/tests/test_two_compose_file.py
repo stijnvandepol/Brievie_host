@@ -181,3 +181,48 @@ def test_the_ci_override_changes_the_image_and_the_names_only() -> None:
     assert "ports" not in body
     assert "cap_" not in body
     assert "volumes" not in body
+
+
+# --- the file in SELFHOST (plan T12) -------------------------------------------------------
+
+SELFHOST = (ROOT / "docs" / "SELFHOST.md").read_text()
+INSTALL = SELFHOST.split("\n## 24. ", 1)[1].split("\n## ", 1)[0]
+
+
+def test_selfhost_shows_this_file_byte_for_byte() -> None:
+    """Section 24 shows the file a user pastes, but for the version: the page names the
+    release that carries the image, the file the backend's version until then (as the spec)."""
+    blocks = [block[len("yaml\n") :] for block in INSTALL.split("```")[1::2]]
+    blocks = [block for block in blocks if block.startswith("# Brievie. Paste this file")]
+    version = re.compile(r"brievie:\d+\.\d+\.\d+ ")
+    assert len(blocks) == 1, "section 24 shows the two-container file once, as ```yaml"
+    assert version.sub("brievie:X ", blocks[0]) == version.sub("brievie:X ", TEXT), (
+        "docs/SELFHOST.md section 24 must show deploy/brievie/docker-compose.yml as it is"
+    )
+
+
+def test_selfhost_names_the_two_container_file_first() -> None:
+    # The new form is the way to install; the nine-service file is the legacy one.
+    assert "deploy/brievie/docker-compose.yml" in INSTALL
+    assert INSTALL.index("deploy/brievie/docker-compose.yml") < INSTALL.index(
+        "deploy/compose/docker-compose.yml"
+    )
+    assert "BRIEVIE_HTTPS_PORT" in INSTALL
+    assert "8443" in INSTALL
+    assert "uid 10001" in INSTALL
+    assert "BRIEVIE_SCAN_GID" in INSTALL
+    assert "docker compose logs brievie" in INSTALL
+
+
+def paragraphs(text: str) -> list[str]:
+    """The prose of a section: fenced blocks left out, one string per paragraph or item."""
+    prose = "".join(text.split("```")[0::2])
+    return [part for part in re.split(r"\n\s*\n|\n(?=\s*[-|0-9]+[.)]? )", prose) if part.strip()]
+
+
+def test_every_nas_line_of_the_install_says_it_was_not_tried() -> None:
+    # Nobody has run Brievie on such hardware or such a screen yet (spec S 8, plan T12).
+    moving = SELFHOST.split("\n## 24a. ", 1)[1].split("\n## ", 1)[0]
+    for part in paragraphs(INSTALL) + paragraphs(moving):
+        if re.search(r"synology|portainer|unraid|container manager|dsm\b", part, re.I):
+            assert "Niet getest" in part, part

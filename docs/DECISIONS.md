@@ -4142,3 +4142,82 @@ phase fails `entry` runs `prepare_server --phase check --thaw` as `init`.
   last lines of a start stay the address, the back-up and the sheet. `update` refuses a
   version whose tag has no `deploy/docker-compose.yml` right after the plan, before the typed
   word, the build or the marker.
+
+### The two-container form becomes the way to install (plan T12, 2026-12-02)
+
+From 0.6.0 `docs/SELFHOST.md` section 24 shows the two-container file
+(`deploy/brievie/docker-compose.yml`) as the install, section 24a the move from both older
+forms, and README, `docs/SPEC.md` S 11, `docs/PRIVACY.md` and the changelog follow.
+
+**The accepted risks (spec S 12, word for word):**
+
+1. The vault lives in a container with a network and a root process (S 3.7).
+2. Process boundaries are Linux users, not containers; `/tmp` and the network namespace
+   are shared (S 4).
+3. The intake process can reach the internet (S 4).
+4. The keeper can change or remove sealed page files, not read them (S 3.3).
+5. Every process can reach PostgreSQL's port; the passwords are what protects it (S 4).
+6. PostgreSQL restarts a few times on the very first start (S 3.8).
+
+**The owner's questions O1 to O6.** Not answered yet. What is built follows the recommended
+answer of the spec; each is **voorlopig, wacht op antwoord eigenaar**, and changes here (and in
+the code where named) once the owner answers.
+
+- **O1, image name** (voorlopig, wacht op antwoord eigenaar): a new package
+  `ghcr.io/stijnvandepol/brievie`, made public once by the owner. Not `brievie-backend` with
+  another entrypoint: the old files rely on that image's `USER` and default command.
+- **O2, the keeper and the documents** (voorlopig, wacht op antwoord eigenaar): accepted that
+  the keeper can change or remove sealed page files but not read them (risk 4). The other
+  choice, one uid for api, worker and intake with a read-only group for the keeper, is not
+  built.
+- **O3, a kernel without seccomp filters** (voorlopig, wacht op antwoord eigenaar): refuse to
+  parse. One constant, `apps.parser.server.WITHOUT_FILTER = "refuse"`; the other answer is
+  `"uid_only"` (plan T5 above). Recommended only if a Synology test shows the filter works.
+- **O4, how long the old form lives** (voorlopig, wacht op antwoord eigenaar): `./brievie` and
+  the nine-service file are removed one release later (0.7.0), plan T14.
+- **O5, a strict variant for offices** (voorlopig, wacht op antwoord eigenaar): later and
+  optional (the parser or intake as a third container); not in 0.6.0.
+- **O6, the first start of PostgreSQL** (voorlopig, wacht op antwoord eigenaar): the few
+  restarts are accepted (risk 6); no line that makes it wait.
+
+**What T1 measured** (above, "Brievie in two containers"): PID 1 keeps `KILL SETGID SETUID`
+(`CapEff` = `CapPrm` = `e0`), the bounding set stays the container's six (`eb`) because
+dropping it needs `CAP_SETPCAP`, and `no_new_privs` keeps every exec from regaining the three;
+each service has its own uid and gid and no capability; `docker stop` takes seconds with
+`S6_SERVICES_GRACETIME=60000` and `S6_KILL_GRACETIME=3000`, and the user's file has
+`stop_grace_period: 70s`.
+
+**The uids** (spec S 3.3, `deploy/brievie/ids`, `apps.common.ids`): `keeper` 10001, `api`
+10002, `worker` 10003, `intake` 10004, `caddy` and `publish` 10005, `parser` 10006, `init`
+10007; groups `data` 10010, `web` 10011, `parse` 10012, `authority` 10013; PostgreSQL 999.
+**The keeper keeps 10001** because what carries that number lies outside Brievie's volumes:
+the user's back-up folder, the files of a remote back-up's secrets and the scan share's group.
+Brievie can re-own its own volumes, not a NAS share, an SMB or NFS mount or a USB disk, and
+SELFHOST has always told users "owner uid 10001". So that sentence stays true, and the
+documents volume (Brievie's own) is the one that changes owner (to `api:data`).
+
+**The legacy period.** In 0.6.0 `./brievie` and the nine-service file still work with the same
+code and CI jobs, and get no new feature; `./brievie start` and `update` say they end. The
+release after removes them (plan T14, after O4).
+
+**Rulings of the docs.**
+
+- The fenced block in SELFHOST equals `deploy/brievie/docker-compose.yml` but for the version
+  (`tests/test_two_compose_file.py`, as the spec's block): the page names 0.6.0, the first
+  release with the image, while the file keeps the backend's version until the release bumps
+  it. The moving variant's four lines and the move's commands (`--remove-orphans` both ways,
+  `ownership --legacy`, `docker volume rm` of the four old volumes, `./brievie move`) are held by
+  `tests/test_two_move_file.py`; every paragraph of sections 24 and 24a that names Synology,
+  Portainer, Unraid or Container Manager says "Niet getest".
+- The 0.6.0 changelog lines stand under `[Onuitgebracht]`: the newest released heading must
+  equal `pyproject.toml` (`test_version.py`, `release-check.py`), and the version is bumped by
+  the release, not here.
+- The new section is numbered 24a, so every pointer to sections 21, 24 and 25 (wrapper,
+  `.env.example`, changelog) stays right. The nine-service text stays in section 24 as a labelled
+  legacy part: its restore lines are still tested against SELFHOST.
+- External access stays the user's own tool (VPN, tunnel, proxy), outside Brievie; the move
+  leaves it as it is, and SPEC S 11 no longer lists `cloudflared` as a Brievie container.
+- The secret files of a remote back-up in this form (a host folder mounted read-only at
+  `/run/backup-secrets`, `..._FILE` under `environment:`) are documented but not proven in CI.
+- The two-container file is not yet attached to a release as an asset (the release workflow
+  attaches the nine-service file); SELFHOST points to the file at the release's tag.
