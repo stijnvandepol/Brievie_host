@@ -517,22 +517,53 @@ jobs:
           docker build --file deploy/Dockerfile --tag brievie/backend:ci .
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
             --tag brievie/brievie:ci .
-      - name: Start it with the security options of the compose file
+      # The volumes of the user's file that the key step needs (S 8), empty: the first start
+      # makes the keys. Two planted values stand for a setup token and a back-up password;
+      # two-check.sh asserts they reach only the api and the keeper.
+      - name: Start it with the security options and the volumes of the compose file
+        env:
+          PLANTED_TOKEN: two-proof-planted-setup-token-0123
+          PLANTED_REST_PASSWORD: two-proof-planted-rest-password-0123
         run: |
           docker run --detach --name two-proof --read-only \
             --tmpfs /run:exec,mode=0755 --tmpfs /tmp:mode=1777 \
             --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
             --cap-add SETUID --cap-add SETGID --cap-add KILL \
-            --security-opt no-new-privileges:true brievie/brievie:ci
-      - name: Capabilities and uids per process, the read-only root, another uid's file, the stop
+            --security-opt no-new-privileges:true \
+            --env BRIEVIE_COMPOSE_REVISION=2 \
+            --env BRIEVIE_SETUP_TOKEN="$PLANTED_TOKEN" \
+            --env BRIEVIE_BACKUP_REST_PASSWORD="$PLANTED_REST_PASSWORD" \
+            --volume two-proof-secrets:/vault \
+            --volume two-proof-secrets-postgres:/out/postgres \
+            --volume two-proof-documents:/data/documents \
+            --volume two-proof-backup-config:/data/backup-config \
+            --volume two-proof-pgdata:/var/lib/postgresql:ro \
+            brievie/brievie:ci
+      - name: Capabilities, uids, keys and environments per process, the read-only root, two starts
+        env:
+          PLANTED_TOKEN: two-proof-planted-setup-token-0123
+          PLANTED_REST_PASSWORD: two-proof-planted-rest-password-0123
         run: .github/scripts/two-check.sh proof two-proof
+      - name: Never a key over existing data (database without vault; no pgdata mount)
+        run: .github/scripts/two-check.sh refusals brievie/brievie:ci
       - name: Container log on failure
         if: failure()
-        # The proof container holds no key; its log is the supervisor's and the probes'.
-        run: docker logs two-proof 2>&1 | tail -n 100
+        # The log holds counts and sentences only; compose-secrets-check.sh two asserts it
+        # holds no vault value.
+        run: |
+          for name in two-proof two-refuse two-nopg; do
+            echo "== $name"; docker logs "$name" 2>&1 | tail -n 60 || true
+          done
       - name: Stop
         if: always()
-        run: docker rm --force two-proof || true
+        run: |
+          docker rm --force two-proof two-refuse two-nopg || true
+          docker volume rm two-proof-secrets two-proof-secrets-postgres two-proof-documents \
+            two-proof-backup-config two-proof-pgdata two-refuse-pgdata || true
+          for name in two-refuse two-nopg; do
+            docker volume rm "$name-secrets" "$name-secrets-postgres" "$name-documents" \
+              "$name-backup-config" || true
+          done
 
   # The way a user installs it: fresh secrets, build the images, start everything.
   stack:
@@ -861,6 +892,16 @@ jobs:
           BRIEVIE_ADOPT_VERSION="$(cat "$RUNNER_TEMP/version.txt")" \
             $COMPOSE --env-file deploy/.env up -d --wait --wait-timeout 600
           test "$(docker inspect "$($COMPOSE ps -aq init)" --format '{{.State.ExitCode}}')" = 0
+      - name: Taking the data over made its back-up first, and recorded the version
+        run: |
+          set -euo pipefail
+          version="$(cat "$RUNNER_TEMP/version.txt")"
+          $COMPOSE logs --no-color init | grep -q "eerst een back-up (pre-adopt-$version)"
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select status from backup_backuprun where label = 'pre-adopt-$version'")" = succeeded
+          test "$(sql "select version from updates_installedversion")" = "$version"
+          # The freeze is lifted again.
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
       - name: The same server answers with the same authority, pages and device
         run: |
           set -euo pipefail

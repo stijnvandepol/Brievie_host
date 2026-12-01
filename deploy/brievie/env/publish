@@ -1,0 +1,2 @@
+# publish copies the CA (spec S 3.3): nothing from the container's environment.
+# Fixed values (the image's, strict secret files) come from entry.py; it has no key.

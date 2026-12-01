@@ -12,7 +12,7 @@ from urllib.parse import quote, urlsplit, urlunsplit
 
 MAX_SECRET_FILE_BYTES = 4096
 STRICT_FLAG = "BRIEVIE_STRICT_SECRET_FILES"
-CODES = ("unreadable", "link", "too_large", "not_text", "too_open")
+CODES = ("unreadable", "link", "too_large", "not_text", "too_open", "not_own")
 
 Reader = Callable[[str, bool], bytes]
 
@@ -34,10 +34,20 @@ class SecretMissingError(Exception):
         self.name = name
 
 
-def read_file(path: str, strict: bool) -> bytes:
-    """Reads a small regular file that is not a link; `strict` also refuses group/other access."""
+def read_file(
+    path: str,
+    strict: bool,
+    *,
+    lstat: Callable[[str], os.stat_result] = os.lstat,
+    euid: Callable[[], int] = os.geteuid,
+) -> bytes:
+    """Reads a small regular file that is not a link. `strict` also refuses group/other
+    access and a file whose owner is not the reading process (`not_own`): in the
+    two-container form each process's key files are its own, so a key of another uid is a
+    placement gone wrong. Root is exempt (the old form's `admin` reads the vault as root,
+    and root reads every file anyway)."""
     try:
-        info = os.lstat(path)
+        info = lstat(path)
     except OSError as error:
         raise SecretFileError("unreadable", path) from error
     if stat.S_ISLNK(info.st_mode):
@@ -48,6 +58,8 @@ def read_file(path: str, strict: bool) -> bytes:
         raise SecretFileError("too_large", path)
     if strict and info.st_mode & 0o077:
         raise SecretFileError("too_open", path)
+    if strict and (reader := euid()) != 0 and info.st_uid != reader:
+        raise SecretFileError("not_own", path)
     try:
         with open(path, "rb") as handle:
             return handle.read(MAX_SECRET_FILE_BYTES + 1)

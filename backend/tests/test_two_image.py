@@ -113,18 +113,26 @@ def test_services_are_user_bundle_entries_not_the_deprecated_place() -> None:
     assert "COPY deploy/brievie/user-bundles.d/ /etc/s6-overlay/user-bundles.d/" in DOCKERFILE
 
 
-def test_every_service_drops_to_its_own_uid_and_groups() -> None:
+def test_every_service_drops_to_its_own_uid_groups_and_environment() -> None:
+    # run-as (apps.installer.entry.become) replaces the environment by the process's own and
+    # execs s6-applyuidgid with the uid, gid and groups of apps.common.ids.
     for service in (BRIEVIE / "s6-rc.d").iterdir():
         assert (service / "type").read_text().strip() == "longrun", service.name
         run = service / "run"
         assert run.stat().st_mode & 0o111, f"{service.name}/run is executable"
-        text = run.read_text()
-        process = service.name.removeprefix("probe-").upper()
-        assert ". /app/deploy/brievie/ids" in text
-        assert (
-            f'exec /command/s6-applyuidgid -u "${process}" -g "${process}" '
-            f'-G "${process}_GROUPS"' in text
-        ), service.name
+        lines = [line for line in run.read_text().splitlines() if line and line[0] != "#"]
+        process = service.name.removeprefix("probe-")
+        assert run.read_text().startswith("#!/bin/sh -e\n"), service.name
+        assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), service.name
+
+
+def test_run_as_is_the_entry_module_under_python_minus_i() -> None:
+    run_as = BRIEVIE / "run-as"
+    assert run_as.stat().st_mode & 0o111
+    text = run_as.read_text()
+    assert text.startswith("#!/opt/venv/bin/python -I\n")
+    assert "from apps.installer.entry import become" in text
+    assert "/command/s6-applyuidgid" in (ROOT / "backend/apps/installer/entry.py").read_text()
 
 
 # --- the numbers ---
@@ -202,9 +210,63 @@ def test_the_proof_job_runs_the_image_with_the_options_of_the_compose_file() -> 
             *[x for cap in ids.CONTAINER_CAPABILITIES for x in ("--cap-add", cap)],
             "--security-opt",
             "no-new-privileges:true",
+            # Plan T3: the revision of the two-container file, two planted values and the
+            # volumes the key step needs (S 8).
+            "--env",
+            "BRIEVIE_COMPOSE_REVISION=2",
+            "--env",
+            "BRIEVIE_SETUP_TOKEN=$PLANTED_TOKEN",
+            "--env",
+            "BRIEVIE_BACKUP_REST_PASSWORD=$PLANTED_REST_PASSWORD",
+            "--volume",
+            "two-proof-secrets:/vault",
+            "--volume",
+            "two-proof-secrets-postgres:/out/postgres",
+            "--volume",
+            "two-proof-documents:/data/documents",
+            "--volume",
+            "two-proof-backup-config:/data/backup-config",
+            # Read-only, only so the start sees a database (DECISIONS: pgdata in brievie).
+            "--volume",
+            "two-proof-pgdata:/var/lib/postgresql:ro",
         ]
     )
     assert ".github/scripts/two-check.sh proof two-proof" in block
+    stop = block.rsplit("- name: Stop", 1)[1]
+    for volume in re.findall(r"--volume (two-proof-[a-z-]+):", block):
+        assert volume in stop, volume
+    assert ".github/scripts/two-check.sh refusals brievie/brievie:ci" in block
+    assert "two-refuse-pgdata" in stop
+
+
+def test_the_refusal_check_covers_a_database_without_keys_and_no_pgdata_mount() -> None:
+    for needle in (
+        "PG_VERSION",
+        "data_without_keys",
+        "pgdata_not_mounted",
+        "/var/lib/postgresql:ro",
+        "RestartCount",
+        "ls -A /vault",
+    ):
+        assert needle in CHECK, needle
+
+
+def test_the_check_asserts_what_task_3_promises() -> None:
+    secrets_check = (ROOT / ".github" / "scripts" / "compose-secrets-check.sh").read_text()
+    for needle in (
+        "placement.PROCESS_FILES",
+        "/proc/{pid}/environ",
+        "/proc/1/environ",
+        "/run/s6/container_environment",
+        "allowed_names",
+        "PLANTED_TOKEN",
+        "vault_digest",
+        "docker start",
+        "compose-secrets-check.sh two",
+    ):
+        assert needle in CHECK, needle
+    for needle in ("docker inspect", "docker logs", "/cmdline", "/run/brievie/env"):
+        assert needle in secrets_check.split("two_check()", 1)[1], needle
 
 
 def test_the_check_asserts_what_task_1_promises() -> None:

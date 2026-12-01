@@ -1,0 +1,17 @@
+#!/opt/venv/bin/python -I
+"""Every run script's last step: `run-as <process> <argv...>` (apps.installer.entry.become).
+
+Root, started by s6: replaces the environment by the process's own (written by `entry`, only
+root reads it), then execs s6-applyuidgid with the process's uid, gid and groups. `-I`
+ignores PYTHON* variables and the script's directory, so the app is put on the path here.
+"""
+
+import sys
+
+sys.path.insert(0, "/app")
+
+from apps.installer.entry import become  # noqa: E402
+
+if len(sys.argv) < 3:
+    sys.exit("usage: run-as <process> <argv...>")
+become(sys.argv[1], sys.argv[2:])

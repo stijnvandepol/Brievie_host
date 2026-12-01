@@ -213,6 +213,9 @@ def build_deps(
         raise ConfigurationError(_("De versiegegevens van dit image kloppen niet.")) from None
     revision_text = environ.get("BRIEVIE_COMPOSE_REVISION", "")
     revision = int(revision_text) if revision_text.isdigit() else 0
+    # The image says which form it is (deploy/Dockerfile.brievie sets "two"); the backend
+    # image of the nine services sets nothing.
+    layout = gate.layout_of(environ.get("BRIEVIE_LAYOUT", ""))
     loader = MigrationLoader(None, ignore_no_migrations=True)
     own = frozenset(
         config.label for config in apps.get_app_configs() if config.name.startswith("apps.")
@@ -224,7 +227,7 @@ def build_deps(
         image=Version.parse(server_version()),
         release=release,
         compose_revision=revision,
-        image_compose_revision=gate.COMPOSE_REVISION,
+        accepted_revisions=gate.accepted_for(layout),
         adopt_version=adopt,
         hostname=environ.get("BRIEVIE_HOSTNAME", ""),
         known_migrations=frozenset(loader.disk_migrations),
@@ -239,6 +242,7 @@ def build_deps(
         preflight=_preflight,
         say=say,
         complain=complain,
+        layout=layout,
     )
 
 
