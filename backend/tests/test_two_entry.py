@@ -555,17 +555,19 @@ def test_a_kernel_without_the_filter_does_not_stop_the_key_step(tmp_path: Path) 
 
 
 def test_the_parsers_socket_directory_is_for_the_parser_and_its_group(tmp_path: Path) -> None:
-    owners: list[tuple[int, int]] = []
+    owners: list[tuple[str, int, int]] = []
 
     def chown(handle: int, uid: int, gid: int) -> None:
-        owners.append((uid, gid))
+        inode = os.fstat(handle).st_ino
+        name = next(p.name for p in (tmp_path / "run").iterdir() if p.stat().st_ino == inode)
+        owners.append((name, uid, gid))
 
     entry.make_socket_directories(tmp_path / "run", chown=chown)
     entry.make_socket_directories(tmp_path / "run", chown=chown)  # a second start
 
     directory = tmp_path / "run" / "parser"
     assert stat.S_IMODE(directory.stat().st_mode) == 0o2750
-    assert owners == [(ids.PARSER, ids.PARSE_GID)] * 2
+    assert owners.count(("parser", ids.PARSER, ids.PARSE_GID)) == 2
 
 
 def test_a_link_in_place_of_the_socket_directory_is_refused(tmp_path: Path) -> None:
@@ -581,3 +583,243 @@ def test_a_refused_start_makes_no_socket_directory() -> None:
     recorder = Recorder(refusal="compose_too_old")
     entry.main([], ENVIRON, recorder.steps())
     assert "socket_directories" not in recorder.calls
+
+
+# --- the services (T6) ---------------------------------------------------------------------
+
+
+def run_directories(tmp_path: Path) -> dict[str, tuple[int, int, int]]:
+    owners: dict[str, tuple[int, int]] = {}
+
+    def chown(handle: int, uid: int, gid: int) -> None:
+        inode = os.fstat(handle).st_ino
+        name = next(p.name for p in (tmp_path / "run").iterdir() if p.stat().st_ino == inode)
+        owners[name] = (uid, gid)
+
+    entry.make_socket_directories(tmp_path / "run", chown=chown)
+    return {
+        name: (*owner, stat.S_IMODE((tmp_path / "run" / name).stat().st_mode))
+        for name, owner in owners.items()
+    }
+
+
+def test_the_run_directories_of_the_services(tmp_path: Path) -> None:
+    assert run_directories(tmp_path) == {
+        "parser": (ids.PARSER, ids.PARSE_GID, 0o2750),
+        # gunicorn gives its socket its own gid, so the directory is the gate: the api and
+        # Caddy's group pass, nobody else (spec S 4).
+        "api": (ids.API, ids.WEB_GID, 0o750),
+        # The CA's public root for the api (publish writes it as the caddy uid).
+        "ca": (ids.CADDY, ids.CADDY, 0o755),
+        # Caddy's own config directory (autosave), on the tmpfs.
+        "caddy-config": (ids.CADDY, ids.CADDY, 0o700),
+    }
+
+
+def test_a_link_in_place_of_the_apis_socket_directory_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "run").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "run" / "api").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(OSError, match=r"symbolic links|Not a directory"):
+        entry.make_socket_directories(tmp_path / "run", chown=lambda *_: None)
+
+
+FULL = {
+    **ENVIRON,
+    "LANG": "C.UTF-8",
+    "BRIEVIE_LAYOUT": "two",
+    "BRIEVIE_HOSTNAME": "brievie.test",
+    "BRIEVIE_PUBLIC_HOSTNAME": "brievie.example.test",
+}
+
+
+def test_the_fixed_values_of_the_api() -> None:
+    api = entry.environment_for("api", {**FULL, "DATABASE_URL": "postgres://elsewhere"}, lists=LISTS)
+    assert api["DATABASE_URL"] == "postgres://brievie_app@postgres:5432/brievie"
+    assert api["BRIEVIE_PROXY_COUNT"] == "1"
+    assert api["BRIEVIE_BEHIND_CADDY"] == "true"
+    assert api["BRIEVIE_COMPOSE_INSTALL"] == "true"
+    # Caddy's data is not the api's: it reads the CA's root from what publish copies.
+    assert api["BRIEVIE_CA_CERT_PATH"] == "/run/brievie/ca/root.crt"
+    # The nine-service file's default, not Django's year (only Caddy sends HSTS).
+    assert api["BRIEVIE_HSTS_SECONDS"] == "0"
+    assert entry.environment_for("api", {**FULL, "BRIEVIE_HSTS_SECONDS": "60"}, lists=LISTS)[
+        "BRIEVIE_HSTS_SECONDS"
+    ] == "60"
+    assert set(api) <= entry.allowed_names("api", lists=LISTS)
+
+
+def test_only_the_api_is_a_compose_install() -> None:
+    holders = {
+        process
+        for process in placement.PROCESS_FILES
+        if "BRIEVIE_COMPOSE_INSTALL" in entry.environment_for(process, FULL, lists=LISTS)
+    }
+    assert holders == {"api"}
+    # The container's own value never reaches a process: the flag is not on any list.
+    with_flag = {**FULL, "BRIEVIE_COMPOSE_INSTALL": "false"}
+    assert entry.environment_for("api", with_flag, lists=LISTS)["BRIEVIE_COMPOSE_INSTALL"] == "true"
+    assert "BRIEVIE_COMPOSE_INSTALL" not in entry.environment_for("worker", with_flag, lists=LISTS)
+
+
+def test_the_database_addresses_per_process() -> None:
+    app = "postgres://brievie_app@postgres:5432/brievie"
+    backup = "postgres://brievie_backup@postgres:5432/brievie"
+    for process in ("worker", "intake"):
+        environment = entry.environment_for(process, FULL, lists=LISTS)
+        assert environment["DATABASE_URL"] == app, process
+        assert "DATABASE_BACKUP_URL" not in environment, process
+    keeper = entry.environment_for("keeper", FULL, lists=LISTS)
+    assert (keeper["DATABASE_URL"], keeper["DATABASE_BACKUP_URL"]) == (app, backup)
+    init = entry.environment_for("init", FULL, lists=LISTS)
+    assert init["BRIEVIE_DB_ROLE"] == "owner"
+    assert init["BRIEVIE_INIT_WRITABLE"] == "true"
+    assert init["DATABASE_OWNER_URL"] == "postgres://brievie_owner@postgres:5432/brievie"
+    assert init["DATABASE_BACKUP_URL"] == backup
+    assert init["DATABASE_SUPERUSER_URL"] == "postgres://postgres@postgres:5432/postgres"
+    for process in ("caddy", "publish", "parser"):
+        environment = entry.environment_for(process, FULL, lists=LISTS)
+        assert not any(name.startswith("DATABASE") for name in environment), process
+
+
+def test_caddy_listens_on_8080_and_8443_and_proxies_to_the_socket() -> None:
+    caddy = entry.environment_for("caddy", FULL, lists=LISTS)
+    assert caddy["BRIEVIE_CADDY_HTTP"] == "8080"
+    assert caddy["BRIEVIE_CADDY_HTTPS"] == "8443"
+    assert caddy["BRIEVIE_API_UPSTREAM"] == "unix//run/brievie/api/api.sock"
+    assert caddy["BRIEVIE_CADDY_ADMIN"] == "off"
+    assert caddy["XDG_DATA_HOME"] == "/caddy-data"
+    assert caddy["XDG_CONFIG_HOME"] == "/run/brievie/caddy-config"
+    assert set(caddy) <= entry.allowed_names("caddy", lists=LISTS)
+
+
+def test_caddy_gets_the_defaults_of_the_nine_service_file() -> None:
+    caddy = entry.environment_for("caddy", {**FULL, "BRIEVIE_TRUSTED_PROXIES": ""}, lists=LISTS)
+    assert caddy["BRIEVIE_PUBLIC_HOST_MATCH"] == "brievie.example.test"
+    assert caddy["BRIEVIE_MAX_BODY_BYTES"] == "2621440"
+    assert caddy["BRIEVIE_MAX_UPLOAD_BYTES"] == "33554432"
+    assert caddy["BRIEVIE_HSTS_SECONDS"] == "0"
+    assert caddy["BRIEVIE_TRUSTED_PROXIES"] == "127.0.0.1/32"
+    without = {k: v for k, v in FULL.items() if k != "BRIEVIE_PUBLIC_HOSTNAME"}
+    caddy = entry.environment_for("caddy", without, lists=LISTS)
+    assert caddy["BRIEVIE_PUBLIC_HOST_MATCH"] == "public-hostname-not-set.invalid"
+    set_ = {**FULL, "BRIEVIE_MAX_UPLOAD_BYTES": "1000", "BRIEVIE_TRUSTED_PROXIES": "10.0.0.0/8"}
+    caddy = entry.environment_for("caddy", set_, lists=LISTS)
+    assert caddy["BRIEVIE_MAX_UPLOAD_BYTES"] == "1000"
+    assert caddy["BRIEVIE_TRUSTED_PROXIES"] == "10.0.0.0/8"
+
+
+def test_publish_copies_from_caddys_data_to_the_api_and_the_keeper() -> None:
+    publish = entry.environment_for("publish", FULL, lists=LISTS)
+    assert publish["BRIEVIE_PUBLISH_PKI"] == "/caddy-data/caddy/pki/authorities/local"
+    assert publish["BRIEVIE_PUBLISH_CA"] == "/run/brievie/ca"
+    assert publish["BRIEVIE_PUBLISH_AUTHORITY"] == "/data/authority"
+    assert publish["BRIEVIE_PUBLISH_OWNER"] == f"{ids.CADDY}:{ids.AUTHORITY_GID}"
+    assert publish["BRIEVIE_PUBLISH_FILE_MODE"] == "0640"
+    assert publish["BRIEVIE_PUBLISH_DIRECTORY_MODE"] == "2750"
+    assert publish["BRIEVIE_PUBLISH_RUN_CADDY"] == "false"
+
+
+def test_the_parser_still_gets_path_and_lang_only() -> None:
+    assert entry.environment_for("parser", FULL, lists=LISTS) == {
+        "PATH": FULL["PATH"],
+        "LANG": "C.UTF-8",
+    }
+
+
+# The scan folder (spec S 8): only intake gets the share's group, and only a real group.
+
+
+@pytest.mark.parametrize(
+    ("value", "gid"),
+    [("100", 100), (" 1000 ", 1000), ("", 100), (None, 100)],
+)
+def test_the_scan_group_is_a_plain_number(value: str | None, gid: int) -> None:
+    environ = dict(FULL) if value is None else {**FULL, "BRIEVIE_SCAN_GID": value}
+    intake = entry.environment_for("intake", environ, lists=LISTS)
+    assert entry.scan_group(intake) == gid
+
+
+@pytest.mark.parametrize(
+    "value",
+    ["0", "abc", "10.0", "-5", "+5", "1e3", "١٠٠", str(ids.WEB_GID), str(ids.PARSE_GID),
+     str(ids.DATA_GID), str(ids.AUTHORITY_GID), str(ids.KEEPER), str(ids.CADDY), "99999999999"],
+)
+def test_a_scan_group_that_is_no_group_or_brievies_own_is_refused(value: str) -> None:
+    intake = entry.environment_for("intake", {**FULL, "BRIEVIE_SCAN_GID": value}, lists=LISTS)
+    assert entry.scan_group(intake) is None
+
+
+def become_intake(
+    tmp_path: Path, *, mounted: bool, gid: str = "100"
+) -> tuple[list[str], dict[str, str]]:
+    root = tmp_path / "env"
+    state = tmp_path / "state"
+    entry.write_environments({**FULL, "BRIEVIE_SCAN_GID": gid}, root=root, lists=LISTS)
+    entry.write_state("ok", state)
+    seen: list[tuple[list[str], dict[str, str]]] = []
+
+    def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+        seen.append((argv, environment))
+
+    entry.become(
+        "intake",
+        ["/app/x"],
+        state=state,
+        root=root,
+        lists=LISTS,
+        execve=execve,
+        is_mount=lambda path: mounted and path == "/scan",
+        sentence=lambda: "sentence",
+    )
+    return seen[0]
+
+
+def test_intake_gets_the_scan_group_when_the_share_is_mounted(tmp_path: Path) -> None:
+    argv, environment = become_intake(tmp_path, mounted=True, gid="1000")
+    row = ids.PROCESSES["intake"]
+    assert argv[argv.index("-G") + 1] == ",".join(str(g) for g in (row.gid, *row.groups, 1000))
+    assert argv[-1] == "/app/x"
+    assert environment["BRIEVIE_SCAN_GID"] == "1000"
+
+
+def test_intake_idles_without_a_scan_folder(tmp_path: Path) -> None:
+    argv, environment = become_intake(tmp_path, mounted=False)
+    assert argv[-2:] == list(entry.IDLE)
+    assert "1000" not in argv[argv.index("-G") + 1]
+    assert environment == {}
+
+
+def test_intake_idles_and_says_why_with_a_wrong_scan_group(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    argv, environment = become_intake(tmp_path, mounted=True, gid=str(ids.WEB_GID))
+    assert argv[-2:] == list(entry.IDLE)
+    assert str(ids.WEB_GID) not in argv[argv.index("-G") + 1].split(",")
+    assert environment == {}
+    assert "sentence" in capsys.readouterr().err
+
+
+def test_the_scan_group_sentence_is_dutch_and_names_the_setting() -> None:
+    sentence = entry.scan_group_sentence()
+    assert "BRIEVIE_SCAN_GID" in sentence
+    assert "scanmap" in sentence
+
+
+def test_another_process_never_gets_the_scan_group(tmp_path: Path) -> None:
+    root = tmp_path / "env"
+    state = tmp_path / "state"
+    entry.write_environments({**FULL, "BRIEVIE_SCAN_GID": "1000"}, root=root, lists=LISTS)
+    entry.write_state("ok", state)
+    for process in ("api", "worker", "keeper", "caddy", "parser", "publish", "init"):
+        seen: list[list[str]] = []
+        entry.become(
+            process,
+            ["/app/x"],
+            state=state,
+            root=root,
+            lists=LISTS,
+            execve=lambda path, argv, environment: seen.append(argv),
+            is_mount=lambda path: True,
+        )
+        assert "1000" not in seen[0][seen[0].index("-G") + 1].split(","), process

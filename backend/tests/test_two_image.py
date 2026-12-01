@@ -117,11 +117,11 @@ def test_every_service_drops_to_its_own_uid_groups_and_environment() -> None:
     # run-as (apps.installer.entry.become) replaces the environment by the process's own and
     # execs s6-applyuidgid with the uid, gid and groups of apps.common.ids.
     for service in (BRIEVIE / "s6-rc.d").iterdir():
-        assert (service / "type").read_text().strip() == "longrun", service.name
+        assert (service / "type").read_text().strip() in ("longrun", "oneshot"), service.name
         run = service / "run"
         assert run.stat().st_mode & 0o111, f"{service.name}/run is executable"
         lines = [line for line in run.read_text().splitlines() if line and line[0] != "#"]
-        process = service.name.removeprefix("probe-")
+        process = service.name
         assert run.read_text().startswith("#!/bin/sh -e\n"), service.name
         assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), service.name
 
