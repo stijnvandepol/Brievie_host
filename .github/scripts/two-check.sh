@@ -7,6 +7,9 @@
 #   two-check.sh keys <container>    plan T3 only: the keys and environments of a running start
 #   two-check.sh refusals <image>    plan T3: never a key over existing data (a database with
 #                                    no vault and no back-up settings; no pgdata mount)
+#   two-check.sh owners <image>      plan T4: volumes of the old form (uid 10001) re-owned per
+#                                    process; a pass stopped halfway (EPERM on the documents
+#                                    root) starts no service and is finished by the next start
 #   two-check.sh parser <container>  plan T5: the parser runs with no key and no socket, the
 #                                    filter works in the image, the api's uid gets answers
 #
@@ -627,10 +630,203 @@ refusals() {
   expect_refusal two-nopg pgdata_not_mounted "pgdata:/var/lib/postgresql:ro"
 }
 
+# --- plan T4: the owners of the volumes ---------------------------------------------------
+
+OWNER_VOLUMES="documents authority backup-config caddy-data update-backup backup secrets"
+
+owners_start() {
+  start_like_the_file two-owners "$1" \
+    --volume two-owners-pgdata:/var/lib/postgresql:ro \
+    --volume two-owners-authority:/data/authority \
+    --volume two-owners-caddy-data:/caddy-data \
+    --volume two-owners-update-backup:/update-backup \
+    --volume two-owners-backup:/backup
+}
+
+wait_state() {
+  local name=$1 want=$2 state=""
+  for _ in $(seq 1 120); do
+    state=$(docker exec "$name" cat /run/brievie/state 2>/dev/null || true)
+    [ "$state" = "$want" ] && return 0
+    sleep 1
+  done
+  fail "$name: state '$state', expected $want"
+}
+
+# Every entry of the volumes as `uid:gid mode type links path -> target`, read by root in a
+# helper container (read-only mounts, no network).
+owners_listing() {
+  local image=$1 mounts=() volume
+  for volume in $OWNER_VOLUMES; do
+    mounts+=(--volume "two-owners-$volume:/v/$volume:ro")
+  done
+  docker run --rm --user 0 --network none --entrypoint find "${mounts[@]}" "$image" /v \
+    -mindepth 1 -printf '%U:%G %m %y %n %p -> %l\n'
+}
+
+# The volumes as the old form leaves them: everything 10001 (Caddy's data root's), owner-only
+# modes, plus what the pass must leave alone: links out of the volume, a hard link, a fifo.
+owners_fill_old_form() {
+  local image=$1 mounts=() volume
+  for volume in $OWNER_VOLUMES; do
+    mounts+=(--volume "two-owners-$volume:/v/$volume")
+  done
+  docker run --rm --user 0 --network none --entrypoint sh "${mounts[@]}" "$image" -euc '
+    D=/v/documents A=/v/authority B=/v/backup-config C=/v/caddy-data U=/v/update-backup K=/v/backup
+    for w in 1 2 3; do for d in $(seq 1 50); do
+      mkdir -p "$D/ws$w/doc$d"
+      for p in 1 2 3 4; do printf sealed > "$D/ws$w/doc$d/$p.page"; done
+    done; done
+    mkdir -p "$D/exports/x" && printf sealed > "$D/exports/x/e.sealed"
+    printf twice > "$D/ws1/twice" && ln "$D/ws1/twice" "$D/ws2/twice"
+    mkfifo "$D/ws1/pipe"
+    printf marked > "$D/ws1/marked"
+    ln -s /backup/keep "$D/ws1/to-backup-file"
+    ln -s /backup "$D/to-backup-dir"
+    printf crt > "$A/root.crt" && printf key > "$A/root.key"
+    printf manifest > "$B/manifest"
+    mkdir -p "$C/caddy/pki/authorities/local"
+    printf key > "$C/caddy/pki/authorities/local/root.key" && printf tool > "$C/caddy/tool"
+    mkdir -p "$U/restic/data" && printf config > "$U/restic/config"
+    printf keep > "$K/keep"
+    chown -R 10001:10001 "$D" "$A" "$B" "$U" "$K"
+    chown -R 0:0 "$C"
+    # Five digits: GNU chmod keeps the setgid bit of a directory for a four-digit mode.
+    find "$D" -type d -exec chmod 00755 {} +
+    find "$D" -type f -exec chmod 0600 {} +
+    chmod 4755 "$D/ws1/marked"
+    chmod 00700 "$A" && chmod 0600 "$A/root.crt" "$A/root.key"
+    chmod 00755 "$C" && chmod 6755 "$C/caddy/tool" && chmod 0600 "$C/caddy/pki/authorities/local/root.key"
+    chmod 00755 "$U" "$U/restic" "$U/restic/data"
+    chmod 00750 "$K" && chmod 0600 "$K/keep"
+  '
+}
+
+# Compares the listing with the rules of spec S 7.3. `stopped`: the documents root is still
+# the old form's, everything below it already the new one's.
+owners_expect() {
+  local image=$1 phase=$2
+  owners_listing "$image" | PHASE=$phase python3 -c '
+import os
+import sys
+
+PHASE = os.environ["PHASE"]
+API, CADDY, KEEPER, DATA, AUTHORITY = 10002, 10005, 10001, 10010, 10013
+problems = []
+
+
+def want(path, owner, mode=None):
+    got_owner, got_mode = entries[path][0], entries[path][1]
+    if got_owner != owner or (mode is not None and got_mode != mode):
+        problems.append(f"{path}: {got_owner} {got_mode}, expected {owner} {mode or ...}")
+
+
+entries = {}
+for line in sys.stdin:
+    left, _, target = line.rstrip("\n").partition(" -> ")
+    owner, mode, kind, links, path = left.split(" ", 4)
+    entries[path] = (owner, mode, kind, int(links), target)
+
+for path, (owner, mode, kind, links, target) in sorted(entries.items()):
+    volume = path.split("/")[2]
+    top = path.count("/") == 2
+    if volume == "documents":
+        if top and PHASE == "stopped":
+            want(path, f"{KEEPER}:{KEEPER}", "755")
+        elif kind == "d":
+            want(path, f"{API}:{DATA}", "2770")
+        elif kind == "f" and links == 1:
+            want(path, f"{API}:{DATA}", "660")
+        elif kind == "f":
+            want(path, f"{KEEPER}:{KEEPER}", "600")  # a hard link: left alone
+        elif kind == "l":
+            if target not in ("/backup/keep", "/backup"):
+                problems.append(f"{path}: a link now points to {target}")
+        elif kind == "p":
+            want(path, f"{KEEPER}:{KEEPER}")
+        else:
+            problems.append(f"{path}: unexpected type {kind}")
+    elif volume == "authority":
+        want(path, f"{CADDY}:{AUTHORITY}", "2750" if kind == "d" else "640")
+    elif volume in ("backup-config", "update-backup"):
+        want(path, f"{KEEPER}:{KEEPER}", "700" if kind == "d" else None)
+    elif volume == "caddy-data":
+        modes = {"/v/caddy-data/caddy/tool": "755", "/v/caddy-data/caddy/pki/authorities/local/root.key": "600"}
+        want(path, f"{CADDY}:{CADDY}", "700" if kind == "d" else modes.get(path))
+    elif volume == "backup":
+        want(path, f"{KEEPER}:{KEEPER}", "750" if kind == "d" else "600")
+    elif volume == "secrets":
+        want(path, "0:0", "700" if kind == "d" else "400")
+
+for needed in ("/v/documents/ws1/to-backup-file", "/v/documents/ws1/pipe", "/v/backup/keep"):
+    if needed not in entries:
+        problems.append(f"{needed} is gone")
+if len([p for p in entries if p.endswith(".page")]) != 600:
+    problems.append("a page file is gone")
+if problems:
+    print("\n".join(problems[:40]), file=sys.stderr)
+    sys.exit(1)
+print(f"owners ({PHASE}): {len(entries)} entries as the rules say")
+' || fail "the owners do not hold ($phase)"
+}
+
+# The volumes and the root as the docker host sees them: `chattr` needs the host's root.
+documents_root() {
+  docker volume inspect --format '{{.Mountpoint}}' two-owners-documents
+}
+
+owners_running_probes() {
+  docker exec "$1" sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null' | tr '\0' ' ' |
+    grep -c /app/deploy/brievie/probe || true
+}
+
+owners() {
+  local image=$1 last
+  # 1. A first start makes the keys (the volumes are empty: a fresh install).
+  owners_start "$image"
+  wait_state two-owners ok
+  docker rm --force two-owners >/dev/null
+  # 2. The volumes as the old form leaves them, and a documents root the kernel refuses to
+  #    re-own: the pass changes everything below it (bottom-up) and stops at the root, as a
+  #    power cut just before the last step would. EPERM stands in for the power cut.
+  owners_fill_old_form "$image"
+  sudo chattr +i "$(documents_root)"
+  owners_start "$image"
+  wait_state two-owners failed:ownership
+  docker logs two-owners 2>&1 | grep -qF "ownership stopped (EPERM)" ||
+    fail "two-owners: the log does not say the pass stopped"
+  sleep 5
+  [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' two-owners)" = "running 0" ] ||
+    fail "two-owners: not up, or restarted"
+  [ "$(owners_running_probes two-owners)" = "0" ] || fail "two-owners: a service started"
+  docker rm --force two-owners >/dev/null
+  owners_expect "$image" stopped
+  # 3. The next start finishes the pass, root last, and starts the services.
+  sudo chattr -i "$(documents_root)"
+  owners_start "$image"
+  wait_state two-owners ok
+  owners_expect "$image" done
+  for _ in $(seq 1 60); do
+    [ "$(owners_running_probes two-owners)" != "0" ] && break
+    sleep 1
+  done
+  [ "$(owners_running_probes two-owners)" != "0" ] || fail "two-owners: no service started"
+  docker rm --force two-owners >/dev/null
+  # 4. Every root right: the next start walks nothing.
+  owners_start "$image"
+  wait_state two-owners ok
+  last=$(docker logs two-owners 2>&1 | grep -F "brievie entry: ownership:" | tail -n 1 || true)
+  [ "$last" = "brievie entry: ownership: 0 changed, 6 volumes already right, 0 left alone" ] ||
+    fail "two-owners: a third start changed something: $last"
+  owners_expect "$image" done
+  echo "two-owners: re-owned, a stopped pass finished by the next start, the third a no-op"
+}
+
 case "${1:-}" in
   proof) proof "${2:?container name}" ;;
   keys) keys "${2:?container name}" ;;
   parser) parser "${2:?container name}" ;;
   refusals) refusals "${2:?image}" ;;
-  *) fail "usage: two-check.sh proof|keys <container> | refusals <image>" ;;
+  owners) owners "${2:?image}" ;;
+  *) fail "usage: two-check.sh proof|keys <container> | refusals|owners <image>" ;;
 esac

@@ -44,6 +44,7 @@ from apps.backup.manifest import (
 from apps.backup.queue import settle_restored_queue
 from apps.backup.services import INSTALLATION_ID_NAME, location_secrets
 from apps.common import crypto
+from apps.installer import ownership
 
 logger = logging.getLogger(__name__)
 
@@ -75,8 +76,9 @@ _DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 _AUTHORITY_FILES = (AUTHORITY_FILE, "root.key", "intermediate.crt", "intermediate.key")
 # A certificate or key of Caddy's authority is a few KiB; anything larger is not one.
 _AUTHORITY_LIMIT = 64 * 1024
-# The uid and gid of the keeper: the restored files are its.
-SERVICE_UID = 10001
+# The fixed paths of the three restored directories, in the order of
+# `_configured_directories`: who owns each comes from `ownership.owner_of`.
+_FIXED_DIRECTORIES = (safepaths.DOCUMENTS, safepaths.AUTHORITY_COPY, safepaths.BACKUP_CONFIG)
 
 
 @dataclass(frozen=True)
@@ -695,16 +697,23 @@ def _check_target(directory: Path) -> None:
         os.close(descriptor)
 
 
-def _clean_restored(directory: Path, owner: int | None) -> int:
-    """After restic: remove what is no regular file or directory, clear setuid bits and
-    hand the tree to `owner`; returns how many entries were removed."""
+def _clean_restored(directory: Path, fixed: Path | None) -> int:
+    """After restic: remove what is no regular file or directory, clear setuid bits and,
+    with `fixed` (the production path `directory` stands for; only as root), hand the tree
+    to its owner (`ownership.owner_of`). In the two-container form the tree also gets the
+    rule's modes, root directory last: a back-up of the old form holds `0600` pages, which
+    the worker could not read. Returns how many entries were removed."""
     _judge(directory)
     expected = safepaths.identity(directory)
     if expected is None:
         return 0
+    layout = str(settings.BRIEVIE_LAYOUT)
+    owner = None if fixed is None else ownership.owner_of(fixed, layout)
     descriptor = safepaths.open_dir_nofollow(directory, expect=expected)
     try:
         cleaned = safepaths.clean_tree(descriptor, owner=owner)
+        if fixed is not None and layout == ownership.LAYOUT_TWO:
+            ownership.settle_open(descriptor, ownership.rule_for(fixed))
     finally:
         os.close(descriptor)
     return cleaned.removed
@@ -817,7 +826,8 @@ def restore_files(
     authority or manifest of the replaced installation stays behind or is taken for the
     back-up's. Afterwards the three trees are cleaned (`safepaths.clean_tree`): only
     regular files and directories stay, without setuid bits, owned by uid 10001 when
-    this runs as root.
+    this runs as root (`ownership.owner_of`: in the two-container form each directory's
+    own owner and modes).
     """
     directories = _judged_directories()
     safepaths.require_caddy_authority_dir(authority_target)
@@ -825,7 +835,7 @@ def restore_files(
     password = destination.backup_password()
     found = find_run(repository, password, run)
     authority_copy = directories[1]
-    owner = SERVICE_UID if os.geteuid() == 0 else None
+    settle = os.geteuid() == 0
     with backup_lock():
         if clear_documents:
             try:
@@ -846,7 +856,7 @@ def restore_files(
             # Also after a failed restore, whatever it left behind is cleaned up; a
             # failing clean-up never hides restic's own error.
             try:
-                _clean_all(directories, owner)
+                _clean_all(directories, settle=settle)
             except (OSError, BackupError) as cleaning:
                 logger.warning(
                     "Restore: the clean-up after a failed restore failed: %s",
@@ -856,7 +866,7 @@ def restore_files(
                 raise BackupError("documents_incomplete") from error
             raise
         try:
-            removed = _clean_all(directories, owner)
+            removed = _clean_all(directories, settle=settle)
             placed = _place_authority(authority_copy, authority_target)
         except OSError:
             raise BackupError("restore_failed") from None
@@ -875,5 +885,8 @@ def restore_includes() -> list[str]:
     ]
 
 
-def _clean_all(directories: list[Path], owner: int | None) -> int:
-    return sum(_clean_restored(directory, owner) for directory in directories)
+def _clean_all(directories: list[Path], *, settle: bool) -> int:
+    return sum(
+        _clean_restored(directory, fixed if settle else None)
+        for directory, fixed in zip(directories, _FIXED_DIRECTORIES, strict=True)
+    )

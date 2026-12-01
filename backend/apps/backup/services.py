@@ -44,11 +44,13 @@ from apps.backup.manifest import (
 )
 from apps.backup.models import OPEN_STATUSES, BackupRun
 from apps.backup.privatefile import write_private
+from apps.common import ids
 
 logger = logging.getLogger(__name__)
 
-# The uid the service runs as; the one-off container that initialises runs as root.
-KEEPER_UID = 10001
+# The keeper's uid (10001 in both forms): the back-up folder is its. The one-off container
+# that initialises runs as root.
+KEEPER_UID = ids.KEEPER
 
 # Run by restic (`--stdin-from-command`); database, user and password come from the
 # environment (libpq_env). Never `--enable-row-security`: that dumps only visible rows.

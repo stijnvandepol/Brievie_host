@@ -4,9 +4,12 @@ It runs as root with the container's six capabilities, before any other process 
 
 1. the compose file's revision (no key is made for a wrong file);
 2. the key step, in a forked child that first forbids itself every socket
-   (`nosocket.deny_sockets`): `init_secrets` makes what is missing, the vault goes to root
-   and each process's own keys are placed in memory (`placement`). This process never
-   reads a key itself;
+   (`nosocket.deny_sockets`, T5): `init_secrets` makes what is missing, the vault goes to
+   root and each process's own keys are placed in memory (`placement`). This process
+   never reads a key itself;
+   then (`after_keys`) the check (T7), the emergency back-up for an update or an adoption
+   (T7), the owners of the volumes (`ownership`) and the old key copies (T9), in that
+   order: nothing is re-owned or wiped before the gate and the back-up;
 3. each process's environment, from its closed list (`deploy/brievie/env/<process>`), to a
    file only root reads (`/run/brievie/env/<process>`); the container's environment does
    not reach the supervisor;
@@ -14,17 +17,18 @@ It runs as root with the container's six capabilities, before any other process 
 
 A refusal writes `refused:<code>` to `/run/brievie/state` and still starts the supervisor,
 whose services then stay idle (`become`), so `restart: unless-stopped` does not run the
-step again every few seconds (S 6.3). Later tasks put the check, the back-up, the ownership
-and the legacy wipe between steps 2 and 3.
+step again every few seconds (S 6.3). An ownership pass that stopped writes
+`failed:ownership`: no service starts, and the next start walks the tree again.
 
 Importable without Django (`ctypes` for `prctl` and `capset`): `.github/scripts/two-check.sh`
 imports it inside the container, and `deploy/brievie/run-as` runs `become` for every
-service. Only the key step's child and `say` import Django, lazily. Nothing here prints a
-value of a key or a setting: codes, counts and Dutch sentences only.
+service. Only the key step's child, `say` and the ownership step import Django, lazily.
+Nothing here prints a value of a key or a setting: codes, counts and Dutch sentences only.
 """
 
 import contextlib
 import ctypes
+import errno
 import os
 import stat
 import sys
@@ -562,6 +566,68 @@ def supervisor_environment(environ: Mapping[str, str]) -> dict[str, str]:
     }
 
 
+# --- after the keys: the check, the back-up, the owners, the old key copies (S 3.7) --------
+
+# What the check reports (T7 runs it as uid `init`: PostgreSQL, the gate, the freeze).
+CHECK_START = "start"
+CHECK_UPDATE = "update"
+CHECK_ADOPT = "adopt"
+
+
+def check(environ: Mapping[str, str]) -> str:
+    """Stub until T7: `start`, `update`, `adopt` or `refused:<code>`. Until then every start
+    is a plain one (the image is not published before T7)."""
+    return CHECK_START
+
+
+def backup(environ: Mapping[str, str], outcome: str) -> bool:
+    """Stub until T7: the emergency back-up as uid `keeper` before an update or an
+    adoption; True when it was made and checked."""
+    return True
+
+
+def ownership_step() -> bool:
+    """The ownership pass (`apps.installer.ownership`, S 7.3); False when it stopped or a
+    root was refused. Prints counts only, never a path."""
+    from apps.backup.errors import BackupError  # Django's lazy text only, no settings
+    from apps.installer import ownership
+
+    try:
+        report = ownership.apply()
+    except BackupError as error:
+        print(f"brievie entry: ownership refused ({error.code})", file=sys.stderr)
+        return False
+    except OSError as error:
+        name = errno.errorcode.get(error.errno or 0, type(error).__name__)
+        print(f"brievie entry: ownership stopped ({name}); it runs again", file=sys.stderr)
+        return False
+    print(
+        f"brievie entry: ownership: {report.changed} changed, {report.skipped_roots} volumes"
+        f" already right, {report.left} left alone",
+        flush=True,  # the supervisor is exec'd next: a buffered line would be lost
+    )
+    return True
+
+
+def wipe_legacy_keys() -> None:
+    """Stub until T9 (`legacy_keys.wipe`): the old role volumes' key copies (S 7.2)."""
+
+
+def after_keys(environ: Mapping[str, str], steps: "Steps") -> str:
+    """S 3.7 steps 4 to 6, in this order: the check (a refusal stops here, nothing was
+    changed), the back-up for an update or an adoption, the owners, the old key copies.
+    Returns the state of this start."""
+    outcome = steps.check(environ)
+    if outcome.startswith("refused:"):
+        return outcome
+    if outcome in (CHECK_UPDATE, CHECK_ADOPT) and not steps.backup(environ, outcome):
+        return "failed:backup"
+    if not steps.ownership():
+        return "failed:ownership"
+    steps.wipe_legacy_keys()
+    return STATE_OK
+
+
 @dataclass(frozen=True)
 class Steps:
     """What `main` does, as functions (tests replace them)."""
@@ -572,6 +638,10 @@ class Steps:
     socket_directories: Callable[[], None] = make_socket_directories
     write_state: Callable[[str], None] = write_state
     say: Callable[[str, Mapping[str, str]], None] = say
+    check: Callable[[Mapping[str, str]], str] = check
+    backup: Callable[[Mapping[str, str], str], bool] = backup
+    ownership: Callable[[], bool] = ownership_step
+    wipe_legacy_keys: Callable[[], None] = wipe_legacy_keys
     drop_capabilities: Callable[[frozenset[int]], None] = drop_capabilities
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve
     execvpe: Callable[[str, list[str], dict[str, str]], None] = os.execvpe
@@ -604,6 +674,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
         steps.execvpe(argv[0], list(argv), dict(environ))
         return 1  # pragma: no cover (exec does not return)
 
+    if state == STATE_OK:
+        state = after_keys(environ, steps)
     if state == STATE_OK:
         try:
             steps.write_environments(environ)

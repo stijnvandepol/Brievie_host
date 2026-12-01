@@ -100,6 +100,8 @@ class Recorder:
             socket_directories=socket_directories,
             write_state=write_state,
             say=say,
+            # The ownership pass would look at the fixed volumes (test_two_ownership.py).
+            ownership=lambda: True,
             drop_capabilities=drop,
             execve=execve,
             execvpe=execve,
