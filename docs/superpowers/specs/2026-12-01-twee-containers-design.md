@@ -497,9 +497,11 @@ the ownership step fixes the owners at the next start. The restore command is th
 ```
 docker compose stop brievie
 docker compose run --rm brievie restore_install --replace
-docker compose start brievie
+docker compose up -d
 ```
 
+(`up -d`, corrected by plan T8: `start` finds no container on a new machine and would run the
+failed version again on the way back; DECISIONS.)
 `entry` with a command does the key step and runs the command as root with the six
 capabilities (as `admin` today, which has more) and starts no service.
 `restore_install.restore_commands` prints these three lines for `BRIEVIE_LAYOUT=two` and

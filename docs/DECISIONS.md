@@ -3974,3 +3974,28 @@ The probes of T1 are gone; s6 starts `init` (one-shot: wait for PostgreSQL, then
 - **Not done here:** the fallback volume `update-backup` at `/update-backup` for the
   emergency back-up of an update (the back-up code still expects it at `/backup`); it is
   used only by an update, which is T7's phase `backup` and job `two-update`.
+
+### Restore and one-off commands (plan T8, 2026-12-01)
+
+- **The third line is `docker compose up -d`, not `docker compose start brievie`** (spec
+  S 7.6 follows). On a new machine there is no container to start; on the way back after a
+  failed update `start` would run the container of the failed version again, where `up -d`
+  makes it anew from the old number in the file.
+- **`restore_commands` keeps its label.** The plan's `restore_commands(layout)` would drop the
+  run name the way back needs (`pre-update-X.Y.Z`); it is `restore_commands(label, backup_dir,
+  layout=...)`. The way back mounts the volume `update-backup` at `/backup` for that one call
+  (`-v update-backup:/backup`), as the old form's `BRIEVIE_BACKUP_DIR=update-backup` did; the
+  restore reads a back-up only at `/backup`.
+- **One-off commands are a closed list** (`apps.installer.oneoff`): `restore_install`,
+  `manage <command>`, `ownership [--legacy]`, `import-keys <file>`; anything else runs nothing
+  (exit 2). Each runs as a child of `entry` (root, the six capabilities, as `admin` had), with
+  the old `admin` service's environment and every key file read from `/vault`; the owners of
+  the volumes are set afterwards (after a restore every tree is walked, also below a root that
+  already looks right: the restore makes Caddy's authority chain as root). `ownership --legacy`
+  is not undone afterwards.
+- **`import-keys` is the key step, not a command after it.** The plain key step on an empty
+  vault would make a master key first and the sheet's would then be refused as different.
+- **The restore stages on `/run/restore`** (the one-off container's tmpfs) in this form: `/out`
+  is on the read-only root there and holds the mount of PostgreSQL's password.
+  `safepaths.out_dir_rule` accepts exactly these two paths. The installation id is read from
+  `/vault`.
