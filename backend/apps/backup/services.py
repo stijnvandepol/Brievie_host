@@ -693,6 +693,21 @@ def _postgres_version() -> str:
     return str(row[0]).split()[0] if row else "?"
 
 
+def succeeded_within(hours: int, *, now: datetime | None = None) -> bool:
+    """Whether a back-up (never an update's fallback, never a check) succeeded in the last
+    `hours` hours, by its end (or, without one, its creation). A run dated after `now` does
+    not count: nothing then proves it is recent. `./brievie move` asks this first."""
+    moment = now or timezone.now()
+    done = Coalesce("finished_at", "created_at")
+    return (
+        BackupRun.objects.exclude(destination_kind=UPDATE_FALLBACK_KIND)
+        .filter(kind=BackupRun.Kind.BACKUP, status=BackupRun.Status.SUCCEEDED)
+        .annotate(done=done)
+        .filter(done__gte=moment - timedelta(hours=hours), done__lte=moment)
+        .exists()
+    )
+
+
 def _destination_kind_for_status() -> str:
     try:
         return destination_kind()

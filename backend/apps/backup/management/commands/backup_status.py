@@ -39,10 +39,24 @@ class Command(BaseCommand):
             action="store_true",
             help="List the runs on the destination: id, date, complete or not.",
         )
+        parser.add_argument(
+            "--recent-hours",
+            type=int,
+            default=None,
+            help="Only one machine line: recent_backup=yes when a back-up succeeded within "
+            "this many hours, else recent_backup=no (./brievie move).",
+        )
 
     def handle(self, *args: object, **options: object) -> None:
         if options["list"]:
             self._list()
+            return
+        hours = options["recent_hours"]
+        if isinstance(hours, int):
+            if hours < 1:
+                raise CommandError("--recent-hours must be 1 or more.", returncode=2)
+            answer = "yes" if services.succeeded_within(hours) else "no"
+            self.stdout.write(f"recent_backup={answer}")
             return
         status = services.status_summary()
         never = _("nog nooit")
