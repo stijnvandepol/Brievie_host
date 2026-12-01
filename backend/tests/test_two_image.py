@@ -1,0 +1,221 @@
+"""The image of the two-container form (S 3.1-3.3, 3.6), read as text.
+
+What it does when it runs (capabilities, uids, the read-only root, the stop) is proven by the
+CI job `two-proof` (.github/scripts/two-check.sh); these tests pin what that job relies on.
+"""
+
+import re
+import shlex
+from pathlib import Path
+
+import pytest
+
+from apps.common import ids
+
+ROOT = Path(__file__).resolve().parents[2]
+DOCKERFILE = (ROOT / "deploy" / "Dockerfile.brievie").read_text()
+PROXY = (ROOT / "deploy" / "Dockerfile.proxy").read_text()
+BACKEND_DOCKERFILE = (ROOT / "deploy" / "Dockerfile").read_text()
+BRIEVIE = ROOT / "deploy" / "brievie"
+CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
+CHECK = (ROOT / ".github" / "scripts" / "two-check.sh").read_text()
+S6_TARBALLS = ("noarch", "x86_64", "aarch64")
+
+
+@pytest.fixture(autouse=True)
+def _database() -> None:
+    """Overrides the suite's database fixture: these tests read files only."""
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _test_role_is_subject_to_rls() -> None:
+    """Overrides the suite's session check: no database is used here."""
+
+
+def instructions(text: str) -> list[str]:
+    """The Dockerfile's instructions, continuation lines joined, comments left out."""
+    joined = re.sub(r"\\\n\s*", " ", text)
+    return [line.strip() for line in joined.splitlines() if line.strip() and line[0] != "#"]
+
+
+def read_ids() -> dict[str, str]:
+    values: dict[str, str] = {}
+    for line in (BRIEVIE / "ids").read_text().splitlines():
+        if not line or line.startswith("#"):
+            continue
+        name, _, value = line.partition("=")
+        assert re.fullmatch(r"[A-Z_]+", name), line
+        assert re.fullmatch(r"[0-9,]*", value), line
+        assert name not in values, name
+        values[name] = value
+    return values
+
+
+# --- the image ---
+
+
+def test_s6_overlay_is_pinned_by_version_and_checksum() -> None:
+    version = re.search(r"ARG S6_OVERLAY_VERSION=(\d+\.\d+\.\d+\.\d+)\n", DOCKERFILE)
+    assert version, "s6-overlay's version is pinned exactly"
+    adds = [line for line in instructions(DOCKERFILE) if line.startswith("ADD ")]
+    for tarball in S6_TARBALLS:
+        matching = [line for line in adds if f"s6-overlay-{tarball}.tar.xz" in line]
+        assert len(matching) == 1, tarball
+        assert re.search(r"--checksum=sha256:[0-9a-f]{64} ", matching[0]), tarball
+        assert "/releases/download/v${S6_OVERLAY_VERSION}/" in matching[0], tarball
+    # s6-overlay-suexec ships setuid root; the container always starts as root and needs no
+    # setuid binary, so the bit is removed (no-new-privileges ignores it as well).
+    assert "chmod u-s" in DOCKERFILE
+
+
+def test_caddy_comes_from_the_base_of_the_proxy_image() -> None:
+    base = re.search(r"^FROM (caddy:[\d.]+@sha256:[0-9a-f]{64})$", PROXY, re.M)
+    assert base
+    assert f"COPY --from={base.group(1)} /usr/bin/caddy /usr/bin/caddy" in DOCKERFILE
+
+
+def test_it_is_the_backend_image_of_the_same_commit_and_starts_as_root() -> None:
+    lines = instructions(DOCKERFILE)
+    assert "ARG BACKEND=brievie/backend:ci" in lines
+    froms = [line for line in lines if line.startswith("FROM ")]
+    assert froms[-1] == "FROM ${BACKEND}"
+    final = lines[lines.index(froms[-1]) :]
+    users = [line for line in final if line.startswith("USER ")]
+    assert users == ["USER root"], users
+    assert 'ENTRYPOINT ["/app/deploy/brievie/entry"]' in final
+
+
+def test_it_sets_the_layout_and_the_supervisor_settings() -> None:
+    env = " ".join(line for line in instructions(DOCKERFILE) if line.startswith("ENV "))
+    for setting in (
+        "BRIEVIE_LAYOUT=two",
+        "S6_READ_ONLY_ROOT=1",
+        "S6_BEHAVIOUR_IF_STAGE2_FAILS=0",
+        "S6_KILL_GRACETIME=60000",
+    ):
+        assert setting in env.split(), setting
+
+
+def test_the_backend_image_knows_nothing_of_the_layout() -> None:
+    assert "BRIEVIE_LAYOUT" not in BACKEND_DOCKERFILE
+
+
+def test_services_are_user_bundle_entries_not_the_deprecated_place() -> None:
+    # rc.init of s6-overlay writes into /etc/s6-overlay/s6-rc.d/user when that exists, which
+    # fails on a read-only root; user-bundles.d is read only.
+    assert not (BRIEVIE / "s6-rc.d" / "user").exists()
+    contents = BRIEVIE / "user-bundles.d" / "user" / "contents.d"
+    services = sorted(p.name for p in (BRIEVIE / "s6-rc.d").iterdir())
+    assert services
+    assert sorted(p.name for p in contents.iterdir()) == services
+    assert "COPY deploy/brievie/s6-rc.d/ /etc/s6-overlay/s6-rc.d/" in DOCKERFILE
+    assert "COPY deploy/brievie/user-bundles.d/ /etc/s6-overlay/user-bundles.d/" in DOCKERFILE
+
+
+def test_every_service_drops_to_its_own_uid_and_groups() -> None:
+    for service in (BRIEVIE / "s6-rc.d").iterdir():
+        assert (service / "type").read_text().strip() == "longrun", service.name
+        run = service / "run"
+        assert run.stat().st_mode & 0o111, f"{service.name}/run is executable"
+        text = run.read_text()
+        process = service.name.removeprefix("probe-").upper()
+        assert ". /app/deploy/brievie/ids" in text
+        assert (
+            f'exec /command/s6-applyuidgid -u "${process}" -g "${process}" '
+            f'-G "${process}_GROUPS"' in text
+        ), service.name
+
+
+# --- the numbers ---
+
+
+def test_the_ids_file_is_the_table_of_apps_common_ids() -> None:
+    values = read_ids()
+    expected: dict[str, str] = {}
+    for name in (
+        "KEEPER", "API", "WORKER", "INTAKE", "CADDY", "PARSER", "INIT",
+        "DATA_GID", "WEB_GID", "PARSE_GID", "AUTHORITY_GID", "POSTGRES",
+    ):  # fmt: skip
+        expected[name] = str(getattr(ids, name))
+    for process, row in ids.PROCESSES.items():
+        expected.setdefault(process.upper(), str(row.uid))
+        assert expected[process.upper()] == str(row.uid), process
+        expected[f"{process.upper()}_GROUPS"] = ",".join(str(gid) for gid in row.groups)
+    assert values == expected
+
+
+def test_the_processes_are_the_rows_of_the_spec() -> None:
+    rows = {name: (p.uid, p.gid, p.groups) for name, p in ids.PROCESSES.items()}
+    assert rows == {
+        "entry": (0, 0, ()),
+        "keeper": (10001, 10001, (10010, 10013)),
+        "api": (10002, 10002, (10010, 10012)),
+        "worker": (10003, 10003, (10010, 10012)),
+        "intake": (10004, 10004, (10010, 10012)),
+        "caddy": (10005, 10005, (10011,)),
+        "parser": (10006, 10006, ()),
+        "init": (10007, 10007, ()),
+        "publish": (10005, 10005, (10013,)),
+    }
+    assert ids.POSTGRES == 999
+    # The keeper keeps the number of today's single uid (S 3.3).
+    assert ids.KEEPER == 10001
+
+
+# --- the CI job ---
+
+
+def job(name: str) -> str:
+    match = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [\w-]+:\n|^  # |\Z)", CI, re.M | re.S)
+    assert match, name
+    return match.group(0)
+
+
+def test_the_proof_job_runs_only_on_code_and_on_a_github_runner() -> None:
+    block = job("two-proof")
+    header, steps = block.split("steps:", 1)
+    assert "!= 'schedule'" in header
+    assert "timeout-minutes:" in header
+    assert "permissions:" not in header
+    assert steps.index('test "$RUNNER_ENVIRONMENT" = github-hosted') < steps.index("docker")
+    stop = block.rsplit("- name: Stop", 1)[1]
+    assert "if: always()" in stop
+
+
+def test_the_proof_job_runs_the_image_with_the_options_of_the_compose_file() -> None:
+    block = job("two-proof")
+    run = re.search(r"docker run --detach (.*?) brievie/brievie:ci\n", block, re.S)
+    assert run
+    options = shlex.split(run.group(1).replace("\\\n", " "))
+    assert sorted(options) == sorted(
+        [
+            "--name",
+            "two-proof",
+            "--read-only",
+            "--tmpfs",
+            "/run:exec,mode=0755",
+            "--tmpfs",
+            "/tmp:mode=1777",  # noqa: S108 (a mount option, not a file)
+            "--cap-drop",
+            "ALL",
+            *[x for cap in ids.CONTAINER_CAPABILITIES for x in ("--cap-add", cap)],
+            "--security-opt",
+            "no-new-privileges:true",
+        ]
+    )
+    assert ".github/scripts/two-check.sh proof two-proof" in block
+
+
+def test_the_check_asserts_what_task_1_promises() -> None:
+    for needle in (
+        "CapEff",
+        "CapPrm",
+        "CapBnd",
+        "NoNewPrivs",
+        "Groups",
+        "EROFS",
+        "EACCES",
+        "docker stop",
+        "ExitCode",
+    ):
+        assert needle in CHECK, needle
