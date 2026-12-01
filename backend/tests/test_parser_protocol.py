@@ -1,0 +1,385 @@
+"""The parser's wire (spec S 5.1, plan T5): a real unix socket under `tmp_path`, a server in a
+process of its own (`tests.parser_support`) with a fake parser function or the real launch.
+On Linux the server and its children run under the real socket filter."""
+
+import json
+import logging
+import os
+import socket
+import struct
+import sys
+import threading
+import time
+from collections.abc import Iterator
+from pathlib import Path
+
+import pytest
+
+from apps import parser
+from apps.common import nosocket
+from apps.intake import sandbox
+from apps.intake.sandbox import IsolationError, ParserUnavailableError
+from apps.parser import client, server
+from tests import parser_support
+from tests.intake_fixtures import make_pdf
+
+
+@pytest.fixture(autouse=True)
+def _database() -> None:
+    """Overrides the suite's database fixture: these tests use no database."""
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _test_role_is_subject_to_rls() -> None:
+    """Overrides the suite's session check: no database is used here."""
+
+
+def header(
+    op: str = "count", *, size: int, timeout: float = 10, max_pages: int = 1
+) -> dict[str, object]:
+    return {"op": op, "kind": "pdf", "max_pages": max_pages, "timeout": timeout, "size": size}
+
+
+def ask(
+    path: Path,
+    data: bytes,
+    *,
+    op: str = "count",
+    timeout: float = 10,
+    max_pages: int = 1,
+    limit: int = 1 << 20,
+) -> dict[str, object]:
+    return client.ask(
+        header(op, size=len(data), timeout=timeout, max_pages=max_pages),
+        data,
+        timeout=timeout,
+        answer_limit=limit,
+        path=str(path),
+    )
+
+
+@pytest.fixture
+def counting(tmp_path: Path) -> Iterator[Path]:
+    with parser_support.start(tmp_path / "p.sock", "count") as path:
+        yield path
+
+
+def test_a_count_round_trips(counting: Path, caplog: pytest.LogCaptureFixture) -> None:
+    caplog.set_level(logging.DEBUG)
+
+    assert ask(counting, b"x" * 300_000) == {"ok": True, "pages": 300_000}
+    assert ask(counting, b"") == {"ok": True, "pages": 0}
+    # Nothing of the file or the answer is logged.
+    assert caplog.records == []
+
+
+def test_a_render_round_trips(tmp_path: Path) -> None:
+    with parser_support.start(tmp_path / "p.sock", "render") as path:
+        answer = ask(path, b"%PDF", op="render", max_pages=3)
+
+    assert sandbox.pages_from(answer, max_pages=3)[0].jpeg.startswith(b"\xff\xd8")
+    assert len(sandbox.pages_from(answer, max_pages=3)) == 3
+
+
+def test_the_socket_is_for_its_group_only(counting: Path) -> None:
+    assert counting.stat().st_mode & 0o777 == 0o660
+
+
+def test_a_header_of_5_kib_is_refused_before_sending(counting: Path) -> None:
+    big = {**header(size=1), "kind": "x" * 5 * 1024}
+
+    with pytest.raises(IsolationError) as caught:
+        client.ask(big, b"x", timeout=10, answer_limit=1024, path=str(counting))
+
+    assert str(caught.value) == ""
+
+
+def test_a_body_longer_than_its_size_is_refused(counting: Path) -> None:
+    with pytest.raises(IsolationError) as caught:
+        client.ask(header(size=3), b"four", timeout=10, answer_limit=1024, path=str(counting))
+
+    assert str(caught.value) == ""
+
+
+def test_an_answer_over_the_callers_limit_is_refused(counting: Path) -> None:
+    with pytest.raises(IsolationError) as caught:
+        ask(counting, b"x" * 1000, limit=10)
+
+    assert str(caught.value) == ""
+
+
+def test_an_answer_over_the_servers_limit_is_not_sent(tmp_path: Path) -> None:
+    # A count may answer 4 KiB (sandbox.COUNT_ANSWER_BYTES); the fake writes 10 KB.
+    with parser_support.start(tmp_path / "p.sock", "large") as path, pytest.raises(IsolationError):
+        ask(path, b"%PDF")
+
+
+def test_a_header_the_server_will_not_run_is_refused(counting: Path) -> None:
+    with pytest.raises(IsolationError) as caught:
+        client.ask(
+            {**header(size=1), "op": "shell"},
+            b"x",
+            timeout=10,
+            answer_limit=1024,
+            path=str(counting),
+        )
+
+    assert str(caught.value) == ""
+
+
+def silent_peer(path: Path, *, take: bool) -> threading.Thread:
+    """A peer that reads the header, says TAKEN (or nothing) and never answers."""
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(path))
+    listener.listen(1)
+
+    def serve() -> None:
+        connection, _ = listener.accept()
+        connection.recv(8192)
+        if take:
+            connection.sendall(parser.TAKEN)
+        time.sleep(5)
+        connection.close()
+        listener.close()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    return thread
+
+
+def test_a_silent_peer_after_taking_the_request_is_an_isolation_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "SLACK", 0.5)
+    silent_peer(tmp_path / "s.sock", take=True)
+    started = time.monotonic()
+
+    with pytest.raises(IsolationError) as caught:
+        ask(tmp_path / "s.sock", b"x", timeout=0.5)
+
+    assert str(caught.value) == ""
+    assert time.monotonic() - started < 4
+
+
+def test_a_peer_that_takes_nothing_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "QUEUE_WAIT", 0.5)
+    silent_peer(tmp_path / "s.sock", take=False)
+
+    with pytest.raises(ParserUnavailableError):
+        ask(tmp_path / "s.sock", b"x")
+
+
+def test_no_socket_is_unavailable_not_unreadable(tmp_path: Path) -> None:
+    with pytest.raises(ParserUnavailableError):
+        ask(tmp_path / "missing.sock", b"x")
+
+
+def test_a_socket_nobody_listens_on_is_unavailable(tmp_path: Path) -> None:
+    stale = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    stale.bind(str(tmp_path / "stale.sock"))
+    stale.close()
+
+    with pytest.raises(ParserUnavailableError):
+        ask(tmp_path / "stale.sock", b"x")
+
+
+def _gone(pid: int, *, within: float = 10.0) -> bool:
+    deadline = time.monotonic() + within
+    while time.monotonic() < deadline:
+        try:
+            os.kill(pid, 0)
+        except ProcessLookupError:
+            return True
+        try:
+            state = Path(f"/proc/{pid}/status").read_text().split("State:", 1)[1]
+            if state.lstrip().startswith("Z"):
+                return True
+        except (OSError, IndexError):
+            pass
+        time.sleep(0.1)
+    return False
+
+
+def _pids(path: Path) -> list[int]:
+    for _ in range(100):
+        text = path.read_text() if path.exists() else ""
+        if text:
+            return [int(part) for part in text.split()]
+        time.sleep(0.05)
+    raise AssertionError("the child never wrote its pids")
+
+
+def test_a_timeout_kills_the_childs_whole_group(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "SLACK", 5.0)
+    pid_file = tmp_path / "pids"
+    with parser_support.start(tmp_path / "p.sock", "fork_and_sleep") as path:
+        started = time.monotonic()
+        with pytest.raises(IsolationError):
+            ask(path, str(pid_file).encode(), timeout=1)
+        assert time.monotonic() - started < 6
+        assert all(_gone(pid) for pid in _pids(pid_file))
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="poll(2) reports POLLHUP unasked on Linux")
+def test_a_caller_that_hangs_up_gets_its_child_killed(tmp_path: Path) -> None:
+    pid_file = tmp_path / "pids"
+    data = str(pid_file).encode()
+    with parser_support.start(tmp_path / "p.sock", "fork_and_sleep") as path:
+        connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        connection.connect(str(path))
+        encoded = json.dumps(header(size=len(data), timeout=600)).encode()
+        connection.sendall(struct.pack(">I", len(encoded)) + encoded)
+        assert connection.recv(1) == parser.TAKEN
+        connection.sendall(data)
+        pids = _pids(pid_file)
+        connection.close()
+
+        assert all(_gone(pid) for pid in pids)
+
+
+def test_at_most_two_children_run_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(client, "QUEUE_WAIT", 1.0)
+    with parser_support.start(tmp_path / "p.sock", "sleep") as path:
+        held = []
+        for _ in range(server.MAX_CHILDREN):
+            connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            connection.connect(str(path))
+            encoded = json.dumps(header(size=0, timeout=60)).encode()
+            connection.sendall(struct.pack(">I", len(encoded)) + encoded)
+            assert connection.recv(1) == parser.TAKEN
+            held.append(connection)
+
+        # A third waits in the backlog, past QUEUE_WAIT: busy, try again later.
+        with pytest.raises(ParserUnavailableError):
+            ask(path, b"")
+
+        for connection in held:
+            connection.close()
+
+
+@pytest.mark.skipif(not parser_support.FILTERED, reason="the filter exists on Linux only")
+def test_a_child_can_open_no_socket_and_has_no_environment(tmp_path: Path) -> None:
+    with parser_support.start(tmp_path / "p.sock", "sockets") as path:
+        answer = ask(path, b"")
+
+    assert answer["inet"] is True
+    assert answer["unix"] is True
+    assert answer["env"] == ["PATH"]
+
+
+def test_the_real_launch_counts_a_pdf(tmp_path: Path) -> None:
+    with parser_support.start(tmp_path / "p.sock", "real") as path:
+        answer = ask(path, make_pdf(["een", "twee"]), limit=sandbox.COUNT_ANSWER_BYTES)
+
+    assert sandbox.count_from(answer) == 2
+
+
+@pytest.mark.parametrize(
+    "raw",
+    [
+        b"not json",
+        b"[]",
+        b'{"op": "count", "kind": "pdf", "max_pages": 1, "timeout": 10}',
+        b'{"op": "count", "kind": "pdf", "max_pages": 0, "timeout": 10, "size": 1}',
+        b'{"op": "count", "kind": "pdf", "max_pages": 1, "timeout": true, "size": 1}',
+        b'{"op": "count", "kind": "pdf", "max_pages": 1, "timeout": 0, "size": 1}',
+        b'{"op": "count", "kind": "pdf", "max_pages": 1, "timeout": 99999, "size": 1}',
+        b'{"op": "count", "kind": "exe", "max_pages": 1, "timeout": 10, "size": 1}',
+        b'{"op": "count", "kind": "pdf", "max_pages": 1, "timeout": 10, "size": -1}',
+        b'{"op": "count", "kind": "pdf", "max_pages": 1, "timeout": 10, "size": 999999999999}',
+    ],
+)
+def test_a_header_out_of_bounds_is_not_run(raw: bytes) -> None:
+    assert server.parse_header(raw) is None
+
+
+def test_a_good_header_is_read() -> None:
+    raw = json.dumps(header("render", size=5, timeout=30, max_pages=4)).encode()
+
+    assert server.parse_header(raw) == server.Request("render", "pdf", 4, 30.0, 5)
+
+
+# --- the service: the filter, and what O3 decides -------------------------------------------
+
+
+class StopError(Exception):
+    pass
+
+
+def _waits() -> None:
+    raise StopError
+
+
+def test_without_a_filter_the_parser_refuses_and_says_so(tmp_path: Path) -> None:
+    assert server.WITHOUT_FILTER == "refuse"  # owner ruling O3, the default until it is made
+    served: list[Path] = []
+
+    with pytest.raises(StopError):
+        server.run(
+            tmp_path / "p.sock",
+            tmp_path / "state",
+            available=lambda: False,
+            wait=_waits,
+            serve=lambda path, **_: served.append(path),
+        )
+
+    assert served == []
+    assert client.state(str(tmp_path / "state")) == parser.UNAVAILABLE
+    assert (tmp_path / "state").stat().st_mode & 0o777 == 0o640
+
+
+def test_the_other_ruling_serves_without_a_filter_and_says_so(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(server, "WITHOUT_FILTER", "uid_only")
+    seen: dict[str, object] = {}
+
+    def serve(path: Path, **options: object) -> None:
+        seen.update(options)
+        ready = options["ready"]
+        assert callable(ready)
+        ready()
+
+    server.run(tmp_path / "p.sock", tmp_path / "state", available=lambda: False, serve=serve)
+
+    assert seen["deny"] is not nosocket.deny_sockets
+    assert client.state(str(tmp_path / "state")) == parser.UNFILTERED
+
+
+def test_with_a_filter_the_parser_serves_filtered(tmp_path: Path) -> None:
+    seen: dict[str, object] = {}
+
+    def serve(path: Path, **options: object) -> None:
+        seen.update(options)
+        ready = options["ready"]
+        assert callable(ready)
+        ready()
+
+    server.run(tmp_path / "p.sock", tmp_path / "state", available=lambda: True, serve=serve)
+
+    assert seen["deny"] is nosocket.deny_sockets
+    assert client.state(str(tmp_path / "state")) == parser.READY
+
+
+def test_a_filter_refused_at_serving_is_unavailable(tmp_path: Path) -> None:
+    def serve(path: Path, **options: object) -> None:
+        raise nosocket.NoSocketError("refused")
+
+    with pytest.raises(StopError):
+        server.run(
+            tmp_path / "p.sock",
+            tmp_path / "state",
+            available=lambda: True,
+            wait=_waits,
+            serve=serve,
+        )
+
+    assert client.state(str(tmp_path / "state")) == parser.UNAVAILABLE
+
+
+def test_no_state_file_reads_as_nothing(tmp_path: Path) -> None:
+    assert client.state(str(tmp_path / "missing")) == ""
