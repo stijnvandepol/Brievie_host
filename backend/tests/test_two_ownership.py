@@ -418,6 +418,7 @@ class Spies:
             ownership=ownership_step,
             wipe_legacy_keys=record("wipe"),  # type: ignore[arg-type]
             write_environments=record("write_environments", 0),  # type: ignore[arg-type]
+            socket_directories=record("socket_directories"),  # type: ignore[arg-type]
             write_state=write_state,
             say=record("say"),  # type: ignore[arg-type]
             drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
