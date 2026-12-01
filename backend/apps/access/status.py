@@ -52,7 +52,7 @@ CHECK_LEVELS: dict[str, Level] = {
     "public_name_from_untrusted_source": "problem",
     "unknown_proxy": "problem",
     # The parser process (two-container form, spec S 5.1): it refused to run without its
-    # socket filter, so no post is read; or it reads without one (owner ruling O3).
+    # network filter, so no post is read; or it reads without one (owner ruling O3).
     "parser_unavailable": "problem",
     "parser_unfiltered": "warning",
 }
