@@ -19,6 +19,7 @@ JOBS = (
     "two-scan",
     "two-restore",
     "two-update",
+    "two-adopt",
     "two-switch",
 )
 TWO_JOBS = ("two-stack", "two-oldest", "two-scan", "two-update")
@@ -111,6 +112,44 @@ def test_the_adopt_job_asserts_the_back_up_of_the_adoption() -> None:
     block = job("adopt")
     assert "label = 'pre-adopt-$version'\")\" = succeeded" in block
     assert "select version from updates_installedversion" in block
+
+
+def test_the_two_adopt_job_moves_with_the_wrappers_own_file_and_imports_from_a_file() -> None:
+    """Plan T10: a ./brievie install moves by the file `./brievie move` wrote; the keys come
+    in only by `import-keys` from deploy/.env as a file, never from the environment."""
+    block = job("two-adopt")
+    # The wrapper's own steps: a back-up of today, then move, then stop.
+    assert "./brievie backup --init" in block
+    assert block.index("./brievie backup\n") < block.index("./brievie move |")
+    assert block.index("./brievie move |") < block.index("./brievie stop")
+    # Without a back-up move refuses and writes nothing; with one it changes nothing else.
+    assert "geen geslaagde back-up" in block
+    assert "test ! -e deploy/.move" in block
+    assert "sha256sum deploy/.env" in block
+    # The new form starts from that file (the CI override only names the image built here).
+    assert "-f deploy/.move/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
+    assert "config -q" in block
+    # Without the keys it refuses next to the data, stays idle and makes no key.
+    assert ".github/scripts/two-check.sh idle" in block
+    assert "refused:data_without_keys" in block
+    assert "ls -A /v" in block
+    # The keys: from the file, by the line move printed; never from the environment.
+    assert '-v "$PWD/deploy/.env:/import/env:ro" brievie import-keys /import/env' in block
+    assert block.index("import-keys") > block.index("refused:data_without_keys")
+    assert "--env-file" not in block
+    assert "init_secrets --import" not in block
+    for name in ("BRIEVIE_MASTER_KEY", "POSTGRES_PASSWORD", "SECRET_KEY"):
+        assert f"-e {name}" not in block, name
+        assert f"{name}: " not in block, name
+    assert "BRIEVIE_MASTER_KEY=" not in block.replace("s/^BRIEVIE_MASTER_KEY=//p", "")
+    # The adoption's back-up, the same server, the imported key, the owners, no leak.
+    assert "--remove-orphans" in block
+    assert "label = 'pre-adopt-$version'\")\" = succeeded" in block
+    assert "select version from updates_installedversion" in block
+    assert ".github/scripts/restore-check.sh" in block
+    assert "cat /v/master_key | sha256sum" in block
+    assert "! -user 10002" in block
+    assert ".github/scripts/compose-secrets-check.sh two" in block
 
 
 def test_no_job_writes_a_literal_secret() -> None:

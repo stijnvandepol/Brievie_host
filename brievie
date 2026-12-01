@@ -1,6 +1,6 @@
 #!/bin/sh
-# ./brievie: start, back-up, restore, update, status, sweep and the recovery sheet of a
-# Brievie server. Every piece of logic lives in the image's management commands; this script only
+# ./brievie: start, stop, back-up, restore, update, status, sweep, the recovery sheet and the
+# move to the two-container form of a Brievie server. Every piece of logic lives in the image's management commands; this script only
 # orders the docker calls, asks for input and prints plain Dutch.
 #
 # One installation is one checkout. The compose project and the image are worked out
@@ -120,7 +120,8 @@ on_exit() {
 	fi
 	rm -f "${here:?}/deploy/.env.new.$$" "${here:?}/deploy/.restore/env.new.$$" \
 		"${here:?}/brievie-herstelblad.html.tmp.$$" "${here:?}/deploy/.restore-in-progress.new.$$" \
-		"${here:?}/deploy/.update/in-progress.new.$$" "${here:?}/deploy/.update/brievie-running.new.$$"
+		"${here:?}/deploy/.update/in-progress.new.$$" "${here:?}/deploy/.update/brievie-running.new.$$" \
+		"${here:?}/deploy/.move/docker-compose.yml.new.$$"
 	# An update stopped the server and did not get to the new version: the old one comes
 	# back, nothing was changed. Only when that is certain (update_untouched): once the
 	# checkout moved, or the files are half switched, the way back is printed instead.
@@ -206,6 +207,8 @@ Gebruik: ./brievie <opdracht>
   ./brievie status --list         Laat de back-ups zien die je kunt terugzetten, met hun nummer.
   ./brievie sweep [--delete]      Zoek losse bestanden zonder document (en verwijder ze).
   ./brievie recovery-sheet        Maak een nieuw herstelblad om af te drukken.
+  ./brievie stop                  Stop Brievie; je gegevens blijven bewaard.
+  ./brievie move                  Zet de overstap naar twee containers klaar (verandert niets).
   ./brievie help                  Laat deze uitleg zien.
 EOF
 }
@@ -1083,6 +1086,7 @@ store_env_copy() {
 
 cmd_start() {
 	[ $# -eq 0 ] || usage_error "./brievie start heeft geen extra woorden."
+	say_legacy
 	# An update that stopped halfway: after the switch to the new version only the update
 	# itself may go on; before it, nothing changed and this start brings Brievie back.
 	if [ -f "${here:?}/deploy/.update/in-progress" ]; then
@@ -1379,6 +1383,226 @@ cmd_recovery_sheet() {
 	write_recovery_sheet
 	echo "Het herstelblad staat in brievie-herstelblad.html. Open het in je browser."
 	echo "Druk het af of bewaar het buiten deze computer. Verwijder het daarna hier: je hoofdsleutel staat erop."
+}
+
+# --- the end of this way of installing (spec S 7.4 and S 9) ----------------------------------
+
+# The one line start and update print: the wrapper and its compose file go with the next
+# release; ./brievie move prepares the two-container file.
+say_legacy() {
+	echo "Let op: deze manier van installeren (./brievie) verdwijnt in de volgende versie van Brievie. Typ ./brievie move om over te stappen op twee containers." >&2
+}
+
+# Stops the containers and removes them and their networks, never a volume: the data, the
+# back-up's settings and Caddy's authority stay. ./brievie start brings them back; the
+# two-container file (./brievie move) takes over the same volumes.
+cmd_stop() {
+	[ $# -eq 0 ] || usage_error "./brievie stop heeft geen extra woorden."
+	refuse_while_updating
+	check_ownership
+	echo "Brievie wordt gestopt…"
+	# `down` without --volumes: the volumes are the installation.
+	quietly all compose_raw down ||
+		fail "Brievie kon niet worden gestopt. Lees de melding hierboven en probeer het opnieuw."
+	echo "Brievie is gestopt. Je gegevens staan nog in de Docker-volumes; typ ./brievie start om weer te starten."
+}
+
+# Whether $1 is a port number 1-65535 (digits only, no leading zero).
+valid_port() {
+	case $1 in
+	'' | 0* | *[!0-9]*) return 1 ;;
+	esac
+	[ ${#1} -le 5 ] && [ "$1" -le 65535 ]
+}
+
+# Whether $1 is a folder that can stand in the ready file as written: a full path, and no
+# character YAML or Compose would read (no colon, quote, $, # or control character).
+move_path() {
+	case $1 in
+	/*) ;;
+	*) return 1 ;;
+	esac
+	case $1 in
+	*[!A-Za-z0-9._/+@%,=~\ -]*) return 1 ;;
+	esac
+}
+
+# The ready two-container file on stdout: deploy/brievie/docker-compose.yml with this
+# installation's name, host name, ports and folders in the marked lines (# <--), and the
+# version that is taken over. Every value was checked before (cmd_move); none is a pattern.
+# Returns non-zero when a line it fills is not in the file exactly once, in its place.
+move_file() {
+	m_seen=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		note=${line#*# <-- }
+		case $line in
+		"name: "*)
+			printf 'name: %s\n' "$project"
+			m_seen="${m_seen}n"
+			;;
+		"    image: ghcr.io/stijnvandepol/brievie:$m_version # <-- "*)
+			printf '%s\n' "$line"
+			m_seen="${m_seen}i"
+			;;
+		"      BRIEVIE_HOSTNAME: "*"# <-- "*)
+			printf '      BRIEVIE_HOSTNAME: "%s" # <-- %s\n' "$m_host" "$note"
+			m_seen="${m_seen}h"
+			;;
+		"      BRIEVIE_HTTPS_PORT: "*"# <-- "*)
+			printf '      BRIEVIE_HTTPS_PORT: "%s" # <-- %s\n' "$m_https" "$note"
+			m_seen="${m_seen}s"
+			;;
+		"      BRIEVIE_SCAN_GID: "*"# <-- "*)
+			printf '      BRIEVIE_SCAN_GID: "%s" # <-- %s\n' "$m_gid" "$note"
+			m_seen="${m_seen}g"
+			;;
+		'      BRIEVIE_COMPOSE_REVISION: "2"')
+			printf '%s\n' "$line"
+			# The data has no recorded version yet: the start takes this one over after its
+			# back-up (pre-adopt-X.Y.Z). Once recorded, the gate no longer reads it.
+			printf '      BRIEVIE_ADOPT_VERSION: "%s" # <-- taken over from ./brievie; may go after the first good start\n' "$m_version"
+			m_seen="${m_seen}r"
+			;;
+		"    ports: "*"# <-- "*)
+			printf '    ports: ["%s:8080", "%s:8443"] # <-- %s\n' "$m_http" "$m_https" "$note"
+			m_seen="${m_seen}p"
+			;;
+		"      # - "*":/backup # <-- "*)
+			if [ -n "$m_backup" ]; then
+				printf '      - "%s:/backup" # <-- %s\n' "$m_backup" "$note"
+			else
+				printf '%s\n' "$line"
+			fi
+			m_seen="${m_seen}b"
+			;;
+		"      # - "*":/scan # <-- "*)
+			if [ -n "$m_scan" ]; then
+				printf '      - "%s:/scan" # <-- %s\n' "$m_scan" "$note"
+			else
+				printf '%s\n' "$line"
+			fi
+			m_seen="${m_seen}c"
+			;;
+		*) printf '%s\n' "$line" ;;
+		esac
+	done
+	[ "$m_seen" = nihsgrpbc ]
+}
+
+# The names (never the values) of the settings in deploy/.env the ready file does not
+# carry: what the user adds by hand when they need it. The keys go into the vault by
+# import-keys, the wrapper's own lines have no meaning in the new form.
+move_skipped() {
+	m_skipped=""
+	while IFS= read -r line || [ -n "$line" ]; do
+		line_key "$line"
+		case $key in
+		'' | COMPOSE_* | DOCKER_* | BRIEVIE_TUNNEL_*) continue ;;
+		BRIEVIE_HOSTNAME | BRIEVIE_HTTP_PORT | BRIEVIE_HTTPS_PORT | BRIEVIE_BACKUP_DIR | \
+			BRIEVIE_SCAN_DIR | BRIEVIE_SCAN_GID | BRIEVIE_VERSION | BRIEVIE_IMAGE) continue ;;
+		POSTGRES_PASSWORD | BRIEVIE_OWNER_PASSWORD | BRIEVIE_APP_PASSWORD | \
+			BRIEVIE_BACKUP_DB_PASSWORD | SECRET_KEY | BRIEVIE_MASTER_KEY | \
+			BRIEVIE_BACKUP_PASSWORD | BRIEVIE_INSTALLATION_ID) continue ;;
+		DATABASE_URL | DATABASE_OWNER_URL | DATABASE_BACKUP_URL | POSTGRES_PORT | \
+			BRIEVIE_PUBLISH_POSTGRES) continue ;;
+		esac
+		line_sets "$key" "$line" || continue
+		[ -n "$(unquote "$value")" ] || continue
+		case " $m_skipped " in
+		*" $key "*) ;;
+		*) m_skipped="${m_skipped:+$m_skipped, }$key" ;;
+		esac
+	done <"$env_file"
+	value=""
+	printf '%s\n' "$m_skipped"
+}
+
+# ./brievie move (spec S 7.4): with a back-up of the last 24 hours, writes the ready
+# two-container file to deploy/.move/docker-compose.yml and prints the steps. It holds no
+# secret of deploy/.env (the keys go into the vault by import-keys, from the file) and
+# nothing else is changed: no container, volume or setting.
+cmd_move() {
+	[ $# -eq 0 ] || usage_error "./brievie move heeft geen extra woorden."
+	refuse_while_halfway
+	refuse_while_updating
+	[ -r "$env_file" ] ||
+		fail "Er zijn geen instellingen (deploy/.env) om over te zetten. Typ ./brievie move in de map van een draaiende Brievie. Er is niets veranderd."
+	check_ownership
+	template=$here/deploy/brievie/docker-compose.yml
+	[ -r "$template" ] ||
+		fail "Het nieuwe bestand (deploy/brievie/docker-compose.yml) ontbreekt in deze map. Er is niets veranderd."
+
+	# This installation's values, each checked before it goes into the file.
+	m_host=$(unquote "$(env_value BRIEVIE_HOSTNAME)")
+	m_host=${m_host:-localhost}
+	bare_host "$m_host" ||
+		fail "BRIEVIE_HOSTNAME in deploy/.env is geen kale naam of IP-adres. Zet alleen de naam, zoals brievie.local. Er is niets veranderd."
+	for pair in "BRIEVIE_HTTP_PORT=80" "BRIEVIE_HTTPS_PORT=443"; do
+		key=${pair%%=*}
+		port=$(unquote "$(env_value "$key")")
+		port=${port:-${pair#*=}}
+		valid_port "$port" ||
+			fail "$key in deploy/.env is geen poortnummer (1 tot 65535) en kan zo niet in het nieuwe bestand. Er is niets veranderd."
+		case $key in
+		BRIEVIE_HTTP_PORT) m_http=$port ;;
+		*) m_https=$port ;;
+		esac
+	done
+	m_gid=$(unquote "$(env_value BRIEVIE_SCAN_GID)")
+	m_gid=${m_gid:-100}
+	case $m_gid in
+	'' | *[!0-9]*) fail "BRIEVIE_SCAN_GID in deploy/.env is geen groepsnummer. Er is niets veranderd." ;;
+	esac
+	[ ${#m_gid} -le 9 ] || fail "BRIEVIE_SCAN_GID in deploy/.env is geen groepsnummer. Er is niets veranderd."
+	m_backup=$(unquote "$(env_value BRIEVIE_BACKUP_DIR)")
+	m_scan=$(unquote "$(env_value BRIEVIE_SCAN_DIR)")
+	for pair in "BRIEVIE_BACKUP_DIR=$m_backup" "BRIEVIE_SCAN_DIR=$m_scan"; do
+		[ -n "${pair#*=}" ] || continue
+		move_path "${pair#*=}" ||
+			fail "${pair%%=*} in deploy/.env kan zo niet in het nieuwe bestand: gebruik het volledige pad, beginnend met /, zonder dubbele punt, aanhalingsteken, \$ of #. Er is niets veranderd."
+	done
+
+	# The same version on both sides: the new form takes over exactly the data of this one.
+	m_version=$(sed -n 's|^    image: ghcr\.io/stijnvandepol/brievie:\([0-9][0-9.]*\) .*|\1|p' "$template" | head -n 1)
+	valid_version "$m_version" ||
+		fail "In deploy/brievie/docker-compose.yml staat geen versie. Er is niets veranderd."
+	m_installed=${pinned:-$(checkout_version)}
+	if [ "$m_installed" != "$m_version" ]; then
+		fail "Brievie draait versie ${m_installed:-onbekend}, maar het nieuwe bestand in deze map is van versie $m_version. Typ eerst ./brievie update of ./brievie start, zodat beide dezelfde versie zijn. Er is niets veranderd."
+	fi
+
+	# A back-up of today first: it is what the way back starts from.
+	require_keeper
+	recent=$(compose exec -T -e BRIEVIE_WRAPPER=1 -e "BRIEVIE_LOG_LEVEL=$log_level" keeper python manage.py backup_status --recent-hours 24) || recent=""
+	if [ "$(machine_value recent_backup "$recent")" != yes ]; then
+		fail "Er is geen geslaagde back-up van de afgelopen 24 uur. Maak er eerst een met ./brievie backup en typ daarna opnieuw ./brievie move. Er is niets veranderd."
+	fi
+
+	skipped=$(move_skipped)
+	mkdir -p "${here:?}/deploy/.move" ||
+		fail "De map deploy/.move kon niet worden gemaakt. Controleer de rechten van de map deploy; er is niets veranderd."
+	if ! move_file <"$template" >"${here:?}/deploy/.move/docker-compose.yml.new.$$"; then
+		rm -f "${here:?}/deploy/.move/docker-compose.yml.new.$$"
+		fail "Interne fout in ./brievie: deploy/brievie/docker-compose.yml heeft niet de verwachte regels. Er is niets veranderd." 70
+	fi
+	mv "${here:?}/deploy/.move/docker-compose.yml.new.$$" "${here:?}/deploy/.move/docker-compose.yml" ||
+		fail "deploy/.move/docker-compose.yml kon niet worden geschreven. Er is niets veranderd."
+
+	new_file="\"$here/deploy/.move/docker-compose.yml\""
+	echo "Het nieuwe bestand staat klaar: deploy/.move/docker-compose.yml. De naam, de poorten en de mappen van deze installatie staan erin; geen sleutel en geen wachtwoord."
+	if [ -n "$skipped" ]; then
+		echo "Deze instellingen uit deploy/.env staan niet in het nieuwe bestand: $skipped. Heb je ze nodig, zet ze er dan zelf in onder environment:."
+	fi
+	echo "Er is nog niets veranderd. Zo stap je over op twee containers:"
+	echo "  1. Back-up: er is een geslaagde back-up van de afgelopen 24 uur."
+	echo "  2. Stop Brievie: ./brievie stop"
+	echo "  3. Zet de sleutels uit deploy/.env in de kluis van het nieuwe bestand:"
+	echo "     docker compose -f $new_file run --rm --no-deps -v \"$here/deploy/.env:/import/env:ro\" brievie import-keys /import/env"
+	echo "  4. Start het nieuwe bestand:"
+	echo "     docker compose -f $new_file up -d --remove-orphans"
+	echo "     Brievie maakt eerst een back-up (pre-adopt-$m_version) en start daarna. Typ nooit -v achter docker compose down: dan zijn je gegevens weg."
+	echo "  5. Druk het herstelblad opnieuw af (in de webinterface). Bewaar deploy/.env tot dan; verwijder het daarna."
+	echo "Na de eerste goede start mag de regel met BRIEVIE_ADOPT_VERSION uit het bestand."
 }
 
 # --- restore ------------------------------------------------------------------------------
@@ -2411,6 +2635,7 @@ update_backup() {
 
 cmd_update() {
 	parse_update_args "$@"
+	say_legacy
 	refuse_while_halfway
 	check_external_settings
 	command -v git >/dev/null 2>&1 ||
@@ -2507,6 +2732,11 @@ cmd_update() {
 	allowed) ;;
 	*) fail "Er kon niet worden bepaald of deze update mag. Er is niets veranderd." ;;
 	esac
+	# The release after the wrapper's end has no deploy/docker-compose.yml: that version runs
+	# only as two containers (spec S 9). Refused before anything changes.
+	if ! git -C "${here:?}" cat-file -e "v$update_to:deploy/docker-compose.yml" 2>/dev/null; then
+		fail "Versie $update_to werkt niet meer met ./brievie: die versie draait alleen als twee containers. Stap eerst over met ./brievie move. Er is niets veranderd."
+	fi
 	compose run --rm --no-deps -T --user 10001 -e BRIEVIE_WRAPPER=1 -e "BRIEVIE_LOG_LEVEL=$log_level" admin python manage.py update_preflight ||
 		{
 			show_tail
@@ -2639,7 +2869,7 @@ help | -h | --help)
 	usage
 	exit 0
 	;;
-start | backup | restore | status | sweep | recovery-sheet | update | _update-finish) ;;
+start | backup | restore | status | sweep | recovery-sheet | update | _update-finish | stop | move) ;;
 *) usage_error "Onbekende opdracht: $command" ;;
 esac
 shift
@@ -2676,6 +2906,8 @@ restore) cmd_restore "$@" ;;
 status) cmd_status "$@" ;;
 sweep) cmd_sweep "$@" ;;
 recovery-sheet) cmd_recovery_sheet "$@" ;;
+stop) cmd_stop "$@" ;;
+move) cmd_move "$@" ;;
 update) cmd_update "$@" ;;
 _update-finish) cmd_update_finish "$@" ;;
 esac
