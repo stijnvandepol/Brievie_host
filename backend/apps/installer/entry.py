@@ -572,7 +572,8 @@ def ownership_step() -> bool:
         return False
     print(
         f"brievie entry: ownership: {report.changed} changed, {report.skipped_roots} volumes"
-        f" already right, {report.left} left alone"
+        f" already right, {report.left} left alone",
+        flush=True,  # the supervisor is exec'd next: a buffered line would be lost
     )
     return True
 

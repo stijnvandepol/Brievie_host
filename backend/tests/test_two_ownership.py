@@ -583,3 +583,23 @@ def test_a_mode_the_kernel_did_not_keep_stops_the_pass(
         ownership.apply([documents_rule(root)], chown=Chowns())
 
     assert mode(root) == 0o755
+
+
+def test_the_count_line_reaches_the_log_before_the_supervisor_is_execd(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    monkeypatch.setattr(
+        ownership, "apply", lambda: ownership.Report(changed=3, skipped_roots=5, left=1)
+    )
+    flushed: list[bool] = []
+    real_print = print
+
+    def spy(*args: object, **kwargs: object) -> None:
+        flushed.append(bool(kwargs.get("flush")))
+        real_print(*args, **kwargs)  # type: ignore[call-overload]
+
+    monkeypatch.setattr("builtins.print", spy)
+
+    assert entry.ownership_step() is True
+    assert flushed == [True]
+    assert "3 changed, 5 volumes already right, 1 left alone" in capsys.readouterr().out
