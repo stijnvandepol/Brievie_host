@@ -274,6 +274,15 @@ class Document(WorkspaceModel):
                 fields=["workspace", "letter_date", "created_at"],
                 name="documents_document_year",
             ),
+            # The archive by kind and type, newest first ("Archief"): the reviewed letters
+            # only, with the policy's columns so the list reads the index alone. Plain
+            # equality on plain columns, usable under row security (2026-12-01).
+            models.Index(
+                fields=["workspace", "kind", "document_type", "-created_at", "-id"],
+                include=POLICY_COLUMNS,
+                condition=models.Q(status="done"),
+                name="documents_document_kind_type",
+            ),
             # Post without a name ("Zonder naam"), newest first: the list and its count
             # (measured, DECISIONS 2026-11-20).
             models.Index(
