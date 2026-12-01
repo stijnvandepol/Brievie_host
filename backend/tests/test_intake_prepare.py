@@ -1,5 +1,6 @@
 """The pipeline's first step for an uploaded file (intake plan Task 5)."""
 
+import contextlib
 import hashlib
 import uuid
 
@@ -9,6 +10,7 @@ from apps.common import crypto
 from apps.documents.intake import PAGE_SEPARATOR, original_aad, original_path, page_aad
 from apps.documents.models import Document, DocumentPage
 from apps.documents.storage import default_storage
+from apps.intake import sandbox
 from apps.intake.prepare import prepare_document
 from apps.pipeline import jobs
 from apps.pipeline.errors import RetryableError
@@ -173,3 +175,29 @@ def test_an_uploaded_own_document_ends_done_without_an_ai_call(ws_a: Workspace) 
     assert fresh.status == Document.Status.DONE
     assert len(pages) == 1
     assert provider.requests == []
+
+
+def test_a_letter_waits_while_the_parser_is_away_and_is_read_after(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    document = _uploaded(ws_a, make_pdf([LAYER]))
+    real = sandbox.render
+
+    def away(data: bytes, *, kind: str, max_pages: int, timeout: float) -> list[object]:
+        raise sandbox.ParserUnavailableError
+
+    monkeypatch.setattr(sandbox, "render", away)
+    for attempt in range(jobs.MAX_ATTEMPTS):
+        with contextlib.suppress(RetryableError):
+            jobs.run_job(ws_a.id, document.id, attempts=attempt, run=_runner(FakeOcr("Gelezen")))
+
+    fresh, pages = _fresh(ws_a, document)
+    assert (fresh.status, fresh.failure_code, fresh.page_count) == ("processing", "", 0)
+    assert pages == []
+
+    monkeypatch.setattr(sandbox, "render", real)
+    jobs.run_job(ws_a.id, document.id, attempts=0, run=_runner(FakeOcr("Gelezen")))
+
+    fresh, pages = _fresh(ws_a, document)
+    assert fresh.status == Document.Status.NEEDS_REVIEW
+    assert fresh.page_count == 1

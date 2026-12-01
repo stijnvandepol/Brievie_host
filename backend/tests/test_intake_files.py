@@ -4,11 +4,13 @@ import hashlib
 
 import pytest
 
+from apps.intake import sandbox
 from apps.intake.files import (
     FileKind,
     FileRefusedError,
     check_file,
     download_name,
+    pdf_page_count,
     safe_original_name,
     sniff,
 )
@@ -115,3 +117,15 @@ def test_the_download_name_takes_its_extension_from_the_content(
     name: str, kind: FileKind, expected: str
 ) -> None:
     assert download_name(name, kind) == expected
+
+
+def test_a_parser_that_is_away_is_not_an_unreadable_file(monkeypatch: pytest.MonkeyPatch) -> None:
+    def away(data: bytes, *, timeout: float) -> int:
+        raise sandbox.ParserUnavailableError
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", away)
+
+    with pytest.raises(FileRefusedError) as caught:
+        pdf_page_count(make_pdf(["Een brief"]))
+
+    assert caught.value.code == "parser_unavailable"

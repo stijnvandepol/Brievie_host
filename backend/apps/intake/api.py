@@ -21,7 +21,7 @@ from apps.documents.models import Document
 from apps.documents.schemas import DocumentOut, FileMetadataIn
 from apps.documents.upload_limits import check_file_upload_limits
 from apps.intake import services
-from apps.intake.files import FileRefusedError
+from apps.intake.files import PARSER_UNAVAILABLE, FileRefusedError
 from apps.workspaces.deps import workspace_member
 from apps.workspaces.models import Membership
 
@@ -32,6 +32,12 @@ WEB_SESSION_ONLY = "Web session only: a bearer token answers 401 not_authenticat
 
 def refusal(error: FileRefusedError) -> ApiError:
     """The Dutch sentence for a refused file (intake spec S 2); it names no value of it."""
+    if error.code == PARSER_UNAVAILABLE:
+        return ApiError(
+            503,
+            PARSER_UNAVAILABLE,
+            _("Brievie kan nu geen bestanden lezen. Probeer het later opnieuw."),
+        )
     if error.code == "file_too_large":
         return ApiError(
             413,
@@ -64,6 +70,7 @@ def refusal(error: FileRefusedError) -> ApiError:
         409: ErrorOut,
         411: ErrorOut,
         429: ErrorOut,
+        503: ErrorOut,
         507: ErrorOut,
         **SESSION_WRITE_ERRORS,
         **BODY_ERRORS,
@@ -80,7 +87,8 @@ def refusal(error: FileRefusedError) -> ApiError:
     " 422 `file_type_not_supported`, `file_unreadable`, `too_many_pages`, `file_encrypted`,"
     " `image_too_large`; 413 `file_too_large`; 429 `too_many_uploads` (lower limits of its"
     " own, and those shared with `createDocument`); 507 `storage_full` when the server's"
-    " disk is nearly full. A read-only member gets 403.",
+    " disk is nearly full; 503 `parser_unavailable` when the server cannot read files right"
+    " now (try again later). A read-only member gets 403.",
 )
 def upload_document_file(
     request: HttpRequest,

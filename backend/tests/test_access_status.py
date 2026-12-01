@@ -319,3 +319,39 @@ def test_check_unknown_proxy_names_its_local_peer(home: Settings) -> None:
     found = external_access_status(request(), app_versions=list)
     assert "unknown_proxy" in [c.code for c in found.checks]
     assert found.untrusted_public_name_peer == "192.168.1.5"
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("unavailable", ["parser_unavailable"]),
+        ("unfiltered", ["parser_unfiltered"]),
+        ("ready", []),
+        ("", []),
+    ],
+)
+def test_the_parser_state_is_a_check_in_the_two_container_form(
+    monkeypatch: pytest.MonkeyPatch, state: str, expected: list[str]
+) -> None:
+    # Spec S 5.1: when the kernel refuses the filter nothing is read; the admin is told.
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    found = external_access_status(
+        request(), app_versions=list, admin_without_factor=lambda: False, parser_state=lambda: state
+    )
+    assert [check.code for check in found.checks] == expected
+
+
+def test_the_parser_checks_have_their_levels() -> None:
+    assert status.CHECK_LEVELS["parser_unavailable"] == "problem"
+    assert status.CHECK_LEVELS["parser_unfiltered"] == "warning"
+
+
+def test_the_nine_service_form_has_no_parser_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    found = external_access_status(
+        request(),
+        app_versions=list,
+        admin_without_factor=lambda: False,
+        parser_state=lambda: "unavailable",
+    )
+    assert found.checks == []

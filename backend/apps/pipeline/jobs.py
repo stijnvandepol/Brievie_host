@@ -11,7 +11,7 @@ from procrastinate.contrib.django import app
 from procrastinate.contrib.django.models import ProcrastinateJob
 
 from apps.documents.models import LIVE, Document
-from apps.pipeline.errors import PermanentError, RetryableError
+from apps.pipeline.errors import PermanentError, PostponedError, RetryableError
 from apps.pipeline.steps import mark_failed, run_pipeline
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
@@ -42,10 +42,16 @@ def run_job(workspace_id: UUID, document_id: UUID, *, attempts: int, run: Runner
 
     `attempts` is the number of earlier attempts. A retryable error is raised again
     (the queue retries) until the last attempt; then, and for any other failure, the
-    document is marked failed with a code.
+    document is marked failed with a code. A postponed one (the parser is away) leaves
+    the document `processing` on the last attempt, for `requeue_abandoned_documents`.
     """
     try:
         run(workspace_id, document_id)
+    except PostponedError as exc:
+        if attempts + 1 < MAX_ATTEMPTS:
+            raise
+        # Not the letter's fault: it stays `processing` and is queued again later.
+        logger.warning("Processing of %s postponed: %s", document_id, exc.code)
     except RetryableError as exc:
         if attempts + 1 < MAX_ATTEMPTS:
             raise

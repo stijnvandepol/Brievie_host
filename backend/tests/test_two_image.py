@@ -282,3 +282,56 @@ def test_the_check_asserts_what_task_1_promises() -> None:
         "ExitCode",
     ):
         assert needle in CHECK, needle
+
+
+# --- plan T5: the parser and the socket filter --------------------------------------------
+
+
+def test_the_parser_is_a_service_under_its_own_uid() -> None:
+    run = (BRIEVIE / "s6-rc.d" / "parser" / "run").read_text()
+    assert (
+        run.splitlines()[-1] == "exec /app/deploy/brievie/run-as parser /app/deploy/brievie/parser"
+    )
+    assert (BRIEVIE / "user-bundles.d" / "user" / "contents.d" / "parser").exists()
+    assert ids.PROCESSES["parser"].groups == ()
+
+
+def test_the_parser_script_runs_the_server_under_python_minus_i() -> None:
+    script = BRIEVIE / "parser"
+    text = script.read_text()
+    assert script.stat().st_mode & 0o111
+    assert text.startswith("#!/opt/venv/bin/python -I\n")
+    assert 'sys.path.insert(0, "/app")' in text
+    assert "from apps.parser.server import run" in text
+
+
+def test_the_image_job_runs_the_filter_selftest_on_both_machines() -> None:
+    selftest = "/opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest"
+    image = job("image")
+    assert selftest in image
+    assert "--user 10006:10006 --security-opt no-new-privileges:true" in image
+    arm = job("two-filter-arm64")
+    assert "runs-on: ubuntu-24.04-arm" in arm
+    assert selftest in arm
+    assert "!= 'schedule'" in arm.split("steps:", 1)[0]
+    assert 'test "$RUNNER_ENVIRONMENT" = github-hosted' in arm
+
+
+def test_the_check_asserts_what_task_5_promises() -> None:
+    parser_check = CHECK.split("\nparser() {", 1)[1].split("\nkeys() {", 1)[0]
+    for needle in (
+        "nosocket.py --selftest",
+        'st["Seccomp"]',
+        "Seccomp_filters",
+        "parser.READY",
+        "0o2750",
+        "0o660",
+        "the parser's uid opening key files",
+        '"EACCES"',
+        'as_process("api"',
+        'as_process("caddy"',
+        "ParserUnavailableError",
+        "read_text",
+    ):
+        assert needle in parser_check, needle
+    assert '  parser "$container"' in CHECK.split("\nproof() {", 1)[1].split("\nparser() {")[0]

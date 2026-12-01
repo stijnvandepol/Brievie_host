@@ -2298,6 +2298,10 @@ msgid "De versiegegevens van dit image kloppen niet."
 msgstr "The version data of this image is not right."
 
 #: apps/intake/api.py
+msgid "Brievie kan nu geen bestanden lezen. Probeer het later opnieuw."
+msgstr "Brievie cannot read files right now. Please try again later."
+
+#: apps/intake/api.py
 #, python-format
 msgid "Dit bestand is groter dan %(size)s MB."
 msgstr "This file is larger than %(size)s MB."

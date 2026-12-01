@@ -2,7 +2,9 @@
 
 PDFium and Pillow run in a child process (`apps.intake.sandbox`); OCR runs Tesseract on
 every page (a PDF's own text layer is not used). The text is returned unmasked: the caller masks it
-before it is stored. Failures are `PermanentError` with a code `mark_failed` shows.
+before it is stored. Failures are `PermanentError` with a code `mark_failed` shows; a parser
+process that is away or busy (two-container form) is `PostponedError("parser_unavailable")`,
+never the file's fault.
 """
 
 import time
@@ -14,8 +16,8 @@ from django.conf import settings
 from apps.intake import sandbox
 from apps.intake.files import FileKind
 from apps.intake.ocr import OcrEngine, OcrFailedError
-from apps.intake.sandbox import IsolationError
-from apps.pipeline.errors import PermanentError
+from apps.intake.sandbox import IsolationError, ParserUnavailableError
+from apps.pipeline.errors import PermanentError, PostponedError
 
 # Rendering 30 pages at 200 dpi takes seconds; this bounds a file built to be slow.
 RENDER_TIMEOUT_BASE = 30.0
@@ -45,6 +47,8 @@ def render_pages(
         parsed = sandbox.render(data, kind=kind.value, max_pages=max_pages, timeout=timeout)
     except IsolationError as error:
         raise PermanentError(str(error) or "file_unreadable") from None
+    except ParserUnavailableError:
+        raise PostponedError("parser_unavailable") from None
 
     # Every page is read from its picture, also a PDF page with its own text: that layer
     # can hold text the page does not show (security review of PR #58).
@@ -61,6 +65,8 @@ def render_pages(
         except OcrFailedError:
             failed += 1
             text = ""
+        except ParserUnavailableError:
+            raise PostponedError("parser_unavailable") from None
         pages.append(RenderedPage(jpeg=page.jpeg, text=text[:limit]))
     if failed == len(pages):
         raise PermanentError("ocr_failed")

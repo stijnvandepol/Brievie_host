@@ -19,7 +19,7 @@ from apps.documents import visibility
 from apps.documents.models import Document, DocumentAddressee, DocumentEvent, DocumentReader
 from apps.documents.schemas import DocumentEventOut
 from apps.documents.services import list_document_events
-from apps.intake import scan_files, scan_folder
+from apps.intake import sandbox, scan_files, scan_folder
 from apps.intake.models import ScanFile, ScanFolder, ScanFolderSettings
 from apps.intake.scan_folder import scan_round
 from apps.people.models import Person
@@ -28,7 +28,7 @@ from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 from apps.workspaces.services import create_workspace
 from tests.factories import UserFactory
-from tests.intake_fixtures import make_encrypted_pdf, make_jpeg
+from tests.intake_fixtures import make_encrypted_pdf, make_jpeg, make_pdf
 from tests.visibility_support import as_actor, set_state
 
 T0 = timezone.now()
@@ -572,3 +572,29 @@ def test_an_existing_empty_folder_is_used(share: Path) -> None:
     put(share, "kantoor", "brief.jpg")
     two_rounds()
     assert len(letters(world)) == 1
+
+
+def test_a_pdf_stays_in_the_share_while_the_parser_is_away(
+    share: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Spec S 5.1: not the file's fault, so never mislukt/; the next round takes it in.
+    world = make_world(per_person=False)
+    source = put(share, "kantoor", "brief.pdf", data=make_pdf(["Een brief"]))
+    real = sandbox.count_pdf_pages
+
+    def away(data: bytes, *, timeout: float) -> int:
+        raise sandbox.ParserUnavailableError
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", away)
+    two_rounds()
+
+    assert letters(world) == []
+    assert source.exists()
+    assert not (share / "kantoor" / "mislukt" / "brief.pdf").exists()
+    assert [row.state for row in files(world)] != ["failed"]
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", real)
+    scan_round(now=at(3 * LATER))
+
+    assert len(letters(world)) == 1
+    assert not source.exists()

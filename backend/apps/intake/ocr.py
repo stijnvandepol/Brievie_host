@@ -1,6 +1,10 @@
 """Reading text from a page image with Tesseract (intake spec S 1.1), behind an interface
 with a fake for tests (SPEC 19). The binary runs as its own process: no shell, the page
-on stdin, a time limit per page, one thread. Nothing of the page or its text is logged."""
+on stdin, a time limit per page, one thread. Nothing of the page or its text is logged.
+
+In the two-container form the parser process runs it (`sandbox.read_text`, spec S 5.1):
+Tesseract decodes a stranger's JPEG there, without the worker's keys or network. A parser
+that is away raises `sandbox.ParserUnavailableError`, which is not a failed page."""
 
 import os
 import subprocess
@@ -8,7 +12,9 @@ from typing import Protocol
 
 from django.conf import settings
 
-LANGUAGES = "nld+eng"
+from apps.intake import sandbox
+
+LANGUAGES = sandbox.OCR_LANGUAGES
 
 
 class OcrFailedError(Exception):
@@ -26,6 +32,11 @@ class TesseractOcr:
         self.timeout = timeout
 
     def read(self, jpeg: bytes, *, timeout: float) -> str:
+        if sandbox.in_two_layout():
+            try:
+                return sandbox.read_text(jpeg, timeout=min(self.timeout, timeout))
+            except sandbox.IsolationError:
+                raise OcrFailedError("ocr_failed") from None
         try:
             result = subprocess.run(  # noqa: S603 - fixed arguments, no shell
                 ["tesseract", "stdin", "stdout", "-l", LANGUAGES],  # noqa: S607

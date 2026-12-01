@@ -1,0 +1,12 @@
+#!/opt/venv/bin/python -I
+"""The parser service (spec S 5.1): apps.parser.server.run, started by s6 through `run-as parser`
+(uid parser, no group but its own, only PATH and LANG). `-I` ignores PYTHON* variables and the
+script's directory, so the app is put on the path here."""
+
+import sys
+
+sys.path.insert(0, "/app")
+
+from apps.parser.server import run  # noqa: E402
+
+sys.exit(run())
