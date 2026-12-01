@@ -912,6 +912,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      # Never `compose logs | grep -q`: grep stops at the first match and compose, writing on,
+      # exits 255 on the closed pipe (pipefail).
       - name: Make throwaway releases and build their images
         id: releases
         run: |
@@ -1012,7 +1014,8 @@ jobs:
             --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
             jq -e --arg want "$GOOD" '.server_version == $want'
           test "$($COMPOSE exec -T brievie cat /run/brievie/state)" = ready
-          $COMPOSE logs --no-color brievie | grep -q "Brievie $GOOD is klaar om te starten"
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q "Brievie $GOOD is klaar om te starten" "$RUNNER_TEMP/brievie.log"
           sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
           test "$(sql "select version from updates_installedversion")" = "$GOOD"
           test "$(sql "select from_version || '>' || to_version from updates_serverupdate")" = "$INSTALLED>$GOOD"
@@ -1033,7 +1036,8 @@ jobs:
           set -euo pipefail
           $COMPOSE up -d
           .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" refused:downgrade
-          $COMPOSE logs --no-color brievie | grep -q 'oudere versie'
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q 'oudere versie' "$RUNNER_TEMP/brievie.log"
           test "$($COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c 'select version from updates_installedversion')" = "$GOOD"
       - name: With the newer number back, the server answers again
         env:
@@ -1057,7 +1061,8 @@ jobs:
           sudo fallocate -l $(( free - 3 * 1024 * 1024 * 1024 )) "$DOCUMENTS_DISK/filler"
           $COMPOSE up -d
           .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" refused:no_space
-          $COMPOSE logs --no-color brievie | grep -q 'Er is niets veranderd'
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/brievie.log"
           sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
           test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
           test "$(sql "select count(*) from backup_backuprun where label like 'pre-update-%' and label <> 'pre-update-$GOOD'")" = 0
@@ -1084,13 +1089,15 @@ jobs:
           done
           test "$marked" = 1
           docker kill "$($COMPOSE ps -q brievie)"
-          $COMPOSE logs --no-color brievie | grep -q 'opnieuw gemaakt'
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q 'opnieuw gemaakt' "$RUNNER_TEMP/brievie.log"
           test "$(sql "select count(*) $settings and c like 'default_transaction_read_only=%'")" = 1
           test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$SLOW' and status = 'succeeded'")" = 1
           # The next start finishes the update on that back-up and makes no second one.
           $COMPOSE up -d
           .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
-          $COMPOSE logs --no-color brievie | grep -q 'afgemaakt'
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q 'afgemaakt' "$RUNNER_TEMP/brievie.log"
           test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$SLOW'")" = 1
           test "$(sql "select version from updates_installedversion")" = "$SLOW"
           test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
@@ -1104,7 +1111,7 @@ jobs:
           set -euo pipefail
           $COMPOSE up -d
           .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" failed:migrate
-          $COMPOSE logs --no-color brievie | tee "$RUNNER_TEMP/failed.log" > /dev/null
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/failed.log"
           grep -q 'halverwege mislukt' "$RUNNER_TEMP/failed.log"
           grep -q "pre-update-$BAD" "$RUNNER_TEMP/failed.log"
           # The database stays read-only, with the mark.

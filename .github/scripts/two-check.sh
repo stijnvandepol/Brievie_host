@@ -785,7 +785,7 @@ owners_postgres() {
 owners_start() {
   owners_postgres
   start_like_the_file two-owners "$1" \
-    --network two-owners \
+    --network two-owners --env BRIEVIE_HOSTNAME=localhost \
     --volume two-owners-pgdata:/var/lib/postgresql:ro \
     --volume two-owners-authority:/data/authority \
     --volume two-owners-caddy-data:/caddy-data \
