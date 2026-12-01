@@ -322,17 +322,24 @@ PY
 check_isolation_two() {
 	service=${SERVICE:-brievie}
 	# 1. No TCP listener in the container but Caddy's 8080 and 8443 (the network namespace is
-	#    the container's; /proc/net/tcp lists every socket in it, state 0A = LISTEN).
+	#    the container's; /proc/net/tcp lists every socket in it, state 0A = LISTEN). Docker's
+	#    own resolver of a compose network listens on 127.0.0.11 (a random port) in every
+	#    container: dockerd's, not a process of the container (measured), so it is left out.
 	$COMPOSE exec -T "$service" cat /proc/net/tcp /proc/net/tcp6 >"$work/tcp"
 	python3 - "$work/tcp" <<'PY'
 import sys
-ports = set()
+DOCKER_DNS = "0B00007F"  # 127.0.0.11, as /proc/net/tcp writes it
+ports, docker = set(), 0
 for line in open(sys.argv[1]):
     fields = line.split()
     if len(fields) > 3 and fields[3] == "0A":
-        ports.add(int(fields[1].rsplit(":", 1)[1], 16))
+        address, port = fields[1].rsplit(":", 1)
+        if address == DOCKER_DNS:
+            docker += 1
+            continue
+        ports.add(int(port, 16))
 assert ports == {8080, 8443}, sorted(ports)
-print("Listeners: only", sorted(ports))
+print("Listeners: only", sorted(ports), f"(and Docker's resolver on 127.0.0.11: {docker})")
 PY
 	# 2. The api's socket: every uid but Caddy's (and the api's own) is refused by its
 	#    directory; Caddy's uid gets an answer. Tried in forked children that take each
