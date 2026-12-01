@@ -250,6 +250,19 @@ def test_entry_makes_no_key_next_to_data(tmp_path: Path) -> None:
     assert "write_environments" not in recorder.calls
 
 
+def test_an_installation_id_alone_is_data_without_keys(tmp_path: Path) -> None:
+    # The two-container form sees no pgdata: the installation id the first start wrote into
+    # the back-up's settings is what says "there is a database" (with the documents).
+    layout = make_layout(tmp_path)
+    (layout.backup_config / "installation-id").write_text("ab" * 16 + "\n")
+    keys = tmp_path / "keys"
+    before = files_under(tmp_path)
+    result = entry.key_step({}, layout=layout, keys_root=keys, chown=no_chown)
+    assert result == "data_without_keys"
+    assert files_under(tmp_path) == before
+    assert not keys.exists()
+
+
 def test_the_key_step_makes_the_vault_and_places_each_processs_keys(tmp_path: Path) -> None:
     layout = make_layout(tmp_path)
     keys = tmp_path / "keys"

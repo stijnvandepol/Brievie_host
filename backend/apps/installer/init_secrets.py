@@ -552,6 +552,13 @@ def _bootstrap_translation() -> None:
         django.setup()
 
 
+def ready_sentence(made: int, placed: int) -> str:
+    """The one line a good key step prints (counts only); also `entry`'s."""
+    return _(
+        "De sleutels staan klaar: %(made)d nieuw in de kluis, %(placed)d bestanden geplaatst."
+    ) % {"made": made, "placed": placed}
+
+
 def main(argv: Sequence[str], environ: Mapping[str, str], layout: Layout = CONTAINER_LAYOUT) -> int:
     _bootstrap_translation()
     import_path = ""
@@ -574,10 +581,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], layout: Layout = CONTA
     except InitSecretsError as error:
         print(error.sentence(), file=sys.stderr)
         return 1
-    print(
-        _("De sleutels staan klaar: %(made)d nieuw in de kluis, %(placed)d bestanden geplaatst.")
-        % {"made": len(report.created), "placed": report.placed}
-    )
+    print(ready_sentence(len(report.created), report.placed))
     return 0
 
 

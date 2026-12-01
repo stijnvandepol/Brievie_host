@@ -131,7 +131,7 @@ def test_the_keeper_init_and_api_miss_what_they_must_miss(tmp_path: Path) -> Non
     assert not (keys / "api" / "postgres_password").exists()
     assert not (keys / "init" / "master_key").exists()
     assert not (keys / "init" / "backup_password").exists()
-    assert not any((keys / p).iterdir() for p in ("caddy", "parser", "publish"))
+    assert all(list((keys / p).iterdir()) == [] for p in ("caddy", "parser", "publish"))
 
 
 def test_a_file_from_an_earlier_start_that_is_no_longer_listed_is_removed(

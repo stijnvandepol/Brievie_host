@@ -449,8 +449,6 @@ def _make_and_place(
 ) -> str:
     """In the child: make what is missing, give the vault to root, place every process's
     keys. Prints Dutch sentences and counts; returns `ok` or a refusal code."""
-    from django.utils.translation import gettext
-
     from apps.installer import init_secrets  # Django: only in the child
 
     init_secrets._bootstrap_translation()
@@ -465,12 +463,7 @@ def _make_and_place(
     except placement.PlacementError as error:
         print(str(init_secrets.REASONS[error.code]), file=sys.stderr)
         return error.code
-    print(
-        gettext(
-            "De sleutels staan klaar: %(made)d nieuw in de kluis, %(placed)d bestanden geplaatst."
-        )
-        % {"made": len(report.created), "placed": placed}
-    )
+    print(init_secrets.ready_sentence(len(report.created), placed))
     return KEY_STEP_OK
 
 
