@@ -11,6 +11,7 @@ import sys
 import threading
 import time
 from collections.abc import Iterator
+from contextlib import contextmanager
 from pathlib import Path
 
 import pytest
@@ -127,34 +128,40 @@ def test_a_header_the_server_will_not_run_is_refused(counting: Path) -> None:
     assert str(caught.value) == ""
 
 
-def silent_peer(path: Path, *, take: bool) -> threading.Thread:
-    """A peer that reads the header, says TAKEN (or nothing) and never answers."""
+@contextmanager
+def silent_peer(path: Path, *, take: bool) -> Iterator[None]:
+    """A peer that reads the header, says TAKEN (or nothing) and never answers. Its thread
+    is gone when the block ends: a later test that forks must not see a second thread."""
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     listener.bind(str(path))
     listener.listen(1)
+    done = threading.Event()
 
     def serve() -> None:
         connection, _ = listener.accept()
         connection.recv(8192)
         if take:
             connection.sendall(parser.TAKEN)
-        time.sleep(5)
+        done.wait(10)
         connection.close()
-        listener.close()
 
     thread = threading.Thread(target=serve, daemon=True)
     thread.start()
-    return thread
+    try:
+        yield
+    finally:
+        done.set()
+        thread.join(10)
+        listener.close()
 
 
 def test_a_silent_peer_after_taking_the_request_is_an_isolation_error(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(client, "SLACK", 0.5)
-    silent_peer(tmp_path / "s.sock", take=True)
     started = time.monotonic()
 
-    with pytest.raises(IsolationError) as caught:
+    with silent_peer(tmp_path / "s.sock", take=True), pytest.raises(IsolationError) as caught:
         ask(tmp_path / "s.sock", b"x", timeout=0.5)
 
     assert str(caught.value) == ""
@@ -165,9 +172,7 @@ def test_a_peer_that_takes_nothing_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setattr(client, "QUEUE_WAIT", 0.5)
-    silent_peer(tmp_path / "s.sock", take=False)
-
-    with pytest.raises(ParserUnavailableError):
+    with silent_peer(tmp_path / "s.sock", take=False), pytest.raises(ParserUnavailableError):
         ask(tmp_path / "s.sock", b"x")
 
 
