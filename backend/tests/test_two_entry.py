@@ -206,17 +206,25 @@ def test_a_failed_key_step_is_a_failure_not_a_refusal() -> None:
     assert recorder.states == ["failed:keys"]
 
 
-def test_a_one_off_command_runs_after_the_key_step_without_the_supervisor() -> None:
+def test_a_one_off_command_never_becomes_the_supervisor() -> None:
+    # The one-off list itself is tested in test_two_oneoff.py.
     recorder = Recorder()
-    entry.main(["python", "manage.py", "check"], ENVIRON, recorder.steps())
-    assert recorder.calls == ["revision:2", "key_step", "exec:python"]
-    assert recorder.exec_argv == ["python", "manage.py", "check"]
+    steps = dataclasses.replace(
+        recorder.steps(), run_command=lambda argv, environment: 0, ownership=lambda: True
+    )
+    assert entry.main(["manage", "check"], ENVIRON, steps) == 0
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+    assert "drop_capabilities" not in recorder.calls
 
 
 def test_a_one_off_command_does_not_run_on_a_refusal() -> None:
     recorder = Recorder(key_result="vault_unsafe")
-    assert entry.main(["python", "manage.py", "check"], ENVIRON, recorder.steps()) == 1
-    assert not [c for c in recorder.calls if c.startswith("exec:")]
+    ran: list[list[str]] = []
+    steps = dataclasses.replace(
+        recorder.steps(), run_command=lambda argv, environment: ran.append(argv) or 0
+    )
+    assert entry.main(["manage", "check"], ENVIRON, steps) == 1
+    assert ran == []
 
 
 def test_a_capability_that_cannot_be_dropped_stops_the_start() -> None:
