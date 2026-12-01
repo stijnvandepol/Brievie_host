@@ -382,7 +382,6 @@ def test_isolation_two_tries_the_socket_as_a_peer_that_is_not_caddy() -> None:
     for needle in (
         '"X-Brievie-Route": "private"',
         "pair_at_home",
-        'forged("api")',
-        'forged("root")',
+        'forged(name) for name in ("api", "root")',
     ):
         assert needle in block, needle
