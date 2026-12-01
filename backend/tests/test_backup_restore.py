@@ -1208,3 +1208,40 @@ def test_a_failed_restic_call_logs_its_first_line_and_its_tail(
         restore._failure(1, f"open /backup/restic/config: permission denied\n{stack}")
     assert "open /backup/restic/config: permission denied" in caplog.text
     assert "frame 399" in caplog.text
+
+
+# --- a read-only root (the two-container form) ------------------------------------------------
+
+RESTORED = [Path("/data/documents"), Path("/data/authority"), Path("/data/backup-config")]
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "ignoring error for /data: lchown /data: read-only file system\n",
+        "ignoring error for /data: lchown /data: read-only file system\n"
+        "ignoring error for /data: chmod /data: read-only file system\n"
+        "Fatal: There were 2 errors\n",
+    ],
+)
+def test_the_parent_of_the_restored_folders_on_a_read_only_root_is_no_failure(
+    stderr: str,
+) -> None:
+    # restic restores the metadata of /data too, which is the image's read-only root in the
+    # two-container form; the three folders below it are volumes and were written.
+    assert restore.only_read_only_parents(stderr, RESTORED)
+
+
+@pytest.mark.parametrize(
+    "stderr",
+    [
+        "",
+        "ignoring error for /data/documents/ws/1.page: open: permission denied\n",
+        "ignoring error for /data/documents: lchown /data/documents: read-only file system\n",
+        "ignoring error for /etc: lchown /etc: read-only file system\n",
+        "ignoring error for /data: lchown /data: read-only file system\nFatal: wrong password\n",
+        "ignoring error for /data: lchown /data: operation not permitted\n",
+    ],
+)
+def test_any_other_restore_error_still_fails(stderr: str) -> None:
+    assert not restore.only_read_only_parents(stderr, RESTORED)
