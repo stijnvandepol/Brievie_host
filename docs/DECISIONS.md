@@ -3877,3 +3877,37 @@ the documents and `backup-config/installation-id` alone, which misses a database
 settings volume was lost. Cost: `brievie` can read PostgreSQL's files as root during the key
 step (they hold no secret Brievie does not already have). Proven in `two-proof`
 (`two-check.sh refusals`). The owner may still overrule this.
+
+### No sockets for the parser (plan T5, 2026-12-01)
+
+Every stranger's file (a web upload, a scan from the iPhone, the scan folder) is parsed by
+one process, `parser` (uid 10006, no key, no group), over `/run/brievie/parser/parser.sock`
+(`apps.parser`); Tesseract runs there too. The filter is `apps.common.nosocket` (standard
+library `ctypes`, no new dependency): `no_new_privs`, then a classic-BPF seccomp program
+that kills another architecture, refuses x32 numbers and answers `EPERM` for `socket`,
+`connect`, `socketpair` and `io_uring_setup` (the server keeps `socket(AF_UNIX)`). Proven by
+behaviour in the image on amd64 (`image`) and on a native arm64 runner
+(`two-filter-arm64`), and in `two-proof` (`two-check.sh parser`).
+
+- **O3 stays open; the default is "refuse".** On a kernel that refuses the filter the parser
+  does not serve: an upload answers 503 `parser_unavailable`, a scan-folder file stays where
+  it is, a letter stays "being read" (`PostponedError`, queued again by
+  `requeue_abandoned_documents`), and the server admin's status page shows
+  `parser_unavailable`. The owner's other choice is one line,
+  `apps.parser.server.WITHOUT_FILTER = "uid_only"`: the parser then serves with the uid
+  separation only (no key, but a network) and the page shows `parser_unfiltered`. A
+  constant, not a setting: the parser's environment is exactly `PATH` and `LANG` (T3), and
+  this is the owner's product decision, not each user's.
+- **The key step goes on without the filter.** It reads only Brievie's own files, so on such
+  a kernel `entry` says so in the log and continues; refusing would stop every install there.
+- **Not as the plan wrote it.** (1) The arm64 proof runs natively, not under QEMU: qemu-user
+  refuses `PR_SET_SECCOMP`, and the calls it makes are the host's. (2) The wire has one more
+  byte: the server answers `TAKEN` (a child runs the request) or `REFUSED` (a header it will
+  not run) before the file is sent, so a parser that is busy or gone
+  (`ParserUnavailableError`, try again later) is told apart from one that failed on the file
+  (`IsolationError`). `ParserUnavailableError` is deliberately no `IsolationError`. (3) The
+  socket directory is `2750` (set-group-id), not `0750`, so the socket gets the group
+  `parse`; `entry` makes it, as the supervisor keeps no `CAP_CHOWN`. (4) The parser's state
+  is `/run/brievie/parser/state`, not `/run/brievie/state.parser`: the parser's uid cannot
+  write `/run/brievie`. (5) The parser reads no setting: the file is bounded at 256 MiB and a
+  header's time at an hour; the callers keep `BRIEVIE_MAX_UPLOAD_BYTES`.
