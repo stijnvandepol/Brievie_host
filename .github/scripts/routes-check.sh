@@ -16,12 +16,23 @@
 #                                address from an untrusted peer changes nothing)
 #   routes-check.sh oldenv       Caddy with only the 0.5.0 variable: the public name is still public
 #   routes-check.sh isolation    a request that reaches the api without Caddy counts as public
+#   routes-check.sh isolation-two
+#                                the two-container form (spec S 4): no TCP listener but 8080 and
+#                                8443; only Caddy's uid opens the api's socket; a request from
+#                                inside through Caddy is public; PostgreSQL publishes nothing
 #
 # Needs COMPOSE, PUBLIC_HOST (the public name the stack serves), VPN_HOST and RUNNER_TEMP.
+# The two-container form sets CADDY_EXEC and API_EXEC (how to run a command as Caddy and as
+# the api, with that process's own environment), CADDY_LISTEN (:8443) and SERVICE (brievie);
+# the defaults are the nine-service form's. Every assertion is the same for both.
 set -euo pipefail
 umask 077
 
 : "${COMPOSE:?}" "${PUBLIC_HOST:?}" "${VPN_HOST:?}"
+CADDY_EXEC=${CADDY_EXEC:-$COMPOSE exec -T caddy}
+API_EXEC=${API_EXEC:-$COMPOSE exec -T api}
+CADDY_LISTEN=${CADDY_LISTEN:-:443}
+export CADDY_LISTEN
 work=$(mktemp -d "${RUNNER_TEMP:?}/routes-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 # Which check failed: the line, never a value.
@@ -31,7 +42,7 @@ trap 'echo "routes-check.sh: a check failed at line $LINENO." >&2' ERR
 # Whether the session with key $1 counts as having passed the second step ($2: True|False),
 # straight in the database from inside the api container. Fails unless one row changed.
 mark_passed() {
-	$COMPOSE exec -T api python - "$1" "$2" <<'PY'
+	$API_EXEC python - "$1" "$2" <<'PY'
 import os, sys
 import django
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "brievie.settings")
@@ -62,14 +73,14 @@ check_oldenv() {
 }
 
 check_caddy() {
-	$COMPOSE exec -T caddy caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >"$work/caddy.json"
+	$CADDY_EXEC caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >"$work/caddy.json"
 	python3 - "$work/caddy.json" <<'PY'
-import json, sys
+import json, os, sys
 config = json.load(open(sys.argv[1]))
 servers = config["apps"]["http"]["servers"]
 assert len(servers) == 1, "one server"
 for name, server in servers.items():
-    assert server.get("listen") == [":443"], (name, server.get("listen"))
+    assert server.get("listen") == [os.environ["CADDY_LISTEN"]], (name, server.get("listen"))
     assert server.get("client_ip_headers") is None, (name, server.get("client_ip_headers"))
     assert server["trusted_proxies"]["ranges"], name
 proxies = []
@@ -306,14 +317,109 @@ PY
 	echo "Isolation: a request around Caddy is public."
 }
 
+# The two-container form (spec S 4): one container, so the walls are the network listeners,
+# the socket's directory and Caddy's own classification of a caller from inside.
+check_isolation_two() {
+	service=${SERVICE:-brievie}
+	# 1. No TCP listener in the container but Caddy's 8080 and 8443 (the network namespace is
+	#    the container's; /proc/net/tcp lists every socket in it, state 0A = LISTEN).
+	$COMPOSE exec -T "$service" cat /proc/net/tcp /proc/net/tcp6 >"$work/tcp"
+	python3 - "$work/tcp" <<'PY'
+import sys
+ports = set()
+for line in open(sys.argv[1]):
+    fields = line.split()
+    if len(fields) > 3 and fields[3] == "0A":
+        ports.add(int(fields[1].rsplit(":", 1)[1], 16))
+assert ports == {8080, 8443}, sorted(ports)
+print("Listeners: only", sorted(ports))
+PY
+	# 2. The api's socket: every uid but Caddy's (and the api's own) is refused by its
+	#    directory; Caddy's uid gets an answer. Tried in forked children that take each
+	#    process's uid, gid and groups (the container's root may; the child then has none).
+	$COMPOSE exec -T "$service" /opt/venv/bin/python -I - <<'PY'
+import errno, os, socket, sys
+sys.path.insert(0, "/app")
+from apps.common import ids
+SOCKET = "/run/brievie/api/api.sock"
+REQUEST = b"GET /api/v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n"
+def tried(name: str) -> str:
+    row = ids.PROCESSES[name]
+    read_end, write_end = os.pipe()
+    child = os.fork()
+    if child == 0:
+        result = b"?"
+        try:
+            os.setgroups([row.gid, *row.groups])
+            os.setgid(row.gid)
+            os.setuid(row.uid)
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.settimeout(10)
+            client.connect(SOCKET)
+            client.sendall(REQUEST)
+            result = client.recv(12)
+        except OSError as error:
+            result = errno.errorcode.get(error.errno or 0, "OSError").encode()
+        os.write(write_end, result)
+        os._exit(0)
+    os.close(write_end)
+    answer = os.read(read_end, 64).decode()
+    os.waitpid(child, 0)
+    return answer
+seen = {name: tried(name) for name in ("worker", "intake", "keeper", "parser", "publish", "init", "caddy")}
+print("The api's socket per uid:", seen)
+for name in ("worker", "intake", "keeper", "parser", "publish", "init"):
+    assert seen[name] == "EACCES", (name, seen[name])
+assert seen["caddy"].startswith("HTTP/1."), seen["caddy"]
+PY
+	# 3. A process inside that calls Caddy itself, with a forged route header, comes from
+	#    127.0.0.1 (the default trusted proxy) and is the public route: pairing says so.
+	$COMPOSE exec -T "$service" /opt/venv/bin/python -I - <<'PY'
+import http.client, json, os, ssl, sys
+sys.path.insert(0, "/app")
+from apps.common import ids
+row = ids.PROCESSES["worker"]
+os.setgroups([row.gid, *row.groups])
+os.setgid(row.gid)
+os.setuid(row.uid)
+context = ssl.create_default_context()
+context.check_hostname = False
+context.verify_mode = ssl.CERT_NONE
+conn = http.client.HTTPSConnection("127.0.0.1", 8443, timeout=20, context=context)
+conn.request("POST", "/api/v1/devices/pairing-challenges", body=b"{}", headers={
+    "Host": "localhost", "Content-Type": "application/json",
+    "X-Brievie-Route": "private", "X-Brievie-Via": "home"})
+response = conn.getresponse()
+code = json.loads(response.read()).get("code")
+print("From inside through Caddy, with a forged route:", response.status, code)
+assert code == "pair_at_home", code
+PY
+	# 4. PostgreSQL publishes nothing and is only on the internal network; only Caddy's two
+	#    ports are published.
+	$COMPOSE config --format json >"$work/config.json"
+	python3 - "$work/config.json" <<'PY'
+import json, sys
+config = json.load(open(sys.argv[1]))
+postgres = config["services"]["postgres"]
+assert not postgres.get("ports"), postgres.get("ports")
+assert list(postgres["networks"]) == ["db"], postgres["networks"]
+assert config["networks"]["db"].get("internal") is True, config["networks"]["db"]
+published = [p for s in config["services"].values() for p in s.get("ports") or []]
+assert sorted(int(p["target"]) for p in published) == [8080, 8443], published
+print("PostgreSQL: no port, only on the internal network; published: 8080 and 8443 only.")
+PY
+	echo "Isolation (two containers): only 8080/8443, the socket for Caddy only, inside is public."
+}
+
 case ${1:-} in
 caddy) check_caddy ;;
 isolation) check_isolation ;;
+isolation-two) check_isolation_two ;;
 oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
 *)
-	echo "usage: routes-check.sh caddy|listeners|isolation|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|listeners|isolation|isolation-two|oldenv|session JAR" >&2
 	exit 2
 	;;
 esac

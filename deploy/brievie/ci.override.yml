@@ -9,3 +9,7 @@ services:
       BRIEVIE_VPN_HOSTNAME: ${BRIEVIE_VPN_HOSTNAME:-}
       BRIEVIE_PUBLIC_HOSTNAME: ${BRIEVIE_PUBLIC_HOSTNAME:-}
       BRIEVIE_PUBLIC_WEB: ${BRIEVIE_PUBLIC_WEB:-false}
+      # Planted by two-stack only (empty elsewhere): two-check.sh asserts each reaches only
+      # its own process.
+      BRIEVIE_SETUP_TOKEN: ${PLANTED_TOKEN:-}
+      BRIEVIE_BACKUP_REST_PASSWORD: ${PLANTED_REST_PASSWORD:-}
