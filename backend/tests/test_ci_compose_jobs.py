@@ -71,6 +71,12 @@ def test_the_adopt_job_imports_from_a_file_never_from_the_environment() -> None:
     assert "BRIEVIE_MASTER_KEY=" not in block.replace("grep '^BRIEVIE_MASTER_KEY='", "")
 
 
+def test_the_adopt_job_asserts_the_back_up_of_the_adoption() -> None:
+    block = job("adopt")
+    assert "label = 'pre-adopt-$version'\")\" = succeeded" in block
+    assert "select version from updates_installedversion" in block
+
+
 def test_no_job_writes_a_literal_secret() -> None:
     for name in JOBS:
         # An action pinned by commit and the checksum of the Compose binary are public.
