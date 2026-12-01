@@ -46,6 +46,9 @@ FIXED: dict[str, str] = {
     "DATABASE_BACKUP_URL": "postgres://brievie_backup@postgres:5432/brievie",
     "DATABASE_SUPERUSER_URL": "postgres://postgres@postgres:5432/brievie",
     "BRIEVIE_STRICT_SECRET_FILES": "true",
+    # The root file system is read-only: restic's cache (and anything else that writes below
+    # HOME) goes to the one-off container's tmpfs, as for the services (no HOME: /tmp).
+    "HOME": "/tmp",  # noqa: S108
     **{variable: f"{VAULT}/{name}" for name, variable in placement.FILE_VARIABLES.items()},
 }
 # Names of the container that could point the command at another database, role or key:

@@ -1197,3 +1197,14 @@ def test_a_restore_refuses_a_tree_that_holds_the_backup_disk(
     assert caught.value.code == "unsafe_path"
     assert (disk / "restic" / "config").read_text() == "the whole back-up"
     assert not any(call[:1] == ["restore"] for call in fake_restic.calls)
+
+
+def test_a_failed_restic_call_logs_its_first_line_and_its_tail(
+    caplog: pytest.LogCaptureFixture,
+) -> None:
+    # restic prints the error first and a long stack after it: the tail alone hides why.
+    stack = "\n".join(f"\tframe {n}" for n in range(400))
+    with caplog.at_level("WARNING", logger="apps.backup.restore"):
+        restore._failure(1, f"open /backup/restic/config: permission denied\n{stack}")
+    assert "open /backup/restic/config: permission denied" in caplog.text
+    assert "frame 399" in caplog.text

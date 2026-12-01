@@ -95,6 +95,8 @@ def test_the_environment_is_the_old_admins_with_the_keys_read_from_the_vault() -
     assert environment["DATABASE_SUPERUSER_URL"] == "postgres://postgres@postgres:5432/brievie"
     assert environment["DATABASE_BACKUP_URL"] == "postgres://brievie_backup@postgres:5432/brievie"
     assert environment["BRIEVIE_STRICT_SECRET_FILES"] == "true"
+    # The root file system is read-only: restic's cache and Python's files go to the tmpfs.
+    assert environment["HOME"] == "/tmp"  # noqa: S108
     # The user's settings reach it, as they reached `admin` (a remote back-up's secret too).
     assert environment["BRIEVIE_HOSTNAME"] == "nas.local"
     assert environment["BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY"] == "planted-s3-secret-0123456789"

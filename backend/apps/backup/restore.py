@@ -71,6 +71,7 @@ _KEY_NOISE = re.compile(r"[\s-]+")
 _KEY_HEX = re.compile(rf"[0-9a-f]{{{2 * crypto.KEY_BYTES}}}")
 _CHUNK = 1 << 16
 _STDERR_TAIL = 500
+_STDERR_HEAD = 300
 _DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 # What caddy-publish-root.sh copies of Caddy's authority (never its temporary files).
 _AUTHORITY_FILES = (AUTHORITY_FILE, "root.key", "intermediate.crt", "intermediate.key")
@@ -94,7 +95,10 @@ def _secrets(repository: restic.Repository, password: str, extra: Sequence[str] 
 
 def _failure(returncode: int, stderr: str) -> BackupError:
     """The error of a failed restic call on the restore side; its stderr goes to the log."""
-    logger.warning("Restore: restic exited with %s: %s", returncode, stderr[-_STDERR_TAIL:])
+    # restic prints the error first and a stack after it: both ends reach the log.
+    first = stderr.lstrip().split("\n", 1)[0][:_STDERR_HEAD]
+    tail = stderr[-_STDERR_TAIL:]
+    logger.warning("Restore: restic exited with %s: %s [...] %s", returncode, first, tail)
     code = restic.classify(restic.ResticResult(returncode=returncode, stdout=b"", stderr=stderr))
     return BackupError(code if code in _RESTORE_CODES else "restore_failed")
 
