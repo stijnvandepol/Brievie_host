@@ -165,8 +165,14 @@ check_listeners() {
 	answer=$(outside --request POST --header 'Content-Type: application/json' \
 		--header 'X-Forwarded-For: 198.51.100.1' "https://$PUBLIC_HOST/api/v1/devices/pairing-challenges")
 	test "$(jq -r .code <<<"$answer")" = pair_at_home
-	code=$(outside --output /dev/null --write-out '%{http_code}' \
-		--header 'X-Forwarded-For: 198.51.100.1' "https://$PUBLIC_HOST/api/v1/server/ca-certificate")
+	# Caddy publishes the CA only once its local authority has started; wait (bounded) for that,
+	# then assert the answer exactly as before.
+	for _ in $(seq 1 30); do
+		code=$(outside --output /dev/null --write-out '%{http_code}' \
+			--header 'X-Forwarded-For: 198.51.100.1' "https://$PUBLIC_HOST/api/v1/server/ca-certificate")
+		test "$code" = 200 && break
+		sleep 2
+	done
 	test "$code" = 200
 	# An unknown Host is served by no site: it never reaches the api.
 	other=$(curl --silent --insecure --resolve "unknown.example.test:443:127.0.0.1" \
