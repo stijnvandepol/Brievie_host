@@ -162,8 +162,8 @@ def _walk(descriptor: int, rule: Rule, chown: safepaths.Chown) -> safepaths.Owne
     return safepaths.Owned(changed=changed, left=left)
 
 
-def _settle(rule: Rule, chown: safepaths.Chown) -> safepaths.Owned | None:
-    """One root: None when it is right or not there."""
+def _settle(rule: Rule, chown: safepaths.Chown, every_tree: bool = False) -> safepaths.Owned | None:
+    """One root: None when it is right (unless `every_tree`) or not there."""
     try:
         descriptor = safepaths.open_dir_nofollow(rule.root)
     except FileNotFoundError:
@@ -173,7 +173,7 @@ def _settle(rule: Rule, chown: safepaths.Chown) -> safepaths.Owned | None:
         # file), or a volume mounted read-only. Nothing there can or may change.
         if os.fstatvfs(descriptor).f_flag & os.ST_RDONLY:
             return None
-        if _is_right(descriptor, rule):
+        if not every_tree and _is_right(descriptor, rule):
             return None
         return settle_open(descriptor, rule, chown)
     finally:
@@ -181,17 +181,22 @@ def _settle(rule: Rule, chown: safepaths.Chown) -> safepaths.Owned | None:
 
 
 def apply(
-    plan: Sequence[Rule] = PLAN, *, legacy: bool = False, chown: safepaths.Chown = safepaths.fchown
+    plan: Sequence[Rule] = PLAN,
+    *,
+    legacy: bool = False,
+    every_tree: bool = False,
+    chown: safepaths.Chown = safepaths.fchown,
 ) -> Report:
     """Give each root of `plan` its owner and modes; see the module text. Every root is
-    judged before the first one is changed."""
+    judged before the first one is changed. `every_tree`: walk a root that already looks
+    right too (after a restore as root: what it wrote below a right root is root's)."""
     safepaths.require_container()
     rules = legacy_plan(plan) if legacy else tuple(plan)
     for rule in rules:
         safepaths.require_fixed_root(rule.root, FIXED_ROOTS)
     changed = skipped = left = 0
     for rule in rules:
-        result = _settle(rule, chown)
+        result = _settle(rule, chown, every_tree)
         if result is None:
             skipped += 1
             continue

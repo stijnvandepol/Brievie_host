@@ -15,6 +15,10 @@ It runs as root with the container's six capabilities, before any other process 
    not reach the supervisor;
 4. it gives up three capabilities and becomes the supervisor (s6-overlay's `/init`).
 
+With arguments (`docker compose run --rm brievie <command>`): the same revision check and key
+step, then one command of a closed list as root and the owners of the volumes; never the
+supervisor (`apps.installer.oneoff`; `import-keys` is the key step itself).
+
 A refusal writes `refused:<code>` to `/run/brievie/state` and still starts the supervisor,
 whose services then stay idle (`become`), so `restart: unless-stopped` does not run the
 step again every few seconds (S 6.3). An ownership pass that stopped writes
@@ -31,6 +35,7 @@ import ctypes
 import errno
 import os
 import stat
+import subprocess
 import sys
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
@@ -40,7 +45,7 @@ from typing import TYPE_CHECKING
 from apps.common import ids, nosocket
 from apps.common.mountpoint import is_mount_point
 from apps.common.nosocket import deny_sockets
-from apps.installer import placement
+from apps.installer import oneoff, placement
 
 if TYPE_CHECKING:  # init_secrets imports Django; only the key step's child loads it
     from apps.installer.init_secrets import Layout
@@ -652,6 +657,11 @@ KEY_STEP_CODES = frozenset(
         "data_unreadable",
         "backup_password_invalid",
         "pgdata_not_mounted",
+        # import-keys (apps.installer.oneoff)
+        "import_unreadable",
+        "import_invalid",
+        "import_differs",
+        "import_incomplete",
     }
 )
 
@@ -661,15 +671,24 @@ def _make_and_place(
     layout: "Layout | None",
     keys_root: Path,
     chown: placement.Chown,
+    import_path: str = "",
 ) -> str:
-    """In the child: make what is missing, give the vault to root, place every process's
-    keys. Prints Dutch sentences and counts; returns `ok` or a refusal code."""
+    """In the child: make what is missing (with `import_path`: from that file first, as
+    `init_secrets --import`), give the vault to root, place every process's keys. Prints
+    Dutch sentences and counts; returns `ok` or a refusal code."""
     from apps.installer import init_secrets  # Django: only in the child
 
     init_secrets._bootstrap_translation()
     layout = layout or init_secrets.CONTAINER_LAYOUT_TWO
     try:
-        report = init_secrets.run(layout, environ)
+        import_values = None
+        if import_path:
+            try:
+                text = init_secrets._read_import_file(import_path)
+            except (OSError, UnicodeDecodeError):
+                raise init_secrets.InitSecretsError("import_unreadable") from None
+            import_values = init_secrets.parse_import(text)
+        report = init_secrets.run(layout, environ, import_values=import_values)
         placement.secure_vault(layout.vault, chown=chown)
         placed = placement.place(layout.vault, keys_root, chown=chown)
     except init_secrets.InitSecretsError as error:
@@ -689,8 +708,10 @@ def key_step(
     keys_root: Path = placement.KEYS_ROOT,
     chown: placement.Chown = os.fchown,
     deny: Callable[[nosocket.Mode], None] = deny_sockets,
+    import_path: str = "",
 ) -> str:
     """Runs the key step in a forked child and returns `ok`, a refusal code or `failed`.
+    With `import_path` (`import-keys`) the vault's keys come from that file first.
 
     The child forbids itself every socket first (`nosocket.deny_sockets("all")`; a kernel
     without seccomp filters is said and passed); it reports one closed code over a pipe and
@@ -712,7 +733,7 @@ def key_step(
                 # Only Brievie's own files are read here; without the filter the step still
                 # runs rather than stop the install on such a kernel (the parser refuses).
                 print("brievie entry: no socket filter on this kernel", file=sys.stderr)
-            code = _make_and_place(environ, layout, keys_root, chown)
+            code = _make_and_place(environ, layout, keys_root, chown, import_path)
         except Exception as error:  # noqa: BLE001 (reported as a code; the type only)
             print(f"brievie entry: the key step failed ({type(error).__name__})", file=sys.stderr)
         finally:
@@ -780,14 +801,15 @@ def backup(environ: Mapping[str, str], outcome: str) -> bool:
     return True
 
 
-def ownership_step() -> bool:
+def ownership_step(*, every_tree: bool = False) -> bool:
     """The ownership pass (`apps.installer.ownership`, S 7.3); False when it stopped or a
-    root was refused. Prints counts only, never a path."""
+    root was refused. `every_tree`: also walk a root that already looks right (after a
+    restore). Prints counts only, never a path."""
     from apps.backup.errors import BackupError  # Django's lazy text only, no settings
     from apps.installer import ownership
 
     try:
-        report = ownership.apply()
+        report = ownership.apply(every_tree=True) if every_tree else ownership.apply()
     except BackupError as error:
         print(f"brievie entry: ownership refused ({error.code})", file=sys.stderr)
         return False
@@ -822,6 +844,26 @@ def after_keys(environ: Mapping[str, str], steps: "Steps") -> str:
     return STATE_OK
 
 
+def import_keys_step(environ: Mapping[str, str], path: str) -> str:
+    """`import-keys <file>`: the key step, with the vault's keys from that file first."""
+    return key_step(environ, import_path=path)
+
+
+def run_command(argv: list[str], environment: dict[str, str]) -> int:
+    """A one-off command as a child of this root process; its exit code. The parent waits,
+    so the owners can be set afterwards (`one_off`)."""
+    try:
+        # argv comes from the closed list of apps.installer.oneoff.
+        done = subprocess.run(argv, env=environment, cwd=oneoff.WORKDIR, check=False)  # noqa: S603
+        return done.returncode
+    except KeyboardInterrupt:
+        return 130
+
+
+def ownership_of_every_tree() -> bool:
+    return ownership_step(every_tree=True)
+
+
 @dataclass(frozen=True)
 class Steps:
     """What `main` does, as functions (tests replace them)."""
@@ -840,18 +882,50 @@ class Steps:
     drop_capabilities: Callable[[frozenset[int]], None] = drop_capabilities
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve
     execvpe: Callable[[str, list[str], dict[str, str]], None] = os.execvpe
+    # One-off commands (apps.installer.oneoff, plan T8).
+    import_keys: Callable[[Mapping[str, str], str], str] = import_keys_step
+    run_command: Callable[[list[str], dict[str, str]], int] = run_command
+    ownership_all: Callable[[], bool] = ownership_of_every_tree
+
+
+def one_off(argv: Sequence[str], environ: Mapping[str, str], state: str, steps: Steps) -> int:
+    """After the revision and the key step: the command as root (never the supervisor),
+    then the owners of the volumes. Its exit code; 1 when the owners could not be set."""
+    if state != STATE_OK:
+        print(f"brievie entry: {state}", file=sys.stderr)
+        return 1
+    command = oneoff.resolve(argv)
+    if command.import_file:
+        return 0  # the key step was the import
+    code = steps.run_command(command.argv, oneoff.environment(environ))
+    if command.settle == oneoff.SETTLE_NONE:
+        return code
+    settle = steps.ownership_all if command.settle == oneoff.SETTLE_ALL else steps.ownership
+    if not settle() and code == 0:
+        return 1
+    return code
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = None) -> int:
     """The start of the container (S 3.7). With arguments (a one-off command): the same
     checks and key step, then the command instead of the supervisor."""
     steps = steps or Steps()
+    command: oneoff.OneOff | None = None
+    if argv:
+        try:
+            command = oneoff.resolve(argv)
+        except oneoff.OneOffError as error:
+            print(str(error), file=sys.stderr)
+            return 2
     refusal = steps.revision_refusal(compose_revision(environ), accepted_revisions())
     if refusal:
         steps.say(refusal, environ)
         state = f"refused:{refusal}"
     else:
-        result = steps.key_step(environ)
+        if command is not None and command.import_file:
+            result = steps.import_keys(environ, command.import_file)
+        else:
+            result = steps.key_step(environ)
         if result == KEY_STEP_OK:
             state = STATE_OK
         elif result in KEY_STEP_CODES:
@@ -860,14 +934,7 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
             state = "failed:keys"
 
     if argv:
-        # A one-off command (restore, an import, a manage.py command; T8 narrows this):
-        # it runs only on a start that may go on, as root with the container's environment,
-        # as the `admin` service does in the old form.
-        if state != STATE_OK:
-            print(f"brievie entry: {state}", file=sys.stderr)
-            return 1
-        steps.execvpe(argv[0], list(argv), dict(environ))
-        return 1  # pragma: no cover (exec does not return)
+        return one_off(argv, environ, state, steps)
 
     if state == STATE_OK:
         state = after_keys(environ, steps)

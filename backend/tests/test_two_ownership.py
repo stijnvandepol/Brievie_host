@@ -5,6 +5,7 @@ root lies inside the test root that `tests/conftest.py` installs; a fixed produc
 never opened.
 """
 
+import dataclasses
 import os
 import re
 import stat
@@ -17,7 +18,7 @@ from pytest_django import Settings
 from apps.backup import restore, safepaths
 from apps.backup.errors import BackupError
 from apps.common import ids
-from apps.installer import entry, ownership
+from apps.installer import entry, oneoff, ownership
 from apps.installer.ownership import Rule
 
 
@@ -174,6 +175,25 @@ def test_a_right_root_is_skipped_without_a_walk(tmp_path: Path) -> None:
     assert chowns.calls == []
     assert mode(root / "manifest") == 0o600  # not walked: nothing inside was looked at
     assert report == ownership.Report(changed=0, skipped_roots=1, left=0)
+
+
+def test_after_a_restore_a_right_root_is_walked_too(tmp_path: Path) -> None:
+    # A restore as root writes below a volume whose root is already right (Caddy's
+    # authority chain in /caddy-data): `every_tree` walks it anyway.
+    root = tmp_path / "documents"
+    root.mkdir()
+    old_tree(root)
+    root.chmod(0o700)
+
+    report = ownership.apply(
+        [Rule(root, os.getuid(), os.getgid(), 0o700, 0o640, True)],
+        every_tree=True,
+        chown=Chowns(),
+    )
+
+    assert mode(root / "manifest") == 0o640
+    assert report.skipped_roots == 0
+    assert report.changed > 0
 
 
 def test_a_root_without_the_setgid_bit_is_walked(tmp_path: Path) -> None:
@@ -484,16 +504,20 @@ def test_no_service_starts_before_the_pass_has_finished() -> None:
 
 
 def test_a_one_off_command_does_not_re_own() -> None:
-    # `ownership --legacy` is a one-off: the forward pass must not run before it.
+    # `ownership --legacy` is a one-off: the forward pass must not run before or after it.
     spies = Spies()
+    ran: list[list[str]] = []
 
-    entry.main(
-        ["python", "-I", "-m", "apps.installer.ownership", "--legacy"], ENVIRON, spies.steps()
-    )
+    def run_command(argv: list[str], environment: dict[str, str]) -> int:
+        ran.append(argv)
+        return 0
+
+    steps = dataclasses.replace(spies.steps(), run_command=run_command)
+    assert entry.main(["ownership", "--legacy"], ENVIRON, steps) == 0
 
     assert "ownership" not in spies.calls
     assert "check" not in spies.calls
-    assert spies.calls == ["execvpe"]
+    assert ran == [[oneoff.PYTHON, "-I", "-m", "apps.installer.ownership", "--legacy"]]
 
 
 def test_the_ownership_step_reports_a_stopped_pass_as_false(

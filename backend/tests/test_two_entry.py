@@ -220,9 +220,12 @@ def test_a_one_off_command_never_becomes_the_supervisor() -> None:
 def test_a_one_off_command_does_not_run_on_a_refusal() -> None:
     recorder = Recorder(key_result="vault_unsafe")
     ran: list[list[str]] = []
-    steps = dataclasses.replace(
-        recorder.steps(), run_command=lambda argv, environment: ran.append(argv) or 0
-    )
+
+    def run_command(argv: list[str], environment: dict[str, str]) -> int:
+        ran.append(argv)
+        return 0
+
+    steps = dataclasses.replace(recorder.steps(), run_command=run_command)
     assert entry.main(["manage", "check"], ENVIRON, steps) == 1
     assert ran == []
 
