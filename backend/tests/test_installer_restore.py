@@ -6,6 +6,7 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from pytest_django import Settings
 
 from apps.backup import safepaths
 from apps.backup.errors import BackupError
@@ -267,15 +268,64 @@ def test_the_two_container_restore_is_three_lines() -> None:
     ]
 
 
-def test_the_two_container_way_back_reads_the_update_backup_volume() -> None:
+def test_the_two_container_way_back_is_the_same_line_with_the_name() -> None:
     from apps.installer.restore_install import restore_commands
 
+    # The restore finds the emergency back-up in /update-backup itself (as the update made it
+    # there, plan T7): no extra mount on the line.
     assert restore_commands("pre-update-0.5.0", layout="two") == [
         "docker compose stop brievie",
-        "docker compose run --rm -v update-backup:/backup brievie restore_install"
-        " pre-update-0.5.0 --replace",
+        "docker compose run --rm brievie restore_install pre-update-0.5.0 --replace",
         "docker compose up -d",
     ]
+
+
+def test_without_a_destination_the_restore_reads_the_update_backup_volume(
+    settings: Settings,
+) -> None:
+    from apps.installer import restore_runtime
+
+    settings.BRIEVIE_LAYOUT = "two"
+    settings.BRIEVIE_BACKUP_DIR_SET = False
+    settings.BRIEVIE_BACKUP_REPOSITORY = ""
+    settings.BRIEVIE_BACKUP_MOUNT = "/backup"
+    restore_runtime.use_update_backup_without_destination()
+    assert settings.BRIEVIE_BACKUP_DIR_SET is True
+    assert str(safepaths.UPDATE_BACKUP_MOUNT) == settings.BRIEVIE_BACKUP_MOUNT
+
+
+@pytest.mark.parametrize(
+    ("layout", "folder", "repository"),
+    [
+        ("two", True, ""),
+        ("two", False, "rest:https://backup.example.invalid/x"),
+        ("services", False, ""),
+    ],
+)
+def test_a_destination_of_the_users_or_the_old_form_is_left_alone(
+    settings: Settings, layout: str, folder: bool, repository: str
+) -> None:
+    from apps.installer import restore_runtime
+
+    settings.BRIEVIE_LAYOUT = layout
+    settings.BRIEVIE_BACKUP_DIR_SET = folder
+    settings.BRIEVIE_BACKUP_REPOSITORY = repository
+    settings.BRIEVIE_BACKUP_MOUNT = "/backup"
+    restore_runtime.use_update_backup_without_destination()
+    assert settings.BRIEVIE_BACKUP_DIR_SET is folder
+    assert settings.BRIEVIE_BACKUP_MOUNT == "/backup"
+
+
+def test_every_role_of_a_running_brievie_counts_as_a_session() -> None:
+    from apps.installer import restore_runtime
+
+    # Also the superuser: init's check phase and a migration that is still running.
+    assert set(restore_runtime.session_roles("postgres")) == {
+        "brievie_app",
+        "brievie_backup",
+        "brievie_owner",
+        "postgres",
+    }
 
 
 def test_both_forms_are_the_documented_ones() -> None:
@@ -302,7 +352,7 @@ def test_the_printed_way_back_of_the_two_container_form() -> None:
         assert line in printed
     assert "--profile admin" not in printed
     assert "api worker" not in printed
-    assert "update-backup:/backup" in printed
+    assert "BRIEVIE_BACKUP_DIR" not in printed
 
 
 def test_a_restore_over_a_running_brievie_names_the_one_service() -> None:

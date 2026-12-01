@@ -153,6 +153,18 @@ def test_the_two_restore_job_restores_a_nine_service_back_up_with_the_printed_li
     assert "--wait" not in block.replace("$NINE up -d --wait --wait-timeout", "")
 
 
+def test_the_two_update_job_takes_the_printed_way_back_from_the_update_backup_volume() -> None:
+    # The failing migration's way back, as brievie prints it, with the old number back: the
+    # restore finds the emergency back-up in /update-backup by itself (no folder in this job).
+    block = job("two-update")
+    way_back = block[block.index("Take the printed way back") :]
+    assert "$COMPOSE stop brievie" in way_back
+    assert '$COMPOSE run --rm brievie restore_install "pre-update-$BAD" --replace' in way_back
+    assert "BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}" in way_back
+    assert ".github/scripts/restore-check.sh" in way_back
+    assert "pg_db_role_setting" in way_back  # the freeze is gone with the old database
+
+
 def test_the_compose_update_job_proves_the_refusals_and_the_freeze() -> None:
     block = job("compose-update")
     # A refusal: init exits 1, nothing is changed, and the old number brings the server back.
