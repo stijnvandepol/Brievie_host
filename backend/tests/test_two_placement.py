@@ -75,11 +75,14 @@ def test_the_table_is_the_spec() -> None:
         "backup_db_password",
         "backup_password",
     }
+    # backup_db_password: init sets the back-up role's password (T6, DECISIONS); it is
+    # the superuser already, so it gains no right by it.
     assert set(PROCESS_FILES["init"]) == {
         "secret_key",
         "postgres_password",
         "owner_password",
         "app_password",
+        "backup_db_password",
     }
 
 
@@ -92,7 +95,7 @@ def test_the_vault_names_are_those_of_init_secrets() -> None:
 def test_who_holds_what_never_crosses_the_lines_of_the_spec() -> None:
     assert "master_key" not in PROCESS_FILES["keeper"]
     assert not {"owner_password", "postgres_password"} & set(PROCESS_FILES["api"])
-    assert not {"master_key", "backup_password", "backup_db_password"} & set(PROCESS_FILES["init"])
+    assert not {"master_key", "backup_password"} & set(PROCESS_FILES["init"])
     holders = {p for p, names in PROCESS_FILES.items() if "master_key" in names}
     assert holders == {"api", "worker", "intake"}
     # installation_id is the data's, not a process's key.

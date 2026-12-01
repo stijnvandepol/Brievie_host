@@ -1,0 +1,60 @@
+#!/opt/venv/bin/python -I
+"""The image's HEALTHCHECK (spec S 3.8): the api's health over its socket, asked as Caddy.
+
+Docker runs it as root with the container's capabilities. It reads this start's state (not
+`ok`: unhealthy) and the api's own environment, to send the Host the api expects (as the
+nine-service file's health check derives it), then takes Caddy's uid, gid and group `web`
+and asks GET /api/v1/health through /run/brievie/api/api.sock. Prints nothing of a setting.
+"""
+
+import http.client
+import os
+import socket
+import sys
+
+sys.path.insert(0, "/app")
+
+from apps.common import ids  # noqa: E402
+from apps.installer import entry  # noqa: E402
+
+SOCKET = "/run/brievie/api/api.sock"
+
+
+class _Unix(http.client.HTTPConnection):
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(self.timeout)
+        self.sock.connect(SOCKET)
+
+
+def host(environment: dict[str, str]) -> str:
+    names = environment.get("ALLOWED_HOSTS") or environment.get("BRIEVIE_HOSTNAME", "")
+    first = names.split(",")[0].strip().lstrip(".")
+    return "localhost" if first in ("", "*") else first
+
+
+def main() -> int:
+    state = entry.read_state()
+    if state != entry.STATE_OK:
+        print(f"brievie: {state or 'starting'}")
+        return 1
+    try:
+        environment = entry.read_environment("api")
+    except entry.EnvironmentListError:
+        return 1
+    os.setgroups([ids.CADDY, ids.WEB_GID])
+    os.setgid(ids.CADDY)
+    os.setuid(ids.CADDY)
+    connection = _Unix("localhost", timeout=4)
+    try:
+        connection.request("GET", "/api/v1/health", headers={"Host": host(environment)})
+        status = connection.getresponse().status
+    except OSError as error:
+        print(f"brievie: the api does not answer ({type(error).__name__})")
+        return 1
+    finally:
+        connection.close()
+    return 0 if status == 200 else 1
+
+
+sys.exit(main())

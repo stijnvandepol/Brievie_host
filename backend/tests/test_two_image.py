@@ -117,11 +117,11 @@ def test_every_service_drops_to_its_own_uid_groups_and_environment() -> None:
     # run-as (apps.installer.entry.become) replaces the environment by the process's own and
     # execs s6-applyuidgid with the uid, gid and groups of apps.common.ids.
     for service in (BRIEVIE / "s6-rc.d").iterdir():
-        assert (service / "type").read_text().strip() == "longrun", service.name
+        assert (service / "type").read_text().strip() in ("longrun", "oneshot"), service.name
         run = service / "run"
         assert run.stat().st_mode & 0o111, f"{service.name}/run is executable"
         lines = [line for line in run.read_text().splitlines() if line and line[0] != "#"]
-        process = service.name.removeprefix("probe-")
+        process = service.name
         assert run.read_text().startswith("#!/bin/sh -e\n"), service.name
         assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), service.name
 
@@ -191,15 +191,22 @@ def test_the_proof_job_runs_only_on_code_and_on_a_github_runner() -> None:
     assert "if: always()" in stop
 
 
-def test_the_proof_job_runs_the_image_with_the_options_of_the_compose_file() -> None:
+def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> None:
+    """two-proof keeps the starts that must refuse (T3); since T6 the running process model
+    is proven on the compose stack (two-stack), whose options are the user's file."""
     block = job("two-proof")
-    run = re.search(r"docker run --detach (.*?) brievie/brievie:ci\n", block, re.S)
+    assert ".github/scripts/two-check.sh refusals brievie/brievie:ci" in block
+    assert "two-check.sh proof" not in block
+    stop = block.rsplit("- name: Stop", 1)[1]
+    assert "two-refuse-pgdata" in stop
+    start = CHECK.split("start_like_the_file() {", 1)[1].split("\n}\n", 1)[0]
+    run = re.search(r"docker run --detach (.*?) \"\$@\"", start, re.S)
     assert run
     options = shlex.split(run.group(1).replace("\\\n", " "))
     assert sorted(options) == sorted(
         [
             "--name",
-            "two-proof",
+            "$name",
             "--read-only",
             "--tmpfs",
             "/run:exec,mode=0755",
@@ -210,33 +217,55 @@ def test_the_proof_job_runs_the_image_with_the_options_of_the_compose_file() -> 
             *[x for cap in ids.CONTAINER_CAPABILITIES for x in ("--cap-add", cap)],
             "--security-opt",
             "no-new-privileges:true",
-            # Plan T3: the revision of the two-container file, two planted values and the
-            # volumes the key step needs (S 8).
             "--env",
             "BRIEVIE_COMPOSE_REVISION=2",
-            "--env",
-            "BRIEVIE_SETUP_TOKEN=$PLANTED_TOKEN",
-            "--env",
-            "BRIEVIE_BACKUP_REST_PASSWORD=$PLANTED_REST_PASSWORD",
             "--volume",
-            "two-proof-secrets:/vault",
+            "$name-secrets:/vault",
             "--volume",
-            "two-proof-secrets-postgres:/out/postgres",
+            "$name-secrets-postgres:/out/postgres",
             "--volume",
-            "two-proof-documents:/data/documents",
+            "$name-documents:/data/documents",
             "--volume",
-            "two-proof-backup-config:/data/backup-config",
-            # Read-only, only so the start sees a database (DECISIONS: pgdata in brievie).
-            "--volume",
-            "two-proof-pgdata:/var/lib/postgresql:ro",
+            "$name-backup-config:/data/backup-config",
         ]
     )
-    assert ".github/scripts/two-check.sh proof two-proof" in block
-    stop = block.rsplit("- name: Stop", 1)[1]
-    for volume in re.findall(r"--volume (two-proof-[a-z-]+):", block):
-        assert volume in stop, volume
-    assert ".github/scripts/two-check.sh refusals brievie/brievie:ci" in block
-    assert "two-refuse-pgdata" in stop
+
+
+def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
+    block = job("two-stack")
+    assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
+    for needle in (
+        '.github/scripts/two-check.sh proof "$($COMPOSE ps -q brievie)"',
+        '.github/scripts/two-check.sh stack "$($COMPOSE ps -q brievie)"',
+        '.github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"',
+        ".github/scripts/recovery-sheet-check.sh 200",
+        ".github/scripts/routes-check.sh caddy",
+        ".github/scripts/routes-check.sh listeners",
+        '.github/scripts/routes-check.sh session "$RUNNER_TEMP/jar"',
+        ".github/scripts/routes-check.sh isolation-two",
+        'CADDY_LISTEN: ":8443"',
+        "/app/deploy/brievie/run-as caddy",
+        "/app/deploy/brievie/run-as api",
+        "PLANTED_TOKEN:",
+        "PLANTED_REST_PASSWORD:",
+        'test "$(digest)" = "$before"',
+    ):
+        assert needle in block, needle
+    # The log holds the installation code: never shown whole.
+    for step in block.split("- name: ")[1:]:
+        if "logs" in step:
+            assert "grep -v Installatiecode" in step, step[:60]
+
+
+def test_the_scan_job_proves_the_share_is_intakes_alone() -> None:
+    block = job("two-scan")
+    assert '.github/scripts/two-check.sh scan "$($COMPOSE ps -q brievie)"' in block
+    assert 'SCAN_GID: "100"' in block
+    assert "sudo chown -R 20000:100" in block
+    scan = CHECK.split("\nscan() {", 1)[1].split("\n}\n", 1)[0]
+    for name in ("intake", "api", "worker", "caddy", "parser"):
+        assert f'"{name}"' in scan, name
+    assert "EACCES" in scan
 
 
 def test_the_refusal_check_covers_a_database_without_keys_and_no_pgdata_mount() -> None:
@@ -335,3 +364,24 @@ def test_the_check_asserts_what_task_5_promises() -> None:
     ):
         assert needle in parser_check, needle
     assert '  parser "$container"' in CHECK.split("\nproof() {", 1)[1].split("\nparser() {")[0]
+
+
+def test_the_check_reads_the_real_services_no_probe() -> None:
+    proof = CHECK.split("\nproof() {", 1)[1].split("\nparser() {")[0]
+    for needle in ("service_of", "in_supervisors_tree", "/run/brievie/keys/keeper/", "SCAN_GID"):
+        assert needle in proof, needle
+    assert "/app/deploy/brievie/probe" not in CHECK
+    assert "probe_pids" not in CHECK
+
+
+def test_isolation_two_tries_the_socket_as_a_peer_that_is_not_caddy() -> None:
+    """The legacy `isolation` check's counterpart: a process that may open the api's socket
+    (the api's own uid, root) and forges Caddy's headers is the public route."""
+    routes = (ROOT / ".github" / "scripts" / "routes-check.sh").read_text()
+    block = routes.split("check_isolation_two() {", 1)[1].split("\n}\n", 1)[0]
+    for needle in (
+        '"X-Brievie-Route": "private"',
+        "pair_at_home",
+        'forged(name) for name in ("api", "root")',
+    ):
+        assert needle in block, needle

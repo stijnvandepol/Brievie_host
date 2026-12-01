@@ -27,7 +27,15 @@ PROCESS_FILES: dict[str, tuple[str, ...]] = {
     "worker": ("secret_key", "app_password", "master_key"),
     "intake": ("secret_key", "app_password", "master_key"),
     "keeper": ("secret_key", "app_password", "backup_db_password", "backup_password"),
-    "init": ("secret_key", "postgres_password", "owner_password", "app_password"),
+    # backup_db_password: init sets the back-up role's password (it is the superuser
+    # already; DECISIONS "init keeps the back-up role's password", plan T6).
+    "init": (
+        "secret_key",
+        "postgres_password",
+        "owner_password",
+        "app_password",
+        "backup_db_password",
+    ),
     "caddy": (),
     "parser": (),
     "publish": (),

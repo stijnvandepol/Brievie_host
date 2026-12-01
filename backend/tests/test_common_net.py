@@ -1,3 +1,4 @@
+import os
 import socket
 
 import pytest
@@ -258,3 +259,116 @@ def test_a_caddy_found_late_is_believed_without_waiting_for_the_cache(
     assert REAL_CADDY_ADDRESSES() == frozenset()
     request = caddy_request(remote_addr="172.18.0.6", **{"X-Brievie-Client-IP": "192.0.2.7"})
     assert client_ip(request) == "192.0.2.7"
+
+
+# --- the two-container form (plan T6) -------------------------------------------------------
+# The api listens only on a unix socket there; gunicorn gives REMOTE_ADDR "" for it. Caddy is
+# the peer when the kernel says the socket's other end is Caddy's uid (SO_PEERCRED): no
+# address to compare, and a stricter answer than one.
+
+needs_peercred = pytest.mark.skipif(
+    not hasattr(socket, "SO_PEERCRED"), reason="SO_PEERCRED is Linux's (CI)"
+)
+
+
+def over_unix_socket(route: str = "private") -> tuple[HttpRequest, socket.socket]:
+    server, client = socket.socketpair(socket.AF_UNIX, socket.SOCK_STREAM)
+    request = RequestFactory().get(
+        "/",
+        REMOTE_ADDR="",
+        HTTP_X_BRIEVIE_ROUTE=route,
+        HTTP_X_BRIEVIE_CLIENT_IP="203.0.113.9",
+        HTTP_X_BRIEVIE_VIA="home",
+    )
+    request.META["gunicorn.socket"] = server
+    return request, client
+
+
+@needs_peercred
+def test_over_the_apis_socket_caddys_uid_is_caddy(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_LAYOUT = "two"
+    # This process plays Caddy: the kernel names its own uid as the peer of the pair.
+    monkeypatch.setattr(net_module, "CADDY_UID", os.getuid())
+    request, client = over_unix_socket()
+    try:
+        assert net_module.from_caddy(request)
+        assert not is_public_route(request)
+        assert client_ip(request) == "203.0.113.9"
+        assert via(request) == "home"
+    finally:
+        client.close()
+        request.META["gunicorn.socket"].close()
+
+
+@needs_peercred
+def test_over_the_apis_socket_another_uid_is_not_caddy(settings: Settings) -> None:
+    # The test runs as no uid of the image's: the kernel names this process, not Caddy.
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_LAYOUT = "two"
+    request, client = over_unix_socket()
+    try:
+        assert not net_module.from_caddy(request)
+        assert is_public_route(request)
+        assert client_ip(request) is None
+    finally:
+        client.close()
+        request.META["gunicorn.socket"].close()
+
+
+def test_a_unix_socket_counts_only_in_the_two_container_form(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_LAYOUT = "services"
+    monkeypatch.setattr(net_module, "_peer_uid", lambda sock: net_module.CADDY_UID)
+    request, client = over_unix_socket()
+    try:
+        assert not net_module.from_caddy(request)
+        assert is_public_route(request)
+    finally:
+        client.close()
+        request.META["gunicorn.socket"].close()
+
+
+def test_without_a_socket_or_over_tcp_an_empty_peer_is_nobody(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_LAYOUT = "two"
+    monkeypatch.setattr(net_module, "_peer_uid", lambda sock: net_module.CADDY_UID)
+    request = RequestFactory().get("/", REMOTE_ADDR="", HTTP_X_BRIEVIE_ROUTE="private")
+    assert not net_module.from_caddy(request)
+    tcp = socket.socket(socket.AF_INET, socket.SOCK_STREAM)
+    try:
+        request.META["gunicorn.socket"] = tcp
+        assert not net_module.from_caddy(request)
+        assert is_public_route(request)
+    finally:
+        tcp.close()
+
+
+def test_a_peer_the_kernel_cannot_name_is_nobody(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_LAYOUT = "two"
+
+    def unknown(sock: socket.socket) -> int | None:
+        return None
+
+    monkeypatch.setattr(net_module, "_peer_uid", unknown)
+    request, client = over_unix_socket()
+    try:
+        assert not net_module.from_caddy(request)
+    finally:
+        client.close()
+        request.META["gunicorn.socket"].close()
+
+
+def test_caddys_uid_is_the_images() -> None:
+    from apps.common import ids
+
+    assert net_module.CADDY_UID == ids.CADDY

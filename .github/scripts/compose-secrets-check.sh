@@ -178,7 +178,13 @@ two_check() {
 	# the environment per process and the state. Keys are files; none may be in these.
 	docker exec "$container" sh -c 'cat /run/s6/container_environment/* 2>/dev/null; for f in /run/brievie/env/*; do tr "\0" "\n" <"$f"; echo; done; cat /run/brievie/state' \
 		>"$work/environments.txt"
-	for file in "$work/inspect.txt" "$work/log.txt" "$work/processes.txt" "$work/environments.txt"; do
+	# On the compose stack (two-stack), the file as Compose reads it too.
+	: >"$work/config.txt"
+	if [ -n "${COMPOSE:-}" ]; then
+		$COMPOSE config >"$work/config.txt"
+	fi
+	for file in "$work/inspect.txt" "$work/log.txt" "$work/processes.txt" "$work/environments.txt" \
+		"$work/config.txt"; do
 		if contains_secret "$work/values" "$file"; then
 			echo "A secret of the vault is in $(basename "$file")." >&2
 			exit 1

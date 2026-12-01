@@ -53,8 +53,9 @@ BACKUP_DESTINATION_SECRETS = frozenset(
     }
 )
 REMOVED_FROM = {"init": BACKUP_DESTINATION_SECRETS}
-# Named exception: init keeps no back-up password (S 3.4); its key files are four.
-KEY_FILES_REMOVED_FROM = {"init": {"BRIEVIE_BACKUP_PASSWORD_FILE", "DATABASE_BACKUP_PASSWORD_FILE"}}
+# Named exception: init keeps no back-up password (S 3.4). It keeps the back-up role's
+# database password: it sets that role's password, as the superuser it already is (T6).
+KEY_FILES_REMOVED_FROM = {"init": {"BRIEVIE_BACKUP_PASSWORD_FILE"}}
 
 
 @pytest.fixture(autouse=True)
@@ -232,3 +233,52 @@ def test_each_list_is_its_service_in_the_nine_service_file() -> None:
             assert key_file_names(process, values) == set(placement.file_variables(process)), (
                 process
             )
+
+
+# --- the defaults of the nine-service file (T6) ------------------------------------------
+
+SETTINGS = (ROOT / "backend" / "brievie" / "settings.py").read_text()
+NINE = COMPOSE.read_text()
+# Named exception: the version is the image's own; the user's file names no other.
+NOT_DEFAULTED = frozenset({"BRIEVIE_VERSION"})
+
+
+def nine_service_defaults(process: str) -> dict[str, str]:
+    """`NAME: ${NAME:-default}` with a non-empty default in the service's own block."""
+    match = re.search(rf"^  {process}:\n(.*?)(?=^  [\w-]+:\n|^\S|\Z)", NINE, re.M | re.S)
+    assert match, process
+    return {
+        name: default
+        for name, variable, default in re.findall(r"(\w+): \$\{(\w+):-([^}]*)\}", match.group(1))
+        if name == variable and default
+    }
+
+
+def django_default(name: str) -> str | None:
+    match = re.search(rf'env\.\w+\(\s*"{name}",\s*default=([^)]*?)\s*\)', SETTINGS)
+    if not match:
+        return None
+    value = match.group(1).strip()
+    return {"True": "true", "False": "false"}.get(value, value.strip('"'))
+
+
+@pytest.mark.parametrize("process", COMPARED)
+def test_every_default_of_the_nine_service_file_still_holds(process: str) -> None:
+    """The user's file sets no default: Django's own or the start's (`entry.DEFAULTS`)
+    must equal what the nine-service file gave, or the server changes on moving."""
+    ours = entry.DEFAULTS.get(process, {})
+    for name, default in nine_service_defaults(process).items():
+        if name in NOT_DEFAULTED or name in FIXED:
+            continue
+        if process == "caddy":  # not Django: every default is the start's
+            assert ours.get(name) == default, (process, name)
+        else:
+            assert ours.get(name, django_default(name)) == default, (process, name)
+
+
+def test_the_comparator_of_the_defaults_reads_both_files() -> None:
+    assert nine_service_defaults("api")["BRIEVIE_HSTS_SECONDS"] == "0"
+    assert nine_service_defaults("caddy")["BRIEVIE_TRUSTED_PROXIES"] == "127.0.0.1/32"
+    assert django_default("BRIEVIE_HSTS_SECONDS") == "31536000"
+    assert django_default("DEBUG") == "false"
+    assert django_default("BRIEVIE_REQUIRE_SECOND_FACTOR") == "none"

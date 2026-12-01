@@ -6,6 +6,7 @@ never opened.
 """
 
 import os
+import re
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -419,6 +420,7 @@ class Spies:
             wipe_legacy_keys=record("wipe"),  # type: ignore[arg-type]
             write_environments=record("write_environments", 0),  # type: ignore[arg-type]
             socket_directories=record("socket_directories"),  # type: ignore[arg-type]
+            settings_copy=record("settings_copy"),  # type: ignore[arg-type]
             write_state=write_state,
             say=record("say"),  # type: ignore[arg-type]
             drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
@@ -524,7 +526,8 @@ REPO = Path(__file__).resolve().parents[2]
 def test_the_job_proves_a_stopped_pass_and_cleans_up_after_itself() -> None:
     ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
     check = (REPO / ".github" / "scripts" / "two-check.sh").read_text()
-    block = ci.split("\n  two-proof:\n", 1)[1].split("\n  stack:\n", 1)[0]
+    # The job up to the next one (plan T6 put two-stack, two-oldest and two-scan after it).
+    block = re.split(r"\n  [\w-]+:\n", ci.split("\n  two-proof:\n", 1)[1], maxsplit=1)[0]
 
     assert 'test "$RUNNER_ENVIRONMENT" = github-hosted' in block
     assert ".github/scripts/two-check.sh owners brievie/brievie:ci" in block

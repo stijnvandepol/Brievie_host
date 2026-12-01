@@ -126,10 +126,11 @@ the alternative is open question O2.
 | `worker` | `secret_key`, `app_password`, `master_key` |
 | `intake` | `secret_key`, `app_password`, `master_key` |
 | `keeper` | `secret_key`, `app_password`, `backup_db_password`, `backup_password` |
-| `init` | `secret_key`, `postgres_password`, `owner_password`, `app_password` |
+| `init` | `secret_key`, `postgres_password`, `owner_password`, `app_password`, `backup_db_password` (plan T6: it sets the back-up role's password) |
 | `caddy`, `parser`, `publish` | none |
 
-  `init` loses the back-up passwords: the emergency back-up moves to the keeper's uid (S 6.2).
+  `init` loses the restic password: the emergency back-up moves to the keeper's uid (S 6.2).
+  It keeps the back-up role's database password, which it sets (DECISIONS, plan T6).
 - `secrets-postgres` stays as a second, tiny volume with only `postgres_password` (uid 999):
   the stock postgres image must read its password from a file, and mounting the vault into it
   would show it the master key. A volume `subpath` would avoid the second volume but needs a
@@ -147,8 +148,9 @@ environment is not inherited: `BRIEVIE_SETUP_TOKEN` reaches only the api, the pl
 nothing reaches the parser but `PATH` and `LANG`. A test compares the lists with the
 environment keys of today's services, so no variable is silently dropped. The fixed values
 the nine-service file spells out (`DATABASE_URL`, the `_FILE` paths, `BRIEVIE_PROXY_COUNT`,
-`BRIEVIE_BEHIND_CADDY`, `BRIEVIE_COMPOSE_INSTALL`) are written by the run scripts; that is
-where the 103 setting lines go.
+`BRIEVIE_BEHIND_CADDY`, `BRIEVIE_COMPOSE_INSTALL`) are written by `entry` into each process's
+environment file (plan T6: the run scripts cannot see the user's settings; DECISIONS); that
+is where the 103 setting lines go.
 
 ### 3.6 Capabilities, read-only root, no-new-privileges
 
@@ -238,8 +240,10 @@ compose file needs none.
 - Two networks: `db` (`internal: true`, PostgreSQL and `brievie`) and the default one.
   PostgreSQL is only on `db` and publishes nothing. The only published ports are Caddy's:
   `<http>:8080` and `<https>:8443`.
-- **The api listens on a unix socket**, `/run/brievie/api/api.sock`, owner `api`, group
-  `web`, mode `0660`, directory `0750`; gunicorn binds no TCP port. Only Caddy's uid can
+- **The api listens on a unix socket**, `/run/brievie/api/api.sock`, in a directory
+  `api:web 0750` (plan T6: gunicorn gives the socket its own uid and gid after the bind, so
+  the directory is the gate and the socket is `0666`; DECISIONS); gunicorn binds no TCP port.
+  The api believes Caddy's headers only from Caddy's uid at the other end (`SO_PEERCRED`). Only Caddy's uid can
   open it. This is the control against "any process in the container reaches the api on
   loopback and writes its own `X-Brievie-Route`", the hole the `scan` network closed in the
   review of PR #64, and it is stricter than today, where the worker and keeper can reach
@@ -504,7 +508,7 @@ machine: sheet's master key into the vault first (`import-keys`), as today.
 
 ## 8. The file a user pastes
 
-40 lines counted (36 of YAML, 2 header comments and the 2 optional folder lines; the nine-service file has 405). A user
+41 lines counted (37 of YAML, 2 header comments and the 2 optional folder lines; the nine-service file has 405). `stop_grace_period` was added by plan T6: Docker's own 10 s would kill the worker and the keeper in the middle of their minute (T1). A user
 always changes three lines (version on update, hostname, ports) and at most four more.
 
 ```yaml
@@ -515,6 +519,7 @@ services:
   brievie:
     image: ghcr.io/stijnvandepol/brievie:0.6.0 # <-- the version; change it only to update
     restart: unless-stopped
+    stop_grace_period: 70s # the services get a minute to stop
     environment:
       BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
       BRIEVIE_HTTPS_PORT: "443" # <-- the left number of the second port below

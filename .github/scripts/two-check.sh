@@ -12,6 +12,11 @@
 #                                    root) starts no service and is finished by the next start
 #   two-check.sh parser <container>  plan T5: the parser runs with no key and no socket, the
 #                                    filter works in the image, the api's uid gets answers
+#   two-check.sh stack <container>   plan T6: on the compose stack, the documents tree shared
+#                                    by its writers and the keeper, closed to Caddy and parser
+#   two-check.sh scan <container>    plan T6: only intake reads the scan share (SCAN_GID)
+#   two-check.sh proof <container>   runs on the real services since T6 (job two-stack): the
+#                                    probes of T1 are gone
 #
 # What a process may do is read from /proc inside the container (`docker exec` as root, with
 # the container's capabilities), or tried as that process's uid in a forked child, never
@@ -25,13 +30,18 @@ fail() {
   exit 1
 }
 
+# A command line of a service (plan T6: the real services, no probe). A start that was
+# refused or stopped runs none of them: every service idles in `sleep infinity`.
+SERVICE_PATTERN='gunicorn|procrastinate|/usr/bin/caddy|publish-root|/app/deploy/brievie/parser|prepare_server'
+
 proof() {
   local container=$1
   # Every assertion about a running process is made in one Python program inside the
-  # container: /proc/<pid>/status of PID 1 (s6-svscan) and of each probe, a file of uid 10001
-  # read as another uid and with exactly PID 1's credentials (no s6-setuidgid: a forked child
-  # gives up what `entry` gives up), and writes on the read-only root.
-  docker exec -i "$container" /opt/venv/bin/python -I - <<'PY' || fail "the process model does not hold"
+  # container: /proc/<pid>/status of PID 1 (s6-svscan) and of every process of the
+  # services (plan T6: the real ones, no probes), a key file of uid 10001 read as another uid
+  # and with exactly PID 1's credentials (no s6-setuidgid: a forked child gives up what
+  # `entry` gives up), and writes on the read-only root. SCAN_GID: intake's extra group.
+  docker exec -i -e "SCAN_GID=${SCAN_GID:-}" "$container" /opt/venv/bin/python -I - <<'PY' || fail "the process model does not hold"
 import ctypes
 import errno
 import os
@@ -42,8 +52,7 @@ sys.path.insert(0, "/app")
 from apps.common import ids  # noqa: E402
 from apps.installer.entry import SUPERVISOR_CAPABILITIES, drop_capabilities  # noqa: E402
 
-PROBES = ("keeper", "api", "caddy")
-SECRET = "/tmp/probe-keeper/secret"
+SECRET = "/run/brievie/keys/keeper/backup_db_password"
 problems: list[str] = []
 
 
@@ -60,40 +69,57 @@ def mask(capabilities: frozenset[int]) -> str:
     return f"{sum(1 << cap for cap in capabilities):016x}"
 
 
-def probe_pids() -> dict[str, int]:
-    found: dict[str, int] = {}
-    for entry in os.listdir("/proc"):
-        if not entry.isdigit():
-            continue
-        try:
-            with open(f"/proc/{entry}/cmdline", "rb") as handle:
-                argv = handle.read().split(b"\0")
-        except OSError:
-            continue
-        if b"/app/deploy/brievie/probe" in argv:
-            name = argv[argv.index(b"/app/deploy/brievie/probe") + 1].decode()
-            if name in found:
-                problems.append(f"probe {name} runs twice")
-            found[name] = int(entry)
-    return found
-
-
 def expect(what: str, got: object, want: object) -> None:
     if got != want:
         problems.append(f"{what}: {got!r}, expected {want!r}")
 
 
-# Wait for the supervisor to start the probes and for each probe to have done its part.
-deadline = time.monotonic() + 90
-while time.monotonic() < deadline:
-    pids = probe_pids()
-    if set(pids) == set(PROBES) and all(
-        os.path.exists(f"/tmp/probe-{name}/ready") for name in PROBES
-    ):
-        break
-    time.sleep(1)
-else:
-    sys.exit(f"the probes did not all start: {sorted(probe_pids())}")
+EXPECTED = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+
+
+def service_of(argv: list[bytes], uid: int) -> str | None:
+    """Which service a process is the main process of, by its command line and uid."""
+    if argv[0] == b"/bin/sh" and argv[1:2] == [b"-c"]:
+        return None  # a run script's shell, before it execs the service
+    if uid == ids.API and any(a.endswith(b"gunicorn") for a in argv[:2]):
+        return "api"
+    if b"procrastinate" in argv:
+        for name, queue in (("worker", b"pipeline"), ("intake", b"intake"), ("keeper", b"backup")):
+            if queue in argv and uid == ids.PROCESSES[name].uid:
+                return name
+    if uid == ids.CADDY and argv[0] == b"/usr/bin/caddy":
+        return "caddy"
+    if uid == ids.CADDY and argv[:2] == [b"/bin/sh", b"/etc/caddy/publish-root.sh"]:
+        return "publish"
+    if uid == ids.PARSER and b"/app/deploy/brievie/parser" in argv:
+        return "parser"
+    if uid == ids.INTAKE and argv[0] == b"/bin/sleep":
+        return "intake"  # idle: no scan folder
+    return None
+
+
+def services() -> dict[str, int]:
+    """The main process (lowest pid) of each running service."""
+    found: dict[str, int] = {}
+    for pid in sorted(int(e) for e in os.listdir("/proc") if e.isdigit()):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as handle:
+                argv = handle.read().split(b"\0")
+            with open(f"/proc/{pid}/status") as handle:
+                uid = int(next(l for l in handle if l.startswith("Uid:")).split()[1])
+        except (OSError, StopIteration):
+            continue
+        name = service_of(argv, uid)
+        if name and name not in found:
+            found[name] = pid
+    return found
+
+
+deadline = time.monotonic() + 300
+while time.monotonic() < deadline and set(services()) != set(EXPECTED):
+    time.sleep(2)
+if set(services()) != set(EXPECTED):
+    sys.exit(f"the services did not all start: {sorted(services())}")
 
 # (a) PID 1: the supervisor, root, with only SETUID, SETGID and KILL.
 one = status(1)
@@ -113,30 +139,80 @@ expect("PID 1 NoNewPrivs", one["NoNewPrivs"], "1")
 # every exec of PID 1 and its children from gaining any of them back.
 expect("PID 1 CapBnd", one["CapBnd"], mask(frozenset(ids.CONTAINER_CAPABILITIES.values())))
 
-# (b) every probe: its own uid, gid and groups, no capability, no_new_privs.
-for name, pid in sorted(probe_pids().items()):
+# (b) every process in the supervisor's tree: a service's uid with exactly that row's groups
+# (intake: plus the scan group when one is mounted), no capability, no_new_privs; root only
+# as the supervisor is (s6 and the run scripts before they become their process). What
+# `docker exec` starts (this check, the health check) has no parent in the container.
+def in_supervisors_tree(pid: int) -> bool:
+    seen = 0
+    while pid not in (0, 1) and seen < 64:
+        try:
+            pid = int(status(pid)["PPid"])
+        except (OSError, KeyError):
+            return False
+        seen += 1
+    return pid == 1
+
+
+scan = int(os.environ["SCAN_GID"]) if os.environ.get("SCAN_GID") else None
+counted: dict[str, int] = {}
+for pid in sorted(int(e) for e in os.listdir("/proc") if e.isdigit()):
+    if pid == 1 or not in_supervisors_tree(pid):
+        continue
+    try:
+        st = status(pid)
+    except OSError:
+        continue  # gone meanwhile
+    uid = int(st["Uid"].split()[0])
+    expect(f"pid {pid} uids", len(set(st["Uid"].split())), 1)
+    expect(f"pid {pid} NoNewPrivs", st["NoNewPrivs"], "1")
+    if uid == 0:
+        for field in ("CapEff", "CapPrm"):
+            if int(st[field], 16) & ~int(supervisor, 16):
+                problems.append(f"root pid {pid} ({st['Name']}) {field} {st[field]}")
+        counted["root"] = counted.get("root", 0) + 1
+        continue
+    rows = [n for n, r in ids.PROCESSES.items() if r.uid == uid and n != "entry"]
+    groups = sorted(int(g) for g in st["Groups"].split())
+    allowed = [sorted({ids.PROCESSES[n].gid, *ids.PROCESSES[n].groups}) for n in rows]
+    if "intake" in rows and scan is not None:
+        row = ids.PROCESSES["intake"]
+        allowed.append(sorted({row.gid, *row.groups, scan}))
+    if not rows or groups not in allowed:
+        problems.append(f"pid {pid} ({st['Name']}): uid {uid} groups {groups}, allowed {allowed}")
+    for field in ("CapEff", "CapPrm", "CapAmb", "CapInh"):
+        expect(f"pid {pid} ({st['Name']}) {field}", st[field], "0" * 16)
+    name = "/".join(rows)
+    counted[name] = counted.get(name, 0) + 1
+print("processes per uid:", counted)
+for name, pid in sorted(services().items()):
     row = ids.PROCESSES[name]
     st = status(pid)
-    print(f"probe {name}: pid {pid} Uid {st['Uid']} Gid {st['Gid']} Groups {st['Groups']}"
-          f" CapEff {st['CapEff']} CapPrm {st['CapPrm']} NoNewPrivs {st['NoNewPrivs']}")
+    print(f"{name}: pid {pid} Uid {st['Uid']} Gid {st['Gid']} Groups {st['Groups']}"
+          f" CapEff {st['CapEff']} NoNewPrivs {st['NoNewPrivs']}")
     expect(f"{name} uid", st["Uid"].split(), [str(row.uid)] * 4)
     expect(f"{name} gid", st["Gid"].split(), [str(row.gid)] * 4)
-    # s6-applyuidgid puts the primary gid in the supplementary list too (measured in T1);
-    # that is the process's own group, so the list is its groups plus its gid, nothing else.
-    expect(f"{name} groups", sorted(int(g) for g in st["Groups"].split()),
-           sorted({row.gid, *row.groups}))
-    expect(f"{name} CapEff", st["CapEff"], "0" * 16)
-    expect(f"{name} CapPrm", st["CapPrm"], "0" * 16)
-    expect(f"{name} CapAmb", st["CapAmb"], "0" * 16)
-    expect(f"{name} NoNewPrivs", st["NoNewPrivs"], "1")
 
-# (c) a 0400 file of uid 10001 (made by the keeper probe) is closed to the api's and Caddy's
-# uid, and to a root process with PID 1's credentials.
+# (c) a 0400 key file of uid 10001 (the keeper's) is closed to the api's and Caddy's uid, and
+# to a root process with PID 1's credentials.
 secret = os.stat(SECRET)
 expect("secret owner", (secret.st_uid, secret.st_mode & 0o7777), (ids.KEEPER, 0o400))
 for name in ("api", "caddy"):
-    with open(f"/tmp/probe-{name}/result") as handle:
-        expect(f"{name} reading the keeper's file", handle.read().strip(), "EACCES")
+    row = ids.PROCESSES[name]
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setgroups([row.gid, *row.groups])
+            os.setgid(row.gid)
+            os.setuid(row.uid)
+            with open(SECRET, "rb"):
+                os._exit(1)
+        except PermissionError:
+            os._exit(0)
+        except BaseException:
+            os._exit(2)
+    _, code = os.waitpid(child, 0)
+    expect(f"{name} reading the keeper's key (0 = EACCES)", os.waitstatus_to_exitcode(code), 0)
 child = os.fork()
 if child == 0:
     # The drop and its check stand apart from the read: a failed drop is never an EACCES.
@@ -152,7 +228,7 @@ if child == 0:
     except OSError as error:
         os._exit(0 if error.errno == errno.EACCES else 4)
 _, code = os.waitpid(child, 0)
-expect("root with PID 1's credentials reading the keeper's file (0 = EACCES)",
+expect("root with PID 1's credentials reading the keeper's key (0 = EACCES)",
        os.waitstatus_to_exitcode(code), 0)
 
 # Measured, for DECISIONS: can root in this container shrink its bounding set? The kernel
@@ -184,18 +260,20 @@ PY
   local before
   before=$(vault_digest "$container")
 
-  # (e) a stop ends the container within 15 s with exit code 0.
+  # (e) a stop ends the container with exit code 0 (never 137, Docker's SIGKILL), well
+  # within the grace of the user's file (stop_grace_period 70 s) for services at rest.
   local start elapsed code
   start=$(date +%s)
-  docker stop --time 30 "$container" >/dev/null
+  docker stop --time 70 "$container" >/dev/null
   elapsed=$(($(date +%s) - start))
   code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
   echo "docker stop took ${elapsed}s, ExitCode $code"
-  [ "$elapsed" -le 15 ] || fail "docker stop took ${elapsed}s"
+  [ "$elapsed" -le 30 ] || fail "docker stop took ${elapsed}s"
   [ "$code" = 0 ] || fail "the container exited with $code"
 
   # (g) a second start makes no new key and places the same ones again (the tmpfs is new).
   docker start "$container" >/dev/null
+  wait_healthy "$container"
   keys "$container"
   [ "$(vault_digest "$container")" = "$before" ] || fail "the second start changed the vault"
   .github/scripts/compose-secrets-check.sh two "$container"
@@ -397,7 +475,6 @@ sys.path.insert(0, "/app")
 from apps.common import ids  # noqa: E402
 from apps.installer import entry, placement  # noqa: E402
 
-PROBES = ("keeper", "api", "caddy")
 PLANTED = {"api": os.environ["PLANTED_TOKEN"], "keeper": os.environ["PLANTED_REST_PASSWORD"]}
 problems: list[str] = []
 
@@ -445,30 +522,52 @@ def opened(path: str, *, directory: bool = False) -> int:
         return error.errno or 255
 
 
-def probe_pids() -> dict[str, int]:
+EXPECTED = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+
+
+def service_of(argv: list[bytes], uid: int) -> str | None:
+    """Which service a process is the main process of, by its command line and uid."""
+    if argv[0] == b"/bin/sh" and argv[1:2] == [b"-c"]:
+        return None  # a run script's shell, before it execs the service
+    if uid == ids.API and any(a.endswith(b"gunicorn") for a in argv[:2]):
+        return "api"
+    if b"procrastinate" in argv:
+        for name, queue in (("worker", b"pipeline"), ("intake", b"intake"), ("keeper", b"backup")):
+            if queue in argv and uid == ids.PROCESSES[name].uid:
+                return name
+    if uid == ids.CADDY and argv[0] == b"/usr/bin/caddy":
+        return "caddy"
+    if uid == ids.CADDY and argv[:2] == [b"/bin/sh", b"/etc/caddy/publish-root.sh"]:
+        return "publish"
+    if uid == ids.PARSER and b"/app/deploy/brievie/parser" in argv:
+        return "parser"
+    if uid == ids.INTAKE and argv[0] == b"/bin/sleep":
+        return "intake"  # idle: no scan folder
+    return None
+
+
+def services() -> dict[str, int]:
+    """The main process (lowest pid) of each running service."""
     found: dict[str, int] = {}
-    for pid in os.listdir("/proc"):
-        if not pid.isdigit():
-            continue
+    for pid in sorted(int(e) for e in os.listdir("/proc") if e.isdigit()):
         try:
             with open(f"/proc/{pid}/cmdline", "rb") as handle:
                 argv = handle.read().split(b"\0")
-        except OSError:
+            with open(f"/proc/{pid}/status") as handle:
+                uid = int(next(l for l in handle if l.startswith("Uid:")).split()[1])
+        except (OSError, StopIteration):
             continue
-        if b"/app/deploy/brievie/probe" in argv:
-            found[argv[argv.index(b"/app/deploy/brievie/probe") + 1].decode()] = int(pid)
+        name = service_of(argv, uid)
+        if name and name not in found:
+            found[name] = pid
     return found
 
 
-deadline = time.monotonic() + 90
-while time.monotonic() < deadline:
-    if set(probe_pids()) == set(PROBES) and all(
-        os.path.exists(f"/tmp/probe-{name}/ready") for name in PROBES
-    ):
-        break
-    time.sleep(1)
-else:
-    sys.exit(f"the probes did not all start: {sorted(probe_pids())}")
+deadline = time.monotonic() + 300
+while time.monotonic() < deadline and set(services()) != set(EXPECTED):
+    time.sleep(2)
+if set(services()) != set(EXPECTED):
+    sys.exit(f"the services did not all start: {sorted(services())}")
 
 expect("state", entry.read_state(), "ok")
 
@@ -520,13 +619,30 @@ for process, names in placement.PROCESS_FILES.items():
                errno.EACCES)
 print("each process reads its own keys and nothing of another's, the vault or the environments")
 
-# Each probe's environment: only its names, read as its own uid; another uid may not read it.
-for name, pid in sorted(probe_pids().items()):
+# Each process's environment file: only its names; the planted values only where they
+# belong. The file is what run-as gives the process (it replaces the whole environment).
+for name in sorted(placement.PROCESS_FILES):
+    found = entry.read_environment(name)
+    allowed = entry.allowed_names(name)
+    if not set(found) <= allowed:
+        problems.append(f"{name}'s environment file holds {sorted(set(found) - allowed)}")
+    for holder, value in PLANTED.items():
+        expect(f"the planted value of {holder} in {name}'s environment file",
+               value in found.values(), holder == name)
+
+# Each running service's environment: only its names, read as its own uid; another uid may
+# not read it. A Django process makes itself undumpable (apps.common.hardening; measured: the
+# api, the worker and the keeper): then not even its own uid reads it, which is checked
+# instead (its environment file above is what it was given).
+for name, pid in sorted(services().items()):
     read_end, write_end = os.pipe()
 
     def environment(pid: int = pid, write_end: int = write_end) -> int:
-        with open(f"/proc/{pid}/environ", "rb") as handle:
-            os.write(write_end, handle.read())
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as handle:
+                os.write(write_end, handle.read())
+        except PermissionError:
+            return 13
         return 0
 
     code = as_process(name, environment)
@@ -535,18 +651,27 @@ for name, pid in sorted(probe_pids().items()):
     while chunk := os.read(read_end, 65536):
         data += chunk
     os.close(read_end)
+    if code == 13:
+        expect(f"{name} is undumpable (its environ is root's)", os.stat(f"/proc/{pid}/environ").st_uid, 0)
+        print(f"{name}: undumpable, its environment is unreadable even to its own uid")
+        continue
     expect(f"{name} reads its own environment", code, 0)
     found = dict(e.decode().partition("=")[::2] for e in data.split(b"\0") if e)
-    allowed = entry.allowed_names(name)
+    # A run script that chains two commands does so in `sh -c` (dash), which hands its
+    # working directory on as PWD: the shell's, never a setting of the container.
+    allowed = entry.allowed_names(name) | {"PWD"}
     if not set(found) <= allowed:
         problems.append(f"{name}'s environment holds {sorted(set(found) - allowed)}")
+    if found.get("PWD", "/app") != "/app":
+        problems.append(f"{name}'s PWD is not the run script's working directory")
     for holder, value in PLANTED.items():
         expect(f"the planted value of {holder} in {name}'s environment",
                value in found.values(), holder == name)
-    print(f"probe {name}: {len(found)} variables, all on its list")
-    expect(f"parser reads {name}'s environment",
-           as_process("parser", lambda pid=pid: opened(f"/proc/{pid}/environ")) in
-           (errno.EACCES, errno.EPERM), True)
+    print(f"{name}: {len(found)} variables, all on its list")
+    if name != "parser":
+        expect(f"parser reads {name}'s environment",
+               as_process("parser", lambda pid=pid: opened(f"/proc/{pid}/environ")) in
+               (errno.EACCES, errno.EPERM), True)
 
 # The supervisor: PATH and its own settings only; s6's copy of its environment likewise
 # (s6-overlay adds PWD, the working directory, to that copy itself; measured).
@@ -615,8 +740,8 @@ expect_refusal() {
   sleep 5
   [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$name")" = "running 0" ] ||
     fail "$name: not up, or restarted"
-  if docker exec "$name" sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null' | tr '\0' ' ' |
-    grep -q /app/deploy/brievie/probe; then
+  if docker exec "$name" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
+    grep -qE "$SERVICE_PATTERN"; then
     fail "$name: a service started after a refusal"
   fi
   echo "$name: refused:$code, nothing made, idle"
@@ -781,9 +906,11 @@ documents_root() {
   docker volume inspect --format '{{.Mountpoint}}' two-owners-documents
 }
 
-owners_running_probes() {
-  docker exec "$1" sh -c 'cat /proc/[0-9]*/cmdline 2>/dev/null' | tr '\0' ' ' |
-    grep -c /app/deploy/brievie/probe || true
+# How many processes of a service run (without PostgreSQL in these checks, the first is
+# init's wait for it, which names prepare_server).
+owners_running_services() {
+  docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
+    grep -cE "$SERVICE_PATTERN" || true
 }
 
 owners() {
@@ -804,7 +931,7 @@ owners() {
   sleep 5
   [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' two-owners)" = "running 0" ] ||
     fail "two-owners: not up, or restarted"
-  [ "$(owners_running_probes two-owners)" = "0" ] || fail "two-owners: a service started"
+  [ "$(owners_running_services two-owners)" = "0" ] || fail "two-owners: a service started"
   docker rm --force two-owners >/dev/null
   owners_expect "$image" stopped
   # 3. The next start finishes the pass, root last, and starts the services.
@@ -813,10 +940,10 @@ owners() {
   wait_state two-owners ok
   owners_expect "$image" done
   for _ in $(seq 1 60); do
-    [ "$(owners_running_probes two-owners)" != "0" ] && break
+    [ "$(owners_running_services two-owners)" != "0" ] && break
     sleep 1
   done
-  [ "$(owners_running_probes two-owners)" != "0" ] || fail "two-owners: no service started"
+  [ "$(owners_running_services two-owners)" != "0" ] || fail "two-owners: no service started"
   docker rm --force two-owners >/dev/null
   # 4. Every root right: the next start walks nothing.
   owners_start "$image"
@@ -828,11 +955,167 @@ owners() {
   echo "two-owners: re-owned, a stopped pass finished by the next start, the third a no-op"
 }
 
+# --- plan T6: the services on the compose stack --------------------------------------------
+
+# Waits until Docker calls the container healthy (its own HEALTHCHECK: the api through its
+# socket, asked as Caddy).
+wait_healthy() {
+  local container=$1 health=""
+  for _ in $(seq 1 150); do
+    health=$(docker inspect --format '{{.State.Health.Status}}' "$container")
+    [ "$health" = healthy ] && return 0
+    sleep 2
+  done
+  fail "$container: health '$health' after 300 s"
+}
+
+stack() {
+  local container=$1
+  # The documents tree (spec S 3.3): owner api, group data, 2770; its three writers and the
+  # keeper share it through the group with umask 0007. A file the worker's uid writes, as
+  # the worker does, is read by the keeper's and the api's; Caddy's and the parser's uid
+  # cannot even enter the tree.
+  docker exec -i "$container" /opt/venv/bin/python -I - <<'PY' || fail "the documents tree is not as spec S 3.3 says"
+import errno
+import os
+import stat
+import sys
+
+sys.path.insert(0, "/app")
+from apps.common import ids  # noqa: E402
+
+ROOT = "/data/documents"
+NAME = f"{ROOT}/two-check-{os.getpid()}"
+problems: list[str] = []
+
+
+def as_process(name: str, action) -> int:
+    row = ids.PROCESSES[name]
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setgroups([row.gid, *row.groups])
+            os.setgid(row.gid)
+            os.setuid(row.uid)
+            os.umask(0o007)
+            code = action()
+        except OSError as error:
+            code = 100 + (error.errno or 0) if (error.errno or 0) < 100 else 99
+        except BaseException:
+            code = 250
+        os._exit(code)
+    _, status = os.waitpid(child, 0)
+    return os.waitstatus_to_exitcode(status)
+
+
+def write() -> int:
+    handle = os.open(NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    os.write(handle, b"two-check\n")
+    os.close(handle)
+    return 0
+
+
+def read() -> int:
+    with open(NAME, "rb") as handle:
+        return 0 if handle.read() == b"two-check\n" else 1
+
+
+tree = os.lstat(ROOT)
+print("documents:", tree.st_uid, tree.st_gid, oct(stat.S_IMODE(tree.st_mode)))
+if (tree.st_uid, tree.st_gid, stat.S_IMODE(tree.st_mode)) != (ids.API, ids.DATA_GID, 0o2770):
+    problems.append("the documents root is not api:data 2770")
+if as_process("worker", write) != 0:
+    problems.append("the worker's uid cannot write in the documents tree")
+else:
+    info = os.lstat(NAME)
+    print("a file of the worker:", info.st_uid, info.st_gid, oct(stat.S_IMODE(info.st_mode)))
+    if (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) != (ids.WORKER, ids.DATA_GID, 0o660):
+        problems.append("the worker's file is not worker:data 0660")
+    for name in ("keeper", "api", "intake"):
+        if as_process(name, read) != 0:
+            problems.append(f"{name} cannot read the worker's file")
+    for name in ("caddy", "parser", "publish", "init"):
+        if as_process(name, read) != 100 + errno.EACCES:
+            problems.append(f"{name} is not refused the worker's file")
+    os.unlink(NAME)
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print("the documents tree: shared by its writers and the keeper, closed to the others")
+PY
+}
+
+scan() {
+  local container=$1
+  # Only intake has the share's group (spec S 8): the api, the worker, Caddy and the parser
+  # cannot read the share, the running intake process can. Each read is tried with the
+  # groups that process really runs with (/proc), not the table's.
+  docker exec -i -e "SCAN_GID=${SCAN_GID:?}" "$container" /opt/venv/bin/python -I - <<'PY' || fail "the scan share is not intake's alone"
+import errno
+import os
+import sys
+
+sys.path.insert(0, "/app")
+from apps.common import ids  # noqa: E402
+
+scan = int(os.environ["SCAN_GID"])
+problems: list[str] = []
+
+
+def groups_of(uid: int) -> list[int] | None:
+    for pid in sorted(int(e) for e in os.listdir("/proc") if e.isdigit()):
+        try:
+            with open(f"/proc/{pid}/status") as handle:
+                fields = dict(line.partition(":")[::2] for line in handle)
+        except OSError:
+            continue
+        if int(fields["Uid"].split()[0]) == uid and fields["Name"].strip() != "sleep":
+            return [int(g) for g in fields["Groups"].split()]
+    return None
+
+
+def listed(uid: int, gid: int, groups: list[int]) -> str:
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setgroups(groups)
+            os.setgid(gid)
+            os.setuid(uid)
+            os.listdir("/scan")
+            os._exit(0)
+        except OSError as error:
+            os._exit(1 if error.errno == errno.EACCES else 2)
+    _, status = os.waitpid(child, 0)
+    return {0: "read", 1: "EACCES"}.get(os.waitstatus_to_exitcode(status), "other")
+
+
+for name in ("intake", "api", "worker", "caddy", "parser"):
+    row = ids.PROCESSES[name]
+    groups = groups_of(row.uid)
+    if groups is None:
+        problems.append(f"{name} does not run")
+        continue
+    if (scan in groups) != (name == "intake"):
+        problems.append(f"{name} runs with groups {groups}")
+    got = listed(row.uid, row.gid, groups)
+    print(f"{name}: groups {groups}, the share: {got}")
+    if got != ("read" if name == "intake" else "EACCES"):
+        problems.append(f"{name} reading the share: {got}")
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print("the scan share: intake's alone")
+PY
+}
+
 case "${1:-}" in
+  healthy) wait_healthy "${2:?container name}" ;;
   proof) proof "${2:?container name}" ;;
+  stack) stack "${2:?container name}" ;;
+  scan) scan "${2:?container name}" ;;
   keys) keys "${2:?container name}" ;;
   parser) parser "${2:?container name}" ;;
   refusals) refusals "${2:?image}" ;;
   owners) owners "${2:?image}" ;;
-  *) fail "usage: two-check.sh proof|keys <container> | refusals|owners <image>" ;;
+  *) fail "usage: two-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image>" ;;
 esac

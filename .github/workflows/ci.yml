@@ -527,10 +527,10 @@ jobs:
           docker run --rm --network none \
             brievie/backend:arm64 /opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest
 
-  # The two-container form (plan T1): the image's process model, proven before anything of
-  # Brievie runs in it. The container starts with exactly the security options of the user's
-  # compose file (spec S 8); two-check.sh reads capabilities, uids and groups per process
-  # from /proc inside it, tries the read-only root and another uid's file, and stops it.
+  # The two-container form (plan T1, T3): the image lints and builds, and a start that must
+  # refuse makes nothing. Since plan T6 the running process model (capabilities, uids and
+  # groups per process, keys, the read-only root, a stop) is checked on the real services of
+  # the compose stack, in two-stack.
   two-proof:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
@@ -555,33 +555,9 @@ jobs:
           docker build --file deploy/Dockerfile --tag brievie/backend:ci .
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
             --tag brievie/brievie:ci .
-      # The volumes of the user's file that the key step needs (S 8), empty: the first start
-      # makes the keys. Two planted values stand for a setup token and a back-up password;
-      # two-check.sh asserts they reach only the api and the keeper.
-      - name: Start it with the security options and the volumes of the compose file
-        env:
-          PLANTED_TOKEN: two-proof-planted-setup-token-0123
-          PLANTED_REST_PASSWORD: two-proof-planted-rest-password-0123
-        run: |
-          docker run --detach --name two-proof --read-only \
-            --tmpfs /run:exec,mode=0755 --tmpfs /tmp:mode=1777 \
-            --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
-            --cap-add SETUID --cap-add SETGID --cap-add KILL \
-            --security-opt no-new-privileges:true \
-            --env BRIEVIE_COMPOSE_REVISION=2 \
-            --env BRIEVIE_SETUP_TOKEN="$PLANTED_TOKEN" \
-            --env BRIEVIE_BACKUP_REST_PASSWORD="$PLANTED_REST_PASSWORD" \
-            --volume two-proof-secrets:/vault \
-            --volume two-proof-secrets-postgres:/out/postgres \
-            --volume two-proof-documents:/data/documents \
-            --volume two-proof-backup-config:/data/backup-config \
-            --volume two-proof-pgdata:/var/lib/postgresql:ro \
-            brievie/brievie:ci
-      - name: Capabilities, uids, keys and environments per process, the parser, the read-only root, two starts
-        env:
-          PLANTED_TOKEN: two-proof-planted-setup-token-0123
-          PLANTED_REST_PASSWORD: two-proof-planted-rest-password-0123
-        run: .github/scripts/two-check.sh proof two-proof
+      # Starts of the image with the options of the user's file (two-check.sh
+      # start_like_the_file) that must refuse before any key is made. The running process
+      # model of T1 and T3 is checked on the real services in two-stack (plan T6).
       - name: Never a key over existing data (database without vault; no pgdata mount)
         run: .github/scripts/two-check.sh refusals brievie/brievie:ci
       # Plan T4: volumes of the old form (uid 10001) get each process's owner; a pass that
@@ -613,6 +589,300 @@ jobs:
             docker volume rm "$name-secrets" "$name-secrets-postgres" "$name-documents" \
               "$name-backup-config" || true
           done
+
+  # The two-container form as a user starts it (plan T6; two-proof's process checks moved
+  # here): the file of spec S 8 with the image of this commit, nothing else beside it. The
+  # same assertions as compose-stack about the routes and the recovery sheet, plus the
+  # process table, the keys and environments per process, the api's socket for Caddy alone
+  # and a restart that makes no new key.
+  two-stack:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 40
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      BRIEVIE_HOSTNAME: localhost
+      BRIEVIE_VPN_HOSTNAME: vpn.example.test
+      BRIEVIE_PUBLIC_HOSTNAME: brievie.example.test
+      BRIEVIE_PUBLIC_WEB: "true"
+      PUBLIC_HOST: brievie.example.test
+      VPN_HOST: vpn.example.test
+      PUBLIC_WEB: "true"
+      # routes-check.sh in this form: Caddy on 8443 inside, commands as Caddy and as the api
+      # through run-as (each with that process's own environment).
+      CADDY_LISTEN: ":8443"
+      CADDY_EXEC: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml exec -T brievie /app/deploy/brievie/run-as caddy
+      API_EXEC: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml exec -T brievie /app/deploy/brievie/run-as api
+      # Two planted values (the setup token, a back-up password; ci.override.yml passes them):
+      # two-check.sh asserts each reaches only its own process (the api, the keeper).
+      PLANTED_TOKEN: two-stack-planted-setup-token-0123
+      PLANTED_REST_PASSWORD: two-stack-planted-rest-password-0123
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the backend image, then the brievie image on it
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      # PostgreSQL restarts until the brievie container wrote its password (spec S 3.8), so
+      # the job waits for brievie's own health check (two-check.sh healthy).
+      - name: Start from the compose file alone
+        run: |
+          set -euo pipefail
+          test ! -e deploy/.env
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+      - name: The API answers through Caddy and reports the version
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/health |
+            python3 -c 'import json, sys, tomllib; got = json.load(sys.stdin)["server_version"]; want = tomllib.load(open("backend/pyproject.toml", "rb"))["project"]["version"]; print(got); assert got == want, (got, want)'
+      - name: The web interface is served, with the headers of the Caddyfile
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --insecure --dump-header "$RUNNER_TEMP/headers.txt" \
+            --output "$RUNNER_TEMP/index.html" https://localhost/
+          grep -qi '<!doctype html>' "$RUNNER_TEMP/index.html"
+          grep -qi '^content-security-policy: default-src .self.' "$RUNNER_TEMP/headers.txt"
+          grep -qi '^x-content-type-options: nosniff' "$RUNNER_TEMP/headers.txt"
+          grep -qi '^strict-transport-security:' "$RUNNER_TEMP/headers.txt"
+          if grep -qi '^server:' "$RUNNER_TEMP/headers.txt"; then
+            echo "The proxy answers with a Server header." >&2
+            exit 1
+          fi
+          # Measured, for the report: where the http port sends a browser.
+          curl --silent --show-error --output /dev/null --write-out 'http redirect: %{http_code} %{redirect_url}\n' \
+            http://localhost/ || true
+      - name: The vault, no secret anywhere, and only PostgreSQL and brievie run
+        run: |
+          set -euo pipefail
+          test "$($COMPOSE ps --status running --services | sort | tr '\n' ' ')" = "brievie postgres "
+          .github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"
+      - name: A server admin gets the recovery sheet through the web, with the master key
+        run: |
+          set -euo pipefail
+          key=$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key)
+          echo "::add-mask::$key"
+          groups=$(printf '%s' "$key" | fold -w 4 | paste -sd' ' -)
+          echo "::add-mask::$groups"
+          SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$RUNNER_TEMP/jar" .github/scripts/recovery-sheet-check.sh 200
+      - name: The routes of the compose file, unchanged, and the walls of one container
+        run: |
+          set -euo pipefail
+          .github/scripts/routes-check.sh caddy
+          .github/scripts/routes-check.sh listeners
+          .github/scripts/routes-check.sh session "$RUNNER_TEMP/jar"
+          .github/scripts/routes-check.sh isolation-two
+      - name: The documents tree is shared by its writers and the keeper only
+        run: .github/scripts/two-check.sh stack "$($COMPOSE ps -q brievie)"
+      - name: The process table, the keys and environments per process, the parser, a stop and a second start
+        run: .github/scripts/two-check.sh proof "$($COMPOSE ps -q brievie)"
+      - name: A restart makes no new secret and the server still answers
+        run: |
+          set -euo pipefail
+          digest() { docker exec "$($COMPOSE ps -q brievie)" sh -c 'cd /vault && sha256sum *' | sha256sum; }
+          before=$(digest)
+          $COMPOSE down
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          test "$(digest)" = "$before"
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/health
+      - name: Container state on failure
+        if: failure()
+        # The log without the line of the installation code (none is printed here: the token
+        # is planted, but the filter stays).
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+      - name: Stop
+        if: always()
+        run: $COMPOSE down --volumes || true
+
+  # The oldest Docker Compose we promise (S 4.13) on the two-container file (plan T6).
+  two-oldest:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      BRIEVIE_HOSTNAME: localhost
+      # Raise this (and DECISIONS.md) when a feature of the file needs a newer Compose.
+      OLDEST_COMPOSE: v2.20.2
+      OLDEST_COMPOSE_SHA256: b9385dabb7931636a3afc0aee94625ebff3bb29584493a87804afb6ebaf2d916
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install that Compose as the user plugin, checked by its checksum
+        run: |
+          set -euo pipefail
+          plugin="$HOME/.docker/cli-plugins/docker-compose"
+          mkdir -p "$(dirname "$plugin")"
+          curl --fail --silent --show-error --location --output "$plugin" \
+            "https://github.com/docker/compose/releases/download/${OLDEST_COMPOSE}/docker-compose-linux-x86_64"
+          echo "$OLDEST_COMPOSE_SHA256  $plugin" | sha256sum --check -
+          chmod 0755 "$plugin"
+          docker compose version | tee "$RUNNER_TEMP/version.txt"
+          grep -qx "Docker Compose version $OLDEST_COMPOSE" "$RUNNER_TEMP/version.txt"
+      - name: Build the backend image, then the brievie image on it
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      - name: The file is valid and the old Compose has no warning about it
+        run: |
+          set -euo pipefail
+          docker compose -f deploy/brievie/docker-compose.yml config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          $COMPOSE config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
+          cat "$RUNNER_TEMP/warnings.txt"
+          test ! -s "$RUNNER_TEMP/warnings.txt"
+      - name: Start and answer
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/health
+      # No token planted here: as a user does, the installation code is read from the log,
+      # where it is printed once (only the count is shown).
+      - name: The installation code is printed once
+        run: test "$($COMPOSE logs brievie | grep -c Installatiecode)" = 1
+      - name: The old Compose gives the services their minute to stop
+        run: |
+          set -euo pipefail
+          test "$(docker inspect --format '{{.Config.StopTimeout}}' "$($COMPOSE ps -q brievie)")" = 70
+          $COMPOSE stop brievie
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$($COMPOSE ps -aq brievie)")" = 0
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+      - name: Stop
+        if: always()
+        run: $COMPOSE down --volumes || true
+
+  # The scan folder in the two-container form (plan T6): the share is mounted into brievie,
+  # and only the intake process gets its group. The same share as scan-folder-proof: owned
+  # by another uid, with links that point outside it.
+  two-scan:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The third file is the scan folder's line of the user's file, written by the job.
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml -f two-scan.override.yml
+      BRIEVIE_HOSTNAME: localhost
+      # The group of the user's file (BRIEVIE_SCAN_GID "100"), which owns the share.
+      SCAN_GID: "100"
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A share owned by another uid, with links that point outside it
+        run: |
+          set -euo pipefail
+          share="$RUNNER_TEMP/scan"
+          outside="$RUNNER_TEMP/outside"
+          mkdir -p "$share/hr" "$outside/map"
+          python3 .github/scripts/make-test-pdf.py "$outside/keep.pdf" "Blijft buiten de scanmap"
+          python3 .github/scripts/make-test-pdf.py "$outside/map/ook.pdf" "Ook buiten de scanmap"
+          python3 .github/scripts/make-test-pdf.py "$share/hr/salaris.pdf" "Niet voor Brievie"
+          sudo chown -R 20000:100 "$share"
+          sudo chmod -R 2770 "$share"
+          sudo find "$outside" "$share/hr" -type f -exec sha256sum {} + | sort > "$RUNNER_TEMP/outside-before.txt"
+          # The line a user uncomments in the file (spec S 8), as one more override.
+          printf 'services:\n  brievie:\n    volumes:\n      - %s:/scan\n' "$share" > two-scan.override.yml
+      - name: Build the backend image, then the brievie image on it
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      - name: Start
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+      - name: Only the intake process reads the share
+        run: .github/scripts/two-check.sh scan "$($COMPOSE ps -q brievie)"
+      - name: A workspace switches the scan folder on
+        run: |
+          set -euo pipefail
+          $COMPOSE exec -T brievie /app/deploy/brievie/run-as api /opt/venv/bin/python manage.py shell \
+            < .github/scripts/scan_folder_setup.py | grep '^{"workspace"' > "$RUNNER_TEMP/scan-setup.json"
+          jq -r .workspace "$RUNNER_TEMP/scan-setup.json"
+      - name: The intake process makes and claims the workspace's folder
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            if sudo test -f "$RUNNER_TEMP/scan/kantoor/.brievie-werkruimte"; then break; fi
+            sleep 5
+          done
+          sudo test -f "$RUNNER_TEMP/scan/kantoor/.brievie-werkruimte"
+          sudo ln -s "$RUNNER_TEMP/outside/keep.pdf" "$RUNNER_TEMP/scan/kantoor/link.pdf"
+          sudo ln -s "$RUNNER_TEMP/outside/map" "$RUNNER_TEMP/scan/kantoor/map"
+      - name: A dropped PDF becomes a letter and leaves the share
+        run: |
+          set -euo pipefail
+          workspace=$(jq -r .workspace "$RUNNER_TEMP/scan-setup.json")
+          python3 .github/scripts/make-test-pdf.py "$RUNNER_TEMP/brief.pdf" "Een proefbrief"
+          sudo install -o 20000 -g 100 -m 0660 "$RUNNER_TEMP/brief.pdf" "$RUNNER_TEMP/scan/kantoor/brief.pdf"
+          # run-as gives the api only its own environment: the workspace goes in the program.
+          printf 'import os\nos.environ["SCAN_WORKSPACE"] = "%s"\n' "$workspace" > "$RUNNER_TEMP/check.py"
+          cat .github/scripts/scan-folder-check.py >> "$RUNNER_TEMP/check.py"
+          for _ in $(seq 1 48); do
+            state=$($COMPOSE exec -T brievie /app/deploy/brievie/run-as api /opt/venv/bin/python manage.py shell \
+              < "$RUNNER_TEMP/check.py" | grep '^{"letters"')
+            echo "$state"
+            if [ "$(echo "$state" | jq .letters)" = 1 ] && ! sudo test -e "$RUNNER_TEMP/scan/kantoor/brief.pdf"; then
+              break
+            fi
+            sleep 5
+          done
+          test "$(echo "$state" | jq .letters)" = 1
+          ! sudo test -e "$RUNNER_TEMP/scan/kantoor/brief.pdf"
+          test "$(echo "$state" | jq -r .check)" = ok
+      - name: Nothing outside the share changed and both links are still there
+        run: |
+          set -euo pipefail
+          sudo find "$RUNNER_TEMP/outside" "$RUNNER_TEMP/scan/hr" -type f -exec sha256sum {} + |
+            sort > "$RUNNER_TEMP/outside-after.txt"
+          diff "$RUNNER_TEMP/outside-before.txt" "$RUNNER_TEMP/outside-after.txt"
+          sudo test -L "$RUNNER_TEMP/scan/kantoor/link.pdf"
+          sudo test -L "$RUNNER_TEMP/scan/kantoor/map"
+          ! sudo test -e "$RUNNER_TEMP/scan/kantoor/mislukt/link.pdf"
+          ! sudo test -e "$RUNNER_TEMP/scan/hr/.brievie-werkruimte"
+          ! sudo test -e "$RUNNER_TEMP/scan/hr/mislukt"
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+      - name: Stop
+        if: always()
+        run: $COMPOSE down --volumes || true
 
   # The way a user installs it: fresh secrets, build the images, start everything.
   stack:

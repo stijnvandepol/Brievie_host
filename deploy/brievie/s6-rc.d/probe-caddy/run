@@ -1,3 +1,0 @@
-#!/bin/sh -e
-# Temporary probe of plan T1: the caddy's uid, gid and groups, its own environment, no capability.
-exec /app/deploy/brievie/run-as caddy /app/deploy/brievie/probe caddy

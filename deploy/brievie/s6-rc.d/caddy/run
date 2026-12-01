@@ -1,0 +1,6 @@
+#!/bin/sh -e
+# Caddy, not root: 8080 and 8443 inside the container, the api's socket as its upstream and
+# no admin endpoint (the values are entry's, FIXED_VALUES["caddy"]). The repository's
+# Caddyfile, the same as the proxy image's.
+cd /
+exec /app/deploy/brievie/run-as caddy /usr/bin/caddy run --config /etc/caddy/Caddyfile --adapter caddyfile

@@ -8,7 +8,17 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 SCRIPT = (ROOT / ".github" / "scripts" / "compose-secrets-check.sh").read_text()
-JOBS = ("compose-stack", "compose-oldest", "compose-update", "compose-restore", "adopt")
+JOBS = (
+    "compose-stack",
+    "compose-oldest",
+    "compose-update",
+    "compose-restore",
+    "adopt",
+    "two-stack",
+    "two-oldest",
+    "two-scan",
+)
+TWO_JOBS = ("two-stack", "two-oldest", "two-scan")
 
 
 @pytest.fixture(autouse=True)
@@ -61,6 +71,29 @@ def test_the_compose_jobs_start_from_the_compose_file_without_deploy_env(name: s
     assert "-f deploy/compose/docker-compose.yml -f deploy/compose/ci.override.yml" in block
     assert "init-env.sh" not in block
     assert "./brievie" not in block
+
+
+@pytest.mark.parametrize("name", TWO_JOBS)
+def test_the_two_container_jobs_start_from_the_two_container_file(name: str) -> None:
+    block = job(name)
+    assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
+    assert "deploy/compose/" not in block
+    assert "./brievie" not in block
+    assert "init-env.sh" not in block
+    # PostgreSQL restarts until brievie wrote its password: the job waits for brievie's own
+    # health check, never `up --wait`.
+    assert ".github/scripts/two-check.sh healthy" in block
+    assert "--wait" not in block
+
+
+def test_the_oldest_compose_runs_the_two_container_file_and_its_stop() -> None:
+    block = job("two-oldest")
+    assert "OLDEST_COMPOSE: v2.20.2" in block
+    assert re.search(r"OLDEST_COMPOSE_SHA256: [0-9a-f]{64}", block)
+    assert "sha256sum --check" in block
+    assert "{{.Config.StopTimeout}}" in block
+    # Unplanted here: the user reads the installation code from the log, once.
+    assert 'grep -c Installatiecode)" = 1' in block
 
 
 def test_the_adopt_job_imports_from_a_file_never_from_the_environment() -> None:

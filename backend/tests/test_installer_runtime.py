@@ -8,6 +8,7 @@ from pytest_django import Settings
 
 from apps.backup.envcopy import _leaks
 from apps.installer import runtime
+from apps.installer.settings_copy import settings_copy_text
 from apps.updates.release import parse_release
 
 
@@ -22,7 +23,7 @@ def test_the_settings_copy_holds_no_secret_and_passes_the_leak_guard() -> None:
         "BRIEVIE_REQUIRE_SECOND_FACTOR": "everyone",
         "BRIEVIE_SECOND_FACTOR_GRACE_DAYS": "3",
     }
-    text = runtime.settings_copy_text(environ)
+    text = settings_copy_text(environ)
     assert "BRIEVIE_HOSTNAME=mijnnas.local" in text
     # A restore on a new machine keeps the rule of two-step verification (review of #52).
     assert "BRIEVIE_REQUIRE_SECOND_FACTOR=everyone" in text
@@ -79,3 +80,20 @@ def test_the_layout_and_its_revisions_come_from_the_image(
     assert deps.compose_revision == 2
     assert deps.accepted_revisions == accepted
     assert deps.layout == expected
+
+
+def test_the_two_container_form_leaves_the_settings_copy_to_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """init runs as its own uid there and cannot write the keeper's back-up config; entry
+    wrote the copy as root before any service started (apps.installer.entry)."""
+
+    def refuse(text: str) -> None:
+        raise AssertionError("written by init")
+
+    monkeypatch.setattr(runtime, "store_env_copy", refuse)
+    runtime.settings_copy_store("two", {"BRIEVIE_HOSTNAME": "mijnnas.local"})()
+    written: list[str] = []
+    monkeypatch.setattr(runtime, "store_env_copy", written.append)
+    runtime.settings_copy_store("services", {"BRIEVIE_HOSTNAME": "mijnnas.local"})()
+    assert "BRIEVIE_HOSTNAME=mijnnas.local" in written[0]

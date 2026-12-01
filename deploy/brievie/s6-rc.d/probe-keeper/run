@@ -1,3 +1,0 @@
-#!/bin/sh -e
-# Temporary probe of plan T1: the keeper's uid, gid and groups, its own environment, no capability.
-exec /app/deploy/brievie/run-as keeper /app/deploy/brievie/probe keeper

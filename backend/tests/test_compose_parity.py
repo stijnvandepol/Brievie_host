@@ -177,3 +177,37 @@ def test_the_caddyfile_in_the_proxy_image_is_the_one_the_wrapper_mounts() -> Non
     wrapper = (ROOT / "deploy" / "docker-compose.yml").read_text()
     assert "COPY deploy/Caddyfile /etc/caddy/Caddyfile" in dockerfile
     assert "./Caddyfile:/etc/caddy/Caddyfile:ro" in wrapper
+
+
+# --- plan T6: one Caddyfile for both forms ------------------------------------------------
+
+CADDYFILE = (ROOT / "deploy" / "Caddyfile").read_text()
+
+
+def test_the_new_placeholders_default_to_what_the_nine_service_form_had() -> None:
+    """The two-container form sets 8080, 8443, the api's socket and no admin endpoint
+    (apps.installer.entry); without them Caddy listens, proxies and administers as before."""
+    for line in (
+        "\thttp_port {$BRIEVIE_CADDY_HTTP:80}\n",
+        "\thttps_port {$BRIEVIE_CADDY_HTTPS:443}\n",
+        "\tservers :{$BRIEVIE_CADDY_HTTPS:443} {\n",
+        "\treverse_proxy {$BRIEVIE_API_UPSTREAM:api:8000} {\n",
+        # Caddy's own default; "off" in the two-container form, where any process of the
+        # container could otherwise reach localhost:2019 and rewrite the routes.
+        "\tadmin {$BRIEVIE_CADDY_ADMIN:localhost:2019}\n",
+    ):
+        assert line in CADDYFILE, line
+    assert "reverse_proxy api:8000" not in CADDYFILE
+    assert "servers :443" not in CADDYFILE
+    # The proxy image runs the Caddyfile unchanged: none of the new names is set there.
+    proxy = (ROOT / "deploy" / "Dockerfile.proxy").read_text()
+    compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
+    wrapper = (ROOT / "deploy" / "docker-compose.yml").read_text()
+    for name in (
+        "BRIEVIE_CADDY_HTTP",
+        "BRIEVIE_CADDY_HTTPS",
+        "BRIEVIE_CADDY_ADMIN",
+        "BRIEVIE_API_UPSTREAM",
+    ):
+        for text in (proxy, compose, wrapper):
+            assert name not in text, name

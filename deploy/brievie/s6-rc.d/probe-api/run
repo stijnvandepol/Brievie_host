@@ -1,3 +1,0 @@
-#!/bin/sh -e
-# Temporary probe of plan T1: the api's uid, gid and groups, its own environment, no capability.
-exec /app/deploy/brievie/run-as api /app/deploy/brievie/probe api

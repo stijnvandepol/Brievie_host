@@ -2086,6 +2086,10 @@ msgstr "Give a reason of %(min)d to %(max)d characters."
 msgid "Met noodtoegang kun je deze brief alleen lezen."
 msgstr "With emergency access you can only read this letter."
 
+#: apps/installer/entry.py
+msgid "De scanmap werkt niet: BRIEVIE_SCAN_GID moet het nummer van een groep zijn. Gebruik alleen cijfers, niet 0 en geen nummer van Brievie zelf. Pas het aan en start opnieuw."
+msgstr "The scan folder does not work: BRIEVIE_SCAN_GID must be the number of a group. Use digits only, not 0 and no number of Brievie itself. Change it and start again."
+
 #: apps/installer/init_secrets.py
 msgid "Er zijn al gegevens, maar de sleutels ontbreken. Zet het volume 'secrets' terug, of zet de sleutels van je herstelblad terug met 'init_secrets --import'. Er is niets veranderd."
 msgstr "There is already data, but the keys are missing. Put the 'secrets' volume back, or restore the keys of your recovery sheet with 'init_secrets --import'. Nothing has changed."
