@@ -92,6 +92,8 @@ def test_the_oldest_compose_runs_the_two_container_file_and_its_stop() -> None:
     assert re.search(r"OLDEST_COMPOSE_SHA256: [0-9a-f]{64}", block)
     assert "sha256sum --check" in block
     assert "{{.Config.StopTimeout}}" in block
+    # Unplanted here: the user reads the installation code from the log, once.
+    assert 'grep -c Installatiecode)" = 1' in block
 
 
 def test_the_adopt_job_imports_from_a_file_never_from_the_environment() -> None:

@@ -372,3 +372,17 @@ def test_the_check_reads_the_real_services_no_probe() -> None:
         assert needle in proof, needle
     assert "/app/deploy/brievie/probe" not in CHECK
     assert "probe_pids" not in CHECK
+
+
+def test_isolation_two_tries_the_socket_as_a_peer_that_is_not_caddy() -> None:
+    """The legacy `isolation` check's counterpart: a process that may open the api's socket
+    (the api's own uid, root) and forges Caddy's headers is the public route."""
+    routes = (ROOT / ".github" / "scripts" / "routes-check.sh").read_text()
+    block = routes.split("check_isolation_two() {", 1)[1].split("\n}\n", 1)[0]
+    for needle in (
+        '"X-Brievie-Route": "private"',
+        "pair_at_home",
+        'forged("api")',
+        'forged("root")',
+    ):
+        assert needle in block, needle
