@@ -4,16 +4,23 @@ of PR #58, points 2 and 6): it gets no secret from the environment, answers in J
 
 import base64
 import dataclasses
+import io
 import json
 import os
+import shutil
 import sys
 import time
+from collections.abc import Iterator
 from pathlib import Path
 
 import pytest
+from PIL import Image, ImageDraw, ImageFont
 
+from apps import parser
 from apps.intake import parsers, sandbox
-from apps.intake.sandbox import IsolationError
+from apps.intake.ocr import TesseractOcr
+from apps.intake.sandbox import IsolationError, ParserUnavailableError
+from tests import parser_support
 from tests.intake_fixtures import make_encrypted_pdf, make_jpeg, make_pdf
 
 # The names a worker's environment holds that must never reach a parser of a stranger's file.
@@ -25,6 +32,31 @@ SECRET_NAMES = (
     "DATABASE_BACKUP_URL",
     "BRIEVIE_APP_PASSWORD",
 )
+
+
+@pytest.fixture(scope="module")
+def parser_socket(tmp_path_factory: pytest.TempPathFactory) -> Iterator[Path]:
+    """A real parser process (the real launch; on Linux under the real filter)."""
+    with parser_support.start(tmp_path_factory.mktemp("parser") / "p.sock") as path:
+        yield path
+
+
+@pytest.fixture(params=["child", "socket"])
+def layout(request: pytest.FixtureRequest, monkeypatch: pytest.MonkeyPatch) -> str:
+    """The nine-service form (a child of ours) and the two-container form (the parser
+    process over its socket): the same requests, the same answers (plan T5)."""
+    if request.param == "socket":
+        path = request.getfixturevalue("parser_socket")
+        monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+        monkeypatch.setattr(parser, "SOCKET", str(path))
+
+        def no_child(*args: object, **kwargs: object) -> dict[str, object]:
+            raise AssertionError("the two-container form starts no child of its own")
+
+        monkeypatch.setattr(sandbox, "execute", no_child)
+    else:
+        monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    return str(request.param)
 
 
 def _python(code: str) -> list[str]:
@@ -227,25 +259,25 @@ def test_the_cpu_limit_stops_a_busy_child() -> None:
     assert time.monotonic() - started < 15
 
 
-def test_the_parser_counts_pages_in_the_child() -> None:
+def test_the_parser_counts_pages_in_the_child(layout: str) -> None:
     assert sandbox.count_pdf_pages(make_pdf(["een", "twee"]), timeout=10) == 2
 
 
-def test_the_parsers_code_reaches_the_parent() -> None:
+def test_the_parsers_code_reaches_the_parent(layout: str) -> None:
     with pytest.raises(IsolationError) as caught:
         sandbox.count_pdf_pages(make_encrypted_pdf(), timeout=10)
 
     assert str(caught.value) == "file_encrypted"
 
 
-def test_the_parser_renders_pages_in_the_child() -> None:
+def test_the_parser_renders_pages_in_the_child(layout: str) -> None:
     pages = sandbox.render(make_jpeg(400, 300), kind="jpeg", max_pages=30, timeout=30)
 
     assert len(pages) == 1
     assert pages[0].jpeg.startswith(b"\xff\xd8")
 
 
-def test_the_child_sends_no_text_of_a_pdf() -> None:
+def test_the_child_sends_no_text_of_a_pdf(layout: str) -> None:
     # Point 4: the PDF's own text layer never leaves the child; every page is OCR'd.
     pages = sandbox.render(
         make_pdf(["Gemeente Voorbeeldstad, aanslag 2026"]), kind="pdf", max_pages=30, timeout=30
@@ -282,6 +314,62 @@ def test_an_unknown_error_code_from_the_child_is_not_passed_on() -> None:
         sandbox.count_from({"ok": False, "code": "<script>"})
 
     assert str(caught.value) == ""
+
+
+def test_the_parser_renders_a_pdf_in_both_forms(layout: str) -> None:
+    pages = sandbox.render(make_pdf(["een", "twee", "drie"]), kind="pdf", max_pages=30, timeout=30)
+
+    assert len(pages) == 3
+    assert all(page.jpeg.startswith(b"\xff\xd8") for page in pages)
+
+
+def test_garbage_is_unreadable_in_both_forms(layout: str) -> None:
+    with pytest.raises(IsolationError) as caught:
+        sandbox.count_pdf_pages(b"%PDF-1.7 not really", timeout=10)
+
+    assert str(caught.value) == "file_unreadable"
+
+
+def test_a_parser_that_is_not_there_is_unavailable(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    monkeypatch.setattr(parser, "SOCKET", str(tmp_path / "missing.sock"))
+
+    with pytest.raises(ParserUnavailableError):
+        sandbox.count_pdf_pages(make_pdf(["een"]), timeout=10)
+    with pytest.raises(ParserUnavailableError):
+        sandbox.render(make_jpeg(40, 30), kind="jpeg", max_pages=30, timeout=10)
+    with pytest.raises(ParserUnavailableError):
+        sandbox.read_text(make_jpeg(40, 30), timeout=10)
+
+
+@pytest.mark.tesseract
+@pytest.mark.skipif(shutil.which("tesseract") is None, reason="tesseract is not installed")
+def test_tesseract_reads_in_the_parser_process(layout: str) -> None:
+    # Spec S 5.1: in the two-container form Tesseract decodes the stranger's JPEG in the
+    # parser's child, under its limits (one thread, no new process) and the filter.
+    picture = Image.new("RGB", (1600, 300), "white")
+    ImageDraw.Draw(picture).text(
+        (60, 100), "Betaal vóór 3 december 2026", font=ImageFont.load_default(size=64), fill="black"
+    )
+    out = io.BytesIO()
+    picture.save(out, "JPEG", quality=90)
+
+    text = TesseractOcr(timeout=60).read(out.getvalue(), timeout=60)
+
+    assert "3 december 2026" in text
+
+
+def test_both_forms_run_the_same_commands() -> None:
+    command, limit = sandbox.command_for("render", "pdf", 10_000, 1)
+    assert limit == sandbox.ANSWER_BYTES_MAX
+    assert command[6] == str(sandbox.ANSWER_BYTES_MAX)
+    assert sandbox.command_for("render", "png", 30, 1)[1] == sandbox.ANSWER_BYTES_PER_PAGE
+    assert sandbox.command_for("count", "pdf", 1, 1)[1] == sandbox.COUNT_ANSWER_BYTES
+    assert sandbox.command_for("ocr", "jpeg", 1, 1)[0][0] == "tesseract"
+    with pytest.raises(ValueError, match="unknown"):
+        sandbox.command_for("shell", "pdf", 1, 1)
 
 
 def _capture(monkeypatch: pytest.MonkeyPatch) -> dict[str, object]:
