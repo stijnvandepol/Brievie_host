@@ -327,8 +327,13 @@ def make_socket_directories(
     # O_NOFOLLOW: a link there fails (ELOOP), and so does anything but a directory.
     handle = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        chown(handle, ids.PARSER, ids.PARSE_GID)
+        # The mode first, while root's group owns it: without CAP_FSETID the kernel drops
+        # the set-group-id bit when root sets it on a group it is not in. A chown keeps it
+        # on a directory.
         os.fchmod(handle, 0o2750)
+        chown(handle, ids.PARSER, ids.PARSE_GID)
+        if stat.S_IMODE(os.fstat(handle).st_mode) != 0o2750:
+            raise OSError(f"{directory} did not keep mode 2750")
     finally:
         os.close(handle)
 
