@@ -303,10 +303,57 @@ def test_two_images_on_different_versions_fail_the_check(release: Path) -> None:
 
 def test_a_revision_that_differs_from_the_image_fails_the_check(release: Path) -> None:
     path = release / "backend/apps/updates/gate.py"
-    path.write_text(re.sub(r"(?m)^(COMPOSE_REVISION = )\d+", r"\g<1>7", path.read_text()))
+    text = path.read_text()
+    assert '"services": frozenset({1})' in text
+    path.write_text(text.replace('"services": frozenset({1})', '"services": frozenset({7})'))
     done = check(release)
     assert done.returncode == 1
     assert "BRIEVIE_COMPOSE_REVISION" in done.stderr
+    assert "'services'" in done.stderr
+
+
+def test_a_revision_in_the_set_of_its_layout_passes(release: Path) -> None:
+    path = release / "backend/apps/updates/gate.py"
+    text = path.read_text()
+    path.write_text(text.replace('"services": frozenset({1})', '"services": frozenset({1, 3})'))
+    assert check(release).returncode == 0
+
+
+TWO_FILE = "deploy/brievie/docker-compose.yml"
+
+
+@pytest.mark.parametrize(("revision", "returncode"), [("2", 0), ("1", 1), ("3", 1)])
+def test_the_two_container_file_is_checked_against_its_own_set(
+    release: Path, revision: str, returncode: int
+) -> None:
+    two = release / TWO_FILE
+    two.parent.mkdir(parents=True, exist_ok=True)
+    two.write_text(
+        f'services:\n  brievie:\n    environment:\n      BRIEVIE_COMPOSE_REVISION: "{revision}"\n'
+    )
+    done = check(release)
+    assert done.returncode == returncode, done.stderr
+    if returncode:
+        assert TWO_FILE in done.stderr
+        assert "'two'" in done.stderr
+
+
+def test_the_two_container_file_must_name_its_revision(release: Path) -> None:
+    two = release / TWO_FILE
+    two.parent.mkdir(parents=True, exist_ok=True)
+    two.write_text("services:\n  brievie:\n    image: x\n")
+    done = check(release)
+    assert done.returncode == 1
+    assert TWO_FILE in done.stderr
+
+
+def test_the_accepted_revisions_must_stay_a_literal(release: Path) -> None:
+    path = release / "backend/apps/updates/gate.py"
+    text = path.read_text()
+    path.write_text(text.replace('"two": frozenset({2})', '"two": frozenset(range(2, 3))'))
+    done = check(release)
+    assert done.returncode == 1
+    assert "ACCEPTED_REVISIONS" in done.stderr
 
 
 def test_pin_compose_names_both_images_by_digest(tmp_path: Path) -> None:
