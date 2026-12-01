@@ -1,0 +1,4 @@
+#!/bin/sh -e
+# Temporary probe of plan T1: the keeper's uid, gid and groups, no capability.
+. /app/deploy/brievie/ids
+exec /command/s6-applyuidgid -u "$KEEPER" -g "$KEEPER" -G "$KEEPER_GROUPS" /app/deploy/brievie/probe keeper

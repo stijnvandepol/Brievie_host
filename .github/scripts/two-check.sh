@@ -20,6 +20,7 @@ proof() {
   # read as another uid and with exactly PID 1's credentials (no s6-setuidgid: a forked child
   # gives up what `entry` gives up), and writes on the read-only root.
   docker exec -i "$container" /opt/venv/bin/python -I - <<'PY' || fail "the process model does not hold"
+import ctypes
 import errno
 import os
 import sys
@@ -123,19 +124,28 @@ for name in ("api", "caddy"):
         expect(f"{name} reading the keeper's file", handle.read().strip(), "EACCES")
 child = os.fork()
 if child == 0:
+    # The drop and its check stand apart from the read: a failed drop is never an EACCES.
     try:
         drop_capabilities(SUPERVISOR_CAPABILITIES)
-        if status("self")["CapEff"] != supervisor:
-            os._exit(3)
-        with open(SECRET, "rb"):
-            os._exit(1)
-    except PermissionError:
-        os._exit(0)
     except BaseException:
         os._exit(2)
+    if status("self")["CapEff"] != supervisor or status("self")["CapPrm"] != supervisor:
+        os._exit(3)
+    try:
+        with open(SECRET, "rb"):
+            os._exit(1)
+    except OSError as error:
+        os._exit(0 if error.errno == errno.EACCES else 4)
 _, code = os.waitpid(child, 0)
 expect("root with PID 1's credentials reading the keeper's file (0 = EACCES)",
        os.waitstatus_to_exitcode(code), 0)
+
+# Measured, for DECISIONS: can root in this container shrink its bounding set? The kernel
+# asks CAP_SETPCAP for that, which the compose file does not give.
+libc = ctypes.CDLL(None, use_errno=True)
+result = libc.prctl(24, ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0))
+print("PR_CAPBSET_DROP as root in the container:",
+      "allowed" if result == 0 else errno.errorcode.get(ctypes.get_errno()))
 
 # (d) the root filesystem is read-only, also for root with every capability of the container.
 for path in ("/app/x", "/etc/x", "/usr/local/bin/x"):

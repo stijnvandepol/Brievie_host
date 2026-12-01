@@ -1,0 +1,4 @@
+#!/bin/sh -e
+# Temporary probe of plan T1: the api's uid, gid and groups, no capability.
+. /app/deploy/brievie/ids
+exec /command/s6-applyuidgid -u "$API" -g "$API" -G "$API_GROUPS" /app/deploy/brievie/probe api
