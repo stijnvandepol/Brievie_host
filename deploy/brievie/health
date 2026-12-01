@@ -2,7 +2,7 @@
 """The image's HEALTHCHECK (spec S 3.8): the api's health over its socket, asked as Caddy.
 
 Docker runs it as root with the container's capabilities. It reads this start's state (not
-`ok`: unhealthy) and the api's own environment, to send the Host the api expects (as the
+`ready`: unhealthy, also while init-migrate still runs) and the api's own environment, to send the Host the api expects (as the
 nine-service file's health check derives it), then takes Caddy's uid, gid and group `web`
 and asks GET /api/v1/health through /run/brievie/api/api.sock. Prints nothing of a setting.
 """
@@ -35,7 +35,7 @@ def host(environment: dict[str, str]) -> str:
 
 def main() -> int:
     state = entry.read_state()
-    if state != entry.STATE_OK:
+    if state != entry.READY:
         print(f"brievie: {state or 'starting'}")
         return 1
     try:

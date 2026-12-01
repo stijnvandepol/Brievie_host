@@ -3974,3 +3974,68 @@ The probes of T1 are gone; s6 starts `init` (one-shot: wait for PostgreSQL, then
 - **Not done here:** the fallback volume `update-backup` at `/update-backup` for the
   emergency back-up of an update (the back-up code still expects it at `/backup`); it is
   used only by an update, which is T7's phase `backup` and job `two-update`.
+
+### `init` in phases and the emergency back-up as the keeper (plan T7, 2026-12-01)
+
+**What the back-up uses while the database is frozen** (read before building, as the plan's
+first step asks; `runtime._backup`, `backup.services.run_update_safety`,
+`run_update_fallback`, `perform_run`):
+
+- the `BackupRun` rows (the back-up's own, and the check run of `restic check`): written
+  through Django's default connection. In the keeper that is the **app role**
+  (`DATABASE_URL`, `app_password`); the freeze makes every new session read-only, so the
+  phase gets `BRIEVIE_INIT_WRITABLE=true` (its sessions set
+  `default_transaction_read_only=off`) for that one invocation, never in its environment
+  file. The back-up lock is an advisory lock on the same connection.
+- the dump: `pg_dump` as the **back-up role** (`DATABASE_BACKUP_URL`, `backup_db_password`,
+  read-only by nature, so the freeze does not stop it);
+- the repository: restic with **`backup_password`**, and for a remote destination the
+  keeper's own S3 or REST settings;
+- the files: the documents tree (group `data`), the CA copy (group `authority`) and the back-up
+  config (its own), the back-up folder (owner 10001) or the volume `update-backup`.
+
+So the keeper's four files (`secret_key`, `app_password`, `backup_db_password`,
+`backup_password`) are enough: **S 3.4 does not change.** What the keeper cannot do is read
+or change the freeze (no superuser password): it reads the migrating mark as any session sees
+it (`current_setting('brievie.migrating', true)`, set by `ALTER DATABASE`), and when its
+phase fails `entry` runs `prepare_server --phase check --thaw` as `init`.
+
+**Rulings made while building:**
+
+- **One word in `/run/brievie/state`** (`apps.installer.state`): `outcome:<fresh|same|update|adopt>`
+  after the check, `ready` after the migrations, `refused:<code>`, `failed:<step>`; `write`
+  refuses anything but such a word, so no value or path can land there. `entry` empties the
+  file and gives it to `init` before the check; both of `init`'s phases write it **in place**
+  (the file keeps its owner); the keeper only reads it, no service can write it. The services
+  and the health check wait for `ready` (it was `ok`); a hostname refusal is
+  `refused:hostname`.
+- **No `idle` longrun.** The plan's idle service is not needed: the one-shot `init-migrate`
+  (the renamed `init`) runs only on an outcome and otherwise ends at once with 1, so no
+  service that depends on it starts, and s6-overlay with no `CMD` and
+  `S6_BEHAVIOUR_IF_STAGE2_FAILS=0` keeps the container up by itself. It never sleeps: a
+  one-shot that does would hold s6 and `docker stop` up (T6's open point). `two-update`
+  measures restart count 0, unhealthy, and the stop of an idle container.
+- **The check runs with the group `data` added, for that one call.** The space an update needs
+  counts the documents tree when the back-up goes to the fallback volume; `init` has no group,
+  and `os.walk` silently counts an unreadable tree as 0, which would let `no_space` pass a
+  full disk. The nine-service `init` read the tree through its `:ro` mount; here `init` (a
+  short-lived process that already owns the schema) can for the length of the check. Accepted
+  rather than walking the tree as root on every start.
+- **The back-up folder's own preparation (`BRIEVIE_BACKUP_AUTO_INIT`) is the keeper's phase's
+  first step**: `init` has no restic password and may not write `/backup`. `entry` runs the
+  keeper's phase for an update or an adoption, and on a plain start only when that setting is
+  on (it then makes no back-up). In `init`'s phases `auto_init` and `backup` do nothing.
+- **`migrate` finds this update's back-up by its label** (`earlier_backup`): the run's id cannot
+  travel through the state file. Without one it does not migrate: it thaws (nothing migrated
+  yet) or, while the mark stands, stays frozen and asks for a restore. `--thaw` never lifts the
+  freeze while the mark stands. So the phases make one call more than one run (the lookup).
+- **The fallback volume `update-backup` is at `/update-backup`** in this form;
+  `safepaths.require_backup_mount` accepts that text beside `/backup`, and it is one of the
+  production volumes a restore output folder stays clear of. The keeper's phase points
+  `BRIEVIE_BACKUP_MOUNT` there only in the fallback branch (the volume is always a mount, so a
+  global setting would read as a back-up folder). A restore from it is T8's.
+- **`update-releases.py --layout two`** adds a release between the good and the failing one
+  whose migration sleeps for minutes, so `two-update` can stop the container while it
+  migrates and prove the resume on the first back-up.
+- **The owners proof (`two-check.sh owners`) runs beside a PostgreSQL**: the check needs one
+  before the ownership pass.

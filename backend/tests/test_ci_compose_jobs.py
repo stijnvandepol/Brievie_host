@@ -17,8 +17,9 @@ JOBS = (
     "two-stack",
     "two-oldest",
     "two-scan",
+    "two-update",
 )
-TWO_JOBS = ("two-stack", "two-oldest", "two-scan")
+TWO_JOBS = ("two-stack", "two-oldest", "two-scan", "two-update")
 
 
 @pytest.fixture(autouse=True)
@@ -158,3 +159,49 @@ def test_the_secrets_check_looks_where_a_secret_could_leak() -> None:
     for command in ("$COMPOSE config", "docker inspect", "docker top", "$COMPOSE logs"):
         assert command in SCRIPT
     assert "'{{.Internal}}'" in SCRIPT
+
+
+def test_the_two_container_update_job_proves_refusals_an_interruption_and_the_freeze() -> None:
+    """Plan T7: compose-update's steps on the two-container file, asserted on the state
+    file, the health check and the log instead of `init`'s exit code."""
+    block = job("two-update")
+    assert "update-releases.py --layout two" in block
+    assert "deploy/Dockerfile.brievie" in block
+    for state in (
+        "refused:jump_too_large",
+        "refused:downgrade",
+        "refused:no_space",
+        "failed:migrate",
+    ):
+        assert state in block, state
+    # The container stays up and idle on a refusal: no restart loop, unhealthy, a quick stop.
+    assert ".github/scripts/two-check.sh idle" in block
+    # The update's back-up, in the volume update-backup when no folder is mounted.
+    assert "label = 'pre-update-$GOOD'" in block
+    assert "/update-backup/brievie-backup.json" in block
+    # No space for the back-up: refused before the freeze (a small disk for the documents).
+    assert "fallocate" in block
+    assert "mkfs.ext4" in block
+    # An update interrupted while it migrates resumes on its first back-up, never a second.
+    assert "docker kill" in block
+    assert "opnieuw gemaakt" in block
+    assert "afgemaakt" in block
+    # The freeze, and the way back printed.
+    assert "read-only transaction" in block
+    assert "halverwege mislukt" in block
+    assert block.count(".github/scripts/restore-check.sh") >= 3
+    stop = block.rsplit("- name: Stop", 1)[1]
+    assert "sudo umount" in stop
+
+
+def test_the_owners_proof_runs_with_a_postgresql_since_the_check_needs_one() -> None:
+    """Plan T7: the check (as `init`) runs before the ownership pass and waits for
+    PostgreSQL; the owners proof therefore starts one beside the image."""
+    check = (ROOT / ".github" / "scripts" / "two-check.sh").read_text()
+    owners = check.split("\nowners_start() {", 1)[1].split("\n}", 1)[0]
+    assert "--network two-owners" in owners
+    assert "two-owners-pg" in check
+    assert "--network-alias postgres" in check
+    stop = job("two-proof").rsplit("- name: Stop", 1)[1]
+    assert "two-owners-pg" in stop
+    assert "docker network rm two-owners" in stop

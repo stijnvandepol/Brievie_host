@@ -74,9 +74,9 @@ def source(tmp_path: Path) -> Path:
     return clone
 
 
-def make(source: Path) -> subprocess.CompletedProcess[str]:
+def make(source: Path, *options: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
-        [sys.executable, "-I", str(MAKER), str(source)],
+        [sys.executable, "-I", str(MAKER), *options, str(source)],
         env={**GIT_ENV, "HOME": str(source.parent)},
         capture_output=True,
         text=True,
@@ -114,6 +114,43 @@ def test_two_releases_on_top_of_the_installed_one(source: Path) -> None:
     for name in (passing, failing):
         with pytest.raises(subprocess.CalledProcessError):
             version_at(source, f"v{good}", name)
+
+
+def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
+    source: Path,
+) -> None:
+    """Job two-update (plan T7) interrupts an update while it migrates: a release whose
+    migration takes minutes, between the good one and the failing one."""
+    done = make(source, "--layout", "two")
+    assert done.returncode == 0, done.stderr
+    lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
+    assert set(lines) == {"installed", "good", "slow", "bad"}
+    major, minor, patch = (int(part) for part in lines["installed"].split("."))
+    assert lines["good"] == f"{major}.{minor}.{patch + 1}"
+    assert lines["slow"] == f"{major}.{minor}.{patch + 2}"
+    assert lines["bad"] == f"{major}.{minor}.{patch + 3}"
+    for name, minimum in (("good", "installed"), ("slow", "good"), ("bad", "slow")):
+        release = json.loads(version_at(source, f"v{lines[name]}", "deploy/release.json"))
+        assert (release["version"], release["min_upgrade_from"]) == (lines[name], lines[minimum])
+    slow = "backend/apps/updates/migrations/0002_ci_slow.py"
+    text = version_at(source, f"v{lines['slow']}", slow)
+    assert 'dependencies = [("updates", "0001_initial")]' in text
+    assert ".sleep(" in text
+    bad = f"v{lines['bad']}"
+    assert 'dependencies = [("updates", "0002_ci_slow")]' in version_at(
+        source, bad, "backend/apps/updates/migrations/0003_ci_ok.py"
+    )
+    assert "RuntimeError" in version_at(
+        source, bad, "backend/apps/updates/migrations/0004_ci_fails.py"
+    )
+    with pytest.raises(subprocess.CalledProcessError):
+        version_at(source, f"v{lines['good']}", slow)
+
+
+def test_an_unknown_layout_is_refused(source: Path) -> None:
+    done = make(source, "--layout", "three")
+    assert done.returncode != 0
+    assert git(source, "tag", "-l") == ""
 
 
 def test_the_throwaway_migrations_compile() -> None:

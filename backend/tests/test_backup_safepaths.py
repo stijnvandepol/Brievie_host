@@ -539,13 +539,31 @@ def test_a_directory_off_the_fixed_list_is_not_allowed_on_every_platform(
     )
 
 
-@pytest.mark.parametrize("mount", ["/backup", "/data/backup", "/etc", "/", "", "relative"])
+@pytest.mark.parametrize(
+    "mount",
+    [
+        "/backup",
+        "/update-backup",
+        "/data/backup",
+        "/update-backup/restic",
+        "/update-backups",
+        "/etc",
+        "/",
+        "",
+        "relative",
+    ],
+)
 def test_only_the_backup_mount_is_the_backup_mount(mount: str, platform: list[str]) -> None:
-    if mount == "/backup":
+    # /update-backup: the volume of an update's fallback in the two-container form (T7).
+    if mount in ("/backup", "/update-backup"):
         assert safepaths.require_backup_mount(Path(mount)) == Path(mount)
     else:
         refused(lambda: safepaths.require_backup_mount(Path(mount)))
     assert platform == []
+
+
+def test_the_update_backup_volume_is_never_an_output_folder() -> None:
+    assert safepaths.UPDATE_BACKUP_MOUNT in safepaths.PRODUCTION_VOLUMES
 
 
 def test_the_backup_mount_in_tests_lies_in_the_test_root(tmp_path: Path) -> None:

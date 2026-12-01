@@ -9,7 +9,7 @@ import dataclasses
 import inspect
 import os
 import stat
-from collections.abc import Mapping
+from collections.abc import Mapping, Sequence
 from pathlib import Path
 
 import pytest
@@ -17,6 +17,7 @@ import pytest
 from apps.common import ids, nosocket
 from apps.installer import entry, placement
 from apps.installer.init_secrets import VAULT_NAMES, Layout
+from apps.installer.state import READY, StateFile
 
 OWNER = (os.getuid(), os.getgid())
 ROOT = Path(__file__).resolve().parents[2]
@@ -53,7 +54,16 @@ def files_under(root: Path) -> set[str]:
 class Recorder:
     """The steps of `main` that start or replace something, recorded."""
 
-    def __init__(self, *, refusal: str = "", key_result: str = entry.KEY_STEP_OK) -> None:
+    def __init__(
+        self,
+        *,
+        refusal: str = "",
+        key_result: str = entry.KEY_STEP_OK,
+        check: str = "outcome:fresh",
+        backup: bool = True,
+    ) -> None:
+        self.check_result = check
+        self.backup_result = backup
         self.calls: list[str] = []
         self.refusal = refusal
         self.key_result = key_result
@@ -87,6 +97,14 @@ class Recorder:
         def say(code: str, environ: Mapping[str, str]) -> None:
             self.calls.append(f"say:{code}")
 
+        def check(environ: Mapping[str, str]) -> str:
+            self.calls.append("check")
+            return self.check_result
+
+        def backup(environ: Mapping[str, str], outcome: str) -> bool:
+            self.calls.append(f"backup:{outcome}")
+            return self.backup_result
+
         def drop(keep: frozenset[int]) -> None:
             assert keep == entry.SUPERVISOR_CAPABILITIES
             self.calls.append("drop_capabilities")
@@ -104,6 +122,8 @@ class Recorder:
             settings_copy=settings_copy,
             write_state=write_state,
             say=say,
+            check=check,
+            backup=backup,
             # The ownership pass would look at the fixed volumes (test_two_ownership.py).
             ownership=lambda: True,
             drop_capabilities=drop,
@@ -130,6 +150,7 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
     assert recorder.calls == [
         "revision:2",
         "key_step",
+        "check",
         "settings_copy",
         "write_environments",
         "socket_directories",
@@ -137,7 +158,8 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
         "drop_capabilities",
         f"exec:{entry.SUPERVISOR}",
     ]
-    assert recorder.states == ["ok"]
+    # The check's outcome: `init-migrate` (s6) runs on it and writes `ready` (T7).
+    assert recorder.states == ["outcome:fresh"]
 
 
 def test_the_supervisor_sees_nothing_of_the_users_file() -> None:
@@ -483,7 +505,7 @@ def test_become_execs_s6_applyuidgid_with_the_processs_ids_and_environment(
     root = tmp_path / "env"
     state = tmp_path / "state"
     entry.write_environments(ENVIRON, root=root, lists=LISTS)
-    entry.write_state("ok", state)
+    entry.write_state(READY, state)
     seen: list[tuple[str, list[str], dict[str, str]]] = []
 
     def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
@@ -507,7 +529,9 @@ def test_become_execs_s6_applyuidgid_with_the_processs_ids_and_environment(
     assert environment == entry.environment_for("api", ENVIRON, lists=LISTS)
 
 
-@pytest.mark.parametrize("text", ["refused:compose_too_old", "failed:keys", ""])
+@pytest.mark.parametrize(
+    "text", ["refused:compose_too_old", "failed:keys", "failed:migrate", "outcome:update", ""]
+)
 def test_become_idles_without_environment_when_the_start_was_not_ok(
     tmp_path: Path, text: str
 ) -> None:
@@ -782,7 +806,7 @@ def become_intake(
     root = tmp_path / "env"
     state = tmp_path / "state"
     entry.write_environments({**FULL, "BRIEVIE_SCAN_GID": gid}, root=root, lists=LISTS)
-    entry.write_state("ok", state)
+    entry.write_state(READY, state)
     seen: list[tuple[list[str], dict[str, str]]] = []
 
     def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
@@ -836,8 +860,9 @@ def test_another_process_never_gets_the_scan_group(tmp_path: Path) -> None:
     root = tmp_path / "env"
     state = tmp_path / "state"
     entry.write_environments({**FULL, "BRIEVIE_SCAN_GID": "1000"}, root=root, lists=LISTS)
-    entry.write_state("ok", state)
     for process in ("api", "worker", "keeper", "caddy", "parser", "publish", "init"):
+        # init (the one-shot init-migrate) runs on the check's outcome, the others on ready.
+        entry.write_state("outcome:same" if process == "init" else READY, state)
         seen: list[list[str]] = []
 
         def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
@@ -918,3 +943,201 @@ def test_the_settings_copy_never_writes_through_a_link(tmp_path: Path) -> None:
             ENVIRON, directory=tmp_path / "backup-config", chown=lambda *_: None
         )
     assert not list((tmp_path / "elsewhere").iterdir())
+
+
+# --- init in phases (T7) ---------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("outcome", ["update", "adopt"])
+def test_an_update_or_an_adoption_is_backed_up_before_the_owners_change(outcome: str) -> None:
+    recorder = Recorder(check=f"outcome:{outcome}")
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.calls[2:5] == ["check", f"backup:{outcome}", "settings_copy"]
+    assert recorder.states == [f"outcome:{outcome}"]
+
+
+@pytest.mark.parametrize("outcome", ["fresh", "same"])
+def test_a_plain_start_runs_no_back_up_phase(outcome: str) -> None:
+    recorder = Recorder(check=f"outcome:{outcome}")
+    entry.main([], ENVIRON, recorder.steps())
+    assert not [c for c in recorder.calls if c.startswith("backup:")]
+
+
+@pytest.mark.parametrize("value", ["true", "True", "1", "yes", "on"])
+def test_a_plain_start_runs_the_keepers_phase_to_prepare_the_back_up_folder(value: str) -> None:
+    """BRIEVIE_BACKUP_AUTO_INIT: only the keeper can prepare its folder (restic's password,
+    the folder's owner), so its phase runs on a plain start too; it makes no back-up then."""
+    recorder = Recorder(check="outcome:same")
+    entry.main([], {**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": value}, recorder.steps())
+    assert "backup:same" in recorder.calls
+
+
+@pytest.mark.parametrize("state", ["refused:jump_too_large", "refused:no_space", "failed:check"])
+def test_a_refused_or_failed_check_changes_nothing_after_it(state: str) -> None:
+    recorder = Recorder(check=state)
+    entry.main([], {**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "true"}, recorder.steps())
+    assert recorder.states == [state]
+    for step in ("settings_copy", "write_environments", "socket_directories"):
+        assert step not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("backup:")]
+    # Still the supervisor: the container stays up, idle (S 6.3).
+    assert recorder.calls[-1] == f"exec:{entry.SUPERVISOR}"
+
+
+def test_a_failed_back_up_starts_nothing() -> None:
+    recorder = Recorder(check="outcome:update", backup=False)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["failed:backup"]
+    assert "settings_copy" not in recorder.calls
+    assert "write_environments" not in recorder.calls
+
+
+class Runs:
+    """`run_as`, recorded: the process, the argument list, the extra groups and variables;
+    `write` is what the phase leaves in the state file."""
+
+    def __init__(self, state: StateFile, results: list[tuple[int, str]]) -> None:
+        self.state = state
+        self.results = results
+        self.seen: list[tuple[str, list[str], tuple[int, ...], dict[str, str]]] = []
+
+    def __call__(
+        self,
+        process: str,
+        argv: Sequence[str],
+        environ: Mapping[str, str],
+        *,
+        extra_groups: Sequence[int] = (),
+        extra_env: Mapping[str, str] | None = None,
+    ) -> int:
+        self.seen.append((process, list(argv), tuple(extra_groups), dict(extra_env or {})))
+        code, write = self.results.pop(0)
+        if write:
+            self.state.write(write)
+        return code
+
+
+def test_the_check_runs_as_init_and_its_outcome_is_the_state(tmp_path: Path) -> None:
+    state = StateFile(tmp_path / "state")
+    runs = Runs(state, [(0, "outcome:update")])
+    prepared: list[int] = []
+    result = entry.check(
+        ENVIRON, state=state, run=runs, prepare_state=lambda uid: prepared.append(uid)
+    )
+    assert result == "outcome:update"
+    # The file is init's before the phase runs (it writes the outcome).
+    assert prepared == [ids.INIT]
+    process, argv, groups, extra = runs.seen[0]
+    assert process == "init"
+    assert argv == ["/opt/venv/bin/python", "/app/manage.py", "prepare_server", "--phase", "check"]
+    # The space check walks the documents tree (as init did with documents:ro); nothing else.
+    assert groups == (ids.DATA_GID,)
+    assert extra == {}
+
+
+@pytest.mark.parametrize(
+    ("code", "written", "expected"),
+    [
+        (1, "refused:downgrade", "refused:downgrade"),
+        (1, "failed:check", "failed:check"),
+        (1, "", "failed:check"),
+        (0, "", "failed:check"),
+        (0, "ready", "failed:check"),
+        (1, "outcome:same", "failed:check"),
+        (139, "", "failed:check"),
+    ],
+)
+def test_a_check_that_did_not_say_go_on_is_its_refusal_or_a_failure(
+    tmp_path: Path, code: int, written: str, expected: str
+) -> None:
+    state = StateFile(tmp_path / "state")
+    runs = Runs(state, [(code, written)])
+    assert entry.check(ENVIRON, state=state, run=runs, prepare_state=lambda _uid: None) == expected
+
+
+def test_the_back_up_runs_as_the_keeper_writable_for_this_call_only(tmp_path: Path) -> None:
+    state = StateFile(tmp_path / "state")
+    runs = Runs(state, [(0, "")])
+    assert entry.backup({**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "true"}, "update", run=runs)
+    process, argv, groups, extra = runs.seen[0]
+    assert process == "keeper"
+    assert argv[-3:] == ["prepare_server", "--phase", "backup"]
+    assert groups == ()
+    assert extra == {"BRIEVIE_INIT_WRITABLE": "true", "BRIEVIE_BACKUP_AUTO_INIT": "true"}
+    # Never in the keeper's own environment: the running keeper respects the freeze.
+    assert "BRIEVIE_INIT_WRITABLE" not in entry.environment_for("keeper", ENVIRON, lists=LISTS)
+
+
+def test_a_failed_back_up_is_thawed_by_init(tmp_path: Path) -> None:
+    state = StateFile(tmp_path / "state")
+    runs = Runs(state, [(1, ""), (0, "")])
+    assert entry.backup(ENVIRON, "update", run=runs) is False
+    assert [(process, argv[2:]) for process, argv, _g, _e in runs.seen] == [
+        ("keeper", ["prepare_server", "--phase", "backup"]),
+        ("init", ["prepare_server", "--phase", "check", "--thaw"]),
+    ]
+    assert runs.seen[1][3] == {}
+
+
+def test_a_phase_gets_its_processs_environment_and_the_extras_only() -> None:
+    full, environment = entry.phase_command(
+        "keeper",
+        ["/opt/venv/bin/python", "manage.py", "prepare_server", "--phase", "backup"],
+        ENVIRON,
+        lists=LISTS,
+        extra_groups=(),
+        extra_env={"BRIEVIE_INIT_WRITABLE": "true"},
+    )
+    assert full[0] == entry.APPLYUIDGID
+    assert environment == {
+        **entry.environment_for("keeper", ENVIRON, lists=LISTS),
+        "BRIEVIE_INIT_WRITABLE": "true",
+    }
+    full, _env = entry.phase_command(
+        "init", ["/bin/true"], ENVIRON, lists=LISTS, extra_groups=(ids.DATA_GID,)
+    )
+    groups = full[full.index("-G") + 1].split(",")
+    assert groups == [str(ids.INIT), str(ids.DATA_GID)]
+
+
+def test_init_migrate_runs_on_an_outcome_only(tmp_path: Path) -> None:
+    root = tmp_path / "env"
+    state = tmp_path / "state"
+    entry.write_environments(ENVIRON, root=root, lists=LISTS)
+    seen: list[list[str]] = []
+
+    def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+        seen.append(argv)
+
+    for outcome in ("fresh", "same", "update", "adopt"):
+        entry.write_state(f"outcome:{outcome}", state)
+        entry.become("init", ["/app/migrate"], state=state, root=root, lists=LISTS, execve=execve)
+        assert seen[-1][-1] == "/app/migrate"
+
+
+@pytest.mark.parametrize(
+    "text", ["refused:compose_too_old", "failed:backup", "failed:ownership", READY, ""]
+)
+def test_init_migrate_ends_at_once_on_any_other_state(tmp_path: Path, text: str) -> None:
+    """No sleep: a one-shot that never ends would hold s6 (and `docker stop`) up. It fails,
+    so no service that depends on it starts (spec S 6.3)."""
+    state = tmp_path / "state"
+    if text:
+        entry.write_state(text, state)
+
+    def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+        raise AssertionError("init ran")
+
+    with pytest.raises(SystemExit) as caught:
+        entry.become(
+            "init", ["/app/migrate"], state=state, root=tmp_path, lists=LISTS, execve=execve
+        )
+    assert caught.value.code == 1
+
+
+def test_the_state_file_keeps_inits_ownership_when_entry_writes_it(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    entry.write_state("outcome:update", state)
+    before = state.stat().st_ino
+    entry.write_state("failed:ownership", state)
+    assert state.stat().st_ino == before

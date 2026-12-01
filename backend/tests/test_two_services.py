@@ -22,7 +22,9 @@ BRIEVIE = ROOT / "deploy" / "brievie"
 SERVICES = BRIEVIE / "s6-rc.d"
 DOCKERFILE = (ROOT / "deploy" / "Dockerfile.brievie").read_text()
 LONGRUNS = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser")
-ONESHOTS = ("init",)
+ONESHOTS = ("init-migrate",)
+# A service whose process has another name (T7: the migrations are `init`'s).
+PROCESS_OF = {"init-migrate": "init"}
 # The processes that write or read the documents tree (spec S 3.3: umask 0007).
 DATA_PROCESSES = ("api", "worker", "intake", "keeper")
 
@@ -74,7 +76,7 @@ def test_every_run_script_becomes_its_process_and_names_no_number(name: str) -> 
     assert process in ids.PROCESSES, name
     assert process != "entry", name
     # publish is the caddy uid with the authority group: its own row of the table.
-    assert process == name, name
+    assert process == PROCESS_OF.get(name, name), name
     # The uid, gid and groups come from apps.common.ids through run-as, never a literal here.
     assert not re.search(r"\b(999|100[01]\d)\b", "\n".join(lines)), name
     assert not re.search(r"(-u|-g|-G|--user|--group)\s+\d", "\n".join(lines)), name
@@ -94,8 +96,9 @@ def test_the_documents_writers_and_the_keeper_use_umask_0007(name: str) -> None:
 
 def test_the_order_init_first_caddy_after_the_api() -> None:
     for name in LONGRUNS:
-        assert {"base", "init"} <= depends(name), name
-    assert depends("init") == {"base"}
+        assert {"base", "init-migrate"} <= depends(name), name
+        assert "init" not in depends(name), name
+    assert depends("init-migrate") == {"base"}
     assert "api" in depends("caddy")
     assert "caddy" in depends("publish")
 
@@ -137,10 +140,23 @@ def test_publish_runs_the_proxy_images_script() -> None:
     assert "COPY deploy/caddy-publish-root.sh /etc/caddy/publish-root.sh" in DOCKERFILE
 
 
-def test_init_waits_for_postgresql_and_prepares_the_server() -> None:
-    text = run("init")
-    assert "pg_isready -h postgres" in text
-    assert "python manage.py prepare_server" in text
+def test_init_migrate_runs_the_migrate_phase_only() -> None:
+    """T7: entry ran the check (it waited for PostgreSQL) and the back-up; the one-shot
+    migrates, records and thaws, and fails at once on a refused or failed start."""
+    text = run("init-migrate")
+    assert "pg_isready" not in text
+    assert code(text)[-1] == (
+        "exec /app/deploy/brievie/run-as init /opt/venv/bin/python manage.py prepare_server "
+        "--phase migrate"
+    )
+
+
+def test_no_service_sleeps_as_a_one_shot() -> None:
+    """A refused start: the one-shot ends at once (`become`), so s6 and `docker stop` are
+    never held up by it; the supervisor alone keeps the container up (no CMD)."""
+    assert "sleep" not in run("init-migrate")
+    assert "S6_BEHAVIOUR_IF_STAGE2_FAILS=0" in DOCKERFILE
+    assert "CMD []" in DOCKERFILE
 
 
 def test_the_image_has_a_health_check_through_the_socket() -> None:
@@ -158,6 +174,9 @@ def test_the_image_has_a_health_check_through_the_socket() -> None:
     assert "ids.CADDY" in text
     assert "ids.WEB_GID" in text
     assert "read_state" in text
+    # Healthy only once init-migrate wrote `ready` (T7): an outcome is a start still going.
+    assert "READY" in text
+    assert "STATE_OK" not in text
 
 
 def test_the_supervisor_waits_for_the_services_without_a_time_limit() -> None:

@@ -1,6 +1,6 @@
-"""Makes throwaway releases for the CI job `update` (.github/workflows/ci.yml).
+"""Makes throwaway releases for the CI jobs `update`, `compose-update` and `two-update`.
 
-    python3 .github/scripts/update-releases.py SOURCE
+    python3 .github/scripts/update-releases.py [--layout two] SOURCE
 
 SOURCE is a throwaway git clone (never this checkout: the script refuses a directory
 without its own .git, and one whose origin is not a local path). On its HEAD, at
@@ -12,7 +12,13 @@ releases on top:
   (so a migration is applied) and one that fails, so its update fails after the switch and
   the way back has to be taken.
 
-It prints `installed=`, `good=` and `bad=` lines for $GITHUB_OUTPUT. Nothing is pushed.
+With `--layout two` (job two-update, plan T7) a release sits between those two:
+
+- vX.Y.(Z+2) "slow": one migration that sleeps for minutes, so the job can stop the
+  container while it migrates; the failing release becomes vX.Y.(Z+3), on top of it.
+
+It prints `installed=`, `good=`, (`slow=`) and `bad=` lines for $GITHUB_OUTPUT. Nothing is
+pushed.
 """
 
 import json
@@ -39,6 +45,10 @@ class Migration(migrations.Migration):
 '''
 OK_BODY = "return None"
 FAILING_BODY = 'raise RuntimeError("This release fails its migration on purpose.")'
+# Long enough to stop the container while it migrates (two-update waits for the mark first).
+SLOW_SECONDS = 150
+SLOW_BODY = f'__import__("time").sleep({SLOW_SECONDS})'
+LAYOUTS = ("services", "two")
 
 
 def git(source: Path, *args: str) -> str:
@@ -73,19 +83,13 @@ def set_version(source: Path, old: str, new: str, *, minimum: str) -> None:
     changelog.write_text(text[:first] + entry + text[first:])
 
 
-def add_migrations(source: Path) -> None:
-    """After the newest migration of the `updates` app: one that passes, one that fails."""
+def add_migrations(source: Path, migrations: tuple[tuple[str, str, str], ...]) -> None:
+    """After the newest migration of the `updates` app, in order: (name, doc, body)."""
     folder = source / "backend" / "apps" / "updates" / "migrations"
     stems = sorted(path.stem for path in folder.glob("[0-9][0-9][0-9][0-9]_*.py"))
     previous = stems[-1]
     number = int(previous[:4])
-    for offset, (name, doc, body) in enumerate(
-        (
-            ("ci_ok", "A migration that does nothing (CI jobs `update` only).", OK_BODY),
-            ("ci_fails", "A migration that fails on purpose (CI jobs `update` only).", FAILING_BODY),
-        ),
-        start=1,
-    ):
+    for offset, (name, doc, body) in enumerate(migrations, start=1):
         stem = f"{number + offset:04d}_{name}"
         (folder / f"{stem}.py").write_text(
             MIGRATION_TEMPLATE % {"doc": doc, "body": body, "previous": previous}
@@ -94,8 +98,26 @@ def add_migrations(source: Path) -> None:
         previous = stem
 
 
+OK = ("ci_ok", "A migration that does nothing (CI jobs `update` only).", OK_BODY)
+FAILS = ("ci_fails", "A migration that fails on purpose (CI jobs `update` only).", FAILING_BODY)
+SLOW = ("ci_slow", "A migration that takes minutes (CI job `two-update` only).", SLOW_BODY)
+
+
+def release(
+    source: Path, old: str, new: str, *, migrations: tuple[tuple[str, str, str], ...]
+) -> None:
+    set_version(source, old, new, minimum=old)
+    if migrations:
+        add_migrations(source, migrations)
+    git(source, "commit", "-q", "-am", f"release {new} (CI)")
+    git(source, "tag", f"v{new}")
+
+
 def main(argv: list[str]) -> int:
-    if len(argv) != 1:
+    layout = "services"
+    if argv[:1] == ["--layout"]:
+        layout, argv = (argv[1] if len(argv) > 1 else ""), argv[2:]
+    if len(argv) != 1 or layout not in LAYOUTS:
         print(__doc__, file=sys.stderr)
         return 2
     source = Path(argv[0]).resolve()
@@ -111,18 +133,15 @@ def main(argv: list[str]) -> int:
         print("update-releases: no version in backend/pyproject.toml", file=sys.stderr)
         return 1
     major, minor, patch = (int(part) for part in match.groups())
-    installed = f"{major}.{minor}.{patch}"
-    good = f"{major}.{minor}.{patch + 1}"
-    bad = f"{major}.{minor}.{patch + 2}"
-    git(source, "tag", f"v{installed}")
-    set_version(source, installed, good, minimum=installed)
-    git(source, "commit", "-q", "-am", f"release {good} (CI)")
-    git(source, "tag", f"v{good}")
-    set_version(source, good, bad, minimum=good)
-    add_migrations(source)
-    git(source, "commit", "-q", "-am", f"release {bad} (CI, fails)")
-    git(source, "tag", f"v{bad}")
-    print(f"installed={installed}\ngood={good}\nbad={bad}")
+    names = ["installed", "good", *(["slow"] if layout == "two" else []), "bad"]
+    versions = {name: f"{major}.{minor}.{patch + step}" for step, name in enumerate(names)}
+    git(source, "tag", f"v{versions['installed']}")
+    previous = versions["installed"]
+    for name in names[1:]:
+        migrations = {"good": (), "slow": (SLOW,), "bad": (OK, FAILS)}[name]
+        release(source, previous, versions[name], migrations=migrations)
+        previous = versions[name]
+    print("\n".join(f"{name}={versions[name]}" for name in names))
     return 0
 
 
