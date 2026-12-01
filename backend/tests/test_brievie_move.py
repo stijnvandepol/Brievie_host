@@ -33,9 +33,10 @@ TEMPLATE = REPO / "deploy" / "brievie" / "docker-compose.yml"
 VERSION = re.search(r"brievie:(\d+\.\d+\.\d+) ", TEMPLATE.read_text())
 assert VERSION
 FILE_VERSION = VERSION.group(1)
-REST_PW = "rest-password-value-77"
-SETUP_TOKEN = "setup-token-value-0123456789"
-REPOSITORY_PW = "repo-url-password-55"
+# Made-up values the gitleaks allowlist knows (.gitleaks.toml).
+REST_PW = "planted-password-0123456789"
+SETUP_TOKEN = "a-plain-key-that-must-reach-nobody-0123456789"
+REPOSITORY_PW = "nog-een-ander-wachtwoord-77"
 SECRETS = [MASTER, POSTGRES_PW, OWNER_PW, APP_PW, BACKUP_DB_PW, DERIVED_PW, "k" * 60]
 LEGACY = "verdwijnt in de volgende versie"
 
