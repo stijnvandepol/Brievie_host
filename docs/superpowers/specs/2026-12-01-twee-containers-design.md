@@ -75,13 +75,13 @@ Fixed numbers, baked into the image (`deploy/brievie/ids`, read by the shell scr
 | Process | uid | Groups | What it is | Listens |
 |---|---|---|---|---|
 | `entry` then s6 | 0 | - | first-start step, then only starts the others | nothing |
-| `keeper` | **10001** | `data` | Procrastinate queue `backup`; the emergency back-up | nothing |
+| `keeper` | **10001** | `data`, `authority` | Procrastinate queue `backup`; the emergency back-up | nothing |
 | `api` | 10002 | `data`, `parse` | gunicorn | `/run/brievie/api/api.sock` |
 | `worker` | 10003 | `data`, `parse` | Procrastinate queue `pipeline` | nothing |
 | `intake` | 10004 | `data`, `parse`, the scan gid | Procrastinate queue `intake` | nothing |
 | `caddy` | 10005 | `web` | Caddy | `:8080`, `:8443` |
 | `parser` | 10006 | - | parses a stranger's file (S 5) | `/run/brievie/parser/parser.sock` |
-| `init` | 10007 | - | gate, roles, migrations (one-shot) | nothing |
+| `init` | 10007 | - | gate, roles, migrations (run once per start) | nothing |
 | `publish` | 10005 | `authority` | copies the CA for the api and the back-up | nothing |
 
 Groups: `data` 10010 (the documents tree), `web` 10011 (may open the api's socket: only
@@ -175,9 +175,19 @@ where the 103 setting lines go.
    `data_unreadable`, `--import`), **in a child that first forbids itself every socket**
    (the seccomp filter of S 5.2). So the keys are still made by a process that cannot reach
    a network, enforced by the kernel, although the container has one.
-3. Place the keys (S 3.4), write PostgreSQL's password to `/out/postgres`, do the ownership
-   step (S 7.3), wipe the old role volumes when mounted (S 7.2).
-4. Drop the three capabilities and `exec` s6.
+3. Give the vault to root (`0700`, files `0400`) and place the keys (S 3.4); write
+   PostgreSQL's password to `/out/postgres`. This is the only change made before the gate.
+   It is harmless to the old form: the old `init-secrets` reads the vault as root and does
+   not look at the owner.
+4. Run the **check** as uid `init` (wait for PostgreSQL, the gate, the freeze for an
+   update; S 6.2). A refusal stops here: nothing was re-owned, nothing was wiped.
+5. For an update or an adoption, run the **emergency back-up** as uid `keeper`. It is 10001,
+   the owner of the documents in the old form, so it reads the tree as it is.
+6. Only now: the ownership step (S 7.3) and the wipe of the old role volumes (S 7.2).
+7. Drop the three capabilities and `exec` s6, whose first one-shot is the migration.
+
+So the order on a moving installation is gate, back-up, re-own, migrate: the promise of S 2
+points 1 and 4 holds, and the way back after a refusal needs no command (S 7.5).
 
 **The loss, recorded as an accepted risk.** Today the whole vault is mounted only into a
 container without a network (`init-secrets`) and into `admin` on request. From now on the
@@ -199,9 +209,9 @@ answer is O5.
 
 ### 3.8 Start order
 
-`entry` → `init` (one-shot: wait for PostgreSQL up to 120 s, gate, roles, emergency back-up,
-migrations; S 6.2) → `parser`, `api`, `worker`, `intake`, `keeper` → `caddy` (after the api's
-socket answers) and `publish`. `intake` starts only when `/scan` is a mount point.
+`entry` (keys, check, back-up, ownership; S 3.7) → s6: `init-migrate` (one-shot) →
+`parser`, `api`, `worker`, `intake`, `keeper` → `caddy` (after the api's socket answers) and
+`publish`. `intake` starts only when `/scan` is a mount point.
 
 The first-start cycle with PostgreSQL: the stock image needs the password file `brievie`
 writes, and `brievie` needs PostgreSQL. `entry` writes the file within the first second;
@@ -264,10 +274,17 @@ files (`sandbox.py` says so itself). Three weaknesses found on 2026-11-26 are cl
 A supervised process **`parser`** (uid 10006, no keys, no group) listens on
 `/run/brievie/parser/parser.sock` (owner `parser`, group `parse`, `0660`). The api, the
 worker and intake no longer start a parser child; `apps.intake.sandbox.execute` sends the
-bytes and the request (`count` or `render`, kind, `max_pages`, the time limit) over the
-socket and reads one JSON answer, checked field by field as today. For each request the
+bytes and the request (`count`, `render` or `ocr`, kind, `max_pages`, the time limit) over
+the socket and reads one JSON answer, checked field by field as today. For each request the
 parser forks a child that sets the existing limits (`parsers.set_limits`), runs the existing
 `parsers.py`, answers and is killed with its process group.
+
+**Tesseract moves there too.** `apps/intake/ocr.py` starts `tesseract` in the worker for
+every page, also for a scan from the iPhone: C code (Leptonica) decoding a stranger's JPEG
+with the worker's uid, keys and network. In the new form the worker asks the parser
+(`ocr`), whose child `exec`s Tesseract under the same limits and filter. Checked in the
+code: nothing else decodes untrusted bytes with C code (`documents/jpeg.py` reads JPEG
+headers in pure Python; Pillow and PDFium are only in `intake/parsers.py`).
 
 - **No key:** the key files are `0400` of other uids in `0500` directories; the parser's uid
   owns nothing but its socket directory. `/proc/<pid>` of other uids is closed to it.
@@ -275,10 +292,11 @@ parser forks a child that sets the existing limits (`parsers.set_limits`), runs 
   (S 5.2) that allows `socket()` only for `AF_UNIX`; the per-request child adds a filter
   that forbids `socket`, `socketpair`, `connect` and `io_uring_setup` entirely. This holds
   for rendering too, where `RLIMIT_NOFILE` cannot be used because PDFium opens fonts.
-- **Fail closed:** if the filter cannot be installed, the parser does not start. A file
-  upload and a scan-folder file then fail with the existing `file_unreadable` path and the
-  status page shows `parser_unavailable`; scans from the iPhone (already pictures, sealed
-  without parsing) keep working. Whether a Synology kernel refuses the filter is unknown
+- **Fail closed:** if the filter cannot be installed, the parser does not start. Then
+  nothing is read: a file upload is refused, and a scan from the iPhone is stored sealed
+  but stays "being read" until the parser works (the pipeline's retry), with
+  `parser_unavailable` on the admin's status page. That is the whole product's reading
+  stopped, so whether a Synology kernel refuses the filter must be known before the release
   (O3).
 - In the nine-service form `sandbox.execute` keeps starting a child as today
   (`BRIEVIE_LAYOUT` is not `two`); that form's weakness is not fixed, it is retired.
@@ -324,16 +342,23 @@ the set of its layout.
 
 ### 6.2 `init` in phases, and the emergency back-up
 
-`prepare_server` today does everything as uid 10001 with every password. In the new form
-it runs as three s6 one-shots, because the back-up must be written by the keeper's uid
-(the back-up folder is 10001's) and `init` should not hold back-up passwords:
+`prepare_server` today does everything in one process as uid 10001 with every password:
+the back-up runs inside it (`runtime._backup` calls `backup.services.run_update_safety` or
+`run_update_fallback`), between a freeze and a thaw made over the superuser connection. In
+the new form it runs in three phases, because the back-up must be written by the keeper's
+uid (the back-up folder is 10001's) and `init` should not hold back-up passwords. The first
+two are started by `entry` (S 3.7), the third by s6:
 
 1. `prepare_server --phase check` (uid `init`): roles' existence judged, the gate, the
    freeze when the outcome is an update. Writes the outcome to `/run/brievie/state`.
 2. `prepare_server --phase backup` (uid `keeper`, only for an update or an adoption): the
    emergency back-up `pre-update-X.Y.Z` to `/backup` when it is a mount, else to the volume
    `update-backup`, then restic's check, as CI S 4.6. `BRIEVIE_INIT_WRITABLE` for this
-   invocation only.
+   invocation only. The keeper's uid has no superuser password, so it cannot thaw: when
+   this phase fails, `entry` runs `--phase check --thaw` as `init`. **To verify in plan
+   T7:** that the back-up code writes its `BackupRun` rows as the app role under
+   `BRIEVIE_INIT_WRITABLE` with only the keeper's keys; if it needs more, the keeper's key
+   list changes in DECISIONS, not silently.
 3. `prepare_server --phase migrate` (uid `init`): sets `brievie.migrating`, migrates,
    records, thaws.
 
@@ -384,9 +409,9 @@ stop, replace the file, start. Nothing is copied between volumes.
    stack is updated in place (not tested, CI D6).
 3. Replace the file by the **moving variant** of the two-container file (S 8: the same file
    plus four lines that mount the old role volumes) with the new version number.
-4. Start. `entry` checks the revision, finds the vault complete (no key is made), re-owns,
-   wipes the old role volumes; `init` sees an update: freeze, `pre-update-X.Y.Z`, check,
-   migrate.
+4. Start. `entry` checks the revision, finds the vault complete (no key is made), runs the
+   gate (an update: freeze), makes `pre-update-X.Y.Z` and checks it, and only then re-owns
+   the volumes and wipes the old role volumes; s6 migrates and starts the services.
 5. After the first good start the four lines may go and the volumes may be removed.
 
 ### 7.2 Wiping the old key copies
@@ -397,16 +422,18 @@ Docker never removes a named volume by itself, and `secrets-api`, `-keeper`, `-i
 is in `VAULT_NAMES`** (through a directory descriptor, no link followed, as
 `init_secrets._remove_stale` does today), and only **after** the vault has been read
 complete and placed. It writes `emptied` into each and logs one sentence saying the four
-lines and volumes can go. Without the mounts nothing happens and the health page of a
-server admin keeps saying that old key copies may still exist (it cannot see unmounted
-volumes; the sentence is shown until `/vault/legacy-wiped` exists or the admin dismisses
-it). SELFHOST gives the alternative: `docker volume rm brievie_secrets-api ...`.
+lines and volumes can go. Without the mounts nothing happens and the status page of a
+server admin keeps saying that old key copies may still exist (Brievie cannot see
+unmounted volumes). The marker is `/vault/legacy-wiped`; the api cannot read the vault, so
+`entry` publishes the fact at every start as `/run/brievie/flags/legacy-wiped` (`0644`,
+empty). SELFHOST gives the alternative: `docker volume rm brievie_secrets-api ...`.
 
 ### 7.3 Ownership (idempotent, every start)
 
 `entry`, as root with `CHOWN`: the vault's files to root; `caddy-data` to `caddy`;
-`/data/authority` to `caddy:authority` `2750`; `/data/backup-config` to `keeper`;
-`/data/documents` to `api:data` with `2770`/`0660`. The documents pass walks the tree only
+`/data/authority` to `caddy:authority` `2750`; `/data/backup-config` and `/update-backup`
+to `keeper`; `/data/documents` to `api:data` with `2770`/`0660`. The vault is done earlier
+(S 3.7 step 3); everything else here runs after the gate and the back-up. The documents pass walks the tree only
 when the root directory's owner or mode is not already right and finishes by setting the
 root directory last, so an interrupted pass runs again. It goes through
 `apps.backup.safepaths` (fixed list of roots, no link followed, no setuid bit kept), like
@@ -432,13 +459,15 @@ hostname, back-up folder); it changes nothing itself.
 
 ### 7.5 The way back
 
-- Before the first migration (a refusal, a failed back-up): put the old file and number
-  back. The old `init-secrets` (root, `DAC_OVERRIDE`) reads a root-owned vault, refills the
-  role volumes and the old services start; the old api (uid 10001) finds the documents
-  owned by 10002 with group mode `0660` and **cannot read them**. So the moving steps in
-  SELFHOST include one command for this case, run with the new image:
-  `docker compose run --rm brievie ownership --legacy` (documents back to `10001:10001`).
-  `two-switch` proves the round trip.
+- After a refusal or a failed back-up: put the old file and number back, nothing else.
+  Only the vault's owner changed, and the old `init-secrets` (root, `DAC_OVERRIDE`) reads a
+  root-owned vault and refills the role volumes. No terminal is needed. `two-switch` proves
+  the round trip.
+- After the re-own but before a migration finished (the container was stopped in between):
+  the documents are 10002's and the old api (10001) cannot read them. Start the new file
+  again (it resumes), or, to go back, run `docker compose run --rm brievie ownership
+  --legacy` (documents back to `10001:10001`) and then the old file. This is the one case
+  that needs a terminal.
 - After a migration: the printed way back, as today: restore `pre-update-X.Y.Z` with the
   old file (`restore_install`), which re-owns what it restores to 10001.
 
@@ -495,14 +524,14 @@ services:
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
     security_opt: ["no-new-privileges:true"]
-    logging: { options: { max-size: "10m", max-file: "3" } }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
   postgres:
     image: postgres:18
     restart: unless-stopped
     environment: { POSTGRES_PASSWORD_FILE: /run/brievie/postgres_password }
     volumes: ["pgdata:/var/lib/postgresql", "secrets-postgres:/run/brievie:ro"]
     networks: [db]
-    logging: { options: { max-size: "10m", max-file: "3" } }
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
 networks: { db: { internal: true } }
 volumes: { pgdata: {}, documents: {}, secrets: {}, secrets-postgres: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {} }
 ```
@@ -601,8 +630,10 @@ removed at the end, no literal secret). The CI override for the new file is
 - **O2. Keeper and the documents.** Accept that the keeper can change sealed files
   (recommended, simplest), or let api, worker and intake share one uid so the keeper reads
   through a read-only group?
-- **O3. A NAS kernel without seccomp filters.** Refuse to parse files there (recommended:
-  fail closed, phone scans keep working), or parse with the uid separation only?
+- **O3. A NAS kernel without seccomp filters.** Then the parser cannot forbid itself the
+  network. Fail closed means Brievie reads nothing on that NAS (letters are stored, not
+  read). Refuse (recommended only if your Synology test shows the filter works), or read
+  with the uid separation only and say so on the status page?
 - **O4. How long the old form lives.** Removed in 0.7.0 as written, or one release longer?
   Your own test server is a wrapper install and moves with `./brievie move`.
 - **O5. A strict variant for offices** (parser or intake as a third container) later, or
