@@ -203,6 +203,11 @@ def test_the_new_placeholders_default_to_what_the_nine_service_form_had() -> Non
     proxy = (ROOT / "deploy" / "Dockerfile.proxy").read_text()
     compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
     wrapper = (ROOT / "deploy" / "docker-compose.yml").read_text()
-    for name in ("BRIEVIE_CADDY_", "BRIEVIE_API_UPSTREAM"):
+    for name in (
+        "BRIEVIE_CADDY_HTTP",
+        "BRIEVIE_CADDY_HTTPS",
+        "BRIEVIE_CADDY_ADMIN",
+        "BRIEVIE_API_UPSTREAM",
+    ):
         for text in (proxy, compose, wrapper):
             assert name not in text, name

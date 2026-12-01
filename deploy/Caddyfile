@@ -18,9 +18,17 @@
 	# address, still gets the certificate of the home name.
 	default_sni {$BRIEVIE_HOSTNAME}
 
+	# The ports Caddy listens on inside its container: 80 and 443 in the proxy image, 8080
+	# and 8443 in the two-container image, where Caddy is not root. The api is its own
+	# container (api:8000) or a unix socket only Caddy may open. Caddy's admin endpoint is
+	# off there: every process of that container could reach localhost:2019.
+	http_port {$BRIEVIE_CADDY_HTTP:80}
+	https_port {$BRIEVIE_CADDY_HTTPS:443}
+	admin {$BRIEVIE_CADDY_ADMIN:localhost:2019}
+
 	# The published https port. X-Forwarded-For is believed only from your own reverse
 	# proxy (BRIEVIE_TRUSTED_PROXIES, CIDRs); the default trusts nobody but Caddy itself.
-	servers :443 {
+	servers :{$BRIEVIE_CADDY_HTTPS:443} {
 		trusted_proxies static {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
 		trusted_proxies_strict
 	}
@@ -54,7 +62,7 @@
 # port: a home install on BRIEVIE_HTTPS_PORT=8443 must keep Host equal to the browser's
 # Origin for the CSRF check).
 (to_api) {
-	reverse_proxy api:8000 {
+	reverse_proxy {$BRIEVIE_API_UPSTREAM:api:8000} {
 		header_up X-Brievie-Route {vars.brievie_route}
 		header_up X-Brievie-Client-IP {client_ip}
 		header_up X-Brievie-Peer-IP {remote_host}
