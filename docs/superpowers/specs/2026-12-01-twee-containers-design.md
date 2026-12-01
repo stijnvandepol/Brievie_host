@@ -65,7 +65,10 @@ Rules for it, each tested:
 - Services are defined in `deploy/brievie/s6-rc.d/`; each `run` script is at most a few lines:
   set the uid, gid and groups (`s6-applyuidgid`), replace the environment (S 3.5), `exec`.
 - `S6_READ_ONLY_ROOT=1`, `S6_BEHAVIOUR_IF_STAGE2_FAILS=0` (S 6.3 explains why the container
-  does not exit on a refusal), `S6_KILL_GRACETIME=60000` (the worker's and keeper's minute).
+  does not exit on a refusal), `S6_SERVICES_GRACETIME=60000` (the worker's and keeper's minute) and
+  `S6_KILL_GRACETIME=3000` (corrected by T1: this is the wait before the last processes are
+  killed, and s6 sits it out in full on every stop; at 60000 a `docker stop` always took
+  longer than Docker's grace and ended in `SIGKILL`, exit 137).
 
 ### 3.3 Processes and uids
 

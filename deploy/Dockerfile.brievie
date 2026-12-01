@@ -67,10 +67,14 @@ RUN set -eu \
             --home-dir /nonexistent --shell /usr/sbin/nologin "${entry%%:*}"; \
     done
 
+# S6_SERVICES_GRACETIME: how long a stop waits for the services (the worker's and keeper's
+# minute). S6_KILL_GRACETIME is the wait after that, before what is left is killed; s6
+# waits it out in full on every stop (measured in two-proof), so it stays short.
 ENV BRIEVIE_LAYOUT=two \
     S6_READ_ONLY_ROOT=1 \
     S6_BEHAVIOUR_IF_STAGE2_FAILS=0 \
-    S6_KILL_GRACETIME=60000
+    S6_SERVICES_GRACETIME=60000 \
+    S6_KILL_GRACETIME=3000
 
 ENTRYPOINT ["/app/deploy/brievie/entry"]
 CMD []

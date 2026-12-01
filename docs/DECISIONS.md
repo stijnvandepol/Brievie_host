@@ -3848,7 +3848,11 @@ process runs in the new image.
   `s6-applyuidgid -G` also lists the primary gid among the supplementary groups; a process's
   groups are its gid plus the groups of S 3.3. (3) Services are listed in
   `/etc/s6-overlay/user-bundles.d/user/contents.d/`, not `s6-rc.d/user/`: s6-overlay writes
-  into the latter at start, which fails on a read-only root.
+  into the latter at start, which fails on a read-only root. (4) The services' minute to stop
+  is `S6_SERVICES_GRACETIME=60000`; `S6_KILL_GRACETIME` stays 3000. With the spec's
+  `S6_KILL_GRACETIME=60000` every stop waited a full minute after the services were down
+  (measured: `docker stop --time 30` ended in `SIGKILL`, exit 137). Later tasks: Docker's
+  own stop grace (10 s by default) must then be raised for the worker to get its minute.
 - **Provisional rulings, still to be confirmed by the owner:** O1, a new image
   `ghcr.io/stijnvandepol/brievie`; O6, PostgreSQL may restart a few times on the very first
   start.

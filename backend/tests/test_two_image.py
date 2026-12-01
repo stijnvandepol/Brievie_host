@@ -91,7 +91,8 @@ def test_it_sets_the_layout_and_the_supervisor_settings() -> None:
         "BRIEVIE_LAYOUT=two",
         "S6_READ_ONLY_ROOT=1",
         "S6_BEHAVIOUR_IF_STAGE2_FAILS=0",
-        "S6_KILL_GRACETIME=60000",
+        "S6_SERVICES_GRACETIME=60000",
+        "S6_KILL_GRACETIME=3000",
     ):
         assert setting in env.split(), setting
 
