@@ -151,7 +151,7 @@ def test_there_is_no_tunnel_listener_and_no_cf_connecting_ip() -> None:
 def test_trusted_proxies_only_from_the_variable_on_443() -> None:
     text = code(CADDYFILE)
     assert text.count("trusted_proxies static") == 1
-    on_443 = block("servers :443 {")
+    on_443 = block("servers :{$BRIEVIE_CADDY_HTTPS:443} {")
     assert "trusted_proxies static {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}" in on_443
     assert "trusted_proxies_strict" in on_443
     # Nobody passes X-Forwarded-For on by hand: Caddy writes it from its trust rules.
