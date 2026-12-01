@@ -25,7 +25,7 @@ from apps.installer.database import (
     ensure_roles_and_database,
 )
 from apps.installer.restore_install import restore_commands
-from apps.updates.gate import decide_start
+from apps.updates.gate import decide_start, reason_code
 from apps.updates.release import Decision, Release, Version, refusal_message
 
 PLACEHOLDER_HOSTNAME = "verander-mij.local"
@@ -86,7 +86,8 @@ class Deps:
     image: Version
     release: Release
     compose_revision: int
-    image_compose_revision: int
+    # The revisions of the compose file this image accepts (apps.updates.gate.accepted_for).
+    accepted_revisions: frozenset[int]
     adopt_version: Version | None
     hostname: str
     known_migrations: frozenset[tuple[str, str]]
@@ -105,6 +106,8 @@ class Deps:
     preflight: Callable[[], tuple[int, int]]
     say: Callable[[str], None]
     complain: Callable[[str], None]
+    # The image's layout (`BRIEVIE_LAYOUT`): "services" (nine services) or "two".
+    layout: str = "services"
 
 
 @dataclass(frozen=True)
@@ -169,9 +172,9 @@ def _installed_version(conn: Connection) -> Version | None:
     return None
 
 
-def way_back(image: Version) -> str:
+def way_back(image: Version, label: str = "") -> str:
     """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md."""
-    commands = "\n".join(f"  {line}" for line in restore_commands(f"pre-update-{image}"))
+    commands = "\n".join(f"  {line}" for line in restore_commands(label or f"pre-update-{image}"))
     return _(
         "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
         "vorige versie en typ dan, een voor een:\n%(commands)s\n"
@@ -217,8 +220,10 @@ def run(deps: Deps) -> int:
         deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
         return 1
 
-    # Space only matters for an update (it makes a back-up first); a new server has no data.
-    free, needed = deps.preflight() if state.installed is not None else (0, 0)
+    # Space only matters for an update or an adoption (both make a back-up first); a new
+    # server has no data.
+    backs_up = state.installed is not None or (state.has_data and deps.adopt_version is not None)
+    free, needed = deps.preflight() if backs_up else (0, 0)
     decision = decide_start(
         image=deps.image,
         installed=state.installed,
@@ -226,7 +231,7 @@ def run(deps: Deps) -> int:
         database_major=state.major,
         unknown_migrations=state.unknown_migrations,
         compose_revision=deps.compose_revision,
-        image_compose_revision=deps.image_compose_revision,
+        accepted_revisions=deps.accepted_revisions,
         adopt_version=deps.adopt_version,
         has_data=state.has_data,
         free_bytes=free,
@@ -241,7 +246,9 @@ def run(deps: Deps) -> int:
     if decision.outcome == "refused":
         deps.complain(
             refusal_message(
-                Decision("refused", decision.code, go_first=decision.go_first),
+                Decision(
+                    "refused", reason_code(decision.code, deps.layout), go_first=decision.go_first
+                ),
                 installed=state.installed or deps.image,
                 target=deps.image,
                 postgres_major=deps.release.postgres_major,
@@ -262,10 +269,12 @@ def _checked(deps: Deps, run_id: UUID | None) -> bool:
 
 
 def _apply(deps: Deps, state: State, outcome: str) -> int:
-    label = f"pre-update-{deps.image}"
+    # An adoption (data without a recorded version, taken over at this version) gets the
+    # same emergency back-up, freeze and resume as an update, under its own label.
+    label = f"pre-{'adopt' if outcome == 'adopt' else 'update'}-{deps.image}"
     migrating = freeze.is_migrating(deps.connect, deps.names)
     backup_run: UUID | None = None
-    if outcome == "update":
+    if outcome in ("update", "adopt"):
         if migrating:
             # An earlier start made its back-up and went on to migrate: finish that, but
             # only when its back-up exists (a new one would back up a half-migrated schema).
@@ -289,9 +298,15 @@ def _apply(deps: Deps, state: State, outcome: str) -> int:
                     _("Een eerdere start brak af tijdens de back-up; die wordt opnieuw gemaakt.")
                 )
             freeze.freeze(deps.connect, deps.names)
-            deps.say(
-                _("Brievie wordt bijgewerkt: eerst een back-up (%(label)s).") % {"label": label}
-            )
+            if outcome == "adopt":
+                deps.say(
+                    _("Brievie neemt deze gegevens over: eerst een back-up (%(label)s).")
+                    % {"label": label}
+                )
+            else:
+                deps.say(
+                    _("Brievie wordt bijgewerkt: eerst een back-up (%(label)s).") % {"label": label}
+                )
             try:
                 result = deps.backup(label)
             except Exception:  # noqa: BLE001 - whatever stopped it, nothing was migrated yet
@@ -323,13 +338,15 @@ def _apply(deps: Deps, state: State, outcome: str) -> int:
         # once (nothing applied this time) is still a half-migrated database: it stays frozen
         # with its mark, and the back-up of the first start stays the one to restore.
         if failure.applied_any or migrating:
-            deps.complain(_("Het bijwerken is halverwege mislukt.") + " " + way_back(deps.image))
+            deps.complain(
+                _("Het bijwerken is halverwege mislukt.") + " " + way_back(deps.image, label)
+            )
         else:
             freeze.thaw(deps.connect, deps.names)
             deps.complain(_("De database kon niet worden bijgewerkt. Er is niets veranderd."))
         return 1
     except Exception:  # noqa: BLE001 - unknown: the schema may have changed, so stay read-only
-        deps.complain(_("Het bijwerken is halverwege mislukt.") + " " + way_back(deps.image))
+        deps.complain(_("Het bijwerken is halverwege mislukt.") + " " + way_back(deps.image, label))
         return 1
     try:
         deps.record(state.installed, deps.image, backup_run)

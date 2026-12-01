@@ -2180,6 +2180,11 @@ msgstr "An earlier start broke off during the back-up; it is being made again."
 
 #: apps/installer/prepare.py
 #, python-format
+msgid "Brievie neemt deze gegevens over: eerst een back-up (%(label)s)."
+msgstr "Brievie is taking over this data: first a back-up (%(label)s)."
+
+#: apps/installer/prepare.py
+#, python-format
 msgid "Brievie wordt bijgewerkt: eerst een back-up (%(label)s)."
 msgstr "Brievie is being updated: first a back-up (%(label)s)."
 
@@ -3134,6 +3139,10 @@ msgstr "Version {target} goes with PostgreSQL {postgres_major}, but the database
 #: apps/updates/release.py
 msgid "Dit compose-bestand is te oud voor versie {target}. Haal het nieuwe bestand op (bij de release) en plak het in de plaats van dit bestand."
 msgstr "This compose file is too old for version {target}. Get the new file (with the release) and paste it in place of this file."
+
+#: apps/updates/release.py
+msgid "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van brievie.com/nl/install."
+msgstr "This file belongs to the old form of Brievie. Use the new file from brievie.com/en/install."
 
 #: apps/updates/release.py
 msgid "Dit compose-bestand is nieuwer dan versie {target} kent. Gebruik het compose-bestand van versie {target}, of zet de versie in het bestand op de nieuwere versie."
