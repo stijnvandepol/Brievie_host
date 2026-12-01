@@ -544,3 +544,26 @@ def test_the_job_proves_a_stopped_pass_and_cleans_up_after_itself() -> None:
         "/backup/keep",
     ):
         assert needle in check, needle
+
+
+def test_a_root_on_a_read_only_file_system_is_skipped(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # A fixed root that is no volume is a directory of the read-only image (EROFS).
+    root = tmp_path / "authority"
+    root.mkdir()
+    real = os.fstatvfs
+
+    class ReadOnly:
+        def __init__(self, descriptor: int) -> None:
+            self.f_flag = real(descriptor).f_flag | os.ST_RDONLY
+
+    monkeypatch.setattr(os, "fstatvfs", ReadOnly)
+    chowns = Chowns()
+
+    report = ownership.apply(
+        [Rule(root, ids.CADDY, ids.AUTHORITY_GID, 0o2750, 0o640, True)], chown=chowns
+    )
+
+    assert chowns.calls == []
+    assert report.skipped_roots == 1

@@ -52,7 +52,7 @@ class Rule:
 @dataclass(frozen=True)
 class Report:
     changed: int  # entries whose owner, group or mode changed
-    skipped_roots: int  # roots already right, or not mounted
+    skipped_roots: int  # roots already right, not mounted or read-only
     left: int  # links, special files, hard links, other file systems: never touched
 
 
@@ -147,6 +147,10 @@ def _settle(rule: Rule, chown: safepaths.Chown) -> safepaths.Owned | None:
     except FileNotFoundError:
         return None  # not mounted: never made here
     try:
+        # Not a volume: a directory of the read-only image (the line is not in the user's
+        # file), or a volume mounted read-only. Nothing there can or may change.
+        if os.fstatvfs(descriptor).f_flag & os.ST_RDONLY:
+            return None
         if _is_right(descriptor, rule):
             return None
         return settle_open(descriptor, rule, chown)
