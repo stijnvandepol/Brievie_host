@@ -29,6 +29,12 @@ PYTHON = "/opt/venv/bin/python"
 MANAGE = "/app/manage.py"
 WORKDIR = "/app"
 VAULT = "/vault"
+# `-I` keeps PYTHON* variables and the working directory off the path, so the code puts the
+# app there itself (as deploy/brievie/entry does); `-m` alone would not find it.
+OWNERSHIP_CODE = (
+    f"import sys; sys.path.insert(0, {WORKDIR!r}); "
+    "from apps.installer.ownership import main; sys.exit(main(sys.argv[1:]))"
+)
 
 SETTLE_NONE = "none"
 SETTLE = "settle"  # the ownership step of every start: roots already right are skipped
@@ -84,7 +90,7 @@ def resolve(argv: Sequence[str]) -> OneOff:
     if name == "manage" and rest:
         return OneOff([PYTHON, MANAGE, *rest], SETTLE)
     if name == "ownership" and rest in ([], ["--legacy"]):
-        return OneOff([PYTHON, "-I", "-m", "apps.installer.ownership", *rest], SETTLE_NONE)
+        return OneOff([PYTHON, "-I", "-c", OWNERSHIP_CODE, *rest], SETTLE_NONE)
     if name == "import-keys" and len(rest) == 1 and rest[0]:
         return OneOff(settle=SETTLE_NONE, import_file=rest[0])
     raise OneOffError(USAGE)
