@@ -19,7 +19,7 @@ import os
 import re
 import subprocess
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -108,15 +108,44 @@ def _restic_output(
     password: str,
     argv: Sequence[str],
     extra_secrets: Sequence[str] = (),
+    tolerated: Callable[[str], bool] | None = None,
 ) -> bytes:
+    """restic's stdout; any failure raises, except an exit 1 whose stderr `tolerated` accepts."""
     env = restic.restic_env(repository, password)
     try:
         result = restic.run(argv, env, secrets=_secrets(repository, password, extra_secrets))
     except BackupError as error:
         raise BackupError("restore_failed") from error
+    if result.returncode == 1 and tolerated is not None and tolerated(result.stderr):
+        return result.stdout
     if result.returncode != 0:
         raise _failure(result.returncode, result.stderr)
     return result.stdout
+
+
+_READ_ONLY_PARENT = re.compile(
+    r"ignoring error for (?P<path>/[^:]*): (?:lchown|chown|chmod|lchmod|chtimes|utimes|lutimes)"
+    r" (?P=path): read-only file system"
+)
+_ERROR_COUNT = re.compile(r"(?:Fatal: )?There were \d+ errors")
+
+
+def only_read_only_parents(stderr: str, directories: Sequence[Path]) -> bool:
+    """True when every line restic wrote is about the metadata of a folder ABOVE the restored
+    ones on a read-only file system (`/data` is the image's read-only root in the
+    two-container form; the folders below it are volumes), or its count of errors."""
+    parents = {str(parent) for directory in directories for parent in directory.parents}
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    if not any(_READ_ONLY_PARENT.fullmatch(line) for line in lines):
+        return False
+    for line in lines:
+        match = _READ_ONLY_PARENT.fullmatch(line)
+        if match is not None and match.group("path") in parents:
+            continue
+        if _ERROR_COUNT.fullmatch(line):
+            continue
+        return False
+    return True
 
 
 def reads_without_lock(repository: restic.Repository) -> bool:
@@ -855,7 +884,12 @@ def restore_files(
             found.files.id, "/", restore_includes(), no_lock=reads_without_lock(repository)
         )
         try:
-            _restic_output(repository, password, argv)
+            _restic_output(
+                repository,
+                password,
+                argv,
+                tolerated=lambda stderr: only_read_only_parents(stderr, directories),
+            )
         except BackupError as error:
             # Also after a failed restore, whatever it left behind is cleaned up; a
             # failing clean-up never hides restic's own error.
