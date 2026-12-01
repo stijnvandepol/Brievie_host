@@ -631,8 +631,9 @@ for name in sorted(placement.PROCESS_FILES):
                value in found.values(), holder == name)
 
 # Each running service's environment: only its names, read as its own uid; another uid may
-# not read it. The api's gunicorn makes itself undumpable (apps.common.hardening): then not
-# even its own uid reads it, which is checked instead.
+# not read it. A Django process makes itself undumpable (apps.common.hardening; measured: the
+# api, the worker and the keeper): then not even its own uid reads it, which is checked
+# instead (its environment file above is what it was given).
 for name, pid in sorted(services().items()):
     read_end, write_end = os.pipe()
 
@@ -652,7 +653,6 @@ for name, pid in sorted(services().items()):
     os.close(read_end)
     if code == 13:
         expect(f"{name} is undumpable (its environ is root's)", os.stat(f"/proc/{pid}/environ").st_uid, 0)
-        expect(f"{name} is the api (the only undumpable one)", name, "api")
         print(f"{name}: undumpable, its environment is unreadable even to its own uid")
         continue
     expect(f"{name} reads its own environment", code, 0)
@@ -668,9 +668,10 @@ for name, pid in sorted(services().items()):
         expect(f"the planted value of {holder} in {name}'s environment",
                value in found.values(), holder == name)
     print(f"{name}: {len(found)} variables, all on its list")
-    expect(f"parser reads {name}'s environment",
-           as_process("parser", lambda pid=pid: opened(f"/proc/{pid}/environ")) in
-           (errno.EACCES, errno.EPERM), True)
+    if name != "parser":
+        expect(f"parser reads {name}'s environment",
+               as_process("parser", lambda pid=pid: opened(f"/proc/{pid}/environ")) in
+               (errno.EACCES, errno.EPERM), True)
 
 # The supervisor: PATH and its own settings only; s6's copy of its environment likewise
 # (s6-overlay adds PWD, the working directory, to that copy itself; measured).
