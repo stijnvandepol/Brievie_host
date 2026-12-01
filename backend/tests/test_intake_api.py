@@ -12,6 +12,7 @@ from django.test import Client
 from pytest_django import Settings
 
 from apps.documents.models import Document
+from apps.intake import sandbox
 from apps.intake import services as intake_services
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
@@ -294,3 +295,23 @@ def test_json_body_is_refused_like_create_document(ws_a: Workspace) -> None:
     r = _client(admin_of(ws_a)).post(_url(ws_a.id), {"a": 1}, content_type="application/json")
     assert r.status_code == 415
     assert _count(ws_a) == 0
+
+
+def test_a_parser_that_is_away_answers_503_not_unreadable(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Two-container form (spec S 5.1): a PDF's pages are counted by the parser process.
+    def away(data: bytes, *, timeout: float) -> int:
+        raise sandbox.ParserUnavailableError
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", away)
+
+    r = _send(_client(admin_of(ws_a)), ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 503  # type: ignore[attr-defined]
+    assert r.json() == {  # type: ignore[attr-defined]
+        "code": "parser_unavailable",
+        "message": "Brievie kan nu geen bestanden lezen. Probeer het later opnieuw.",
+    }
+    assert _count(ws_a) == 0
+    assert _files() == []

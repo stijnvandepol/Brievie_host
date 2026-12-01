@@ -71,6 +71,25 @@ describe("the external access page", () => {
     }
   });
 
+  it("says when Brievie cannot read post, and when it reads without the network shield", async () => {
+    asServerAdmin({
+      ...ownTunnel,
+      checks: [
+        { code: "parser_unavailable", level: "problem" },
+        { code: "parser_unfiltered", level: "warning" },
+      ],
+    });
+    renderApp("/server/van-buiten");
+    const list = await screen.findByRole("list", { name: "Controles" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Probleem");
+    expect(items[0]).toHaveTextContent(
+      "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard.",
+    );
+    expect(items[1]).toHaveTextContent("Let op");
+    expect(items[1]).toHaveTextContent("zonder afscherming van het netwerk");
+  });
+
   it("shows the address Brievie sees", async () => {
     asServerAdmin(ownTunnel);
     renderApp("/server/van-buiten");

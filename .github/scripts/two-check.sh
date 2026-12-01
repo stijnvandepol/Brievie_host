@@ -10,6 +10,8 @@
 #   two-check.sh owners <image>      plan T4: volumes of the old form (uid 10001) re-owned per
 #                                    process; a pass stopped halfway (EPERM on the documents
 #                                    root) starts no service and is finished by the next start
+#   two-check.sh parser <container>  plan T5: the parser runs with no key and no socket, the
+#                                    filter works in the image, the api's uid gets answers
 #
 # What a process may do is read from /proc inside the container (`docker exec` as root, with
 # the container's capabilities), or tried as that process's uid in a forked child, never
@@ -176,6 +178,8 @@ PY
 
   # (f) plan T3: the keys and the environment per process; nothing of a key in any output.
   keys "$container"
+  # (h) plan T5: no key and no socket for the parser.
+  parser "$container"
   .github/scripts/compose-secrets-check.sh two "$container"
   local before
   before=$(vault_digest "$container")
@@ -196,6 +200,183 @@ PY
   [ "$(vault_digest "$container")" = "$before" ] || fail "the second start changed the vault"
   .github/scripts/compose-secrets-check.sh two "$container"
   echo "the second start made no new key"
+}
+
+parser() {
+  local container=$1
+  # In the container, as root: the selftest stands for the key step's child (root, before
+  # the supervisor, `deny_sockets("all")`); then the parser's own process from /proc, its
+  # directory, what its uid can read, and real requests from the api's uid and Caddy's.
+  docker exec -i "$container" /opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest \
+    || fail "the socket filter does not hold for root in the image"
+  docker exec -i "$container" /opt/venv/bin/python -I - <<'PY' || fail "the parser is not as spec S 5.1 says"
+import errno
+import io
+import os
+import stat
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/app")
+from apps import parser  # noqa: E402
+from apps.common import ids  # noqa: E402
+
+problems: list[str] = []
+
+
+def expect(what: str, got: object, want: object) -> None:
+    if got != want:
+        problems.append(f"{what}: {got!r}, expected {want!r}")
+
+
+def status(pid: int) -> dict[str, str]:
+    fields = {}
+    with open(f"/proc/{pid}/status") as handle:
+        for line in handle:
+            name, _, value = line.partition(":")
+            fields[name] = value.strip()
+    return fields
+
+
+def parser_pids() -> list[int]:
+    found = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as handle:
+                argv = handle.read().split(b"\0")
+        except OSError:
+            continue
+        if b"/app/deploy/brievie/parser" in argv:
+            found.append(int(entry))
+    return found
+
+
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline and not (
+    parser_pids() and os.path.exists(parser.SOCKET) and os.path.exists(parser.STATE)
+):
+    time.sleep(1)
+pids = parser_pids()
+expect("parser processes", len(pids), 1)
+for pid in pids:
+    st = status(pid)
+    print(f"parser: pid {pid} Uid {st['Uid']} Groups {st['Groups']} CapEff {st['CapEff']}"
+          f" NoNewPrivs {st['NoNewPrivs']} Seccomp {st['Seccomp']}"
+          f" filters {st.get('Seccomp_filters', '?')}")
+    expect("parser uid", st["Uid"].split(), [str(ids.PARSER)] * 4)
+    expect("parser gid", st["Gid"].split(), [str(ids.PARSER)] * 4)
+    expect("parser groups", st["Groups"].split(), [str(ids.PARSER)])
+    expect("parser CapEff", st["CapEff"], "0" * 16)
+    expect("parser CapPrm", st["CapPrm"], "0" * 16)
+    expect("parser NoNewPrivs", st["NoNewPrivs"], "1")
+    # 2 = a seccomp filter is in force (Docker's own profile is one; the parser adds its own).
+    expect("parser Seccomp", st["Seccomp"], "2")
+    if "Seccomp_filters" in st:
+        if int(st["Seccomp_filters"]) < 2:
+            problems.append(f"parser has {st['Seccomp_filters']} filter(s); its own is missing")
+with open(parser.STATE) as handle:
+    expect("parser state", handle.read().strip(), parser.READY)
+
+directory = os.lstat(os.path.dirname(parser.SOCKET))
+expect("socket directory", (directory.st_uid, directory.st_gid, stat.S_IMODE(directory.st_mode)),
+       (ids.PARSER, ids.PARSE_GID, 0o2750))
+sock = os.lstat(parser.SOCKET)
+expect("socket", (stat.S_ISSOCK(sock.st_mode), sock.st_uid, sock.st_gid, stat.S_IMODE(sock.st_mode)),
+       (True, ids.PARSER, ids.PARSE_GID, 0o660))
+
+
+def as_process(name: str, code: str) -> str:
+    """`code` run by a fresh interpreter under `name`'s uid, gid and groups; its stdout."""
+    row = ids.PROCESSES[name]
+
+    def drop() -> None:
+        os.setgroups([row.gid, *row.groups])
+        os.setgid(row.gid)
+        os.setuid(row.uid)
+
+    done = subprocess.run(
+        ["/opt/venv/bin/python", "-I", "-c", "import sys; sys.path.insert(0, '/app')\n" + code],
+        preexec_fn=drop, capture_output=True, text=True, timeout=180,
+        env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "BRIEVIE_LAYOUT": "two"},
+    )
+    if done.returncode != 0:
+        problems.append(f"{name}: exit {done.returncode}: {done.stderr.strip()[-400:]}")
+    return done.stdout.strip()
+
+
+# The parser's uid reads no key: every key directory is another uid's (0500), the vault root's.
+key_files = ["/vault/master_key"] + [
+    os.path.join(root, name) for root, _dirs, names in os.walk("/run/brievie/keys") for name in names
+]
+expect("key files found to try", len(key_files) > 5, True)
+tried = as_process("parser", f"""
+import errno
+results = set()
+for path in {key_files!r}:
+    try:
+        open(path, "rb").close()
+        results.add("READ " + path)
+    except OSError as error:
+        results.add(errno.errorcode.get(error.errno, "?"))
+print(" ".join(sorted(results)))
+""")
+print("the parser's uid opening key files:", tried)
+expect("the parser's uid opening key files", tried, "EACCES")
+
+# The api's uid (group parse) gets real answers: a count, a render and Tesseract's text.
+answers = as_process("api", """
+import io
+import pypdfium2
+from PIL import Image, ImageDraw, ImageFont
+from apps.intake import sandbox
+document = pypdfium2.PdfDocument.new()
+document.new_page(595, 842)
+document.new_page(595, 842)
+pdf = io.BytesIO()
+document.save(pdf)
+picture = Image.new("RGB", (1600, 300), "white")
+ImageDraw.Draw(picture).text((60, 100), "Betaal 3 december 2026", font=ImageFont.load_default(size=64), fill="black")
+jpeg = io.BytesIO()
+picture.save(jpeg, "JPEG", quality=90)
+count = sandbox.count_pdf_pages(pdf.getvalue(), timeout=30)
+pages = sandbox.render(pdf.getvalue(), kind="pdf", max_pages=30, timeout=60)
+text = sandbox.read_text(jpeg.getvalue(), timeout=60)
+try:
+    sandbox.count_pdf_pages(b"%PDF-1.7 broken", timeout=30)
+    broken = "read"
+except sandbox.IsolationError as error:
+    broken = str(error)
+print(count, len(pages), "december" in text, broken)
+""")
+print("the api's uid asking the parser:", answers)
+expect("count, pages, OCR, a broken file", answers, "2 2 True file_unreadable")
+
+# Caddy's uid (no group parse) cannot open the socket: unavailable, never an answer.
+refused = as_process("caddy", """
+from apps.intake import sandbox
+try:
+    sandbox.count_pdf_pages(b"%PDF", timeout=10)
+    print("answered")
+except sandbox.ParserUnavailableError:
+    print("unavailable")
+""")
+expect("Caddy's uid asking the parser", refused, "unavailable")
+
+# The parser's filter in its children, measured by behaviour: the selftest under its uid.
+selftest = as_process("parser", """
+from apps.common import nosocket
+print(" ".join(nosocket.selftest()) or "ok")
+""")
+expect("the selftest as the parser's uid", selftest, "ok")
+
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print("the parser holds: no key, no socket, answers for the parse group only")
+PY
 }
 
 keys() {
@@ -644,6 +825,7 @@ owners() {
 case "${1:-}" in
   proof) proof "${2:?container name}" ;;
   keys) keys "${2:?container name}" ;;
+  parser) parser "${2:?container name}" ;;
   refusals) refusals "${2:?image}" ;;
   owners) owners "${2:?image}" ;;
   *) fail "usage: two-check.sh proof|keys <container> | refusals|owners <image>" ;;

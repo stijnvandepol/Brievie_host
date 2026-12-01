@@ -15,11 +15,16 @@ A crash, a kill, an answer too large or of the wrong shape is `IsolationError(""
 parser's refusal is `IsolationError(code)` for a code the user may see. Nothing of the
 file, the answer or the child's error output is logged.
 
-This is a process boundary, not a container: the child still runs as the worker's user
-with its network, so a child taken over by a crafted file could still read what that user
-can read, such as a key file. The page count opens no new file at all after reading its
-input (`parsers.forbid_new_files`); rendering may still. A separate user or container
-closes that; it is a follow-up (DECISIONS, "Security review of PR #58" and "of PR #64").
+In the nine-service form this is a process boundary, not a container: the child still runs
+as the worker's user with its network, so a child taken over by a crafted file could still
+read what that user can read, such as a key file. The page count opens no new file at all
+after reading its input (`parsers.forbid_new_files`); rendering may still.
+
+In the two-container form (`BRIEVIE_LAYOUT=two`, spec S 5.1) the same child is started by the
+`parser` process (`apps.parser.server`: its own uid, no key, no socket) and asked over its
+unix socket (`apps.parser.client`); Tesseract runs there too (`read_text`). `command_for` is
+what both forms run, so a request means the same in each. A parser that cannot be reached
+or is busy is `ParserUnavailableError`: not the file's fault, so never `file_unreadable`.
 """
 
 import base64
@@ -46,6 +51,13 @@ ANSWER_BYTES_PER_PAGE = 8 * 1024 * 1024
 # parsed, decoded). 30 letter pages of 1.6 MB each fit; a scan's whole upload is 32 MiB.
 ANSWER_BYTES_MAX = 64 * 1024 * 1024
 COUNT_ANSWER_BYTES = 4096
+# Tesseract's text of one page (the worker keeps BRIEVIE_MAX_PAGE_TEXT_CHARS of it); the answer
+# around it is JSON, where a character may take six bytes.
+OCR_TEXT_BYTES = 1024 * 1024
+OCR_ANSWER_BYTES = 6 * OCR_TEXT_BYTES + 1024
+OCR_LANGUAGES = "nld+eng"
+OPERATIONS = frozenset({"count", "render", "ocr"})
+KINDS = frozenset({"pdf", "jpeg", "png"})
 # The codes a parser may report; anything else from the child is not passed on.
 KNOWN_CODES = frozenset({"file_unreadable", "file_encrypted", "too_many_pages", "image_too_large"})
 _JPEG_START = b"\xff\xd8"
@@ -54,6 +66,17 @@ _JPEG_START = b"\xff\xd8"
 class IsolationError(Exception):
     """The child did not answer usefully: crashed, killed, over a limit, a malformed
     answer, or a parser's refusal (then `str()` is its code, else empty)."""
+
+
+class ParserUnavailableError(Exception):
+    """The parser process cannot be reached or takes no request now (two-container form):
+    try again later. Deliberately not an `IsolationError`, so no caller reads it as a file
+    that cannot be opened."""
+
+
+def in_two_layout() -> bool:
+    """The image says which form runs (`BRIEVIE_LAYOUT`, set in deploy/Dockerfile.brievie)."""
+    return os.environ.get("BRIEVIE_LAYOUT", "") == "two"
 
 
 def _child_env() -> dict[str, str]:
@@ -128,6 +151,51 @@ def _cpu_seconds(timeout: float) -> str:
     return str(max(1, int(timeout) + 1))
 
 
+def command_for(operation: str, kind: str, max_pages: int, timeout: float) -> tuple[list[str], int]:
+    """What runs for a request, and the most bytes its answer may have (the child's own
+    RLIMIT_FSIZE and the parent's read are the same number). The same in both forms.
+
+    `ocr` is Tesseract on one JPEG; its answer is the text, which the parser wraps in
+    `{"ok": true, "text": ...}`. Raises `ValueError` for anything else.
+    """
+    if operation == "count":
+        command = _command(
+            "count", _cpu_seconds(timeout), str(MEMORY_LIMIT), str(COUNT_ANSWER_BYTES)
+        )
+        return command, COUNT_ANSWER_BYTES
+    if operation == "render" and kind in KINDS:
+        pages = max_pages if kind == "pdf" else 1
+        limit = min(ANSWER_BYTES_PER_PAGE * pages, ANSWER_BYTES_MAX)
+        child = "pdf" if kind == "pdf" else "image"
+        command = _command(
+            child, _cpu_seconds(timeout), str(MEMORY_LIMIT), str(limit), str(max_pages)
+        )
+        return command, limit
+    if operation == "ocr":
+        return ["tesseract", "stdin", "stdout", "-l", OCR_LANGUAGES], OCR_TEXT_BYTES
+    raise ValueError("unknown request")
+
+
+def _run(
+    operation: str, data: bytes, *, kind: str, max_pages: int, timeout: float
+) -> dict[str, object]:
+    """One request, in the form this image runs: the parser process, or a child of ours."""
+    command, limit = command_for(operation, kind, max_pages, timeout)
+    if in_two_layout():
+        from apps.parser import client  # the socket's side; nothing of it in the old form
+
+        header = {
+            "op": operation,
+            "kind": kind,
+            "max_pages": max_pages,
+            "timeout": timeout,
+            "size": len(data),
+        }
+        answer_limit = OCR_ANSWER_BYTES if operation == "ocr" else limit
+        return client.ask(header, data, timeout=timeout, answer_limit=answer_limit)
+    return execute(command, data, timeout=timeout, answer_limit=limit)
+
+
 def count_from(answer: dict[str, object]) -> int:
     if answer.get("ok") is not True:
         raise _refusal(answer)
@@ -160,19 +228,26 @@ def pages_from(answer: dict[str, object], *, max_pages: int) -> list[ParsedPage]
     return pages
 
 
+def text_from(answer: dict[str, object]) -> str:
+    text = answer.get("text")
+    if answer.get("ok") is not True or not isinstance(text, str):
+        raise IsolationError("")
+    return text
+
+
 def count_pdf_pages(data: bytes, *, timeout: float) -> int:
     """PDFium counts a PDF's pages in the child."""
-    command = _command("count", _cpu_seconds(timeout), str(MEMORY_LIMIT), str(COUNT_ANSWER_BYTES))
-    return count_from(execute(command, data, timeout=timeout, answer_limit=COUNT_ANSWER_BYTES))
+    return count_from(_run("count", data, kind="pdf", max_pages=1, timeout=timeout))
 
 
 def render(data: bytes, *, kind: str, max_pages: int, timeout: float) -> list[ParsedPage]:
     """The pages of a PDF (`kind` "pdf") or a JPEG/PNG as JPEGs, rendered in the child."""
     pages = max_pages if kind == "pdf" else 1
-    # The child's RLIMIT_FSIZE and the parent's read are the same number.
-    limit = min(ANSWER_BYTES_PER_PAGE * pages, ANSWER_BYTES_MAX)
-    operation = "pdf" if kind == "pdf" else "image"
-    command = _command(
-        operation, _cpu_seconds(timeout), str(MEMORY_LIMIT), str(limit), str(max_pages)
-    )
-    return pages_from(execute(command, data, timeout=timeout, answer_limit=limit), max_pages=pages)
+    answer = _run("render", data, kind=kind, max_pages=max_pages, timeout=timeout)
+    return pages_from(answer, max_pages=pages)
+
+
+def read_text(jpeg: bytes, *, timeout: float) -> str:
+    """Tesseract's text of one page, read by the parser process (two-container form only;
+    the old form starts Tesseract in `apps.intake.ocr` itself)."""
+    return text_from(_run("ocr", jpeg, kind="jpeg", max_pages=1, timeout=timeout))

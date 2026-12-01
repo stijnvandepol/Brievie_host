@@ -431,6 +431,17 @@ jobs:
         run: docker build --file deploy/Dockerfile --tag brievie/backend:scan .
       - name: Build the proxy image
         run: docker build --file deploy/Dockerfile.proxy --tag brievie/proxy:scan .
+      # Plan T5 (spec S 5.2): in a forked child the filter takes every socket away (or all but
+      # AF_UNIX) and a file still opens. As the parser's uid with no-new-privileges (the
+      # parser), and as root (the key step of `entry`). No network: a socket would still be
+      # made without the filter. arm64: job `two-filter-arm64`.
+      - name: The socket filter holds in the image (amd64)
+        run: |
+          set -euo pipefail
+          docker run --rm --network none --user 10006:10006 --security-opt no-new-privileges:true \
+            brievie/backend:scan /opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest
+          docker run --rm --network none \
+            brievie/backend:scan /opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest
       - name: The proxy accepts its own Caddyfile
         run: |
           docker run --rm --network none \
@@ -489,6 +500,33 @@ jobs:
           exit-code: "1"
           trivyignores: .trivyignore.yaml
 
+  # Plan T5: the socket filter on a real aarch64 kernel, in the image built for arm64. Not
+  # under QEMU: qemu-user refuses PR_SET_SECCOMP, and the calls it makes are the host's.
+  two-filter-arm64:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-24.04-arm
+    timeout-minutes: 30
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The selftest on the runner's own kernel
+        run: |
+          uname -m
+          python3 -I backend/apps/common/nosocket.py --selftest
+      - name: Build the backend image for arm64
+        run: docker build --file deploy/Dockerfile --tag brievie/backend:arm64 .
+      - name: The socket filter holds in the image (arm64)
+        run: |
+          set -euo pipefail
+          docker run --rm brievie/backend:arm64 uname -m | grep -qx aarch64
+          docker run --rm --network none --user 10006:10006 --security-opt no-new-privileges:true \
+            brievie/backend:arm64 /opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest
+          docker run --rm --network none \
+            brievie/backend:arm64 /opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest
+
   # The two-container form (plan T1): the image's process model, proven before anything of
   # Brievie runs in it. The container starts with exactly the security options of the user's
   # compose file (spec S 8); two-check.sh reads capabilities, uids and groups per process
@@ -539,7 +577,7 @@ jobs:
             --volume two-proof-backup-config:/data/backup-config \
             --volume two-proof-pgdata:/var/lib/postgresql:ro \
             brievie/brievie:ci
-      - name: Capabilities, uids, keys and environments per process, the read-only root, two starts
+      - name: Capabilities, uids, keys and environments per process, the parser, the read-only root, two starts
         env:
           PLANTED_TOKEN: two-proof-planted-setup-token-0123
           PLANTED_REST_PASSWORD: two-proof-planted-rest-password-0123

@@ -23,6 +23,7 @@ from apps.access.route import is_public_route, peer_ip
 from apps.accounts.models import SecondFactor, User
 from apps.common.net import client_ip
 from apps.devices.models import Device
+from apps.intake import sandbox
 
 EXTERNAL_ACCESS_DOCS_URL = "https://brievie.com/nl/install/#publieke-toegang"
 # The first app version that trusts each address the way it is served (iOS I1-I3). None
@@ -50,6 +51,10 @@ CHECK_LEVELS: dict[str, Level] = {
     "app_update_needed": "warning",
     "public_name_from_untrusted_source": "problem",
     "unknown_proxy": "problem",
+    # The parser process (two-container form, spec S 5.1): it refused to run without its
+    # network filter, so no post is read; or it reads without one (owner ruling O3).
+    "parser_unavailable": "problem",
+    "parser_unfiltered": "warning",
 }
 CHECK_CODES: tuple[str, ...] = tuple(CHECK_LEVELS)
 
@@ -164,12 +169,29 @@ def _addresses() -> list[Address]:
     return found
 
 
+def _parser_codes(parser_state: Callable[[], str] | None) -> list[str]:
+    """What the parser process wrote about itself (`apps.parser.STATE`); nothing in the
+    nine-service form, which has no parser process."""
+    if not sandbox.in_two_layout():
+        return []
+    from apps import parser
+    from apps.parser import client
+
+    state = (parser_state or client.state)()
+    if state == parser.UNAVAILABLE:
+        return ["parser_unavailable"]
+    if state == parser.UNFILTERED:
+        return ["parser_unfiltered"]
+    return []
+
+
 def external_access_status(
     request: HttpRequest,
     *,
     app_versions: Callable[[], list[str]] | None = None,
     seen: Callable[[str], datetime | None] | None = None,
     admin_without_factor: Callable[[], bool] | None = None,
+    parser_state: Callable[[], str] | None = None,
 ) -> ExternalAccess:
     app_versions = app_versions or _active_app_versions
     admin_without_factor = admin_without_factor or _admin_without_factor
@@ -243,6 +265,7 @@ def external_access_status(
         codes.append("unknown_proxy")
     if public_way and needs_app_update(app_versions()):
         codes.append("app_update_needed")
+    codes.extend(_parser_codes(parser_state))
 
     return ExternalAccess(
         hostname=hostname,

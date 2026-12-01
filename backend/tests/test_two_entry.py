@@ -6,6 +6,7 @@ a process is a recording fake.
 """
 
 import dataclasses
+import inspect
 import os
 import stat
 from collections.abc import Mapping
@@ -13,7 +14,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.common import ids
+from apps.common import ids, nosocket
 from apps.installer import entry, placement
 from apps.installer.init_secrets import VAULT_NAMES, Layout
 
@@ -73,6 +74,9 @@ class Recorder:
             self.calls.append("write_environments")
             return 0
 
+        def socket_directories() -> None:
+            self.calls.append("socket_directories")
+
         def write_state(text: str) -> None:
             self.calls.append("write_state")
             self.states.append(text)
@@ -93,6 +97,7 @@ class Recorder:
             revision_refusal=revision_refusal,
             key_step=key_step,
             write_environments=write_environments,
+            socket_directories=socket_directories,
             write_state=write_state,
             say=say,
             # The ownership pass would look at the fixed volumes (test_two_ownership.py).
@@ -122,6 +127,7 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
         "revision:2",
         "key_step",
         "write_environments",
+        "socket_directories",
         "write_state",
         "drop_capabilities",
         f"exec:{entry.SUPERVISOR}",
@@ -527,3 +533,53 @@ def test_the_state_is_readable_by_every_process(tmp_path: Path) -> None:
     assert stat.S_IMODE(state.stat().st_mode) == 0o644
     assert entry.read_state(state) == "refused:data_without_keys"
     assert entry.read_state(tmp_path / "missing") == ""
+
+
+# --- no sockets (T5) -----------------------------------------------------------------------
+
+
+def test_the_key_step_uses_the_real_filter() -> None:
+    deny = inspect.signature(entry.key_step).parameters["deny"].default
+    assert deny is nosocket.deny_sockets
+
+
+def test_a_kernel_without_the_filter_does_not_stop_the_key_step(tmp_path: Path) -> None:
+    # The key step reads only Brievie's own files; refusing it would stop the whole install
+    # on such a kernel. It goes on and says so (the parser does not: apps.parser.server).
+    layout = make_layout(tmp_path)
+
+    def deny(scope: str) -> None:
+        raise nosocket.NoSocketError("no seccomp")
+
+    result = entry.key_step({}, layout=layout, keys_root=tmp_path / "k", chown=no_chown, deny=deny)
+    assert result == "ok"
+    assert sorted(p.name for p in layout.vault.iterdir()) == sorted(VAULT_NAMES)
+
+
+def test_the_parsers_socket_directory_is_for_the_parser_and_its_group(tmp_path: Path) -> None:
+    owners: list[tuple[int, int]] = []
+
+    def chown(handle: int, uid: int, gid: int) -> None:
+        owners.append((uid, gid))
+
+    entry.make_socket_directories(tmp_path / "run", chown=chown)
+    entry.make_socket_directories(tmp_path / "run", chown=chown)  # a second start
+
+    directory = tmp_path / "run" / "parser"
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o2750
+    assert owners == [(ids.PARSER, ids.PARSE_GID)] * 2
+
+
+def test_a_link_in_place_of_the_socket_directory_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "run").mkdir()
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "run" / "parser").symlink_to(tmp_path / "elsewhere")
+
+    with pytest.raises(OSError, match=r"symbolic links|Not a directory"):
+        entry.make_socket_directories(tmp_path / "run", chown=lambda *_: None)
+
+
+def test_a_refused_start_makes_no_socket_directory() -> None:
+    recorder = Recorder(refusal="compose_too_old")
+    entry.main([], ENVIRON, recorder.steps())
+    assert "socket_directories" not in recorder.calls

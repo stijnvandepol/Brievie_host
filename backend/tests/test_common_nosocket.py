@@ -1,0 +1,263 @@
+"""nosocket: the seccomp filter that takes sockets away (spec S 5.2).
+
+`program` is pure and read instruction by instruction here. `deny_sockets` is tried for
+real in a forked child (Linux only; the CI runner and the image), never in the test process
+itself: a filter cannot be taken off again.
+"""
+
+import os
+import socket
+import sys
+from collections.abc import Callable
+from pathlib import Path
+
+import pytest
+
+from apps.common import nosocket
+from apps.common.nosocket import (
+    AUDIT_ARCH_AARCH64,
+    AUDIT_ARCH_X86_64,
+    BPF_ABS_LOAD,
+    BPF_JEQ,
+    BPF_JGE,
+    BPF_RET,
+    RET_ALLOW,
+    RET_EPERM,
+    RET_KILL,
+    NoSocketError,
+)
+
+Instruction = tuple[int, int, int, int]
+
+
+@pytest.fixture(autouse=True)
+def _database() -> None:
+    """Overrides the suite's database fixture: these tests use no database."""
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _test_role_is_subject_to_rls() -> None:
+    """Overrides the suite's session check: no database is used here."""
+
+
+def run(program: list[Instruction], nr: int, arch: int, arg0: int = 0) -> int:
+    """A classic-BPF interpreter for the few instructions the filter uses: what the kernel
+    would return for this call."""
+    index = 0
+    accumulator = 0
+    while True:
+        code, jt, jf, k = program[index]
+        if code == BPF_ABS_LOAD:
+            accumulator = {0: nr, 4: arch, 16: arg0}[k]
+            index += 1
+        elif code == BPF_JEQ:
+            index += 1 + (jt if accumulator == k else jf)
+        elif code == BPF_JGE:
+            index += 1 + (jt if accumulator >= k else jf)
+        elif code == BPF_RET:
+            return k
+        else:
+            raise AssertionError(f"unexpected instruction {code:#x}")
+
+
+def compared(program: list[Instruction]) -> set[int]:
+    return {k for code, _jt, _jf, k in program if code == BPF_JEQ}
+
+
+def test_x86_64_checks_the_architecture_first() -> None:
+    program = nosocket.program("all", "x86_64")
+
+    assert program[0] == (BPF_ABS_LOAD, 0, 0, 4)
+    assert program[1][0] == BPF_JEQ
+    assert program[1][3] == AUDIT_ARCH_X86_64
+    assert run(program, 41, AUDIT_ARCH_AARCH64) == RET_KILL
+    assert run(program, 0, 0x40000003) == RET_KILL  # i386 on a 64-bit kernel
+
+
+@pytest.mark.parametrize("nr", [41, 42, 53, 425])
+def test_x86_64_all_refuses_the_socket_calls(nr: int) -> None:
+    program = nosocket.program("all", "x86_64")
+
+    assert nr in compared(program)
+    assert run(program, nr, AUDIT_ARCH_X86_64, arg0=1) == RET_EPERM
+
+
+def test_x86_64_refuses_the_x32_numbers() -> None:
+    program = nosocket.program("all", "x86_64")
+
+    assert run(program, 0x40000000 + 41, AUDIT_ARCH_X86_64) == RET_EPERM
+    assert run(program, 0x40000000, AUDIT_ARCH_X86_64) == RET_EPERM
+
+
+@pytest.mark.parametrize("nr", [0, 1, 2, 257, 60, 231])  # read, write, open, openat, exit
+def test_x86_64_allows_everything_else(nr: int) -> None:
+    assert run(nosocket.program("all", "x86_64"), nr, AUDIT_ARCH_X86_64) == RET_ALLOW
+
+
+@pytest.mark.parametrize("nr", [198, 199, 203, 425])
+def test_aarch64_all_refuses_the_socket_calls(nr: int) -> None:
+    program = nosocket.program("all", "aarch64")
+
+    assert program[1][3] == AUDIT_ARCH_AARCH64
+    assert nr in compared(program)
+    assert run(program, nr, AUDIT_ARCH_AARCH64, arg0=1) == RET_EPERM
+    assert run(program, nr, AUDIT_ARCH_X86_64) == RET_KILL
+
+
+@pytest.mark.parametrize("nr", [63, 64, 56, 93])  # read, write, openat, exit
+def test_aarch64_allows_everything_else(nr: int) -> None:
+    assert run(nosocket.program("all", "aarch64"), nr, AUDIT_ARCH_AARCH64) == RET_ALLOW
+
+
+def test_aarch64_has_no_x32_rule() -> None:
+    # 0x40000000 is just an unknown number on aarch64: allowed, the kernel answers ENOSYS.
+    assert run(nosocket.program("all", "aarch64"), 0x40000000, AUDIT_ARCH_AARCH64) == RET_ALLOW
+
+
+@pytest.mark.parametrize(("machine", "socket_nr"), [("x86_64", 41), ("aarch64", 198)])
+def test_unix_only_compares_the_family_of_socket(machine: str, socket_nr: int) -> None:
+    program = nosocket.program("unix_only", machine)
+    arch = AUDIT_ARCH_X86_64 if machine == "x86_64" else AUDIT_ARCH_AARCH64
+
+    assert run(program, socket_nr, arch, arg0=socket.AF_UNIX) == RET_ALLOW
+    assert run(program, socket_nr, arch, arg0=socket.AF_INET) == RET_EPERM
+    assert run(program, socket_nr, arch, arg0=socket.AF_INET6) == RET_EPERM
+    assert run(program, socket_nr, arch, arg0=16) == RET_EPERM  # AF_NETLINK
+    assert run(program, 425, arch) == RET_EPERM
+
+
+@pytest.mark.parametrize("machine", ["riscv64", "armv7l", "i686", "arm64", ""])
+def test_another_machine_raises(machine: str) -> None:
+    with pytest.raises(NoSocketError):
+        nosocket.program("all", machine)
+
+
+def test_an_unknown_mode_raises() -> None:
+    with pytest.raises(NoSocketError):
+        nosocket.program("tcp", "x86_64")  # type: ignore[arg-type]
+
+
+def test_every_program_ends_in_a_return_and_jumps_stay_inside() -> None:
+    for mode in ("all", "unix_only"):
+        for machine in ("x86_64", "aarch64"):
+            program = nosocket.program(mode, machine)
+            assert program[-1][0] == BPF_RET
+            for index, (code, jt, jf, _k) in enumerate(program):
+                if code in (BPF_JEQ, BPF_JGE):
+                    assert index + 1 + max(jt, jf) < len(program)
+
+
+# --- the real filter, in a forked child ---------------------------------------------------
+
+linux_only = pytest.mark.skipif(
+    sys.platform != "linux" or os.uname().machine not in ("x86_64", "aarch64"),
+    reason="seccomp filters exist on Linux, for the two machines Brievie runs on",
+)
+
+
+def in_child(check: Callable[[], bool]) -> bool:
+    """`check` in a forked child (the filter stays with that child); True when it returned
+    True. The child reports one byte; it never returns into pytest."""
+    read_end, write_end = os.pipe()
+    child = os.fork()
+    if child == 0:  # pragma: no cover (the child exits)
+        os.close(read_end)
+        result = b"0"
+        try:
+            result = b"1" if check() else b"0"
+        except BaseException:  # noqa: BLE001 (any failure is a "no")
+            result = b"0"
+        finally:
+            os.write(write_end, result)
+            os._exit(0)
+    os.close(write_end)
+    try:
+        reply = os.read(read_end, 1)
+    finally:
+        os.close(read_end)
+    os.waitpid(child, 0)
+    return reply == b"1"
+
+
+def refused(family: int) -> bool:
+    try:
+        socket.socket(family, socket.SOCK_STREAM).close()
+    except PermissionError:
+        return True
+    return False
+
+
+@linux_only
+def test_all_takes_every_socket_away_and_files_still_open() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("all")
+        with open(__file__, "rb") as handle:
+            handle.read(10)
+        return refused(socket.AF_INET) and refused(socket.AF_UNIX) and refused(socket.AF_INET6)
+
+    assert in_child(check)
+
+
+@linux_only
+def test_all_refuses_a_socket_pair() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("all")
+        try:
+            socket.socketpair()
+        except PermissionError:
+            return True
+        return False
+
+    assert in_child(check)
+
+
+@linux_only
+def test_unix_only_keeps_unix_sockets(tmp_path: Path) -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("unix_only")
+        listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        listener.bind(str(tmp_path / "s"))
+        listener.listen(1)
+        listener.close()
+        return refused(socket.AF_INET) and refused(socket.AF_INET6)
+
+    assert in_child(check)
+
+
+@linux_only
+def test_the_filter_is_seen_in_proc_status() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("all")
+        return "Seccomp:\t2" in Path("/proc/self/status").read_text()
+
+    assert in_child(check)
+
+
+@linux_only
+def test_the_filter_reaches_an_execd_program() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("all")
+        pid = os.fork()
+        if pid == 0:
+            code = (
+                "import socket\ntry:\n socket.socket()\nexcept PermissionError:\n"
+                " raise SystemExit(7)"
+            )
+            os.execv(sys.executable, [sys.executable, "-I", "-c", code])  # noqa: S606
+        _, status = os.waitpid(pid, 0)
+        return os.waitstatus_to_exitcode(status) == 7
+
+    assert in_child(check)
+
+
+@linux_only
+def test_the_selftest_passes_here() -> None:
+    assert nosocket.selftest() == []
+    assert nosocket.available()
+
+
+def test_deny_sockets_raises_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(nosocket, "_system", lambda: "darwin")
+
+    with pytest.raises(NoSocketError):
+        nosocket.deny_sockets("all")
