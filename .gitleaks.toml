@@ -29,4 +29,7 @@ regexes = [
   '''^second_factor=True$''',
   # A made-up plain key in tests/test_two_entry.py (it must reach no process's environment).
   '''^a-plain-key-that-must-reach-nobody-0123456789$''',
+  # Made-up settings of a one-off command's environment in tests/test_two_oneoff.py.
+  '''^planted-s3-secret-0123456789$''',
+  '''^planted-password-0123456789$''',
 ]
