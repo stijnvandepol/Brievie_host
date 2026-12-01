@@ -210,9 +210,46 @@ def test_the_proof_job_runs_the_image_with_the_options_of_the_compose_file() -> 
             *[x for cap in ids.CONTAINER_CAPABILITIES for x in ("--cap-add", cap)],
             "--security-opt",
             "no-new-privileges:true",
+            # Plan T3: the revision of the two-container file, two planted values and the
+            # volumes the key step needs (S 8).
+            "--env",
+            "BRIEVIE_COMPOSE_REVISION=2",
+            "--env",
+            "BRIEVIE_SETUP_TOKEN=$PLANTED_TOKEN",
+            "--env",
+            "BRIEVIE_BACKUP_REST_PASSWORD=$PLANTED_REST_PASSWORD",
+            "--volume",
+            "two-proof-secrets:/vault",
+            "--volume",
+            "two-proof-secrets-postgres:/out/postgres",
+            "--volume",
+            "two-proof-documents:/data/documents",
+            "--volume",
+            "two-proof-backup-config:/data/backup-config",
         ]
     )
     assert ".github/scripts/two-check.sh proof two-proof" in block
+    stop = block.rsplit("- name: Stop", 1)[1]
+    for volume in re.findall(r"--volume (two-proof-[a-z-]+):", block):
+        assert volume in stop, volume
+
+
+def test_the_check_asserts_what_task_3_promises() -> None:
+    secrets_check = (ROOT / ".github" / "scripts" / "compose-secrets-check.sh").read_text()
+    for needle in (
+        "placement.PROCESS_FILES",
+        "/proc/{pid}/environ",
+        "/proc/1/environ",
+        "/run/s6/container_environment",
+        "allowed_names",
+        "PLANTED_TOKEN",
+        "vault_digest",
+        "docker start",
+        "compose-secrets-check.sh two",
+    ):
+        assert needle in CHECK, needle
+    for needle in ("docker inspect", "docker logs", "/cmdline", "/run/brievie/env"):
+        assert needle in secrets_check.split("two_check()", 1)[1], needle
 
 
 def test_the_check_asserts_what_task_1_promises() -> None:
