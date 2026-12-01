@@ -1247,8 +1247,9 @@ jobs:
               volume "secrets-$role" ls -A /v | grep -x -E "${NAMES// /|}" | sed "s/^/$role: /" || true
             done
           }
-          # Entries of a volume that the nine-service form does not own (10001:10001).
-          not_old_owner() { volume "$1" find /v \( ! -user 10001 -o ! -group 10001 \) -print | head -n 5; }
+          # Entries of a volume whose owner is not the nine-service form's uid 10001 (its group is
+          # the image's own `brievie` group, a system gid): owner, group, mode and path.
+          not_old_owner() { volume "$1" find /v ! -user 10001 -printf '%u:%g %m %p\n' | head -n 5; }
           # The admin check of the status page, asked as the api (apps.access.status).
           old_key_check() {
             docker exec brievie-brievie-1 /app/deploy/brievie/run-as api python manage.py shell \
