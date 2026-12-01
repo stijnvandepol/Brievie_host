@@ -19,6 +19,7 @@ JOBS = (
     "two-scan",
     "two-restore",
     "two-update",
+    "two-switch",
 )
 TWO_JOBS = ("two-stack", "two-oldest", "two-scan", "two-update")
 
@@ -247,3 +248,38 @@ def test_the_owners_proof_runs_with_a_postgresql_since_the_check_needs_one() -> 
     stop = job("two-proof").rsplit("- name: Stop", 1)[1]
     assert "two-owners-pg" in stop
     assert "docker network rm two-owners" in stop
+
+
+def test_the_switch_job_moves_a_nine_service_install_in_three_scenarios() -> None:
+    """Plan T9 (spec S 7.1, 7.5): the nine-service form of this commit, then the moving
+    variant: refused by the gate and back, stopped after the re-own and back, and through."""
+    block = job("two-switch")
+    old = "-f deploy/compose/docker-compose.yml -f deploy/compose/ci.override.yml"
+    move = "-f deploy/brievie/docker-compose.move.yml -f deploy/brievie/ci.override.yml"
+    plain = "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml"
+    for files in (old, move, plain):
+        assert files in block
+    assert "update-releases.py --layout two" in block
+    assert "Dockerfile.proxy" in block
+    assert "Dockerfile.brievie" in block
+    # Never `-v` while moving: only the last step removes volumes.
+    moving = block.rsplit("- name: Stop", 1)[0]
+    assert "--volumes" not in moving
+    assert not re.search(r"\bdown -v\b", moving)
+    assert "--remove-orphans" in moving
+    # The three scenarios and the way back of each.
+    assert "refused:jump_too_large" in block
+    assert "brievie.migrating" in block
+    assert "docker kill" in block
+    assert "run --rm brievie ownership --legacy" in block
+    assert block.count(".github/scripts/restore-check.sh") >= 4
+    # What must hold: no key made, the back-up first, the copies gone, the admin told.
+    assert "vault_digest" in block
+    assert "pre-update-$GOOD" in block
+    assert "kind = 'check'" in block
+    assert "key_copies" in block
+    assert "old_key_copies" in block
+    # The Stop step removes the volumes of both forms, the old role volumes included.
+    stop = block.rsplit("- name: Stop", 1)[1]
+    assert "$MOVE down --volumes" in stop
+    assert "$OLD down --volumes" in stop
