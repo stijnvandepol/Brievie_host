@@ -90,6 +90,17 @@ describe("the external access page", () => {
     expect(items[1]).toHaveTextContent("zonder afscherming van het netwerk");
   });
 
+  it("says when old copies of the keys may still be in Docker volumes", async () => {
+    asServerAdmin({ ...ownTunnel, checks: [{ code: "old_key_copies", level: "warning" }] });
+    renderApp("/server/van-buiten");
+    const list = await screen.findByRole("list", { name: "Controles" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Let op");
+    expect(items[0]).toHaveTextContent(
+      "Er kunnen nog oude kopieën van je sleutels in Docker-volumes staan.",
+    );
+  });
+
   it("shows the address Brievie sees", async () => {
     asServerAdmin(ownTunnel);
     renderApp("/server/van-buiten");
