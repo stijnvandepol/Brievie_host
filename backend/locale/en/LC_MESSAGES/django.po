@@ -2127,13 +2127,13 @@ msgid "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets verander
 msgstr "The own back-up password cannot be read. Nothing has changed."
 
 #: apps/installer/init_secrets.py
-msgid "Gebruik: init_secrets [--import <bestand>]"
-msgstr "Usage: init_secrets [--import <file>]"
-
-#: apps/installer/init_secrets.py
 #, python-format
 msgid "De sleutels staan klaar: %(made)d nieuw in de kluis, %(placed)d bestanden geplaatst."
 msgstr "The keys are ready: %(made)d new in the vault, %(placed)d files placed."
+
+#: apps/installer/init_secrets.py
+msgid "Gebruik: init_secrets [--import <bestand>]"
+msgstr "Usage: init_secrets [--import <file>]"
 
 #: apps/installer/management/commands/prepare_server.py
 msgid "prepare_server draait als schema-eigenaar (BRIEVIE_DB_ROLE=owner)."
