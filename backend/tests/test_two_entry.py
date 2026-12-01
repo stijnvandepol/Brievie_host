@@ -15,7 +15,7 @@ from pathlib import Path
 import pytest
 
 from apps.common import ids, nosocket
-from apps.installer import entry, placement
+from apps.installer import entry, legacy_keys, placement
 from apps.installer.init_secrets import VAULT_NAMES, Layout
 from apps.installer.state import READY, StateFile
 
@@ -61,8 +61,10 @@ class Recorder:
         key_result: str = entry.KEY_STEP_OK,
         check: str = "outcome:fresh",
         backup: bool = True,
+        ownership: bool = True,
     ) -> None:
         self.check_result = check
+        self.ownership_result = ownership
         self.backup_result = backup
         self.calls: list[str] = []
         self.refusal = refusal
@@ -105,6 +107,16 @@ class Recorder:
             self.calls.append(f"backup:{outcome}")
             return self.backup_result
 
+        def ownership() -> bool:
+            self.calls.append("ownership")
+            return self.ownership_result
+
+        def legacy(outcome: str) -> None:
+            self.calls.append(f"legacy:{outcome}")
+
+        def forget() -> None:
+            self.calls.append("forget_wiped")
+
         def drop(keep: frozenset[int]) -> None:
             assert keep == entry.SUPERVISOR_CAPABILITIES
             self.calls.append("drop_capabilities")
@@ -124,8 +136,11 @@ class Recorder:
             say=say,
             check=check,
             backup=backup,
-            # The ownership pass would look at the fixed volumes (test_two_ownership.py).
-            ownership=lambda: True,
+            # The ownership pass would look at the fixed volumes (test_two_ownership.py), the
+            # old key copies at /legacy-keys and /vault (test_two_legacy_keys.py).
+            ownership=ownership,
+            wipe_legacy_keys=legacy,
+            forget_wiped=forget,
             drop_capabilities=drop,
             execve=execve,
             execvpe=execve,
@@ -149,8 +164,11 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
     entry.main([], ENVIRON, recorder.steps())
     assert recorder.calls == [
         "revision:2",
+        "forget_wiped",
         "key_step",
         "check",
+        "ownership",
+        "legacy:fresh",
         "settings_copy",
         "write_environments",
         "socket_directories",
@@ -963,7 +981,7 @@ def test_the_settings_copy_never_writes_through_a_link(tmp_path: Path) -> None:
 def test_an_update_or_an_adoption_is_backed_up_before_the_owners_change(outcome: str) -> None:
     recorder = Recorder(check=f"outcome:{outcome}")
     entry.main([], ENVIRON, recorder.steps())
-    assert recorder.calls[2:5] == ["check", f"backup:{outcome}", "settings_copy"]
+    assert recorder.calls[3:7] == ["check", f"backup:{outcome}", "ownership", f"legacy:{outcome}"]
     assert recorder.states == [f"outcome:{outcome}"]
 
 
@@ -1152,3 +1170,164 @@ def test_the_state_file_keeps_inits_ownership_when_entry_writes_it(tmp_path: Pat
     before = state.stat().st_ino
     entry.write_state("failed:ownership", state)
     assert state.stat().st_ino == before
+
+
+# --- the old key copies (T9) -------------------------------------------------------------------
+
+
+def test_a_refused_revision_forgets_nothing_and_wipes_nothing() -> None:
+    recorder = Recorder(refusal="compose_too_old")
+    entry.main([], {**ENVIRON, "BRIEVIE_COMPOSE_REVISION": "1"}, recorder.steps())
+    assert "forget_wiped" not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("legacy:")]
+
+
+def test_the_marker_is_judged_before_the_key_step_gives_the_vault_to_root() -> None:
+    """The old form gives the vault to 10001: that is only seen before the key step."""
+    for argv in ([], ["manage", "check"]):
+        recorder = Recorder()
+        steps = dataclasses.replace(recorder.steps(), run_command=lambda argv, environment: 0)
+        entry.main(argv, ENVIRON, steps)
+        assert recorder.calls.index("forget_wiped") < recorder.calls.index("key_step")
+
+
+@pytest.mark.parametrize(
+    "state", ["refused:jump_too_large", "refused:no_space", "failed:check", "refused:hostname"]
+)
+def test_a_refused_check_wipes_nothing(state: str) -> None:
+    recorder = Recorder(check=state)
+    entry.main([], ENVIRON, recorder.steps())
+    assert not [c for c in recorder.calls if c.startswith("legacy:")]
+    assert "ownership" not in recorder.calls
+
+
+def test_a_failed_back_up_wipes_nothing() -> None:
+    recorder = Recorder(check="outcome:update", backup=False)
+    entry.main([], ENVIRON, recorder.steps())
+    assert not [c for c in recorder.calls if c.startswith("legacy:")]
+
+
+def test_an_ownership_pass_that_stopped_wipes_nothing() -> None:
+    recorder = Recorder(check="outcome:update", ownership=False)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["failed:ownership"]
+    assert not [c for c in recorder.calls if c.startswith("legacy:")]
+
+
+def test_a_one_off_command_wipes_nothing() -> None:
+    recorder = Recorder()
+    steps = dataclasses.replace(recorder.steps(), run_command=lambda argv, environment: 0)
+    entry.main(["ownership", "--legacy"], ENVIRON, steps)
+    assert not [c for c in recorder.calls if c.startswith("legacy:")]
+
+
+class LegacyPlaces:
+    """The places of the old key copies under `tmp_path`: a complete vault, the four role
+    volumes as the nine-service init-secrets filled them, and the flags directory."""
+
+    def __init__(self, root: Path, *, complete: bool = True, roles: Sequence[str] = ()) -> None:
+        from apps.installer import init_secrets
+
+        self.vault = root / "vault"
+        self.vault.mkdir(mode=0o700)
+        for name in VAULT_NAMES if complete else VAULT_NAMES[:-1]:
+            (self.vault / name).write_text("made-up-value-0123456789\n")
+            (self.vault / name).chmod(0o400)
+        self.legacy = root / "legacy-keys"
+        self.legacy.mkdir()
+        for role in roles:
+            (self.legacy / role).mkdir()
+            for name in init_secrets.ROLE_FILES[role]:
+                (self.legacy / role / name).write_text("made-up-value-0123456789\n")
+        self.flags = root / "run" / "flags"
+        self.flag = self.flags / legacy_keys.MARKER
+        self.mounted = {str(self.legacy / role) for role in roles}
+
+    def step(self, outcome: str) -> None:
+        entry.legacy_step(
+            outcome,
+            root=self.legacy,
+            vault=self.vault,
+            flags=self.flags,
+            is_mount=lambda path: path in self.mounted,
+            sentence=lambda: "ZIN",
+        )
+
+    def copies(self) -> set[str]:
+        return {p.name for p in self.legacy.rglob("*")} & set(VAULT_NAMES)
+
+
+def test_the_moving_variant_wipes_marks_and_publishes(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from apps.installer.legacy_keys import ROLES
+
+    places = LegacyPlaces(tmp_path, roles=ROLES)
+    places.step("update")
+    assert places.copies() == set()
+    assert legacy_keys.flag_is_set(places.flag)
+    out = capsys.readouterr().out
+    # Counts and the sentence only, never a name of a key or a value.
+    assert "ZIN" in out
+    assert "made-up-value" not in out
+    assert "master_key" not in out
+    # At the next start, with the lines still there, it says it again and stays set.
+    places.step("same")
+    assert legacy_keys.flag_is_set(places.flag)
+    assert "ZIN" in capsys.readouterr().out
+
+
+def test_the_plain_file_leaves_the_flag_away(tmp_path: Path) -> None:
+    places = LegacyPlaces(tmp_path)
+    places.step("update")
+    assert not legacy_keys.flag_is_set(places.flag)
+
+
+def test_an_incomplete_vault_wipes_nothing(tmp_path: Path) -> None:
+    from apps.installer.legacy_keys import ROLES
+
+    places = LegacyPlaces(tmp_path, complete=False, roles=ROLES)
+    before = places.copies()
+    places.step("update")
+    assert places.copies() == before
+    assert not legacy_keys.flag_is_set(places.flag)
+
+
+def test_an_adoption_has_no_old_role_volumes_to_wipe(tmp_path: Path) -> None:
+    """A `./brievie` install keeps its keys in deploy/.env and never had role volumes; a
+    nine-service install always has a recorded version, so its move is an update."""
+    places = LegacyPlaces(tmp_path)
+    places.step("adopt")
+    assert legacy_keys.flag_is_set(places.flag)
+    (tmp_path / "other").mkdir()
+    other = LegacyPlaces(tmp_path / "other")
+    other.step("update")
+    assert not legacy_keys.flag_is_set(other.flag)
+
+
+def test_an_adoption_with_an_incomplete_vault_is_not_marked(tmp_path: Path) -> None:
+    places = LegacyPlaces(tmp_path, complete=False)
+    places.step("adopt")
+    assert not legacy_keys.flag_is_set(places.flag)
+
+
+def test_a_wipe_that_fails_never_stops_the_start(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from apps.installer.legacy_keys import ROLES
+
+    places = LegacyPlaces(tmp_path, roles=ROLES[1:])
+    # A link in place of a role directory: refused, said, and the start goes on.
+    (tmp_path / "elsewhere").mkdir()
+    (places.legacy / "api").symlink_to(tmp_path / "elsewhere")
+    places.mounted.add(str(places.legacy / "api"))
+    places.step("update")
+    assert not legacy_keys.flag_is_set(places.flag)
+    assert "not wiped" in capsys.readouterr().err
+
+
+def test_the_wipe_sentence_is_dutch_and_names_the_volumes() -> None:
+    text = entry.legacy_sentence()
+    assert "sleutels" in text
+    for volume in ("secrets-api", "secrets-keeper", "secrets-init", "secrets-intake"):
+        assert volume in text
