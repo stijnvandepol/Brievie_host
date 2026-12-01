@@ -4221,4 +4221,7 @@ release after removes them (plan T14, after O4).
 - The secret files of a remote back-up in this form (a host folder mounted read-only at
   `/run/backup-secrets`, `..._FILE` under `environment:`) are documented but not proven in CI.
 - The two-container file is not yet attached to a release as an asset (the release workflow
-  attaches the nine-service file); SELFHOST points to the file at the release's tag.
+  attaches the nine-service file); SELFHOST points to the file at the release's tag. The image
+  is published as `ghcr.io/<owner>/brievie:X.Y.Z`, never `latest` (plan T11), and SELFHOST says
+  so; a manual run of the release workflow (`workflow_dispatch`) proves its scan before the
+  first tag.

@@ -872,7 +872,7 @@ git checkout, no script: paste it into your Docker tool, or save it as `docker-c
 and type `docker compose up -d`. The file is `deploy/brievie/docker-compose.yml` at the tag of
 the release (`v0.6.0` and later), shown in full below. It pulls one image of Brievie,
 `ghcr.io/stijnvandepol/brievie`, for `amd64` and `arm64`, published with every release from
-0.6.0 on.
+0.6.0 on as `brievie:X.Y.Z`. There is no `latest` tag: the file always names the version.
 
 Needs: Docker with Compose v2 (the file is tested on 2.20.2 and on the version of a GitHub
 runner), about 4 GB free, and a fixed name or IP address for the server. One server per Docker
