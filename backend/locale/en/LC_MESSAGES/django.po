@@ -2153,8 +2153,8 @@ msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
 #: apps/installer/prepare.py
 #, python-format
-msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s\nStaat je back-up in je eigen back-upmap (/backup)? Laat dan -v update-backup:/backup weg."
-msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s\nIs your backup in your own backup folder (/backup)? Then leave out -v update-backup:/backup."
+msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s"
+msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s"
 
 #: apps/installer/prepare.py
 #, python-format

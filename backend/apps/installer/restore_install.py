@@ -38,8 +38,6 @@ LAYOUT_TWO = "two"
 STOP_COMMAND_TWO = "docker compose stop brievie"
 COMMAND_TWO = "docker compose run --rm"
 START_COMMAND_TWO = "docker compose up -d"
-# The emergency back-up of an update lives in the volume `update-backup`; the restore reads
-# a back-up at /backup, so the way back mounts the volume there for that one call.
 UPDATE_BACKUP = "update-backup"
 
 
@@ -57,12 +55,13 @@ def restore_commands(
 
     One source for the sentence `init` prints after a failed update and for
     docs/SELFHOST.md (a test compares them). `backup_dir` is where the back-up is: the
-    volume `update-backup` for the emergency back-up of an update without a back-up folder
-    (empty: the back-up folder the compose file mounts). `label` empty: the newest run."""
+    volume `update-backup` for the emergency back-up of an update without a back-up folder.
+    `label` empty: the newest run. The two-container form needs no `backup_dir`: without a
+    destination of the user's the restore reads the volume `update-backup` (mounted at
+    /update-backup) itself, where the update made its back-up (plan T7)."""
     if layout == LAYOUT_TWO:
-        mount = f" -v {backup_dir}:/backup" if backup_dir else ""
         run = " ".join(part for part in ("restore_install", label, "--replace") if part)
-        return [STOP_COMMAND_TWO, f"{COMMAND_TWO}{mount} brievie {run}", START_COMMAND_TWO]
+        return [STOP_COMMAND_TWO, f"{COMMAND_TWO} brievie {run}", START_COMMAND_TWO]
     return [
         STOP_COMMAND,
         f"BRIEVIE_BACKUP_DIR={backup_dir} {COMMAND} {label} --replace",

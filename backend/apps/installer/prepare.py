@@ -196,9 +196,7 @@ def way_back(image: Version, label: str = "", layout: str = "services") -> str:
     if layout == LAYOUT_TWO:
         return _(
             "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
-            "vorige versie en typ dan, een voor een:\n%(commands)s\n"
-            "Staat je back-up in je eigen back-upmap (/backup)? Laat dan "
-            "-v update-backup:/backup weg."
+            "vorige versie en typ dan, een voor een:\n%(commands)s"
         ) % {"commands": commands}
     return _(
         "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "

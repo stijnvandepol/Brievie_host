@@ -1138,6 +1138,24 @@ jobs:
           sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
           test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$BAD'")" = 1
           test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 1
+      # Plan T8: the three printed lines, with the old number back. No back-up folder in this
+      # job, so the restore reads the emergency back-up in /update-backup by itself.
+      - name: Take the printed way back with the old number back
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}
+          BAD: ${{ steps.releases.outputs.bad }}
+          SLOW: ${{ steps.releases.outputs.slow }}
+        run: |
+          set -euo pipefail
+          $COMPOSE stop brievie
+          $COMPOSE run --rm brievie restore_install "pre-update-$BAD" --replace | tee "$RUNNER_TEMP/way-back.log"
+          grep -q 'Herstel gelukt' "$RUNNER_TEMP/way-back.log"
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          test "$(sql "select version from updates_installedversion")" = "$SLOW"
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
       - name: Container state on failure
         if: failure()
         run: |
@@ -1976,16 +1994,15 @@ jobs:
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/replace.log"
           .github/scripts/two-check.sh healthy "$(docker compose ps -q brievie)"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
-      - name: The way back's line reads a back-up in the volume update-backup
-        # Without the job's folder at /backup: the printed line mounts the volume there.
+      - name: Without a folder of its own the restore reads the volume update-backup
+        # The emergency back-up of an update is there (plan T7); no folder at /backup here.
         run: |
           set -euo pipefail
           export COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml
           docker run --rm --user 0 --network none -v "$RUNNER_TEMP/backup:/from:ro" \
             -v brievie_update-backup:/to --entrypoint cp brievie/backend:ci -a /from/. /to/
           docker compose stop brievie
-          docker compose run --rm -v update-backup:/backup brievie restore_install --replace |
-            tee "$RUNNER_TEMP/way-back.log"
+          docker compose run --rm brievie restore_install --replace | tee "$RUNNER_TEMP/way-back.log"
           docker compose up -d
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/way-back.log"
           .github/scripts/two-check.sh healthy "$(docker compose ps -q brievie)"

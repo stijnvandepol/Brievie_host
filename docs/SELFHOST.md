@@ -1014,12 +1014,12 @@ the sheet's key file as above, then, before the first `up`,
 `docker compose run --rm --no-deps -v "$PWD/key.env:/import/env:ro" brievie import-keys /import/env`,
 then `docker compose up -d postgres`, the restore and `docker compose up -d`. The way back after an
 update that failed halfway, with the old version number back in the file (these are the commands
-`brievie` prints; the emergency back-up is in the volume `update-backup`, mounted at `/backup` for
-that one call; leave out `-v update-backup:/backup` when the back-up went to your own folder):
+`brievie` prints; without a back-up folder or address of your own the restore reads the emergency
+back-up in the volume `update-backup` by itself):
 
 ```
 docker compose stop brievie
-docker compose run --rm -v update-backup:/backup brievie restore_install pre-update-<version> --replace
+docker compose run --rm brievie restore_install pre-update-<version> --replace
 docker compose up -d
 ```
 

@@ -4048,9 +4048,15 @@ phase fails `entry` runs `prepare_server --phase check --thaw` as `init`.
   makes it anew from the old number in the file.
 - **`restore_commands` keeps its label.** The plan's `restore_commands(layout)` would drop the
   run name the way back needs (`pre-update-X.Y.Z`); it is `restore_commands(label, backup_dir,
-  layout=...)`. The way back mounts the volume `update-backup` at `/backup` for that one call
-  (`-v update-backup:/backup`), as the old form's `BRIEVIE_BACKUP_DIR=update-backup` did; the
-  restore reads a back-up only at `/backup`.
+  layout=...)`. In the two-container form the line needs no mount: without a destination of the
+  user's the restore reads `/update-backup` itself
+  (`restore_runtime.use_update_backup_without_destination`), where plan T7's update makes its
+  back-up. With a folder or an address of the user's, the update's back-up is there too.
+- **A restore never races a running or half-done start.** It refuses while any session of the
+  app, back-up or owner role, or of the superuser (T7's check phase, a migration still running),
+  is on Brievie's database. The printed lines stop `brievie` first; a migration that failed
+  halfway leaves the database frozen with no session, and the restore drops and remakes the
+  database (the freeze goes with it).
 - **One-off commands are a closed list** (`apps.installer.oneoff`): `restore_install`,
   `manage <command>`, `ownership [--legacy]`, `import-keys <file>`; anything else runs nothing
   (exit 2). Each runs as a child of `entry` (root, the six capabilities, as `admin` had), with
