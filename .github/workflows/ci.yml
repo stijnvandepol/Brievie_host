@@ -1535,6 +1535,167 @@ jobs:
           $COMPOSE down --volumes || true
           $WRAPPER down --volumes || true
 
+  # Moving a ./brievie install to the two-container form (spec S 7.4, plan T10), the way
+  # `./brievie move` prints it: a back-up of today, the ready file, stop, the keys of
+  # deploy/.env imported from that file, then the start that takes the data over after its
+  # own back-up (pre-adopt-X.Y.Z). Without the keys the new form refuses next to the data.
+  two-adopt:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      WRAPPER: docker compose -p brievie --project-directory deploy -f deploy/docker-compose.yml
+      # The file ./brievie move wrote; the CI override only names the image built here.
+      COMPOSE: docker compose -f deploy/.move/docker-compose.yml -f deploy/brievie/ci.override.yml
+      BRIEVIE_HOSTNAME: localhost
+    steps:
+      # This job ends with `down --volumes` of the fixed project brievie: only on a fresh
+      # GitHub-hosted machine, never on a self-hosted runner that may run Brievie itself.
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A ./brievie install with data and a back-up folder outside the stack
+        run: |
+          set -euo pipefail
+          umask 077
+          sh deploy/init-env.sh
+          mkdir "$RUNNER_TEMP/backup"
+          sudo chown 10001:10001 "$RUNNER_TEMP/backup"
+          printf 'BRIEVIE_BACKUP_DIR=%s\n' "$RUNNER_TEMP/backup" >> deploy/.env
+          ./brievie start
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/old-root.pem"
+          grep -q 'BEGIN CERTIFICATE' "$RUNNER_TEMP/old-root.pem"
+          $WRAPPER exec -T api python manage.py shell -c "$(cat .github/scripts/restore-seed.py)" |
+            grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+          test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
+          python3 -c 'import tomllib; print(tomllib.load(open("backend/pyproject.toml", "rb"))["project"]["version"])' \
+            > "$RUNNER_TEMP/version.txt"
+      - name: Without a back-up of today move refuses and writes nothing
+        run: |
+          set -euo pipefail
+          rc=0
+          ./brievie move > "$RUNNER_TEMP/refused-move.txt" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/refused-move.txt"
+          test "$rc" = 1
+          grep -q 'geen geslaagde back-up' "$RUNNER_TEMP/refused-move.txt"
+          test ! -e deploy/.move
+      - name: After a back-up move writes the ready file, with no secret, and changes nothing else
+        run: |
+          set -euo pipefail
+          umask 077
+          ./brievie backup --init --allow-same-disk
+          ./brievie backup
+          before=$(sha256sum deploy/.env)
+          ./brievie move | tee "$RUNNER_TEMP/move.txt"
+          test "$(sha256sum deploy/.env)" = "$before"
+          test "$(ls -A deploy/.move)" = docker-compose.yml
+          version=$(cat "$RUNNER_TEMP/version.txt")
+          grep -qxF "      - \"$RUNNER_TEMP/backup:/backup\" # <-- your back-up folder (owner uid 10001)" deploy/.move/docker-compose.yml
+          grep -qF "      BRIEVIE_ADOPT_VERSION: \"$version\" # <--" deploy/.move/docker-compose.yml
+          grep -qF "    image: ghcr.io/stijnvandepol/brievie:$version # <--" deploy/.move/docker-compose.yml
+          # No value of a key of deploy/.env is in the file (compared from a file of this run).
+          for name in POSTGRES_PASSWORD BRIEVIE_OWNER_PASSWORD BRIEVIE_APP_PASSWORD BRIEVIE_BACKUP_DB_PASSWORD \
+            SECRET_KEY BRIEVIE_MASTER_KEY BRIEVIE_BACKUP_PASSWORD BRIEVIE_INSTALLATION_ID; do
+            sed -n "s/^$name=//p" deploy/.env | tail -n 1
+          done > "$RUNNER_TEMP/env-values"
+          while IFS= read -r value; do echo "::add-mask::$value"; done < "$RUNNER_TEMP/env-values"
+          test "$(grep -c . "$RUNNER_TEMP/env-values")" = 8
+          if grep -qFf "$RUNNER_TEMP/env-values" deploy/.move/docker-compose.yml "$RUNNER_TEMP/move.txt"; then
+            echo "A value of deploy/.env is in the moved file or in what move printed." >&2
+            exit 1
+          fi
+          rm -f "$RUNNER_TEMP/env-values"
+          # Compose reads the file as written (nothing is pulled or started by config).
+          docker compose -f deploy/.move/docker-compose.yml config -q
+          # The old form still runs: move changed nothing.
+          running=$($WRAPPER ps --status running --services)
+          for service in postgres api worker keeper caddy; do
+            grep -qx "$service" <<<"$running"
+          done
+      - name: ./brievie stop takes the containers down and keeps every volume
+        run: |
+          set -euo pipefail
+          ./brievie stop
+          test -z "$($WRAPPER ps -aq)"
+          docker volume inspect brievie_pgdata brievie_documents brievie_backup-config brievie_caddy-authority > /dev/null
+      - name: Build the images to the tag of the CI override
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      - name: Without the keys the new file refuses next to the data, stays idle and makes no key
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" refused:data_without_keys
+          logs=$($COMPOSE logs --no-color brievie 2>&1)
+          grep -qF 'Er zijn al gegevens, maar de sleutels ontbreken.' <<<"$logs"
+          test -z "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci ls -A /v)"
+          # Back to stopped, as before; no volume goes.
+          $COMPOSE down
+      - name: The keys of deploy/.env into the vault, from the file, by the line move printed
+        run: |
+          set -euo pipefail
+          printed="docker compose -f \"$PWD/deploy/.move/docker-compose.yml\" run --rm --no-deps -v \"$PWD/deploy/.env:/import/env:ro\" brievie import-keys /import/env"
+          grep -qxF "     $printed" "$RUNNER_TEMP/move.txt"
+          # The same line; the CI override names the image built here.
+          $COMPOSE run --rm --no-deps -v "$PWD/deploy/.env:/import/env:ro" brievie import-keys /import/env
+          test "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key | sha256sum)" = \
+            "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' deploy/.env | tail -n 1 | tr -d '\n' | sha256sum)"
+      - name: Start the new file; the data is taken over after its own back-up
+        run: |
+          set -euo pipefail
+          grep -qF -- "up -d --remove-orphans" "$RUNNER_TEMP/move.txt"
+          $COMPOSE up -d --remove-orphans
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+      - name: Taking the data over made pre-adopt-X.Y.Z first, and recorded the version
+        run: |
+          set -euo pipefail
+          version=$(cat "$RUNNER_TEMP/version.txt")
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select status from backup_backuprun where label = 'pre-adopt-$version'")" = succeeded
+          # To the user's own folder, not the emergency volume.
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-adopt-$version' and destination_kind <> 'update'")" = 1
+          test "$(sql "select version from updates_installedversion")" = "$version"
+          # The freeze is lifted again.
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          test "$(docker exec "$($COMPOSE ps -q brievie)" cat /run/brievie/state)" = ready
+      - name: The same server answers with the same authority, pages and device
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: The keys were imported, not made, the owners moved, and nothing leaks
+        run: |
+          set -euo pipefail
+          # The master key of the vault is still the one of deploy/.env.
+          test "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key | sha256sum)" = \
+            "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' deploy/.env | tail -n 1 | tr -d '\n' | sha256sum)"
+          bad=$(docker run --rm --user 0 --network none -v brievie_documents:/v:ro --entrypoint find \
+            brievie/backend:ci /v \( ! -user 10002 -o ! -group 10010 \) -print | head -n 5)
+          test -z "$bad"
+          .github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          cat deploy/.brievie-last.log || true
+      - name: Stop
+        if: always()
+        run: |
+          $COMPOSE down --volumes || true
+          $WRAPPER down --volumes || true
+
   # Updating by changing the version number in the compose file (S 4.6), with the same
   # throwaway releases as the job `update`. Proves the two assumptions of the design:
   # when `init` refuses, the running containers stay up, and the read-only freeze stops

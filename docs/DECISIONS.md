@@ -4079,3 +4079,31 @@ phase fails `entry` runs `prepare_server --phase check --thaw` as `init`.
   (`restore.only_read_only_parents`). The restore itself gives Caddy's volume to Caddy
   (`restore.settle_caddy_volume`) before it says it succeeded, so an interrupted one-off leaves
   nothing that the next start's ownership step (which skips a root that looks right) would miss.
+
+### Moving a `./brievie` install (plan T10, 2026-12-01)
+
+- **`./brievie move` asks the keeper, not the screen.** "A back-up of the last 24 hours" is
+  `manage.py backup_status --recent-hours 24`, one machine line `recent_backup=yes|no`
+  (`services.succeeded_within`): a succeeded back-up, never a check and never an update's
+  emergency copy (`destination_kind` `update`), by its end, and not one dated in the future.
+  Any other answer, a failing call or a stopped keeper refuses; nothing is written.
+- **The ready file is the user's file with the marked lines filled in**, line by line from
+  `deploy/brievie/docker-compose.yml`: the project's name (`COMPOSE_PROJECT_NAME`, else
+  `brievie`: another name would get new, empty volumes), the host name, both ports, the
+  back-up and scan folders, the scan group, and one added line
+  `BRIEVIE_ADOPT_VERSION: "X.Y.Z"` (a pasted file has no `${...}`, so the adoption's version
+  cannot come from the shell; once recorded the gate no longer reads it). Each value is
+  checked first (a bare name, ports 1-65535, a full path without `:`, quote, `$` or `#`,
+  a numeric group) and a value that cannot be written as it is refuses the move. The version
+  of the file must equal the running one, or the data would be adopted as another version.
+- **Nothing of `deploy/.env` that is secret goes in, and no remote destination either.** The
+  keys reach the vault by `import-keys` from the file. `BRIEVIE_BACKUP_REPOSITORY` can hold a
+  password in its address, so it is not copied; every other setting the file does not carry is
+  named (never its value) for the user to add by hand.
+- **`./brievie stop` is new** (spec S 7.4 step 2 names it; the wrapper had none): `compose down`
+  without `--volumes`. After the move `./brievie start` and `stop` refuse by themselves: the
+  containers then belong to another folder (`check_ownership`).
+- **The end of the wrapper is said on stderr** at `start` and `update` (one line), so the
+  last lines of a start stay the address, the back-up and the sheet. `update` refuses a
+  version whose tag has no `deploy/docker-compose.yml` right after the plan, before the typed
+  word, the build or the marker.
