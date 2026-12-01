@@ -2,7 +2,7 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
-**Goal:** A user installs Brievie by pasting a 39-line `docker-compose.yml` with two services, `brievie` and stock `postgres:18`; both existing install kinds move over without losing data; the nine-service files and `./brievie` stay for one release as legacy.
+**Goal:** A user installs Brievie by pasting a 40-line `docker-compose.yml` with two services, `brievie` and stock `postgres:18`; both existing install kinds move over without losing data; the nine-service files and `./brievie` stay for one release as legacy.
 
 **Architecture:** A new image `ghcr.io/stijnvandepol/brievie` (`deploy/Dockerfile.brievie`: the backend image plus Caddy and s6-overlay). A root `entry` step makes and places the keys before anything else runs, gives up three of its six capabilities and starts s6, which runs each process under its own uid with its own key files (tmpfs) and its own environment. The api listens on a unix socket only Caddy may open; one `parser` process without keys and without sockets parses every stranger's file. The start gate accepts a set of compose revisions per layout; `prepare_server` runs in three phases so the keeper's uid makes the emergency back-up. The new form is built next to the old one; the default flips late and the old files leave in the next release.
 
@@ -243,7 +243,7 @@ Nothing of the spec's S 3 was run. This task builds the smallest thing that prov
 
 **Files:** `docs/SELFHOST.md` (S 21, 24, a new "Moving to two containers"), `README.md`, `docs/SPEC.md` S 11 (the container table), `docs/PRIVACY.md` (where the keys live), `CHANGELOG.md`, `docs/DECISIONS.md`.
 
-- [ ] SELFHOST: the 39-line file as the install; the moving steps of S 7.1 and 7.4 with **never `-v`** in bold; `--remove-orphans`; the way back (S 7.5); the restore lines (tested in T8); uid 10001 for the back-up folder (unchanged sentence); the scan folder by mount and `BRIEVIE_SCAN_GID`; Synology ports 8080/8443 with `BRIEVIE_HTTPS_PORT`; every NAS line "Niet getest".
+- [ ] SELFHOST: the 40-line file as the install; the moving steps of S 7.1 and 7.4 with **never `-v`** in bold; `--remove-orphans`; the way back (S 7.5); the restore lines (tested in T8); uid 10001 for the back-up folder (unchanged sentence); the scan folder by mount and `BRIEVIE_SCAN_GID`; Synology ports 8080/8443 with `BRIEVIE_HTTPS_PORT`; every NAS line "Niet getest".
 - [ ] DECISIONS: the six accepted risks of S 12 word for word, the owner's answers to O1 to O6, what T1 measured, the uid table and why the keeper keeps 10001, the legacy period.
 - [ ] CHANGELOG entry for 0.6.0; a text test that SELFHOST's fenced compose block equals `deploy/brievie/docker-compose.yml`.
 - [ ] Push; `backend` green.

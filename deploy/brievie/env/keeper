@@ -1,0 +1,14 @@
+# The variables keeper gets from the container's environment (spec S 3.5); nothing else.
+# Fixed values (the image's, the key files, strict secret files) come from entry.py.
+# Only the keeper gets the plain secrets of a remote back-up destination.
+BRIEVIE_BACKUP_APPEND_ONLY
+BRIEVIE_BACKUP_HOUR
+BRIEVIE_BACKUP_REPOSITORY
+BRIEVIE_BACKUP_REST_PASSWORD
+BRIEVIE_BACKUP_REST_PASSWORD_FILE
+BRIEVIE_BACKUP_REST_USERNAME
+BRIEVIE_BACKUP_S3_ACCESS_KEY_ID
+BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY
+BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY_FILE
+BRIEVIE_COMPOSE_REVISION
+BRIEVIE_HOSTNAME

@@ -39,6 +39,12 @@ def make_layout(root: Path) -> Layout:
     )
 
 
+def pgdata(layout: Layout) -> Path:
+    """The old form's layout always has PostgreSQL's data (the two-container one has none)."""
+    assert layout.pgdata is not None
+    return layout.pgdata
+
+
 def vault_values(layout: Layout) -> dict[str, str]:
     return {
         name: (layout.vault / name).read_text().strip()
@@ -458,8 +464,8 @@ def test_an_import_of_only_the_master_key_next_to_a_database_refuses_and_writes_
     tmp_path: Path,
 ) -> None:
     layout = make_layout(tmp_path)
-    (layout.pgdata / "18" / "docker").mkdir(parents=True)
-    (layout.pgdata / "18" / "docker" / "PG_VERSION").write_text("18\n")
+    (pgdata(layout) / "18" / "docker").mkdir(parents=True)
+    (pgdata(layout) / "18" / "docker" / "PG_VERSION").write_text("18\n")
     before = snapshot(tmp_path)
     with pytest.raises(InitSecretsError) as caught:
         run(layout, {}, import_values=parse_import(f"BRIEVIE_MASTER_KEY={'ab' * 32}\n"))
@@ -487,7 +493,7 @@ def test_an_unreadable_data_folder_refuses_instead_of_looking_empty(
 ) -> None:
     """Review of PR #45, point 5: an NFS root_squash folder must not read as "no data"."""
     layout = make_layout(tmp_path)
-    folder = layout.pgdata if which == "pgdata" else layout.documents
+    folder = pgdata(layout) if which == "pgdata" else layout.documents
     hidden = folder / "locked"
     hidden.mkdir()
     (hidden / "x").write_text("x")
