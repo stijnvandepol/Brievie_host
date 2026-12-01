@@ -759,6 +759,10 @@ jobs:
           .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
             https://localhost/api/v1/health
+      # No token planted here: as a user does, the installation code is read from the log,
+      # where it is printed once (only the count is shown).
+      - name: The installation code is printed once
+        run: test "$($COMPOSE logs brievie | grep -c Installatiecode)" = 1
       - name: The old Compose gives the services their minute to stop
         run: |
           set -euo pipefail

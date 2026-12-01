@@ -148,8 +148,9 @@ environment is not inherited: `BRIEVIE_SETUP_TOKEN` reaches only the api, the pl
 nothing reaches the parser but `PATH` and `LANG`. A test compares the lists with the
 environment keys of today's services, so no variable is silently dropped. The fixed values
 the nine-service file spells out (`DATABASE_URL`, the `_FILE` paths, `BRIEVIE_PROXY_COUNT`,
-`BRIEVIE_BEHIND_CADDY`, `BRIEVIE_COMPOSE_INSTALL`) are written by the run scripts; that is
-where the 103 setting lines go.
+`BRIEVIE_BEHIND_CADDY`, `BRIEVIE_COMPOSE_INSTALL`) are written by `entry` into each process's
+environment file (plan T6: the run scripts cannot see the user's settings; DECISIONS); that
+is where the 103 setting lines go.
 
 ### 3.6 Capabilities, read-only root, no-new-privileges
 
@@ -239,8 +240,10 @@ compose file needs none.
 - Two networks: `db` (`internal: true`, PostgreSQL and `brievie`) and the default one.
   PostgreSQL is only on `db` and publishes nothing. The only published ports are Caddy's:
   `<http>:8080` and `<https>:8443`.
-- **The api listens on a unix socket**, `/run/brievie/api/api.sock`, owner `api`, group
-  `web`, mode `0660`, directory `0750`; gunicorn binds no TCP port. Only Caddy's uid can
+- **The api listens on a unix socket**, `/run/brievie/api/api.sock`, in a directory
+  `api:web 0750` (plan T6: gunicorn gives the socket its own uid and gid after the bind, so
+  the directory is the gate and the socket is `0666`; DECISIONS); gunicorn binds no TCP port.
+  The api believes Caddy's headers only from Caddy's uid at the other end (`SO_PEERCRED`). Only Caddy's uid can
   open it. This is the control against "any process in the container reaches the api on
   loopback and writes its own `X-Brievie-Route`", the hole the `scan` network closed in the
   review of PR #64, and it is stricter than today, where the worker and keeper can reach

@@ -385,6 +385,49 @@ for name in ("worker", "intake", "keeper", "parser", "publish", "init"):
     assert seen[name] == "EACCES", (name, seen[name])
 assert seen["caddy"].startswith("HTTP/1."), seen["caddy"]
 PY
+	# 2b. A peer that may open the socket but is not Caddy (the api's own uid, root) and
+	#    forges Caddy's headers is the public route: the api believes them only from Caddy's
+	#    uid (SO_PEERCRED; legacy `isolation` does the same around Caddy's address).
+	$COMPOSE exec -T "$service" /opt/venv/bin/python -I - <<'PY'
+import http.client, json, os, socket, sys
+sys.path.insert(0, "/app")
+from apps.common import ids
+SOCKET = "/run/brievie/api/api.sock"
+class Unix(http.client.HTTPConnection):
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(20)
+        self.sock.connect(SOCKET)
+def forged(name: str) -> str:
+    read_end, write_end = os.pipe()
+    child = os.fork()
+    if child == 0:
+        answer = "?"
+        try:
+            if name != "root":
+                row = ids.PROCESSES[name]
+                os.setgroups([row.gid, *row.groups])
+                os.setgid(row.gid)
+                os.setuid(row.uid)
+            conn = Unix("localhost", timeout=20)
+            conn.request("POST", "/api/v1/devices/pairing-challenges", body=b"{}", headers={
+                "Host": "localhost", "Content-Type": "application/json",
+                "X-Brievie-Route": "private", "X-Brievie-Via": "home",
+                "X-Brievie-Client-IP": "198.51.100.2", "X-Forwarded-Proto": "https"})
+            answer = str(json.loads(conn.getresponse().read()).get("code"))
+        except Exception as error:  # noqa: BLE001 (reported, never a pass)
+            answer = type(error).__name__
+        os.write(write_end, answer.encode())
+        os._exit(0)
+    os.close(write_end)
+    answer = os.read(read_end, 256).decode()
+    os.waitpid(child, 0)
+    return answer
+seen = {name: forged(name) for name in ("api", "root")}
+print("Over the socket, not Caddy, with Caddy's headers forged:", seen)
+for name, code in seen.items():
+    assert code == "pair_at_home", (name, code)
+PY
 	# 3. A process inside that calls Caddy itself, with a forged route header, comes from
 	#    127.0.0.1 (the default trusted proxy) and is the public route: pairing says so.
 	$COMPOSE exec -T "$service" /opt/venv/bin/python -I - <<'PY'
