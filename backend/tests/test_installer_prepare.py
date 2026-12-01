@@ -430,6 +430,18 @@ def test_a_migration_failing_after_one_applied_stays_frozen_with_the_way_back(
     assert "record" not in fakes.calls
 
 
+def test_the_way_back_of_the_two_container_form_names_its_own_commands(
+    connect: Connect, scratch: Names
+) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes(migrate_error=MigrateError(applied_any=True))
+    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=2)) == 1
+    assert "docker compose stop brievie" in fakes.complained[0]
+    assert "--profile admin" not in fakes.complained[0]
+    assert fakes.is_frozen()
+
+
 def test_a_second_start_resumes_when_the_first_back_up_exists(
     connect: Connect, scratch: Names
 ) -> None:

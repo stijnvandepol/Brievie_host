@@ -250,3 +250,108 @@ def test_the_printed_way_back_is_the_documented_one() -> None:
     assert "--profile admin" in printed
     assert "restore_install pre-update-0.5.0 --replace" in printed
     assert "docker compose stop api worker intake keeper caddy" in printed
+
+
+# --- the two-container form (plan T8) ------------------------------------------------------
+
+
+def test_the_two_container_restore_is_three_lines() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    # The plan's three lines; the third is `up -d`, not `start`: on a new machine there is no
+    # container to start, and on the way back `start` would run the failed version again.
+    assert restore_commands("", "", layout="two") == [
+        "docker compose stop brievie",
+        "docker compose run --rm brievie restore_install --replace",
+        "docker compose up -d",
+    ]
+
+
+def test_the_two_container_way_back_reads_the_update_backup_volume() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    assert restore_commands("pre-update-0.5.0", layout="two") == [
+        "docker compose stop brievie",
+        "docker compose run --rm -v update-backup:/backup brievie restore_install"
+        " pre-update-0.5.0 --replace",
+        "docker compose up -d",
+    ]
+
+
+def test_both_forms_are_the_documented_ones() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    selfhost = (Path(__file__).resolve().parents[2] / "docs" / "SELFHOST.md").read_text()
+    blocks = selfhost.split("```")[1::2]
+    for lines in (
+        restore_commands("pre-update-<version>"),
+        restore_commands("pre-update-<version>", layout="two"),
+        restore_commands("", "", layout="two"),
+    ):
+        # Each list is one fenced block, in this order, as a person types it.
+        assert "\n".join(lines) in [block.strip() for block in blocks], lines
+
+
+def test_the_printed_way_back_of_the_two_container_form() -> None:
+    from apps.installer.prepare import way_back
+    from apps.installer.restore_install import restore_commands
+    from apps.updates.release import Version
+
+    printed = way_back(Version.parse("0.5.0"), layout="two")
+    for line in restore_commands("pre-update-0.5.0", layout="two"):
+        assert line in printed
+    assert "--profile admin" not in printed
+    assert "api worker" not in printed
+    assert "update-backup:/backup" in printed
+
+
+def test_a_restore_over_a_running_brievie_names_the_one_service() -> None:
+    log = Log()
+    log.sessions = 2
+    assert (
+        run(
+            log.steps(),
+            run_id=None,
+            replace=True,
+            say=log.said.append,
+            complain=log.complained.append,
+            layout="two",
+        )
+        == 1
+    )
+    assert log.calls == []
+    assert "docker compose stop brievie" in log.complained[0]
+    assert "api worker" not in log.complained[0]
+
+
+def test_a_restore_in_the_two_container_form_says_how_to_start_again() -> None:
+    log = Log()
+    assert (
+        run(
+            log.steps(),
+            run_id=None,
+            replace=False,
+            say=log.said.append,
+            complain=log.complained.append,
+            layout="two",
+        )
+        == 0
+    )
+    assert "docker compose up -d" in log.said[-1]
+
+
+def test_the_staging_folder_of_each_form_is_one_the_restore_allows() -> None:
+    # In the two-container form /out is on the read-only root and holds the mount of
+    # PostgreSQL's password: the restore stages on the one-off container's tmpfs instead.
+    assert restore_install.staging("services") == safepaths.RESTORE_STAGING
+    assert restore_install.staging("two") == safepaths.RESTORE_STAGING_TWO
+    assert safepaths.out_dir_rule(safepaths.RESTORE_STAGING_TWO) == Path("/run/restore")
+
+
+def test_the_vault_of_each_form() -> None:
+    from apps.installer import restore_runtime
+
+    # The installation id is read from where the vault is: /run/brievie in the old admin
+    # container, /vault (root's) in the two-container form.
+    assert restore_runtime.vault_for("services") == Path("/run/brievie")
+    assert restore_runtime.vault_for("two") == Path("/vault")
