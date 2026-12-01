@@ -16,7 +16,7 @@ from pytest_django import Settings
 from apps.backup import restore, safepaths
 from apps.backup.errors import BackupError
 from apps.common import ids
-from apps.installer import ownership
+from apps.installer import entry, ownership
 from apps.installer.ownership import Rule
 
 
@@ -379,3 +379,137 @@ def test_a_restore_in_the_old_form_gives_everything_to_10001(
 
     assert owners == {(ids.KEEPER, ids.KEEPER)}
     assert all(mode(path) == 0o600 for path in inside if path.is_file())
+
+
+# --- entry: nothing changes before the gate (S 3.7) -----------------------------------------
+
+
+class Spies:
+    """Every step of `entry.main` that would change something, recorded in call order."""
+
+    def __init__(self, *, check: str = entry.CHECK_START, backup: bool = True) -> None:
+        self.calls: list[str] = []
+        self.states: list[str] = []
+        self.check_result = check
+        self.backup_result = backup
+        self.ownership_result = True
+
+    def steps(self) -> entry.Steps:
+        def record(name: str, result: object = None) -> Callable[..., object]:
+            def step(*_: object) -> object:
+                self.calls.append(name)
+                return result
+
+            return step
+
+        def write_state(text: str) -> None:
+            self.calls.append("write_state")
+            self.states.append(text)
+
+        def ownership_step() -> bool:
+            self.calls.append("ownership")
+            return self.ownership_result
+
+        return entry.Steps(
+            revision_refusal=lambda *_: "",
+            key_step=lambda _: entry.KEY_STEP_OK,
+            check=record("check", self.check_result),  # type: ignore[arg-type]
+            backup=record("backup", self.backup_result),  # type: ignore[arg-type]
+            ownership=ownership_step,
+            wipe_legacy_keys=record("wipe"),  # type: ignore[arg-type]
+            write_environments=record("write_environments", 0),  # type: ignore[arg-type]
+            write_state=write_state,
+            say=record("say"),  # type: ignore[arg-type]
+            drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
+            execve=record("execve"),  # type: ignore[arg-type]
+            execvpe=record("execvpe"),  # type: ignore[arg-type]
+        )
+
+
+ENVIRON = {"BRIEVIE_COMPOSE_REVISION": "2", "PATH": "/usr/bin"}
+
+
+def test_entry_changes_nothing_before_the_gate() -> None:
+    refused = Spies(check="refused:compose_too_old")
+
+    entry.main([], ENVIRON, refused.steps())
+
+    assert "ownership" not in refused.calls
+    assert "wipe" not in refused.calls
+    assert "backup" not in refused.calls
+    assert refused.states == ["refused:compose_too_old"]
+
+    update = Spies(check=entry.CHECK_UPDATE)
+
+    entry.main([], ENVIRON, update.steps())
+
+    assert update.calls[:4] == ["check", "backup", "ownership", "wipe"]
+    assert update.states == [entry.STATE_OK]
+
+
+def test_an_adoption_backs_up_first_and_a_plain_start_does_not() -> None:
+    adopt = Spies(check=entry.CHECK_ADOPT)
+    entry.main([], ENVIRON, adopt.steps())
+    assert adopt.calls[:4] == ["check", "backup", "ownership", "wipe"]
+
+    start = Spies()
+    entry.main([], ENVIRON, start.steps())
+    assert start.calls[:3] == ["check", "ownership", "wipe"]
+
+
+def test_a_failed_back_up_changes_no_owner() -> None:
+    spies = Spies(check=entry.CHECK_UPDATE, backup=False)
+
+    entry.main([], ENVIRON, spies.steps())
+
+    assert "ownership" not in spies.calls
+    assert "wipe" not in spies.calls
+    assert spies.states == ["failed:backup"]
+
+
+def test_no_service_starts_before_the_pass_has_finished() -> None:
+    spies = Spies()
+    spies.ownership_result = False
+
+    entry.main([], ENVIRON, spies.steps())
+
+    # The services idle on any state but ok (`become`); the old key copies stay until the
+    # owners are right, and no environment is written.
+    assert spies.states == ["failed:ownership"]
+    assert "wipe" not in spies.calls
+    assert "write_environments" not in spies.calls
+
+
+def test_a_one_off_command_does_not_re_own() -> None:
+    # `ownership --legacy` is a one-off: the forward pass must not run before it.
+    spies = Spies()
+
+    entry.main(
+        ["python", "-I", "-m", "apps.installer.ownership", "--legacy"], ENVIRON, spies.steps()
+    )
+
+    assert "ownership" not in spies.calls
+    assert "check" not in spies.calls
+    assert spies.calls == ["execvpe"]
+
+
+def test_the_ownership_step_reports_a_stopped_pass_as_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def stopped(*_: object, **__: object) -> ownership.Report:
+        raise PermissionError(1, "immutable")
+
+    monkeypatch.setattr(ownership, "apply", stopped)
+
+    assert entry.ownership_step() is False
+
+
+def test_the_ownership_step_reports_a_refused_root_as_false(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    def refused(*_: object, **__: object) -> ownership.Report:
+        raise BackupError("unsafe_path")
+
+    monkeypatch.setattr(ownership, "apply", refused)
+
+    assert entry.ownership_step() is False
