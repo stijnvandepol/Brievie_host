@@ -657,9 +657,13 @@ for name, pid in sorted(services().items()):
         continue
     expect(f"{name} reads its own environment", code, 0)
     found = dict(e.decode().partition("=")[::2] for e in data.split(b"\0") if e)
-    allowed = entry.allowed_names(name)
+    # A run script that chains two commands does so in `sh -c` (dash), which hands its
+    # working directory on as PWD: the shell's, never a setting of the container.
+    allowed = entry.allowed_names(name) | {"PWD"}
     if not set(found) <= allowed:
         problems.append(f"{name}'s environment holds {sorted(set(found) - allowed)}")
+    if found.get("PWD", "/app") != "/app":
+        problems.append(f"{name}'s PWD is not the run script's working directory")
     for holder, value in PLANTED.items():
         expect(f"the planted value of {holder} in {name}'s environment",
                value in found.values(), holder == name)
