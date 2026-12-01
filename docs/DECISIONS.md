@@ -3974,3 +3974,28 @@ The probes of T1 are gone; s6 starts `init` (one-shot: wait for PostgreSQL, then
 - **Not done here:** the fallback volume `update-backup` at `/update-backup` for the
   emergency back-up of an update (the back-up code still expects it at `/backup`); it is
   used only by an update, which is T7's phase `backup` and job `two-update`.
+
+### `init` in phases and the emergency back-up as the keeper (plan T7, 2026-12-01)
+
+**What the back-up uses while the database is frozen** (read before building, as the plan's
+first step asks; `runtime._backup`, `backup.services.run_update_safety`,
+`run_update_fallback`, `perform_run`):
+
+- the `BackupRun` rows (the back-up's own, and the check run of `restic check`): written
+  through Django's default connection. In the keeper that is the **app role**
+  (`DATABASE_URL`, `app_password`); the freeze makes every new session read-only, so the
+  phase gets `BRIEVIE_INIT_WRITABLE=true` (its sessions set
+  `default_transaction_read_only=off`) for that one invocation, never in its environment
+  file. The back-up lock is an advisory lock on the same connection.
+- the dump: `pg_dump` as the **back-up role** (`DATABASE_BACKUP_URL`, `backup_db_password`,
+  read-only by nature, so the freeze does not stop it);
+- the repository: restic with **`backup_password`**, and for a remote destination the
+  keeper's own S3 or REST settings;
+- the files: the documents tree (group `data`), the CA copy (group `authority`) and the back-up
+  config (its own), the back-up folder (owner 10001) or the volume `update-backup`.
+
+So the keeper's four files (`secret_key`, `app_password`, `backup_db_password`,
+`backup_password`) are enough: **S 3.4 does not change.** What the keeper cannot do is read
+or change the freeze (no superuser password): it reads the migrating mark as any session sees
+it (`current_setting('brievie.migrating', true)`, set by `ALTER DATABASE`), and when its
+phase fails `entry` runs `prepare_server --phase check --thaw` as `init`.
