@@ -1,6 +1,7 @@
 import sys
 from argparse import ArgumentParser
 
+from django.conf import settings
 from django.core.management.base import BaseCommand
 
 from apps.installer import restore_install, restore_runtime, runtime
@@ -8,8 +9,9 @@ from apps.installer import restore_install, restore_runtime, runtime
 
 class Command(BaseCommand):
     help = (
-        "Restore a back-up on a compose install (run in the admin container, after "
-        "`docker compose stop api worker intake keeper caddy`; the master key of the back-up "
+        "Restore a back-up on a compose install (in the admin container after `docker compose "
+        "stop api worker intake keeper caddy`, or `docker compose run --rm brievie "
+        "restore_install` after `docker compose stop brievie`; the master key of the back-up "
         "must be the one in the vault). Exit 0: restored and checked; 1: refused or failed."
     )
 
@@ -18,7 +20,10 @@ class Command(BaseCommand):
 
     def add_arguments(self, parser: ArgumentParser) -> None:
         parser.add_argument(
-            "run", nargs="?", default=None, help="A run id or pre-update-X.Y.Z (default: newest)."
+            "run",
+            nargs="?",
+            default=None,
+            help="A run id, pre-update-X.Y.Z or pre-adopt-X.Y.Z (default: newest).",
         )
         parser.add_argument(
             "--replace",
@@ -36,6 +41,7 @@ class Command(BaseCommand):
                 replace=bool(options["replace"]),
                 say=self.stdout.write,
                 complain=self.stderr.write,
+                layout=str(settings.BRIEVIE_LAYOUT),
             )
         except (runtime.ConfigurationError, restore_install.StepError) as error:
             self.stderr.write(str(error))

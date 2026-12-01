@@ -31,14 +31,38 @@ ADMIN = "docker compose --profile admin run --rm admin python manage.py"
 COMMAND = f"{ADMIN} restore_install"
 STOP_COMMAND = "docker compose stop api worker intake keeper caddy"
 START_COMMAND = "docker compose up -d"
+# The two-container form (spec S 7.6): one service; the one-off runs in the same image
+# (`entry` with a command, apps.installer.oneoff). `up -d`, not `start`: on a new machine
+# there is no container yet, and on the way back `start` would run the failed version again.
+LAYOUT_TWO = "two"
+STOP_COMMAND_TWO = "docker compose stop brievie"
+COMMAND_TWO = "docker compose run --rm"
+START_COMMAND_TWO = "docker compose up -d"
+# The emergency back-up of an update lives in the volume `update-backup`; the restore reads
+# a back-up at /backup, so the way back mounts the volume there for that one call.
+UPDATE_BACKUP = "update-backup"
 
 
-def restore_commands(label: str, backup_dir: str = "update-backup") -> list[str]:
+def staging(layout: str) -> Path:
+    """Where a restore stages the back-up's settings: `/out` (a tmpfs of the old `admin`
+    service), or the one-off container's own tmpfs in the two-container form (`/out` is on
+    the read-only root there and holds the mount of PostgreSQL's password)."""
+    return safepaths.RESTORE_STAGING_TWO if layout == LAYOUT_TWO else STAGING
+
+
+def restore_commands(
+    label: str, backup_dir: str = UPDATE_BACKUP, *, layout: str = "services"
+) -> list[str]:
     """The three commands of the way back (or a restore): stop, restore, start again.
 
     One source for the sentence `init` prints after a failed update and for
     docs/SELFHOST.md (a test compares them). `backup_dir` is where the back-up is: the
-    volume `update-backup` for the emergency back-up of an update without a back-up folder."""
+    volume `update-backup` for the emergency back-up of an update without a back-up folder
+    (empty: the back-up folder the compose file mounts). `label` empty: the newest run."""
+    if layout == LAYOUT_TWO:
+        mount = f" -v {backup_dir}:/backup" if backup_dir else ""
+        run = " ".join(part for part in ("restore_install", label, "--replace") if part)
+        return [STOP_COMMAND_TWO, f"{COMMAND_TWO}{mount} brievie {run}", START_COMMAND_TWO]
     return [
         STOP_COMMAND,
         f"BRIEVIE_BACKUP_DIR={backup_dir} {COMMAND} {label} --replace",
@@ -75,16 +99,25 @@ def run(
     replace: bool,
     say: Callable[[str], None],
     complain: Callable[[str], None],
+    layout: str = "services",
 ) -> int:
     """0: restored and checked; 1: refused or failed (the sentence says what; before the
-    database is reset nothing has changed)."""
+    database is reset nothing has changed). `layout` picks the commands the sentences name."""
     if steps.open_sessions():
-        complain(
-            _(
-                "Brievie draait nog. Stop eerst de services die de database gebruiken: "
-                "docker compose stop api worker intake keeper caddy. Er is niets veranderd."
+        if layout == LAYOUT_TWO:
+            complain(
+                _(
+                    "Brievie draait nog. Stop het eerst: docker compose stop brievie. "
+                    "Er is niets veranderd."
+                )
             )
-        )
+        else:
+            complain(
+                _(
+                    "Brievie draait nog. Stop eerst de services die de database gebruiken: "
+                    "docker compose stop api worker intake keeper caddy. Er is niets veranderd."
+                )
+            )
         return 1
     if steps.has_data() and not replace:
         complain(
@@ -124,7 +157,8 @@ def run(
 def remove_staging(directory: Path) -> int:
     """Remove the files a restore left in its staging folder, and nothing else.
 
-    Refuses (`unsafe_path`) any folder but `/out` or one in the test root, a link, and
+    Refuses (`unsafe_path`) any folder but `/out`, `/run/restore` or one in the test root,
+    a link, and
     every entry that is not a regular file of the fixed list; returns how many it removed.
     """
     safepaths.out_dir_rule(directory)

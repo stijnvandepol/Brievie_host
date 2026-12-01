@@ -168,6 +168,9 @@ disk is plugged in and mounted; only a destination that was never set up needs
 Restoring needs a terminal on the machine. On a Synology that means SSH, or the task
 scheduler running the command.
 
+This section is about `./brievie`. With a compose file alone see section 24, "Restoring"
+(the nine-service file and the two-container file each have their three commands there).
+
 **On a new machine**
 
 1. Put Brievie on the new machine (`git clone`), but **do not start it**:
@@ -995,6 +998,30 @@ folder (a network disk with `root_squash`) also stops `init-secrets`: it never m
 without knowing there is no data. That is also the
 way back when the volume `secrets` is lost. `restore_install` makes no safety back-up of what it
 replaces: make a back-up first if the data is worth anything.
+
+**The two-container file** (`brievie` and `postgres`; not published yet) has one service to
+stop, and the restore runs as a one-off in the same image. It refuses while `brievie` still runs
+(it holds a database session). Back-up folder mounted at `/backup`, one by one:
+
+```
+docker compose stop brievie
+docker compose run --rm brievie restore_install --replace
+docker compose up -d
+```
+
+`up -d`, not `start`: on a new machine there is no container to start yet. A new machine: write
+the sheet's key file as above, then, before the first `up`,
+`docker compose run --rm --no-deps -v "$PWD/key.env:/import/env:ro" brievie import-keys /import/env`,
+then `docker compose up -d postgres`, the restore and `docker compose up -d`. The way back after an
+update that failed halfway, with the old version number back in the file (these are the commands
+`brievie` prints; the emergency back-up is in the volume `update-backup`, mounted at `/backup` for
+that one call; leave out `-v update-backup:/backup` when the back-up went to your own folder):
+
+```
+docker compose stop brievie
+docker compose run --rm -v update-backup:/backup brievie restore_install pre-update-<version> --replace
+docker compose up -d
+```
 
 ### Moving from a `./brievie` install
 

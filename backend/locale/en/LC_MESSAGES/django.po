@@ -2149,6 +2149,11 @@ msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
 #: apps/installer/prepare.py
 #, python-format
+msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s\nStaat je back-up in je eigen back-upmap (/backup)? Laat dan -v update-backup:/backup weg."
+msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s\nIs your backup in your own backup folder (/backup)? Then leave out -v update-backup:/backup."
+
+#: apps/installer/prepare.py
+#, python-format
 msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
 msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
 
@@ -2224,6 +2229,10 @@ msgstr "The new version could not be recorded. The database stays read-only; sta
 #, python-format
 msgid "Brievie %(version)s is klaar om te starten."
 msgstr "Brievie %(version)s is ready to start."
+
+#: apps/installer/restore_install.py
+msgid "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
+msgstr "Brievie is still running. Stop it first: docker compose stop brievie. Nothing has changed."
 
 #: apps/installer/restore_install.py
 msgid "Brievie draait nog. Stop eerst de services die de database gebruiken: docker compose stop api worker intake keeper caddy. Er is niets veranderd."

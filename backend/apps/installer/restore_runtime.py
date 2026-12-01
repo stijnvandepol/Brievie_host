@@ -26,6 +26,14 @@ from apps.installer.runtime import _passwords, _superuser_connect
 
 AUTHORITY_TARGET = Path("/caddy-data/caddy/pki/authorities/local")
 VAULT = Path("/run/brievie")
+# The two-container form: the vault itself, root's (the one-off runs as root).
+VAULT_TWO = Path("/vault")
+
+
+def vault_for(layout: str) -> Path:
+    """Where the installation id of this machine is read: the old admin container mounts
+    the vault at /run/brievie; in the two-container form it is /vault."""
+    return VAULT_TWO if layout == restore_install.LAYOUT_TWO else VAULT
 
 
 def _guard(error: BackupError) -> StepError:
@@ -45,6 +53,8 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
     passwords: Passwords = _passwords(environ)
     names = Names()
     manifest = Path(settings.BRIEVIE_BACKUP_CONFIG_DIR) / MANIFEST_NAME
+    layout = str(settings.BRIEVIE_LAYOUT)
+    staging = restore_install.staging(layout)
 
     def open_sessions() -> int:
         try:
@@ -88,7 +98,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
                 master_key_hex=str(settings.BRIEVIE_MASTER_KEY),
                 separate_password=_separate_password(),
                 backup_dir_host=None,
-                out_dir=restore_install.STAGING,
+                out_dir=staging,
                 out_owner=None,
             )
         except BackupError as error:
@@ -132,9 +142,9 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
     def adopt_id() -> None:
         try:
             init_secrets.adopt_installation_id(
-                VAULT,
+                vault_for(layout),
                 Path(settings.BRIEVIE_BACKUP_CONFIG_DIR),
-                ownership.owner_of(ownership.BACKUP_CONFIG, str(settings.BRIEVIE_LAYOUT)),
+                ownership.owner_of(ownership.BACKUP_CONFIG, layout),
             )
         except init_secrets.InitSecretsError as error:
             raise StepError(error.sentence()) from None
@@ -164,7 +174,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
     def clean_staging() -> None:
         # The folder is a tmpfs of the one-off container; it goes with the container.
         with contextlib.suppress(BackupError, OSError):
-            restore_install.remove_staging(restore_install.STAGING)
+            restore_install.remove_staging(staging)
 
     return Steps(
         open_sessions=open_sessions,
