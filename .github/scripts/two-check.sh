@@ -510,12 +510,14 @@ owners_fill_old_form() {
     printf keep > "$K/keep"
     chown -R 10001:10001 "$D" "$A" "$B" "$U" "$K"
     chown -R 0:0 "$C"
-    find "$D" -type d -exec chmod 0755 {} +
+    # Five digits: GNU chmod keeps the setgid bit of a directory for a four-digit mode.
+    find "$D" -type d -exec chmod 00755 {} +
     find "$D" -type f -exec chmod 0600 {} +
     chmod 4755 "$D/ws1/marked"
-    chmod 0700 "$A" && chmod 0600 "$A/root.crt" "$A/root.key"
-    chmod 0755 "$C" && chmod 6755 "$C/caddy/tool" && chmod 0600 "$C/caddy/pki/authorities/local/root.key"
-    chmod 0750 "$K" && chmod 0600 "$K/keep"
+    chmod 00700 "$A" && chmod 0600 "$A/root.crt" "$A/root.key"
+    chmod 00755 "$C" && chmod 6755 "$C/caddy/tool" && chmod 0600 "$C/caddy/pki/authorities/local/root.key"
+    chmod 00755 "$U" "$U/restic" "$U/restic/data"
+    chmod 00750 "$K" && chmod 0600 "$K/keep"
   '
 }
 
