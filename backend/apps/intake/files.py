@@ -13,7 +13,7 @@ from apps.common.privacy import mask_bsns
 from apps.documents.jpeg import jpeg_size
 from apps.intake import sandbox
 from apps.intake.parsers import MAX_IMAGE_PIXELS
-from apps.intake.sandbox import IsolationError
+from apps.intake.sandbox import IsolationError, ParserUnavailableError
 
 ORIGINAL_NAME_MAX = 200
 PAGE_COUNT_TIMEOUT = 5.0
@@ -31,9 +31,13 @@ class FileKind(StrEnum):
     PNG = "png"
 
 
+PARSER_UNAVAILABLE = "parser_unavailable"
+
+
 class FileRefusedError(Exception):
     """`code`: file_type_not_supported, file_too_large, too_many_pages, file_encrypted,
-    file_unreadable or image_too_large."""
+    file_unreadable or image_too_large; `parser_unavailable` when the parser process is away
+    or busy (two-container form): not the file's fault, try again later."""
 
     def __init__(self, code: str) -> None:
         super().__init__(code)
@@ -99,6 +103,8 @@ def pdf_page_count(data: bytes, *, timeout: float = PAGE_COUNT_TIMEOUT) -> int:
         raise FileRefusedError(
             code if code in {"file_encrypted", "file_unreadable"} else "file_unreadable"
         ) from None
+    except ParserUnavailableError:
+        raise FileRefusedError(PARSER_UNAVAILABLE) from None
 
 
 def download_name(name: str, kind: "FileKind") -> str:
