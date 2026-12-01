@@ -1,8 +1,12 @@
+import os
+import stat
 from pathlib import Path
+from uuid import uuid4
 
 import pytest
 from pytest_django import Settings
 
+from apps.documents import export_files
 from apps.documents.storage import FileSystemStorage, default_storage
 
 
@@ -44,3 +48,61 @@ def test_default_storage_uses_the_configured_root(settings: Settings, tmp_path: 
     default_storage().write("a/b/1.page", b"x")
 
     assert (tmp_path / "docs" / "a" / "b" / "1.page").is_file()
+
+
+def _mode(path: Path) -> int:
+    return stat.S_IMODE(path.stat().st_mode)
+
+
+def test_in_the_two_container_form_files_are_0660_in_2770_directories(
+    settings: Settings,
+) -> None:
+    # Three uids write the tree (api, worker, intake) and the keeper reads it, all through
+    # the group `data` (spec S 3.3): the mode comes from the ownership rule, not the umask.
+    settings.BRIEVIE_LAYOUT = "two"
+    root = Path(settings.BRIEVIE_STORAGE_ROOT)
+    root.mkdir()
+    root.chmod(0o2770)
+    old = os.umask(0o077)
+    try:
+        default_storage().write("ws/doc/1.page", b"x")
+        default_storage().write("ws/doc/1.page", b"y")
+    finally:
+        os.umask(old)
+
+    assert _mode(root / "ws") == 0o2770
+    assert _mode(root / "ws" / "doc") == 0o2770
+    assert _mode(root / "ws" / "doc" / "1.page") == 0o660
+    assert (root / "ws" / "doc" / "1.page").read_bytes() == b"y"
+
+
+def test_in_the_old_form_files_stay_private(settings: Settings) -> None:
+    settings.BRIEVIE_LAYOUT = "services"
+    root = Path(settings.BRIEVIE_STORAGE_ROOT)
+
+    default_storage().write("ws/doc/1.page", b"x")
+
+    assert _mode(root / "ws" / "doc" / "1.page") == 0o600
+
+
+@pytest.mark.parametrize(
+    ("layout", "file_mode", "directory_mode"),
+    [("two", 0o660, 0o2770), ("services", 0o600, 0o700)],
+)
+def test_an_export_file_has_the_modes_of_its_form(
+    settings: Settings, layout: str, file_mode: int, directory_mode: int
+) -> None:
+    # The worker makes an export, the api serves it: in the two-container form those are
+    # two uids that share the group `data`.
+    settings.BRIEVIE_LAYOUT = layout
+    path = export_files.export_root() / str(uuid4()) / f"{uuid4()}.sealed"
+    old = os.umask(0o077)
+    try:
+        with export_files.open_export_for_write(path) as handle:
+            handle.write(b"sealed")
+    finally:
+        os.umask(old)
+
+    assert _mode(path) == file_mode
+    assert _mode(path.parent) == directory_mode
+    assert _mode(export_files.export_root()) == directory_mode

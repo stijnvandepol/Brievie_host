@@ -560,18 +560,29 @@ jobs:
       # model of T1 and T3 is checked on the real services in two-stack (plan T6).
       - name: Never a key over existing data (database without vault; no pgdata mount)
         run: .github/scripts/two-check.sh refusals brievie/brievie:ci
+      # Plan T4: volumes of the old form (uid 10001) get each process's owner; a pass that
+      # stopped halfway (the kernel refuses the documents root) starts no service, the next
+      # start finishes it, the one after changes nothing.
+      - name: Owners of the volumes, a stopped pass finished by the next start
+        run: .github/scripts/two-check.sh owners brievie/brievie:ci
       - name: Container log on failure
         if: failure()
         # The log holds counts and sentences only; compose-secrets-check.sh two asserts it
         # holds no vault value.
         run: |
-          for name in two-proof two-refuse two-nopg; do
+          for name in two-proof two-refuse two-nopg two-owners; do
             echo "== $name"; docker logs "$name" 2>&1 | tail -n 60 || true
           done
       - name: Stop
         if: always()
         run: |
-          docker rm --force two-proof two-refuse two-nopg || true
+          docker rm --force two-proof two-refuse two-nopg two-owners || true
+          root=$(docker volume inspect --format '{{.Mountpoint}}' two-owners-documents 2>/dev/null || true)
+          if [ -n "$root" ]; then sudo chattr -i "$root" || true; fi
+          for volume in secrets secrets-postgres documents backup-config pgdata authority \
+            caddy-data update-backup backup; do
+            docker volume rm "two-owners-$volume" || true
+          done
           docker volume rm two-proof-secrets two-proof-secrets-postgres two-proof-documents \
             two-proof-backup-config two-proof-pgdata two-refuse-pgdata || true
           for name in two-refuse two-nopg; do

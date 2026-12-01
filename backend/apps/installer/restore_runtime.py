@@ -13,7 +13,7 @@ from apps.backup import restore, verify
 from apps.backup.errors import BackupError
 from apps.backup.manifest import MANIFEST_NAME
 from apps.common import crypto
-from apps.installer import init_secrets, restore_install
+from apps.installer import init_secrets, ownership, restore_install
 from apps.installer.database import (
     Connect,
     DatabaseSetupError,
@@ -26,7 +26,6 @@ from apps.installer.runtime import _passwords, _superuser_connect
 
 AUTHORITY_TARGET = Path("/caddy-data/caddy/pki/authorities/local")
 VAULT = Path("/run/brievie")
-OWNER = (10001, 10001)
 
 
 def _guard(error: BackupError) -> StepError:
@@ -133,7 +132,9 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
     def adopt_id() -> None:
         try:
             init_secrets.adopt_installation_id(
-                VAULT, Path(settings.BRIEVIE_BACKUP_CONFIG_DIR), OWNER
+                VAULT,
+                Path(settings.BRIEVIE_BACKUP_CONFIG_DIR),
+                ownership.owner_of(ownership.BACKUP_CONFIG, str(settings.BRIEVIE_LAYOUT)),
             )
         except init_secrets.InitSecretsError as error:
             raise StepError(error.sentence()) from None
