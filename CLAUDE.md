@@ -49,12 +49,35 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   or log line holds it. It is sealed with its workspace and address in the AAD
   (`_key_aad`) and opens nowhere else.
 - No new dependency without a line in `docs/DECISIONS.md`.
-- A compose-only install (`deploy/compose/docker-compose.yml`, published images, no checkout)
-  keeps every secret as a file in a volume: a secret setting `X` also reads `X_FILE`
-  (`apps.common.secrets`; `X` wins). Each service's volume holds only its own files (the keeper
-  no master key, the api no superuser or owner password). `init` (`manage.py prepare_server`)
-  runs the version gate (`apps.updates.gate`) before anything changes. `deploy/docker-compose.yml`
-  and the compose file stay equal (`tests/test_compose_parity.py`).
+- The install is the two-container file `deploy/brievie/docker-compose.yml` (`brievie` and
+  stock `postgres:18`; image `deploy/Dockerfile.brievie`, `BRIEVIE_LAYOUT=two`; spec
+  `docs/superpowers/specs/2026-12-01-twee-containers-design.md`). Every secret is a file: a
+  secret setting `X` also reads `X_FILE` (`apps.common.secrets`; `X` wins). The keys live in
+  one vault (volume `secrets` at `/vault`, root only) and each process gets only its own files
+  in memory under `/run/brievie/keys/<process>` (the keeper no master key, the api no
+  superuser or owner password, the parser, caddy and publish none); a new process needs a key
+  list and an env list (`deploy/brievie/env/<process>`) or a test fails.
+- `entry` (`apps.installer.entry`) checks `BRIEVIE_COMPOSE_REVISION` against
+  `gate.ACCEPTED_REVISIONS` before it makes a key or changes an owner; then the key step (in a
+  child without sockets), the check as `init`, the emergency back-up as `keeper`, the
+  ownership pass, the old-key wipe, and only then s6. A refusal leaves the container up and
+  idle with the Dutch reason in its log, never restarting. `init` (`manage.py prepare_server`)
+  runs the version gate (`apps.updates.gate`) before anything changes, in both forms.
+- Only `apps.installer.placement` writes the vault's owner and the key copies under
+  `/run/brievie/keys`; only `apps.installer.ownership` re-owns the volumes' trees (`PLAN`, at
+  every start and after a one-off; never `/backup`, `/scan` or `/run/backup-secrets`); only
+  `apps.installer.legacy_keys` removes the old key copies of the nine-service form (last in a
+  start, from a complete vault). One-off commands are the closed list of
+  `apps.installer.oneoff` (`restore_install`, `import-keys`, `manage`, `ownership`).
+- Every parse of a stranger's file goes through `apps.intake.sandbox`; in the two-container
+  form that is the `parser` process (no key, no group, `apps.common.nosocket` filter, fails
+  closed). There the api binds no TCP port: a unix socket only Caddy's uid opens, and it
+  believes Caddy's headers only from that uid (`SO_PEERCRED`).
+- Legacy until the next release (plan T14): `./brievie` (`deploy/docker-compose.yml`) and the
+  nine-service file (`deploy/compose/docker-compose.yml`). They stay equal
+  (`tests/test_compose_parity.py`) until they are removed, and get no new feature.
+  `./brievie move` prepares the move to two containers and changes nothing; `./brievie stop`
+  stops without removing a volume.
 - Apps of phase 1c: `people` (persons, name matching), `labels`, `rules` (engine, executor,
   presets) and `tasks`; `documents.organise` and `documents.suggestions` order post.
 - Only `apps.documents.organise` adds or removes a document's labels and addressees (it
