@@ -147,7 +147,9 @@ def test_the_two_restore_job_restores_a_nine_service_back_up_with_the_printed_li
     assert "run-as keeper python manage.py backup" in block
     assert "draait nog" in block
     assert "RestartCount" in block
-    assert "--wait" not in block.replace("NINE up -d --wait", "")
+    # Only the nine-service form waits with `up --wait`; the two-container form has its
+    # own health check (PostgreSQL restarts until brievie wrote its password).
+    assert "--wait" not in block.replace("$NINE up -d --wait --wait-timeout", "")
 
 
 def test_the_compose_update_job_proves_the_refusals_and_the_freeze() -> None:
