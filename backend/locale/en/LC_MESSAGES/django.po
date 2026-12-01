@@ -749,8 +749,8 @@ msgid "Op deze server maak je het herstelblad met ./brievie recovery-sheet."
 msgstr "On this server you make the recovery sheet with ./brievie recovery-sheet."
 
 #: apps/backup/errors.py
-msgid "De naam van een back-up van vóór het bijwerken ziet eruit als pre-update-0.3.0."
-msgstr "The name of a backup from before an update looks like pre-update-0.3.0."
+msgid "De naam van een back-up van vóór het bijwerken ziet eruit als pre-update-0.3.0, die van vóór het overnemen als pre-adopt-0.5.0."
+msgstr "The name of a backup from before an update looks like pre-update-0.3.0, one from before a takeover like pre-adopt-0.5.0."
 
 #: apps/backup/errors.py
 msgid "De noodback-up voor het bijwerken kon niet worden klaargezet."
