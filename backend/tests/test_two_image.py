@@ -113,18 +113,26 @@ def test_services_are_user_bundle_entries_not_the_deprecated_place() -> None:
     assert "COPY deploy/brievie/user-bundles.d/ /etc/s6-overlay/user-bundles.d/" in DOCKERFILE
 
 
-def test_every_service_drops_to_its_own_uid_and_groups() -> None:
+def test_every_service_drops_to_its_own_uid_groups_and_environment() -> None:
+    # run-as (apps.installer.entry.become) replaces the environment by the process's own and
+    # execs s6-applyuidgid with the uid, gid and groups of apps.common.ids.
     for service in (BRIEVIE / "s6-rc.d").iterdir():
         assert (service / "type").read_text().strip() == "longrun", service.name
         run = service / "run"
         assert run.stat().st_mode & 0o111, f"{service.name}/run is executable"
-        text = run.read_text()
-        process = service.name.removeprefix("probe-").upper()
-        assert ". /app/deploy/brievie/ids" in text
-        assert (
-            f'exec /command/s6-applyuidgid -u "${process}" -g "${process}" '
-            f'-G "${process}_GROUPS"' in text
-        ), service.name
+        lines = [line for line in run.read_text().splitlines() if line and line[0] != "#"]
+        process = service.name.removeprefix("probe-")
+        assert run.read_text().startswith("#!/bin/sh -e\n"), service.name
+        assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), service.name
+
+
+def test_run_as_is_the_entry_module_under_python_minus_i() -> None:
+    run_as = BRIEVIE / "run-as"
+    assert run_as.stat().st_mode & 0o111
+    text = run_as.read_text()
+    assert text.startswith("#!/opt/venv/bin/python -I\n")
+    assert "from apps.installer.entry import become" in text
+    assert "/command/s6-applyuidgid" in (ROOT / "backend/apps/installer/entry.py").read_text()
 
 
 # --- the numbers ---

@@ -1,0 +1,454 @@
+"""entry: the start of the brievie image, in its order (S 3.7). Files only under `tmp_path`.
+
+The key step really forks and runs `init_secrets` and `placement` on directories under
+`tmp_path` (with the test's own uid as every owner); everything that would start or replace
+a process is a recording fake.
+"""
+
+import dataclasses
+import os
+import stat
+from collections.abc import Mapping
+from pathlib import Path
+
+import pytest
+
+from apps.common import ids
+from apps.installer import entry, placement
+from apps.installer.init_secrets import VAULT_NAMES, Layout
+
+OWNER = (os.getuid(), os.getgid())
+ROOT = Path(__file__).resolve().parents[2]
+LISTS = ROOT / "deploy" / "brievie" / "env"
+
+
+@pytest.fixture(autouse=True)
+def _database() -> None:
+    """Overrides the suite's database fixture: these tests use files only."""
+
+
+@pytest.fixture(scope="session", autouse=True)
+def _test_role_is_subject_to_rls() -> None:
+    """Overrides the suite's session check: no database is used here."""
+
+
+def make_layout(root: Path) -> Layout:
+    for name in ("vault", "backup-config", "documents", "postgres"):
+        (root / name).mkdir()
+    return Layout(
+        vault=root / "vault",
+        out={"postgres": root / "postgres"},
+        backup_config=root / "backup-config",
+        documents=root / "documents",
+        pgdata=None,
+        owners={"vault": OWNER, "backup_config": OWNER, "postgres": OWNER},
+    )
+
+
+def files_under(root: Path) -> set[str]:
+    return {str(p.relative_to(root)) for p in root.rglob("*") if not p.is_dir()}
+
+
+class Recorder:
+    """The steps of `main` that start or replace something, recorded."""
+
+    def __init__(self, *, refusal: str = "", key_result: str = entry.KEY_STEP_OK) -> None:
+        self.calls: list[str] = []
+        self.refusal = refusal
+        self.key_result = key_result
+        self.states: list[str] = []
+        self.exec_environment: dict[str, str] = {}
+        self.exec_argv: list[str] = []
+
+    def steps(self) -> entry.Steps:
+        def revision_refusal(revision: int, accepted: frozenset[int]) -> str:
+            self.calls.append(f"revision:{revision}")
+            return self.refusal
+
+        def key_step(environ: Mapping[str, str]) -> str:
+            self.calls.append("key_step")
+            return self.key_result
+
+        def write_environments(environ: Mapping[str, str]) -> int:
+            self.calls.append("write_environments")
+            return 0
+
+        def write_state(text: str) -> None:
+            self.calls.append("write_state")
+            self.states.append(text)
+
+        def say(code: str, environ: Mapping[str, str]) -> None:
+            self.calls.append(f"say:{code}")
+
+        def drop(keep: frozenset[int]) -> None:
+            assert keep == entry.SUPERVISOR_CAPABILITIES
+            self.calls.append("drop_capabilities")
+
+        def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+            self.calls.append(f"exec:{path}")
+            self.exec_argv = argv
+            self.exec_environment = environment
+
+        return entry.Steps(
+            revision_refusal=revision_refusal,
+            key_step=key_step,
+            write_environments=write_environments,
+            write_state=write_state,
+            say=say,
+            drop_capabilities=drop,
+            execve=execve,
+            execvpe=execve,
+        )
+
+
+ENVIRON = {
+    "BRIEVIE_COMPOSE_REVISION": "2",
+    "PATH": "/opt/venv/bin:/usr/bin:/bin",
+    "S6_READ_ONLY_ROOT": "1",
+    "BRIEVIE_SETUP_TOKEN": "planted-setup-token-0123456789",
+    "BRIEVIE_BACKUP_REST_PASSWORD": "planted-rest-password-0123456789",
+}
+
+
+# --- the order -------------------------------------------------------------------------
+
+
+def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> None:
+    recorder = Recorder()
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.calls == [
+        "revision:2",
+        "key_step",
+        "write_environments",
+        "write_state",
+        "drop_capabilities",
+        f"exec:{entry.SUPERVISOR}",
+    ]
+    assert recorder.states == ["ok"]
+
+
+def test_the_supervisor_sees_nothing_of_the_users_file() -> None:
+    recorder = Recorder()
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.exec_argv == [entry.SUPERVISOR]
+    assert recorder.exec_environment == {
+        "PATH": ENVIRON["PATH"],
+        "S6_READ_ONLY_ROOT": "1",
+    }
+
+
+def test_a_revision_of_1_stops_before_the_key_step() -> None:
+    recorder = Recorder(refusal="compose_too_old")
+    entry.main([], {**ENVIRON, "BRIEVIE_COMPOSE_REVISION": "1"}, recorder.steps())
+    assert "key_step" not in recorder.calls
+    assert "write_environments" not in recorder.calls
+    assert recorder.calls[:2] == ["revision:1", "say:compose_too_old"]
+    assert recorder.states == ["refused:compose_too_old"]
+    # It still becomes the supervisor, with nothing enabled (S 6.3: no restart loop).
+    assert recorder.calls[-2:] == ["drop_capabilities", f"exec:{entry.SUPERVISOR}"]
+
+
+def test_a_revision_of_1_never_calls_init_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
+    from apps.installer import init_secrets
+
+    def spy(*args: object, **kwargs: object) -> None:
+        raise AssertionError("init_secrets.run was called")
+
+    monkeypatch.setattr(init_secrets, "run", spy)
+    recorder = Recorder()
+    steps = dataclasses.replace(
+        recorder.steps(), revision_refusal=entry.revision_refusal, key_step=entry.key_step
+    )
+    entry.main([], {**ENVIRON, "BRIEVIE_COMPOSE_REVISION": "1"}, steps)
+    assert recorder.states == ["refused:compose_too_old"]
+
+
+@pytest.mark.parametrize(
+    ("value", "number"), [("2", 2), (" 2 ", 2), ("", 0), ("abc", 0), ("-2", 0), ("²", 0)]
+)
+def test_the_revision_is_a_plain_number_or_zero(value: str, number: int) -> None:
+    assert entry.compose_revision({"BRIEVIE_COMPOSE_REVISION": value}) == number
+    assert entry.compose_revision({}) == 0
+
+
+@pytest.mark.parametrize(
+    ("revision", "code"),
+    [(2, ""), (1, "compose_too_old"), (0, "compose_too_old"), (3, "compose_too_new")],
+)
+def test_the_image_accepts_revision_2_only(revision: int, code: str) -> None:
+    assert entry.revision_refusal(revision, entry.ACCEPTED_REVISIONS) == code
+
+
+def test_a_refused_key_step_writes_the_code_and_no_environment() -> None:
+    recorder = Recorder(key_result="data_without_keys")
+    entry.main([], ENVIRON, recorder.steps())
+    assert "write_environments" not in recorder.calls
+    assert recorder.states == ["refused:data_without_keys"]
+    assert recorder.calls[-1] == f"exec:{entry.SUPERVISOR}"
+
+
+def test_a_failed_key_step_is_a_failure_not_a_refusal() -> None:
+    recorder = Recorder(key_result="failed")
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["failed:keys"]
+
+
+def test_a_one_off_command_runs_after_the_key_step_without_the_supervisor() -> None:
+    recorder = Recorder()
+    entry.main(["python", "manage.py", "check"], ENVIRON, recorder.steps())
+    assert recorder.calls == ["revision:2", "key_step", "exec:python"]
+    assert recorder.exec_argv == ["python", "manage.py", "check"]
+
+
+def test_a_one_off_command_does_not_run_on_a_refusal() -> None:
+    recorder = Recorder(key_result="vault_unsafe")
+    assert entry.main(["python", "manage.py", "check"], ENVIRON, recorder.steps()) == 1
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+
+
+def test_a_capability_that_cannot_be_dropped_stops_the_start() -> None:
+    recorder = Recorder()
+    steps = recorder.steps()
+
+    def refuse(keep: frozenset[int]) -> None:
+        raise OSError("capset refused")
+
+    steps = dataclasses.replace(steps, drop_capabilities=refuse)
+    assert entry.main([], ENVIRON, steps) == 1
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+
+
+# --- the key step, for real, under tmp_path -------------------------------------------
+
+
+def no_chown(descriptor: int, uid: int, gid: int) -> None:
+    """The tests are not root; ownership is asserted in test_two_placement and two-proof."""
+
+
+def test_entry_makes_no_key_next_to_data(tmp_path: Path) -> None:
+    layout = make_layout(tmp_path)
+    (layout.documents / "ab").mkdir()
+    (layout.documents / "ab" / "page-1.sealed").write_bytes(b"sealed")
+    keys = tmp_path / "keys"
+    state = tmp_path / "run" / "state"
+    before = files_under(tmp_path)
+
+    def key_step(environ: Mapping[str, str]) -> str:
+        return entry.key_step(environ, layout=layout, keys_root=keys, chown=no_chown)
+
+    def write_state(text: str) -> None:
+        entry.write_state(text, state)
+
+    recorder = Recorder()
+    steps = dataclasses.replace(recorder.steps(), key_step=key_step, write_state=write_state)
+    entry.main([], ENVIRON, steps)
+
+    assert state.read_text() == "refused:data_without_keys\n"
+    assert files_under(tmp_path) - {"run/state"} == before
+    assert list(layout.vault.iterdir()) == []
+    assert not keys.exists()
+    assert "write_environments" not in recorder.calls
+
+
+def test_the_key_step_makes_the_vault_and_places_each_processs_keys(tmp_path: Path) -> None:
+    layout = make_layout(tmp_path)
+    keys = tmp_path / "keys"
+    assert entry.key_step({}, layout=layout, keys_root=keys, chown=no_chown) == "ok"
+
+    assert sorted(p.name for p in layout.vault.iterdir()) == sorted(VAULT_NAMES)
+    for name in VAULT_NAMES:
+        assert stat.S_IMODE((layout.vault / name).stat().st_mode) == 0o400
+    assert stat.S_IMODE(layout.vault.stat().st_mode) == 0o700
+    assert [p.name for p in (tmp_path / "postgres").iterdir()] == ["postgres_password"]
+    for process, names in placement.PROCESS_FILES.items():
+        assert sorted(p.name for p in (keys / process).iterdir()) == sorted(names)
+
+    # A second start makes no new key and places the same files.
+    vault = {n: (layout.vault / n).read_bytes() for n in VAULT_NAMES}
+    assert entry.key_step({}, layout=layout, keys_root=keys, chown=no_chown) == "ok"
+    assert {n: (layout.vault / n).read_bytes() for n in VAULT_NAMES} == vault
+
+
+def test_the_key_step_refuses_a_vault_file_others_may_read(tmp_path: Path) -> None:
+    layout = make_layout(tmp_path)
+    keys = tmp_path / "keys"
+    assert entry.key_step({}, layout=layout, keys_root=keys, chown=no_chown) == "ok"
+    (layout.vault / "master_key").chmod(0o440)
+    keys_after = tmp_path / "keys-again"
+    result = entry.key_step({}, layout=layout, keys_root=keys_after, chown=no_chown)
+    assert result == "vault_unsafe"
+    assert not keys_after.exists()
+
+
+def test_the_key_step_denies_sockets_before_anything_else(tmp_path: Path) -> None:
+    layout = make_layout(tmp_path)
+
+    def deny(scope: str) -> None:
+        assert scope == "all"
+        raise OSError("filter refused")
+
+    result = entry.key_step({}, layout=layout, keys_root=tmp_path / "k", chown=no_chown, deny=deny)
+    assert result == "failed"
+    assert list(layout.vault.iterdir()) == []
+
+
+def test_a_missing_vault_directory_is_a_refusal_with_its_code(tmp_path: Path) -> None:
+    layout = make_layout(tmp_path)
+    layout.vault.rmdir()
+    assert entry.key_step({}, layout=layout, keys_root=tmp_path / "k", chown=no_chown) == (
+        "directory_missing"
+    )
+
+
+# --- the environment per process -------------------------------------------------------
+
+
+def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
+    environ = {
+        **ENVIRON,
+        "BRIEVIE_HOSTNAME": "brievie.test",
+        "DEBUG": "false",
+        "LANG": "C.UTF-8",
+        "PYTHONUNBUFFERED": "1",
+        "BRIEVIE_LAYOUT": "two",
+        "BRIEVIE_STRICT_SECRET_FILES": "false",
+        "SECRET_KEY": "a-plain-key-that-must-reach-nobody-0123456789",
+        "SECRET_KEY_FILE": "/somewhere/else",
+    }
+    api = entry.environment_for("api", environ, lists=LISTS)
+    assert api["BRIEVIE_SETUP_TOKEN"] == ENVIRON["BRIEVIE_SETUP_TOKEN"]
+    assert api["BRIEVIE_HOSTNAME"] == "brievie.test"
+    assert api["DEBUG"] == "false"
+    # The fixed values win over the container's.
+    assert api["BRIEVIE_STRICT_SECRET_FILES"] == "true"
+    assert api["SECRET_KEY_FILE"] == "/run/brievie/keys/api/secret_key"
+    assert api["BRIEVIE_MASTER_KEY_FILE"] == "/run/brievie/keys/api/master_key"
+    assert "SECRET_KEY" not in api
+    assert "BRIEVIE_BACKUP_REST_PASSWORD" not in api
+    assert "S6_READ_ONLY_ROOT" not in api
+    assert set(api) <= entry.allowed_names("api", lists=LISTS)
+
+    keeper = entry.environment_for("keeper", environ, lists=LISTS)
+    assert keeper["BRIEVIE_BACKUP_REST_PASSWORD"] == ENVIRON["BRIEVIE_BACKUP_REST_PASSWORD"]
+    assert "BRIEVIE_SETUP_TOKEN" not in keeper
+    assert "BRIEVIE_MASTER_KEY_FILE" not in keeper
+
+    parser = entry.environment_for("parser", environ, lists=LISTS)
+    assert parser == {"PATH": ENVIRON["PATH"], "LANG": "C.UTF-8"}
+
+    for process in placement.PROCESS_FILES:
+        environment = entry.environment_for(process, environ, lists=LISTS)
+        assert "SECRET_KEY" not in environment, process
+        if process != "api":
+            assert "BRIEVIE_SETUP_TOKEN" not in environment, process
+        if process != "keeper":
+            assert "BRIEVIE_BACKUP_REST_PASSWORD" not in environment, process
+
+
+def test_an_environment_survives_the_file_exactly() -> None:
+    environment = {"A": "with = and spaces", "B": "", "C": "line\nbreak", "D": "ü"}
+    data = entry.encode_environment(environment)
+    assert entry.decode_environment(data, frozenset(environment)) == environment
+    assert entry.decode_environment(b"", frozenset()) == {}
+
+
+def test_a_name_outside_the_list_is_refused_when_read() -> None:
+    data = entry.encode_environment({"A": "1", "SECRET_KEY": "x"})
+    with pytest.raises(entry.EnvironmentListError):
+        entry.decode_environment(data, frozenset({"A"}))
+
+
+def test_the_environment_files_are_roots_alone(tmp_path: Path) -> None:
+    root = tmp_path / "run" / "env"
+    assert entry.write_environments(ENVIRON, root=root, lists=LISTS) == len(placement.PROCESS_FILES)
+    assert stat.S_IMODE(root.stat().st_mode) == 0o700
+    assert sorted(p.name for p in root.iterdir()) == sorted(placement.PROCESS_FILES)
+    for process in placement.PROCESS_FILES:
+        assert stat.S_IMODE((root / process).stat().st_mode) == 0o400
+        assert entry.read_environment(process, root=root, lists=LISTS) == (
+            entry.environment_for(process, ENVIRON, lists=LISTS)
+        )
+
+
+def test_an_environment_file_others_may_read_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "env"
+    entry.write_environments(ENVIRON, root=root, lists=LISTS)
+    (root / "api").chmod(0o440)
+    with pytest.raises(entry.EnvironmentListError):
+        entry.read_environment("api", root=root, lists=LISTS)
+
+
+def test_an_environment_file_that_is_a_link_is_refused(tmp_path: Path) -> None:
+    root = tmp_path / "env"
+    entry.write_environments(ENVIRON, root=root, lists=LISTS)
+    root.chmod(0o700)
+    (root / "worker").unlink()
+    os.symlink(root / "api", root / "worker")
+    with pytest.raises(entry.EnvironmentListError):
+        entry.read_environment("worker", root=root, lists=LISTS)
+
+
+# --- becoming a process ----------------------------------------------------------------
+
+
+def test_become_execs_s6_applyuidgid_with_the_processs_ids_and_environment(
+    tmp_path: Path,
+) -> None:
+    root = tmp_path / "env"
+    state = tmp_path / "state"
+    entry.write_environments(ENVIRON, root=root, lists=LISTS)
+    entry.write_state("ok", state)
+    seen: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+        seen.append((path, argv, environment))
+
+    entry.become("api", ["/app/x", "y"], state=state, root=root, lists=LISTS, execve=execve)
+    row = ids.PROCESSES["api"]
+    path, argv, environment = seen[0]
+    assert path == entry.APPLYUIDGID
+    assert argv == [
+        entry.APPLYUIDGID,
+        "-u",
+        str(row.uid),
+        "-g",
+        str(row.gid),
+        "-G",
+        ",".join(str(g) for g in (row.gid, *row.groups)),
+        "/app/x",
+        "y",
+    ]
+    assert environment == entry.environment_for("api", ENVIRON, lists=LISTS)
+
+
+@pytest.mark.parametrize("text", ["refused:compose_too_old", "failed:keys", ""])
+def test_become_idles_without_environment_when_the_start_was_not_ok(
+    tmp_path: Path, text: str
+) -> None:
+    state = tmp_path / "state"
+    if text:
+        entry.write_state(text, state)
+    seen: list[tuple[list[str], dict[str, str]]] = []
+
+    def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+        seen.append((argv, environment))
+
+    entry.become("api", ["/app/x"], state=state, root=tmp_path / "none", lists=LISTS, execve=execve)
+    argv, environment = seen[0]
+    assert argv[-2:] == list(entry.IDLE)
+    assert argv[:2] == [entry.APPLYUIDGID, "-u"]
+    assert environment == {}
+
+
+@pytest.mark.parametrize("process", ["entry", "nobody", ""])
+def test_become_refuses_a_process_that_is_not_started(process: str) -> None:
+    with pytest.raises(entry.EnvironmentListError):
+        entry.command(process, ["/bin/true"])
+
+
+def test_the_state_is_readable_by_every_process(tmp_path: Path) -> None:
+    state = tmp_path / "run" / "state"
+    entry.write_state("refused:data_without_keys", state)
+    assert stat.S_IMODE(state.stat().st_mode) == 0o644
+    assert entry.read_state(state) == "refused:data_without_keys"
+    assert entry.read_state(tmp_path / "missing") == ""
