@@ -1570,7 +1570,6 @@ jobs:
       run:
         shell: bash
     env:
-      COMPOSE_FILE: deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml:${{ runner.temp }}/backup.override.yml
       BRIEVIE_HOSTNAME: localhost
     steps:
       - name: Only on a GitHub-hosted runner
@@ -1609,6 +1608,8 @@ jobs:
           echo "BRIEVIE_BACKUP_DIR=$RUNNER_TEMP/backup" >> "$GITHUB_ENV"
           printf 'services:\n  brievie:\n    volumes:\n      - %s:/backup\n' "$RUNNER_TEMP/backup" \
             > "$RUNNER_TEMP/backup.override.yml"
+          # The two-container form's files for every later `docker compose`.
+          echo "COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml:$RUNNER_TEMP/backup.override.yml" >> "$GITHUB_ENV"
       - name: The nine-service form starts, is seeded and makes a back-up
         run: |
           set -euo pipefail
@@ -1709,10 +1710,9 @@ jobs:
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
       - name: The way back's line reads a back-up in the volume update-backup
         # Without the job's folder at /backup: the printed line mounts the volume there.
-        env:
-          COMPOSE_FILE: deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml
         run: |
           set -euo pipefail
+          export COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml
           docker run --rm --user 0 --network none -v "$RUNNER_TEMP/backup:/from:ro" \
             -v brievie_update-backup:/to --entrypoint cp brievie/backend:ci -a /from/. /to/
           docker compose stop brievie

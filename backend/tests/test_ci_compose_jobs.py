@@ -132,7 +132,7 @@ def test_the_two_restore_job_restores_a_nine_service_back_up_with_the_printed_li
     assert "/deploy/compose/docker-compose.yml" in block
     assert "--profile admin run --rm admin python manage.py backup" in block
     # The two-container form, from its own files; the sheet's key is imported first.
-    assert "COMPOSE_FILE: deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml" in block
+    assert "COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml" in block
     assert "brievie import-keys /import/env" in block
     assert block.index("import-keys") < block.index("restore_install")
     # The lines SELFHOST prints, as typed (COMPOSE_FILE names the files).
