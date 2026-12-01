@@ -28,6 +28,7 @@ from django.utils.translation import gettext_lazy
 
 from apps.backup import safepaths
 from apps.backup.errors import BackupError
+from apps.common import ids
 from apps.common import secrets as secret_files
 
 VAULT_NAMES = (
@@ -159,8 +160,11 @@ class Layout:
     out: Mapping[str, Path]
     backup_config: Path
     documents: Path
-    pgdata: Path
-    # (uid, gid) per "vault" and per role.
+    # None where PostgreSQL's data is not mounted (the two-container form: the vault and
+    # the documents live in `brievie`, the database in `postgres`).
+    pgdata: Path | None
+    # (uid, gid) per "vault" and per role; "backup_config" for the installation id there
+    # (the vault's owner when absent).
     owners: Mapping[str, tuple[int, int]]
 
 
@@ -265,9 +269,17 @@ def _has_files(root: Path) -> bool:
 def data_exists(layout: Layout, backup_config_id: str | None) -> bool:
     return (
         backup_config_id is not None
-        or _has_pg_version(layout.pgdata)
+        or (layout.pgdata is not None and _has_pg_version(layout.pgdata))
         or _has_files(layout.documents)
     )
+
+
+def _has_database(layout: Layout, data: bool) -> bool:
+    """Whether a database exists. Where its data is not mounted, any data counts: the
+    documents and the installation id are never there without one."""
+    if layout.pgdata is None:
+        return data
+    return _has_pg_version(layout.pgdata)
 
 
 # --- values -----------------------------------------------------------------------
@@ -383,7 +395,7 @@ def _run(
         # An existing database keeps the superuser password it was made with: minting a new
         # one here would never fit it, and the next import would then differ from the vault.
         if (
-            _has_pg_version(layout.pgdata)
+            _has_database(layout, data)
             and "postgres_password" not in import_values
             and "postgres_password" not in present
         ):
@@ -417,7 +429,8 @@ def _run(
         if name in created:
             _write(vault, name, values[name], layout.owners["vault"])
     if config_id is None:
-        _write(config, INSTALLATION_ID_NAME, values["installation_id"], layout.owners["vault"])
+        config_owner = layout.owners.get("backup_config", layout.owners["vault"])
+        _write(config, INSTALLATION_ID_NAME, values["installation_id"], config_owner)
 
     placed = removed = 0
     for role, descriptor in out.items():
@@ -492,6 +505,23 @@ CONTAINER_LAYOUT = Layout(
     owners={"vault": (10001, 10001), "postgres": (999, 999), "api": (10001, 10001),
             "keeper": (10001, 10001), "init": (10001, 10001), "intake": (10001, 10001)},
 )  # fmt: skip
+
+# The two-container form (spec S 3.4, 3.7): the vault belongs to root, only PostgreSQL's
+# password is written to a volume (the stock image reads it from a file); every process's
+# own keys are placed in memory by `placement.place`. The installation id in the back-up's
+# settings stays the keeper's (it reads it on every back-up).
+CONTAINER_LAYOUT_TWO = Layout(
+    vault=Path("/vault"),
+    out={"postgres": Path("/out/postgres")},
+    backup_config=Path("/data/backup-config"),
+    documents=Path("/data/documents"),
+    pgdata=None,
+    owners={
+        "vault": (0, 0),
+        "backup_config": (ids.KEEPER, ids.KEEPER),
+        "postgres": (ids.POSTGRES, ids.POSTGRES),
+    },
+)
 
 
 MAX_IMPORT_BYTES = 256 * 1024

@@ -1,0 +1,10 @@
+# The variables worker gets from the container's environment (spec S 3.5); nothing else.
+# Fixed values (the image's, the key files, strict secret files) come from entry.py.
+BRIEVIE_AI_AUTOPILOT_ALLOWED
+BRIEVIE_AUDIT_RETENTION_DAYS
+BRIEVIE_COMPOSE_REVISION
+BRIEVIE_HOSTNAME
+BRIEVIE_REQUIRE_SECOND_FACTOR
+BRIEVIE_SECOND_FACTOR_GRACE_DAYS
+BRIEVIE_SESSION_IDLE_DAYS
+BRIEVIE_SESSION_MAX_DAYS

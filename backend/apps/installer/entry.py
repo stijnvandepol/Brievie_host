@@ -1,18 +1,42 @@
 """The first process of the brievie image (spec S 3.7), started by `deploy/brievie/entry`.
 
-It runs as root with the container's six capabilities, before any other process exists. In
-plan T1 it only gives three of them up and starts the supervisor (s6-overlay's `/init`, which
-stays PID 1); later tasks put the key step, the check, the back-up and the ownership step
-before that.
+It runs as root with the container's six capabilities, before any other process exists:
 
-Pure standard library (`ctypes` for `prctl` and `capset`): it is imported without Django,
-under `python -I`, and by `.github/scripts/two-check.sh` inside the container.
+1. the compose file's revision (no key is made for a wrong file);
+2. the key step, in a forked child that first forbids itself every socket (`deny_sockets`,
+   T5): `init_secrets` makes what is missing, the vault goes to root and each process's own
+   keys are placed in memory (`placement`). This process never reads a key itself;
+3. each process's environment, from its closed list (`deploy/brievie/env/<process>`), to a
+   file only root reads (`/run/brievie/env/<process>`); the container's environment does
+   not reach the supervisor;
+4. it gives up three capabilities and becomes the supervisor (s6-overlay's `/init`).
+
+A refusal writes `refused:<code>` to `/run/brievie/state` and still starts the supervisor,
+whose services then stay idle (`become`), so `restart: unless-stopped` does not run the
+step again every few seconds (S 6.3). Later tasks put the check, the back-up, the ownership
+and the legacy wipe between steps 2 and 3.
+
+Importable without Django (`ctypes` for `prctl` and `capset`): `.github/scripts/two-check.sh`
+imports it inside the container, and `deploy/brievie/run-as` runs `become` for every
+service. Only the key step's child and `say` import Django, lazily. Nothing here prints a
+value of a key or a setting: codes, counts and Dutch sentences only.
 """
 
+import contextlib
 import ctypes
 import os
+import stat
 import sys
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
+from dataclasses import dataclass
+from pathlib import Path
+from typing import TYPE_CHECKING
+
+from apps.common import ids
+from apps.installer import placement
+
+if TYPE_CHECKING:  # init_secrets imports Django; only the key step's child loads it
+    from apps.installer.init_secrets import Layout
 
 CAP_KILL = 5
 CAP_SETGID = 6
@@ -116,13 +140,467 @@ def drop_capabilities(keep: frozenset[int]) -> None:
         raise OSError("inheritable, ambient or no_new_privs not as asked")
 
 
-def main(argv: Sequence[str], environ: Mapping[str, str]) -> int:
-    """Gives up what the supervisor does not need, then becomes the supervisor (PID 1)."""
+# --- where things are --------------------------------------------------------------------
+
+RUN_ROOT = Path("/run/brievie")
+STATE = RUN_ROOT / "state"
+ENV_ROOT = RUN_ROOT / "env"
+ENV_LISTS = Path("/app/deploy/brievie/env")
+APPLYUIDGID = "/command/s6-applyuidgid"
+# What an idle service runs (a refusal): nothing listens, nothing reads a key.
+IDLE = ("/bin/sleep", "infinity")
+STATE_OK = "ok"
+STRICT_FLAG = "BRIEVIE_STRICT_SECRET_FILES"
+# Set by the image (deploy/Dockerfile, Dockerfile.brievie), given to every process but the
+# parser, whose list says exactly what it gets.
+IMAGE_NAMES = (
+    "PATH",
+    "LANG",
+    "PYTHONDONTWRITEBYTECODE",
+    "PYTHONUNBUFFERED",
+    "BRIEVIE_IN_CONTAINER",
+    "BRIEVIE_LAYOUT",
+)
+NO_FIXED = frozenset({"parser"})
+MAX_ENV_BYTES = 256 * 1024
+_NAME_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
+
+
+# --- the environment per process (S 3.5) ------------------------------------------------
+
+
+class EnvironmentListError(Exception):
+    """An environment list or file that may not be used; the text holds no value."""
+
+
+def load_list(process: str, directory: Path = ENV_LISTS) -> tuple[str, ...]:
+    """The closed list of variable names `process` gets from the container's environment:
+    one name per line; empty lines and lines starting with `#` are skipped."""
+    names: list[str] = []
+    for raw in (directory / process).read_text(encoding="ascii").splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        if not set(line) <= _NAME_CHARACTERS or line[0].isdigit() or line in names:
+            raise EnvironmentListError(f"{process}: not a variable name, or twice")
+        names.append(line)
+    return tuple(names)
+
+
+def fixed_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
+    """What the start writes for `process` whatever the container says: the image's own
+    settings, strict secret files and the paths of its key files."""
+    if process in NO_FIXED:
+        return {}
+    fixed = {name: environ[name] for name in IMAGE_NAMES if name in environ}
+    fixed[STRICT_FLAG] = "true"
+    fixed.update(placement.file_variables(process))
+    return fixed
+
+
+def environment_for(
+    process: str, environ: Mapping[str, str], *, lists: Path = ENV_LISTS
+) -> dict[str, str]:
+    """An empty environment plus `process`'s list, then its fixed values (they win)."""
+    listed = {name: environ[name] for name in load_list(process, lists) if name in environ}
+    return {**listed, **fixed_environment(process, environ)}
+
+
+def allowed_names(process: str, *, lists: Path = ENV_LISTS) -> frozenset[str]:
+    """Every name the environment of `process` may hold (its list and its fixed names)."""
+    fixed = set() if process in NO_FIXED else {*IMAGE_NAMES, STRICT_FLAG}
+    if process not in NO_FIXED:
+        fixed |= set(placement.file_variables(process))
+    return frozenset({*load_list(process, lists), *fixed})
+
+
+def encode_environment(environment: Mapping[str, str]) -> bytes:
+    """`NAME=value` entries separated by NUL, as /proc/<pid>/environ (a value may hold any
+    character but NUL, which an environment cannot hold either)."""
+    return b"\0".join(f"{name}={value}".encode() for name, value in environment.items())
+
+
+def decode_environment(data: bytes, allowed: frozenset[str]) -> dict[str, str]:
+    """The inverse of `encode_environment`; refuses a name that is not in `allowed`."""
+    environment: dict[str, str] = {}
+    for entry in data.split(b"\0") if data else []:
+        name, separator, value = entry.decode().partition("=")
+        if not separator or name not in allowed or name in environment:
+            raise EnvironmentListError("an environment file holds a name outside its list")
+        environment[name] = value
+    return environment
+
+
+def _open_private_directory(path: Path, mode: int) -> int:
+    """`path` (made with `mode` when missing; parents `0755`), opened without following a
+    link, owned by this process and set to `mode`."""
+    path.parent.mkdir(mode=0o755, parents=True, exist_ok=True)
+    with contextlib.suppress(FileExistsError):
+        os.mkdir(path, mode)
+    handle = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
     try:
-        drop_capabilities(SUPERVISOR_CAPABILITIES)
+        if os.fstat(handle).st_uid != os.geteuid():
+            raise EnvironmentListError(f"{path} is not this process's")
+        os.fchmod(handle, mode)
+    except BaseException:
+        os.close(handle)
+        raise
+    return handle
+
+
+def _replace_file(directory: int, name: str, data: bytes, mode: int) -> None:
+    """Writes `name` in `directory` through a temporary file and a rename; no link followed."""
+    temporary = f".{name}.tmp"
+    with contextlib.suppress(FileNotFoundError):
+        os.unlink(temporary, dir_fd=directory)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+    handle = os.open(temporary, flags, mode, dir_fd=directory)
+    try:
+        os.fchmod(handle, mode)
+        view = memoryview(data)
+        while view:
+            view = view[os.write(handle, view) :]
+    finally:
+        os.close(handle)
+    os.replace(temporary, name, src_dir_fd=directory, dst_dir_fd=directory)
+
+
+def write_environments(
+    environ: Mapping[str, str], *, root: Path = ENV_ROOT, lists: Path = ENV_LISTS
+) -> int:
+    """One file per process (`0400`) in a directory only root may open (`0700`): what its
+    run script gives it (`become`). Returns the number of files written."""
+    directory = _open_private_directory(root, 0o700)
+    try:
+        for process in placement.PROCESS_FILES:
+            data = encode_environment(environment_for(process, environ, lists=lists))
+            _replace_file(directory, process, data, 0o400)
+    finally:
+        os.close(directory)
+    return len(placement.PROCESS_FILES)
+
+
+def read_environment(
+    process: str, *, root: Path = ENV_ROOT, lists: Path = ENV_LISTS
+) -> dict[str, str]:
+    """The environment `write_environments` wrote for `process`. Refuses a link, a file
+    that is not this process's own (root's) or that others may read, and a name outside the
+    process's list."""
+    try:
+        handle = os.open(root / process, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        raise EnvironmentListError(f"the environment file of {process} cannot be opened") from None
+    try:
+        info = os.fstat(handle)
+        if (
+            not stat.S_ISREG(info.st_mode)
+            or info.st_uid != os.geteuid()
+            or info.st_mode & 0o077
+            or info.st_size > MAX_ENV_BYTES
+        ):
+            raise EnvironmentListError(f"the environment file of {process} may not be used")
+        data = os.read(handle, MAX_ENV_BYTES + 1)
+    finally:
+        os.close(handle)
+    return decode_environment(data, allowed_names(process, lists=lists))
+
+
+# --- the state of this start -------------------------------------------------------------
+
+
+def write_state(text: str, path: Path = STATE) -> None:
+    """`ok`, `refused:<code>` or `failed:<step>`: what the health check and the services
+    read. Readable by every process (`0644`); never a value."""
+    directory = _open_private_directory(path.parent, 0o755)
+    try:
+        _replace_file(directory, path.name, f"{text}\n".encode(), 0o644)
+    finally:
+        os.close(directory)
+
+
+def read_state(path: Path = STATE) -> str:
+    try:
+        with open(path, encoding="ascii") as handle:
+            return handle.read(256).strip()
+    except (OSError, UnicodeDecodeError):
+        return ""
+
+
+# --- starting a process under its own uid ------------------------------------------------
+
+
+def command(process: str, argv: Sequence[str]) -> list[str]:
+    """`argv` run by s6-applyuidgid as `process`: its uid, gid and supplementary groups (its
+    own gid first, as s6-applyuidgid lists it anyway)."""
+    if process == "entry" or process not in ids.PROCESSES or not argv:
+        raise EnvironmentListError(f"no process {process!r} to start")
+    row = ids.PROCESSES[process]
+    groups = ",".join(str(gid) for gid in (row.gid, *row.groups))
+    return [APPLYUIDGID, "-u", str(row.uid), "-g", str(row.gid), "-G", groups, *argv]
+
+
+def become(
+    process: str,
+    argv: Sequence[str],
+    *,
+    state: Path = STATE,
+    root: Path = ENV_ROOT,
+    lists: Path = ENV_LISTS,
+    execve: Callable[[str, list[str], dict[str, str]], None] = os.execve,
+) -> None:
+    """A run script's one step (`deploy/brievie/run-as`): replace the environment by the
+    process's own (written by `entry`), then exec `argv` under its uid. When this start was
+    refused, the service runs `IDLE` instead, with no environment at all."""
+    if read_state(state) == STATE_OK:
+        environment = read_environment(process, root=root, lists=lists)
+        target = list(argv)
+    else:
+        environment, target = {}, list(IDLE)
+    full = command(process, target)
+    execve(full[0], full, environment)
+
+
+def run_as(
+    process: str,
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    *,
+    lists: Path = ENV_LISTS,
+) -> int:
+    """Runs `argv` as `process` with only its environment and waits for it (the phases of a
+    start run this way; T7). Returns its exit code."""
+    full = command(process, argv)
+    environment = environment_for(process, environ, lists=lists)
+    # Flushed first: a buffered line would otherwise be written by the child as well.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    child = os.fork()
+    if child == 0:  # pragma: no cover (the child execs or exits)
+        try:
+            os.execve(full[0], full, environment)  # noqa: S606 (a fixed path)
+        finally:
+            os._exit(127)
+    _, status = os.waitpid(child, 0)
+    return os.waitstatus_to_exitcode(status)
+
+
+# --- the revision of the compose file ----------------------------------------------------
+
+# The revisions this image accepts (spec S 6.1). `apps.updates.gate.accepted_for("two")`
+# once T2 is on this branch.
+ACCEPTED_REVISIONS = frozenset({2})
+
+
+def compose_revision(environ: Mapping[str, str]) -> int:
+    """`BRIEVIE_COMPOSE_REVISION` as a number; missing or not a number is 0 (refused)."""
+    value = environ.get("BRIEVIE_COMPOSE_REVISION", "").strip()
+    return int(value) if value.isascii() and value.isdigit() else 0
+
+
+def _revision_refusal_until_t2(compose_revision: int, accepted: frozenset[int]) -> str:
+    """The contract of T2's `gate.revision_refusal`, used only while the gate lacks it."""
+    if compose_revision in accepted:
+        return ""
+    if accepted and compose_revision > max(accepted):
+        return "compose_too_new"
+    return "compose_too_old"
+
+
+def revision_refusal(compose_revision: int, accepted: frozenset[int]) -> str:
+    """`""`, `"compose_too_old"` or `"compose_too_new"`; pure, no database."""
+    try:
+        from apps.updates.gate import (  # type: ignore[attr-defined,unused-ignore]
+            revision_refusal as gate_refusal,
+        )
+    except ImportError:  # T2 not on this branch yet
+        return _revision_refusal_until_t2(compose_revision, accepted)
+    result = gate_refusal(compose_revision, accepted)
+    return str(result)
+
+
+# --- the key step ------------------------------------------------------------------------
+
+
+def deny_sockets(scope: str) -> None:
+    """Stub until T5 (`apps.common.nosocket.deny_sockets`): the seccomp filter that forbids
+    the key step's child every socket. Until then the job asserts no filter."""
+
+
+KEY_STEP_OK = "ok"
+KEY_STEP_FAILED = "failed"
+# Every code the key step may report (init_secrets.REASONS and placement's two).
+KEY_STEP_CODES = frozenset(
+    {
+        "data_without_keys",
+        "installation_differs",
+        "vault_unsafe",
+        "directory_missing",
+        "data_unreadable",
+        "backup_password_invalid",
+    }
+)
+
+
+def _make_and_place(
+    environ: Mapping[str, str],
+    layout: "Layout | None",
+    keys_root: Path,
+    chown: placement.Chown,
+) -> str:
+    """In the child: make what is missing, give the vault to root, place every process's
+    keys. Prints Dutch sentences and counts; returns `ok` or a refusal code."""
+    from django.utils.translation import gettext
+
+    from apps.installer import init_secrets  # Django: only in the child
+
+    init_secrets._bootstrap_translation()
+    layout = layout or init_secrets.CONTAINER_LAYOUT_TWO
+    try:
+        report = init_secrets.run(layout, environ)
+        placement.secure_vault(layout.vault, chown=chown)
+        placed = placement.place(layout.vault, keys_root, chown=chown)
+    except init_secrets.InitSecretsError as error:
+        print(error.sentence(), file=sys.stderr)
+        return error.code
+    except placement.PlacementError as error:
+        print(str(init_secrets.REASONS[error.code]), file=sys.stderr)
+        return error.code
+    print(
+        gettext(
+            "De sleutels staan klaar: %(made)d nieuw in de kluis, %(placed)d bestanden geplaatst."
+        )
+        % {"made": len(report.created), "placed": placed}
+    )
+    return KEY_STEP_OK
+
+
+def key_step(
+    environ: Mapping[str, str],
+    *,
+    layout: "Layout | None" = None,
+    keys_root: Path = placement.KEYS_ROOT,
+    chown: placement.Chown = os.fchown,
+    deny: Callable[[str], None] = deny_sockets,
+) -> str:
+    """Runs the key step in a forked child and returns `ok`, a refusal code or `failed`.
+
+    The child forbids itself every socket first; it reports one closed code over a pipe and
+    nothing else. The parent never opens the vault, so no key is ever in the memory of the
+    process that becomes the supervisor.
+    """
+    read_end, write_end = os.pipe()
+    # Flushed first: a buffered line would otherwise be written by the child as well.
+    sys.stdout.flush()
+    sys.stderr.flush()
+    child = os.fork()
+    if child == 0:  # pragma: no cover (measured through its code and its files)
+        os.close(read_end)
+        code = KEY_STEP_FAILED
+        try:
+            deny("all")
+            code = _make_and_place(environ, layout, keys_root, chown)
+        except Exception as error:  # noqa: BLE001 (reported as a code; the type only)
+            print(f"brievie entry: the key step failed ({type(error).__name__})", file=sys.stderr)
+        finally:
+            sys.stdout.flush()
+            sys.stderr.flush()
+            os.write(write_end, code.encode("ascii"))
+            os._exit(0)
+    os.close(write_end)
+    try:
+        reply = os.read(read_end, 64).decode("ascii", "replace")
+    finally:
+        os.close(read_end)
+    _, status = os.waitpid(child, 0)
+    if os.waitstatus_to_exitcode(status) != 0:
+        return KEY_STEP_FAILED
+    if reply == KEY_STEP_OK or reply in KEY_STEP_CODES:
+        return reply
+    return KEY_STEP_FAILED
+
+
+# --- the start ---------------------------------------------------------------------------
+
+
+def say(code: str, environ: Mapping[str, str]) -> None:
+    """The Dutch sentence of a refusal of the compose file, for the container log."""
+    from apps.installer import init_secrets  # Django, only to print this sentence
+    from apps.updates.release import REASONS
+
+    init_secrets._bootstrap_translation()
+    version = environ.get("BRIEVIE_VERSION", "").strip() or "?"
+    sentence = str(REASONS[code]) if code in REASONS else code
+    print(sentence.replace("{target}", version), file=sys.stderr)
+
+
+def supervisor_environment(environ: Mapping[str, str]) -> dict[str, str]:
+    """What the supervisor sees: its own settings and PATH, nothing of the user's file.
+
+    s6-overlay keeps a copy of its environment in /run/s6/container_environment; no
+    setting of Brievie may end up there.
+    """
+    return {
+        name: value for name, value in environ.items() if name == "PATH" or name.startswith("S6_")
+    }
+
+
+@dataclass(frozen=True)
+class Steps:
+    """What `main` does, as functions (tests replace them)."""
+
+    revision_refusal: Callable[[int, frozenset[int]], str] = revision_refusal
+    key_step: Callable[[Mapping[str, str]], str] = key_step
+    write_environments: Callable[[Mapping[str, str]], int] = write_environments
+    write_state: Callable[[str], None] = write_state
+    say: Callable[[str, Mapping[str, str]], None] = say
+    drop_capabilities: Callable[[frozenset[int]], None] = drop_capabilities
+    execve: Callable[[str, list[str], dict[str, str]], None] = os.execve
+    execvpe: Callable[[str, list[str], dict[str, str]], None] = os.execvpe
+
+
+def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = None) -> int:
+    """The start of the container (S 3.7). With arguments (a one-off command): the same
+    checks and key step, then the command instead of the supervisor."""
+    steps = steps or Steps()
+    refusal = steps.revision_refusal(compose_revision(environ), ACCEPTED_REVISIONS)
+    if refusal:
+        steps.say(refusal, environ)
+        state = f"refused:{refusal}"
+    else:
+        result = steps.key_step(environ)
+        if result == KEY_STEP_OK:
+            state = STATE_OK
+        elif result in KEY_STEP_CODES:
+            state = f"refused:{result}"
+        else:
+            state = "failed:keys"
+
+    if argv:
+        # A one-off command (restore, an import, a manage.py command; T8 narrows this):
+        # it runs only on a start that may go on, as root with the container's environment,
+        # as the `admin` service does in the old form.
+        if state != STATE_OK:
+            print(f"brievie entry: {state}", file=sys.stderr)
+            return 1
+        steps.execvpe(argv[0], list(argv), dict(environ))
+        return 1  # pragma: no cover (exec does not return)
+
+    if state == STATE_OK:
+        try:
+            steps.write_environments(environ)
+        except (OSError, EnvironmentListError) as error:
+            print(
+                f"brievie entry: environments not written ({type(error).__name__})", file=sys.stderr
+            )
+            state = "failed:environment"
+    steps.write_state(state)
+    if state != STATE_OK:
+        print(f"brievie entry: {state}; no service starts", file=sys.stderr)
+    try:
+        steps.drop_capabilities(SUPERVISOR_CAPABILITIES)
     except OSError as error:
         # Technical, for the container log; no value of any setting is in it.
         print(f"brievie entry: capabilities could not be dropped: {error}", file=sys.stderr)
         return 1
-    os.execve(SUPERVISOR, [SUPERVISOR, *argv], dict(environ))  # noqa: S606 (a fixed path)
+    steps.execve(SUPERVISOR, [SUPERVISOR], supervisor_environment(environ))
     return 1  # pragma: no cover (execve does not return)

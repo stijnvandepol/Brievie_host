@@ -1,0 +1,9 @@
+# The variables caddy gets from the container's environment (spec S 3.5); nothing else.
+# Fixed values (the image's, strict secret files) come from entry.py; it has no key.
+BRIEVIE_HOSTNAME
+BRIEVIE_HSTS_SECONDS
+BRIEVIE_MAX_BODY_BYTES
+BRIEVIE_MAX_UPLOAD_BYTES
+BRIEVIE_PUBLIC_HOSTNAME
+BRIEVIE_TRUSTED_PROXIES
+BRIEVIE_VPN_HOSTNAME
