@@ -362,15 +362,19 @@ for name, pid in sorted(probe_pids().items()):
            as_process("parser", lambda pid=pid: opened(f"/proc/{pid}/environ")) in
            (errno.EACCES, errno.EPERM), True)
 
-# The supervisor: PATH and its own settings only; s6's copy of its environment likewise.
+# The supervisor: PATH and its own settings only; s6's copy of its environment likewise
+# (s6-overlay adds PWD, the working directory, to that copy itself; measured).
+SUPERVISOR_NAMES = {"PATH", "PWD"}
 with open("/proc/1/environ", "rb") as handle:
     names = {e.split(b"=", 1)[0].decode() for e in handle.read().split(b"\0") if e}
-outside = sorted(n for n in names if n != "PATH" and not n.startswith("S6_"))
-expect("PID 1's environment beyond PATH and S6_*", outside, [])
+outside = sorted(n for n in names if n not in SUPERVISOR_NAMES and not n.startswith("S6_"))
+expect("PID 1's environment beyond PATH, PWD and S6_*", outside, [])
 copy = "/run/s6/container_environment"
 if os.path.isdir(copy):
-    outside = sorted(n for n in os.listdir(copy) if n != "PATH" and not n.startswith("S6_"))
-    expect("s6's copy of the environment beyond PATH and S6_*", outside, [])
+    outside = sorted(
+        n for n in os.listdir(copy) if n not in SUPERVISOR_NAMES and not n.startswith("S6_")
+    )
+    expect("s6's copy of the environment beyond PATH, PWD and S6_*", outside, [])
 
 if problems:
     print("\n".join(problems), file=sys.stderr)
