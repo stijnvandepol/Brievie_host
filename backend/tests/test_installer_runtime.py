@@ -1,7 +1,10 @@
 """The real wiring of `prepare_server` that needs no server: files, settings, the command."""
 
+import secrets
+
 import pytest
 from django.core.management import call_command
+from pytest_django import Settings
 
 from apps.backup.envcopy import _leaks
 from apps.installer import runtime
@@ -43,3 +46,36 @@ def test_the_command_refuses_to_run_as_another_role_than_the_owner(
         call_command("prepare_server")
     assert caught.value.code == 1
     assert "BRIEVIE_DB_ROLE=owner" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize(
+    ("layout", "accepted", "expected"),
+    [
+        ("two", frozenset({2}), "two"),
+        ("", frozenset({1}), "services"),
+        ("services", frozenset({1}), "services"),
+        ("something-else", frozenset({1}), "services"),
+    ],
+)
+def test_the_layout_and_its_revisions_come_from_the_image(
+    settings: Settings, layout: str, accepted: frozenset[int], expected: str
+) -> None:
+    settings.DATABASE_SUPERUSER = {
+        "USER": "postgres",
+        # Made per run: no literal password in the repository (nothing connects here).
+        "PASSWORD": secrets.token_hex(16),
+        "HOST": "localhost",
+        "PORT": "5432",
+    }
+    environ = {
+        "BRIEVIE_COMPOSE_REVISION": "2",
+        "DATABASE_OWNER_PASSWORD": secrets.token_hex(16),
+        "DATABASE_PASSWORD": secrets.token_hex(16),
+        "DATABASE_BACKUP_PASSWORD": secrets.token_hex(16),
+    }
+    if layout:
+        environ["BRIEVIE_LAYOUT"] = layout
+    deps = runtime.build_deps(environ, say=lambda _line: None, complain=lambda _line: None)
+    assert deps.compose_revision == 2
+    assert deps.accepted_revisions == accepted
+    assert deps.layout == expected

@@ -96,6 +96,11 @@ def test_tags_carry_the_label() -> None:
         "pre-update-0.3.0 ",
         "pre-update-01.3.0",
         "pre-update-0.3.0\n",
+        "pre-adopt-",
+        "pre-adopt-0.3",
+        "pre-adopted-0.3.0",
+        "pre-restore-0.3.0",
+        "pre--0.3.0",
     ],
 )
 def test_bad_labels_are_refused(label: str) -> None:
@@ -107,6 +112,8 @@ def test_bad_labels_are_refused(label: str) -> None:
 def test_good_label_passes() -> None:
     restic.check_label(LABEL)
     restic.check_label("pre-update-10.20.30")
+    # An adoption's back-up (apps.installer.prepare, outcome `adopt`).
+    restic.check_label("pre-adopt-0.5.0")
 
 
 def test_fallback_forget_keeps_only_the_newest_run() -> None:

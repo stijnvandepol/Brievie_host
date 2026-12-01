@@ -861,6 +861,16 @@ jobs:
           BRIEVIE_ADOPT_VERSION="$(cat "$RUNNER_TEMP/version.txt")" \
             $COMPOSE --env-file deploy/.env up -d --wait --wait-timeout 600
           test "$(docker inspect "$($COMPOSE ps -aq init)" --format '{{.State.ExitCode}}')" = 0
+      - name: Taking the data over made its back-up first, and recorded the version
+        run: |
+          set -euo pipefail
+          version="$(cat "$RUNNER_TEMP/version.txt")"
+          $COMPOSE logs --no-color init | grep -q "eerst een back-up (pre-adopt-$version)"
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select status from backup_backuprun where label = 'pre-adopt-$version'")" = succeeded
+          test "$(sql "select version from updates_installedversion")" = "$version"
+          # The freeze is lifted again.
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
       - name: The same server answers with the same authority, pages and device
         run: |
           set -euo pipefail
