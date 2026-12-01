@@ -1,5 +1,7 @@
 """The real wiring of `prepare_server` that needs no server: files, settings, the command."""
 
+import secrets
+
 import pytest
 from django.core.management import call_command
 from pytest_django import Settings
@@ -60,15 +62,16 @@ def test_the_layout_and_its_revisions_come_from_the_image(
 ) -> None:
     settings.DATABASE_SUPERUSER = {
         "USER": "postgres",
-        "PASSWORD": "not-used",
+        # Made per run: no literal password in the repository (nothing connects here).
+        "PASSWORD": secrets.token_hex(16),
         "HOST": "localhost",
         "PORT": "5432",
     }
     environ = {
         "BRIEVIE_COMPOSE_REVISION": "2",
-        "DATABASE_OWNER_PASSWORD": "owner",
-        "DATABASE_PASSWORD": "app",
-        "DATABASE_BACKUP_PASSWORD": "backup",
+        "DATABASE_OWNER_PASSWORD": secrets.token_hex(16),
+        "DATABASE_PASSWORD": secrets.token_hex(16),
+        "DATABASE_BACKUP_PASSWORD": secrets.token_hex(16),
     }
     if layout:
         environ["BRIEVIE_LAYOUT"] = layout
