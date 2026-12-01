@@ -194,7 +194,8 @@ Gebruik: ./brievie <opdracht>
   ./brievie backup --check        Controleer of de back-ups nog te lezen zijn.
   ./brievie restore [nummer]      Zet een back-up terug (de nieuwste, of dat nummer;
                                   pre-update-0.3.0 is de back-up van vóór de update
-                                  naar 0.3.0).
+                                  naar 0.3.0, pre-adopt-0.5.0 die van vóór het
+                                  overnemen).
                                   Extra: --replace (vervang wat er nu staat),
                                   --separate-password, --keep-hostname,
                                   --skip-safety-backup (alleen als de vorige poging
@@ -721,6 +722,15 @@ valid_update_label() {
 	case $1 in
 	pre-update-*) valid_version "${1#pre-update-}" ;;
 	*) return 1 ;;
+	esac
+}
+
+# Whether $1 names a back-up to restore by name: an update's, or an adoption's
+# (pre-adopt-X.Y.Z: data a compose install took over at that version).
+valid_restore_label() {
+	case $1 in
+	pre-adopt-*) valid_version "${1#pre-adopt-}" ;;
+	*) valid_update_label "$1" ;;
 	esac
 }
 
@@ -1731,8 +1741,8 @@ cmd_restore() {
 		*)
 			[ -z "$run" ] || usage_error "Geef maar één back-upnummer."
 			run=$(printf '%s' "$arg" | tr '[:upper:]' '[:lower:]')
-			valid_run_id "$run" || valid_update_label "$run" ||
-				usage_error "Een back-upnummer ziet eruit als 0b6c3f7e-1d2a-4c5b-9e8f-7a6b5c4d3e2f, de back-up van vóór een update als pre-update-0.3.0."
+			valid_run_id "$run" || valid_restore_label "$run" ||
+				usage_error "Een back-upnummer ziet eruit als 0b6c3f7e-1d2a-4c5b-9e8f-7a6b5c4d3e2f, de back-up van vóór een update als pre-update-0.3.0, die van vóór het overnemen als pre-adopt-0.5.0."
 			;;
 		esac
 	done

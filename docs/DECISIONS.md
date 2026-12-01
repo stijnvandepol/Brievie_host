@@ -4039,3 +4039,43 @@ phase fails `entry` runs `prepare_server --phase check --thaw` as `init`.
   migrates and prove the resume on the first back-up.
 - **The owners proof (`two-check.sh owners`) runs beside a PostgreSQL**: the check needs one
   before the ownership pass.
+
+### Restore and one-off commands (plan T8, 2026-12-01)
+
+- **The third line is `docker compose up -d`, not `docker compose start brievie`** (spec
+  S 7.6 follows). On a new machine there is no container to start; on the way back after a
+  failed update `start` would run the container of the failed version again, where `up -d`
+  makes it anew from the old number in the file.
+- **`restore_commands` keeps its label.** The plan's `restore_commands(layout)` would drop the
+  run name the way back needs (`pre-update-X.Y.Z`); it is `restore_commands(label, backup_dir,
+  layout=...)`. In the two-container form the line needs no mount: without a destination of the
+  user's the restore reads `/update-backup` itself
+  (`restore_runtime.use_update_backup_without_destination`), where plan T7's update makes its
+  back-up. With a folder or an address of the user's, the update's back-up is there too.
+- **A restore never races a running or half-done start.** It refuses while any session of the
+  app, back-up or owner role, or of the superuser (T7's check phase, a migration still running),
+  is on Brievie's database. The printed lines stop `brievie` first; a migration that failed
+  halfway leaves the database frozen with no session, and the restore drops and remakes the
+  database (the freeze goes with it).
+- **One-off commands are a closed list** (`apps.installer.oneoff`): `restore_install`,
+  `manage <command>`, `ownership [--legacy]`, `import-keys <file>`; anything else runs nothing
+  (exit 2). Each runs as a child of `entry` (root, the six capabilities, as `admin` had), with
+  the old `admin` service's environment and every key file read from `/vault`; the owners of
+  the volumes are set afterwards (after a restore every tree is walked, also below a root that
+  already looks right: the restore makes Caddy's authority chain as root). `ownership --legacy`
+  is not undone afterwards.
+- **`import-keys` is the key step, not a command after it.** The plain key step on an empty
+  vault would make a master key first and the sheet's would then be refused as different.
+- **The restore stages on `/run/restore`** (the one-off container's tmpfs) in this form: `/out`
+  is on the read-only root there and holds the mount of PostgreSQL's password.
+  `safepaths.out_dir_rule` accepts exactly these two paths. The installation id is read from
+  `/vault`.
+- **Found by CI on the read-only root.** A one-off's `HOME` is `/tmp` (restic's cache; the
+  services have no `HOME` and restic falls back to `/tmp` as well). `restic restore` sets the
+  metadata of `/data` too, the image's read-only root above the three volumes, and exits 1 with
+  `ignoring error for /data: lchown /data: read-only file system`: exactly that exit is no
+  failure when every line of its output is such an error for a parent of a restored folder (or
+  restic's count of errors); any other line still fails the restore
+  (`restore.only_read_only_parents`). The restore itself gives Caddy's volume to Caddy
+  (`restore.settle_caddy_volume`) before it says it succeeded, so an interrupted one-off leaves
+  nothing that the next start's ownership step (which skips a root that looks right) would miss.

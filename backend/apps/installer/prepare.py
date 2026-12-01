@@ -31,7 +31,7 @@ from apps.installer.database import (
     Passwords,
     ensure_roles_and_database,
 )
-from apps.installer.restore_install import restore_commands
+from apps.installer.restore_install import LAYOUT_TWO, restore_commands
 from apps.installer.state import FAILED, OUTCOME, READY, REFUSED, StateFile
 from apps.updates.gate import GateDecision, decide_start, reason_code
 from apps.updates.release import Decision, Release, Version, refusal_message
@@ -188,9 +188,16 @@ def _installed_version(conn: Connection) -> Version | None:
     return None
 
 
-def way_back(image: Version, label: str = "") -> str:
-    """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md."""
-    commands = "\n".join(f"  {line}" for line in restore_commands(label or f"pre-update-{image}"))
+def way_back(image: Version, label: str = "", layout: str = "services") -> str:
+    """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md, of
+    the running layout."""
+    lines = restore_commands(label or f"pre-update-{image}", layout=layout)
+    commands = "\n".join(f"  {line}" for line in lines)
+    if layout == LAYOUT_TWO:
+        return _(
+            "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
+            "vorige versie en typ dan, een voor een:\n%(commands)s"
+        ) % {"commands": commands}
     return _(
         "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
         "vorige versie en typ dan, een voor een:\n%(commands)s\n"
@@ -384,14 +391,20 @@ def _finish(
         # with its mark, and the back-up of the first start stays the one to restore.
         if failure.applied_any or migrating:
             deps.complain(
-                _("Het bijwerken is halverwege mislukt.") + " " + way_back(deps.image, label)
+                _("Het bijwerken is halverwege mislukt.")
+                + " "
+                + way_back(deps.image, label, deps.layout)
             )
         else:
             freeze.thaw(deps.connect, deps.names)
             deps.complain(_("De database kon niet worden bijgewerkt. Er is niets veranderd."))
         return 1
     except Exception:  # noqa: BLE001 - unknown: the schema may have changed, so stay read-only
-        deps.complain(_("Het bijwerken is halverwege mislukt.") + " " + way_back(deps.image, label))
+        deps.complain(
+            _("Het bijwerken is halverwege mislukt.")
+            + " "
+            + way_back(deps.image, label, deps.layout)
+        )
         return 1
     try:
         deps.record(installed, deps.image, backup_run)

@@ -9,7 +9,7 @@ from django.conf import settings
 from django.utils.translation import gettext as _
 from psycopg import sql
 
-from apps.backup import restore, verify
+from apps.backup import restore, safepaths, verify
 from apps.backup.errors import BackupError
 from apps.backup.manifest import MANIFEST_NAME
 from apps.common import crypto
@@ -26,6 +26,14 @@ from apps.installer.runtime import _passwords, _superuser_connect
 
 AUTHORITY_TARGET = Path("/caddy-data/caddy/pki/authorities/local")
 VAULT = Path("/run/brievie")
+# The two-container form: the vault itself, root's (the one-off runs as root).
+VAULT_TWO = Path("/vault")
+
+
+def vault_for(layout: str) -> Path:
+    """Where the installation id of this machine is read: the old admin container mounts
+    the vault at /run/brievie; in the two-container form it is /vault."""
+    return VAULT_TWO if layout == restore_install.LAYOUT_TWO else VAULT
 
 
 def _guard(error: BackupError) -> StepError:
@@ -40,11 +48,34 @@ def _separate_password() -> str | None:
     return configured if configured and configured.lower() != derived else None
 
 
+def use_update_backup_without_destination() -> None:
+    """Two-container form, no destination of the user's (no folder at /backup, no remote
+    repository): the back-up to restore is the one an update made in the volume
+    `update-backup`, mounted at /update-backup (as `runtime.backup_for` writes it)."""
+    if str(settings.BRIEVIE_LAYOUT) != restore_install.LAYOUT_TWO:
+        return
+    if settings.BRIEVIE_BACKUP_DIR_SET or str(settings.BRIEVIE_BACKUP_REPOSITORY).strip():
+        return
+    settings.BRIEVIE_BACKUP_DIR_SET = True
+    settings.BRIEVIE_BACKUP_MOUNT = str(safepaths.UPDATE_BACKUP_MOUNT)
+
+
+def session_roles(superuser: str) -> list[str]:
+    """Whose sessions on Brievie's database mean that Brievie still runs: the three roles,
+    and the superuser (the check phase, a migration that is still running)."""
+    names = Names()
+    return [names.app, names.backup, names.owner, superuser]
+
+
 def build_steps(environ: Mapping[str, str]) -> Steps:
+    use_update_backup_without_destination()
     connect: Connect = _superuser_connect()
+    superuser = str((settings.DATABASE_SUPERUSER or {}).get("USER", "postgres"))
     passwords: Passwords = _passwords(environ)
     names = Names()
     manifest = Path(settings.BRIEVIE_BACKUP_CONFIG_DIR) / MANIFEST_NAME
+    layout = str(settings.BRIEVIE_LAYOUT)
+    staging = restore_install.staging(layout)
 
     def open_sessions() -> int:
         try:
@@ -52,7 +83,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
                 row = server.execute(
                     "SELECT count(*) FROM pg_stat_activity WHERE datname = %s"
                     " AND usename = ANY(%s) AND pid <> pg_backend_pid()",
-                    [names.database, [names.app, names.backup, names.owner]],
+                    [names.database, session_roles(superuser)],
                 ).fetchone()
         except psycopg.Error:
             raise StepError(
@@ -88,7 +119,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
                 master_key_hex=str(settings.BRIEVIE_MASTER_KEY),
                 separate_password=_separate_password(),
                 backup_dir_host=None,
-                out_dir=restore_install.STAGING,
+                out_dir=staging,
                 out_owner=None,
             )
         except BackupError as error:
@@ -132,9 +163,9 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
     def adopt_id() -> None:
         try:
             init_secrets.adopt_installation_id(
-                VAULT,
+                vault_for(layout),
                 Path(settings.BRIEVIE_BACKUP_CONFIG_DIR),
-                ownership.owner_of(ownership.BACKUP_CONFIG, str(settings.BRIEVIE_LAYOUT)),
+                ownership.owner_of(ownership.BACKUP_CONFIG, layout),
             )
         except init_secrets.InitSecretsError as error:
             raise StepError(error.sentence()) from None
@@ -164,7 +195,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
     def clean_staging() -> None:
         # The folder is a tmpfs of the one-off container; it goes with the container.
         with contextlib.suppress(BackupError, OSError):
-            restore_install.remove_staging(restore_install.STAGING)
+            restore_install.remove_staging(staging)
 
     return Steps(
         open_sessions=open_sessions,

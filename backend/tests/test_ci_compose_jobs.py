@@ -17,6 +17,7 @@ JOBS = (
     "two-stack",
     "two-oldest",
     "two-scan",
+    "two-restore",
     "two-update",
 )
 TWO_JOBS = ("two-stack", "two-oldest", "two-scan", "two-update")
@@ -121,6 +122,47 @@ def test_no_job_writes_a_literal_secret() -> None:
         )
         assert not re.search(r"[0-9a-f]{40,}", block), name
         assert not re.search(r"(PASSWORD|SECRET_KEY|MASTER_KEY)=[A-Za-z0-9+/]{12,}", block), name
+
+
+def test_the_two_restore_job_restores_a_nine_service_back_up_with_the_printed_lines() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    block = job("two-restore")
+    # The back-up is made by the nine-service form, of this commit and of the release 0.5.0.
+    assert "made-by: [this-commit, v0.5.0]" in block
+    assert "/deploy/compose/docker-compose.yml" in block
+    assert "--profile admin run --rm admin python manage.py backup" in block
+    # The two-container form, from its own files; the sheet's key is imported first.
+    assert "COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml" in block
+    assert "brievie import-keys /import/env" in block
+    assert block.index("import-keys") < block.index("restore_install")
+    # The lines SELFHOST prints, as typed (COMPOSE_FILE names the files).
+    for line in restore_commands("", "", layout="two"):
+        assert line in block, line
+    assert restore_commands("", layout="two")[1] in block
+    # Same pages, devices and authority after every restore; owners inside every tree.
+    assert block.count(".github/scripts/restore-check.sh") >= 4
+    assert "! -user 10002" in block
+    assert "! -user 10005" in block
+    # The keeper backs up again by itself; a restore over a running brievie is refused.
+    assert "run-as keeper python manage.py backup" in block
+    assert "draait nog" in block
+    assert "RestartCount" in block
+    # Only the nine-service form waits with `up --wait`; the two-container form has its
+    # own health check (PostgreSQL restarts until brievie wrote its password).
+    assert "--wait" not in block.replace("$NINE up -d --wait --wait-timeout", "")
+
+
+def test_the_two_update_job_takes_the_printed_way_back_from_the_update_backup_volume() -> None:
+    # The failing migration's way back, as brievie prints it, with the old number back: the
+    # restore finds the emergency back-up in /update-backup by itself (no folder in this job).
+    block = job("two-update")
+    way_back = block[block.index("Take the printed way back") :]
+    assert "$COMPOSE stop brievie" in way_back
+    assert '$COMPOSE run --rm brievie restore_install "pre-update-$BAD" --replace' in way_back
+    assert "BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}" in way_back
+    assert ".github/scripts/restore-check.sh" in way_back
+    assert "pg_db_role_setting" in way_back  # the freeze is gone with the old database
 
 
 def test_the_compose_update_job_proves_the_refusals_and_the_freeze() -> None:

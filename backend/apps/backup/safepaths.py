@@ -43,6 +43,9 @@ CADDY_DATA = Path("/caddy-data")
 PRODUCTION_VOLUMES = (*PRODUCTION_DIRECTORIES, BACKUP_MOUNT, UPDATE_BACKUP_MOUNT, CADDY_DATA)
 # Where ./brievie bind-mounts deploy/.restore for `restore_fetch --out`.
 RESTORE_STAGING = Path("/out")
+# The same in the two-container form: the one-off container's own tmpfs (its /out is on the
+# read-only root and holds the mount of PostgreSQL's password).
+RESTORE_STAGING_TWO = Path("/run/restore")
 # Top-level names of a system (Linux, macOS) or a Brievie volume, compared casefolded.
 _SYSTEM_TOPS = frozenset(
     name.casefold()
@@ -394,10 +397,11 @@ def is_system_path(path: Path) -> bool:
 
 def out_dir_rule(out_dir: Path) -> Path:
     """By the text alone: the restore staging mount `/out` (./brievie bind-mounts
-    deploy/.restore there), or a folder strictly inside the test root. Everything
-    else, a system directory above all, is refused on every platform alike."""
+    deploy/.restore there), `/run/restore` (the two-container form's one-off), or a folder
+    strictly inside the test root. Everything else, a system directory above all, is
+    refused on every platform alike."""
     _plain_absolute(out_dir)
-    if out_dir == RESTORE_STAGING or _lexically_in_test_root(out_dir):
+    if out_dir in (RESTORE_STAGING, RESTORE_STAGING_TWO) or _lexically_in_test_root(out_dir):
         return out_dir
     raise _unsafe()
 

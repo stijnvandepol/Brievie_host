@@ -749,8 +749,8 @@ msgid "Op deze server maak je het herstelblad met ./brievie recovery-sheet."
 msgstr "On this server you make the recovery sheet with ./brievie recovery-sheet."
 
 #: apps/backup/errors.py
-msgid "De naam van een back-up van vóór het bijwerken ziet eruit als pre-update-0.3.0."
-msgstr "The name of a backup from before an update looks like pre-update-0.3.0."
+msgid "De naam van een back-up van vóór het bijwerken ziet eruit als pre-update-0.3.0, die van vóór het overnemen als pre-adopt-0.5.0."
+msgstr "The name of a backup from before an update looks like pre-update-0.3.0, one from before a takeover like pre-adopt-0.5.0."
 
 #: apps/backup/errors.py
 msgid "De noodback-up voor het bijwerken kon niet worden klaargezet."
@@ -2153,6 +2153,11 @@ msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
 #: apps/installer/prepare.py
 #, python-format
+msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s"
+msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s"
+
+#: apps/installer/prepare.py
+#, python-format
 msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
 msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
 
@@ -2241,6 +2246,10 @@ msgstr "The database cannot be reached."
 #, python-format
 msgid "Er is geen back-up %(label)s, dus er wordt niets bijgewerkt. Er is niets veranderd."
 msgstr "There is no back-up %(label)s, so nothing is updated. Nothing was changed."
+
+#: apps/installer/restore_install.py
+msgid "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
+msgstr "Brievie is still running. Stop it first: docker compose stop brievie. Nothing has changed."
 
 #: apps/installer/restore_install.py
 msgid "Brievie draait nog. Stop eerst de services die de database gebruiken: docker compose stop api worker intake keeper caddy. Er is niets veranderd."
