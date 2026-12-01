@@ -97,3 +97,86 @@ def test_the_two_container_form_leaves_the_settings_copy_to_entry(
     monkeypatch.setattr(runtime, "store_env_copy", written.append)
     runtime.settings_copy_store("services", {"BRIEVIE_HOSTNAME": "mijnnas.local"})()
     assert "BRIEVIE_HOSTNAME=mijnnas.local" in written[0]
+
+
+# --- the phases of the two-container form (plan T7) ----------------------------------------
+
+
+def init_environ() -> dict[str, str]:
+    """What `init` reads: its three database passwords, never a back-up password."""
+    return {
+        "BRIEVIE_LAYOUT": "two",
+        "BRIEVIE_COMPOSE_REVISION": "2",
+        "DATABASE_OWNER_PASSWORD": secrets.token_hex(16),
+        "DATABASE_PASSWORD": secrets.token_hex(16),
+        "DATABASE_BACKUP_PASSWORD": secrets.token_hex(16),
+    }
+
+
+@pytest.mark.parametrize("phase", ["check", "migrate"])
+def test_the_phases_of_init_are_built_from_inits_files_and_make_no_back_up(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, phase: str
+) -> None:
+    settings.DATABASE_SUPERUSER = {
+        "USER": "postgres",
+        "PASSWORD": secrets.token_hex(16),
+        "HOST": "localhost",
+        "PORT": "5432",
+    }
+    settings.BRIEVIE_BACKUP_AUTO_INIT = True
+
+    def touched(*args: object, **kwargs: object) -> None:
+        raise AssertionError("init made a back-up")
+
+    for name in ("run_update_safety", "run_update_fallback", "initialise_destination"):
+        monkeypatch.setattr(runtime.backup_services, name, touched)
+    deps = runtime.build_deps(init_environ(), lambda _l: None, lambda _l: None, phase=phase)
+    # init has no restic password and may not write the keeper's back-up folder: the
+    # back-up and the folder's preparation are the keeper's phase.
+    assert deps.backup("pre-update-0.5.0").ok is False
+    assert deps.auto_init() == ""
+    assert deps.database_wait == (runtime.DATABASE_WAIT if phase == "check" else 0)
+
+
+def test_the_keepers_phase_is_built_without_a_superuser_or_owner_password(
+    settings: Settings,
+) -> None:
+    settings.DATABASE_SUPERUSER = None
+    environ = {"BRIEVIE_LAYOUT": "two", "BRIEVIE_COMPOSE_REVISION": "2"}
+    deps = runtime.build_deps(environ, lambda _l: None, lambda _l: None, phase="backup")
+    assert deps.migrating_mark is not None
+    with pytest.raises(runtime.ConfigurationError):
+        deps.connect("postgres")
+
+
+@pytest.mark.parametrize(
+    ("layout", "mount"), [("two", "/update-backup"), ("services", "/backup")]
+)
+def test_the_fallback_of_an_update_goes_to_the_volume_of_its_layout(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, layout: str, mount: str
+) -> None:
+    """Without a back-up folder or a remote place: the two-container form has the volume
+    `update-backup` at /update-backup (the nine-service admin container mounts it at
+    /backup)."""
+    settings.BRIEVIE_BACKUP_DIR_SET = False
+    settings.BRIEVIE_BACKUP_REPOSITORY = ""
+    settings.BRIEVIE_BACKUP_MOUNT = "/backup"
+    seen: list[tuple[str, bool]] = []
+
+    def initialise(*, allow_same_disk: bool, fallback: bool = False) -> str:
+        seen.append((settings.BRIEVIE_BACKUP_MOUNT, fallback))
+        return "folder"
+
+    def fallback_run(*, label: str) -> object:
+        raise runtime.BackupError("backup_failed")
+
+    monkeypatch.setattr(runtime.backup_services, "initialise_destination", initialise)
+    monkeypatch.setattr(runtime.backup_services, "run_update_fallback", fallback_run)
+    assert runtime.backup_for(layout)("pre-update-0.5.0").ok is False
+    assert seen == [(mount, True)]
+
+
+def test_a_phase_needs_the_check_for_the_thaw(capsys: pytest.CaptureFixture[str]) -> None:
+    with pytest.raises(SystemExit) as caught:
+        call_command("prepare_server", "--phase", "migrate", "--thaw")
+    assert caught.value.code == 1
