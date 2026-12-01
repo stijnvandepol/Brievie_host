@@ -408,6 +408,10 @@ BRIEVIE_MASTER_KEY: str = _secret("BRIEVIE_MASTER_KEY", default="")
 # The restic binary for back-ups (apps.backup.restic).
 BRIEVIE_RESTIC_BINARY: str = env.str("BRIEVIE_RESTIC_BINARY", default="restic")
 
+# Which form runs this process: "two" (the two-container image sets it) or "services" (the
+# nine-service file, ./brievie). Who owns the volumes follows it (apps.installer.ownership).
+BRIEVIE_LAYOUT: str = env.str("BRIEVIE_LAYOUT", default="services")
+
 # Encrypted document files. A volume in Compose; never a path elsewhere in the code.
 BRIEVIE_STORAGE_ROOT: str = env.str("BRIEVIE_STORAGE_ROOT", default="/data/documents")
 

@@ -11,7 +11,9 @@ from collections.abc import Callable
 from pathlib import Path
 
 import pytest
+from pytest_django import Settings
 
+from apps.backup import restore, safepaths
 from apps.backup.errors import BackupError
 from apps.common import ids
 from apps.installer import ownership
@@ -80,7 +82,7 @@ def test_the_plan_is_the_spec() -> None:
 @pytest.mark.parametrize("path", ["/backup", "/scan", "/run/backup-secrets"])
 def test_the_back_up_disk_the_scan_share_and_its_secrets_are_in_no_rule(path: str) -> None:
     other = Path(path)
-    for rule in (*ownership.PLAN, *ownership.legacy(ownership.PLAN)):
+    for rule in (*ownership.PLAN, *ownership.legacy_plan(ownership.PLAN)):
         assert rule.root != other
         assert rule.root not in other.parents
         assert other not in rule.root.parents
@@ -88,7 +90,7 @@ def test_the_back_up_disk_the_scan_share_and_its_secrets_are_in_no_rule(path: st
 
 def test_legacy_gives_documents_and_the_authority_back_to_10001_as_they_were() -> None:
     forward = {rule.root: rule for rule in ownership.PLAN}
-    back = {rule.root: rule for rule in ownership.legacy(ownership.PLAN)}
+    back = {rule.root: rule for rule in ownership.legacy_plan(ownership.PLAN)}
 
     # The old form: everything 10001, directories 0700, files 0600 (the CA key included).
     assert back[Path("/data/documents")] == Rule(
@@ -339,3 +341,41 @@ def test_the_command_takes_only_legacy(monkeypatch: pytest.MonkeyPatch) -> None:
     assert run([]) == 0
     assert run(["--other"]) == 2
     assert called == [True, False]
+
+
+# --- a restore as root ----------------------------------------------------------------------
+
+
+def restored_as_root(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch, layout: str
+) -> tuple[Path, list[Path], set[tuple[int, int]]]:
+    settings.BRIEVIE_LAYOUT = layout
+    documents = Path(settings.BRIEVIE_STORAGE_ROOT)
+    documents.mkdir()
+    inside = old_tree(documents)
+    owners: set[tuple[int, int]] = set()
+    monkeypatch.setattr(os, "fchown", lambda _fd, uid, gid: owners.add((uid, gid)))
+
+    restore._clean_restored(documents, safepaths.DOCUMENTS)
+    return documents, inside, owners
+
+
+def test_a_restore_in_the_two_container_form_gives_the_rules_owner_and_modes(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    documents, inside, owners = restored_as_root(settings, monkeypatch, "two")
+
+    # The back-up's 0600 pages would not be readable by the worker: the rule's modes, so the
+    # next start finds the root right and the tree with it.
+    assert owners == {(ids.API, ids.DATA_GID)}
+    assert all(mode(path) == 0o2770 for path in (documents, *inside) if path.is_dir())
+    assert all(mode(path) == 0o660 for path in inside if path.is_file())
+
+
+def test_a_restore_in_the_old_form_gives_everything_to_10001(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, inside, owners = restored_as_root(settings, monkeypatch, "services")
+
+    assert owners == {(ids.KEEPER, ids.KEEPER)}
+    assert all(mode(path) == 0o600 for path in inside if path.is_file())

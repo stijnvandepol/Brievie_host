@@ -193,7 +193,7 @@ def test_cleaning_hands_everything_to_the_owner_and_removes_hard_links(
 
     fd = safepaths.open_dir_nofollow(directory)
     try:
-        result = safepaths.clean_tree(fd, owner=10001)
+        result = safepaths.clean_tree(fd, owner=(10001, 10001))
     finally:
         os.close(fd)
 
