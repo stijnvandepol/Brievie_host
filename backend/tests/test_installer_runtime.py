@@ -8,6 +8,7 @@ from pytest_django import Settings
 
 from apps.backup.envcopy import _leaks
 from apps.installer import runtime
+from apps.installer.settings_copy import settings_copy_text
 from apps.updates.release import parse_release
 
 
@@ -22,7 +23,7 @@ def test_the_settings_copy_holds_no_secret_and_passes_the_leak_guard() -> None:
         "BRIEVIE_REQUIRE_SECOND_FACTOR": "everyone",
         "BRIEVIE_SECOND_FACTOR_GRACE_DAYS": "3",
     }
-    text = runtime.settings_copy_text(environ)
+    text = settings_copy_text(environ)
     assert "BRIEVIE_HOSTNAME=mijnnas.local" in text
     # A restore on a new machine keeps the rule of two-step verification (review of #52).
     assert "BRIEVIE_REQUIRE_SECOND_FACTOR=everyone" in text

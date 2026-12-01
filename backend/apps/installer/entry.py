@@ -447,6 +447,47 @@ def make_socket_directories(
             os.close(handle)
 
 
+BACKUP_CONFIG = Path("/data/backup-config")
+
+
+def write_settings_copy(
+    environ: Mapping[str, str],
+    *,
+    directory: Path = BACKUP_CONFIG,
+    chown: Callable[[int, int, int], None] = os.fchown,
+) -> None:
+    """The settings copy a restore on a new machine needs (`apps.backup.envcopy`), written
+    for the keeper (`0600`, its owner) into its back-up config, after the gate and the
+    ownership pass: `init`'s uid may not write there. Atomic, never through a link; refuses
+    a text with a secret (`OSError`, no value in it)."""
+    from apps.backup.envcopy import ENV_COPY_NAME, _leaks  # imported here: entry stays light
+    from apps.installer.settings_copy import settings_copy_text
+
+    text = settings_copy_text({**DEFAULTS["init"], **{k: v for k, v in environ.items() if v}})
+    if any(_leaks(line) for line in text.splitlines()):
+        raise OSError("the settings copy would hold a secret")
+    handle = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        temporary = f".{ENV_COPY_NAME}.tmp"
+        with contextlib.suppress(FileNotFoundError):
+            os.unlink(temporary, dir_fd=handle)
+        flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
+        file = os.open(temporary, flags, 0o600, dir_fd=handle)
+        try:
+            os.fchmod(file, 0o600)
+            chown(file, ids.KEEPER, ids.KEEPER)
+            view = memoryview(text.encode())
+            while view:
+                view = view[os.write(file, view) :]
+            os.fsync(file)
+        finally:
+            os.close(file)
+        os.replace(temporary, ENV_COPY_NAME, src_dir_fd=handle, dst_dir_fd=handle)
+        os.fsync(handle)
+    finally:
+        os.close(handle)
+
+
 def write_state(text: str, path: Path = STATE) -> None:
     """`ok`, `refused:<code>` or `failed:<step>`: what the health check and the services
     read. Readable by every process (`0644`); never a value."""
@@ -789,6 +830,7 @@ class Steps:
     key_step: Callable[[Mapping[str, str]], str] = key_step
     write_environments: Callable[[Mapping[str, str]], int] = write_environments
     socket_directories: Callable[[], None] = make_socket_directories
+    settings_copy: Callable[[Mapping[str, str]], None] = write_settings_copy
     write_state: Callable[[str], None] = write_state
     say: Callable[[str, Mapping[str, str]], None] = say
     check: Callable[[Mapping[str, str]], str] = check
@@ -829,6 +871,15 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
 
     if state == STATE_OK:
         state = after_keys(environ, steps)
+    if state == STATE_OK:
+        try:
+            steps.settings_copy(environ)
+        except OSError as error:
+            print(
+                f"brievie entry: settings copy not written ({type(error).__name__})",
+                file=sys.stderr,
+            )
+            state = "failed:settings"
     if state == STATE_OK:
         try:
             steps.write_environments(environ)

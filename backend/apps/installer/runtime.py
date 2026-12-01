@@ -24,37 +24,22 @@ from apps.common.version import server_version
 from apps.installer.autoinit import should_auto_init
 from apps.installer.database import Connect, Connection, Names, Passwords
 from apps.installer.prepare import BackupResult, Deps, MigrateError
+from apps.installer.settings_copy import settings_copy_text
 from apps.updates import gate, services
 from apps.updates.release import ReleaseError, Version, parse_release
-
-# The settings (not secrets) that a restore on a new machine needs from the old one; the
-# back-up refuses without this copy (`env_copy_missing`).
-SETTINGS_COPY_KEYS = (
-    "BRIEVIE_HOSTNAME",
-    "BRIEVIE_HTTP_PORT",
-    "BRIEVIE_HTTPS_PORT",
-    "BRIEVIE_VERSION",
-    "BRIEVIE_HSTS_SECONDS",
-    "BRIEVIE_MAX_BODY_BYTES",
-    "BRIEVIE_MAX_UPLOAD_BYTES",
-    "BRIEVIE_AUDIT_RETENTION_DAYS",
-    "BRIEVIE_SESSION_IDLE_DAYS",
-    "BRIEVIE_SESSION_MAX_DAYS",
-    "BRIEVIE_AI_AUTOPILOT_ALLOWED",
-    # Two-step verification: who must use it, and the days to switch it on.
-    "BRIEVIE_REQUIRE_SECOND_FACTOR",
-    "BRIEVIE_SECOND_FACTOR_GRACE_DAYS",
-)
 
 
 class ConfigurationError(Exception):
     """The container is not set up as `init` needs; the text is a Dutch sentence."""
 
 
-def settings_copy_text(environ: Mapping[str, str]) -> str:
-    lines = ["# Written by Brievie at start (compose install): the settings without secrets."]
-    lines += [f"{key}={environ[key]}" for key in SETTINGS_COPY_KEYS if environ.get(key)]
-    return "\n".join(lines) + "\n"
+def settings_copy_store(layout: str, environ: Mapping[str, str]) -> Callable[[], None]:
+    """How `prepare_server` stores the settings copy. In the two-container form `entry`
+    wrote it as root for the keeper before any service started; `init`'s uid may not write
+    the keeper's back-up config."""
+    if layout == "two":
+        return lambda: None
+    return lambda: store_env_copy(settings_copy_text(environ))
 
 
 def release_file() -> Path:
@@ -238,7 +223,7 @@ def build_deps(
         verify_backup=_verify_backup,
         earlier_backup=_earlier_backup,
         record=_record,
-        store_settings_copy=lambda: store_env_copy(settings_copy_text(environ)),
+        store_settings_copy=settings_copy_store(layout, environ),
         preflight=_preflight,
         say=say,
         complain=complain,
