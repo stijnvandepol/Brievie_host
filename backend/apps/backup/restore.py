@@ -826,6 +826,27 @@ def _place_authority(source: Path, target: Path) -> bool:
     return True
 
 
+def settle_caddy_volume(target: Path) -> None:
+    """In the two-container form, as root: Caddy's volume (the one holding `target`) walked
+    whole and given to Caddy by its rule in `ownership.PLAN`, root directory last.
+
+    `_place_authority` makes the chain as root (in the old form Caddy is root); here Caddy is
+    10005 and the volume's root already looks right, so the ownership step of the next start
+    would skip it. Done before the restore says it succeeded, so an interrupted one-off leaves
+    nothing for a start to miss."""
+    if str(settings.BRIEVIE_LAYOUT) != ownership.LAYOUT_TWO:
+        return
+    volume = safepaths.require_caddy_authority_dir(target).parents[3]
+    expected = safepaths.identity(volume)
+    if expected is None:
+        return
+    descriptor = safepaths.open_dir_nofollow(volume, expect=expected)
+    try:
+        ownership.settle_open(descriptor, ownership.rule_for(ownership.CADDY_DATA))
+    finally:
+        os.close(descriptor)
+
+
 def _remove_leaf(leaf: Path) -> None:
     """Remove Caddy's leaf directory `<caddy>/certificates/local` through descriptors."""
     certificates = leaf.parent
@@ -906,6 +927,8 @@ def restore_files(
         try:
             removed = _clean_all(directories, settle=settle)
             placed = _place_authority(authority_copy, authority_target)
+            if placed and settle:
+                settle_caddy_volume(authority_target)
         except OSError:
             raise BackupError("restore_failed") from None
     return FilesRestored(authority_placed=placed, removed=removed)
