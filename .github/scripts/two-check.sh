@@ -17,6 +17,8 @@
 #   two-check.sh scan <container>    plan T6: only intake reads the scan share (SCAN_GID)
 #   two-check.sh proof <container>   runs on the real services since T6 (job two-stack): the
 #                                    probes of T1 are gone
+#   two-check.sh idle <container> <state>  plan T7: a refused or failed start stays up, idle,
+#                                    unhealthy, without a restart (job two-update)
 #
 # What a process may do is read from /proc inside the container (`docker exec` as root, with
 # the container's capabilities), or tried as that process's uid in a forked child, never
@@ -569,7 +571,7 @@ while time.monotonic() < deadline and set(services()) != set(EXPECTED):
 if set(services()) != set(EXPECTED):
     sys.exit(f"the services did not all start: {sorted(services())}")
 
-expect("state", entry.read_state(), "ok")
+expect("state", entry.read_state(), entry.READY)
 
 # The vault: root's, 0700, the eight files 0400; PostgreSQL's password for uid 999.
 expect("vault", owner_mode("/vault"), (0, 0, 0o700))
@@ -765,8 +767,25 @@ refusals() {
 
 OWNER_VOLUMES="documents authority backup-config caddy-data update-backup backup secrets"
 
+# Plan T7: the check runs as `init` before the ownership pass and needs PostgreSQL, so the
+# proof starts one beside the image, as the user's file does (it restarts until the first
+# start wrote its password).
+owners_postgres() {
+  docker network inspect two-owners >/dev/null 2>&1 || docker network create two-owners >/dev/null
+  if ! docker inspect two-owners-pg >/dev/null 2>&1; then
+    docker run --detach --name two-owners-pg --network two-owners --network-alias postgres \
+      --restart unless-stopped \
+      --env POSTGRES_PASSWORD_FILE=/run/brievie/postgres_password \
+      --volume two-owners-pgdata:/var/lib/postgresql \
+      --volume two-owners-secrets-postgres:/run/brievie:ro \
+      postgres:18 >/dev/null
+  fi
+}
+
 owners_start() {
+  owners_postgres
   start_like_the_file two-owners "$1" \
+    --network two-owners \
     --volume two-owners-pgdata:/var/lib/postgresql:ro \
     --volume two-owners-authority:/data/authority \
     --volume two-owners-caddy-data:/caddy-data \
@@ -774,9 +793,10 @@ owners_start() {
     --volume two-owners-backup:/backup
 }
 
+# Up to five minutes: a first start migrates an empty database before it says `ready`.
 wait_state() {
   local name=$1 want=$2 state=""
-  for _ in $(seq 1 120); do
+  for _ in $(seq 1 300); do
     state=$(docker exec "$name" cat /run/brievie/state 2>/dev/null || true)
     [ "$state" = "$want" ] && return 0
     sleep 1
@@ -906,8 +926,7 @@ documents_root() {
   docker volume inspect --format '{{.Mountpoint}}' two-owners-documents
 }
 
-# How many processes of a service run (without PostgreSQL in these checks, the first is
-# init's wait for it, which names prepare_server).
+# How many processes of a service run (the first may be init-migrate's prepare_server).
 owners_running_services() {
   docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
     grep -cE "$SERVICE_PATTERN" || true
@@ -917,7 +936,7 @@ owners() {
   local image=$1 last
   # 1. A first start makes the keys (the volumes are empty: a fresh install).
   owners_start "$image"
-  wait_state two-owners ok
+  wait_state two-owners ready
   docker rm --force two-owners >/dev/null
   # 2. The volumes as the old form leaves them, and a documents root the kernel refuses to
   #    re-own: the pass changes everything below it (bottom-up) and stops at the root, as a
@@ -937,7 +956,7 @@ owners() {
   # 3. The next start finishes the pass, root last, and starts the services.
   sudo chattr -i "$(documents_root)"
   owners_start "$image"
-  wait_state two-owners ok
+  wait_state two-owners ready
   owners_expect "$image" done
   for _ in $(seq 1 60); do
     [ "$(owners_running_services two-owners)" != "0" ] && break
@@ -947,12 +966,38 @@ owners() {
   docker rm --force two-owners >/dev/null
   # 4. Every root right: the next start walks nothing.
   owners_start "$image"
-  wait_state two-owners ok
+  wait_state two-owners ready
   last=$(docker logs two-owners 2>&1 | grep -F "brievie entry: ownership:" | tail -n 1 || true)
   [ "$last" = "brievie entry: ownership: 0 changed, 6 volumes already right, 0 left alone" ] ||
     fail "two-owners: a third start changed something: $last"
   owners_expect "$image" done
   echo "two-owners: re-owned, a stopped pass finished by the next start, the third a no-op"
+}
+
+# --- plan T7: a start that stays up, idle ------------------------------------------------------
+
+# A start refused or failed after its keys (the gate in the check, a failed back-up or
+# migration): the state, the container up without a restart, no service running, the health
+# check failing. Up to ten minutes for the state: an update makes its back-up first.
+idle() {
+  local container=$1 want=$2 state=""
+  for _ in $(seq 1 600); do
+    state=$(docker exec "$container" cat /run/brievie/state 2>/dev/null || true)
+    [ "$state" = "$want" ] && break
+    sleep 1
+  done
+  [ "$state" = "$want" ] || fail "$container: state '$state', expected $want"
+  sleep 5
+  [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$container")" = "running 0" ] ||
+    fail "$container: not up, or restarted"
+  if docker exec "$container" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
+    grep -qE "$SERVICE_PATTERN"; then
+    fail "$container: a service runs after $want"
+  fi
+  if docker exec "$container" /app/deploy/brievie/health >/dev/null; then
+    fail "$container: healthy after $want"
+  fi
+  echo "$container: $want, up, idle, unhealthy"
 }
 
 # --- plan T6: the services on the compose stack --------------------------------------------
@@ -1117,5 +1162,6 @@ case "${1:-}" in
   parser) parser "${2:?container name}" ;;
   refusals) refusals "${2:?image}" ;;
   owners) owners "${2:?image}" ;;
-  *) fail "usage: two-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image>" ;;
+  idle) idle "${2:?container name}" "${3:?state}" ;;
+  *) fail "usage: two-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image> | idle <container> <state>" ;;
 esac

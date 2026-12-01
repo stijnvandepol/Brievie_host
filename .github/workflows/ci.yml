@@ -570,13 +570,13 @@ jobs:
         # The log holds counts and sentences only; compose-secrets-check.sh two asserts it
         # holds no vault value.
         run: |
-          for name in two-proof two-refuse two-nopg two-owners; do
+          for name in two-proof two-refuse two-nopg two-owners two-owners-pg; do
             echo "== $name"; docker logs "$name" 2>&1 | tail -n 60 || true
           done
       - name: Stop
         if: always()
         run: |
-          docker rm --force two-proof two-refuse two-nopg two-owners || true
+          docker rm --force two-proof two-refuse two-nopg two-owners two-owners-pg || true
           root=$(docker volume inspect --format '{{.Mountpoint}}' two-owners-documents 2>/dev/null || true)
           if [ -n "$root" ]; then sudo chattr -i "$root" || true; fi
           for volume in secrets secrets-postgres documents backup-config pgdata authority \
@@ -589,6 +589,7 @@ jobs:
             docker volume rm "$name-secrets" "$name-secrets-postgres" "$name-documents" \
               "$name-backup-config" || true
           done
+          docker network rm two-owners || true
 
   # The two-container form as a user starts it (plan T6; two-proof's process checks moved
   # here): the file of spec S 8 with the image of this commit, nothing else beside it. The
@@ -883,6 +884,265 @@ jobs:
       - name: Stop
         if: always()
         run: $COMPOSE down --volumes || true
+
+  # Plan T7: compose-update's steps on the two-container file. A refusal leaves the old data
+  # and a Dutch sentence, and the container stays up and idle (the state file, the health
+  # check and the log say why, never a restart loop); the emergency back-up goes to the
+  # volume update-backup; too little space is refused before the freeze; an update stopped
+  # while it migrates resumes on its first back-up; a failing migration stays frozen with
+  # the way back printed (taking it is T8's job two-restore).
+  two-update:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      BRIEVIE_HOSTNAME: localhost
+      DOCUMENTS_DISK: /mnt/brievie-documents
+      GIT_AUTHOR_NAME: CI
+      GIT_AUTHOR_EMAIL: ci@example.invalid
+      GIT_COMMITTER_NAME: CI
+      GIT_COMMITTER_EMAIL: ci@example.invalid
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Make throwaway releases and build their images
+        id: releases
+        run: |
+          set -euo pipefail
+          git -C "$GITHUB_WORKSPACE" branch -f ci-update HEAD
+          git clone -q --no-hardlinks --branch ci-update "$GITHUB_WORKSPACE" "$RUNNER_TEMP/source"
+          python3 .github/scripts/update-releases.py --layout two "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
+          for version in $(sed -n -E 's/^(installed|good|slow|bad)=//p' "$GITHUB_OUTPUT"); do
+            git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$version" "v$version"
+            docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile" \
+              --tag "brievie/backend:$version" "$RUNNER_TEMP/tree-$version"
+            docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile.brievie" \
+              --build-arg "BACKEND=brievie/backend:$version" \
+              --tag "brievie/brievie:$version" "$RUNNER_TEMP/tree-$version"
+          done
+      # The documents on a disk of their own (6 GiB), so a step can leave less free space
+      # than an update's back-up needs (4 GiB for the build plus the data).
+      - name: A small disk for the documents volume
+        run: |
+          set -euo pipefail
+          truncate -s 6G "$RUNNER_TEMP/documents.img"
+          mkfs.ext4 -q -F -m 0 "$RUNNER_TEMP/documents.img"
+          sudo mkdir -p "$DOCUMENTS_DISK"
+          sudo mount -o loop "$RUNNER_TEMP/documents.img" "$DOCUMENTS_DISK"
+          sudo mkdir "$DOCUMENTS_DISK/documents"
+          docker volume create --driver local --opt type=none --opt o=bind \
+            --opt "device=$DOCUMENTS_DISK/documents" \
+            --label com.docker.compose.project=brievie --label com.docker.compose.volume=documents \
+            brievie_documents
+      - name: Start the oldest release from the two-container file, seed it, keep its authority
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          umask 077
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/old-root.pem"
+          $COMPOSE exec -T brievie /app/deploy/brievie/run-as api \
+            python manage.py shell -c "$(cat .github/scripts/restore-seed.py)" |
+            grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+          test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
+      - name: A jump that is too large is refused, changes nothing, and the container idles
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.bad }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/two-check.sh idle "$container" refused:jump_too_large
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/jump.log"
+          grep -q 'niet in één keer' "$RUNNER_TEMP/jump.log"
+          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/jump.log"
+          # Docker's own verdict, from the image's HEALTHCHECK (20 tries after 30 s).
+          health=""
+          for _ in $(seq 1 60); do
+            health=$(docker inspect --format '{{.State.Health.Status}}' "$container")
+            [ "$health" = unhealthy ] && break
+            sleep 5
+          done
+          test "$health" = unhealthy
+          test "$(docker inspect --format '{{.RestartCount}}' "$container")" = 0
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          test "$(sql "select version from updates_installedversion")" = "$INSTALLED"
+          # Nothing holds the supervisor up: a stop of the idle container is quick.
+          start=$(date +%s)
+          docker stop "$container" >/dev/null
+          took=$(( $(date +%s) - start ))
+          echo "stop of an idle container: ${took} s, exit code $(docker inspect --format '{{.State.ExitCode}}' "$container")"
+          test "$took" -lt 30
+      - name: With the old number back, the same server answers again
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$INSTALLED" '.server_version == $want'
+      - name: The same pages, devices and authority after the refusal
+        run: .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: Update to the next release by changing the version
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.good }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$GOOD" '.server_version == $want'
+          test "$($COMPOSE exec -T brievie cat /run/brievie/state)" = ready
+          $COMPOSE logs --no-color brievie | grep -q "Brievie $GOOD is klaar om te starten"
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select version from updates_installedversion")" = "$GOOD"
+          test "$(sql "select from_version || '>' || to_version from updates_serverupdate")" = "$INSTALLED>$GOOD"
+          test "$(sql "select status from backup_backuprun where label = 'pre-update-$GOOD'")" = succeeded
+          test "$(sql "select backup_run_id is not null from updates_serverupdate")" = t
+          # No back-up folder is mounted: the back-up went to the volume update-backup.
+          test "$(sql "select destination_kind from backup_backuprun where label = 'pre-update-$GOOD'")" = update
+          $COMPOSE exec -T brievie test -f /update-backup/brievie-backup.json
+          # The freeze is lifted again.
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+      - name: The updated server has the same pages, devices and authority
+        run: .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: A step back is refused and the data stay
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" refused:downgrade
+          $COMPOSE logs --no-color brievie | grep -q 'oudere versie'
+          test "$($COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c 'select version from updates_installedversion')" = "$GOOD"
+      - name: With the newer number back, the server answers again
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.good }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$GOOD" '.server_version == $want'
+      - name: Too little space for the back-up is refused before the freeze
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          # 3 GiB left on the documents' disk: less than the 4 GiB an update keeps free.
+          free=$(df --output=avail -B1 "$DOCUMENTS_DISK" | tail -n 1)
+          sudo fallocate -l $(( free - 3 * 1024 * 1024 * 1024 )) "$DOCUMENTS_DISK/filler"
+          $COMPOSE up -d
+          .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" refused:no_space
+          $COMPOSE logs --no-color brievie | grep -q 'Er is niets veranderd'
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          test "$(sql "select count(*) from backup_backuprun where label like 'pre-update-%' and label <> 'pre-update-$GOOD'")" = 0
+          test "$(sql "select version from updates_installedversion")" = "$GOOD"
+          sudo rm "$DOCUMENTS_DISK/filler"
+      - name: An update stopped twice (during its back-up, then while it migrates) resumes once
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}
+          SLOW: ${{ steps.releases.outputs.slow }}
+        run: |
+          set -euo pipefail
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          settings="from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase, unnest(s.setconfig) c where d.datname = 'brievie'"
+          # What a power cut during the back-up leaves: the database frozen, no migrating mark.
+          sql "alter database brievie set default_transaction_read_only = on"
+          $COMPOSE up -d
+          # The release's migration sleeps for minutes; the mark says it has begun.
+          marked=0
+          for _ in $(seq 1 600); do
+            marked=$(sql "select count(*) $settings and c like 'brievie.migrating=%'")
+            [ "$marked" = 1 ] && break
+            sleep 1
+          done
+          test "$marked" = 1
+          docker kill "$($COMPOSE ps -q brievie)"
+          $COMPOSE logs --no-color brievie | grep -q 'opnieuw gemaakt'
+          test "$(sql "select count(*) $settings and c like 'default_transaction_read_only=%'")" = 1
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$SLOW' and status = 'succeeded'")" = 1
+          # The next start finishes the update on that back-up and makes no second one.
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          $COMPOSE logs --no-color brievie | grep -q 'afgemaakt'
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$SLOW'")" = 1
+          test "$(sql "select version from updates_installedversion")" = "$SLOW"
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+      - name: The server after the interrupted update has the same pages, devices and authority
+        run: .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: Update to a release whose migration fails (frozen, the way back printed)
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.bad }}
+          BAD: ${{ steps.releases.outputs.bad }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" failed:migrate
+          $COMPOSE logs --no-color brievie | tee "$RUNNER_TEMP/failed.log" > /dev/null
+          grep -q 'halverwege mislukt' "$RUNNER_TEMP/failed.log"
+          grep -q "pre-update-$BAD" "$RUNNER_TEMP/failed.log"
+          # The database stays read-only, with the mark.
+          test "$($COMPOSE exec -T postgres psql -U postgres -d brievie -tA \
+            -c "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 1
+      - name: The frozen database refuses a write of any other session
+        run: |
+          set -euo pipefail
+          rc=0
+          $COMPOSE exec -T postgres psql -U brievie_app -d brievie -v ON_ERROR_STOP=1 \
+            -c "insert into django_migrations (app, name, applied) values ('ci', 'frozen', now())" \
+            > "$RUNNER_TEMP/frozen.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/frozen.log"
+          test "$rc" != 0
+          grep -q 'read-only transaction' "$RUNNER_TEMP/frozen.log"
+      - name: A second start of the failing release stays frozen and makes no second back-up
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.bad }}
+          BAD: ${{ steps.releases.outputs.bad }}
+        run: |
+          set -euo pipefail
+          docker restart "$($COMPOSE ps -q brievie)" > /dev/null
+          .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" failed:migrate
+          sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$BAD'")" = 1
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 1
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 200 || true
+      - name: Stop
+        if: always()
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+        run: |
+          $COMPOSE down --volumes || true
+          docker volume rm brievie_documents || true
+          sudo umount "$DOCUMENTS_DISK" || true
 
   # The way a user installs it: fresh secrets, build the images, start everything.
   stack:
