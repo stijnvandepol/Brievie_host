@@ -728,7 +728,13 @@ expect_refusal() {
     sleep 1
   done
   [ "$state" = "refused:$code" ] || fail "$name: state '$state', expected refused:$code"
-  docker logs "$name" 2>&1 | grep -qF "$sentence" || fail "$name: the log does not say why"
+  # The state file can appear a moment before the container's log shows the sentence.
+  said=no
+  for _ in $(seq 1 15); do
+    if docker logs "$name" 2>&1 | grep -qF "$sentence"; then said=yes && break; fi
+    sleep 1
+  done
+  [ "$said" = yes ] || fail "$name: the log does not say why"
   [ -z "$(docker exec "$name" ls -A /vault)" ] || fail "$name: a key was made"
   if docker exec "$name" test -e /run/brievie/keys; then fail "$name: keys were placed"; fi
   sleep 5
