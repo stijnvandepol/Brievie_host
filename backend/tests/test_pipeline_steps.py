@@ -471,7 +471,9 @@ def test_failure_while_organising_keeps_the_ais_proposals(
 ) -> None:
     # B3: organising runs in a savepoint; the AI's result is not lost with it.
     monkeypatch.setattr(steps, "match_addressees", _failing_match)
-    document = make_document(ws_a, text=LETTER)
+    # A fixed id without digits: a random UUID's digits can pass the BSN 11-check and the
+    # log filter would mask them in the message (flaky). BSN masking itself stays as is.
+    document = make_document(ws_a, text=LETTER, id=UUID("abcdefab-cdef-abcd-abcd-abcdefabcdef"))
     provider = FakeProvider(answer())
 
     jobs.run_job(
