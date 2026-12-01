@@ -2090,6 +2090,10 @@ msgstr "With emergency access you can only read this letter."
 msgid "De scanmap werkt niet: BRIEVIE_SCAN_GID moet het nummer van een groep zijn. Gebruik alleen cijfers, niet 0 en geen nummer van Brievie zelf. Pas het aan en start opnieuw."
 msgstr "The scan folder does not work: BRIEVIE_SCAN_GID must be the number of a group. Use digits only, not 0 and no number of Brievie itself. Change it and start again."
 
+#: apps/installer/entry.py
+msgid "De oude kopieën van de sleutels zijn gewist. Je kunt de vier regels met /legacy-keys uit het compose-bestand halen en daarna de volumes secrets-api, secrets-keeper, secrets-init en secrets-intake verwijderen."
+msgstr "The old copies of the keys have been wiped. You can take the four lines with /legacy-keys out of the compose file and then remove the volumes secrets-api, secrets-keeper, secrets-init and secrets-intake."
+
 #: apps/installer/init_secrets.py
 msgid "Er zijn al gegevens, maar de sleutels ontbreken. Zet het volume 'secrets' terug, of zet de sleutels van je herstelblad terug met 'init_secrets --import'. Er is niets veranderd."
 msgstr "There is already data, but the keys are missing. Put the 'secrets' volume back, or restore the keys of your recovery sheet with 'init_secrets --import'. Nothing has changed."
