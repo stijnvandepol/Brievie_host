@@ -109,7 +109,10 @@ for name, pid in sorted(probe_pids().items()):
           f" CapEff {st['CapEff']} CapPrm {st['CapPrm']} NoNewPrivs {st['NoNewPrivs']}")
     expect(f"{name} uid", st["Uid"].split(), [str(row.uid)] * 4)
     expect(f"{name} gid", st["Gid"].split(), [str(row.gid)] * 4)
-    expect(f"{name} groups", sorted(int(g) for g in st["Groups"].split()), sorted(row.groups))
+    # s6-applyuidgid puts the primary gid in the supplementary list too (measured in T1);
+    # that is the process's own group, so the list is its groups plus its gid, nothing else.
+    expect(f"{name} groups", sorted(int(g) for g in st["Groups"].split()),
+           sorted({row.gid, *row.groups}))
     expect(f"{name} CapEff", st["CapEff"], "0" * 16)
     expect(f"{name} CapPrm", st["CapPrm"], "0" * 16)
     expect(f"{name} CapAmb", st["CapAmb"], "0" * 16)
