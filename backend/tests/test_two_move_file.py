@@ -80,6 +80,9 @@ def test_selfhost_shows_the_four_lines_of_the_moving_variant() -> None:
     for line in MOVE.splitlines():
         if "/legacy-keys/" in line:
             assert line in MOVING, line
+    # And the volume names, or Compose refuses the four lines.
+    volumes = next(line for line in MOVE.splitlines() if line.startswith("volumes: "))
+    assert volumes in MOVING
 
 
 def test_selfhost_moves_a_nine_service_install_without_losing_data() -> None:

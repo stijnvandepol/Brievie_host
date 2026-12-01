@@ -324,7 +324,7 @@ Not there yet:
 
 The stack and a full back-up and restore run in CI on GitHub's Linux runners; restore was
 also tested by hand on a Mac with Docker Desktop. Not yet tested on a Synology or other
-NAS. The roadmap is section 16 of `docs/SPEC.md`.
+NAS (**Niet getest**). The roadmap is section 16 of `docs/SPEC.md`.
 
 ## Licence
 

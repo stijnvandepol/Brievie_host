@@ -4172,7 +4172,8 @@ the code where named) once the owner answers.
   built.
 - **O3, a kernel without seccomp filters** (voorlopig, wacht op antwoord eigenaar): refuse to
   parse. One constant, `apps.parser.server.WITHOUT_FILTER = "refuse"`; the other answer is
-  `"uid_only"` (plan T5 above). Recommended only if a Synology test shows the filter works.
+  `"uid_only"` (plan T5 above). Recommended only if a Synology test shows the filter works (Niet getest: nobody
+  has tried the filter on a Synology kernel yet).
 - **O4, how long the old form lives** (voorlopig, wacht op antwoord eigenaar): `./brievie` and
   the nine-service file are removed one release later (0.7.0), plan T14.
 - **O5, a strict variant for offices** (voorlopig, wacht op antwoord eigenaar): later and

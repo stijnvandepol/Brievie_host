@@ -63,7 +63,7 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   ownership pass, the old-key wipe, and only then s6. A refusal leaves the container up and
   idle with the Dutch reason in its log, never restarting. `init` (`manage.py prepare_server`)
   runs the version gate (`apps.updates.gate`) before anything changes, in both forms.
-- Only `apps.installer.placement` writes the vault's owner and the key copies under
+- In the two-container form only `apps.installer.placement` writes the key copies under
   `/run/brievie/keys`; only `apps.installer.ownership` re-owns the volumes' trees (`PLAN`, at
   every start and after a one-off; never `/backup`, `/scan` or `/run/backup-secrets`); only
   `apps.installer.legacy_keys` removes the old key copies of the nine-service form (last in a

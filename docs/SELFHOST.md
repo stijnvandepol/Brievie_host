@@ -372,7 +372,7 @@ What happens to a file: it is taken once its size and time did not change for a 
 it becomes a letter on nobody's name (as an upload, but nobody "scanned" it); Brievie reads
 the sealed copy back and only then removes the file from the share. A removed file is **not**
 in Synology's `#recycle`: the recycle bin only covers deletions through SMB, AFP or File
-Station. The letter is in Brievie, with its original downloadable. A file Brievie cannot
+Station (**Niet getest** on a Synology). The letter is in Brievie, with its original downloadable. A file Brievie cannot
 read goes to `mislukt/` in the workspace folder, with `<name>.reden.txt` beside it that
 says why; Brievie never moves or removes anything in `mislukt/`: put a file back to try
 again, or remove it yourself. At most 20 files per workspace per minute.
@@ -410,7 +410,7 @@ the real restic over one minute. Not yet proven on real hardware or over time:
 
 - a remote destination (REST server or S3), for back-up and restore;
 - a folder on a real external disk or NAS (exFAT, NTFS, Synology, btrfs), including the
-  permissions of section 4 and `--init`;
+  permissions of section 4 and `--init` (**Niet getest**);
 - a large archive, and a restore that takes hours;
 - a restore that is interrupted (Ctrl-C, a power cut) after the database was emptied,
   and a real database or file restore that fails at that point;
@@ -580,7 +580,7 @@ needs a sign-in with the code.
   signing in leads straight to setting it up, and sessions without the code end within an
   hour. The server's start warns (`brievie.W004`) while no server admin has it on.
 - **The server's clock must be right**: codes are checked against it (half a minute either
-  side). Synology and most NAS boxes keep it right with NTP by default; check it on a
+  side). Synology and most NAS boxes keep it right with NTP by default (**Niet getest**); check it on a
   plain Linux server (`timedatectl`). A server admin sees a warning in the web interface
   when the clocks differ more than 30 seconds.
 - **A lost phone.** With a recovery code: sign in with it, then **Beveiliging → Nieuwe
@@ -1064,10 +1064,11 @@ docker compose up -d
 the emergency back-up in the volume `update-backup` by itself.
 
 **A first start that was stopped while it migrated** leaves data without a recorded version. The
-next start refuses: "Er zijn gegevens, maar niet vastgelegd welke versie erbij hoort." Add
-`BRIEVIE_ADOPT_VERSION: "<the version of the image line>"` under `environment:` and start again:
-Brievie makes the back-up `pre-adopt-<version>` first and then takes the data over. The line may
-go after the first good start.
+next start refuses: "Er zijn gegevens, maar niet vastgelegd welke versie erbij hoort." As that
+sentence says: when the version in the image line is the one that ran, add
+`BRIEVIE_ADOPT_VERSION: "<that version>"` under `environment:` and start again. As with every
+adoption, Brievie makes the back-up `pre-adopt-<version>` before it changes anything. The line
+may go after the first good start. This case is not proven in CI.
 
 ### Restoring
 
@@ -1345,6 +1346,12 @@ it keeps forwarding to the https port of the machine.
          - secrets-intake:/legacy-keys/intake # moving only: Brievie wipes the old key copies here
    ```
 
+   and the last line becomes:
+
+   ```yaml
+   volumes: { pgdata: {}, documents: {}, secrets: {}, secrets-postgres: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {}, secrets-api: {}, secrets-keeper: {}, secrets-init: {}, secrets-intake: {} }
+   ```
+
    Change the marked lines as in section 24, with the new version. Your old settings become
    lines of this file: `BRIEVIE_BACKUP_DIR` the `/backup` line, `BRIEVIE_SCAN_DIR` the `/scan`
    line, `BRIEVIE_HTTP_PORT` and `BRIEVIE_HTTPS_PORT` the ports line (and `BRIEVIE_HTTPS_PORT`
@@ -1396,8 +1403,8 @@ see a volume that is not mounted.
 
 ### From a `./brievie` install
 
-1. Update to 0.6.0 or later first (`./brievie update`): `move` uses the file of the version that
-   runs. Then make a back-up: `./brievie backup`.
+1. Update to 0.6.0 first (`./brievie update 0.6.0`; it is the last release with `./brievie`):
+   `move` uses the file of the version that runs. Then make a back-up: `./brievie backup`.
 2. `./brievie move`. It changes nothing. It refuses without a good back-up of the last 24 hours
    and writes the ready file `deploy/.move/docker-compose.yml`: this installation's name, host
    name, ports, back-up and scan folders, and one extra line `BRIEVIE_ADOPT_VERSION:
@@ -1435,8 +1442,6 @@ niet in het nieuwe bestand:", never their values. Add those you need under `envi
   it is, outside Brievie; check that it forwards to the https port of the new file.
 - Any other variable it names (limits, `BRIEVIE_BACKUP_HOUR`, ...), as it was in `deploy/.env`.
 
-Back to `./brievie` after the move: restore a back-up onto a `./brievie` install (section 7).
-
 ## 25. Van buiten bereikbaar (your own VPN, tunnel or proxy)
 
 At home the phone reaches Brievie at `BRIEVIE_HOSTNAME` and trusts Caddy's own certificate
@@ -1451,7 +1456,7 @@ interface. That page only shows: nothing there changes a setting.
 | --- | --- | --- | --- | --- |
 | **VPN** (Tailscale, WireGuard): **recommended** | encrypted from the phone to this server; nobody in between can read it | a VPN app on every phone | nothing | free for a household |
 | **A tunnel of your own** (for example Cloudflare Tunnel) | **Cloudflare ends the encryption on its own servers: everything that passes (scanned pages, texts, the device token) can be read there**, and Cloudflare's terms apply | easiest: no port on the router | one name, through the provider | free |
-| **Own reverse proxy** (Nginx Proxy Manager, Traefik, Synology) | as safe as your proxy and its certificate; a proxy at a hosting party can read along | you already run one | port 443 of your proxy | your proxy |
+| **Own reverse proxy** (Nginx Proxy Manager, Traefik, Synology: **Niet getest**) | as safe as your proxy and its certificate; a proxy at a hosting party can read along | you already run one | port 443 of your proxy | your proxy |
 | **Home network only** | nothing leaves the house | nothing to do | nothing | free |
 
 The four hooks, all in `deploy/.env` (in the two-container file: lines under `environment:`,
@@ -1579,7 +1584,7 @@ least 32 MB; websockets are not needed.
    rewrites the Host to the home name looks exactly like a home device: the web sign-in would
    then be open to the internet.
 2. **The proxy passes the original Host** (`brievie.example.nl`), never the upstream's name or
-   address. Nginx Proxy Manager, Traefik and Synology do this by default; plain nginx and
+   address. Nginx Proxy Manager, Traefik and Synology do this by default (**Niet getest**); plain nginx and
    Apache's `proxy_pass` do not: add `proxy_set_header Host $host;` (nginx) or
    `ProxyPreserveHost On` (Apache).
 
