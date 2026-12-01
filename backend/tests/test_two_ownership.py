@@ -567,3 +567,19 @@ def test_a_root_on_a_read_only_file_system_is_skipped(
 
     assert chowns.calls == []
     assert report.skipped_roots == 1
+
+
+def test_a_mode_the_kernel_did_not_keep_stops_the_pass(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Measured in two-proof: without CAP_FSETID a setgid bit is dropped silently when root is
+    # not in the directory's group. The pass must then stop, not mark the root done.
+    root = tmp_path / "documents"
+    root.mkdir()
+    old_tree(root)
+    monkeypatch.setattr(os, "fchmod", lambda _fd, _mode: None)
+
+    with pytest.raises(PermissionError):
+        ownership.apply([documents_rule(root)], chown=Chowns())
+
+    assert mode(root) == 0o755

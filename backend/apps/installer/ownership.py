@@ -20,9 +20,10 @@ apps.installer.ownership --legacy`.
 Pure standard library and `apps.backup.safepaths`; never prints a path or a file name.
 """
 
+import contextlib
 import os
 import sys
-from collections.abc import Sequence
+from collections.abc import Iterator, Sequence
 from dataclasses import dataclass, replace
 from pathlib import Path
 
@@ -123,7 +124,28 @@ def settle_open(
     descriptor: int, rule: Rule, chown: safepaths.Chown = safepaths.fchown
 ) -> safepaths.Owned:
     """The walk of one root, open as `descriptor` (judged by the caller): its contents
-    bottom-up, then the root directory itself, last."""
+    bottom-up, then the root directory itself, last. As root, with the rule's group among
+    this process's groups for the time of the walk: the container has no CAP_FSETID, and
+    without it the kernel drops the setgid bit of a directory whose group is not the
+    caller's."""
+    with _member_of(rule.gid):
+        return _walk(descriptor, rule, chown)
+
+
+@contextlib.contextmanager
+def _member_of(gid: int) -> Iterator[None]:
+    if os.geteuid() != 0:
+        yield
+        return
+    before = os.getgroups()
+    os.setgroups(sorted({*before, gid}))
+    try:
+        yield
+    finally:
+        os.setgroups(before)
+
+
+def _walk(descriptor: int, rule: Rule, chown: safepaths.Chown) -> safepaths.Owned:
     changed = left = 0
     if rule.recursive:
         inner = safepaths.own_tree(

@@ -775,6 +775,10 @@ def own_entry(descriptor: int, uid: int, gid: int, mode: int | None, chown: Chow
     if stat.S_IMODE(info.st_mode) != wanted:
         os.fchmod(descriptor, wanted)
         changed = True
+        # Without CAP_FSETID the kernel drops a setgid bit silently when the caller is not in
+        # the file's group: a mode that did not stick is an error, never a quiet success.
+        if stat.S_IMODE(os.fstat(descriptor).st_mode) != wanted:
+            raise OSError(errno.EPERM, "the mode did not stick")
     return changed
 
 
