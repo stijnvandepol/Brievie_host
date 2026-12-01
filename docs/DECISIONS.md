@@ -3925,6 +3925,14 @@ The probes of T1 are gone; s6 starts `init` (one-shot: wait for PostgreSQL, then
   `0666` (`--umask 0o111`): the api and Caddy's group pass the directory, nobody else does.
   The spec's "socket `api:web 0660`" becomes this; what may connect is the same, and
   `routes-check.sh isolation-two` asserts it per uid.
+- **"From Caddy" is a uid here, not an address.** The api trusts Caddy's `X-Brievie-*`
+  headers only from Caddy (`apps.common.net.from_caddy`, review of PR #53 point 2); in the
+  nine services that is Caddy's container address. Over a unix socket gunicorn gives no
+  address (`REMOTE_ADDR` ""), so under layout `two` the api asks the kernel who is at the
+  other end of the connection (`SO_PEERCRED`) and believes the headers only from Caddy's
+  uid (`ids.CADDY`); anything else, a TCP socket, another uid or a kernel that cannot say,
+  is the most restricted route, as before. Stricter than an address, and the classification
+  itself (Caddyfile, fail closed) is unchanged.
 - **The fixed values are `entry`'s, not the run scripts'.** The run scripts cannot see the
   user's settings (s6 has only `PATH` and `S6_*`), and the scan group must be known where the
   groups are set (`become`). So `entry.FIXED_VALUES` holds the literal values of the

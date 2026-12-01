@@ -1,10 +1,13 @@
 import ipaddress
 import logging
 import socket
+import struct
 import time
 
 from django.conf import settings
 from django.http import HttpRequest
+
+from apps.common import ids
 
 logger = logging.getLogger(__name__)
 _not_caddy_logged_at = -60.0
@@ -35,13 +38,49 @@ def caddy_addresses(*, refresh: bool = False) -> frozenset[str]:
     return found
 
 
+# The two-container form (plan T6): Caddy's uid, the one peer of the api's unix socket whose
+# X-Brievie-* headers count.
+CADDY_UID = ids.CADDY
+_PEERCRED = struct.Struct("3i")  # struct ucred: pid, uid, gid
+
+
+def _peer_uid(sock: socket.socket) -> int | None:
+    """The uid of the process at the other end of a unix socket, as the kernel says
+    (SO_PEERCRED); None where it cannot say."""
+    option = getattr(socket, "SO_PEERCRED", None)
+    if option is None:
+        return None
+    try:
+        _pid, uid, _gid = _PEERCRED.unpack(
+            sock.getsockopt(socket.SOL_SOCKET, option, _PEERCRED.size)
+        )
+    except (OSError, struct.error):
+        return None
+    return int(uid)
+
+
+def _caddy_over_the_socket(request: HttpRequest) -> bool:
+    """The two-container form: the api listens only on a unix socket (gunicorn's
+    REMOTE_ADDR is "" there), and the request is Caddy's when the socket's peer is Caddy's
+    uid. Anything else, also any doubt, is not Caddy."""
+    if settings.BRIEVIE_LAYOUT != "two":
+        return False
+    sock = request.META.get("gunicorn.socket")
+    if not isinstance(sock, socket.socket) or sock.family != socket.AF_UNIX:
+        return False
+    return _peer_uid(sock) == CADDY_UID
+
+
 def from_caddy(request: HttpRequest) -> bool:
     """Whether Brievie's own Caddy sent this request: behind Caddy, and the socket peer is
-    Caddy's address (security review of PR #53, point 2). Only then do its X-Brievie-*
+    Caddy's address (security review of PR #53, point 2), or, in the two-container form,
+    Caddy's uid at the other end of the api's unix socket. Only then do its X-Brievie-*
     headers count; anything else that reaches the api directly gets the most restricted
     route and its own socket peer as client address."""
     if not settings.BRIEVIE_BEHIND_CADDY:
         return False
+    if _caddy_over_the_socket(request):
+        return True
     peer = str(request.META.get("REMOTE_ADDR", "")).strip()
     if not peer:
         return False
