@@ -2168,6 +2168,10 @@ msgid "Er is nog niets opgeslagen."
 msgstr "Er is nog niets opgeslagen."
 
 #: src/routes/server-external-access.tsx
+msgid "Er kunnen nog oude kopieën van je sleutels in Docker-volumes staan. Lees in de handleiding hoe je ze verwijdert."
+msgstr "Er kunnen nog oude kopieën van je sleutels in Docker-volumes staan. Lees in de handleiding hoe je ze verwijdert."
+
+#: src/routes/server-external-access.tsx
 msgid "Er kwamen verzoeken binnen die door een proxy zijn doorgestuurd, van een adres dat niet in BRIEVIE_TRUSTED_PROXIES staat. Brievie behandelde ze als publiek (alleen de app). Is dat je eigen reverse proxy? Zet zijn adres dan in BRIEVIE_TRUSTED_PROXIES."
 msgstr "Er kwamen verzoeken binnen die door een proxy zijn doorgestuurd, van een adres dat niet in BRIEVIE_TRUSTED_PROXIES staat. Brievie behandelde ze als publiek (alleen de app). Is dat je eigen reverse proxy? Zet zijn adres dan in BRIEVIE_TRUSTED_PROXIES."
 

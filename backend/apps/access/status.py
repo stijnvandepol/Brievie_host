@@ -23,12 +23,18 @@ from apps.access.route import is_public_route, peer_ip
 from apps.accounts.models import SecondFactor, User
 from apps.common.net import client_ip
 from apps.devices.models import Device
+from apps.installer import legacy_keys
 from apps.intake import sandbox
+from apps.updates.models import ServerUpdate
+from apps.updates.release import ReleaseError, Version
 
 EXTERNAL_ACCESS_DOCS_URL = "https://brievie.com/nl/install/#publieke-toegang"
 # The first app version that trusts each address the way it is served (iOS I1-I3). None
 # until that release is cut: until then every paired app needs the update.
 FIRST_APP_WITH_PUBLIC_ADDRESSES: tuple[int, ...] | None = None
+# The first release of the two-container form: an install whose update history holds an
+# older version may come from the nine-service form, whose role volumes held key copies.
+FIRST_TWO_CONTAINER_VERSION = "0.6.0"
 
 Level = Literal["ok", "warning", "problem"]
 Kind = Literal["home", "vpn", "public"]
@@ -55,6 +61,9 @@ CHECK_LEVELS: dict[str, Level] = {
     # network filter, so no post is read; or it reads without one (owner ruling O3).
     "parser_unavailable": "problem",
     "parser_unfiltered": "warning",
+    # Two-container form after a move (spec S 7.2): the old role volumes (secrets-api, ...)
+    # may still hold copies of the keys, until entry wiped them through the moving variant.
+    "old_key_copies": "warning",
 }
 CHECK_CODES: tuple[str, ...] = tuple(CHECK_LEVELS)
 
@@ -185,6 +194,38 @@ def _parser_codes(parser_state: Callable[[], str] | None) -> list[str]:
     return []
 
 
+def came_before_two_containers(versions: Iterable[str]) -> bool:
+    """Whether a version of the update history is older than the two-container form; a
+    value that is no version says nothing."""
+    first = Version.parse(FIRST_TWO_CONTAINER_VERSION)
+    for value in versions:
+        try:
+            if Version.parse(value) < first:
+                return True
+        except ReleaseError:
+            continue
+    return False
+
+
+def _update_history() -> list[str]:
+    return list(ServerUpdate.objects.values_list("from_version", flat=True))
+
+
+def _legacy_codes(
+    legacy_wiped: Callable[[], bool] | None, update_history: Callable[[], list[str]] | None
+) -> list[str]:
+    """`old_key_copies` while entry has not published that the old role volumes hold no key
+    (`legacy_keys.FLAG`) and the server was updated from before the two-container form.
+    Brievie cannot look into a volume that is not mounted, so it says "may"."""
+    if not sandbox.in_two_layout():
+        return []
+    if (legacy_wiped or legacy_keys.flag_is_set)():
+        return []
+    if came_before_two_containers((update_history or _update_history)()):
+        return ["old_key_copies"]
+    return []
+
+
 def external_access_status(
     request: HttpRequest,
     *,
@@ -192,6 +233,8 @@ def external_access_status(
     seen: Callable[[str], datetime | None] | None = None,
     admin_without_factor: Callable[[], bool] | None = None,
     parser_state: Callable[[], str] | None = None,
+    legacy_wiped: Callable[[], bool] | None = None,
+    update_history: Callable[[], list[str]] | None = None,
 ) -> ExternalAccess:
     app_versions = app_versions or _active_app_versions
     admin_without_factor = admin_without_factor or _admin_without_factor
@@ -266,6 +309,7 @@ def external_access_status(
     if public_way and needs_app_update(app_versions()):
         codes.append("app_update_needed")
     codes.extend(_parser_codes(parser_state))
+    codes.extend(_legacy_codes(legacy_wiped, update_history))
 
     return ExternalAccess(
         hostname=hostname,
