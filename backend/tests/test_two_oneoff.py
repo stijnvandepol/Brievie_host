@@ -47,8 +47,18 @@ def test_manage_runs_any_management_command_then_the_usual_ownership_step() -> N
 
 def test_ownership_legacy_is_not_undone_afterwards() -> None:
     found = oneoff.resolve(["ownership", "--legacy"])
-    assert found.argv == [oneoff.PYTHON, "-I", "-m", "apps.installer.ownership", "--legacy"]
+    assert found.argv == [oneoff.PYTHON, "-I", "-c", oneoff.OWNERSHIP_CODE, "--legacy"]
     assert found.settle == oneoff.SETTLE_NONE
+
+
+def test_ownership_finds_the_app_although_python_is_isolated() -> None:
+    """`-I` leaves the working directory off the path (found by two-switch, plan T9: `-m
+    apps.installer.ownership` failed with ModuleNotFoundError): the code puts /app first."""
+    code = oneoff.OWNERSHIP_CODE
+    assert code.index(f"sys.path.insert(0, {oneoff.WORKDIR!r})") < code.index("apps.installer")
+    assert "ownership import main" in code
+    assert "sys.argv[1:]" in code
+    compile(code, "<ownership>", "exec")
 
 
 def test_import_keys_takes_exactly_one_file() -> None:
