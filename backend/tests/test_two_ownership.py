@@ -513,3 +513,34 @@ def test_the_ownership_step_reports_a_refused_root_as_false(
     monkeypatch.setattr(ownership, "apply", refused)
 
     assert entry.ownership_step() is False
+
+
+# --- the CI proof (job two-proof, `two-check.sh owners`) ------------------------------------
+
+REPO = Path(__file__).resolve().parents[2]
+
+
+def test_the_job_proves_a_stopped_pass_and_cleans_up_after_itself() -> None:
+    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
+    check = (REPO / ".github" / "scripts" / "two-check.sh").read_text()
+    block = ci.split("\n  two-proof:\n", 1)[1].split("\n  stack:\n", 1)[0]
+
+    assert 'test "$RUNNER_ENVIRONMENT" = github-hosted' in block
+    assert ".github/scripts/two-check.sh owners brievie/brievie:ci" in block
+    stop = block.rsplit("- name: Stop", 1)[1]
+    assert 'sudo chattr -i "$root"' in stop
+    for volume in ("documents", "authority", "caddy-data", "update-backup", "backup", "secrets"):
+        assert volume in stop
+        assert volume in check.split("OWNER_VOLUMES=", 1)[1].split("\n", 1)[0]
+    for needle in (
+        "chown -R 10001:10001",
+        'sudo chattr +i "$(documents_root)"',
+        "wait_state two-owners failed:ownership",
+        "ownership stopped (EPERM)",
+        'owners_expect "$image" stopped',
+        'sudo chattr -i "$(documents_root)"',
+        'owners_expect "$image" done',
+        "0 changed, 6 volumes already right, 0 left alone",
+        "/backup/keep",
+    ):
+        assert needle in check, needle
