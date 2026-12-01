@@ -15,6 +15,7 @@ import pytest
 from apps.installer import freeze, prepare
 from apps.installer.database import Connect, Names, ensure_roles_and_database
 from apps.installer.prepare import BackupResult, Deps, MigrateError, unknown_migrations
+from apps.updates import gate
 from apps.updates.release import Release, Version
 from tests.installer_support import PASSWORDS, connect_as
 
@@ -97,6 +98,7 @@ def make_deps(
     *,
     hostname: str = "mijnnas.local",
     compose_revision: int = 1,
+    layout: str = "services",
     adopt: Version | None = None,
     free: int = 10**12,
     needed: int = 1,
@@ -110,7 +112,7 @@ def make_deps(
         image=IMAGE,
         release=RELEASE,
         compose_revision=compose_revision,
-        image_compose_revision=1,
+        accepted_revisions=gate.accepted_for(layout),
         adopt_version=adopt,
         hostname=hostname,
         known_migrations=known,
@@ -125,6 +127,7 @@ def make_deps(
         preflight=lambda: (free, needed),
         say=fakes.said.append,
         complain=fakes.complained.append,
+        layout=layout,
     )
 
 
@@ -250,8 +253,79 @@ def test_data_without_a_recorded_version_needs_the_adopt_version(
     assert refused.calls == []
     adopted = Fakes()
     assert prepare.run(make_deps(connect, scratch, adopted, adopt=IMAGE)) == 0
-    assert adopted.calls == ["auto_init", "migrate", "record", "copy"]
-    assert adopted.recorded == [(None, IMAGE, None)]
+    # Taking the data over makes the emergency back-up first, as an update does.
+    assert adopted.calls == [
+        "auto_init",
+        "backup:pre-adopt-0.5.0",
+        "verify",
+        "migrate",
+        "record",
+        "copy",
+    ]
+    assert adopted.frozen_during == {
+        "backup": True,
+        "verify": True,
+        "migrate": True,
+        "record": True,
+    }
+    assert adopted.recorded == [(None, IMAGE, RUN_ID)]
+    assert any("pre-adopt-0.5.0" in line for line in adopted.said)
+    assert not adopted.is_frozen()
+
+
+def test_an_adoption_whose_back_up_fails_starts_nothing(connect: Connect, scratch: Names) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed=None)
+    fakes = Fakes(backup_ok=False)
+    assert prepare.run(make_deps(connect, scratch, fakes, adopt=IMAGE)) == 1
+    assert "Er is niets veranderd" in fakes.complained[0]
+    assert fakes.calls == ["auto_init", "backup:pre-adopt-0.5.0"]
+    assert fakes.recorded == []
+    assert not fakes.is_frozen()
+
+
+def test_an_adoption_without_the_space_for_its_back_up_refuses(
+    connect: Connect, scratch: Names
+) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed=None)
+    fakes = Fakes()
+    deps = make_deps(connect, scratch, fakes, adopt=IMAGE, free=9, needed=10)
+    assert prepare.run(deps) == 1
+    assert "te weinig vrije ruimte" in fakes.complained[0]
+    assert fakes.calls == []
+    assert not fakes.is_frozen()
+
+
+def test_an_adoption_that_died_while_migrating_resumes_on_its_own_back_up(
+    connect: Connect, scratch: Names
+) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed=None)
+    first = Fakes(migrate_error=MigrateError(applied_any=True))
+    assert prepare.run(make_deps(connect, scratch, first, adopt=IMAGE)) == 1
+    assert "pre-adopt-0.5.0" in first.complained[0]
+    assert first.is_frozen()
+    fakes = Fakes(earlier=RUN_ID)
+    assert prepare.run(make_deps(connect, scratch, fakes, adopt=IMAGE)) == 0
+    assert fakes.calls == ["auto_init", "earlier:pre-adopt-0.5.0", "migrate", "record", "copy"]
+    assert fakes.recorded == [(None, IMAGE, RUN_ID)]
+    assert not fakes.is_frozen()
+
+
+def test_the_old_file_on_the_two_container_image_names_the_new_file(
+    connect: Connect, scratch: Names
+) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes()
+    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=1)) == 1
+    assert fakes.complained == [
+        "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van "
+        "brievie.com/nl/install. Er is niets veranderd."
+    ]
+    assert fakes.calls == []
+    assert not fakes.is_frozen()
 
 
 # --- refusals change nothing ---
