@@ -268,7 +268,10 @@ def test_a_child_can_open_no_socket_and_has_no_environment(tmp_path: Path) -> No
 
     assert answer["inet"] is True
     assert answer["unix"] is True
-    assert answer["env"] == ["PATH"]
+    # The server's own (PATH only here); Python adds LC_CTYPE when it coerces the C locale.
+    seen = answer["env"]
+    assert isinstance(seen, list)
+    assert set(seen) <= {"PATH", "LC_CTYPE"}
 
 
 def test_the_real_launch_counts_a_pdf(tmp_path: Path) -> None:
