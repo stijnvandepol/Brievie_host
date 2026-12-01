@@ -3999,3 +3999,12 @@ The probes of T1 are gone; s6 starts `init` (one-shot: wait for PostgreSQL, then
   is on the read-only root there and holds the mount of PostgreSQL's password.
   `safepaths.out_dir_rule` accepts exactly these two paths. The installation id is read from
   `/vault`.
+- **Found by CI on the read-only root.** A one-off's `HOME` is `/tmp` (restic's cache; the
+  services have no `HOME` and restic falls back to `/tmp` as well). `restic restore` sets the
+  metadata of `/data` too, the image's read-only root above the three volumes, and exits 1 with
+  `ignoring error for /data: lchown /data: read-only file system`: exactly that exit is no
+  failure when every line of its output is such an error for a parent of a restored folder (or
+  restic's count of errors); any other line still fails the restore
+  (`restore.only_read_only_parents`). The restore itself gives Caddy's volume to Caddy
+  (`restore.settle_caddy_volume`) before it says it succeeded, so an interrupted one-off leaves
+  nothing that the next start's ownership step (which skips a root that looks right) would miss.
