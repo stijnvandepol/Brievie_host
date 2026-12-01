@@ -402,6 +402,43 @@ def test_a_restore_in_the_old_form_gives_everything_to_10001(
     assert all(mode(path) == 0o600 for path in inside if path.is_file())
 
 
+def caddy_volume_after_restore(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch, layout: str
+) -> tuple[Path, set[tuple[int, int]]]:
+    """Caddy's volume as `_place_authority` leaves it: the chain made by root, 0700/0600."""
+    settings.BRIEVIE_LAYOUT = layout
+    volume = tmp_path / "caddy-data"
+    target = volume / "caddy" / "pki" / "authorities" / "local"
+    target.mkdir(parents=True)
+    (target / "root.crt").write_text("certificate")
+    (target / "root.crt").chmod(0o600)
+    volume.chmod(0o700)
+    owners: set[tuple[int, int]] = set()
+    monkeypatch.setattr(os, "fchown", lambda _fd, uid, gid: owners.add((uid, gid)))
+    restore.settle_caddy_volume(target)
+    return volume, owners
+
+
+def test_a_restore_gives_caddys_volume_to_caddy_before_it_says_it_succeeded(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Caddy's volume root already looks right, so the ownership step of the next start would
+    # skip it: the restore itself hands the chain it made as root to Caddy.
+    volume, owners = caddy_volume_after_restore(tmp_path, settings, monkeypatch, "two")
+
+    assert owners == {(ids.CADDY, ids.CADDY)}
+    assert mode(volume / "caddy" / "pki") == 0o700
+    assert mode(volume / "caddy" / "pki" / "authorities" / "local" / "root.crt") == 0o600
+
+
+def test_in_the_old_form_caddys_volume_stays_roots(
+    tmp_path: Path, settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _, owners = caddy_volume_after_restore(tmp_path, settings, monkeypatch, "services")
+
+    assert owners == set()
+
+
 # --- entry: nothing changes before the gate (S 3.7) -----------------------------------------
 
 
