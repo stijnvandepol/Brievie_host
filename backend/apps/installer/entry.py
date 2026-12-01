@@ -5,7 +5,8 @@ It runs as root with the container's six capabilities, before any other process 
 1. the compose file's revision (no key is made for a wrong file);
 2. the key step, in a forked child that first forbids itself every socket
    (`nosocket.deny_sockets`, T5): `init_secrets` makes what is missing, the vault goes to
-   root and each process's own keys are placed in memory (`placement`). This process never reads a key itself;
+   root and each process's own keys are placed in memory (`placement`). This process
+   never reads a key itself;
    then (`after_keys`) the check (T7), the emergency back-up for an update or an adoption
    (T7), the owners of the volumes (`ownership`) and the old key copies (T9), in that
    order: nothing is re-owned or wiped before the gate and the back-up;
