@@ -77,6 +77,9 @@ class Recorder:
         def socket_directories() -> None:
             self.calls.append("socket_directories")
 
+        def settings_copy(environ: Mapping[str, str]) -> None:
+            self.calls.append("settings_copy")
+
         def write_state(text: str) -> None:
             self.calls.append("write_state")
             self.states.append(text)
@@ -98,6 +101,7 @@ class Recorder:
             key_step=key_step,
             write_environments=write_environments,
             socket_directories=socket_directories,
+            settings_copy=settings_copy,
             write_state=write_state,
             say=say,
             # The ownership pass would look at the fixed volumes (test_two_ownership.py).
@@ -126,6 +130,7 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
     assert recorder.calls == [
         "revision:2",
         "key_step",
+        "settings_copy",
         "write_environments",
         "socket_directories",
         "write_state",
@@ -848,3 +853,68 @@ def test_another_process_never_gets_the_scan_group(tmp_path: Path) -> None:
             is_mount=lambda path: True,
         )
         assert "1000" not in seen[0][seen[0].index("-G") + 1].split(","), process
+
+
+# The settings copy for a restore on a new machine (T6): init's uid cannot write the keeper's
+# back-up config, so the start writes it, after the gate, for the keeper.
+
+
+def test_a_refused_start_writes_no_settings_copy() -> None:
+    recorder = Recorder(refusal="compose_too_old")
+    entry.main([], ENVIRON, recorder.steps())
+    assert "settings_copy" not in recorder.calls
+
+
+def test_a_settings_copy_that_cannot_be_written_starts_no_service() -> None:
+    recorder = Recorder()
+    steps = dataclasses.replace(
+        recorder.steps(), settings_copy=lambda environ: (_ for _ in ()).throw(OSError("full"))
+    )
+    entry.main([], ENVIRON, steps)
+    assert recorder.states == ["failed:settings"]
+    assert "write_environments" not in recorder.calls
+
+
+def test_the_settings_copy_is_the_keepers_and_holds_no_secret(tmp_path: Path) -> None:
+    from apps.backup.envcopy import ENV_COPY_NAME, _leaks
+
+    owners: list[tuple[int, int]] = []
+    config = tmp_path / "backup-config"
+    config.mkdir(mode=0o700)
+    environ = {
+        **ENVIRON,
+        "BRIEVIE_HOSTNAME": "mijnnas.local",
+        "BRIEVIE_MASTER_KEY": "ab" * 32,
+        "BRIEVIE_REQUIRE_SECOND_FACTOR": "everyone",
+    }
+    for _ in range(2):  # every start, the same file replaced
+        entry.write_settings_copy(
+            environ, directory=config, chown=lambda handle, uid, gid: owners.append((uid, gid))
+        )
+    copy = config / ENV_COPY_NAME
+    assert stat.S_IMODE(copy.stat().st_mode) == 0o600
+    assert owners == [(ids.KEEPER, ids.KEEPER)] * 2
+    text = copy.read_text()
+    assert "BRIEVIE_HOSTNAME=mijnnas.local" in text
+    assert "BRIEVIE_REQUIRE_SECOND_FACTOR=everyone" in text
+    # The nine-service file's defaults of init, as it wrote them.
+    assert "BRIEVIE_HTTPS_PORT=443" in text
+    assert "BRIEVIE_HTTP_PORT=80" in text
+    for secret in (
+        "ab" * 32,
+        ENVIRON["BRIEVIE_SETUP_TOKEN"],
+        ENVIRON["BRIEVIE_BACKUP_REST_PASSWORD"],
+    ):
+        assert secret not in text
+    assert not any(_leaks(line) for line in text.splitlines())
+    assert sorted(p.name for p in config.iterdir()) == [ENV_COPY_NAME]
+
+
+def test_the_settings_copy_never_writes_through_a_link(tmp_path: Path) -> None:
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "backup-config").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(OSError, match=r"symbolic links|Not a directory"):
+        entry.write_settings_copy(
+            ENVIRON, directory=tmp_path / "backup-config", chown=lambda *_: None
+        )
+    assert not list((tmp_path / "elsewhere").iterdir())

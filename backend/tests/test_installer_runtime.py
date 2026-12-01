@@ -79,3 +79,20 @@ def test_the_layout_and_its_revisions_come_from_the_image(
     assert deps.compose_revision == 2
     assert deps.accepted_revisions == accepted
     assert deps.layout == expected
+
+
+def test_the_two_container_form_leaves_the_settings_copy_to_entry(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """init runs as its own uid there and cannot write the keeper's back-up config; entry
+    wrote the copy as root before any service started (apps.installer.entry)."""
+
+    def refuse(text: str) -> None:
+        raise AssertionError("written by init")
+
+    monkeypatch.setattr(runtime, "store_env_copy", refuse)
+    runtime.settings_copy_store("two", {"BRIEVIE_HOSTNAME": "mijnnas.local"})()
+    written: list[str] = []
+    monkeypatch.setattr(runtime, "store_env_copy", written.append)
+    runtime.settings_copy_store("services", {"BRIEVIE_HOSTNAME": "mijnnas.local"})()
+    assert "BRIEVIE_HOSTNAME=mijnnas.local" in written[0]
