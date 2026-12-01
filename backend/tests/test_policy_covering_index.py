@@ -44,6 +44,7 @@ def test_policy_indexes_hold_the_policy_columns() -> None:
         "documents_document_policy",
         "documents_document_review",
         "documents_document_unassigned",
+        "documents_document_kind_type",
     ):
         index = indexes[name]
         held = _db_columns((*(field for field, _ in index.fields_orders), *index.include))
