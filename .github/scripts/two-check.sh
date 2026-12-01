@@ -733,7 +733,8 @@ expect_refusal() {
   # The state file can appear a moment before the container's log shows the sentence.
   said=no
   for _ in $(seq 1 15); do
-    if docker logs "$name" 2>&1 | grep -qF "$sentence"; then said=yes && break; fi
+    # Read whole first: `grep -q` stops at the first match and the pipe's writer would fail.
+    if grep -qF "$sentence" <<<"$(docker logs "$name" 2>&1)"; then said=yes && break; fi
     sleep 1
   done
   [ "$said" = yes ] || fail "$name: the log does not say why"
@@ -945,7 +946,7 @@ owners() {
   sudo chattr +i "$(documents_root)"
   owners_start "$image"
   wait_state two-owners failed:ownership
-  docker logs two-owners 2>&1 | grep -qF "ownership stopped (EPERM)" ||
+  grep -qF "ownership stopped (EPERM)" <<<"$(docker logs two-owners 2>&1)" ||
     fail "two-owners: the log does not say the pass stopped"
   sleep 5
   [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' two-owners)" = "running 0" ] ||
