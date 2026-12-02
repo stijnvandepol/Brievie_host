@@ -4326,4 +4326,12 @@ medium and twelve low findings. What was decided, finding by finding:
   vault (the next start then refuses `data_without_keys`). `legacy_keys.wipe` now compares
   device and inode of the vault with every mounted role directory first and raises before
   anything is emptied; `entry` says one line and tries again at the next start.
+- **The space check never counts an unreadable documents root as empty** (lifecycle L7).
+  `ownership --legacy` wrote the documents' directories `0700` (stricter than the old form,
+  whose `storage.py` made them by the umask, `0755`), so a later move's check, as `init`,
+  could not list the root; `os.walk` swallowed the error and `_tree_bytes` returned 0, which
+  could let an update start on a disk that cannot hold its back-up. The legacy directories
+  are `0755` again (files stay `0600`, all sealed), and a root that cannot be listed now
+  raises: the check says so and stops (`failed:check`, nothing changed). A subdirectory that
+  cannot be read (a disk's `lost+found`) still counts as empty.
 

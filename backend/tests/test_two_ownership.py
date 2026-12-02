@@ -94,9 +94,11 @@ def test_legacy_gives_documents_and_the_authority_back_to_10001_as_they_were() -
     forward = {rule.root: rule for rule in ownership.PLAN}
     back = {rule.root: rule for rule in ownership.legacy_plan(ownership.PLAN)}
 
-    # The old form: everything 10001, directories 0700, files 0600 (the CA key included).
+    # The old form: everything 10001, files 0600 (the CA key included); the documents'
+    # directories 0755, as the old form made them (storage.py, by the umask), so the next
+    # move's space check can count the tree (review of PR #74, lifecycle L7).
     assert back[Path("/data/documents")] == Rule(
-        Path("/data/documents"), ids.KEEPER, ids.KEEPER, 0o700, 0o600, True
+        Path("/data/documents"), ids.KEEPER, ids.KEEPER, 0o755, 0o600, True
     )
     assert back[Path("/data/authority")] == Rule(
         Path("/data/authority"), ids.KEEPER, ids.KEEPER, 0o700, 0o600, True
@@ -344,7 +346,7 @@ def test_legacy_puts_a_moved_tree_back(tmp_path: Path, monkeypatch: pytest.Monke
     ownership.apply([documents_rule(root)], legacy=True, chown=chowns)
 
     assert {(uid, gid) for _, uid, gid in chowns.calls} == {(ids.KEEPER, ids.KEEPER)}
-    assert all(mode(path) == 0o700 for path in (root, *inside) if path.is_dir())
+    assert all(mode(path) == 0o755 for path in (root, *inside) if path.is_dir())
     assert all(mode(path) == 0o600 for path in inside if path.is_file())
 
 

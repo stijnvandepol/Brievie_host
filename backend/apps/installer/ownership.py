@@ -69,10 +69,12 @@ FIXED_ROOTS = tuple(rule.root for rule in PLAN)
 
 # The old form's owner and modes (uid, gid, directories, files), for the roots whose owner
 # changes. 0600: the authority copy holds the CA's private key (caddy-publish-root.sh). The
-# back-up config is the keeper's (10001) in both forms; the vault and Caddy's data are read
-# by root in the old form.
+# documents' directories 0755, as the old form made them (storage.py, by the umask): the
+# space check of a later move counts the tree as `init` (review of PR #74, lifecycle L7).
+# The back-up config is the keeper's (10001) in both forms; the vault and Caddy's data are
+# read by root in the old form.
 LEGACY: dict[Path, tuple[int, int, int, int | None]] = {
-    DOCUMENTS: (ids.KEEPER, ids.KEEPER, 0o700, 0o600),
+    DOCUMENTS: (ids.KEEPER, ids.KEEPER, 0o755, 0o600),
     AUTHORITY: (ids.KEEPER, ids.KEEPER, 0o700, 0o600),
 }
 

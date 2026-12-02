@@ -482,6 +482,26 @@ def test_the_way_back_of_the_two_container_form_names_its_own_commands(
     assert fakes.is_frozen()
 
 
+def test_a_space_check_that_cannot_read_the_documents_fails_before_anything(
+    connect: Connect, scratch: Names
+) -> None:
+    """Review of PR #74 (lifecycle L7): an unreadable documents root is no reason to count
+    it as empty; the check fails and nothing is frozen or backed up."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes()
+
+    def unreadable() -> tuple[int, int]:
+        raise PermissionError(13, "Permission denied")
+
+    deps = replace(make_deps(connect, scratch, fakes), preflight=unreadable)
+    assert prepare.run(deps) == 1
+    assert "niet worden gemeten" in fakes.complained[0]
+    assert "Er is niets veranderd" in fakes.complained[0]
+    assert fakes.calls == []
+    assert not fakes.is_frozen()
+
+
 def test_a_first_move_that_fails_halfway_prints_the_old_forms_way_back(
     connect: Connect, scratch: Names
 ) -> None:

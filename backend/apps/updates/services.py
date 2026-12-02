@@ -76,9 +76,17 @@ class Preflight:
 
 
 def _tree_bytes(root: Path) -> int:
-    """The size of the regular files under `root`; no link is followed or counted."""
+    """The size of the regular files under `root`; no link is followed or counted. A root
+    that cannot be listed raises its `OSError` (never 0: the space for the back-up would be
+    misjudged; review of PR #74, lifecycle L7); a subdirectory that cannot be (a disk's
+    `lost+found`) counts as empty."""
+
+    def refuse_the_root(error: OSError) -> None:
+        if error.filename is not None and Path(error.filename) == root:
+            raise error
+
     total = 0
-    for directory, _dirs, files in os.walk(root, followlinks=False):
+    for directory, _dirs, files in os.walk(root, followlinks=False, onerror=refuse_the_root):
         for name in files:
             try:
                 info = os.lstat(os.path.join(directory, name))

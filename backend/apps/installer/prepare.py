@@ -301,7 +301,16 @@ def judge(deps: Deps) -> Judged | str:
     # Space only matters for an update or an adoption (both make a back-up first); a new
     # server has no data.
     backs_up = state.installed is not None or (state.has_data and deps.adopt_version is not None)
-    free, needed = deps.preflight() if backs_up else (0, 0)
+    try:
+        free, needed = deps.preflight() if backs_up else (0, 0)
+    except OSError:
+        deps.complain(
+            _(
+                "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is "
+                "niet te lezen. Er is niets veranderd."
+            )
+        )
+        return f"{FAILED}check"
     decision: GateDecision = decide_start(
         image=deps.image,
         installed=state.installed,
