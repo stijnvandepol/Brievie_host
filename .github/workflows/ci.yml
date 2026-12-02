@@ -723,6 +723,17 @@ jobs:
           test "$(digest)" = "$before"
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
             https://localhost/api/v1/health
+      # Review of PR #74 (runtime L2): with a proxy of the user's own trusted, 127.0.0.1 is no
+      # longer a trusted proxy, and a process inside must still be public, from any address.
+      - name: With BRIEVIE_TRUSTED_PROXIES set, a process inside is still the public route
+        env:
+          BRIEVIE_TRUSTED_PROXIES: 192.0.2.10/32
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as caddy sh -c 'echo "$BRIEVIE_TRUSTED_PROXIES"')" = 192.0.2.10/32
+          .github/scripts/routes-check.sh isolation-two
       - name: Container state on failure
         if: failure()
         # The log without the line of the installation code (none is printed here: the token

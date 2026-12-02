@@ -428,10 +428,12 @@ print("Over the socket, not Caddy, with Caddy's headers forged:", seen)
 for name, code in seen.items():
     assert code == "pair_at_home", (name, code)
 PY
-	# 3. A process inside that calls Caddy itself, with a forged route header, comes from
-	#    127.0.0.1 (the default trusted proxy) and is the public route: pairing says so.
+	# 3. A process inside that calls Caddy itself, with a forged route header, is the public
+	#    route: from 127.0.0.1 (the default trusted proxy), and from every other address it
+	#    can bind as its source (127.0.0.2, ::1 where the container has it, the container's
+	#    own address; review of PR #74, runtime L2), whatever BRIEVIE_TRUSTED_PROXIES holds.
 	$COMPOSE exec -T "$service" /opt/venv/bin/python -I - <<'PY'
-import http.client, json, os, ssl, sys
+import http.client, json, os, socket, ssl, sys
 sys.path.insert(0, "/app")
 from apps.common import ids
 row = ids.PROCESSES["worker"]
@@ -441,14 +443,25 @@ os.setuid(row.uid)
 context = ssl.create_default_context()
 context.check_hostname = False
 context.verify_mode = ssl.CERT_NONE
-conn = http.client.HTTPSConnection("127.0.0.1", 8443, timeout=20, context=context)
-conn.request("POST", "/api/v1/devices/pairing-challenges", body=b"{}", headers={
-    "Host": "localhost", "Content-Type": "application/json",
-    "X-Brievie-Route": "private", "X-Brievie-Via": "home"})
-response = conn.getresponse()
-code = json.loads(response.read()).get("code")
-print("From inside through Caddy, with a forged route:", response.status, code)
-assert code == "pair_at_home", code
+own = socket.gethostbyname(socket.gethostname())
+tries = [("127.0.0.1", None), ("127.0.0.1", "127.0.0.2"), (own, None)]
+try:
+    socket.create_connection(("::1", 8443), timeout=5).close()
+    tries.append(("::1", None))
+except OSError as error:
+    print("No ::1 in this container:", type(error).__name__)
+seen = {}
+for target, source in tries:
+    conn = http.client.HTTPSConnection(
+        target, 8443, timeout=20, context=context,
+        source_address=(source, 0) if source else None)
+    conn.request("POST", "/api/v1/devices/pairing-challenges", body=b"{}", headers={
+        "Host": "localhost", "Content-Type": "application/json",
+        "X-Brievie-Route": "private", "X-Brievie-Via": "home"})
+    response = conn.getresponse()
+    seen[f"{source or 'any'}->{target}"] = json.loads(response.read()).get("code")
+print("From inside through Caddy, with a forged route:", seen)
+assert seen and set(seen.values()) == {"pair_at_home"}, seen
 PY
 	# 4. PostgreSQL publishes nothing and is only on the internal network; only Caddy's two
 	#    ports are published.

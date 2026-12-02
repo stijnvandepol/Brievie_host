@@ -261,7 +261,14 @@ compose file needs none.
   Caddy on `127.0.0.1:8443` comes from the default trusted address `127.0.0.1/32` and is
   therefore classified **public** (`via proxy`), the most restricted route. It could set
   `X-Forwarded-For`, which only changes the address in throttling and the log. That default
-  stays; a "trust nobody" default would make such a caller private.
+  stays; a "trust nobody" default would make such a caller private. **Every other local
+  source is public too** (review of PR #74, L2): a process inside can bind any loopback
+  address (`127.0.0.2`, `::1`) or the container's own address as its source, so `entry`
+  writes `BRIEVIE_LOCAL_ADDRESSES` for Caddy (`127.0.0.0/8 ::1/128` and the addresses read
+  from `/proc/net` at the start) and the Caddyfile's `@local` makes each public, whatever
+  `BRIEVIE_TRUSTED_PROXIES` holds. Not distinguishable, and so not covered: a process that
+  goes out through the host to a published port comes back from Docker's gateway, as a
+  device of the home network may.
 - Lost: per-service networks. The intake process can reach the internet (today it reaches
   PostgreSQL only), and every process can reach PostgreSQL's port, without a password.
   The first matters less than it looks, because the reason for the rule was the PDF checker
@@ -276,7 +283,9 @@ the public route, pairing refused). New assertions, `routes-check.sh isolation-t
 2. connecting to the api's socket as uid `worker`, `intake`, `keeper` and `parser` fails
    with `EACCES`; as `caddy` it answers;
 3. a request to `https://127.0.0.1:8443` from inside, with a forged `X-Brievie-Route:
-   private`, reaches the api as `public`;
+   private`, reaches the api as `public`; so does one from the source `127.0.0.2`, one to
+   the container's own address and one to `[::1]` where the container has it, also with
+   `BRIEVIE_TRUSTED_PROXIES` set to another address;
 4. `docker compose config` shows no port on `postgres` and `internal: true` on `db`.
 
 ## 5. Parsing a stranger's file

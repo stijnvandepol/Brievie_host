@@ -4307,4 +4307,17 @@ medium and twelve low findings. What was decided, finding by finding:
   hijacked parser child can still write the shared `/tmp` up to its size until the container
   restarts, which can refuse uploads in the meantime; only a separate `/tmp` per uid would
   close that, a change of the image's mounts beyond this review.
+- **Every local source address is public, not only 127.0.0.1** (runtime L2). The spec and
+  `isolation-two` covered `https://127.0.0.1:8443` only; a process inside the container that
+  connected from `127.0.0.2`, `::1` or the container's own address was not in the trusted
+  list and so became private (home), and with `BRIEVIE_TRUSTED_PROXIES` set to the user's
+  proxy even 127.0.0.1 did. `entry` now derives `BRIEVIE_LOCAL_ADDRESSES` for Caddy
+  (`127.0.0.0/8 ::1/128` plus the container's own addresses from `/proc/net/fib_trie` and
+  `/proc/net/if_inet6`, read at the start; the container cannot set it) and the Caddyfile's
+  `@local` (after `@direct`, default `127.0.0.0/8` for the nine-service Caddy) sets the route
+  public with `via proxy`, as for 127.0.0.1. `isolation-two` tries each source, and
+  `two-stack` repeats it with `BRIEVIE_TRUSTED_PROXIES` set. Accepted: a process that goes out
+  through the host to a published port arrives from Docker's gateway, like a home device may,
+  and stays private; an address added to the container after the start (`docker network
+  connect`) counts from the next start.
 

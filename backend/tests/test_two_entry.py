@@ -834,6 +834,64 @@ def test_caddy_listens_on_8080_and_8443_and_proxies_to_the_socket() -> None:
     assert set(caddy) <= entry.allowed_names("caddy", lists=LISTS)
 
 
+FIB_TRIE = """Main:
+  +-- 0.0.0.0/0 3 0 5
+     |-- 0.0.0.0
+        /0 universe UNICAST
+     +-- 127.0.0.0/8 2 0 2
+        +-- 127.0.0.0/31 1 0 0
+           |-- 127.0.0.0
+              /8 host LOCAL
+           |-- 127.0.0.1
+              /32 host LOCAL
+        |-- 127.255.255.255
+           /32 link BROADCAST
+     +-- 172.18.0.0/16 2 0 2
+        +-- 172.18.0.0/29 2 0 2
+           |-- 172.18.0.0
+              /16 link UNICAST
+           |-- 172.18.0.3
+              /32 host LOCAL
+        |-- 172.18.255.255
+           /32 link BROADCAST
+     |-- 192.168.80.2
+        /32 host LOCAL
+Local:
+  +-- 0.0.0.0/0 3 0 5
+     |-- 172.18.0.3
+        /32 host LOCAL
+"""
+IF_INET6 = (
+    "00000000000000000000000000000001 01 80 10 80       lo\n"
+    "fd000000000000000000000000000003 02 40 00 80     eth0\n"
+)
+
+
+def test_the_containers_own_addresses_are_read_from_proc() -> None:
+    assert entry.own_ipv4(FIB_TRIE) == ["127.0.0.1", "172.18.0.3", "192.168.80.2"]
+    assert entry.own_ipv6(IF_INET6) == ["::1", "fd00::3"]
+    assert entry.own_ipv4("") == []
+    assert entry.own_ipv6("not a line\n") == []
+
+
+def test_caddy_counts_every_local_address_as_inside(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A process in the container can bind any local address as its source: loopback
+    (127.0.0.0/8, ::1) or the container's own. Caddy treats each as the 127.0.0.1 of the
+    spec, never as home, also where the user set BRIEVIE_TRUSTED_PROXIES (review of PR #74,
+    runtime L2)."""
+    monkeypatch.setattr(entry, "own_addresses", lambda: ["172.18.0.3", "fd00::3"])
+    for proxies in ("", "192.0.2.10/32"):
+        caddy = entry.environment_for(
+            "caddy", {**FULL, "BRIEVIE_TRUSTED_PROXIES": proxies}, lists=LISTS
+        )
+        assert caddy["BRIEVIE_LOCAL_ADDRESSES"] == "127.0.0.0/8 ::1/128 172.18.0.3/32 fd00::3/128"
+        assert set(caddy) <= entry.allowed_names("caddy", lists=LISTS)
+    # The container cannot set it.
+    planted = {**FULL, "BRIEVIE_LOCAL_ADDRESSES": "203.0.113.9/32"}
+    caddy = entry.environment_for("caddy", planted, lists=LISTS)
+    assert caddy["BRIEVIE_LOCAL_ADDRESSES"] == "127.0.0.0/8 ::1/128 172.18.0.3/32 fd00::3/128"
+
+
 def test_caddy_gets_the_defaults_of_the_nine_service_file() -> None:
     caddy = entry.environment_for("caddy", {**FULL, "BRIEVIE_TRUSTED_PROXIES": ""}, lists=LISTS)
     assert caddy["BRIEVIE_PUBLIC_HOST_MATCH"] == "brievie.example.test"

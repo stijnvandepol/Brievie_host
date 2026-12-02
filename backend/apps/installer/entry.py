@@ -38,6 +38,7 @@ Nothing here prints a value of a key or a setting: codes, counts and Dutch sente
 import contextlib
 import ctypes
 import errno
+import ipaddress
 import os
 import stat
 import subprocess
@@ -267,7 +268,7 @@ SCAN_GID_DEFAULT = "100"
 SCAN_ROOT = "/scan"
 # Names the start derives from the container's environment for one process.
 DERIVED_NAMES: dict[str, frozenset[str]] = {
-    "caddy": frozenset({"BRIEVIE_PUBLIC_HOST_MATCH"}),
+    "caddy": frozenset({"BRIEVIE_PUBLIC_HOST_MATCH", "BRIEVIE_LOCAL_ADDRESSES"}),
     "intake": frozenset({SCAN_GID}),
 }
 _NAME_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
@@ -294,12 +295,64 @@ def load_list(process: str, directory: Path = ENV_LISTS) -> tuple[str, ...]:
     return tuple(names)
 
 
+# Loopback, whatever the container's own addresses are.
+LOOPBACK = ("127.0.0.0/8", "::1/128")
+
+
+def own_ipv4(fib_trie: str) -> list[str]:
+    """The IPv4 addresses of this network namespace, from /proc/net/fib_trie: every
+    `|-- <address>` followed by a `/32 host LOCAL` line."""
+    found: set[str] = set()
+    last = ""
+    for line in fib_trie.splitlines():
+        text = line.strip()
+        if text.startswith("|-- "):
+            last = text[4:].strip()
+        elif text.startswith("/32 host LOCAL") and last:
+            with contextlib.suppress(ValueError):
+                found.add(str(ipaddress.IPv4Address(last)))
+    return sorted(found, key=ipaddress.IPv4Address)
+
+
+def own_ipv6(if_inet6: str) -> list[str]:
+    """The IPv6 addresses of this network namespace, from /proc/net/if_inet6 (32 hex digits
+    first on each line)."""
+    found: set[str] = set()
+    for line in if_inet6.splitlines():
+        fields = line.split()
+        if fields and len(fields[0]) == 32:
+            with contextlib.suppress(ValueError):
+                found.add(str(ipaddress.IPv6Address(int(fields[0], 16))))
+    return sorted(found, key=ipaddress.IPv6Address)
+
+
+def own_addresses() -> list[str]:
+    """Every address a process of this container can connect from (read at the start)."""
+    found: list[str] = []
+    for path, read in (("/proc/net/fib_trie", own_ipv4), ("/proc/net/if_inet6", own_ipv6)):
+        with contextlib.suppress(OSError):
+            found.extend(read(Path(path).read_text(encoding="ascii", errors="replace")))
+    return found
+
+
+def local_addresses() -> str:
+    """Caddy's `BRIEVIE_LOCAL_ADDRESSES`: loopback and the container's own addresses, as
+    ranges. A request from one of them comes from a process inside, which Caddy treats as
+    the public route, never as home (review of PR #74, runtime L2)."""
+    own = [ipaddress.ip_network(address) for address in own_addresses()]
+    return " ".join([*LOOPBACK, *(str(net) for net in own if not net.network_address.is_loopback)])
+
+
 def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
     """What the nine-service file derived from another setting: the public name Caddy
-    matches (a name that resolves nowhere while unset), and intake's scan group."""
+    matches (a name that resolves nowhere while unset), and intake's scan group; and for
+    Caddy the addresses a process inside can connect from (`local_addresses`)."""
     if process == "caddy":
         public = environ.get("BRIEVIE_PUBLIC_HOSTNAME", "").strip()
-        return {"BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET}
+        return {
+            "BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET,
+            "BRIEVIE_LOCAL_ADDRESSES": local_addresses(),
+        }
     if process == "intake":
         return {SCAN_GID: environ.get(SCAN_GID, "").strip() or SCAN_GID_DEFAULT}
     return {}
