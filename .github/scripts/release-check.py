@@ -7,9 +7,10 @@ entry of CHANGELOG.md, the default version in deploy/compose/docker-compose.yml 
 Brievie image lines) and (when given) the git tag must all say the same; each compose
 file's BRIEVIE_COMPOSE_REVISION must be one its layout accepts in ACCEPTED_REVISIONS of
 backend/apps/updates/gate.py: the nine-service file "services", the two-container files
-"two". Both two-container files (deploy/brievie/docker-compose.yml, the user's, and
-docker-compose.move.yml, the moving variant that `./brievie move` refuses on another
-version) name the brievie image once, on exactly this version. On success it
+"two". The three two-container files (deploy/brievie/docker-compose.yml, the explained
+one, quickstart.yml, the same without comments, and docker-compose.move.yml, the moving
+variant that `./brievie move` refuses on another version) name the brievie image once, on
+exactly this version. On success it
 prints `version=X.Y.Z` (for $GITHUB_OUTPUT) and, with --notes, writes that version's
 CHANGELOG section to FILE as the release notes. Anything else: one line on stderr and
 exit 1. Standard library only; it reads files and writes nothing but FILE.
@@ -82,6 +83,7 @@ def check_release_json(root: Path, version: str) -> None:
 COMPOSE_FILE = Path("deploy") / "compose" / "docker-compose.yml"
 TWO_FILE = Path("deploy") / "brievie" / "docker-compose.yml"
 MOVE_FILE = Path("deploy") / "brievie" / "docker-compose.move.yml"
+QUICK_FILE = Path("deploy") / "brievie" / "quickstart.yml"
 GATE_FILE = Path("backend") / "apps" / "updates" / "gate.py"
 _VERSION_DEFAULT = re.compile(r"\$\{BRIEVIE_VERSION:-([^}]*)\}")
 _BRIEVIE_IMAGE = re.compile(r"^\s*image:\s*(ghcr\.io/\S+/brievie-(?:backend|proxy):\S+)", re.MULTILINE)
@@ -153,11 +155,11 @@ def _read(root: Path, name: Path) -> str:
 
 def check_compose(root: Path, version: str) -> None:
     """The compose file of the release names this version, in both Brievie image lines,
-    and its structure revision is one its layout accepts (apps.updates.gate); both
+    and its structure revision is one its layout accepts (apps.updates.gate); the three
     two-container files name the brievie image on this version, with a revision of "two"."""
     text = _read(root, COMPOSE_FILE)
     gate = _read(root, GATE_FILE)
-    twos = {name: _read(root, name) for name in (TWO_FILE, MOVE_FILE)}
+    twos = {name: _read(root, name) for name in (TWO_FILE, MOVE_FILE, QUICK_FILE)}
     lines = _BRIEVIE_IMAGE.findall(text)
     if len(lines) != 2:
         raise ReleaseCheckError(f"{COMPOSE_FILE}: expected the two Brievie image lines")

@@ -4501,3 +4501,24 @@ medium and twelve low findings. What was decided, finding by finding:
   stray. Each stray is signalled through a pidfd opened before its uid is read again, so a
   pid given to another process is never hit; without pidfds (`ENOSYS`, `EPERM` of an older
   seccomp profile) `kill` by pid. `client.state` reads any time after now as unavailable.
+
+### A quickstart file next to the explained one (2026-12-02)
+
+- **Two files, one content.** `deploy/brievie/docker-compose.yml` stays the explained file
+  (comments, `<--` markers, SELFHOST section 24 shows it, the release asset
+  `brievie-compose.yml`, the template of `./brievie move`). `deploy/brievie/quickstart.yml` is
+  the same without comments for the website, attached as `brievie-quickstart.yml`.
+  `release-check.py` checks its version and revision as of the other two.
+- **No drift:** `tests/test_two_quickstart.py` reads both as YAML and requires equal data; the
+  explained file may have only comments beyond the quickstart, and its only commented-out
+  settings are the back-up folder, the scan folder and the scan group. The CI job `two-oldest`
+  also diffs `docker compose config --format json` of both.
+- **Still no PyYAML** (see "Tests without PyYAML"): `tests/compose_yaml.py` reads the small
+  subset these files use and refuses anything else (anchors, single quotes, block scalars,
+  tabs, repeated keys). It was compared with Ruby's YAML on the three files.
+- **Logging stays, one line per service.** Docker's json-file log has no limit by default and
+  an image cannot set one (it is container configuration; `postgres:18` is stock), so both
+  files keep `logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }`.
+- **`BRIEVIE_SCAN_GID` is commented out.** Without it intake takes 100 (`users`,
+  `apps.installer.entry.SCAN_GID_DEFAULT`), so `"100"` set nothing; the line is now an
+  optional one like the folders. `./brievie move` writes it only for a group other than 100.

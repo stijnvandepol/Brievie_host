@@ -88,14 +88,12 @@ def set_version(source: Path, old: str, new: str, *, minimum: str) -> None:
     )
     # The two-container files name the image's version; `./brievie move` refuses another
     # than the one that runs (job two-adopt moves an install after `./brievie update`).
-    for name in ("docker-compose.yml", "docker-compose.move.yml"):
+    # The quickstart has no comment after the version: the line may end there.
+    image = re.compile(rf"(ghcr\.io/stijnvandepol/brievie:){re.escape(old)}(?=[ \n])")
+    for name in ("docker-compose.yml", "docker-compose.move.yml", "quickstart.yml"):
         compose = source / "deploy" / "brievie" / name
         if compose.is_file():
-            compose.write_text(
-                compose.read_text().replace(
-                    f"ghcr.io/stijnvandepol/brievie:{old} ", f"ghcr.io/stijnvandepol/brievie:{new} "
-                )
-            )
+            compose.write_text(image.sub(rf"\g<1>{new}", compose.read_text()))
     release = source / "deploy" / "release.json"
     data = json.loads(release.read_text())
     data.update(version=new, min_upgrade_from=minimum)

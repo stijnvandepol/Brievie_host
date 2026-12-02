@@ -24,6 +24,7 @@ FILES = (
     "deploy/compose/docker-compose.yml",
     "deploy/brievie/docker-compose.yml",
     "deploy/brievie/docker-compose.move.yml",
+    "deploy/brievie/quickstart.yml",
     "backend/apps/updates/gate.py",
 )
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
@@ -333,10 +334,23 @@ def test_the_release_attaches_the_two_container_file_as_brievie_compose() -> Non
     assert ".env" not in create
 
 
+def test_the_release_attaches_the_quickstart_as_brievie_quickstart() -> None:
+    """The compact file without comments (the website's quickstart) goes next to the
+    explained one, copied after release-check.py confirmed its version too."""
+    release = job("release")
+    copy = 'cp deploy/brievie/quickstart.yml "$RUNNER_TEMP/brievie-quickstart.yml"'
+    assert copy in release
+    assert release.index('release-check.py --tag "$REF_NAME"') < release.index(copy)
+    create = release[release.index("gh release create") :]
+    assert '"$RUNNER_TEMP/brievie-compose.yml" "$RUNNER_TEMP/brievie-quickstart.yml"' in create
+
+
 def test_selfhost_names_the_release_asset_of_the_two_container_file() -> None:
     selfhost = (ROOT / "docs" / "SELFHOST.md").read_text()
     install = selfhost.split("\n## 24. ", 1)[1].split("\n## ", 1)[0]
     assert "`brievie-compose.yml`" in install
+    assert "`brievie-quickstart.yml`" in install
+    assert "deploy/brievie/quickstart.yml" in install
 
 
 # --- the brievie image (the two-container form) -------------------------------------
@@ -482,7 +496,10 @@ TWO_FILE = "deploy/brievie/docker-compose.yml"
 MOVE_FILE = "deploy/brievie/docker-compose.move.yml"
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+QUICK_FILE = "deploy/brievie/quickstart.yml"
+
+
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE, QUICK_FILE])
 @pytest.mark.parametrize(("revision", "returncode"), [("2", 0), ("1", 1), ("3", 1)])
 def test_the_two_container_files_are_checked_against_their_own_set(
     release: Path, name: str, revision: str, returncode: int
@@ -498,7 +515,7 @@ def test_the_two_container_files_are_checked_against_their_own_set(
         assert "'two'" in done.stderr
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE, QUICK_FILE])
 def test_the_two_container_files_must_name_their_revision(release: Path, name: str) -> None:
     two = release / name
     two.write_text(re.sub(r"^.*BRIEVIE_COMPOSE_REVISION.*\n", "", two.read_text(), flags=re.M))
@@ -507,20 +524,22 @@ def test_the_two_container_files_must_name_their_revision(release: Path, name: s
     assert name in done.stderr
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE, QUICK_FILE])
 def test_both_two_container_files_name_the_release_version(release: Path, name: str) -> None:
     """`./brievie move` refuses a moving variant on another version, and a user's file names
     the image it starts: both follow pyproject.toml."""
-    assert f"ghcr.io/stijnvandepol/brievie:{version()} " in (ROOT / name).read_text()
+    # The explained files carry a comment after the version, the quickstart none.
+    line = re.compile(rf"/brievie:{re.escape(version())}(?=[ \n])")
+    assert line.search((ROOT / name).read_text())
     two = release / name
-    two.write_text(two.read_text().replace(f"/brievie:{version()} ", "/brievie:9.9.9 ", 1))
+    two.write_text(line.sub("/brievie:9.9.9", two.read_text(), count=1))
     done = check(release)
     assert done.returncode == 1
     assert name in done.stderr
     assert "9.9.9" in done.stderr
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE, QUICK_FILE])
 def test_a_two_container_file_names_the_brievie_image_once(release: Path, name: str) -> None:
     two = release / name
     text = two.read_text()
@@ -534,7 +553,7 @@ def test_a_two_container_file_names_the_brievie_image_once(release: Path, name: 
     assert name in done.stderr
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE, QUICK_FILE])
 def test_a_missing_two_container_file_fails_the_check(release: Path, name: str) -> None:
     (release / name).unlink()
     done = check(release)

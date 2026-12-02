@@ -62,6 +62,7 @@ def source(tmp_path: Path) -> Path:
         "deploy/release.json",
         "deploy/brievie/docker-compose.yml",
         "deploy/brievie/docker-compose.move.yml",
+        "deploy/brievie/quickstart.yml",
         "CHANGELOG.md",
         "backend/apps/updates/migrations/__init__.py",
         "backend/apps/updates/migrations/0001_initial.py",
@@ -131,6 +132,8 @@ def test_each_release_names_its_own_two_container_image(source: Path) -> None:
                 name,
                 path,
             )
+        quick = version_at(source, f"v{lines[name]}", "deploy/brievie/quickstart.yml")
+        assert f"    image: ghcr.io/stijnvandepol/brievie:{lines[name]}\n" in quick, name
 
 
 def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(

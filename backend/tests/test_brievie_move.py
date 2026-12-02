@@ -267,6 +267,7 @@ def test_the_written_file_holds_this_installations_values(mover: Install) -> Non
     assert '      BRIEVIE_HOSTNAME: "nas.local" # <--' in text
     assert '      BRIEVIE_HTTPS_PORT: "8443" # <--' in text
     assert '      BRIEVIE_SCAN_GID: "101" # <--' in text
+    assert "      # BRIEVIE_SCAN_GID:" not in text
     assert '    ports: ["8080:8080", "8443:8443"] # <--' in text
     assert '      - "/Volumes/Backup/brievie:/backup" # <--' in text
     assert '      - "/volume1/scans/brievie:/scan" # <--' in text
@@ -284,6 +285,21 @@ def test_without_folders_the_folder_lines_stay_comments(mover: Install) -> None:
     assert "      # - /volume1/scans/brievie:/scan # <--" in text
     assert '    ports: ["80:8080", "443:8443"] # <--' in text
     assert '      BRIEVIE_HTTPS_PORT: "443" # <--' in text
+    # Group 100 is the image's default: the scan group's line stays a comment too.
+    assert '      # BRIEVIE_SCAN_GID: "100" # <--' in text
+    assert "\n      BRIEVIE_SCAN_GID:" not in text
+
+
+def test_the_default_scan_group_stays_a_comment(mover: Install) -> None:
+    mover.write_env(env("BRIEVIE_SCAN_DIR=/volume1/scans/brievie\nBRIEVIE_SCAN_GID=100\n"))
+
+    result = mover.run("move")
+
+    assert result.returncode == 0, result.stderr
+    text = moved(mover).read_text()
+    assert '      # BRIEVIE_SCAN_GID: "100" # <--' in text
+    assert "\n      BRIEVIE_SCAN_GID:" not in text
+    assert '      - "/volume1/scans/brievie:/scan" # <--' in text
 
 
 def test_another_installation_keeps_its_own_name_and_so_its_volumes(tmp_path: Path) -> None:

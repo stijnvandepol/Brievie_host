@@ -878,6 +878,11 @@ Every release (from `v0.6.0`) also attaches this file as `brievie-compose.yml`: 
 from the release page on GitHub, already on that release's version, without a checkout. Save
 it as `docker-compose.yml` (or start it with `docker compose -f brievie-compose.yml up -d`).
 
+**Just want to start?** Take the quickstart: `deploy/brievie/quickstart.yml`, attached to every
+release as `brievie-quickstart.yml`. It is this file without its comments (36 lines), the same
+settings line for line; a test and the CI job `two-oldest` keep the two equal. Change the host
+name and, if needed, the ports as below, and start it. The explanation of every line is here.
+
 Needs: Docker with Compose v2 (the file is tested on 2.20.2 and on the version of a GitHub
 runner), about 4 GB free, and a fixed name or IP address for the server. One server per Docker
 host: the project is called `brievie`, as with `./brievie`; never start two forms at once on
@@ -905,7 +910,7 @@ services:
     environment:
       BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
       BRIEVIE_HTTPS_PORT: "443" # <-- the left number of the second port below
-      BRIEVIE_SCAN_GID: "100" # <-- only with a scan folder: the group that may use it
+      # BRIEVIE_SCAN_GID: "100" # <-- the scan folder's group, only when it is not 100 (users)
       BRIEVIE_COMPOSE_REVISION: "2"
     ports: ["80:8080", "443:8443"] # <-- on a Synology: "8080:8080", "8443:8443"
     volumes:
@@ -954,8 +959,9 @@ Only the lines marked `<--`:
   put your folder on the left. The folder's owner must be uid 10001, as with `./brievie`
   (section 4).
 - **A scan folder** (optional, section 11b): remove the `#` before the line with `/scan` and put
-  your folder on the left. `BRIEVIE_SCAN_GID` is the group that may use it (`100` is the group
-  `users`). Only the `intake` process gets that group; the api, the worker and Caddy cannot read
+  your folder on the left. The folder's group is `users` (`100`) unless you remove the `#`
+  before `BRIEVIE_SCAN_GID` and put another group there. Only the `intake` process gets that
+  group; the api, the worker and Caddy cannot read
   the folder unless it is open to everyone.
 - On a Synology the back-up folder is a shared folder with write permission for uid 10001, and
   the scan folder one for the group `users`. **Niet getest** on a Synology.

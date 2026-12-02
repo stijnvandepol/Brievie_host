@@ -100,6 +100,16 @@ def test_the_oldest_compose_runs_the_two_container_file_and_its_stop() -> None:
     assert 'grep -c Installatiecode)" = 1' in block
 
 
+def test_the_oldest_compose_reads_the_quickstart_as_the_explained_file() -> None:
+    """Compose's own reader next to tests/compose_yaml.py: both files are one config."""
+    block = job("two-oldest")
+    assert "docker compose -f deploy/brievie/quickstart.yml config --quiet" in block
+    for name, out in (("docker-compose", "explained"), ("quickstart", "quickstart")):
+        line = f"docker compose -f deploy/brievie/{name}.yml config --format json"
+        assert f'{line} > "$RUNNER_TEMP/{out}.json"' in block, name
+    assert 'diff "$RUNNER_TEMP/explained.json" "$RUNNER_TEMP/quickstart.json"' in block
+
+
 def test_the_adopt_job_imports_from_a_file_never_from_the_environment() -> None:
     block = job("adopt")
     assert '-v "$PWD/deploy/.env:/import/env:ro"' in block

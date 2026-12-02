@@ -786,9 +786,16 @@ jobs:
         run: |
           set -euo pipefail
           docker compose -f deploy/brievie/docker-compose.yml config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          docker compose -f deploy/brievie/quickstart.yml config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
           $COMPOSE config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
           cat "$RUNNER_TEMP/warnings.txt"
           test ! -s "$RUNNER_TEMP/warnings.txt"
+      - name: The quickstart is the explained file without its comments, to Compose too
+        run: |
+          set -euo pipefail
+          docker compose -f deploy/brievie/docker-compose.yml config --format json > "$RUNNER_TEMP/explained.json"
+          docker compose -f deploy/brievie/quickstart.yml config --format json > "$RUNNER_TEMP/quickstart.json"
+          diff "$RUNNER_TEMP/explained.json" "$RUNNER_TEMP/quickstart.json"
       - name: Start and answer
         run: |
           set -euo pipefail
@@ -829,7 +836,7 @@ jobs:
       # The third file is the scan folder's line of the user's file, written by the job.
       COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml -f two-scan.override.yml
       BRIEVIE_HOSTNAME: localhost
-      # The group of the user's file (BRIEVIE_SCAN_GID "100"), which owns the share.
+      # The image's default scan group (100): the user's file sets no BRIEVIE_SCAN_GID.
       SCAN_GID: "100"
     steps:
       - name: Only on a GitHub-hosted runner
