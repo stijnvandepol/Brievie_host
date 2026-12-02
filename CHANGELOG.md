@@ -7,6 +7,13 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Toegevoegd
+
+- **Snelstart-bestand.** Naast het uitgelegde `deploy/brievie/docker-compose.yml` staat nu
+  `deploy/brievie/quickstart.yml`: dezelfde instellingen zonder uitleg. Elke release heeft het
+  als `brievie-quickstart.yml`. De regel `BRIEVIE_SCAN_GID` staat in beide uit: zonder die
+  regel gebruikt Brievie groep 100 (`users`), zoals eerst ook.
+
 ## [0.6.0] - 2026-12-02
 
 Brievie in twee containers: `brievie` en het gewone `postgres:18`, te installeren met één kort

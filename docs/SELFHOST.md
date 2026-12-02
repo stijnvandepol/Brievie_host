@@ -878,6 +878,11 @@ Every release (from `v0.6.0`) also attaches this file as `brievie-compose.yml`: 
 from the release page on GitHub, already on that release's version, without a checkout. Save
 it as `docker-compose.yml` (or start it with `docker compose -f brievie-compose.yml up -d`).
 
+**Just want to start?** Take the quickstart: `deploy/brievie/quickstart.yml`, attached to every
+release as `brievie-quickstart.yml`. It is this file without its comments (36 lines), the same
+settings line for line; a test and the CI job `two-oldest` keep the two equal. Change the host
+name and, if needed, the ports as below, and start it. The explanation of every line is here.
+
 Needs: Docker with Compose v2 (the file is tested on 2.20.2 and on the version of a GitHub
 runner), about 4 GB free, and a fixed name or IP address for the server. One server per Docker
 host: the project is called `brievie`, as with `./brievie`; never start two forms at once on
