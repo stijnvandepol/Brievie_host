@@ -190,6 +190,64 @@ def test_fcntl_may_not_set_a_signal_owner(mode: nosocket.Mode, machine: str) -> 
         assert run(program, nr, arch_of(machine), arg0=3, arg1=command) == RET_ALLOW
 
 
+# Linux v6.12, the same tables (re-review of PR #88, N8): sched_setscheduler, sched_setparam,
+# sched_setattr and sched_setaffinity take the pid first; then setpriority and ioprio_set.
+SCHEDULING = {"x86_64": (144, 142, 314, 203), "aarch64": (119, 118, 274, 122)}
+SETPRIORITY = {"x86_64": 141, "aarch64": 140}
+IOPRIO_SET = {"x86_64": 251, "aarch64": 30}
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_the_child_may_not_slow_another_process(machine: str) -> None:
+    """A child taken over by a file may not lower the server's scheduling for good (a lower
+    policy, priority, CPUs or I/O class; re-review of PR #88, N8). Its own (pid 0) stays
+    allowed: Tesseract's OpenMP may set its own affinity."""
+    program = nosocket.program("all", machine)
+    arch = arch_of(machine)
+
+    for nr in SCHEDULING[machine]:
+        assert nr in compared(program)
+        assert run(program, nr, arch, arg0=0) == RET_ALLOW
+        for pid in (1, 4242, 0xFFFFFFFF):
+            assert run(program, nr, arch, arg0=pid) == RET_EPERM
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_setpriority_only_on_the_process_itself(machine: str) -> None:
+    """`setpriority(which, who, prio)`: only `PRIO_PROCESS` (0) with who 0. Who 0 of
+    `PRIO_PGRP` is the caller's group, which a child can make the server's, and of
+    `PRIO_USER` every process of its uid."""
+    program = nosocket.program("all", machine)
+    nr, arch = SETPRIORITY[machine], arch_of(machine)
+
+    assert nr in compared(program)
+    assert run(program, nr, arch, arg0=0, arg1=0) == RET_ALLOW
+    for which, who in ((0, 4242), (0, 0xFFFFFFFF), (1, 0), (2, 0), (1, 4242), (2, 1000), (3, 0)):
+        assert run(program, nr, arch, arg0=which, arg1=who) == RET_EPERM
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_ioprio_set_only_on_the_process_itself(machine: str) -> None:
+    """`ioprio_set(which, who, ioprio)`: only `IOPRIO_WHO_PROCESS` (1) with who 0."""
+    program = nosocket.program("all", machine)
+    nr, arch = IOPRIO_SET[machine], arch_of(machine)
+
+    assert nr in compared(program)
+    assert run(program, nr, arch, arg0=1, arg1=0) == RET_ALLOW
+    for which, who in ((1, 4242), (1, 0xFFFFFFFF), (2, 0), (3, 0), (0, 0), (2, 4242)):
+        assert run(program, nr, arch, arg0=which, arg1=who) == RET_EPERM
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_the_server_keeps_its_scheduling_calls(machine: str) -> None:
+    """Only the children's program refuses them; the server's own mode is unchanged."""
+    program = nosocket.program("unix_only", machine)
+    arch = arch_of(machine)
+
+    for nr in (*SCHEDULING[machine], SETPRIORITY[machine], IOPRIO_SET[machine]):
+        assert run(program, nr, arch, arg0=4242, arg1=4242) == RET_ALLOW
+
+
 @pytest.mark.parametrize(("machine", "socket_nr"), [("x86_64", 41), ("aarch64", 198)])
 def test_unix_only_compares_the_family_of_socket(machine: str, socket_nr: int) -> None:
     program = nosocket.program("unix_only", machine)
@@ -393,6 +451,51 @@ def test_unix_only_keeps_signals_and_its_own_limits() -> None:
 def test_without_the_filter_the_signal_probes_are_not_eperm() -> None:
     expected = [*nosocket.SIGNAL_CALLS, "prlimit64", "fcntl_setown"]
     assert in_child(lambda: nosocket._signalling_allowed() == expected)
+
+
+@linux_only
+def test_all_refuses_scheduling_another_process_but_keeps_its_own() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("all")
+        return nosocket._scheduling_allowed() == [] and nosocket._own_scheduling_works()
+
+    assert in_child(check)
+
+
+@linux_only
+def test_without_the_filter_the_scheduling_probes_get_the_kernels_own_answer() -> None:
+    """Each probe by number gets the error its arguments cause (a NULL parameter: EINVAL;
+    no such pid: ESRCH), so a wrong number in the table would show here; each wrapper gets
+    ESRCH. None is EPERM, so the refusal under the filter is the filter's."""
+    import errno
+
+    expected = {
+        "sched_setscheduler": errno.EINVAL,
+        "sched_setparam": errno.EINVAL,
+        "sched_setattr": errno.EINVAL,
+        "sched_setaffinity": errno.ESRCH,
+        "setpriority": errno.ESRCH,
+        "ioprio_set": errno.ESRCH,
+        "os.sched_setscheduler": errno.ESRCH,
+        "os.sched_setparam": errno.ESRCH,
+        "os.sched_setaffinity": errno.ESRCH,
+        "os.setpriority": errno.ESRCH,
+    }
+
+    def check() -> bool:
+        return nosocket._scheduling_answers() == expected and nosocket._own_scheduling_works()
+
+    assert in_child(check)
+
+
+@linux_only
+def test_unix_only_keeps_its_scheduling_calls() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("unix_only")
+        allowed = nosocket._scheduling_allowed()
+        return allowed == list(nosocket._SCHEDULING_PROBES) and nosocket._own_scheduling_works()
+
+    assert in_child(check)
 
 
 def test_deny_sockets_raises_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:

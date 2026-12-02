@@ -25,7 +25,13 @@ The program
    `pidfd_send_signal`, so a child taken over by a file cannot end or stop the server that
    enforces its timeout (N1). Not in `unix_only`: the server kills its children. This is
    depth; what holds whatever a child finds next is the sweep before every start of the
-   server (`apps.parser.sweep`).
+   server (`apps.parser.sweep`);
+7. in the `all` mode answers `EPERM` for the calls that change another process's
+   scheduling, which need only the same uid and outlive the child (re-review of PR #88,
+   N8): `sched_setscheduler`, `sched_setparam`, `sched_setattr` and `sched_setaffinity`
+   on any pid but 0, `setpriority` unless `PRIO_PROCESS` with who 0, and `ioprio_set`
+   unless `IOPRIO_WHO_PROCESS` with who 0. The process's own stay allowed (Tesseract's
+   OpenMP may set its own affinity; nothing PDFium or Pillow do touches them).
 
 A kernel without seccomp filters, another machine or a failing `prctl` raises `NoSocketError`;
 what then happens is the caller's choice (the parser: `apps.parser.server.WITHOUT_FILTER`).
@@ -91,6 +97,9 @@ class _Numbers:
         *,
         prlimit64: int,
         fcntl: int,
+        scheduling: tuple[int, ...],
+        setpriority: int,
+        ioprio_set: int,
         x32: bool,
     ) -> None:
         self.arch = arch
@@ -101,6 +110,9 @@ class _Numbers:
         self.signals = signals
         self.prlimit64 = prlimit64
         self.fcntl = fcntl
+        self.scheduling = scheduling
+        self.setpriority = setpriority
+        self.ioprio_set = ioprio_set
         self.x32 = x32
 
 
@@ -120,6 +132,14 @@ SIGNAL_CALLS = (
     "rt_tgsigqueueinfo",
     "pidfd_send_signal",
 )
+# The calls that change a process's scheduling by its pid (`SCHEDULING_CALLS`, in this
+# order), refused in the `all` mode unless the pid is 0 (re-review of PR #88, N8). Linux
+# v6.12's syscall_64.tbl (x86-64: 144, 142, 314, 203; setpriority 141, ioprio_set 251) and
+# asm-generic/unistd.h (arm64: 119, 118, 274, 122; setpriority 140, ioprio_set 30).
+SCHEDULING_CALLS = ("sched_setscheduler", "sched_setparam", "sched_setattr", "sched_setaffinity")
+# include/uapi/linux/resource.h and include/uapi/linux/ioprio.h.
+PRIO_PROCESS = 0
+IOPRIO_WHO_PROCESS = 1
 _IO_URING_SETUP = 425  # the same number on both machines
 MACHINES: dict[str, _Numbers] = {
     "x86_64": _Numbers(
@@ -131,6 +151,9 @@ MACHINES: dict[str, _Numbers] = {
         signals=(62, 200, 234, 129, 297, 424),
         prlimit64=302,
         fcntl=72,
+        scheduling=(144, 142, 314, 203),
+        setpriority=141,
+        ioprio_set=251,
         x32=True,
     ),
     "aarch64": _Numbers(
@@ -142,6 +165,9 @@ MACHINES: dict[str, _Numbers] = {
         signals=(129, 130, 131, 138, 240, 424),
         prlimit64=261,
         fcntl=25,
+        scheduling=(119, 118, 274, 122),
+        setpriority=140,
+        ioprio_set=30,
         x32=False,
     ),
 }
@@ -182,16 +208,22 @@ def program(mode: Mode, machine: str) -> list[tuple[int, int, int, int]]:
         refused += [*numbers.signals, numbers.socket]
     for nr in refused:
         body.append((BPF_JEQ, "eperm", "next", nr))
-    body.append((BPF_JEQ, "prlimit", "next", numbers.prlimit64))
+    body.append((BPF_JEQ, "own_pid", "next", numbers.prlimit64))
     body.append((BPF_JEQ, "fcntl", "next", numbers.fcntl))
+    if mode == "all":
+        for nr in numbers.scheduling:
+            body.append((BPF_JEQ, "own_pid", "next", nr))
+        body.append((BPF_JEQ, "setpriority", "next", numbers.setpriority))
+        body.append((BPF_JEQ, "ioprio", "next", numbers.ioprio_set))
     if mode == "unix_only":
         body.append((BPF_JEQ, "socket", "next", numbers.socket))
     body.append((BPF_RET, 0, 0, RET_ALLOW))
     # The blocks load an argument, which replaces the number in the accumulator: each ends
     # in a return.
     blocks: dict[str, list[tuple[int, _Target, _Target, int]]] = {
-        # prlimit64(pid, ...): only pid 0, the caller itself.
-        "prlimit": [(BPF_ABS_LOAD, 0, 0, _OFFSET_ARG0), (BPF_JEQ, "allow", "eperm", 0)],
+        # prlimit64(pid, ...), and in `all` sched_setscheduler, sched_setparam,
+        # sched_setattr and sched_setaffinity(pid, ...): only pid 0, the caller itself.
+        "own_pid": [(BPF_ABS_LOAD, 0, 0, _OFFSET_ARG0), (BPF_JEQ, "allow", "eperm", 0)],
         # fcntl(fd, cmd, ...): never a new owner of a descriptor's signals.
         "fcntl": [
             (BPF_ABS_LOAD, 0, 0, _OFFSET_ARG1),
@@ -199,6 +231,21 @@ def program(mode: Mode, machine: str) -> list[tuple[int, int, int, int]]:
             (BPF_JEQ, "eperm", "allow", F_SETOWN_EX),
         ],
     }
+    if mode == "all":
+        # setpriority(which, who, ...) and ioprio_set(which, who, ...): the caller itself
+        # only. Who 0 of a group or a user would reach the server too.
+        blocks["setpriority"] = [
+            (BPF_ABS_LOAD, 0, 0, _OFFSET_ARG0),
+            (BPF_JEQ, "next", "eperm", PRIO_PROCESS),
+            (BPF_ABS_LOAD, 0, 0, _OFFSET_ARG1),
+            (BPF_JEQ, "allow", "eperm", 0),
+        ]
+        blocks["ioprio"] = [
+            (BPF_ABS_LOAD, 0, 0, _OFFSET_ARG0),
+            (BPF_JEQ, "next", "eperm", IOPRIO_WHO_PROCESS),
+            (BPF_ABS_LOAD, 0, 0, _OFFSET_ARG1),
+            (BPF_JEQ, "allow", "eperm", 0),
+        ]
     if mode == "unix_only":
         # socket(family, ...): AF_UNIX only.
         blocks["socket"] = [
@@ -388,6 +435,90 @@ def _signalling_allowed() -> list[str]:
     return allowed
 
 
+# The scheduling probes, in this order: by number (`SCHEDULING_CALLS`, `setpriority`,
+# `ioprio_set`), then through Python's wrappers.
+_SCHEDULING_PROBES = (
+    *SCHEDULING_CALLS,
+    "setpriority",
+    "ioprio_set",
+    "os.sched_setscheduler",
+    "os.sched_setparam",
+    "os.sched_setaffinity",
+    "os.setpriority",
+)
+
+
+def _scheduling_answers() -> dict[str, int]:
+    """Each probe of `_SCHEDULING_PROBES` against a pid that cannot exist, with the errno it
+    got (0: done). Unfiltered the kernel answers EINVAL (a NULL parameter) or ESRCH; under
+    the `all` filter every one is EPERM. Nothing is changed either way."""
+    numbers = MACHINES.get(platform.machine())
+    if numbers is None or sys.platform != "linux":
+        return dict.fromkeys(_SCHEDULING_PROBES, 0)
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    null = ctypes.c_void_p(0)
+    no_pid = ctypes.c_long(_NO_PID)
+    zero = ctypes.c_long(0)
+    by_number: list[tuple[str, int, tuple[object, ...]]] = [
+        ("sched_setscheduler", numbers.scheduling[0], (no_pid, zero, null)),
+        ("sched_setparam", numbers.scheduling[1], (no_pid, null)),
+        ("sched_setattr", numbers.scheduling[2], (no_pid, null, zero)),
+        ("sched_setaffinity", numbers.scheduling[3], (no_pid, zero, null)),
+        ("setpriority", numbers.setpriority, (ctypes.c_long(PRIO_PROCESS), no_pid, zero)),
+        ("ioprio_set", numbers.ioprio_set, (ctypes.c_long(IOPRIO_WHO_PROCESS), no_pid, zero)),
+    ]
+    answers: dict[str, int] = {}
+    for name, nr, arguments in by_number:
+        ctypes.set_errno(0)
+        result = libc.syscall(ctypes.c_long(nr), *arguments)
+        answers[name] = 0 if result != -1 else ctypes.get_errno()
+    wrappers: list[tuple[str, Callable[[], object]]] = [
+        (
+            "os.sched_setscheduler",
+            lambda: os.sched_setscheduler(_NO_PID, os.SCHED_OTHER, os.sched_param(0)),
+        ),
+        ("os.sched_setparam", lambda: os.sched_setparam(_NO_PID, os.sched_param(0))),
+        ("os.sched_setaffinity", lambda: os.sched_setaffinity(_NO_PID, {0})),
+        ("os.setpriority", lambda: os.setpriority(os.PRIO_PROCESS, _NO_PID, 0)),
+    ]
+    for name, wrapper in wrappers:
+        try:
+            wrapper()
+            answers[name] = 0
+        except OSError as error:
+            answers[name] = error.errno or 0
+    return answers
+
+
+def _scheduling_allowed() -> list[str]:
+    """The probes of `_SCHEDULING_PROBES` the kernel did not refuse with EPERM."""
+    return [name for name, number in _scheduling_answers().items() if number != _EPERM]
+
+
+def _own_scheduling_works() -> bool:
+    """The process may still set its own scheduling (pid 0, `PRIO_PROCESS` 0,
+    `IOPRIO_WHO_PROCESS` 0), each to what it already is."""
+    numbers = MACHINES.get(platform.machine())
+    if numbers is None or sys.platform != "linux":
+        return False
+    try:
+        os.sched_setaffinity(0, os.sched_getaffinity(0))
+        os.setpriority(os.PRIO_PROCESS, 0, os.getpriority(os.PRIO_PROCESS, 0))
+        os.sched_setscheduler(0, os.sched_getscheduler(0), os.sched_getparam(0))
+        os.sched_setparam(0, os.sched_getparam(0))
+    except OSError:
+        return False
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    zero = ctypes.c_long(0)
+    # IOPRIO_CLASS_NONE: the default class, which every process may set for itself.
+    result = libc.syscall(
+        ctypes.c_long(numbers.ioprio_set), ctypes.c_long(IOPRIO_WHO_PROCESS), zero, zero
+    )
+    return int(result) == 0
+
+
 def _own_limits_work() -> bool:
     """The process may still read and set its own limits (pid 0 through `prlimit64`): the
     parser's children set theirs after the filter is in force."""
@@ -435,6 +566,13 @@ def _check(mode: Mode) -> list[str]:
         )
     if not _own_limits_work():
         problems.append(f"{mode}: the process could not set its own limits")
+    scheduling = _scheduling_allowed()
+    if mode == "all":
+        problems.extend(f"all: {name} on another process was not refused" for name in scheduling)
+    elif scheduling != list(_SCHEDULING_PROBES):
+        problems.append("unix_only: a scheduling call was refused")
+    if not _own_scheduling_works():
+        problems.append(f"{mode}: the process could not set its own scheduling")
     try:
         with open("/etc/hostname", "rb") as handle:
             handle.read(64)
