@@ -394,9 +394,10 @@ def _own_limits_work() -> bool:
     import resource
 
     try:
-        soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
+        # The soft limit may be RLIM_INFINITY (-1 here); lowering it to 0 is always allowed.
+        _soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
         resource.setrlimit(resource.RLIMIT_CORE, (0, hard))
-        return resource.getrlimit(resource.RLIMIT_CORE)[0] == 0 and soft >= 0
+        return resource.getrlimit(resource.RLIMIT_CORE)[0] == 0
     except (OSError, ValueError):
         return False
 
