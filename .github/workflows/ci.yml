@@ -786,9 +786,16 @@ jobs:
         run: |
           set -euo pipefail
           docker compose -f deploy/brievie/docker-compose.yml config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          docker compose -f deploy/brievie/quickstart.yml config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
           $COMPOSE config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
           cat "$RUNNER_TEMP/warnings.txt"
           test ! -s "$RUNNER_TEMP/warnings.txt"
+      - name: The quickstart is the explained file without its comments, to Compose too
+        run: |
+          set -euo pipefail
+          docker compose -f deploy/brievie/docker-compose.yml config --format json > "$RUNNER_TEMP/explained.json"
+          docker compose -f deploy/brievie/quickstart.yml config --format json > "$RUNNER_TEMP/quickstart.json"
+          diff "$RUNNER_TEMP/explained.json" "$RUNNER_TEMP/quickstart.json"
       - name: Start and answer
         run: |
           set -euo pipefail
