@@ -1,4 +1,7 @@
 #!/bin/sh -e
 # The parser of a stranger's file (spec S 5.1): uid parser, no key, no socket but its own
 # (/run/brievie/parser, made by entry). Without the socket filter it says so and waits.
+# First, as root, every leftover process of the parser's uid is ended (re-review of PR #74,
+# N1); when one remains, this start ends here and s6 tries again.
+/app/deploy/brievie/parser-sweep
 exec /app/deploy/brievie/run-as parser /app/deploy/brievie/parser

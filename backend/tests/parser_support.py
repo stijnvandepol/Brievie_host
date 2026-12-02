@@ -94,6 +94,29 @@ def _leave_group(request: server.Request) -> None:
     os._exit(0)
 
 
+def _signal_parent(request: server.Request) -> None:
+    """What a child taken over by a file would try against its server (re-review of PR #74,
+    N1): stop it, and limit it to death through `prlimit64`; each by its wrapper, signal 0
+    and a limit read only, so nothing happens to the server when a call is let through."""
+    parent = os.getppid()
+    actions: list[tuple[str, Callable[[], object]]] = [
+        ("kill", lambda: os.kill(parent, 0)),
+        ("killpg", lambda: os.killpg(0, 0)),
+    ]
+    if sys.platform == "linux":
+        import resource
+
+        actions.append(("prlimit", lambda: resource.prlimit(parent, resource.RLIMIT_CPU)))
+    results: dict[str, str] = {}
+    for name, action in actions:
+        try:
+            action()
+            results[name] = "done"
+        except OSError as error:
+            results[name] = errno.errorcode.get(error.errno or 0, "?")
+    _answer({"ok": True, **results})
+
+
 def _refused(family: int) -> bool:
     try:
         socket.socket(family, socket.SOCK_STREAM).close()
@@ -122,6 +145,7 @@ FAKES: dict[str, Callable[[server.Request], None]] = {
     "sockets": _sockets,
     "inspect": _inspect,
     "leave_group": _leave_group,
+    "signal_parent": _signal_parent,
     "real": server.launch,
 }
 
@@ -135,6 +159,22 @@ def main(socket_path: str, fake: str) -> None:
         Path(socket_path),
         deny=nosocket.deny_sockets if FILTERED else _no_filter,
         run=FAKES[fake],
+    )
+
+
+def main_beating(socket_path: str, beats: str) -> None:
+    """A server that beats every 0.2 s, each beat a line in the file `beats` names."""
+    server.BEAT = 0.2
+
+    def beat() -> None:
+        with open(beats, "a") as handle:
+            handle.write("beat\n")
+
+    server.serve(
+        Path(socket_path),
+        deny=nosocket.deny_sockets if FILTERED else _no_filter,
+        run=FAKES["count"],
+        beat=beat,
     )
 
 

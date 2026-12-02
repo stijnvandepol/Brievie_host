@@ -14,7 +14,18 @@ The program
    first argument is `AF_UNIX` (the parser's own listening socket);
 4. in both modes answers `EPERM` for `ptrace`, `process_vm_readv`, `process_vm_writev` and
    `pidfd_getfd`: a process taken over by a file may not read or change another process of
-   its uid, nor take its descriptors (security review of PR #74, M1).
+   its uid, nor take its descriptors (security review of PR #74, M1);
+5. in both modes answers `EPERM` for `prlimit64` on any process but the caller (pid 0: the
+   C library's `setrlimit` and `getrlimit` go through it) and for `fcntl` `F_SETOWN` and
+   `F_SETOWN_EX` (a descriptor's owner is who gets its `SIGIO`, and `F_SETSIG` makes that
+   any signal): another process of the uid cannot be limited to death or signalled that way
+   (re-review of PR #74, N1);
+6. in the `all` mode (the parser's child) answers `EPERM` for every call that sends a
+   signal: `kill`, `tkill`, `tgkill`, `rt_sigqueueinfo`, `rt_tgsigqueueinfo` and
+   `pidfd_send_signal`, so a child taken over by a file cannot end or stop the server that
+   enforces its timeout (N1). Not in `unix_only`: the server kills its children. This is
+   depth; what holds whatever a child finds next is the sweep before every start of the
+   server (`apps.parser.sweep`).
 
 A kernel without seccomp filters, another machine or a failing `prctl` raises `NoSocketError`;
 what then happens is the caller's choice (the parser: `apps.parser.server.WITHOUT_FILTER`).
@@ -28,6 +39,7 @@ import os
 import platform
 import socket
 import sys
+from collections.abc import Callable
 from typing import Literal
 
 Mode = Literal["unix_only", "all"]
@@ -53,12 +65,18 @@ AUDIT_ARCH_AARCH64 = 0xC00000B7
 _X32_SYSCALL_BIT = 0x40000000
 
 # struct seccomp_data: int nr; __u32 arch; __u64 instruction_pointer; __u64 args[6].
-# Both machines are little-endian: the low word of args[0] is at 16.
+# Both machines are little-endian: the low word of args[0] is at 16, of args[1] at 24. Each
+# argument compared here is an `int` or `unsigned int` in the kernel (a pid, a command), so
+# the low word is all the kernel reads.
 _OFFSET_NR = 0
 _OFFSET_ARCH = 4
 _OFFSET_ARG0 = 16
+_OFFSET_ARG1 = 24
 
 _AF_UNIX = 1
+# include/uapi/asm-generic/fcntl.h (both machines).
+F_SETOWN = 8
+F_SETOWN_EX = 15
 
 
 class _Numbers:
@@ -69,7 +87,10 @@ class _Numbers:
         connect: int,
         socketpair: int,
         inspection: tuple[int, ...],
+        signals: tuple[int, ...],
         *,
+        prlimit64: int,
+        fcntl: int,
         x32: bool,
     ) -> None:
         self.arch = arch
@@ -77,6 +98,9 @@ class _Numbers:
         self.connect = connect
         self.socketpair = socketpair
         self.inspection = inspection
+        self.signals = signals
+        self.prlimit64 = prlimit64
+        self.fcntl = fcntl
         self.x32 = x32
 
 
@@ -84,6 +108,18 @@ class _Numbers:
 # numbers, as every number here, are those of Linux v6.12: arch/x86/entry/syscalls/
 # syscall_64.tbl for x86-64 and include/uapi/asm-generic/unistd.h, which arm64 uses.
 INSPECTION_CALLS = ("ptrace", "process_vm_readv", "process_vm_writev", "pidfd_getfd")
+# The calls that send a signal (`SIGNAL_CALLS`, in this order), refused in the `all` mode.
+# Checked against Linux v6.12's syscall_64.tbl (x86-64: 62, 200, 234, 129, 297, 424;
+# prlimit64 302, fcntl 72) and asm-generic/unistd.h (arm64: 129, 130, 131, 138, 240, 424;
+# prlimit64 261, fcntl 25).
+SIGNAL_CALLS = (
+    "kill",
+    "tkill",
+    "tgkill",
+    "rt_sigqueueinfo",
+    "rt_tgsigqueueinfo",
+    "pidfd_send_signal",
+)
 _IO_URING_SETUP = 425  # the same number on both machines
 MACHINES: dict[str, _Numbers] = {
     "x86_64": _Numbers(
@@ -92,6 +128,9 @@ MACHINES: dict[str, _Numbers] = {
         connect=42,
         socketpair=53,
         inspection=(101, 310, 311, 438),
+        signals=(62, 200, 234, 129, 297, 424),
+        prlimit64=302,
+        fcntl=72,
         x32=True,
     ),
     "aarch64": _Numbers(
@@ -100,6 +139,9 @@ MACHINES: dict[str, _Numbers] = {
         connect=203,
         socketpair=199,
         inspection=(117, 270, 271, 438),
+        signals=(129, 130, 131, 138, 240, 424),
+        prlimit64=261,
+        fcntl=25,
         x32=False,
     ),
 }
@@ -107,6 +149,10 @@ MACHINES: dict[str, _Numbers] = {
 _PR_SET_NO_NEW_PRIVS = 38
 _PR_SET_SECCOMP = 22
 _SECCOMP_MODE_FILTER = 2
+
+
+# A jump target before it is resolved: "next", a block's or a return's name, or 0.
+_Target = str | int
 
 
 class NoSocketError(Exception):
@@ -122,31 +168,54 @@ def program(mode: Mode, machine: str) -> list[tuple[int, int, int, int]]:
     numbers = MACHINES.get(machine)
     if numbers is None or mode not in ("all", "unix_only"):
         raise NoSocketError(f"no filter for {machine or 'this machine'} ({mode})")
-    # Instructions with symbolic jump targets, resolved below. A target is an index or one
-    # of the three returns at the end.
-    body: list[tuple[int, str | int, str | int, int]] = [
+    # Instructions with symbolic jump targets, resolved below. A target is "next", one of
+    # the blocks (an argument compared after the number) or one of the three returns.
+    body: list[tuple[int, _Target, _Target, int]] = [
         (BPF_ABS_LOAD, 0, 0, _OFFSET_ARCH),
         (BPF_JEQ, "next", "kill", numbers.arch),
         (BPF_ABS_LOAD, 0, 0, _OFFSET_NR),
     ]
     if numbers.x32:
         body.append((BPF_JGE, "eperm", "next", _X32_SYSCALL_BIT))
-    for nr in (numbers.connect, numbers.socketpair, _IO_URING_SETUP, *numbers.inspection):
-        body.append((BPF_JEQ, "eperm", "next", nr))
+    refused = [numbers.connect, numbers.socketpair, _IO_URING_SETUP, *numbers.inspection]
     if mode == "all":
-        body.append((BPF_JEQ, "eperm", "next", numbers.socket))
-        body.append((BPF_RET, 0, 0, RET_ALLOW))
-    else:
-        body.append((BPF_JEQ, "next", "allow", numbers.socket))
-        body.append((BPF_ABS_LOAD, 0, 0, _OFFSET_ARG0))
-        body.append((BPF_JEQ, "allow", "eperm", _AF_UNIX))
+        refused += [*numbers.signals, numbers.socket]
+    for nr in refused:
+        body.append((BPF_JEQ, "eperm", "next", nr))
+    body.append((BPF_JEQ, "prlimit", "next", numbers.prlimit64))
+    body.append((BPF_JEQ, "fcntl", "next", numbers.fcntl))
+    if mode == "unix_only":
+        body.append((BPF_JEQ, "socket", "next", numbers.socket))
+    body.append((BPF_RET, 0, 0, RET_ALLOW))
+    # The blocks load an argument, which replaces the number in the accumulator: each ends
+    # in a return.
+    blocks: dict[str, list[tuple[int, _Target, _Target, int]]] = {
+        # prlimit64(pid, ...): only pid 0, the caller itself.
+        "prlimit": [(BPF_ABS_LOAD, 0, 0, _OFFSET_ARG0), (BPF_JEQ, "allow", "eperm", 0)],
+        # fcntl(fd, cmd, ...): never a new owner of a descriptor's signals.
+        "fcntl": [
+            (BPF_ABS_LOAD, 0, 0, _OFFSET_ARG1),
+            (BPF_JEQ, "eperm", "next", F_SETOWN),
+            (BPF_JEQ, "eperm", "allow", F_SETOWN_EX),
+        ],
+    }
+    if mode == "unix_only":
+        # socket(family, ...): AF_UNIX only.
+        blocks["socket"] = [
+            (BPF_ABS_LOAD, 0, 0, _OFFSET_ARG0),
+            (BPF_JEQ, "allow", "eperm", _AF_UNIX),
+        ]
+    labels: dict[str, int] = {}
+    for name, block in blocks.items():
+        labels[name] = len(body)
+        body.extend(block)
     returns = {"kill": RET_KILL, "eperm": RET_EPERM, "allow": RET_ALLOW}
-    targets = {name: len(body) + offset for offset, name in enumerate(returns)}
+    labels.update({name: len(body) + offset for offset, name in enumerate(returns)})
 
-    def jump(index: int, target: str | int) -> int:
+    def jump(index: int, target: _Target) -> int:
         if target == "next" or target == 0:
             return 0
-        return targets[str(target)] - index - 1
+        return labels[str(target)] - index - 1
 
     resolved = [
         (code, jump(index, jt), jump(index, jf), k) for index, (code, jt, jf, k) in enumerate(body)
@@ -267,6 +336,72 @@ def _inspection_allowed() -> list[str]:
     return allowed
 
 
+def _signalling_allowed() -> list[str]:
+    """The calls of `SIGNAL_CALLS`, then `prlimit64` on another pid and `fcntl` `F_SETOWN`,
+    that the kernel did not refuse with EPERM. By number with arguments the kernel refuses
+    otherwise (no such pid: ESRCH; a NULL siginfo: EFAULT; descriptor -1: EBADF), and, where
+    the C library or Python has a wrapper, through that wrapper as well (a table with a wrong
+    number would pass a by-number probe of the same table)."""
+    numbers = MACHINES.get(platform.machine())
+    names = [*SIGNAL_CALLS, "prlimit64", "fcntl_setown"]
+    if numbers is None:
+        return names
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    null = ctypes.c_void_p(0)
+    no_pid = ctypes.c_long(_NO_PID)
+    zero = ctypes.c_long(0)
+    calls: list[tuple[str, int, tuple[object, ...]]] = [
+        ("kill", numbers.signals[0], (no_pid, zero)),
+        ("tkill", numbers.signals[1], (no_pid, zero)),
+        ("tgkill", numbers.signals[2], (no_pid, no_pid, zero)),
+        ("rt_sigqueueinfo", numbers.signals[3], (no_pid, zero, null)),
+        ("rt_tgsigqueueinfo", numbers.signals[4], (no_pid, no_pid, zero, null)),
+        ("pidfd_send_signal", numbers.signals[5], (ctypes.c_long(-1), zero, null, zero)),
+        ("prlimit64", numbers.prlimit64, (no_pid, ctypes.c_long(7), null, null)),
+        ("fcntl_setown", numbers.fcntl, (ctypes.c_long(-1), ctypes.c_long(F_SETOWN), zero)),
+    ]
+    allowed: list[str] = []
+    for name, nr, arguments in calls:
+        ctypes.set_errno(0)
+        result = libc.syscall(ctypes.c_long(nr), *arguments)
+        if result != -1 or ctypes.get_errno() != _EPERM:
+            allowed.append(name)
+    if sys.platform == "linux":
+        import resource
+        import signal
+
+        wrappers: list[tuple[str, Callable[[], object]]] = [
+            ("kill", lambda: os.kill(_NO_PID, 0)),
+            ("pidfd_send_signal", lambda: signal.pidfd_send_signal(-1, 0)),
+            ("prlimit64", lambda: resource.prlimit(_NO_PID, resource.RLIMIT_NOFILE)),
+        ]
+        for name, wrapper in wrappers:
+            try:
+                wrapper()
+            except PermissionError:
+                continue
+            except OSError:
+                pass
+            if name not in allowed:
+                allowed.append(name)
+    return allowed
+
+
+def _own_limits_work() -> bool:
+    """The process may still read and set its own limits (pid 0 through `prlimit64`): the
+    parser's children set theirs after the filter is in force."""
+    import resource
+
+    try:
+        # The soft limit may be RLIM_INFINITY (-1 here); lowering it to 0 is always allowed.
+        _soft, hard = resource.getrlimit(resource.RLIMIT_CORE)
+        resource.setrlimit(resource.RLIMIT_CORE, (0, hard))
+        return resource.getrlimit(resource.RLIMIT_CORE)[0] == 0
+    except (OSError, ValueError):
+        return False
+
+
 def _check(mode: Mode) -> list[str]:
     """In the filtered child: what does not hold (empty when all does)."""
     problems: list[str] = []
@@ -287,6 +422,19 @@ def _check(mode: Mode) -> list[str]:
         except PermissionError:
             pass
     problems.extend(f"{mode}: {name} was not refused" for name in _inspection_allowed())
+    allowed = _signalling_allowed()
+    problems.extend(
+        f"{mode}: {name} was not refused"
+        for name in allowed
+        if name in ("prlimit64", "fcntl_setown") or mode == "all"
+    )
+    if mode == "unix_only":
+        # The server kills its own children: in its mode a signal is not refused.
+        problems.extend(
+            f"unix_only: {name} was refused" for name in SIGNAL_CALLS if name not in allowed
+        )
+    if not _own_limits_work():
+        problems.append(f"{mode}: the process could not set its own limits")
     try:
         with open("/etc/hostname", "rb") as handle:
             handle.read(64)

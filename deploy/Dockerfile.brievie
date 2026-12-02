@@ -81,6 +81,13 @@ RUN set -eu \
     && own /update-backup $KEEPER:$KEEPER 0700 \
     && own /data/documents $API:$DATA_GID 2770
 
+# Tesseract may be run but not read by the services' uids (re-review of PR #74, N1): the
+# kernel leaves a process undumpable after an exec of a file its uid cannot read, so no other
+# process of uid parser may open /proc/<tesseract>/fd/0 (another member's page) while it
+# reads. Tesseract cannot make itself undumpable as the Python children do. Measured in
+# .github/scripts/two-check.sh parser.
+RUN chmod 0711 /usr/bin/tesseract
+
 # S6_SERVICES_GRACETIME: how long a stop waits for the services (the worker's and keeper's
 # minute). S6_KILL_GRACETIME is the wait after that, before what is left is killed; s6
 # waits it out in full on every stop (measured in two-proof), so it stays short. The user's

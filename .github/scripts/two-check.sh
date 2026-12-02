@@ -513,12 +513,129 @@ except sandbox.ParserUnavailableError:
 """)
 expect("Caddy's uid asking the parser", refused, "unavailable")
 
+# Tesseract is undumpable while it reads a page (re-review of PR #74, N1): it may be run but
+# not read by its uid, so the kernel leaves it undumpable after the exec. Sampled from /proc
+# during real OCR requests: its environ belongs to root, as the server's does.
+import signal  # noqa: E402
+
+reading = threading.Thread(target=lambda: as_process("api", """
+import io
+from PIL import Image, ImageDraw, ImageFont
+from apps.intake import sandbox
+picture = Image.new("RGB", (2400, 3400), "white")
+draw = ImageDraw.Draw(picture)
+font = ImageFont.load_default(size=40)
+for row in range(60):
+    draw.text((60, 40 + row * 55), f"Regel {row} van een lange brief met veel woorden erin", font=font, fill="black")
+jpeg = io.BytesIO()
+picture.save(jpeg, "JPEG", quality=90)
+for _ in range(3):
+    sandbox.read_text(jpeg.getvalue(), timeout=120)
+"""))
+reading.start()
+owners: set[int] = set()
+while reading.is_alive():
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as handle:
+                argv = handle.read().split(b"\0")
+            if not argv[0].endswith(b"tesseract"):
+                continue
+            owners.add(os.stat(f"/proc/{entry}/environ").st_uid)
+        except OSError:
+            continue
+    time.sleep(0.005)
+reading.join()
+print("owners of a running Tesseract's environ:", sorted(owners))
+expect("Tesseract was seen running", bool(owners), True)
+expect("owners of a running Tesseract's environ (undumpable)", owners, {0} if owners else set())
+
+# A filtered child of the parser's uid cannot signal the server (N1): signal 0 (harmless)
+# from a process that installed the children's filter is refused; the same call without
+# the filter is allowed, so the refusal is the filter's.
+for pid in parser_pids():
+    signalled = as_process("parser", f"""
+import os
+from apps.common import nosocket
+def tried():
+    try:
+        os.kill({pid}, 0)
+        return "SENT"
+    except PermissionError:
+        return "EPERM"
+before = tried()
+nosocket.deny_sockets("all")
+print(before, tried())
+""")
+    print("the parser's uid signalling the server, without and with the filter:", signalled)
+    expect("signal 0 to the server, without and with the children's filter", signalled, "SENT EPERM")
+
 # The parser's filter in its children, measured by behaviour: the selftest under its uid.
 selftest = as_process("parser", """
 from apps.common import nosocket
 print(" ".join(nosocket.selftest()) or "ok")
 """)
 expect("the selftest as the parser's uid", selftest, "ok")
+
+# A process of the parser's uid that outlived its server (N1) is gone after the parser
+# starts again: a stray of that uid, then the server killed as an OOM kill would; s6 starts
+# it again, and its run script ends the stray (as root) before the new server serves.
+def drop_to_parser() -> None:
+    row = ids.PROCESSES["parser"]
+    os.setgroups([row.gid])
+    os.setgid(row.gid)
+    os.setuid(row.uid)
+
+
+stray = subprocess.Popen(["/bin/sleep", "600"], preexec_fn=drop_to_parser)
+old_servers = parser_pids()
+expect("one server before the restart", len(old_servers), 1)
+for pid in old_servers:
+    os.kill(pid, signal.SIGKILL)
+try:
+    code = stray.wait(timeout=60)
+except subprocess.TimeoutExpired:
+    stray.kill()
+    code = stray.wait()
+    problems.append("the stray of the parser's uid outlived the parser's restart")
+print("the stray of the parser's uid ended with", code)
+expect("the stray ended by SIGKILL", code, -signal.SIGKILL)
+
+
+def new_servers() -> list[int]:
+    found = []
+    for pid in parser_pids():
+        try:
+            if pid not in old_servers and status(pid)["Uid"].split()[0] == str(ids.PARSER):
+                found.append(pid)
+        except (OSError, KeyError):
+            continue
+    return found
+
+
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline and not new_servers():
+    time.sleep(0.5)
+expect("a new server after the restart", len(new_servers()), 1)
+again = as_process("api", """
+import time
+from apps.intake import sandbox
+for _ in range(60):
+    try:
+        sandbox.count_pdf_pages(b"%PDF-1.7 broken", timeout=30)
+        print("read")
+        break
+    except sandbox.ParserUnavailableError:
+        time.sleep(1)
+    except sandbox.IsolationError as error:
+        print(str(error) or "isolation")
+        break
+else:
+    print("unavailable")
+""")
+expect("the restarted parser answers", again, "file_unreadable")
 
 if problems:
     print("\n".join(problems), file=sys.stderr)

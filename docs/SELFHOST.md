@@ -1112,6 +1112,20 @@ management command, for example `manage set_server_admin --email <address>`,
 `ownership [--legacy]` (section 24a). They run as root, start no service, and give the volumes
 their owners again afterwards.
 
+**A start that cannot read the documents.** Before an update the start measures the space
+the back-up needs, which reads the documents tree. When it cannot (for example a NAS folder
+mounted with `0700`, or a tree whose owners were changed by hand), the start stops with the
+state `failed:check` and "de map met de documenten is niet te lezen", and nothing is changed.
+Give the volumes their owners back, then start again:
+
+```sh
+docker compose stop brievie
+docker compose run --rm brievie ownership
+docker compose up -d
+```
+
+`docker compose run --rm brievie ownership` skips the check, so it runs on such a tree.
+
 ### What still needs a terminal
 
 | What | Why | How |

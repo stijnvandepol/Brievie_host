@@ -218,6 +218,15 @@ def test_the_parser_child_makes_itself_undumpable() -> None:
     assert answer == {"ok": True}
 
 
+def test_the_parser_script_is_undumpable_before_pdfium_and_pillow() -> None:
+    """Re-review of PR #74, N1: run as the child, the script sets the flag before its heavy
+    imports, long before it reads the file on stdin."""
+    source = Path(parsers.__file__).read_text()
+    step = source.index('if __name__ == "__main__":\n    _forbid_inspection()')
+    assert step < source.index("import pypdfium2")
+    assert step < source.index("from PIL import")
+
+
 def _limited(statement: str, *, cpu: int = 30, memory: int = 256 * 1024 * 1024) -> list[str]:
     """A child that applies the parser's own limits first, then runs `statement`."""
     folder = str(Path(parsers.__file__).parent)

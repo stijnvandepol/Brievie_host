@@ -1,7 +1,7 @@
 """Makes throwaway releases for the CI jobs `update`, `compose-update`, `two-update`,
 `two-switch` and `two-adopt`.
 
-    python3 .github/scripts/update-releases.py [--layout two] SOURCE
+    python3 .github/scripts/update-releases.py [--layout two] [--base X.Y.Z] SOURCE
 
 SOURCE is a throwaway git clone (never this checkout: the script refuses a directory
 without its own .git, and one whose origin is not a local path). On its HEAD, at
@@ -23,6 +23,13 @@ With `--layout two` (job two-update, plan T7) a release sits between those two:
 - vX.Y.(Z+4) "broken": the failing release's code, but reachable from the installed one, so
   two-switch moves straight from the nine-service form into a migration that fails after
   others were applied, and takes the printed way back (review of PR #74, lifecycle M2).
+
+With `--base X.Y.Z` the installed release is X.Y.Z whatever the repository's version is (a
+commit that only moves the version, tagged vX.Y.Z), and the others count up from it. Jobs
+whose proof depends on which side of `FIRST_TWO_CONTAINER_VERSION` (0.6.0) the data is set
+it explicitly (re-review of PR #74, N3): two-switch below the border (a first move, whose
+way back is the old file), two-update above it (an install that is two containers already),
+so both still prove what they say on the release commit that bumps the version.
 
 It prints `installed=`, `good=`, (`slow=`), `bad=` (and `broken=`) lines for $GITHUB_OUTPUT.
 Nothing is pushed.
@@ -135,11 +142,19 @@ def release(
     git(source, "tag", f"v{new}")
 
 
+BASE = re.compile(r"^(\d+)\.(\d+)\.(\d+)$")
+
+
 def main(argv: list[str]) -> int:
     layout = "services"
-    if argv[:1] == ["--layout"]:
-        layout, argv = (argv[1] if len(argv) > 1 else ""), argv[2:]
-    if len(argv) != 1 or layout not in LAYOUTS:
+    base = ""
+    while argv[:1] in (["--layout"], ["--base"]) and len(argv) > 1:
+        if argv[0] == "--layout":
+            layout = argv[1]
+        else:
+            base = argv[1]
+        argv = argv[2:]
+    if len(argv) != 1 or layout not in LAYOUTS or (base and not BASE.match(base)):
         print(__doc__, file=sys.stderr)
         return 2
     source = Path(argv[0]).resolve()
@@ -155,6 +170,11 @@ def main(argv: list[str]) -> int:
         print("update-releases: no version in backend/pyproject.toml", file=sys.stderr)
         return 1
     major, minor, patch = (int(part) for part in match.groups())
+    current = f"{major}.{minor}.{patch}"
+    if base and base != current:
+        set_version(source, current, base, minimum=base)
+        git(source, "commit", "-q", "-am", f"version {base} (CI)")
+        major, minor, patch = (int(part) for part in base.split("."))
     two = layout == "two"
     names = ["installed", "good", *(["slow"] if two else []), "bad", *(["broken"] if two else [])]
     versions = {name: f"{major}.{minor}.{patch + step}" for step, name in enumerate(names)}

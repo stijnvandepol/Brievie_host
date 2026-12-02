@@ -2188,6 +2188,11 @@ msgid "De database is niet bereikbaar. Er is niets veranderd."
 msgstr "The database cannot be reached. Nothing has changed."
 
 #: apps/installer/prepare.py
+#, python-format
+msgid "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is niet te lezen. Er is niets veranderd. Geef de mappen hun eigenaars terug met %(command)s en start daarna opnieuw met %(start)s."
+msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing was changed. Give the folders their owners back with %(command)s, then start again with %(start)s."
+
+#: apps/installer/prepare.py
 msgid "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is niet te lezen. Er is niets veranderd."
 msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing was changed."
 

@@ -783,6 +783,8 @@ def test_the_run_directories_of_the_services(tmp_path: Path) -> None:
 def test_the_keeper_has_a_home_of_its_own() -> None:
     keeper = entry.environment_for("keeper", FULL, lists=LISTS)
     assert keeper["HOME"] == "/run/brievie/keeper-home"
+    # restic check's temporary cache: on the sized /run, not the shared /tmp (N5).
+    assert keeper["TMPDIR"] == "/run/brievie/keeper-home"
     assert set(keeper) <= entry.allowed_names("keeper", lists=LISTS)
 
 
@@ -924,6 +926,48 @@ def test_caddy_counts_every_local_address_as_inside(monkeypatch: pytest.MonkeyPa
     planted = {**FULL, "BRIEVIE_LOCAL_ADDRESSES": "203.0.113.9/32"}
     caddy = entry.environment_for("caddy", planted, lists=LISTS)
     assert caddy["BRIEVIE_LOCAL_ADDRESSES"] == "127.0.0.0/8 ::1/128 172.18.0.3/32 fd00::3/128"
+
+
+def test_unreadable_own_addresses_make_every_source_public(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Re-review of PR #74, N6: where /proc/net cannot be read, a process inside could pass
+    as a home device from the container's own address. Fail closed (every source public)
+    and say so in one line, with an errno name only."""
+    fib, six = tmp_path / "fib_trie", tmp_path / "if_inet6"
+    fib.write_text(FIB_TRIE)
+    six.write_text(IF_INET6)
+    assert entry.own_addresses(fib, six) == [
+        "127.0.0.1",
+        "172.18.0.3",
+        "192.168.80.2",
+        "::1",
+        "fd00::3",
+    ]
+    # No IPv6 in the kernel: no file, no address, not a failure.
+    assert entry.own_addresses(fib, tmp_path / "missing") == [
+        "127.0.0.1",
+        "172.18.0.3",
+        "192.168.80.2",
+    ]
+    with pytest.raises(entry.AddressesUnknownError, match="ENOENT"):
+        entry.own_addresses(tmp_path / "missing", six)
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    with pytest.raises(entry.AddressesUnknownError):
+        entry.own_addresses(fib, folder)  # exists, cannot be read as a file
+
+    def unreadable() -> list[str]:
+        raise entry.AddressesUnknownError("EACCES")
+
+    capsys.readouterr()
+    assert entry.local_addresses(unreadable) == "0.0.0.0/0 ::/0"
+    logged = capsys.readouterr().err.strip().splitlines()
+    assert logged == [
+        "brievie entry: the container's own addresses could not be read (EACCES); every"
+        " source is treated as public until the next start"
+    ]
+    assert entry.local_addresses(lambda: ["172.18.0.3"]) == "127.0.0.0/8 ::1/128 172.18.0.3/32"
 
 
 def test_caddy_gets_the_defaults_of_the_nine_service_file() -> None:
