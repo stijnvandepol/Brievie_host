@@ -4381,3 +4381,8 @@ medium and twelve low findings. What was decided, finding by finding:
   the way out, and a `flock` would have to be held by PID 1 across the exec of s6 (every
   service would inherit the descriptor). That is a design of its own, not a fix of this
   review.
+- **CLAUDE.md now says what the code does**: the restore and `placement.secure_vault` also
+  hand trees to their owners (not only `apps.installer.ownership`), and in the two-container
+  form the key step comes before the gate (it gives the vault to root and writes
+  PostgreSQL's password; the gate comes before any other change).
+

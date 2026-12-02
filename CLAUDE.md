@@ -60,12 +60,17 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
 - `entry` (`apps.installer.entry`) checks `BRIEVIE_COMPOSE_REVISION` against
   `gate.ACCEPTED_REVISIONS` before it makes a key or changes an owner; then the key step (in a
   child without sockets), the check as `init`, the emergency back-up as `keeper`, the
-  ownership pass, the old-key wipe, and only then s6. A refusal leaves the container up and
-  idle with the Dutch reason in its log, never restarting. `init` (`manage.py prepare_server`)
-  runs the version gate (`apps.updates.gate`) before anything changes, in both forms.
+  ownership pass, the old-key wipe, and only then s6. A refusal or a failed start leaves the
+  container up and idle with the reason in its log, never restarting (`entry.idle_forever`
+  when s6 cannot start). `init` (`manage.py prepare_server`) runs the version gate
+  (`apps.updates.gate`) before the database, the volumes' owners or the old key copies change;
+  in the two-container form the key step runs before it and may only give the vault to root
+  and write PostgreSQL's password file.
 - In the two-container form only `apps.installer.placement` writes the key copies under
   `/run/brievie/keys`; only `apps.installer.ownership` re-owns the volumes' trees (`PLAN`, at
-  every start and after a one-off; never `/backup`, `/scan` or `/run/backup-secrets`); only
+  every start and after a one-off; never `/backup`, `/scan` or `/run/backup-secrets`), apart
+  from the restore, which hands what it restored to `ownership.owner_of` (`backup.restore`),
+  and `placement.secure_vault`, which gives the vault to root; only
   `apps.installer.legacy_keys` removes the old key copies of the nine-service form (last in a
   start, from a complete vault). One-off commands are the closed list of
   `apps.installer.oneoff` (`restore_install`, `import-keys`, `manage`, `ownership`).
