@@ -178,6 +178,24 @@ def main_beating(socket_path: str, beats: str) -> None:
     )
 
 
+def main_failing_beat(socket_path: str, beats: str) -> None:
+    """A server whose beat fails every 0.2 s as a directory planted at `.state.new` makes it
+    fail (re-review of PR #88, N7); each try a line in the file `beats` names."""
+    server.BEAT = 0.2
+
+    def beat() -> None:
+        with open(beats, "a") as handle:
+            handle.write("beat\n")
+        raise IsADirectoryError(errno.EISDIR, "planted")
+
+    server.serve(
+        Path(socket_path),
+        deny=nosocket.deny_sockets if FILTERED else _no_filter,
+        run=FAKES["count"],
+        beat=beat,
+    )
+
+
 @contextmanager
 def start(socket_path: Path, fake: str = "real") -> Iterator[Path]:
     """A server at `socket_path` until the block ends; the path once it listens."""

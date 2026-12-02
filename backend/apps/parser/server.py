@@ -22,6 +22,7 @@ Nothing of a file, an answer or a child's error output is logged; the log holds 
 """
 
 import contextlib
+import errno
 import json
 import os
 import secrets
@@ -269,21 +270,24 @@ class ListenError(Exception):
     away). Not an `OSError`, so `run` tells it apart from anything else."""
 
 
-def _clear(socket_path: Path) -> None:
-    """Whatever is at the socket's name goes. The directory is the parser's own, so a child
-    taken over by a file could leave a file, a link or a directory there (review of PR #74,
-    runtime L3; re-review N2), and the next start would then fail to bind every second. A
+def _clear(path: Path, *, keep_files: bool = False) -> None:
+    """Whatever is at `path` goes (with `keep_files`, a regular file stays). The directory is
+    the parser's own, so a child taken over by a file could leave a file, a link, a FIFO or
+    a directory at the socket's name or the state's (review of PR #74, runtime L3;
+    re-reviews N2 and N7), and the next bind or beat would then fail every time. A
     directory is first renamed aside (that works whatever it holds), then removed without
     following a link; what cannot be removed stays under the hidden name."""
     try:
-        found = socket_path.lstat()
+        found = path.lstat()
     except FileNotFoundError:
         return
-    if not stat.S_ISDIR(found.st_mode):
-        socket_path.unlink()
+    if keep_files and stat.S_ISREG(found.st_mode):
         return
-    aside = socket_path.with_name(f".{socket_path.name}.stale-{secrets.token_hex(8)}")
-    os.rename(socket_path, aside)
+    if not stat.S_ISDIR(found.st_mode):
+        path.unlink()
+        return
+    aside = path.with_name(f".{path.name}.stale-{secrets.token_hex(8)}")
+    os.rename(path, aside)
     shutil.rmtree(aside, ignore_errors=True)
 
 
@@ -315,6 +319,40 @@ def _still_ours(socket_path: Path, bound: os.stat_result) -> bool:
     return (now.st_dev, now.st_ino) == (bound.st_dev, bound.st_ino)
 
 
+def _errno_name(error: OSError) -> str:
+    return errno.errorcode.get(error.errno or 0, type(error).__name__)
+
+
+class _StateWriter:
+    """Runs `write` (the state file). An `OSError` (a directory planted in its way, the
+    parser's directories at mode 000, a full /run) is said in one line with its errno name
+    and serving goes on (re-review of PR #88, N7); the next line comes only when a write
+    works again. The word then goes stale, so the status page says the parser is
+    unavailable. Returns whether it was written."""
+
+    def __init__(self, write: Callable[[], None], *, then: str = "; serving on") -> None:
+        self._write = write
+        self._then = then
+        self._failing = False
+
+    def __call__(self) -> bool:
+        try:
+            self._write()
+        except OSError as error:
+            if not self._failing:
+                print(
+                    f"brievie parser: the state could not be written ({_errno_name(error)})"
+                    f"{self._then}",
+                    file=sys.stderr,
+                )
+            self._failing = True
+            return False
+        if self._failing:
+            print("brievie parser: the state is written again", file=sys.stderr)
+        self._failing = False
+        return True
+
+
 def serve(
     socket_path: Path,
     *,
@@ -328,20 +366,22 @@ def serve(
     """Serves until `stop()` says so (never, in the service). The process is made
     undumpable first; `deny("unix_only")` comes before the bind; it raises `NoSocketError`
     when the kernel refuses the filter and `ListenError` when it cannot bind. `beat` (by
-    default `ready` again) runs every `BEAT` seconds while it serves."""
+    default `ready` again) runs every `BEAT` seconds while it serves; an `OSError` from
+    either is said and serving goes on (`_StateWriter`)."""
     hardening.forbid_inspection()
     deny("unix_only")
     listener = _listen(socket_path, backlog)
     bound = os.lstat(socket_path)
-    ready()
-    beat = beat or ready
+    say_ready = _StateWriter(ready)
+    say_beat = _StateWriter(beat) if beat is not None else say_ready
+    say_ready()
     last_beat = time.monotonic()
     jobs: dict[int, _Job] = {}
     poller = select.poll()
     try:
         while not stop():
             if time.monotonic() - last_beat >= BEAT:
-                beat()
+                say_beat()
                 last_beat = time.monotonic()
             if not _still_ours(socket_path, bound):
                 # Its name was removed or replaced (the directory is the parser's own, so a
@@ -394,9 +434,14 @@ def serve(
 
 def write_state(text: str, path: Path) -> None:
     """`parser.READY`, `UNFILTERED` or `UNAVAILABLE`, for the api's status page (`0640`;
-    the directory's group `parse` reads it)."""
+    the directory's group `parse` reads it). Whatever a child left at the temporary name
+    (a directory, a link, a FIFO) is stepped aside first and the name made anew, and a
+    directory at the state's own name too (re-review of PR #88, N7)."""
     temporary = path.with_name(f".{path.name}.new")
-    descriptor = os.open(temporary, os.O_WRONLY | os.O_CREAT | os.O_TRUNC | os.O_NOFOLLOW, 0o640)
+    _clear(temporary)
+    _clear(path, keep_files=True)
+    flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW | os.O_NONBLOCK
+    descriptor = os.open(temporary, flags, 0o640)
     try:
         os.write(descriptor, f"{text}\n".encode("ascii"))
         os.fchmod(descriptor, 0o640)
@@ -423,17 +468,23 @@ def run(
 
     Waiting instead of exiting keeps s6 from starting it again every second; the socket does
     not exist, so every caller gets `ParserUnavailableError`. A socket that cannot be bound
-    is said the same way, and the process exits (1) after `retry`, so s6 tries again.
+    is said the same way, and the process exits (1) after `retry`, so s6 tries again; so
+    is any other `OSError` while it serves (N7). A state that cannot be written is said,
+    never a crash.
     Temporary files go to the parser's own directory when it exists (entry makes it), not
     the shared /tmp.
     """
     if temporary.is_dir():
         tempfile.tempdir = str(temporary)
+
+    def unavailable() -> None:
+        _StateWriter(lambda: write_state(parser.UNAVAILABLE, state_path), then="")()
+
     deny: Deny = nosocket.deny_sockets
     state = parser.READY
     if not available():
         if WITHOUT_FILTER == "refuse":
-            write_state(parser.UNAVAILABLE, state_path)
+            unavailable()
             print("brievie parser: no socket filter on this kernel; not serving", file=sys.stderr)
             while True:
                 wait()
@@ -442,15 +493,22 @@ def run(
     try:
         serve(socket_path, deny=deny, ready=lambda: write_state(state, state_path))
     except ListenError as error:
-        write_state(parser.UNAVAILABLE, state_path)
+        unavailable()
         print(
             f"brievie parser: the socket could not be bound ({error}); trying again",
             file=sys.stderr,
         )
         retry()
         return 1
+    except OSError as error:
+        # Anything else of the parser's directory that a child could break (N7): said by
+        # its errno name, then the same wait as for the bind, so s6 does not spin.
+        unavailable()
+        print(f"brievie parser: stopped ({_errno_name(error)}); trying again", file=sys.stderr)
+        retry()
+        return 1
     except nosocket.NoSocketError:
-        write_state(parser.UNAVAILABLE, state_path)
+        unavailable()
         print("brievie parser: the socket filter was refused; not serving", file=sys.stderr)
         while True:
             wait()

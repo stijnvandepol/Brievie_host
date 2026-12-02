@@ -632,6 +632,153 @@ def test_a_server_whose_socket_name_points_elsewhere_stops(tmp_path: Path) -> No
             other.close()
 
 
+# --- the state file in the parser's own directory (re-review of PR #88, N7) ---------------
+
+
+def test_a_failing_beat_is_said_once_and_the_server_serves_on(tmp_path: Path) -> None:
+    """A directory at `.state.new`, or the parser's directories at mode 000, make the beat
+    fail. The server must not crash on it (every later start would fail the same way): one
+    line with the errno name, then it serves on."""
+    beats = tmp_path / "beats"
+    socket_path = tmp_path / "p.sock"
+    code = (
+        f"import sys; sys.path.insert(0, {str(parser_support.BACKEND)!r});"
+        " from tests.parser_support import main_failing_beat;"
+        f" main_failing_beat({str(socket_path)!r}, {str(beats)!r})"
+    )
+    process = subprocess.Popen(  # noqa: S603 (our interpreter, a fixed program)
+        [sys.executable, "-c", code],
+        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+        stderr=subprocess.PIPE,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if beats.exists() and len(beats.read_text().splitlines()) >= 3:
+                break
+            time.sleep(0.1)
+        assert len(beats.read_text().splitlines()) >= 3
+        assert process.poll() is None
+        assert ask(socket_path, b"abc") == {"ok": True, "pages": 3}
+    finally:
+        process.kill()
+        _out, err = process.communicate()
+    lines = [line for line in err.decode().splitlines() if line.strip()]
+    assert lines == [
+        "brievie parser: the state could not be written (EISDIR); serving on",
+    ]
+
+
+def test_a_beat_that_works_again_is_said_once(capsys: pytest.CaptureFixture[str]) -> None:
+    results: list[OSError | None] = [
+        PermissionError(13, "x"),
+        PermissionError(13, "x"),
+        None,
+        None,
+        OSError(28, "x"),
+    ]
+
+    def write() -> None:
+        failure = results.pop(0)
+        if failure is not None:
+            raise failure
+
+    said = server._StateWriter(write)
+    assert [said() for _ in range(5)] == [False, False, True, True, False]
+    assert capsys.readouterr().err.splitlines() == [
+        "brievie parser: the state could not be written (EACCES); serving on",
+        "brievie parser: the state is written again",
+        "brievie parser: the state could not be written (ENOSPC); serving on",
+    ]
+
+
+@pytest.mark.parametrize("planted", ["directory", "link", "fifo", "file"])
+def test_whatever_is_at_the_states_new_name_is_stepped_aside(tmp_path: Path, planted: str) -> None:
+    """A child taken over by a file may leave anything at `.state.new` (the directory is the
+    parser's own). The next write must neither fail on it, nor follow a link, nor block on a
+    FIFO; it goes the way N2 clears the socket's name."""
+    state = tmp_path / "state"
+    scratch = tmp_path / ".state.new"
+    target = tmp_path / "elsewhere"
+    target.write_text("untouched\n")
+    if planted == "directory":
+        scratch.mkdir()
+        (scratch / "inside").write_text("x")
+    elif planted == "link":
+        scratch.symlink_to(target)
+    elif planted == "fifo":
+        os.mkfifo(scratch)
+    else:
+        scratch.write_text("anything")
+
+    server.write_state(parser.READY, state)
+
+    assert client.state(str(state), owner=os.getuid()) == parser.READY
+    assert target.read_text() == "untouched\n"
+    assert not scratch.exists()
+    assert not scratch.is_symlink()
+
+
+def test_a_directory_at_the_states_own_name_is_stepped_aside(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "inside").write_text("x")
+
+    server.write_state(parser.READY, state)
+
+    assert client.state(str(state), owner=os.getuid()) == parser.READY
+
+
+def test_a_state_that_cannot_be_written_does_not_crash_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The parser's directories at mode 000: the bind fails and so does the state. The start
+    says both and exits after its wait, so s6 does not start it again every second (N7)."""
+
+    def refuse(text: str, path: Path) -> None:
+        raise PermissionError(13, "refused")
+
+    monkeypatch.setattr(server, "write_state", refuse)
+    waited: list[bool] = []
+
+    def serve(path: Path, **options: object) -> None:
+        raise server.ListenError("PermissionError")
+
+    code = server.run(
+        tmp_path / "p.sock",
+        tmp_path / "state",
+        available=lambda: True,
+        serve=serve,
+        retry=lambda: waited.append(True),
+    )
+
+    assert code == 1
+    assert waited == [True]
+    err = capsys.readouterr().err
+    assert "the state could not be written (EACCES)" in err
+
+
+def test_an_os_error_while_serving_exits_after_the_wait(tmp_path: Path) -> None:
+    """Whatever else fails as an OSError while serving ends with a wait and exit 1, never a
+    traceback that s6 repeats every second."""
+    waited: list[bool] = []
+
+    def serve(path: Path, **options: object) -> None:
+        raise PermissionError(13, "refused")
+
+    code = server.run(
+        tmp_path / "p.sock",
+        tmp_path / "state",
+        available=lambda: True,
+        serve=serve,
+        retry=lambda: waited.append(True),
+    )
+
+    assert code == 1
+    assert waited == [True]
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNAVAILABLE
+
+
 # --- the sweep before every start (re-review of PR #74, N1) -------------------------------
 
 
