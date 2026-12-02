@@ -13,9 +13,10 @@ happens on a kernel that refuses it is `WITHOUT_FILTER` (owner ruling O3). Then 
   reads the file into an unnamed temporary file and execs what `sandbox.command_for` names
   (a fresh `python -I parsers.py ...`, which sets its own limits, or Tesseract under
   `parsers.set_limits`), with the file on stdin and its stdout in another unnamed file;
-- the parent kills the child's process group after the header's `timeout`, when the caller
-  hangs up and when the child ends; it sends the answer only when the child exited 0 and
-  wrote at most the answer's limit.
+- the parent kills the child (its pid and its process group: a group leader may move itself
+  into another group) after the header's `timeout`, when the caller hangs up and at
+  shutdown, and the group again when the child ended; it sends the answer only when the
+  child exited 0 and wrote at most the answer's limit.
 
 Nothing of a file, an answer or a child's error output is logged; the log holds codes only.
 """
@@ -174,9 +175,19 @@ def _child(
         os._exit(1)
 
 
-def _kill(pid: int) -> None:
+def _kill_group(pid: int) -> None:
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, signal.SIGKILL)
+
+
+def _kill(pid: int) -> None:
+    """A child not yet reaped: its pid first, as it may have left its group for another of
+    the session (`setpgid`; security review of PR #74, M2), then the group. It cannot fork
+    (`RLIMIT_NPROC` 0), so the pid is all of it. Never after `waitpid` reaped it: the pid
+    may then be another process's."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signal.SIGKILL)
+    _kill_group(pid)
 
 
 def _framed(job: _Job) -> bytes | None:
@@ -281,7 +292,7 @@ def serve(
             for pid in list(jobs):
                 done, status = os.waitpid(pid, os.WNOHANG)
                 if done:
-                    _kill(pid)
+                    _kill_group(pid)
                     _finish(jobs.pop(pid), status)
             now = time.monotonic()
             for pid, job in jobs.items():

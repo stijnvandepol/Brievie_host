@@ -83,6 +83,16 @@ def _inspect(request: server.Request) -> None:
     _answer({"ok": True, "fd": descriptors, "environ": environment, "ptrace": ptrace})
 
 
+def _leave_group(request: server.Request) -> None:
+    """Moves itself into its parent's process group (a group leader may), writes its pid to
+    the file the body names, then sleeps: the timeout must still end it (PR #74, M2)."""
+    target = sys.stdin.buffer.read().decode()
+    os.setpgid(0, os.getpgid(os.getppid()))
+    Path(target).write_text(str(os.getpid()))
+    time.sleep(120)
+    os._exit(0)
+
+
 def _refused(family: int) -> bool:
     try:
         socket.socket(family, socket.SOCK_STREAM).close()
@@ -110,6 +120,7 @@ FAKES: dict[str, Callable[[server.Request], None]] = {
     "fork_and_sleep": _fork_and_sleep,
     "sockets": _sockets,
     "inspect": _inspect,
+    "leave_group": _leave_group,
     "real": server.launch,
 }
 

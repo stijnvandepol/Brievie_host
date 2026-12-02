@@ -4244,4 +4244,10 @@ medium and twelve low findings. What was decided, finding by finding:
   another error unfiltered). The cost is throughput: a second request waits up to
   `client.QUEUE_WAIT` (120 s) behind the first, then is "busy" (an upload is refused, a scan
   is retried by the pipeline).
+- **The parser kills a child by its pid, not only its group** (runtime M2). The child is a
+  process group leader, not a session leader, so it may `setpgid` itself into its parent's
+  group; `killpg` then finds no group and the child outlives its timeout, holding the one
+  slot. `_kill` now sends `SIGKILL` to the pid, then the group, on every path before the
+  child is reaped; after `waitpid` reaped it only the group (the pid may be another
+  process's by then). The child cannot fork (`RLIMIT_NPROC` 0), so its pid is all of it.
 

@@ -281,6 +281,22 @@ def test_a_child_cannot_look_into_the_server(tmp_path: Path) -> None:
     assert answer["ptrace"] == "EPERM"
 
 
+def test_a_child_that_leaves_its_group_is_still_killed_at_the_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "SLACK", 5.0)
+    monkeypatch.setattr(client, "QUEUE_WAIT", 5.0)
+    first, second = tmp_path / "first", tmp_path / "second"
+    with parser_support.start(tmp_path / "p.sock", "leave_group") as path:
+        with pytest.raises(IsolationError):
+            ask(path, str(first).encode(), timeout=1)
+        assert all(_gone(pid) for pid in _pids(first))
+        # Its slot is free again: the next request is taken (not "busy"), and ended too.
+        with pytest.raises(IsolationError):
+            ask(path, str(second).encode(), timeout=1)
+        assert all(_gone(pid) for pid in _pids(second))
+
+
 @pytest.mark.skipif(not parser_support.FILTERED, reason="the filter exists on Linux only")
 def test_a_child_can_open_no_socket_and_has_no_environment(tmp_path: Path) -> None:
     with parser_support.start(tmp_path / "p.sock", "sockets") as path:

@@ -294,7 +294,8 @@ worker and intake no longer start a parser child; `apps.intake.sandbox.execute` 
 bytes and the request (`count`, `render` or `ocr`, kind, `max_pages`, the time limit) over
 the socket and reads one JSON answer, checked field by field as today. For each request the
 parser forks a child that sets the existing limits (`parsers.set_limits`), runs the existing
-`parsers.py`, answers and is killed with its process group.
+`parsers.py`, answers and is killed by its pid and its process group (a group leader may move
+itself into another group of the session; review of PR #74, M2).
 
 **Tesseract moves there too.** `apps/intake/ocr.py` starts `tesseract` in the worker for
 every page, also for a scan from the iPhone: C code (Leptonica) decoding a stranger's JPEG
