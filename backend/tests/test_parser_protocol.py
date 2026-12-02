@@ -2,6 +2,7 @@
 process of its own (`tests.parser_support`) with a fake parser function or the real launch.
 On Linux the server and its children run under the real socket filter."""
 
+import contextlib
 import json
 import logging
 import os
@@ -978,6 +979,66 @@ def test_the_sweep_falls_back_to_kill_without_pidfds(tmp_path: Path) -> None:
         )
         assert (ended, left) == (1, [])
         assert sent == [(40, signal.SIGKILL)]
+
+
+real_pidfds = pytest.mark.skipif(
+    sys.platform != "linux" or os.uname().machine not in ("x86_64", "aarch64"),
+    reason="pidfds and /proc exist on Linux",
+)
+
+
+def _killed(pid: int) -> bool:
+    _, status = os.waitpid(pid, 0)
+    return os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL
+
+
+@real_pidfds
+def test_the_sweep_ends_a_real_process_through_its_pidfd() -> None:
+    """The real `pidfd_open` and `pidfd_send_signal` on a child of this test's own uid;
+    `kill` by pid is never used."""
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover (the child sleeps until killed)
+        time.sleep(60)
+        os._exit(0)
+
+    def kill(target: int, number: int) -> None:
+        raise AssertionError("kill by pid while a pidfd exists")
+
+    try:
+        assert sweep.end(pid, os.getuid(), kill=kill)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    assert _killed(pid)
+
+
+@real_pidfds
+def test_a_real_thread_group_whose_leader_exited_is_a_stray() -> None:
+    """A leader that called the raw `exit` (not `exit_group`) while a thread runs shows `Z`
+    at its tgid with two tasks: a stray, and the sweep ends the whole group."""
+    exit_call = {"x86_64": 60, "aarch64": 93}[os.uname().machine]
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover (the leader exits, its thread sleeps until killed)
+        import ctypes
+
+        threading.Thread(target=time.sleep, args=(60,), daemon=True).start()
+        time.sleep(0.2)
+        ctypes.CDLL(None).syscall(exit_call, 0)
+        os._exit(1)
+    entry = Path(f"/proc/{pid}")
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            state = (entry / "status").read_text()
+            if "\nState:\tZ" in state and len(list((entry / "task").iterdir())) == 2:
+                break
+            time.sleep(0.05)
+        assert sweep.is_stray(entry, os.getuid())
+        assert sweep.end(pid, os.getuid())
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    assert _killed(pid)
 
 
 def test_the_sweep_never_touches_root_and_refuses_off_the_image() -> None:
