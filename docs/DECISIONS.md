@@ -4454,3 +4454,15 @@ medium and twelve low findings. What was decided, finding by finding:
   sets `0.0.0.0/0 ::/0`: every source is public until the next start (home devices then
   need what the public route needs). A missing `if_inet6` is a kernel without IPv6 and
   counts as no IPv6 address, not as a failure.
+- **`restic check` builds its temporary cache on the keeper's own place** (N5). It used
+  `$TMPDIR`, unset, so the shared `/tmp` (512 MB), where a hijacked parser child can also
+  write. The two-container keeper now has `TMPDIR=/run/brievie/keeper-home` (its `0700`
+  home on the 2 GB `/run`), and `restic_env` passes a set `TMPDIR` on; the nine-service form
+  sets none and keeps `/tmp`. **Not measured:** how large that temporary cache gets for a
+  large repository. For Brievie's data (many small sealed files) 2 GB looks ample, but a
+  failing check refuses every update ("de controle erop is mislukt"); a measurement on a
+  repository of a few hundred GB settles it. Also accepted, as before for `/tmp`: the
+  parser's uid can fill `/run` (its own directories), which s6's state, the start's state
+  file and the keeper's cache share; it ends at the next container start. On a NAS with 2 to
+  4 GB of memory the two tmpfs caps together (2.5 GB) are no real bound against running out
+  of memory.

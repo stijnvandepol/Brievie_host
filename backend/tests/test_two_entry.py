@@ -783,6 +783,8 @@ def test_the_run_directories_of_the_services(tmp_path: Path) -> None:
 def test_the_keeper_has_a_home_of_its_own() -> None:
     keeper = entry.environment_for("keeper", FULL, lists=LISTS)
     assert keeper["HOME"] == "/run/brievie/keeper-home"
+    # restic check's temporary cache: on the sized /run, not the shared /tmp (N5).
+    assert keeper["TMPDIR"] == "/run/brievie/keeper-home"
     assert set(keeper) <= entry.allowed_names("keeper", lists=LISTS)
 
 

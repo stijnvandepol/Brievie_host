@@ -264,6 +264,10 @@ def restic_env(
     return {
         "PATH": os.environ.get("PATH", _DEFAULT_PATH),
         "HOME": os.environ.get("HOME", "/tmp"),  # noqa: S108
+        # `restic check` builds a temporary cache in TMPDIR (else /tmp). The two-container
+        # keeper sets it to its own home on the 2 GB /run, not the shared 512 MB /tmp
+        # (re-review of PR #74, N5); the nine-service form sets none and keeps /tmp.
+        **({"TMPDIR": os.environ["TMPDIR"]} if os.environ.get("TMPDIR") else {}),
         "RESTIC_REPOSITORY": repository.location,
         "RESTIC_PASSWORD": password,
         # --time and the snapshot times are UTC, whatever the container's zone.

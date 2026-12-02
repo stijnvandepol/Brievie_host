@@ -219,8 +219,10 @@ FIXED_VALUES: dict[str, dict[str, str]] = {
     "keeper": {
         "DATABASE_URL": _APP_URL,
         "DATABASE_BACKUP_URL": _BACKUP_URL,
-        # restic's cache goes below HOME (`apps.backup.restic.restic_env`).
+        # restic's cache goes below HOME, and the temporary cache of `restic check` to
+        # TMPDIR (`apps.backup.restic.restic_env`): both on the 2 GB /run, the keeper's own.
         "HOME": "/run/brievie/keeper-home",
+        "TMPDIR": "/run/brievie/keeper-home",
     },
     "init": {
         "BRIEVIE_DB_ROLE": "owner",
