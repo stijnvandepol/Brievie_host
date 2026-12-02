@@ -4356,4 +4356,10 @@ medium and twelve low findings. What was decided, finding by finding:
   digest, reads the tag back against it and attests it (the only job with `id-token` and
   `attestations`), and `release` needs it. Unchanged and recorded before: the release attaches
   only the nine-service compose file.
+- **The wrapper's move has a written way back** (lifecycle L4). After the first start of the
+  new file the documents belong to `10002:10010`, so `./brievie start` refuses (its
+  containers' check) or, with the new containers removed, the old api cannot read a page.
+  SELFHOST 24a now writes the four lines (`stop brievie`, `run --rm brievie ownership
+  --legacy`, `down`, `./brievie start`; never `-v`) and `two-adopt` types them after the
+  move and checks the old server answers with the same pages.
 

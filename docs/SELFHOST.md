@@ -1443,6 +1443,18 @@ see a volume that is not mounted.
    (it holds every key), then remove it. The line `BRIEVIE_ADOPT_VERSION` may go after the first
    good start.
 
+**The way back.** Before the first start of the new file nothing changed but the vault (which
+`./brievie` does not use): `./brievie start` as before. After it, the documents belong to the
+new users, so first give them back to the old one, then take the new containers down (**never
+`-v`**) and start the old way, from this folder:
+
+```
+docker compose -f deploy/.move/docker-compose.yml stop brievie
+docker compose -f deploy/.move/docker-compose.yml run --rm brievie ownership --legacy
+docker compose -f deploy/.move/docker-compose.yml down
+./brievie start
+```
+
 After the move `./brievie start` and `./brievie stop` refuse in this folder: the containers
 belong to the new file. Use `docker compose -f deploy/.move/docker-compose.yml ...`, or move the
 file to a folder of its own (the name `brievie` in it keeps the same volumes).

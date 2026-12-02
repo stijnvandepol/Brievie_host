@@ -2077,6 +2077,23 @@ jobs:
             brievie/backend:ci /v \( ! -user 10002 -o ! -group 10010 \) -print | head -n 5)
           test -z "$bad"
           .github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"
+      # Review of PR #74 (lifecycle L4): the way back SELFHOST 24a writes for a wrapper
+      # install after the first start of the new file, typed as written.
+      - name: The way back to ./brievie, as SELFHOST 24a writes it
+        env:
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/install"
+          $COMPOSE stop brievie
+          $COMPOSE run --rm brievie ownership --legacy
+          $COMPOSE down
+          ./brievie start
+          version=$(cat "$RUNNER_TEMP/version.txt")
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$version" '.server_version == $want'
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
       - name: Container state on failure
         if: failure()
         run: |
