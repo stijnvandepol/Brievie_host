@@ -313,6 +313,33 @@ def test_the_two_container_update_job_proves_refusals_an_interruption_and_the_fr
     assert "sudo umount" in stop
 
 
+def _base(block: str) -> tuple[int, ...]:
+    found = re.search(r"update-releases\.py --layout two --base (\d+\.\d+\.\d+) ", block)
+    assert found, "the job sets the installed version explicitly"
+    return tuple(int(part) for part in found.group(1).split("."))
+
+
+def test_the_update_and_switch_jobs_sit_on_either_side_of_the_border() -> None:
+    """Re-review of PR #74, N3: which way back is printed depends on the data's version
+    against FIRST_TWO_CONTAINER_VERSION, so each job sets it, whatever the repository's
+    version is: two-switch below (a first move: the old file's way back), two-update at or
+    above (two containers already: the two-container lines, typed as printed)."""
+    from apps.updates import gate
+
+    first = tuple(int(part) for part in gate.FIRST_TWO_CONTAINER_VERSION.split("."))
+    switch, update = job("two-switch"), job("two-update")
+    # The releases count up from the base by at most four: all stay on their side.
+    assert (*_base(switch)[:2], _base(switch)[2] + 4) < first
+    assert _base(update) >= first
+    for line in (
+        '"  docker compose stop brievie"',
+        '"  docker compose run --rm brievie restore_install pre-update-$BAD --replace"',
+        '"  docker compose up -d"',
+        "'ownership --legacy'",
+    ):
+        assert line in update, line
+
+
 def test_the_owners_proof_runs_with_a_postgresql_since_the_check_needs_one() -> None:
     """Plan T7: the check (as `init`) runs before the ownership pass and waits for
     PostgreSQL; the owners proof therefore starts one beside the image."""

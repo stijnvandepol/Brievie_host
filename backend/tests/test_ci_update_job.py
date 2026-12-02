@@ -178,6 +178,35 @@ def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
     )
 
 
+@pytest.mark.parametrize("base", ["0.5.90", "0.6.90", "1.0.0"])
+def test_a_base_sets_the_installed_version_whatever_the_repositorys(
+    source: Path, base: str
+) -> None:
+    """Re-review of PR #74, N3: two-switch must stay below 0.6.0 and two-update above it,
+    also on the commit that bumps the repository to 0.6.0."""
+    done = make(source, "--layout", "two", "--base", base)
+    assert done.returncode == 0, done.stderr
+    lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
+    major, minor, patch = (int(part) for part in base.split("."))
+    assert lines["installed"] == base
+    assert lines["broken"] == f"{major}.{minor}.{patch + 4}"
+    assert f'version = "{base}"' in version_at(source, f"v{base}", "backend/pyproject.toml")
+    assert f'name = "brievie"\nversion = "{base}"' in version_at(
+        source, f"v{base}", "backend/uv.lock"
+    )
+    compose = version_at(source, f"v{base}", "deploy/brievie/docker-compose.yml")
+    assert f"    image: ghcr.io/stijnvandepol/brievie:{base} # <--" in compose
+    release = json.loads(version_at(source, f"v{lines['good']}", "deploy/release.json"))
+    assert release["min_upgrade_from"] == base
+
+
+@pytest.mark.parametrize("base", ["0.6", "v0.6.0", "0.6.0-rc1"])
+def test_a_base_that_is_no_version_is_refused(source: Path, base: str) -> None:
+    done = make(source, "--base", base)
+    assert done.returncode == 2
+    assert git(source, "tag", "-l") == ""
+
+
 def test_an_unknown_layout_is_refused(source: Path) -> None:
     done = make(source, "--layout", "three")
     assert done.returncode != 0

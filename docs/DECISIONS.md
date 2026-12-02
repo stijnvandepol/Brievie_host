@@ -4432,3 +4432,12 @@ medium and twelve low findings. What was decided, finding by finding:
   process of the parser's uid to the server is refused (and allowed without the filter), a
   stray process of that uid is ended by SIGKILL when the parser starts again, and the
   restarted parser answers.
+- **`two-switch` and `two-update` set the installed version themselves** (N3). Which way
+  back a failed migration prints depends on the data's version against
+  `FIRST_TWO_CONTAINER_VERSION` (0.6.0), and the throwaway releases counted up from the
+  repository's version, so on the release commit `two-switch` would no longer prove the old
+  form's way back, and `two-update` (0.5.x data in two containers, which no real install has)
+  printed the old form's lines while it typed the two-container ones. `update-releases.py`
+  takes `--base X.Y.Z`; `two-switch` installs 0.5.90 (a first move), `two-update` 0.6.90
+  (two containers already), and `two-update` now finds the three two-container lines in the
+  log, and none of the old form's, before it types them.

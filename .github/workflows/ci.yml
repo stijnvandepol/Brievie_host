@@ -956,7 +956,9 @@ jobs:
           set -euo pipefail
           git -C "$GITHUB_WORKSPACE" branch -f ci-update HEAD
           git clone -q --no-hardlinks --branch ci-update "$GITHUB_WORKSPACE" "$RUNNER_TEMP/source"
-          python3 .github/scripts/update-releases.py --layout two "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
+          # Above FIRST_TWO_CONTAINER_VERSION, whatever the repository's version: an install
+          # that is two containers already, whose way back is the two-container lines (N3).
+          python3 .github/scripts/update-releases.py --layout two --base 0.6.90 "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
           for version in $(sed -n -E 's/^(installed|good|slow|bad)=//p' "$GITHUB_OUTPUT"); do
             git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$version" "v$version"
             docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile" \
@@ -1150,6 +1152,18 @@ jobs:
           $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/failed.log"
           grep -q 'halverwege mislukt' "$RUNNER_TEMP/failed.log"
           grep -q "pre-update-$BAD" "$RUNNER_TEMP/failed.log"
+          # The two-container lines (the data is of the two-container form), never the old
+          # file's (re-review N3); the next step types them as printed.
+          for line in \
+            "  docker compose stop brievie" \
+            "  docker compose run --rm brievie restore_install pre-update-$BAD --replace" \
+            "  docker compose up -d"; do
+            grep -qF -- "$line" "$RUNNER_TEMP/failed.log" || { echo "not printed: $line" >&2; exit 1; }
+          done
+          if grep -qF -e 'ownership --legacy' -e '--profile admin' "$RUNNER_TEMP/failed.log"; then
+            echo "The old form's way back was printed for a two-container install." >&2
+            exit 1
+          fi
           # The database stays read-only, with the mark.
           test "$($COMPOSE exec -T postgres psql -U postgres -d brievie -tA \
             -c "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 1
@@ -1176,7 +1190,7 @@ jobs:
           test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 1
       # Plan T8: the three printed lines, with the old number back. No back-up folder in this
       # job, so the restore reads the emergency back-up in /update-backup by itself.
-      - name: Take the printed way back with the old number back
+      - name: Take the printed way back with the old number back, as printed
         env:
           BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}
           BAD: ${{ steps.releases.outputs.bad }}
@@ -1240,7 +1254,9 @@ jobs:
           set -euo pipefail
           git -C "$GITHUB_WORKSPACE" branch -f ci-update HEAD
           git clone -q --no-hardlinks --branch ci-update "$GITHUB_WORKSPACE" "$RUNNER_TEMP/source"
-          python3 .github/scripts/update-releases.py --layout two "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
+          # Below FIRST_TWO_CONTAINER_VERSION, whatever the repository's version: a first move
+          # from the nine-service form, whose way back is the old file (re-review N3).
+          python3 .github/scripts/update-releases.py --layout two --base 0.5.90 "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
           installed=$(sed -n 's/^installed=//p' "$GITHUB_OUTPUT")
           git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$installed" "v$installed"
           docker build --file "$RUNNER_TEMP/tree-$installed/deploy/Dockerfile" \
