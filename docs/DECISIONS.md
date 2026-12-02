@@ -4362,4 +4362,11 @@ medium and twelve low findings. What was decided, finding by finding:
   SELFHOST 24a now writes the four lines (`stop brievie`, `run --rm brievie ownership
   --legacy`, `down`, `./brievie start`; never `-v`) and `two-adopt` types them after the
   move and checks the old server answers with the same pages.
-
+- **Ruling: the key step runs without the socket filter where the kernel has none** (spec
+  S 3.7). The spec promised "enforced by the kernel"; the code (`entry.key_step`) runs the
+  key step without the filter when the kernel refuses it, and says so once. The spec now says
+  what the code does, and the code stays: the key step runs only Brievie's own
+  `init_secrets` on the vault and opens no socket, so the filter is depth there; refusing
+  would leave a server on such a kernel unable to start at all. The parser, which parses a
+  stranger's file, keeps refusing without the filter (`WITHOUT_FILTER = "refuse"`, O3), so
+  there only reading stops, and the status page says it.

@@ -189,7 +189,11 @@ is where the 103 setting lines go.
    refusals: never a new master key next to data without keys, `data_without_keys`,
    `data_unreadable`, `--import`), **in a child that first forbids itself every socket**
    (the seccomp filter of S 5.2). So the keys are still made by a process that cannot reach
-   a network, enforced by the kernel, although the container has one.
+   a network, enforced by the kernel, although the container has one. On a kernel that
+   refuses the filter the key step runs **without** it, and `entry` says so once in the log
+   (ruling of the review of PR #74, DECISIONS): its own code opens no socket, so the filter
+   is depth there, and refusing would leave such a server unable to start at all, where the
+   parser, which reads a stranger's file, refuses (S 5.1) and only reading stops.
 3. Give the vault to root (`0700`, files `0400`) and place the keys (S 3.4); write
    PostgreSQL's password to `/out/postgres`. This is the only change made before the gate.
    It is harmless to the old form: the old `init-secrets` reads the vault as root and does
