@@ -4473,3 +4473,31 @@ medium and twelve low findings. What was decided, finding by finding:
   file and the keeper's cache share; it ends at the next container start. On a NAS with 2 to
   4 GB of memory the two tmpfs caps together (2.5 GB) are no real bound against running out
   of memory.
+
+### Fixes of the re-review of PR #88 (two containers, 2026-12-02)
+
+- **A state file a child breaks no longer stops the parser** (N7). The beat wrote
+  `.state.new` in the parser's own directory, and any `OSError` ended the server; a
+  directory planted there, or the directories at mode 000, then failed every later start
+  too. `write_state` steps aside whatever is at `.state.new` (and a directory at `state`) as
+  `_listen` does for the socket's name, then opens the name anew (`O_EXCL`, `O_NOFOLLOW`,
+  `O_NONBLOCK`). A failing write is one line with its errno name and the server serves on;
+  its word goes stale, so the status page says unavailable. Any other `OSError` while serving
+  exits after the same minute as a failing bind. Not built: the server repairing its own
+  directory's mode (it is not in group `parse`, so the set-group-id bit would be lost) or
+  the sweep doing it (the run script keeps no `CAP_FOWNER`).
+- **A child may not lower another process's scheduling** (N8). `sched_setscheduler`,
+  `sched_setparam`, `sched_setattr`, `sched_setaffinity`, `setpriority` and `ioprio_set`
+  need only the same uid, and their effect outlives the child. The children's filter (`all`)
+  refuses the four `sched_*` calls on any pid but 0, `setpriority` unless `PRIO_PROCESS` with
+  who 0, and `ioprio_set` unless `IOPRIO_WHO_PROCESS` with who 0 (who 0 of a group or a user
+  reaches the server too). The server's own program is unchanged. Numbers from Linux v6.12's
+  `syscall_64.tbl` and `asm-generic/unistd.h`. The selftest proves the refusal by number and
+  through Python's wrappers on amd64 and arm64, and that a process still sets its own
+  scheduling; `available()` (which decides whether the parser serves) asks only the
+  refusals, so a runtime that answers a process's own calls otherwise does not stop reading.
+- **The sweep is exact, and a future state time is stale** (N10). A `Z` whose
+  `/proc/<pid>/task` holds more than one entry (a leader that exited while threads run) is a
+  stray. Each stray is signalled through a pidfd opened before its uid is read again, so a
+  pid given to another process is never hit; without pidfds (`ENOSYS`, `EPERM` of an older
+  seccomp profile) `kill` by pid. `client.state` reads any time after now as unavailable.

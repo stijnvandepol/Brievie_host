@@ -1133,9 +1133,9 @@ home is refused, and with `BRIEVIE_PUBLIC_WEB` off the web interface is closed a
 The container log says "the container's own addresses could not be read" with an error name,
 and the page "Van buiten bereikbaar" says "Brievie kon bij het starten de eigen
 netwerkadressen niet lezen". This holds at every start until the container can read
-`/proc/net` again: run it with Docker's default runtime (not `runsc`), then restart it with
-`docker compose up -d --force-recreate brievie`. Until then, a server admin can still sign in
-through the public address when `BRIEVIE_PUBLIC_WEB` is on.
+`/proc/net` again: run it where it can (Docker's default runtime can), then start it again.
+Until then the web interface works only through the public address, when
+`BRIEVIE_PUBLIC_WEB` is on and with the second step.
 
 ### What still needs a terminal
 
