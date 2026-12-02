@@ -1,0 +1,36 @@
+name: brievie
+services:
+  brievie:
+    image: ghcr.io/stijnvandepol/brievie:0.6.0
+    restart: unless-stopped
+    stop_grace_period: 70s
+    environment:
+      BRIEVIE_HOSTNAME: 192.168.1.2
+      BRIEVIE_HTTPS_PORT: "8443"
+      BRIEVIE_COMPOSE_REVISION: "2"
+    ports: ["8443:8443"]
+    volumes:
+      - secrets:/vault
+      - secrets-postgres:/out/postgres
+      - documents:/data/documents
+      - backup-config:/data/backup-config
+      - caddy-data:/caddy-data
+      - caddy-authority:/data/authority
+      - update-backup:/update-backup
+      - pgdata:/var/lib/postgresql:ro
+    networks: [default, db]
+    read_only: true
+    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
+    security_opt: ["no-new-privileges:true"]
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    depends_on: [brievie]
+    entrypoint: ["sh", "-c", "until [ -s /run/brievie/postgres_password ]; do sleep 1; done; exec docker-entrypoint.sh postgres"]
+    environment: { POSTGRES_PASSWORD_FILE: /run/brievie/postgres_password }
+    volumes: ["pgdata:/var/lib/postgresql", "secrets-postgres:/run/brievie:ro"]
+    networks: [db]
+networks: { db: { internal: true } }
+volumes: { pgdata: {}, documents: {}, secrets: {}, secrets-postgres: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {} }

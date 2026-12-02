@@ -1,0 +1,49 @@
+name: Synology compose test
+on:
+  push:
+    branches: [test/synology-compose]
+permissions:
+  contents: read
+jobs:
+  run:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - { runner: ubuntu-latest, compose: plugin }
+          - { runner: ubuntu-latest, compose: "2.5.1" }
+          - { runner: ubuntu-latest, compose: "2.20.1" }
+          - { runner: ubuntu-24.04-arm, compose: plugin }
+    runs-on: ${{ matrix.runner }}
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with: { persist-credentials: false }
+      - name: Compose binary
+        env: { V: "${{ matrix.compose }}" }
+        run: |
+          if [ "$V" = plugin ]; then echo 'DC=docker compose' >> "$GITHUB_ENV"; else
+            curl -fsSL -o /usr/local/bin/dc "https://github.com/docker/compose/releases/download/v$V/docker-compose-linux-$(uname -m)"
+            sudo chmod +x /usr/local/bin/dc || chmod +x /usr/local/bin/dc
+            echo 'DC=/usr/local/bin/dc' >> "$GITHUB_ENV"; fi
+      - name: NAS address on this machine
+        run: sudo ip addr add 192.168.1.2/32 dev lo
+      - name: First start
+        working-directory: synology-test
+        run: |
+          $DC version
+          $DC -f compose.yml up -d
+          bash ../synology-test/wait.sh
+      - name: Restart with the same volumes
+        if: always()
+        working-directory: synology-test
+        run: |
+          $DC -f compose.yml down
+          $DC -f compose.yml up -d
+          bash ../synology-test/wait.sh
+      - name: Logs
+        if: always()
+        working-directory: synology-test
+        run: |
+          $DC -f compose.yml ps -a
+          $DC -f compose.yml logs --no-color --tail 150
