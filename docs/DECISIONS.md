@@ -4339,4 +4339,12 @@ medium and twelve low findings. What was decided, finding by finding:
   number in YAML. The printed steps hold the install's folder in double quotes and in `-v`;
   a folder with `$`, a backquote, `"`, `:` or `#` (outside the set `move` already allows for
   the back-up and scan folders) is refused before anything is written.
+- **`entry` idles instead of exiting** (lifecycle L3). A refusal already left the supervisor
+  up with no service, but a capability that could not be dropped (after the check, the
+  emergency back-up and the ownership pass) and any unexpected error ended `entry` with 1;
+  with `restart: unless-stopped` that looped, each round making another `pre-update` back-up
+  while the database stayed frozen. Now such a start writes `failed:capabilities` or
+  `failed:entry` and PID 1 waits (`entry.idle_forever`, which ends on `SIGTERM`) without
+  ever starting s6 with capabilities it should not have. A one-off command still ends with
+  its code.
 

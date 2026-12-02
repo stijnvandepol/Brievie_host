@@ -122,6 +122,9 @@ class Recorder:
         def no_new_privs() -> None:
             self.calls.append("no_new_privs")
 
+        def idle() -> None:
+            self.calls.append("idle")
+
         def drop(keep: frozenset[int]) -> None:
             assert keep == entry.SUPERVISOR_CAPABILITIES
             self.calls.append("drop_capabilities")
@@ -147,6 +150,7 @@ class Recorder:
             wipe_legacy_keys=legacy,
             forget_wiped=forget,
             no_new_privs=no_new_privs,
+            idle=idle,
             drop_capabilities=drop,
             execve=execve,
             execvpe=execve,
@@ -300,6 +304,7 @@ def test_a_refused_no_new_privs_starts_nothing() -> None:
     assert entry.main([], ENVIRON, steps) == 1
     assert "key_step" not in recorder.calls
     assert not [c for c in recorder.calls if c.startswith("exec:")]
+    assert recorder.calls[-1] == "idle"
 
 
 @pytest.mark.skipif(sys.platform != "linux", reason="prctl exists on Linux only")
@@ -326,6 +331,35 @@ def test_a_capability_that_cannot_be_dropped_stops_the_start() -> None:
     steps = dataclasses.replace(steps, drop_capabilities=refuse)
     assert entry.main([], ENVIRON, steps) == 1
     assert not [c for c in recorder.calls if c.startswith("exec:")]
+    # It idles instead of exiting: an exit would restart the container, and each round would
+    # make another emergency back-up (review of PR #74, lifecycle L3).
+    assert recorder.calls[-1] == "idle"
+    assert recorder.states[-1] == "failed:capabilities"
+
+
+def test_an_unexpected_error_of_the_start_idles_and_says_so() -> None:
+    recorder = Recorder()
+
+    def broken(environ: Mapping[str, str]) -> str:
+        raise OSError("the state file could not be prepared")
+
+    steps = dataclasses.replace(recorder.steps(), check=broken)
+    assert entry.main([], ENVIRON, steps) == 1
+    assert recorder.states == ["failed:entry"]
+    assert recorder.calls[-1] == "idle"
+    assert "drop_capabilities" not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+
+
+def test_an_unexpected_error_of_a_one_off_ends_it_with_its_code() -> None:
+    recorder = Recorder()
+
+    def broken(argv: list[str], environment: dict[str, str]) -> int:
+        raise OSError("no such program")
+
+    steps = dataclasses.replace(recorder.steps(), run_command=broken, ownership=lambda: True)
+    assert entry.main(["manage", "check"], ENVIRON, steps) == 1
+    assert "idle" not in recorder.calls
 
 
 # --- the key step, for real, under tmp_path -------------------------------------------

@@ -40,6 +40,7 @@ import ctypes
 import errno
 import ipaddress
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -1079,6 +1080,20 @@ def ownership_of_every_tree() -> bool:
     return ownership_step(every_tree=True)
 
 
+def idle_forever() -> None:
+    """PID 1 without the supervisor: waits until the container is stopped. An exit would let
+    `restart: unless-stopped` start the container again, and each round would repeat the
+    check and the emergency back-up (review of PR #74, lifecycle L3)."""
+
+    def stop(signum: int, _frame: object) -> None:
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    while True:
+        signal.pause()
+
+
 @dataclass(frozen=True)
 class Steps:
     """What `main` does, as functions (tests replace them)."""
@@ -1096,6 +1111,7 @@ class Steps:
     wipe_legacy_keys: Callable[[str], None] = legacy_step
     forget_wiped: Callable[[], None] = forget_wiped_marker
     no_new_privs: Callable[[], None] = set_no_new_privs
+    idle: Callable[[], None] = idle_forever
     drop_capabilities: Callable[[frozenset[int]], None] = drop_capabilities
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve
     execvpe: Callable[[str, list[str], dict[str, str]], None] = os.execvpe
@@ -1125,8 +1141,26 @@ def one_off(argv: Sequence[str], environ: Mapping[str, str], state: str, steps: 
 
 def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = None) -> int:
     """The start of the container (S 3.7). With arguments (a one-off command): the same
-    checks and key step, then the command instead of the supervisor."""
+    checks and key step, then the command instead of the supervisor.
+
+    A start that cannot go on writes its word and idles (`Steps.idle`) rather than exit, so
+    Docker does not restart it in a loop; an unexpected error does the same with
+    `failed:entry`. A one-off command ends with its code (1 for an unexpected error)."""
     steps = steps or Steps()
+    try:
+        return _start(argv, environ, steps)
+    except Exception as error:  # noqa: BLE001 - reported by type; never a value
+        print(f"brievie entry: stopped by {type(error).__name__}", file=sys.stderr)
+        if argv:
+            return 1
+        with contextlib.suppress(Exception):
+            steps.write_state(f"{start_state.FAILED}entry")
+        print("brievie entry: failed:entry; no service starts", file=sys.stderr)
+        steps.idle()
+        return 1
+
+
+def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int:
     command: oneoff.OneOff | None = None
     if argv:
         try:
@@ -1138,6 +1172,10 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
         steps.no_new_privs()
     except OSError as error:
         print(f"brievie entry: no_new_privs could not be set: {error}", file=sys.stderr)
+        if argv:
+            return 1
+        steps.write_state(f"{start_state.FAILED}capabilities")
+        steps.idle()
         return 1
     refusal = steps.revision_refusal(compose_revision(environ), accepted_revisions())
     if refusal:
@@ -1191,8 +1229,12 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
     try:
         steps.drop_capabilities(SUPERVISOR_CAPABILITIES)
     except OSError as error:
-        # Technical, for the container log; no value of any setting is in it.
+        # Technical, for the container log; no value of any setting is in it. Never the
+        # supervisor with capabilities it should not have: the state says so, and PID 1
+        # idles (an exit would restart the container and repeat the back-up).
         print(f"brievie entry: capabilities could not be dropped: {error}", file=sys.stderr)
+        steps.write_state(f"{start_state.FAILED}capabilities")
+        steps.idle()
         return 1
     steps.execve(SUPERVISOR, [SUPERVISOR], supervisor_environment(environ))
     return 1  # pragma: no cover (execve does not return)
