@@ -52,6 +52,9 @@ FIXED: dict[str, str] = {
     "DATABASE_BACKUP_URL": "postgres://brievie_backup@postgres:5432/brievie",
     "DATABASE_SUPERUSER_URL": "postgres://postgres@postgres:5432/brievie",
     "BRIEVIE_STRICT_SECRET_FILES": "true",
+    # The image's layout, whatever the container says (review of PR #74, runtime L5).
+    "BRIEVIE_LAYOUT": "two",
+    "BRIEVIE_IN_CONTAINER": "1",
     # The root file system is read-only: restic's cache (and anything else that writes below
     # HOME) goes to the one-off container's tmpfs, as for the services (no HOME: /tmp).
     "HOME": "/tmp",  # noqa: S108

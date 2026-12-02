@@ -2157,6 +2157,11 @@ msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
 #: apps/installer/prepare.py
 #, python-format
+msgid "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, van vóór Brievie in twee containers; die versie bestaat niet in twee containers. Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way back). Typ eerst, met het nieuwe bestand:\n%(now)s\nZet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
+msgstr "The database stays read-only. These data come from version %(installed)s, from before Brievie in two containers; that version does not exist in two containers. Go back with the old compose file (docs/SELFHOST.md, section 24a, The way back). First type, with the new file:\n%(now)s\nThen put the old file with version %(installed)s back and type, one by one:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
+
+#: apps/installer/prepare.py
+#, python-format
 msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s"
 msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s"
 
@@ -2181,6 +2186,10 @@ msgstr "Note: with the name %(name)s an iPhone cannot reach this server. Set BRI
 #: apps/installer/prepare.py
 msgid "De database is niet bereikbaar. Er is niets veranderd."
 msgstr "The database cannot be reached. Nothing has changed."
+
+#: apps/installer/prepare.py
+msgid "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is niet te lezen. Er is niets veranderd."
+msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing was changed."
 
 #: apps/installer/prepare.py
 msgid "De database kon niet worden ingericht. Er is niets veranderd."

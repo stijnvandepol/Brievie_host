@@ -26,6 +26,7 @@ tests run it only under `tmp_path`.
 """
 
 import contextlib
+import errno
 import os
 import re
 import stat
@@ -180,6 +181,27 @@ def is_marked(vault: Path = VAULT) -> bool:
     return info is not None and stat.S_ISREG(info.st_mode)
 
 
+def _refuse_the_vault(root: Path, roles: tuple[str, ...], vault: Path) -> None:
+    """Raises `OSError` when a mounted role directory is the vault itself (device and inode;
+    a wrong line `- secrets:/legacy-keys/<role>` mounts it twice), before any is emptied
+    (review of PR #74, lifecycle L1)."""
+    if not roles:
+        return
+    directory = os.open(vault, _DIRECTORY)
+    try:
+        own = os.fstat(directory)
+    finally:
+        os.close(directory)
+    for role in roles:
+        directory = os.open(root / role, _DIRECTORY)
+        try:
+            found = os.fstat(directory)
+        finally:
+            os.close(directory)
+        if (found.st_dev, found.st_ino) == (own.st_dev, own.st_ino):
+            raise OSError(errno.EEXIST, f"the old key volume of {role} is the vault")
+
+
 def wipe(
     root: Path = ROOT,
     *,
@@ -194,6 +216,7 @@ def wipe(
     if not vault_complete:
         return 0
     roles = mounted_roles(root, is_mount=is_mount)
+    _refuse_the_vault(root, roles, vault)
     removed = 0
     emptied = 0
     for role in roles:

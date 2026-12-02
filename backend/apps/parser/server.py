@@ -4,15 +4,19 @@
 happens on a kernel that refuses it is `WITHOUT_FILTER` (owner ruling O3). Then `serve`:
 
 - the process forbids itself every socket but `AF_UNIX` before it binds;
-- per connection it reads the header (`HEADER_WAIT`), checks it and forks a child, at most
-  `MAX_CHILDREN` at once; a further caller waits in the backlog;
+- the process makes itself undumpable first (`hardening.forbid_inspection`): a child taken
+  over by a file may not list its descriptors (every request's files), read its memory or
+  attach to it;
+- per connection it reads the header (`HEADER_WAIT`), checks it and forks a child, one at a
+  time (`MAX_CHILDREN`); a further caller waits in the backlog;
 - the child takes its own process group, forbids itself every socket (`deny_sockets("all")`),
   reads the file into an unnamed temporary file and execs what `sandbox.command_for` names
   (a fresh `python -I parsers.py ...`, which sets its own limits, or Tesseract under
   `parsers.set_limits`), with the file on stdin and its stdout in another unnamed file;
-- the parent kills the child's process group after the header's `timeout`, when the caller
-  hangs up and when the child ends; it sends the answer only when the child exited 0 and
-  wrote at most the answer's limit.
+- the parent kills the child (its pid and its process group: a group leader may move itself
+  into another group) after the header's `timeout`, when the caller hangs up and at
+  shutdown, and the group again when the child ended; it sends the answer only when the
+  child exited 0 and wrote at most the answer's limit.
 
 Nothing of a file, an answer or a child's error output is logged; the log holds codes only.
 """
@@ -34,7 +38,7 @@ from pathlib import Path
 from typing import BinaryIO, Literal
 
 from apps import parser
-from apps.common import nosocket
+from apps.common import hardening, nosocket
 from apps.intake import parsers, sandbox
 
 # Owner ruling O3 (open): what the parser does on a kernel without seccomp filters.
@@ -43,7 +47,11 @@ from apps.intake import parsers, sandbox
 # (no key, but a network) and the status page says that. One line decides.
 WITHOUT_FILTER: Literal["refuse", "uid_only"] = "refuse"
 
-MAX_CHILDREN = 2
+# One child at a time (security review of PR #74, M1): a second one would be a sibling of the
+# same uid, and an exec makes a process dumpable again (a Python child until it says
+# otherwise, Tesseract always), so a child taken over by a file could read the other
+# request's letter from /proc/<sibling>/fd. A caller waits up to `client.QUEUE_WAIT`.
+MAX_CHILDREN = 1
 HEADER_WAIT = 5.0
 SEND_WAIT = 30.0
 # What a header may ask: the parser reads no setting, so these bound a confused caller.
@@ -167,9 +175,19 @@ def _child(
         os._exit(1)
 
 
-def _kill(pid: int) -> None:
+def _kill_group(pid: int) -> None:
     with contextlib.suppress(ProcessLookupError, PermissionError):
         os.killpg(pid, signal.SIGKILL)
+
+
+def _kill(pid: int) -> None:
+    """A child not yet reaped: its pid first, as it may have left its group for another of
+    the session (`setpgid`; security review of PR #74, M2), then the group. It cannot fork
+    (`RLIMIT_NPROC` 0), so the pid is all of it. Never after `waitpid` reaped it: the pid
+    may then be another process's."""
+    with contextlib.suppress(ProcessLookupError, PermissionError):
+        os.kill(pid, signal.SIGKILL)
+    _kill_group(pid)
 
 
 def _framed(job: _Job) -> bytes | None:
@@ -237,8 +255,11 @@ def _take(connection: socket.socket, jobs: dict[int, _Job], deny: Deny, run: Lau
 
 
 def _listen(socket_path: Path, backlog: int) -> socket.socket:
+    # Whatever is at the name but a directory goes: the directory is the parser's own, so a
+    # child taken over by a file could leave a file or a link there, and the next start
+    # would then fail to bind every second (review of PR #74, runtime L3).
     with contextlib.suppress(FileNotFoundError):
-        if stat.S_ISSOCK(socket_path.lstat().st_mode):
+        if not stat.S_ISDIR(socket_path.lstat().st_mode):
             socket_path.unlink()
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     previous = os.umask(0o117)
@@ -251,6 +272,15 @@ def _listen(socket_path: Path, backlog: int) -> socket.socket:
     return listener
 
 
+def _still_ours(socket_path: Path, bound: os.stat_result) -> bool:
+    """Whether `socket_path` still names the socket this server bound."""
+    try:
+        now = os.lstat(socket_path)
+    except OSError:
+        return False
+    return (now.st_dev, now.st_ino) == (bound.st_dev, bound.st_ino)
+
+
 def serve(
     socket_path: Path,
     *,
@@ -260,19 +290,28 @@ def serve(
     ready: Callable[[], None] = lambda: None,
     stop: Callable[[], bool] = lambda: False,
 ) -> None:
-    """Serves until `stop()` says so (never, in the service). `deny("unix_only")` comes
-    before the bind; it raises `NoSocketError` when the kernel refuses the filter."""
+    """Serves until `stop()` says so (never, in the service). The process is made
+    undumpable first; `deny("unix_only")` comes before the bind; it raises `NoSocketError`
+    when the kernel refuses the filter."""
+    hardening.forbid_inspection()
     deny("unix_only")
     listener = _listen(socket_path, backlog)
+    bound = os.lstat(socket_path)
     ready()
     jobs: dict[int, _Job] = {}
     poller = select.poll()
     try:
         while not stop():
+            if not _still_ours(socket_path, bound):
+                # Its name was removed or replaced (the directory is the parser's own, so a
+                # child taken over by a file can): nobody reaches this listener any more.
+                # Stop; s6 starts the service again, which binds anew (PR #74, runtime L3).
+                print("brievie parser: the socket's name is gone; stopping", file=sys.stderr)
+                return
             for pid in list(jobs):
                 done, status = os.waitpid(pid, os.WNOHANG)
                 if done:
-                    _kill(pid)
+                    _kill_group(pid)
                     _finish(jobs.pop(pid), status)
             now = time.monotonic()
             for pid, job in jobs.items():
@@ -336,12 +375,16 @@ def run(
     available: Callable[[], bool] = nosocket.available,
     wait: Callable[[], None] = signal.pause,
     serve: Callable[..., None] = serve,
+    temporary: Path = Path(parser.TEMPORARY),
 ) -> int:
     """The service: tries the filter, then serves or, refused, says so and waits.
 
     Waiting instead of exiting keeps s6 from starting it again every second; the socket does
-    not exist, so every caller gets `ParserUnavailableError`.
+    not exist, so every caller gets `ParserUnavailableError`. Temporary files go to the
+    parser's own directory when it exists (entry makes it), not the shared /tmp.
     """
+    if temporary.is_dir():
+        tempfile.tempdir = str(temporary)
     deny: Deny = nosocket.deny_sockets
     state = parser.READY
     if not available():

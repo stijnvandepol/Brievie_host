@@ -1437,7 +1437,8 @@ move_file() {
 		note=${line#*# <-- }
 		case $line in
 		"name: "*)
-			printf 'name: %s\n' "$project"
+			# Quoted: a valid project of digits only (2024) is a number in YAML.
+			printf 'name: "%s"\n' "$project"
 			m_seen="${m_seen}n"
 			;;
 		"    image: ghcr.io/stijnvandepol/brievie:$m_version # <-- "*)
@@ -1528,6 +1529,10 @@ cmd_move() {
 	[ -r "$env_file" ] ||
 		fail "Er zijn geen instellingen (deploy/.env) om over te zetten. Typ ./brievie move in de map van een draaiende Brievie. Er is niets veranderd."
 	check_ownership
+	# The printed steps hold this folder in double quotes and in `-v`: no character that the
+	# user's shell would read there, nor a colon.
+	move_path "$here" ||
+		fail "De map van deze installatie ($here) kan zo niet in de stappen: gebruik een map zonder dubbele punt, aanhalingsteken, \$, backquote of #. Er is niets veranderd."
 	template=$here/deploy/brievie/docker-compose.yml
 	[ -r "$template" ] ||
 		fail "Het nieuwe bestand (deploy/brievie/docker-compose.yml) ontbreekt in deze map. Er is niets veranderd."
@@ -2787,7 +2792,9 @@ cmd_update() {
 
 	# 5. Switch the checkout; the new version's wrapper does the rest.
 	echo "De map wordt op versie $update_to gezet…"
-	if ! quietly git -C "${here:?}" -c advice.detachedHead=false checkout --quiet "v$update_to"; then
+	# With the usual umask, not this script's 077: a later ./brievie start builds the image
+	# from these files, and files only the user can read are unreadable in the image.
+	if ! (umask 022 && quietly git -C "${here:?}" -c advice.detachedHead=false checkout --quiet "v$update_to"); then
 		fail "De map kon niet op versie $update_to worden gezet (staat er een bestand in de weg?)."
 	fi
 	write_update_marker checked-out || true

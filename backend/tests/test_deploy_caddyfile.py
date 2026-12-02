@@ -212,6 +212,19 @@ def test_the_route_on_443_is_decided_by_name_first_and_fails_closed() -> None:
     assert "header_up X-Brievie-Via {vars.brievie_via}" in block("(to_api) {")
 
 
+def test_a_local_source_address_is_never_home() -> None:
+    """Review of PR #74, runtime L2: a process inside the two-container form may connect from
+    any local address (127.0.0.2, ::1, the container's own); each is public, as 127.0.0.1
+    is, whatever BRIEVIE_TRUSTED_PROXIES says. The start writes the list (entry); the
+    default covers loopback for the nine-service Caddy."""
+    home = site_home()
+    assert "@local remote_ip {$BRIEVIE_LOCAL_ADDRESSES:127.0.0.0/8}" in home
+    local = block("vars @local {")
+    assert "brievie_route public" in local
+    assert "brievie_via proxy" in local
+    assert home.index("vars @direct {") < home.index("vars @local {")
+
+
 def test_hsts_comes_from_the_route_var() -> None:
     headers = block("(security_headers) {")
     assert 'Strict-Transport-Security "max-age={vars.brievie_hsts}"' in headers

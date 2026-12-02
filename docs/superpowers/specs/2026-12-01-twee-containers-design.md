@@ -189,7 +189,11 @@ is where the 103 setting lines go.
    refusals: never a new master key next to data without keys, `data_without_keys`,
    `data_unreadable`, `--import`), **in a child that first forbids itself every socket**
    (the seccomp filter of S 5.2). So the keys are still made by a process that cannot reach
-   a network, enforced by the kernel, although the container has one.
+   a network, enforced by the kernel, although the container has one. On a kernel that
+   refuses the filter the key step runs **without** it, and `entry` says so once in the log
+   (ruling of the review of PR #74, DECISIONS): its own code opens no socket, so the filter
+   is depth there, and refusing would leave such a server unable to start at all, where the
+   parser, which reads a stranger's file, refuses (S 5.1) and only reading stops.
 3. Give the vault to root (`0700`, files `0400`) and place the keys (S 3.4); write
    PostgreSQL's password to `/out/postgres`. This is the only change made before the gate.
    It is harmless to the old form: the old `init-secrets` reads the vault as root and does
@@ -261,7 +265,14 @@ compose file needs none.
   Caddy on `127.0.0.1:8443` comes from the default trusted address `127.0.0.1/32` and is
   therefore classified **public** (`via proxy`), the most restricted route. It could set
   `X-Forwarded-For`, which only changes the address in throttling and the log. That default
-  stays; a "trust nobody" default would make such a caller private.
+  stays; a "trust nobody" default would make such a caller private. **Every other local
+  source is public too** (review of PR #74, L2): a process inside can bind any loopback
+  address (`127.0.0.2`, `::1`) or the container's own address as its source, so `entry`
+  writes `BRIEVIE_LOCAL_ADDRESSES` for Caddy (`127.0.0.0/8 ::1/128` and the addresses read
+  from `/proc/net` at the start) and the Caddyfile's `@local` makes each public, whatever
+  `BRIEVIE_TRUSTED_PROXIES` holds. Not distinguishable, and so not covered: a process that
+  goes out through the host to a published port comes back from Docker's gateway, as a
+  device of the home network may.
 - Lost: per-service networks. The intake process can reach the internet (today it reaches
   PostgreSQL only), and every process can reach PostgreSQL's port, without a password.
   The first matters less than it looks, because the reason for the rule was the PDF checker
@@ -276,7 +287,9 @@ the public route, pairing refused). New assertions, `routes-check.sh isolation-t
 2. connecting to the api's socket as uid `worker`, `intake`, `keeper` and `parser` fails
    with `EACCES`; as `caddy` it answers;
 3. a request to `https://127.0.0.1:8443` from inside, with a forged `X-Brievie-Route:
-   private`, reaches the api as `public`;
+   private`, reaches the api as `public`; so does one from the source `127.0.0.2`, one to
+   the container's own address and one to `[::1]` where the container has it, also with
+   `BRIEVIE_TRUSTED_PROXIES` set to another address;
 4. `docker compose config` shows no port on `postgres` and `internal: true` on `db`.
 
 ## 5. Parsing a stranger's file
@@ -294,7 +307,8 @@ worker and intake no longer start a parser child; `apps.intake.sandbox.execute` 
 bytes and the request (`count`, `render` or `ocr`, kind, `max_pages`, the time limit) over
 the socket and reads one JSON answer, checked field by field as today. For each request the
 parser forks a child that sets the existing limits (`parsers.set_limits`), runs the existing
-`parsers.py`, answers and is killed with its process group.
+`parsers.py`, answers and is killed by its pid and its process group (a group leader may move
+itself into another group of the session; review of PR #74, M2).
 
 **Tesseract moves there too.** `apps/intake/ocr.py` starts `tesseract` in the worker for
 every page, also for a scan from the iPhone: C code (Leptonica) decoding a stranger's JPEG
@@ -305,6 +319,12 @@ headers in pure Python; Pillow and PDFium are only in `intake/parsers.py`).
 
 - **No key:** the key files are `0400` of other uids in `0500` directories; the parser's uid
   owns nothing but its socket directory. `/proc/<pid>` of other uids is closed to it.
+- **No look into another request** (review of PR #74, M1): the parser process is undumpable
+  (`hardening.forbid_inspection`), so its own uid cannot list its descriptors, read its
+  memory or attach to it; it runs **one child at a time** (an exec makes a process dumpable
+  again, so a second child would be a sibling whose `/proc/<pid>/fd/0` is another letter);
+  each filter also refuses `ptrace`, `process_vm_readv`, `process_vm_writev` and
+  `pidfd_getfd`.
 - **No network:** at start the parser sets `no_new_privs` and installs a seccomp filter
   (S 5.2) that allows `socket()` only for `AF_UNIX`; the per-request child adds a filter
   that forbids `socket`, `socketpair`, `connect` and `io_uring_setup` entirely. This holds
@@ -541,7 +561,7 @@ services:
       # - /volume1/scans/brievie:/scan # <-- your scan folder
     networks: [default, db]
     read_only: true
-    tmpfs: ["/run:exec,mode=0755", "/tmp:mode=1777"]
+    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
     security_opt: ["no-new-privileges:true"]

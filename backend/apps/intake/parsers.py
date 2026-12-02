@@ -100,12 +100,28 @@ def render_image(data: bytes) -> list[ParsedPage]:
         raise ParseError("file_unreadable") from None
 
 
+_PR_SET_DUMPABLE = 4
+
+
+def _forbid_inspection() -> None:
+    """Not dumpable (Linux): another process of the parser's uid may not open this child's
+    /proc/<pid>/fd (the file it reads), environ or mem, nor attach to it. An exec resets
+    the flag, so the child sets it itself (security review of PR #74, M1). Elsewhere, or
+    refused, nothing: the parser runs one child at a time in any case."""
+    if not sys.platform.startswith("linux"):
+        return
+    import ctypes
+
+    ctypes.CDLL(None).prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0)
+
+
 def set_limits(*, cpu_seconds: int, memory_bytes: int, answer_bytes: int) -> None:
-    """The child's own limits, set before it reads the file: address space, CPU time, the
-    size of any file it writes (its answer) and no new process (`RLIMIT_NPROC` 0: a fork
-    fails, so nothing can outlive the child or leave its process group; root is not bound
-    by it, and the server never runs as root). macOS refuses `RLIMIT_AS`; the parent's
-    timeout and answer limit still hold there."""
+    """The child's own limits, set before it reads the file: not dumpable, address space,
+    CPU time, the size of any file it writes (its answer) and no new process
+    (`RLIMIT_NPROC` 0: a fork fails, so nothing can outlive the child or leave its process
+    group; root is not bound by it, and the server never runs as root). macOS refuses
+    `RLIMIT_AS`; the parent's timeout and answer limit still hold there."""
+    _forbid_inspection()
     try:
         import resource
     except ImportError:  # pragma: no cover - not on Linux or macOS

@@ -206,6 +206,18 @@ def test_the_parser_child_cannot_fork() -> None:
         sandbox.execute(_limited("import os; os.fork()"), b"", timeout=10, answer_limit=1024)
 
 
+@pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_DUMPABLE exists on Linux only")
+def test_the_parser_child_makes_itself_undumpable() -> None:
+    # Another process of the parser's uid may then not open its /proc/<pid>/fd, environ or
+    # mem (security review of PR #74, M1); an exec resets the flag, so the child sets it.
+    statement = (
+        "import ctypes; assert ctypes.CDLL(None).prctl(3, 0, 0, 0, 0) == 0"  # PR_GET_DUMPABLE
+    )
+    answer = sandbox.execute(_limited(statement), b"", timeout=10, answer_limit=1024)
+
+    assert answer == {"ok": True}
+
+
 def _limited(statement: str, *, cpu: int = 30, memory: int = 256 * 1024 * 1024) -> list[str]:
     """A child that applies the parser's own limits first, then runs `statement`."""
     folder = str(Path(parsers.__file__).parent)

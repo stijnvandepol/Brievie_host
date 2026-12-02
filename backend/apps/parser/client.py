@@ -8,16 +8,18 @@ wrong (a malformed or oversized answer, no answer in time, a closed connection) 
 """
 
 import json
+import os
 import socket
+import stat
 import struct
 import time
 from collections.abc import Mapping
-from pathlib import Path
 
 from apps import parser
+from apps.common import ids
 from apps.intake.sandbox import IsolationError, ParserUnavailableError
 
-# The parser runs two requests at once; a third waits for a free child up to this long.
+# The parser runs one request at a time; the next waits for the child up to this long.
 QUEUE_WAIT = 120.0
 CONNECT_WAIT = 5.0
 # Starting the child (a fresh interpreter) and sending the answer, beyond its own time.
@@ -93,11 +95,28 @@ def ask(
     return answer
 
 
-def state(path: str | None = None) -> str:
-    """What the parser wrote about itself (`apps.parser.READY` and so on); `""` when there
-    is nothing to read (not started yet, or not this form)."""
+_WORDS = frozenset({parser.READY, parser.UNFILTERED, parser.UNAVAILABLE})
+
+
+def state(path: str | None = None, *, owner: int = ids.PARSER) -> str:
+    """What the parser wrote about itself: `apps.parser.READY`, `UNFILTERED` or
+    `UNAVAILABLE`, else `""` (not started yet, not this form, or anything else).
+
+    The parser owns the directory, so a child taken over by a file could put a link to a
+    key the api may read there (review of PR #74, runtime L3): the name is opened without
+    following a link, must be a regular file of the parser's uid, and only one of the three
+    words is ever returned."""
     try:
-        with Path(path or parser.STATE).open(encoding="ascii") as handle:
-            return handle.read(64).strip()
+        descriptor = os.open(path or parser.STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return ""
+    try:
+        found = os.fstat(descriptor)
+        if not stat.S_ISREG(found.st_mode) or found.st_uid != owner:
+            return ""
+        word = os.read(descriptor, 64).decode("ascii").strip()
     except (OSError, UnicodeDecodeError):
         return ""
+    finally:
+        os.close(descriptor)
+    return word if word in _WORDS else ""

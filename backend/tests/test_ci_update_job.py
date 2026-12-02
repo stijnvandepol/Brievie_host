@@ -55,11 +55,13 @@ def git(cwd: Path, *args: str) -> str:
 def source(tmp_path: Path) -> Path:
     upstream = tmp_path / "upstream"
     (upstream / "backend" / "apps" / "updates" / "migrations").mkdir(parents=True)
-    (upstream / "deploy").mkdir()
+    (upstream / "deploy" / "brievie").mkdir(parents=True)
     files = (
         "backend/pyproject.toml",
         "backend/uv.lock",
         "deploy/release.json",
+        "deploy/brievie/docker-compose.yml",
+        "deploy/brievie/docker-compose.move.yml",
         "CHANGELOG.md",
         "backend/apps/updates/migrations/__init__.py",
         "backend/apps/updates/migrations/0001_initial.py",
@@ -116,6 +118,21 @@ def test_two_releases_on_top_of_the_installed_one(source: Path) -> None:
             version_at(source, f"v{good}", name)
 
 
+def test_each_release_names_its_own_two_container_image(source: Path) -> None:
+    """`./brievie move` refuses a two-container file of another version than the one that
+    runs; job two-adopt moves an install after `./brievie update` (review of PR #74)."""
+    done = make(source)
+    assert done.returncode == 0, done.stderr
+    lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
+    for name in ("installed", "good", "bad"):
+        for path in ("deploy/brievie/docker-compose.yml", "deploy/brievie/docker-compose.move.yml"):
+            text = version_at(source, f"v{lines[name]}", path)
+            assert f"    image: ghcr.io/stijnvandepol/brievie:{lines[name]} # <--" in text, (
+                name,
+                path,
+            )
+
+
 def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
     source: Path,
 ) -> None:
@@ -124,14 +141,19 @@ def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
     done = make(source, "--layout", "two")
     assert done.returncode == 0, done.stderr
     lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
-    assert set(lines) == {"installed", "good", "slow", "bad"}
+    assert set(lines) == {"installed", "good", "slow", "bad", "broken"}
     major, minor, patch = (int(part) for part in lines["installed"].split("."))
     assert lines["good"] == f"{major}.{minor}.{patch + 1}"
     assert lines["slow"] == f"{major}.{minor}.{patch + 2}"
     assert lines["bad"] == f"{major}.{minor}.{patch + 3}"
     # The slow one is reachable straight from the installed one (job two-switch, plan T9,
     # interrupts a move from the nine-service form while it migrates); the failing one is not.
-    for name, minimum in (("good", "installed"), ("slow", "installed"), ("bad", "slow")):
+    for name, minimum in (
+        ("good", "installed"),
+        ("slow", "installed"),
+        ("bad", "slow"),
+        ("broken", "installed"),
+    ):
         release = json.loads(version_at(source, f"v{lines[name]}", "deploy/release.json"))
         assert (release["version"], release["min_upgrade_from"]) == (lines[name], lines[minimum])
     slow = "backend/apps/updates/migrations/0002_ci_slow.py"
@@ -147,6 +169,13 @@ def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
     )
     with pytest.raises(subprocess.CalledProcessError):
         version_at(source, f"v{lines['good']}", slow)
+    # The broken one (job two-switch, review of PR #74) is the failing one's code, reachable
+    # from the installed release: a first move that fails after migrations were applied.
+    assert lines["broken"] == f"{major}.{minor}.{patch + 4}"
+    broken = f"v{lines['broken']}"
+    assert "RuntimeError" in version_at(
+        source, broken, "backend/apps/updates/migrations/0004_ci_fails.py"
+    )
 
 
 def test_an_unknown_layout_is_refused(source: Path) -> None:

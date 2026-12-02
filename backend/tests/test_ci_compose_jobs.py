@@ -152,6 +152,43 @@ def test_the_two_adopt_job_moves_with_the_wrappers_own_file_and_imports_from_a_f
     assert ".github/scripts/compose-secrets-check.sh two" in block
 
 
+def test_the_two_adopt_job_moves_an_install_that_ran_brievie_update() -> None:
+    """Review of PR #74 (lifecycle M1): SELFHOST has every wrapper user run `./brievie
+    update` before `move`; that leaves an update history and no recorded version. The move
+    must still be an adoption: `pre-adopt-X.Y.Z` and the old key copies' warning gone."""
+    block = job("two-adopt")
+    assert "update-releases.py" in block
+    assert 'BRIEVIE_UPDATE_CONFIRM=BIJWERKEN ./brievie update "$GOOD"' in block
+    assert block.index('./brievie update "$GOOD"') < block.index("./brievie move |")
+    assert "from_version || '>' || to_version from updates_serverupdate" in block
+    assert "_legacy_codes(None, None)" in block
+    assert '= "checks: []"' in block
+
+
+def test_the_switch_job_takes_the_old_forms_way_back_after_a_failed_first_move() -> None:
+    """Review of PR #74 (lifecycle M2): a move from the nine-service form whose migration
+    fails halfway prints the old file's way back (no two-container image of the old
+    version exists), and the job types exactly those lines."""
+    from apps.installer.prepare import old_form_way_back
+
+    block = job("two-switch")
+    failed = block[block.index("A first move that fails halfway") :]
+    assert "steps.releases.outputs.broken" in failed
+    assert "failed:migrate" in failed
+    now, then = old_form_way_back("pre-update-$BROKEN")
+    for line in (*now, *then):
+        assert f'"  {line}"' in failed, line
+    back = failed[failed.index("Take that way back") :]
+    assert "$MOVE stop brievie" in back
+    assert "$MOVE run --rm brievie ownership --legacy" in back
+    assert (
+        "BRIEVIE_BACKUP_DIR=update-backup $OLD --profile admin run --rm admin python manage.py"
+        ' restore_install "pre-update-$BROKEN" --replace'
+    ) in back
+    assert "$OLD up -d --remove-orphans" in back
+    assert ".github/scripts/restore-check.sh" in back
+
+
 def test_no_job_writes_a_literal_secret() -> None:
     for name in JOBS:
         # An action pinned by commit and the checksum of the Compose binary are public.

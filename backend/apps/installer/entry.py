@@ -38,7 +38,9 @@ Nothing here prints a value of a key or a setting: codes, counts and Dutch sente
 import contextlib
 import ctypes
 import errno
+import ipaddress
 import os
+import signal
 import stat
 import subprocess
 import sys
@@ -113,6 +115,14 @@ def mask(capabilities: frozenset[int]) -> int:
     return sum(1 << cap for cap in capabilities)
 
 
+def set_no_new_privs() -> None:
+    """`no_new_privs` for this process and all it starts, first thing in `main`: the check
+    (as `init`) and the back-up (as the keeper) run before `drop_capabilities`, and a file
+    without the compose line `no-new-privileges` must not leave them without it (review of
+    PR #74, runtime L4). It takes nothing from root's own capabilities."""
+    _prctl(_libc(), _PR_SET_NO_NEW_PRIVS, 1, "no_new_privs")
+
+
 def drop_capabilities(keep: frozenset[int]) -> None:
     """Gives up every capability outside `keep`, for this process and everything it execs.
 
@@ -172,7 +182,10 @@ IDLE = ("/bin/sleep", "infinity")
 STATE_OK = "ok"
 STRICT_FLAG = "BRIEVIE_STRICT_SECRET_FILES"
 # Set by the image (deploy/Dockerfile, Dockerfile.brievie), given to every process but the
-# parser, whose list says exactly what it gets.
+# parser, whose list says exactly what it gets. The layout and the container flag are written
+# with the image's own values (`IMAGE_VALUES`), never the container's: a pasted
+# `BRIEVIE_LAYOUT: services` would have the api, the worker and intake parse a stranger's
+# file in a child of their own again (review of PR #74, runtime L5).
 IMAGE_NAMES = (
     "PATH",
     "LANG",
@@ -181,6 +194,7 @@ IMAGE_NAMES = (
     "BRIEVIE_IN_CONTAINER",
     "BRIEVIE_LAYOUT",
 )
+IMAGE_VALUES = {"BRIEVIE_LAYOUT": "two", "BRIEVIE_IN_CONTAINER": "1"}
 NO_FIXED = frozenset({"parser"})
 MAX_ENV_BYTES = 256 * 1024
 
@@ -202,7 +216,12 @@ FIXED_VALUES: dict[str, dict[str, str]] = {
     },
     "worker": {"DATABASE_URL": _APP_URL},
     "intake": {"DATABASE_URL": _APP_URL},
-    "keeper": {"DATABASE_URL": _APP_URL, "DATABASE_BACKUP_URL": _BACKUP_URL},
+    "keeper": {
+        "DATABASE_URL": _APP_URL,
+        "DATABASE_BACKUP_URL": _BACKUP_URL,
+        # restic's cache goes below HOME (`apps.backup.restic.restic_env`).
+        "HOME": "/run/brievie/keeper-home",
+    },
     "init": {
         "BRIEVIE_DB_ROLE": "owner",
         "BRIEVIE_INIT_WRITABLE": "true",
@@ -250,7 +269,7 @@ SCAN_GID_DEFAULT = "100"
 SCAN_ROOT = "/scan"
 # Names the start derives from the container's environment for one process.
 DERIVED_NAMES: dict[str, frozenset[str]] = {
-    "caddy": frozenset({"BRIEVIE_PUBLIC_HOST_MATCH"}),
+    "caddy": frozenset({"BRIEVIE_PUBLIC_HOST_MATCH", "BRIEVIE_LOCAL_ADDRESSES"}),
     "intake": frozenset({SCAN_GID}),
 }
 _NAME_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
@@ -277,12 +296,64 @@ def load_list(process: str, directory: Path = ENV_LISTS) -> tuple[str, ...]:
     return tuple(names)
 
 
+# Loopback, whatever the container's own addresses are.
+LOOPBACK = ("127.0.0.0/8", "::1/128")
+
+
+def own_ipv4(fib_trie: str) -> list[str]:
+    """The IPv4 addresses of this network namespace, from /proc/net/fib_trie: every
+    `|-- <address>` followed by a `/32 host LOCAL` line."""
+    found: set[str] = set()
+    last = ""
+    for line in fib_trie.splitlines():
+        text = line.strip()
+        if text.startswith("|-- "):
+            last = text[4:].strip()
+        elif text.startswith("/32 host LOCAL") and last:
+            with contextlib.suppress(ValueError):
+                found.add(str(ipaddress.IPv4Address(last)))
+    return sorted(found, key=ipaddress.IPv4Address)
+
+
+def own_ipv6(if_inet6: str) -> list[str]:
+    """The IPv6 addresses of this network namespace, from /proc/net/if_inet6 (32 hex digits
+    first on each line)."""
+    found: set[str] = set()
+    for line in if_inet6.splitlines():
+        fields = line.split()
+        if fields and len(fields[0]) == 32:
+            with contextlib.suppress(ValueError):
+                found.add(str(ipaddress.IPv6Address(int(fields[0], 16))))
+    return sorted(found, key=ipaddress.IPv6Address)
+
+
+def own_addresses() -> list[str]:
+    """Every address a process of this container can connect from (read at the start)."""
+    found: list[str] = []
+    for path, read in (("/proc/net/fib_trie", own_ipv4), ("/proc/net/if_inet6", own_ipv6)):
+        with contextlib.suppress(OSError):
+            found.extend(read(Path(path).read_text(encoding="ascii", errors="replace")))
+    return found
+
+
+def local_addresses() -> str:
+    """Caddy's `BRIEVIE_LOCAL_ADDRESSES`: loopback and the container's own addresses, as
+    ranges. A request from one of them comes from a process inside, which Caddy treats as
+    the public route, never as home (review of PR #74, runtime L2)."""
+    own = [ipaddress.ip_network(address) for address in own_addresses()]
+    return " ".join([*LOOPBACK, *(str(net) for net in own if not net.network_address.is_loopback)])
+
+
 def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
     """What the nine-service file derived from another setting: the public name Caddy
-    matches (a name that resolves nowhere while unset), and intake's scan group."""
+    matches (a name that resolves nowhere while unset), and intake's scan group; and for
+    Caddy the addresses a process inside can connect from (`local_addresses`)."""
     if process == "caddy":
         public = environ.get("BRIEVIE_PUBLIC_HOSTNAME", "").strip()
-        return {"BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET}
+        return {
+            "BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET,
+            "BRIEVIE_LOCAL_ADDRESSES": local_addresses(),
+        }
     if process == "intake":
         return {SCAN_GID: environ.get(SCAN_GID, "").strip() or SCAN_GID_DEFAULT}
     return {}
@@ -295,6 +366,7 @@ def fixed_environment(process: str, environ: Mapping[str, str]) -> dict[str, str
     if process in NO_FIXED:
         return {}
     fixed = {name: environ[name] for name in IMAGE_NAMES if name in environ}
+    fixed.update(IMAGE_VALUES)
     fixed[STRICT_FLAG] = "true"
     fixed.update(placement.file_variables(process))
     fixed.update(FIXED_VALUES.get(process, {}))
@@ -419,6 +491,7 @@ def read_environment(
 
 
 PARSER_SOCKETS = "parser"
+KEEPER_HOME = "keeper-home"
 # The directories of /run/brievie a service needs and may not make itself (the supervisor
 # and the run scripts keep no CAP_CHOWN): name, owner, group, mode (spec S 4, S 5.1).
 RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
@@ -432,17 +505,26 @@ RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
     ("ca", ids.CADDY, ids.CADDY, 0o755),
     # Caddy's own configuration directory (its autosave).
     ("caddy-config", ids.CADDY, ids.CADDY, 0o700),
+    # The keeper's HOME (restic's cache) and the parser's temporary files, each its own: in
+    # the shared /tmp any uid could make the name first (review of PR #74, runtime L1).
+    (KEEPER_HOME, ids.KEEPER, ids.KEEPER, 0o700),
+    ("parser-tmp", ids.PARSER, ids.PARSER, 0o700),
 )
 
 
 def make_socket_directories(
-    root: Path = RUN_ROOT, *, chown: Callable[[int, int, int], None] = os.fchown
+    root: Path = RUN_ROOT,
+    *,
+    chown: Callable[[int, int, int], None] = os.fchown,
+    only: frozenset[str] | None = None,
 ) -> None:
-    """The directories of `RUN_DIRECTORIES` under `root`, each with its owner, group and
-    mode. Made here, as the supervisor and the run scripts keep no `CAP_CHOWN`. A link or
-    anything but a directory there is refused."""
+    """The directories of `RUN_DIRECTORIES` under `root` (or those named in `only`), each
+    with its owner, group and mode. Made here, as the supervisor and the run scripts keep no
+    `CAP_CHOWN`. A link or anything but a directory there is refused."""
     root.mkdir(mode=0o755, parents=True, exist_ok=True)
     for name, uid, gid, mode in RUN_DIRECTORIES:
+        if only is not None and name not in only:
+            continue
         directory = root / name
         with contextlib.suppress(FileExistsError):
             directory.mkdir(mode=0o700)
@@ -867,13 +949,32 @@ def wants_auto_init(environ: Mapping[str, str]) -> bool:
     return environ.get("BRIEVIE_BACKUP_AUTO_INIT", "").strip().lower() in _TRUE
 
 
-def backup(environ: Mapping[str, str], outcome: str, *, run: RunAs = run_as) -> bool:
+def _keeper_home() -> None:
+    make_socket_directories(only=frozenset({KEEPER_HOME}))
+
+
+def backup(
+    environ: Mapping[str, str],
+    outcome: str,
+    *,
+    run: RunAs = run_as,
+    home: Callable[[], None] = _keeper_home,
+) -> bool:
     """The keeper's phase (S 6.2 phase 2): for an update or an adoption the emergency
     back-up and its check; first the back-up folder's own preparation when
     BRIEVIE_BACKUP_AUTO_INIT says so. Its sessions may write while the database is frozen
     (`BRIEVIE_INIT_WRITABLE`, for this call only). When it fails, `init` lifts the freeze
-    (the keeper has no superuser password); True when it passed."""
+    (the keeper has no superuser password); True when it passed. The keeper's HOME (restic's
+    cache) is made first: the other run directories come only after the phases."""
     extra = {"BRIEVIE_INIT_WRITABLE": "true"}
+    try:
+        home()
+    except OSError as error:
+        print(
+            f"brievie entry: the keeper's home not made ({type(error).__name__})", file=sys.stderr
+        )
+        run("init", [*PHASE_ARGV, "check", "--thaw"], environ)
+        return False
     if "BRIEVIE_BACKUP_AUTO_INIT" in environ:
         extra["BRIEVIE_BACKUP_AUTO_INIT"] = environ["BRIEVIE_BACKUP_AUTO_INIT"]
     if run("keeper", [*PHASE_ARGV, "backup"], environ, extra_env=extra) == 0:
@@ -1004,6 +1105,20 @@ def ownership_of_every_tree() -> bool:
     return ownership_step(every_tree=True)
 
 
+def idle_forever() -> None:
+    """PID 1 without the supervisor: waits until the container is stopped. An exit would let
+    `restart: unless-stopped` start the container again, and each round would repeat the
+    check and the emergency back-up (review of PR #74, lifecycle L3)."""
+
+    def stop(signum: int, _frame: object) -> None:
+        raise SystemExit(0)
+
+    signal.signal(signal.SIGTERM, stop)
+    signal.signal(signal.SIGINT, stop)
+    while True:
+        signal.pause()
+
+
 @dataclass(frozen=True)
 class Steps:
     """What `main` does, as functions (tests replace them)."""
@@ -1020,6 +1135,8 @@ class Steps:
     ownership: Callable[[], bool] = ownership_step
     wipe_legacy_keys: Callable[[str], None] = legacy_step
     forget_wiped: Callable[[], None] = forget_wiped_marker
+    no_new_privs: Callable[[], None] = set_no_new_privs
+    idle: Callable[[], None] = idle_forever
     drop_capabilities: Callable[[frozenset[int]], None] = drop_capabilities
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve
     execvpe: Callable[[str, list[str], dict[str, str]], None] = os.execvpe
@@ -1049,8 +1166,26 @@ def one_off(argv: Sequence[str], environ: Mapping[str, str], state: str, steps: 
 
 def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = None) -> int:
     """The start of the container (S 3.7). With arguments (a one-off command): the same
-    checks and key step, then the command instead of the supervisor."""
+    checks and key step, then the command instead of the supervisor.
+
+    A start that cannot go on writes its word and idles (`Steps.idle`) rather than exit, so
+    Docker does not restart it in a loop; an unexpected error does the same with
+    `failed:entry`. A one-off command ends with its code (1 for an unexpected error)."""
     steps = steps or Steps()
+    try:
+        return _start(argv, environ, steps)
+    except Exception as error:  # noqa: BLE001 - reported by type; never a value
+        print(f"brievie entry: stopped by {type(error).__name__}", file=sys.stderr)
+        if argv:
+            return 1
+        with contextlib.suppress(Exception):
+            steps.write_state(f"{start_state.FAILED}entry")
+        print("brievie entry: failed:entry; no service starts", file=sys.stderr)
+        steps.idle()
+        return 1
+
+
+def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int:
     command: oneoff.OneOff | None = None
     if argv:
         try:
@@ -1058,6 +1193,15 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
         except oneoff.OneOffError as error:
             print(str(error), file=sys.stderr)
             return 2
+    try:
+        steps.no_new_privs()
+    except OSError as error:
+        print(f"brievie entry: no_new_privs could not be set: {error}", file=sys.stderr)
+        if argv:
+            return 1
+        steps.write_state(f"{start_state.FAILED}capabilities")
+        steps.idle()
+        return 1
     refusal = steps.revision_refusal(compose_revision(environ), accepted_revisions())
     if refusal:
         steps.say(refusal, environ)
@@ -1110,8 +1254,12 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
     try:
         steps.drop_capabilities(SUPERVISOR_CAPABILITIES)
     except OSError as error:
-        # Technical, for the container log; no value of any setting is in it.
+        # Technical, for the container log; no value of any setting is in it. Never the
+        # supervisor with capabilities it should not have: the state says so, and PID 1
+        # idles (an exit would restart the container and repeat the back-up).
         print(f"brievie entry: capabilities could not be dropped: {error}", file=sys.stderr)
+        steps.write_state(f"{start_state.FAILED}capabilities")
+        steps.idle()
         return 1
     steps.execve(SUPERVISOR, [SUPERVISOR], supervisor_environment(environ))
     return 1  # pragma: no cover (execve does not return)

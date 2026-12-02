@@ -106,3 +106,28 @@ def test_selfhost_moves_a_wrapper_install() -> None:
         "BRIEVIE_PUBLIC_HOSTNAME",
     ):
         assert words in MOVING, words
+
+
+WRAPPER_WAY_BACK = [
+    "docker compose -f deploy/.move/docker-compose.yml stop brievie",
+    "docker compose -f deploy/.move/docker-compose.yml run --rm brievie ownership --legacy",
+    "docker compose -f deploy/.move/docker-compose.yml down",
+    "./brievie start",
+]
+
+
+def test_selfhost_writes_the_way_back_of_a_wrapper_install() -> None:
+    """After the first start of the new file the documents belong to the new users, so
+    `./brievie start` alone cannot serve them (review of PR #74, lifecycle L4). The lines
+    are one fenced block, as the job two-adopt types them."""
+    wrapper = MOVING.split("### From a `./brievie` install", 1)[1]
+    blocks = [
+        "\n".join(line.strip() for line in b.strip().splitlines())
+        for b in wrapper.split("```")[1::2]
+    ]
+    assert "\n".join(WRAPPER_WAY_BACK) in blocks
+    job = (ROOT / ".github" / "workflows" / "ci.yml").read_text().split("\n  two-adopt:\n", 1)[1]
+    job = job.split("\n  # ", 1)[0]
+    for line in WRAPPER_WAY_BACK:
+        typed = line.replace("docker compose -f deploy/.move/docker-compose.yml", "$COMPOSE")
+        assert typed in job, typed

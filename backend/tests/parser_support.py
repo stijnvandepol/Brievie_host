@@ -6,9 +6,11 @@ Fakes run in the server's forked child with the file on stdin and the answer fil
 as the real launch does, and end with `os._exit`.
 """
 
+import errno
 import json
 import os
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -59,6 +61,39 @@ def _fork_and_sleep(request: server.Request) -> None:
     os._exit(0)
 
 
+def _inspect(request: server.Request) -> None:
+    """What a child taken over by a file would try against the server, its parent: list its
+    descriptors (the files of every request in flight) and attach to it."""
+    import ctypes
+
+    parent = os.getppid()
+    try:
+        os.listdir(f"/proc/{parent}/fd")
+        descriptors = "listed"
+    except OSError as error:
+        descriptors = errno.errorcode.get(error.errno or 0, "?")
+    try:
+        with open(f"/proc/{parent}/environ", "rb") as handle:
+            handle.read(1)
+        environment = "read"
+    except OSError as error:
+        environment = errno.errorcode.get(error.errno or 0, "?")
+    libc = ctypes.CDLL(None, use_errno=True)
+    attached = libc.ptrace(16, parent, None, None)  # PTRACE_ATTACH
+    ptrace = "attached" if attached == 0 else errno.errorcode.get(ctypes.get_errno(), "?")
+    _answer({"ok": True, "fd": descriptors, "environ": environment, "ptrace": ptrace})
+
+
+def _leave_group(request: server.Request) -> None:
+    """Moves itself into its parent's process group (a group leader may), writes its pid to
+    the file the body names, then sleeps: the timeout must still end it (PR #74, M2)."""
+    target = sys.stdin.buffer.read().decode()
+    os.setpgid(0, os.getpgid(os.getppid()))
+    Path(target).write_text(str(os.getpid()))
+    time.sleep(120)
+    os._exit(0)
+
+
 def _refused(family: int) -> bool:
     try:
         socket.socket(family, socket.SOCK_STREAM).close()
@@ -85,6 +120,8 @@ FAKES: dict[str, Callable[[server.Request], None]] = {
     "sleep": _sleep,
     "fork_and_sleep": _fork_and_sleep,
     "sockets": _sockets,
+    "inspect": _inspect,
+    "leave_group": _leave_group,
     "real": server.launch,
 }
 
@@ -104,6 +141,15 @@ def main(socket_path: str, fake: str) -> None:
 @contextmanager
 def start(socket_path: Path, fake: str = "real") -> Iterator[Path]:
     """A server at `socket_path` until the block ends; the path once it listens."""
+    with start_process(socket_path, fake) as (path, _process):
+        yield path
+
+
+@contextmanager
+def start_process(
+    socket_path: Path, fake: str = "real"
+) -> Iterator[tuple[Path, "subprocess.Popen[bytes]"]]:
+    """As `start`, with the server's process."""
     code = (
         f"import sys; sys.path.insert(0, {str(BACKEND)!r});"
         f" from tests.parser_support import main; main({str(socket_path)!r}, {fake!r})"
@@ -113,11 +159,11 @@ def start(socket_path: Path, fake: str = "real") -> Iterator[Path]:
     )
     try:
         deadline = time.monotonic() + 30
-        while not socket_path.exists():
+        while not (socket_path.exists() and stat.S_ISSOCK(socket_path.lstat().st_mode)):
             if process.poll() is not None or time.monotonic() > deadline:
                 raise AssertionError("the test parser did not start")
             time.sleep(0.05)
-        yield socket_path
+        yield socket_path, process
     finally:
         process.kill()
         process.wait()

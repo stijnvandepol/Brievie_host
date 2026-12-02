@@ -14,8 +14,9 @@ refuses) raises and leaves the root as it was, so the next start walks the tree 
 entry already right is then a no-op. `entry` starts no service while a pass has not finished.
 
 `legacy` is the way back (S 7.5): the documents and the authority copy as the old form left
-them (10001, directories `0700`, files `0600`). Run as a one-off: `docker compose run --rm
-brievie ownership --legacy` (`apps.installer.oneoff`).
+them (10001; the documents' directories `0755`, the authority's `0700`; files `0600`), and
+Caddy's data back to root. Run as a one-off: `docker compose run --rm brievie ownership
+--legacy` (`apps.installer.oneoff`).
 
 Pure standard library and `apps.backup.safepaths`; never prints a path or a file name.
 """
@@ -69,11 +70,17 @@ FIXED_ROOTS = tuple(rule.root for rule in PLAN)
 
 # The old form's owner and modes (uid, gid, directories, files), for the roots whose owner
 # changes. 0600: the authority copy holds the CA's private key (caddy-publish-root.sh). The
-# back-up config is the keeper's (10001) in both forms; the vault and Caddy's data are read
-# by root in the old form.
+# documents' directories 0755, as the old form made them (storage.py, by the umask): the
+# space check of a later move counts the tree as `init` (review of PR #74, lifecycle L7).
+# Caddy's data goes back to root, the old Caddy's own: what the old form writes there
+# afterwards (its Caddy, a restore of the authority) is root's, and a later move must walk
+# the tree again rather than skip a root that still looks like the new form's (review of
+# PR #74: a move after the old form's way back found Caddy unable to read its own CA).
+# The back-up config is the keeper's (10001) in both forms; the vault is root's in both.
 LEGACY: dict[Path, tuple[int, int, int, int | None]] = {
-    DOCUMENTS: (ids.KEEPER, ids.KEEPER, 0o700, 0o600),
+    DOCUMENTS: (ids.KEEPER, ids.KEEPER, 0o755, 0o600),
     AUTHORITY: (ids.KEEPER, ids.KEEPER, 0o700, 0o600),
+    CADDY_DATA: (0, 0, 0o700, None),
 }
 
 

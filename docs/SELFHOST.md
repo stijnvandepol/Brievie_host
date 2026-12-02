@@ -917,7 +917,7 @@ services:
       # - /volume1/scans/brievie:/scan # <-- your scan folder
     networks: [default, db]
     read_only: true
-    tmpfs: ["/run:exec,mode=0755", "/tmp:mode=1777"]
+    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
     security_opt: ["no-new-privileges:true"]
@@ -1397,9 +1397,27 @@ see a volume that is not mounted.
   ```
 
   and then put the old file back and start it with `docker compose up -d --remove-orphans`.
-- **After the migrations:** restore `pre-update-<version>` with the old file and the old version
-  (section 24, "The nine-service file", Updating). The old file fills the four key volumes
-  again; a later move with the moving variant empties them again.
+- **After the migrations began** (the move failed halfway: `docker compose logs brievie` says
+  "Het bijwerken is halverwege mislukt" and prints these lines with your version): there is no
+  two-container image of your old version, so you go back with the old file. With the new
+  file still in place, stop it and give the documents back to the old form's owner:
+
+  ```
+  docker compose stop brievie
+  docker compose run --rm brievie ownership --legacy
+  ```
+
+  Then put the old file with the old version back and restore the back-up the move made
+  (`update-backup` is the volume of that back-up; use your own back-up folder instead if you
+  set `BRIEVIE_BACKUP_DIR`):
+
+  ```
+  BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin python manage.py restore_install pre-update-<version> --replace
+  docker compose up -d --remove-orphans
+  ```
+
+  The old file fills the four key volumes again; a later move with the moving variant empties
+  them again.
 
 ### From a `./brievie` install
 
@@ -1424,6 +1442,18 @@ see a volume that is not mounted.
 7. Print the recovery sheet again (**Account, Herstelblad**). Keep `deploy/.env` until then
    (it holds every key), then remove it. The line `BRIEVIE_ADOPT_VERSION` may go after the first
    good start.
+
+**The way back.** Before the first start of the new file nothing changed but the vault (which
+`./brievie` does not use): `./brievie start` as before. After it, the documents belong to the
+new users, so first give them back to the old one, then take the new containers down (**never
+`-v`**) and start the old way, from this folder:
+
+```
+docker compose -f deploy/.move/docker-compose.yml stop brievie
+docker compose -f deploy/.move/docker-compose.yml run --rm brievie ownership --legacy
+docker compose -f deploy/.move/docker-compose.yml down
+./brievie start
+```
 
 After the move `./brievie start` and `./brievie stop` refuse in this folder: the containers
 belong to the new file. Use `docker compose -f deploy/.move/docker-compose.yml ...`, or move the

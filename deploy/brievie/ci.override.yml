@@ -9,6 +9,9 @@ services:
       BRIEVIE_VPN_HOSTNAME: ${BRIEVIE_VPN_HOSTNAME:-}
       BRIEVIE_PUBLIC_HOSTNAME: ${BRIEVIE_PUBLIC_HOSTNAME:-}
       BRIEVIE_PUBLIC_WEB: ${BRIEVIE_PUBLIC_WEB:-false}
+      # Empty: the start's default (127.0.0.1/32). two-stack sets another to prove a process
+      # inside stays public when the user trusts a proxy of their own.
+      BRIEVIE_TRUSTED_PROXIES: ${BRIEVIE_TRUSTED_PROXIES:-}
       # Planted by two-stack only (empty elsewhere): two-check.sh asserts each reaches only
       # its own process.
       BRIEVIE_SETUP_TOKEN: ${PLANTED_TOKEN:-}

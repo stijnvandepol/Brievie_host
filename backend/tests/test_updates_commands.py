@@ -175,6 +175,26 @@ def test_preflight_with_fallback_needs_data_plus_reserve(
     assert found.free_bytes == 10 * 4096
 
 
+@pytest.mark.skipif(os.geteuid() == 0, reason="root reads every directory")
+def test_a_documents_root_that_cannot_be_listed_is_an_error_never_zero(tmp_path: Path) -> None:
+    """After `ownership --legacy` the root could be 0700 of another uid: counting it as
+    empty would let the update start on a disk that cannot hold the back-up (review of PR
+    #74, lifecycle L7). A subdirectory that cannot be read (a disk's `lost+found`) is not."""
+    root = tmp_path / "documents"
+    (root / "ws").mkdir(parents=True)
+    (root / "ws" / "page.sealed").write_bytes(b"x" * 3000)
+    (root / "lost+found").mkdir(mode=0o000)
+    assert services._tree_bytes(tmp_path / "not-made-yet") == 0
+    try:
+        assert services._tree_bytes(root) == 3000
+        root.chmod(0o000)
+        with pytest.raises(PermissionError):
+            services._tree_bytes(root)
+    finally:
+        root.chmod(0o755)
+        (root / "lost+found").chmod(0o755)
+
+
 def test_preflight_with_a_destination_needs_the_reserve_only(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:

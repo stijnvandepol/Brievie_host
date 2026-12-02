@@ -185,6 +185,38 @@ def test_move_refuses_a_value_it_cannot_write_safely(mover: Install, line: str) 
     assert_untouched(mover, before)
 
 
+def test_a_name_of_digits_only_stays_a_name(tmp_path: Path) -> None:
+    """`COMPOSE_PROJECT_NAME=2024` is a valid project, but unquoted YAML reads it as a number
+    (review of PR #74, lifecycle L6)."""
+    install = Install(tmp_path)
+    install.write_env(env("COMPOSE_PROJECT_NAME=2024\n"))
+
+    result = install.run("move")
+
+    assert result.returncode == 0, result.stderr
+    assert '\nname: "2024"\n' in "\n" + moved(install).read_text()
+
+
+# (A colon is refused the same way; it cannot be tried here, as the fake docker's folder,
+# beside the install, would then break PATH.)
+@pytest.mark.parametrize("folder", ["with$dollar", "with`tick", 'with"quote'])
+def test_move_refuses_a_folder_it_cannot_print_safely(tmp_path: Path, folder: str) -> None:
+    """The printed commands hold this folder's path in double quotes: a `$`, a backquote or a
+    `"` would be read by the user's shell, a `:` breaks `-v` (lifecycle L6)."""
+    (tmp_path / folder).mkdir()
+    install = Install(tmp_path / folder)
+    install.write_env(env())
+    before = digest(install.dotenv)
+
+    result = install.run("move")
+
+    assert result.returncode == 1
+    assert "map van deze installatie" in result.stderr
+    assert "Er is niets veranderd." in result.stderr
+    assert not moved(install).parent.exists()
+    assert_untouched(install, before)
+
+
 def test_move_takes_no_extra_words(mover: Install) -> None:
     result = mover.run("move", "--now")
 
@@ -205,7 +237,8 @@ def test_the_written_file_differs_from_the_users_file_only_in_marked_lines(
     template = TEMPLATE.read_text().splitlines()
     for line in difflib.ndiff(template, written):
         if line.startswith(("- ", "+ ")):
-            assert "# <--" in line, line
+            # The project's name is always written, quoted (review of PR #74, lifecycle L6).
+            assert "# <--" in line or line[2:].startswith("name: "), line
     # Exactly one line more than the user's file: the version that is taken over.
     assert len(written) == len(template) + 1
     adopt = [line for line in written if "BRIEVIE_ADOPT_VERSION" in line]
@@ -229,7 +262,7 @@ def test_the_written_file_holds_this_installations_values(mover: Install) -> Non
 
     assert result.returncode == 0, result.stderr
     text = moved(mover).read_text()
-    assert "name: brievie\n" in text
+    assert 'name: "brievie"\n' in text
     assert f"    image: ghcr.io/stijnvandepol/brievie:{FILE_VERSION} # <--" in text
     assert '      BRIEVIE_HOSTNAME: "nas.local" # <--' in text
     assert '      BRIEVIE_HTTPS_PORT: "8443" # <--' in text
@@ -260,7 +293,7 @@ def test_another_installation_keeps_its_own_name_and_so_its_volumes(tmp_path: Pa
     result = install.run("move")
 
     assert result.returncode == 0, result.stderr
-    assert "\nname: thuis2\n" in "\n" + moved(install).read_text()
+    assert '\nname: "thuis2"\n' in "\n" + moved(install).read_text()
 
 
 def test_no_secret_of_deploy_env_reaches_the_file_or_the_screen(mover: Install) -> None:
@@ -432,3 +465,13 @@ def test_update_to_a_version_with_the_wrappers_compose_file_goes_on(
     update_install.run("update", "0.3.0")
 
     assert update_install.has("update_preflight")
+
+
+def test_update_checks_out_the_new_version_readable_for_the_image() -> None:
+    """The wrapper runs with umask 077; a checkout under it leaves the changed files `0600`,
+    and the image a later `./brievie start` builds from them cannot read them (found by CI
+    job two-adopt while proving the way back of review PR #74, lifecycle L4)."""
+    script = (Path(__file__).resolve().parents[2] / "brievie").read_text()
+    assert (
+        '(umask 022 && quietly git -C "${here:?}" -c advice.detachedHead=false checkout' in script
+    )

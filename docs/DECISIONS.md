@@ -4225,3 +4225,177 @@ release after removes them (plan T14, after O4).
   is published as `ghcr.io/<owner>/brievie:X.Y.Z`, never `latest` (plan T11), and SELFHOST says
   so; a manual run of the release workflow (`workflow_dispatch`) proves its scan before the
   first tag.
+
+### Review fixes of PR #74 (two containers, 2026-12-02)
+
+Two security reviews of PR #74 (runtime isolation; lifecycle and supply chain) found four
+medium and twelve low findings. What was decided, finding by finding:
+
+- **The parser runs one child at a time, and is undumpable** (runtime M1). The parser and
+  its children share uid 10006. An exec makes a process dumpable again, so a second child
+  (a Python child until its own `prctl`, Tesseract always) is a sibling whose
+  `/proc/<pid>/fd/0` holds another member's letter; read-level ptrace access is all that
+  needs, and Yama does not restrict it. No construction with two children closes that, so
+  `MAX_CHILDREN` is 1. The server makes itself undumpable before it binds (its descriptors
+  hold every request's files), `parsers.set_limits` makes each Python child undumpable
+  before it reads, and both filter modes refuse `ptrace`, `process_vm_readv`,
+  `process_vm_writev` and `pidfd_getfd` (numbers from Linux v6.12's `syscall_64.tbl` and
+  `asm-generic/unistd.h`; the selftest calls each by number with arguments that fail with
+  another error unfiltered). The cost is throughput: a second request waits up to
+  `client.QUEUE_WAIT` (120 s) behind the first, then is "busy" (an upload is refused, a scan
+  is retried by the pipeline).
+- **The parser kills a child by its pid, not only its group** (runtime M2). The child is a
+  process group leader, not a session leader, so it may `setpgid` itself into its parent's
+  group; `killpg` then finds no group and the child outlives its timeout, holding the one
+  slot. `_kill` now sends `SIGKILL` to the pid, then the group, on every path before the
+  child is reaped; after `waitpid` reaped it only the group (the pid may be another
+  process's by then). The child cannot fork (`RLIMIT_NPROC` 0), so its pid is all of it.
+- **A version only `./brievie update` wrote is taken over, in the two-container form**
+  (lifecycle M1). SELFHOST 24a has every wrapper user run `./brievie update` first; that
+  writes a `ServerUpdate` row and never `updates_installedversion` (only `prepare_server`
+  writes that). The gate read the row's target as installed, so the move was `same`: no
+  `pre-adopt` back-up, and no adoption mark, so `old_key_copies` stayed for ever.
+  `prepare.read_state` now says whether the version was recorded; on layout `two` a derived
+  one with data is an adoption (`BRIEVIE_ADOPT_VERSION` equal to the image), and the derived
+  version still judges the downgrade and the jump. The nine-service `init` is unchanged. A
+  wrapper-made back-up restored on the two-container form is therefore an adoption too, as
+  one without any update row already was. CI: `two-adopt` now installs a throwaway release,
+  runs `./brievie update` to the next, moves, and asserts `pre-adopt-<next>` and an empty
+  `_legacy_codes`; `update-releases.py` bumps the image line of the two-container files so
+  `move` accepts the updated install.
+- **A failed first move prints the old file's way back** (lifecycle M2). After a migration
+  fails halfway, `way_back` printed the two-container restore "with the previous version";
+  for data of a version before `gate.FIRST_TWO_CONTAINER_VERSION` (0.6.0, moved here from
+  `apps.access.status`, which keeps the name) no two-container image of that version
+  exists, so the line could not be typed. Such data now gets the old form's way back,
+  `prepare.old_form_way_back`: with the new file `stop brievie` and `run --rm brievie
+  ownership --legacy` (the move had given the trees to the new users), then with the old
+  file the old `admin` restore of `pre-update-X.Y.Z` from `update-backup` and `up -d
+  --remove-orphans`. SELFHOST 24a holds the same lines (a test compares them). The version
+  is the criterion because it is what decides whether a two-container image exists; in CI
+  every throwaway release is 0.5.x, so `two-update` (two to two) now prints the old form's
+  lines too, which only it can reach. CI: `update-releases.py --layout two` adds a
+  `broken` release (the failing code, reachable from the installed one) and `two-switch`
+  moves into it from the nine-service form, finds every printed line in the log and types
+  them.
+- **`entry` sets `no_new_privs` first** (runtime L4). It was set only inside
+  `drop_capabilities`, after `prepare_server --phase check` (uid `init`) and `--phase
+  backup` (the keeper) had run; a compose file without `no-new-privileges` (a NAS interface
+  that drops the line) left those two without it. `main` now sets it right after reading a
+  one-off's words, before the revision check; a refusal of the kernel starts nothing.
+- **The layout of every process comes from the image** (runtime L5). `fixed_environment`
+  copied `BRIEVIE_LAYOUT` and `BRIEVIE_IN_CONTAINER` from the container's environment, so a
+  pasted `BRIEVIE_LAYOUT: services` started the two-container form with the api, the worker
+  and intake parsing a stranger's file in a child of their own again. Both are now written
+  with the image's values (`entry.IMAGE_VALUES`, and `oneoff.FIXED` for a one-off); the
+  parser gets neither, as before.
+- **What the api reads from the parser's directory** (runtime L3). The parser owns
+  `/run/brievie/parser`, so a child taken over by a file could unlink `parser.sock` (the
+  server listened on, and nobody reached, a name that was gone) or put a link to a key the
+  api may read at `state`. `client.state` now opens without following a link, needs a
+  regular file of the parser's uid and returns only `ready`, `unfiltered` or `unavailable`
+  (else ""); the server compares its socket's name with what it bound on every turn of its
+  loop and stops when it changed, so s6 starts it again and it binds anew (a start removes
+  whatever but a directory stands at the name, so a planted file cannot stop that).
+- **Own temporary places, and both tmpfs mounts bounded** (runtime L1). No service had a
+  `HOME`, so restic's cache was `/tmp/.cache/restic` in the one `/tmp` (1777) every uid
+  writes, where any uid could make the directory first; and neither tmpfs had a size, so a
+  parser child taken over by a file could fill memory. `entry` now makes
+  `/run/brievie/keeper-home` (keeper, `0700`; the keeper's fixed `HOME`) and
+  `/run/brievie/parser-tmp` (parser, `0700`; the parser's `tempfile` directory), and both
+  two-container files mount `/run` with `size=2g` and `/tmp` with `size=512m` (uploads are at
+  most 32 MB each; restic's cache, now under `/run`, is the largest user). Accepted: a
+  hijacked parser child can still write the shared `/tmp` up to its size until the container
+  restarts, which can refuse uploads in the meantime; only a separate `/tmp` per uid would
+  close that, a change of the image's mounts beyond this review.
+- **Every local source address is public, not only 127.0.0.1** (runtime L2). The spec and
+  `isolation-two` covered `https://127.0.0.1:8443` only; a process inside the container that
+  connected from `127.0.0.2`, `::1` or the container's own address was not in the trusted
+  list and so became private (home), and with `BRIEVIE_TRUSTED_PROXIES` set to the user's
+  proxy even 127.0.0.1 did. `entry` now derives `BRIEVIE_LOCAL_ADDRESSES` for Caddy
+  (`127.0.0.0/8 ::1/128` plus the container's own addresses from `/proc/net/fib_trie` and
+  `/proc/net/if_inet6`, read at the start; the container cannot set it) and the Caddyfile's
+  `@local` (after `@direct`, default `127.0.0.0/8` for the nine-service Caddy) sets the route
+  public with `via proxy`, as for 127.0.0.1. `isolation-two` tries each source, and
+  `two-stack` repeats it with `BRIEVIE_TRUSTED_PROXIES` set. Accepted: a process that goes out
+  through the host to a published port arrives from Docker's gateway, like a home device may,
+  and stays private; an address added to the container after the start (`docker network
+  connect`) counts from the next start.
+- **The wipe refuses a role directory that is the vault** (lifecycle L1). SELFHOST 24a has
+  the user add four volume lines by hand; one wrong line (`- secrets:/legacy-keys/api`)
+  mounts the vault a second time, and the wipe would remove all eight keys from the only
+  vault (the next start then refuses `data_without_keys`). `legacy_keys.wipe` now compares
+  device and inode of the vault with every mounted role directory first and raises before
+  anything is emptied; `entry` says one line and tries again at the next start.
+- **The space check never counts an unreadable documents root as empty** (lifecycle L7).
+  `ownership --legacy` wrote the documents' directories `0700` (stricter than the old form,
+  whose `storage.py` made them by the umask, `0755`), so a later move's check, as `init`,
+  could not list the root; `os.walk` swallowed the error and `_tree_bytes` returned 0, which
+  could let an update start on a disk that cannot hold its back-up. The legacy directories
+  are `0755` again (files stay `0600`, all sealed), and a root that cannot be listed now
+  raises: the check says so and stops (`failed:check`, nothing changed). A subdirectory that
+  cannot be read (a disk's `lost+found`) still counts as empty.
+- **`./brievie move` quotes the name and refuses a folder it cannot print** (lifecycle L6).
+  The project's name is written as `name: "<name>"`: a valid name of digits only (2024) was a
+  number in YAML. The printed steps hold the install's folder in double quotes and in `-v`;
+  a folder with `$`, a backquote, `"`, `:` or `#` (outside the set `move` already allows for
+  the back-up and scan folders) is refused before anything is written.
+- **`entry` idles instead of exiting** (lifecycle L3). A refusal already left the supervisor
+  up with no service, but a capability that could not be dropped (after the check, the
+  emergency back-up and the ownership pass) and any unexpected error ended `entry` with 1;
+  with `restart: unless-stopped` that looped, each round making another `pre-update` back-up
+  while the database stayed frozen. Now such a start writes `failed:capabilities` or
+  `failed:entry` and PID 1 waits (`entry.idle_forever`, which ends on `SIGTERM`) without
+  ever starting s6 with capabilities it should not have. A one-off command still ends with
+  its code.
+- **No version tag before all three images are out** (lifecycle L2). Each publish job tagged
+  its own digest with the version as soon as it was scanned, so a failing `publish-brievie`
+  (its registry scan, a build on QEMU) left `brievie-backend:X.Y.Z` and `brievie-proxy:X.Y.Z`
+  public and tagged without `brievie:X.Y.Z` or a GitHub release, and a re-run moved those
+  tags to new digests. The publish jobs now only push and scan by digest (rights `contents:
+  read`, `packages: write`); the new job `publish-tags`, which needs all three, tags each
+  digest, reads the tag back against it and attests it (the only job with `id-token` and
+  `attestations`), and `release` needs it. Unchanged and recorded before: the release attaches
+  only the nine-service compose file.
+- **The wrapper's move has a written way back** (lifecycle L4). After the first start of the
+  new file the documents belong to `10002:10010`, so `./brievie start` refuses (its
+  containers' check) or, with the new containers removed, the old api cannot read a page.
+  SELFHOST 24a now writes the four lines (`stop brievie`, `run --rm brievie ownership
+  --legacy`, `down`, `./brievie start`; never `-v`) and `two-adopt` types them after the
+  move and checks the old server answers with the same pages.
+- **Ruling: the key step runs without the socket filter where the kernel has none** (spec
+  S 3.7). The spec promised "enforced by the kernel"; the code (`entry.key_step`) runs the
+  key step without the filter when the kernel refuses it, and says so once. The spec now says
+  what the code does, and the code stays: the key step runs only Brievie's own
+  `init_secrets` on the vault and opens no socket, so the filter is depth there; refusing
+  would leave a server on such a kernel unable to start at all. The parser, which parses a
+  stranger's file, keeps refusing without the filter (`WITHOUT_FILTER = "refuse"`, O3), so
+  there only reading stops, and the status page says it.
+- **Accepted: a restore typed during the ownership pass** (lifecycle L5). `restore_install`
+  refuses while any role or the superuser holds a database session; during `entry`'s
+  ownership pass (minutes on a large tree) nobody does, so a `restore_install --replace`
+  typed then without `docker compose stop brievie` runs beside the pass, and `init-migrate`
+  follows on a database being replaced. The documented three lines start with `stop`, so this
+  needs a user who skips it. A real guard needs a lock both containers see while one of
+  them may be gone: a mark in `/run` is invisible to the one-off container, a mark in the
+  database or a volume stays after a power cut and would then block the very restore that is
+  the way out, and a `flock` would have to be held by PID 1 across the exec of s6 (every
+  service would inherit the descriptor). That is a design of its own, not a fix of this
+  review.
+- **CLAUDE.md now says what the code does**: the restore and `placement.secure_vault` also
+  hand trees to their owners (not only `apps.installer.ownership`), and in the two-container
+  form the key step comes before the gate (it gives the vault to root and writes
+  PostgreSQL's password; the gate comes before any other change).
+- **`ownership --legacy` gives Caddy's data back to root** (found by CI while proving
+  lifecycle M2). After the old form's way back, the old Caddy (root) and the old `admin`
+  restore of the authority write root-owned files into `caddy-data`, while its root still
+  belonged to uid 10005 from the move; the next move's ownership pass skipped that root as
+  already right, and the new Caddy could not read its own CA. The legacy plan now sets
+  `caddy-data` to `0:0 0700` (files keep their modes), so a later move walks the tree again.
+- **`./brievie update` checks the new version out with umask 022** (found by CI while
+  proving lifecycle L4). The wrapper runs with umask 077, so the files its checkout changed
+  were `0600`; the update itself builds from `git archive` and was fine, but a later
+  `./brievie start` (the way back to `./brievie`) rebuilt the image from the working tree,
+  and the api could not read `/app/pyproject.toml` (health 500). The checkout now runs in a
+  subshell with umask 022.
+

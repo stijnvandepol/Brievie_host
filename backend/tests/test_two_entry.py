@@ -9,6 +9,8 @@ import dataclasses
 import inspect
 import os
 import stat
+import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -117,6 +119,12 @@ class Recorder:
         def forget() -> None:
             self.calls.append("forget_wiped")
 
+        def no_new_privs() -> None:
+            self.calls.append("no_new_privs")
+
+        def idle() -> None:
+            self.calls.append("idle")
+
         def drop(keep: frozenset[int]) -> None:
             assert keep == entry.SUPERVISOR_CAPABILITIES
             self.calls.append("drop_capabilities")
@@ -141,6 +149,8 @@ class Recorder:
             ownership=ownership,
             wipe_legacy_keys=legacy,
             forget_wiped=forget,
+            no_new_privs=no_new_privs,
+            idle=idle,
             drop_capabilities=drop,
             execve=execve,
             execvpe=execve,
@@ -163,6 +173,7 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
     recorder = Recorder()
     entry.main([], ENVIRON, recorder.steps())
     assert recorder.calls == [
+        "no_new_privs",
         "revision:2",
         "forget_wiped",
         "key_step",
@@ -195,7 +206,7 @@ def test_a_revision_of_1_stops_before_the_key_step() -> None:
     entry.main([], {**ENVIRON, "BRIEVIE_COMPOSE_REVISION": "1"}, recorder.steps())
     assert "key_step" not in recorder.calls
     assert "write_environments" not in recorder.calls
-    assert recorder.calls[:2] == ["revision:1", "say:compose_too_old"]
+    assert recorder.calls[:3] == ["no_new_privs", "revision:1", "say:compose_too_old"]
     assert recorder.states == ["refused:compose_too_old"]
     # It still becomes the supervisor, with nothing enabled (S 6.3: no restart loop).
     assert recorder.calls[-2:] == ["drop_capabilities", f"exec:{entry.SUPERVISOR}"]
@@ -270,6 +281,46 @@ def test_a_one_off_command_does_not_run_on_a_refusal() -> None:
     assert ran == []
 
 
+@pytest.mark.parametrize("argv", [[], ["manage", "check"]])
+def test_no_new_privs_is_the_first_thing_entry_does(argv: list[str]) -> None:
+    """Before the check (as `init`) and the back-up (as the keeper) run, also where the
+    compose file has no `no-new-privileges` line (review of PR #74, runtime L4); only the
+    pure reading of a one-off's words comes before it."""
+    recorder = Recorder()
+    steps = dataclasses.replace(
+        recorder.steps(), run_command=lambda argv, environment: 0, ownership=lambda: True
+    )
+    entry.main(argv, ENVIRON, steps)
+    assert recorder.calls[0] == "no_new_privs"
+
+
+def test_a_refused_no_new_privs_starts_nothing() -> None:
+    recorder = Recorder()
+
+    def refuse() -> None:
+        raise OSError("prctl refused")
+
+    steps = dataclasses.replace(recorder.steps(), no_new_privs=refuse)
+    assert entry.main([], ENVIRON, steps) == 1
+    assert "key_step" not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+    assert recorder.calls[-1] == "idle"
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="prctl exists on Linux only")
+def test_set_no_new_privs_sets_the_flag_in_a_child() -> None:
+    backend = str(Path(__file__).resolve().parents[1])
+    code = (
+        f"import sys; sys.path.insert(0, {backend!r}); from apps.installer import entry;"
+        " entry.set_no_new_privs();"
+        " print([l for l in open('/proc/self/status') if l.startswith('NoNewPrivs')][0])"
+    )
+    done = subprocess.run(  # noqa: S603 (our interpreter, a fixed program)
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True
+    )
+    assert done.stdout.split() == ["NoNewPrivs:", "1"]
+
+
 def test_a_capability_that_cannot_be_dropped_stops_the_start() -> None:
     recorder = Recorder()
     steps = recorder.steps()
@@ -280,6 +331,35 @@ def test_a_capability_that_cannot_be_dropped_stops_the_start() -> None:
     steps = dataclasses.replace(steps, drop_capabilities=refuse)
     assert entry.main([], ENVIRON, steps) == 1
     assert not [c for c in recorder.calls if c.startswith("exec:")]
+    # It idles instead of exiting: an exit would restart the container, and each round would
+    # make another emergency back-up (review of PR #74, lifecycle L3).
+    assert recorder.calls[-1] == "idle"
+    assert recorder.states[-1] == "failed:capabilities"
+
+
+def test_an_unexpected_error_of_the_start_idles_and_says_so() -> None:
+    recorder = Recorder()
+
+    def broken(environ: Mapping[str, str]) -> str:
+        raise OSError("the state file could not be prepared")
+
+    steps = dataclasses.replace(recorder.steps(), check=broken)
+    assert entry.main([], ENVIRON, steps) == 1
+    assert recorder.states == ["failed:entry"]
+    assert recorder.calls[-1] == "idle"
+    assert "drop_capabilities" not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+
+
+def test_an_unexpected_error_of_a_one_off_ends_it_with_its_code() -> None:
+    recorder = Recorder()
+
+    def broken(argv: list[str], environment: dict[str, str]) -> int:
+        raise OSError("no such program")
+
+    steps = dataclasses.replace(recorder.steps(), run_command=broken, ownership=lambda: True)
+    assert entry.main(["manage", "check"], ENVIRON, steps) == 1
+    assert "idle" not in recorder.calls
 
 
 # --- the key step, for real, under tmp_path -------------------------------------------
@@ -482,6 +562,26 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
             assert "BRIEVIE_BACKUP_REST_PASSWORD" not in environment, process
 
 
+@pytest.mark.parametrize(
+    "container",
+    [{}, {"BRIEVIE_LAYOUT": "services", "BRIEVIE_IN_CONTAINER": "0"}, {"BRIEVIE_LAYOUT": ""}],
+)
+def test_the_layout_of_every_process_comes_from_the_image(container: dict[str, str]) -> None:
+    """A pasted `BRIEVIE_LAYOUT: services` would make the api, the worker and intake parse a
+    stranger's file in a child of their own again, with their keys and the network (review
+    of PR #74, runtime L5): the start writes the image's values, whatever the container
+    says. The parser gets neither (it reads no setting)."""
+    environ = {**ENVIRON, **container}
+    for process in placement.PROCESS_FILES:
+        environment = entry.environment_for(process, environ, lists=LISTS)
+        if process == "parser":
+            assert "BRIEVIE_LAYOUT" not in environment
+            continue
+        assert environment["BRIEVIE_LAYOUT"] == "two", process
+        assert environment["BRIEVIE_IN_CONTAINER"] == "1", process
+        assert set(environment) <= entry.allowed_names(process, lists=LISTS), process
+
+
 def test_an_environment_survives_the_file_exactly() -> None:
     environment = {"A": "with = and spaces", "B": "", "C": "line\nbreak", "D": "ü"}
     data = entry.encode_environment(environment)
@@ -673,7 +773,17 @@ def test_the_run_directories_of_the_services(tmp_path: Path) -> None:
         "ca": (ids.CADDY, ids.CADDY, 0o755),
         # Caddy's own config directory (autosave), on the tmpfs.
         "caddy-config": (ids.CADDY, ids.CADDY, 0o700),
+        # The keeper's HOME (restic's cache) and the parser's temporary files: each its own,
+        # not the shared /tmp, where any uid could make the name first (PR #74, runtime L1).
+        "keeper-home": (ids.KEEPER, ids.KEEPER, 0o700),
+        "parser-tmp": (ids.PARSER, ids.PARSER, 0o700),
     }
+
+
+def test_the_keeper_has_a_home_of_its_own() -> None:
+    keeper = entry.environment_for("keeper", FULL, lists=LISTS)
+    assert keeper["HOME"] == "/run/brievie/keeper-home"
+    assert set(keeper) <= entry.allowed_names("keeper", lists=LISTS)
 
 
 def test_a_link_in_place_of_the_apis_socket_directory_is_refused(tmp_path: Path) -> None:
@@ -756,6 +866,64 @@ def test_caddy_listens_on_8080_and_8443_and_proxies_to_the_socket() -> None:
     assert caddy["XDG_DATA_HOME"] == "/caddy-data"
     assert caddy["XDG_CONFIG_HOME"] == "/run/brievie/caddy-config"
     assert set(caddy) <= entry.allowed_names("caddy", lists=LISTS)
+
+
+FIB_TRIE = """Main:
+  +-- 0.0.0.0/0 3 0 5
+     |-- 0.0.0.0
+        /0 universe UNICAST
+     +-- 127.0.0.0/8 2 0 2
+        +-- 127.0.0.0/31 1 0 0
+           |-- 127.0.0.0
+              /8 host LOCAL
+           |-- 127.0.0.1
+              /32 host LOCAL
+        |-- 127.255.255.255
+           /32 link BROADCAST
+     +-- 172.18.0.0/16 2 0 2
+        +-- 172.18.0.0/29 2 0 2
+           |-- 172.18.0.0
+              /16 link UNICAST
+           |-- 172.18.0.3
+              /32 host LOCAL
+        |-- 172.18.255.255
+           /32 link BROADCAST
+     |-- 192.168.80.2
+        /32 host LOCAL
+Local:
+  +-- 0.0.0.0/0 3 0 5
+     |-- 172.18.0.3
+        /32 host LOCAL
+"""
+IF_INET6 = (
+    "00000000000000000000000000000001 01 80 10 80       lo\n"
+    "fd000000000000000000000000000003 02 40 00 80     eth0\n"
+)
+
+
+def test_the_containers_own_addresses_are_read_from_proc() -> None:
+    assert entry.own_ipv4(FIB_TRIE) == ["127.0.0.1", "172.18.0.3", "192.168.80.2"]
+    assert entry.own_ipv6(IF_INET6) == ["::1", "fd00::3"]
+    assert entry.own_ipv4("") == []
+    assert entry.own_ipv6("not a line\n") == []
+
+
+def test_caddy_counts_every_local_address_as_inside(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A process in the container can bind any local address as its source: loopback
+    (127.0.0.0/8, ::1) or the container's own. Caddy treats each as the 127.0.0.1 of the
+    spec, never as home, also where the user set BRIEVIE_TRUSTED_PROXIES (review of PR #74,
+    runtime L2)."""
+    monkeypatch.setattr(entry, "own_addresses", lambda: ["172.18.0.3", "fd00::3"])
+    for proxies in ("", "192.0.2.10/32"):
+        caddy = entry.environment_for(
+            "caddy", {**FULL, "BRIEVIE_TRUSTED_PROXIES": proxies}, lists=LISTS
+        )
+        assert caddy["BRIEVIE_LOCAL_ADDRESSES"] == "127.0.0.0/8 ::1/128 172.18.0.3/32 fd00::3/128"
+        assert set(caddy) <= entry.allowed_names("caddy", lists=LISTS)
+    # The container cannot set it.
+    planted = {**FULL, "BRIEVIE_LOCAL_ADDRESSES": "203.0.113.9/32"}
+    caddy = entry.environment_for("caddy", planted, lists=LISTS)
+    assert caddy["BRIEVIE_LOCAL_ADDRESSES"] == "127.0.0.0/8 ::1/128 172.18.0.3/32 fd00::3/128"
 
 
 def test_caddy_gets_the_defaults_of_the_nine_service_file() -> None:
@@ -981,7 +1149,7 @@ def test_the_settings_copy_never_writes_through_a_link(tmp_path: Path) -> None:
 def test_an_update_or_an_adoption_is_backed_up_before_the_owners_change(outcome: str) -> None:
     recorder = Recorder(check=f"outcome:{outcome}")
     entry.main([], ENVIRON, recorder.steps())
-    assert recorder.calls[3:7] == ["check", f"backup:{outcome}", "ownership", f"legacy:{outcome}"]
+    assert recorder.calls[4:8] == ["check", f"backup:{outcome}", "ownership", f"legacy:{outcome}"]
     assert recorder.states == [f"outcome:{outcome}"]
 
 
@@ -1087,7 +1255,15 @@ def test_a_check_that_did_not_say_go_on_is_its_refusal_or_a_failure(
 def test_the_back_up_runs_as_the_keeper_writable_for_this_call_only(tmp_path: Path) -> None:
     state = StateFile(tmp_path / "state")
     runs = Runs(state, [(0, "")])
-    assert entry.backup({**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "true"}, "update", run=runs)
+    made: list[bool] = []
+    assert entry.backup(
+        {**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "true"},
+        "update",
+        run=runs,
+        home=lambda: made.append(True),
+    )
+    # The keeper's HOME (restic's cache) exists before its phase runs.
+    assert made == [True]
     process, argv, groups, extra = runs.seen[0]
     assert process == "keeper"
     assert argv[-3:] == ["prepare_server", "--phase", "backup"]
@@ -1100,12 +1276,20 @@ def test_the_back_up_runs_as_the_keeper_writable_for_this_call_only(tmp_path: Pa
 def test_a_failed_back_up_is_thawed_by_init(tmp_path: Path) -> None:
     state = StateFile(tmp_path / "state")
     runs = Runs(state, [(1, ""), (0, "")])
-    assert entry.backup(ENVIRON, "update", run=runs) is False
+    assert entry.backup(ENVIRON, "update", run=runs, home=lambda: None) is False
     assert [(process, argv[2:]) for process, argv, _g, _e in runs.seen] == [
         ("keeper", ["prepare_server", "--phase", "backup"]),
         ("init", ["prepare_server", "--phase", "check", "--thaw"]),
     ]
     assert runs.seen[1][3] == {}
+
+
+def test_the_keepers_home_alone_is_made_before_its_phase(tmp_path: Path) -> None:
+    entry.make_socket_directories(
+        tmp_path, chown=lambda *_: None, only=frozenset({entry.KEEPER_HOME})
+    )
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keeper-home"]
+    assert stat.S_IMODE((tmp_path / "keeper-home").stat().st_mode) == 0o700
 
 
 def test_a_phase_gets_its_processs_environment_and_the_extras_only() -> None:

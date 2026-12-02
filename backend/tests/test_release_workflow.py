@@ -27,8 +27,19 @@ FILES = (
     "backend/apps/updates/gate.py",
 )
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-JOBS = ("check", "scan", "scan-brievie", "publish", "publish-proxy", "publish-brievie", "release")
+JOBS = (
+    "check",
+    "scan",
+    "scan-brievie",
+    "publish",
+    "publish-proxy",
+    "publish-brievie",
+    "publish-tags",
+    "release",
+)
 PUBLISHERS = ("publish", "publish-proxy", "publish-brievie")
+# Review of PR #74 (lifecycle L2): the version tags and the attestations, after all three.
+TAGS = "publish-tags"
 
 
 @pytest.fixture(autouse=True)
@@ -155,12 +166,14 @@ def test_only_publish_may_write_packages_and_only_release_may_write_contents() -
     for name in JOBS:
         block = job(name)
         assert ("packages: write" in block) == name.startswith("publish"), name
-        assert ("id-token: write" in block) == name.startswith("publish"), name
+        # Only the job that attests asks for an OIDC token.
+        assert ("id-token: write" in block) == (name == TAGS), name
+        assert ("attestations: write" in block) == (name == TAGS), name
         assert ("contents: write" in block) == (name == "release"), name
 
 
 def test_publishing_happens_only_on_a_tag() -> None:
-    for name in (*PUBLISHERS, "release"):
+    for name in (*PUBLISHERS, TAGS, "release"):
         assert "if: ${{ github.event_name == 'push' }}" in job(name), name
     assert "push: false" in job("scan")
     assert "push: true" not in job("scan")
@@ -170,7 +183,8 @@ def test_publishing_happens_only_on_a_tag() -> None:
     assert "needs: [check, scan, scan-brievie]" in job("publish")
     assert "needs: [check, scan, scan-brievie]" in job("publish-proxy")
     assert "needs: [check, scan, scan-brievie, publish]" in job("publish-brievie")
-    assert "needs: [check, publish, publish-proxy, publish-brievie]" in job("release")
+    assert "needs: [check, publish, publish-proxy, publish-brievie]" in job(TAGS)
+    assert "needs: [check, publish, publish-proxy, publish-brievie, publish-tags]" in job("release")
 
 
 def test_no_checkout_keeps_credentials() -> None:
@@ -182,23 +196,36 @@ def test_no_checkout_keeps_credentials() -> None:
 def test_a_version_is_a_fixed_tag_never_latest() -> None:
     assert ":latest" not in WORKFLOW
     publish = job("publish")
-    assert 'imagetools create --tag "$IMAGE:$VERSION" "$IMAGE@$DIGEST"' in publish
+    assert 'imagetools create --tag "$image:$VERSION" "$image@$digest"' in job(TAGS)
     assert "linux/amd64,linux/arm64" in publish
     assert "push-by-digest=true" in publish
 
 
 def test_what_gets_the_version_is_what_was_scanned() -> None:
     publish = job("publish")
-    tagging = publish.index("imagetools create")
     for platform in ("linux/amd64", "linux/arm64"):
-        scan = publish.index(f"TRIVY_PLATFORM: {platform}")
-        assert scan < tagging, platform
+        assert f"TRIVY_PLATFORM: {platform}" in publish, platform
     assert publish.count("image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}") == 2
-    assert publish.index("imagetools create") < publish.index("attest-build-provenance")
+    # No publish job tags or attests: that waits until all three were pushed and scanned
+    # (review of PR #74, lifecycle L2), then each digest the job scanned gets the version.
+    for name in PUBLISHERS:
+        assert "imagetools create" not in job(name), name
+        assert "attest-build-provenance" not in job(name), name
+    tags = job(TAGS)
+    for image, needed in (
+        ("IMAGE", "publish"),
+        ("PROXY_IMAGE", "publish-proxy"),
+        ("BRIEVIE_IMAGE", "publish-brievie"),
+    ):
+        digest = f"${{{{ needs.{needed}.outputs.digest }}}}"
+        assert f"subject-name: ${{{{ env.{image} }}}}\n          subject-digest: {digest}" in tags
+        assert digest in tags.split("run: |", 1)[0], needed
+    assert 'tag "$IMAGE" "$BACKEND_DIGEST"' in tags
+    assert 'tag "$PROXY_IMAGE" "$PROXY_DIGEST"' in tags
+    assert 'tag "$BRIEVIE_IMAGE" "$BRIEVIE_DIGEST"' in tags
     # What :VERSION points at is checked against the digest that gets the attestation.
-    assert 'imagetools inspect "$IMAGE:$VERSION"' in publish
-    assert 'test "$tagged" = "$DIGEST"' in publish
-    assert publish.index('test "$tagged" = "$DIGEST"') < publish.index("attest-build-provenance")
+    assert 'imagetools inspect "$image:$VERSION"' in tags
+    assert tags.index('test "$tagged" = "$digest"') < tags.index("attest-build-provenance")
 
 
 def test_no_expression_reaches_a_shell_directly() -> None:
@@ -222,7 +249,7 @@ def test_local_builds_have_no_default_attestation_but_releases_keep_theirs() -> 
     compose = (ROOT / "deploy" / "docker-compose.yml").read_text()
     assert "provenance:" not in compose
     assert "BUILDX_NO_DEFAULT_ATTESTATIONS" not in WORKFLOW
-    assert "actions/attest-build-provenance@" in job("publish")
+    assert "actions/attest-build-provenance@" in job(TAGS)
 
 
 def _above(text: str) -> str:
@@ -277,10 +304,8 @@ def test_the_proxy_is_built_scanned_tagged_and_attested_like_the_backend() -> No
     assert "linux/amd64,linux/arm64" in proxy
     assert "push-by-digest=true" in proxy
     assert proxy.count("image-ref: ${{ env.PROXY_IMAGE }}@${{ steps.build.outputs.digest }}") == 2
-    assert 'imagetools create --tag "$PROXY_IMAGE:$VERSION" "$PROXY_IMAGE@$DIGEST"' in proxy
-    assert proxy.index("imagetools create") < proxy.index("attest-build-provenance")
-    assert 'test "$tagged" = "$DIGEST"' in proxy
-    assert "subject-name: ${{ env.PROXY_IMAGE }}" in proxy
+    assert 'tag "$PROXY_IMAGE" "$PROXY_DIGEST"' in job(TAGS)
+    assert "subject-name: ${{ env.PROXY_IMAGE }}" in job(TAGS)
     assert "file: deploy/Dockerfile.proxy" in job("scan")
 
 
@@ -298,17 +323,19 @@ def test_the_release_attaches_the_compose_file_and_its_pinned_copy() -> None:
 
 
 def test_the_brievie_job_has_the_rights_of_publish_and_nothing_wider() -> None:
-    assert permissions("publish") == {
+    assert permissions("publish") == {"contents: read", "packages: write"}
+    assert permissions("publish-proxy") == permissions("publish")
+    assert permissions("publish-brievie") == permissions("publish")
+    assert permissions(TAGS) == {
         "contents: read",
         "packages: write",
         "id-token: write",
         "attestations: write",
     }
-    assert permissions("publish-brievie") == permissions("publish")
     assert permissions("scan-brievie") == {"contents: read"}
     for name in JOBS:
         if name != "release":
-            assert permissions(name) <= permissions("publish"), name
+            assert permissions(name) <= permissions(TAGS), name
     assert permissions("release") == {"contents: write"}
 
 
@@ -350,16 +377,14 @@ def test_the_brievie_image_is_scanned_on_both_architectures_before_a_push() -> N
     assert "trivyignores: .trivyignore.yaml" in scan
     assert "docker push" not in scan
     brievie = job("publish-brievie")
-    tagging = brievie.index("imagetools create")
     for platform in ("linux/amd64", "linux/arm64"):
-        assert brievie.index(f"TRIVY_PLATFORM: {platform}") < tagging, platform
+        assert f"TRIVY_PLATFORM: {platform}" in brievie, platform
     pushed = "image-ref: ${{ env.BRIEVIE_IMAGE }}@${{ steps.build.outputs.digest }}"
     assert brievie.count(pushed) == 2
-    assert 'imagetools create --tag "$BRIEVIE_IMAGE:$VERSION" "$BRIEVIE_IMAGE@$DIGEST"' in brievie
-    assert 'imagetools inspect "$BRIEVIE_IMAGE:$VERSION"' in brievie
-    assert brievie.index('test "$tagged" = "$DIGEST"') < brievie.index("attest-build-provenance")
-    assert "subject-name: ${{ env.BRIEVIE_IMAGE }}" in brievie
-    assert "push-to-registry: true" in brievie
+    tags = job(TAGS)
+    assert 'tag "$BRIEVIE_IMAGE" "$BRIEVIE_DIGEST"' in tags
+    assert "subject-name: ${{ env.BRIEVIE_IMAGE }}" in tags
+    assert tags.count("push-to-registry: true") == 3
 
 
 def test_the_three_images_are_scanned_before_they_are_pushed() -> None:
@@ -374,10 +399,9 @@ def test_the_three_images_are_scanned_before_they_are_pushed() -> None:
         block = job(name)
         assert block.count('exit-code: "1"') == 2, name
         assert block.count("trivyignores: .trivyignore.yaml") == 2, name
-        tagging = block.index("imagetools create")
-        assert all(m.start() < tagging for m in re.finditer("aquasecurity/trivy-action@", block))
-        assert "actions/attest-build-provenance@" in block, name
+        assert "imagetools create" not in block, name
         assert "provenance: false" in block, name
+    assert job(TAGS).count("actions/attest-build-provenance@") == 3
 
 
 def test_the_ci_image_job_lints_builds_and_scans_the_brievie_image() -> None:

@@ -94,15 +94,22 @@ def test_legacy_gives_documents_and_the_authority_back_to_10001_as_they_were() -
     forward = {rule.root: rule for rule in ownership.PLAN}
     back = {rule.root: rule for rule in ownership.legacy_plan(ownership.PLAN)}
 
-    # The old form: everything 10001, directories 0700, files 0600 (the CA key included).
+    # The old form: everything 10001, files 0600 (the CA key included); the documents'
+    # directories 0755, as the old form made them (storage.py, by the umask), so the next
+    # move's space check can count the tree (review of PR #74, lifecycle L7).
     assert back[Path("/data/documents")] == Rule(
-        Path("/data/documents"), ids.KEEPER, ids.KEEPER, 0o700, 0o600, True
+        Path("/data/documents"), ids.KEEPER, ids.KEEPER, 0o755, 0o600, True
     )
     assert back[Path("/data/authority")] == Rule(
         Path("/data/authority"), ids.KEEPER, ids.KEEPER, 0o700, 0o600, True
     )
+    # Caddy's data back to root, the old Caddy's own (review of PR #74): files the old form
+    # writes there afterwards (its Caddy, a restore of the authority) are root's, and a
+    # later move must then walk the tree again instead of skipping a root that looks right.
+    assert back[Path("/caddy-data")] == Rule(Path("/caddy-data"), 0, 0, 0o700, None, True)
     # The rest is the same in both forms (the back-up config is the keeper's, 10001).
-    for root in set(forward) - {Path("/data/documents"), Path("/data/authority")}:
+    changed = {Path("/data/documents"), Path("/data/authority"), Path("/caddy-data")}
+    for root in set(forward) - changed:
         assert back[root] == forward[root]
 
 
@@ -344,7 +351,7 @@ def test_legacy_puts_a_moved_tree_back(tmp_path: Path, monkeypatch: pytest.Monke
     ownership.apply([documents_rule(root)], legacy=True, chown=chowns)
 
     assert {(uid, gid) for _, uid, gid in chowns.calls} == {(ids.KEEPER, ids.KEEPER)}
-    assert all(mode(path) == 0o700 for path in (root, *inside) if path.is_dir())
+    assert all(mode(path) == 0o755 for path in (root, *inside) if path.is_dir())
     assert all(mode(path) == 0o600 for path in inside if path.is_file())
 
 
@@ -480,6 +487,8 @@ class Spies:
             settings_copy=record("settings_copy"),  # type: ignore[arg-type]
             write_state=write_state,
             say=record("say"),  # type: ignore[arg-type]
+            no_new_privs=lambda: None,
+            idle=record("idle"),  # type: ignore[arg-type]
             drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
             execve=record("execve"),  # type: ignore[arg-type]
             execvpe=record("execvpe"),  # type: ignore[arg-type]

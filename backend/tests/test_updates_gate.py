@@ -35,6 +35,7 @@ def decide(
     adopt_version: Version | None = None,
     has_data: bool = True,
     free_bytes: int = 10,
+    derived: bool = False,
 ) -> GateDecision:
     return decide_start(
         image=v("0.5.0"),
@@ -48,6 +49,7 @@ def decide(
         has_data=has_data,
         free_bytes=free_bytes,
         needed_bytes=10,
+        derived=derived,
     )
 
 
@@ -169,6 +171,28 @@ def test_data_without_an_installed_version_needs_the_adopt_version() -> None:
     # Without data there is nothing to adopt: a new server.
     fresh = decide(installed=None, has_data=False, adopt_version=v("0.5.0"))
     assert fresh == GateDecision("fresh")
+
+
+def test_a_version_derived_from_the_update_history_is_an_adoption() -> None:
+    """A `./brievie` install that ran `./brievie update` has no recorded version, only its
+    update history: on the two-container image that is still data taken over, with its
+    own back-up and the adoption's mark (review of PR #74, lifecycle M1)."""
+    assert decide(installed=v("0.5.0"), derived=True).code == "adopt_needed"
+    assert decide(installed=v("0.5.0"), derived=True, adopt_version=v("0.4.0")).code == (
+        "adopt_differs"
+    )
+    adopted = decide(installed=v("0.5.0"), derived=True, adopt_version=v("0.5.0"))
+    assert adopted == GateDecision("adopt")
+    # An older derived version within the jump is taken over and migrated.
+    older = decide(installed=v("0.4.0"), derived=True, adopt_version=v("0.5.0"))
+    assert older == GateDecision("adopt")
+    # The derived version still judges the downgrade and the jump.
+    newer = decide(installed=v("0.6.0"), derived=True, adopt_version=v("0.5.0"))
+    assert newer.code == "downgrade"
+    too_old = decide(installed=v("0.2.0"), derived=True, adopt_version=v("0.5.0"))
+    assert too_old.code == "jump_too_large"
+    # A recorded version is never an adoption.
+    assert decide(installed=v("0.5.0"), adopt_version=v("0.5.0")) == GateDecision("same")
 
 
 def test_every_refusal_has_a_dutch_sentence_that_ends_in_nothing_changed() -> None:

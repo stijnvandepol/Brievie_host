@@ -13,6 +13,8 @@ from apps.backup.errors import BackupError
 from apps.installer import init_secrets, restore_install
 from apps.installer.restore_install import StepError, Steps, remove_staging, run
 
+SELFHOST = (Path(__file__).resolve().parents[2] / "docs" / "SELFHOST.md").read_text()
+
 
 @pytest.fixture(autouse=True)
 def _test_root(tmp_path: Path) -> Iterator[None]:
@@ -353,6 +355,35 @@ def test_the_printed_way_back_of_the_two_container_form() -> None:
     assert "--profile admin" not in printed
     assert "api worker" not in printed
     assert "BRIEVIE_BACKUP_DIR" not in printed
+
+
+def test_the_old_forms_way_back_is_the_documented_one() -> None:
+    """After a first move whose migration failed (data before the two-container form), the
+    printed lines are the ones SELFHOST 24a gives under "The way back" (PR #74, M2)."""
+    from apps.installer.prepare import old_form_way_back, way_back
+    from apps.updates.release import Version
+
+    printed = way_back(
+        Version.parse("0.6.1"), "pre-update-0.6.1", layout="two", installed=Version.parse("0.5.3")
+    )
+    first, then = old_form_way_back("pre-update-<version>")
+    # Fenced blocks, each line without the indent of the list item they stand in.
+    blocks = [
+        "\n".join(line.strip() for line in block.strip().splitlines())
+        for block in SELFHOST.split("```")[1::2]
+    ]
+    for lines in (first, then):
+        assert "\n".join(lines) in blocks, lines
+    for line in [
+        *old_form_way_back("pre-update-0.6.1")[0],
+        *old_form_way_back("pre-update-0.6.1")[1],
+    ]:
+        assert f"  {line}\n" in printed + "\n", line
+    # Data of a two-container version keeps the two-container way back.
+    same_form = way_back(
+        Version.parse("0.6.1"), "pre-update-0.6.1", layout="two", installed=Version.parse("0.6.0")
+    )
+    assert "--profile admin" not in same_form
 
 
 def test_a_restore_over_a_running_brievie_names_the_one_service() -> None:

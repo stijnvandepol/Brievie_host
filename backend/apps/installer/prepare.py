@@ -31,8 +31,15 @@ from apps.installer.database import (
     Passwords,
     ensure_roles_and_database,
 )
-from apps.installer.restore_install import LAYOUT_TWO, restore_commands
+from apps.installer.restore_install import (
+    COMMAND_TWO,
+    LAYOUT_TWO,
+    START_COMMAND,
+    STOP_COMMAND_TWO,
+    restore_commands,
+)
 from apps.installer.state import FAILED, OUTCOME, READY, REFUSED, StateFile
+from apps.updates import gate
 from apps.updates.gate import GateDecision, decide_start, reason_code
 from apps.updates.release import Decision, Release, Version, refusal_message
 
@@ -134,6 +141,9 @@ class State:
     has_data: bool
     installed: Version | None
     unknown_migrations: bool
+    # Whether `installed` is recorded (`updates_installedversion`, written only by
+    # `prepare_server`), not derived from the update history of `./brievie update`.
+    recorded: bool = False
 
 
 def unknown_migrations(
@@ -162,17 +172,19 @@ def read_state(deps: Deps) -> State:
                 (str(app), str(name))
                 for app, name in conn.execute("SELECT app, name FROM django_migrations").fetchall()
             ]
-        installed = _installed_version(conn)
+        installed, recorded = _installed_version(conn)
     return State(
         major=major,
         has_data=bool(applied),
         installed=installed,
         unknown_migrations=unknown_migrations(applied, deps.known_migrations, deps.own_apps),
+        recorded=recorded,
     )
 
 
-def _installed_version(conn: Connection) -> Version | None:
-    """The recorded version, else the newest finished update's target (as the ORM does)."""
+def _installed_version(conn: Connection) -> tuple[Version | None, bool]:
+    """The recorded version, else the newest finished update's target (as the ORM does);
+    and whether it was the recorded one."""
     for table, column, order in (
         ("updates_installedversion", "version", "updated_at"),
         ("updates_serverupdate", "to_version", "finished_at"),
@@ -184,14 +196,48 @@ def _installed_version(conn: Connection) -> Version | None:
             f"SELECT {column} FROM {table} ORDER BY {order} DESC LIMIT 1"  # noqa: S608 - fixed names
         ).fetchone()
         if row:
-            return Version.parse(str(row[0]))
-    return None
+            return Version.parse(str(row[0])), table == "updates_installedversion"
+    return None, False
 
 
-def way_back(image: Version, label: str = "", layout: str = "services") -> str:
+def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
+    """The way back of a first move whose migration failed (docs/SELFHOST.md 24a): what to
+    type with the new file in place (stop, and give the trees back to the old form's
+    owners), then with the old file back (its restore, and the start without the new
+    container)."""
+    restore = restore_commands(label, layout="services")[1]
+    legacy = f"{COMMAND_TWO} brievie ownership --legacy"
+    return [STOP_COMMAND_TWO, legacy], [restore, f"{START_COMMAND} --remove-orphans"]
+
+
+def way_back(
+    image: Version,
+    label: str = "",
+    layout: str = "services",
+    installed: Version | None = None,
+) -> str:
     """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md, of
-    the running layout."""
-    lines = restore_commands(label or f"pre-update-{image}", layout=layout)
+    the running layout. Data of a version before the two-container form (`installed`) has
+    no image of that version in two containers: its way back is the old file."""
+    label = label or f"pre-update-{image}"
+    first = Version.parse(gate.FIRST_TWO_CONTAINER_VERSION)
+    if layout == LAYOUT_TWO and installed is not None and installed < first:
+        now, then = old_form_way_back(label)
+        return _(
+            "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, "
+            "van vóór Brievie in twee containers; die versie bestaat niet in twee containers. "
+            "Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way "
+            "back). Typ eerst, met het nieuwe bestand:\n%(now)s\n"
+            "Zet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n"
+            "%(then)s\n"
+            "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats "
+            "van update-backup."
+        ) % {
+            "installed": installed,
+            "now": "\n".join(f"  {line}" for line in now),
+            "then": "\n".join(f"  {line}" for line in then),
+        }
+    lines = restore_commands(label, layout=layout)
     commands = "\n".join(f"  {line}" for line in lines)
     if layout == LAYOUT_TWO:
         return _(
@@ -255,7 +301,16 @@ def judge(deps: Deps) -> Judged | str:
     # Space only matters for an update or an adoption (both make a back-up first); a new
     # server has no data.
     backs_up = state.installed is not None or (state.has_data and deps.adopt_version is not None)
-    free, needed = deps.preflight() if backs_up else (0, 0)
+    try:
+        free, needed = deps.preflight() if backs_up else (0, 0)
+    except OSError:
+        deps.complain(
+            _(
+                "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is "
+                "niet te lezen. Er is niets veranderd."
+            )
+        )
+        return f"{FAILED}check"
     decision: GateDecision = decide_start(
         image=deps.image,
         installed=state.installed,
@@ -268,6 +323,9 @@ def judge(deps: Deps) -> Judged | str:
         has_data=state.has_data,
         free_bytes=free,
         needed_bytes=needed,
+        # Review of PR #74 (lifecycle M1): the two-container form takes over data whose
+        # version only `./brievie update` wrote, with the adoption's back-up and mark.
+        derived=not state.recorded and deps.layout == LAYOUT_TWO,
     )
     if decision.outcome != "refused":
         try:
@@ -393,7 +451,7 @@ def _finish(
             deps.complain(
                 _("Het bijwerken is halverwege mislukt.")
                 + " "
-                + way_back(deps.image, label, deps.layout)
+                + way_back(deps.image, label, deps.layout, installed)
             )
         else:
             freeze.thaw(deps.connect, deps.names)
@@ -403,7 +461,7 @@ def _finish(
         deps.complain(
             _("Het bijwerken is halverwege mislukt.")
             + " "
-            + way_back(deps.image, label, deps.layout)
+            + way_back(deps.image, label, deps.layout, installed)
         )
         return 1
     try:

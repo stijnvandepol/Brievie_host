@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from apps import parser
-from apps.common import nosocket
+from apps.common import ids, nosocket
 from apps.intake import sandbox
 from apps.intake.sandbox import IsolationError, ParserUnavailableError
 from apps.parser import client, server
@@ -246,7 +246,10 @@ def test_a_caller_that_hangs_up_gets_its_child_killed(tmp_path: Path) -> None:
         assert all(_gone(pid) for pid in pids)
 
 
-def test_at_most_two_children_run_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_one_child_runs_at_a_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # No sibling exists for a child taken over by a file to look into: a Python child is
+    # dumpable from its exec until it says otherwise, Tesseract always (PR #74, M1).
+    assert server.MAX_CHILDREN == 1
     monkeypatch.setattr(client, "QUEUE_WAIT", 1.0)
     with parser_support.start(tmp_path / "p.sock", "sleep") as path:
         held = []
@@ -258,12 +261,40 @@ def test_at_most_two_children_run_at_once(tmp_path: Path, monkeypatch: pytest.Mo
             assert connection.recv(1) == parser.TAKEN
             held.append(connection)
 
-        # A third waits in the backlog, past QUEUE_WAIT: busy, try again later.
+        # The next waits in the backlog, past QUEUE_WAIT: busy, try again later.
         with pytest.raises(ParserUnavailableError):
             ask(path, b"")
 
         for connection in held:
             connection.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_DUMPABLE exists on Linux only")
+def test_a_child_cannot_look_into_the_server(tmp_path: Path) -> None:
+    """The server is undumpable: its own uid may not list its descriptors (the files of
+    every request), read its environment or attach to it (security review of PR #74, M1)."""
+    with parser_support.start(tmp_path / "p.sock", "inspect") as path:
+        answer = ask(path, b"")
+
+    assert answer["fd"] == "EACCES"
+    assert answer["environ"] == "EACCES"
+    assert answer["ptrace"] == "EPERM"
+
+
+def test_a_child_that_leaves_its_group_is_still_killed_at_the_timeout(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(client, "SLACK", 5.0)
+    monkeypatch.setattr(client, "QUEUE_WAIT", 5.0)
+    first, second = tmp_path / "first", tmp_path / "second"
+    with parser_support.start(tmp_path / "p.sock", "leave_group") as path:
+        with pytest.raises(IsolationError):
+            ask(path, str(first).encode(), timeout=1)
+        assert all(_gone(pid) for pid in _pids(first))
+        # Its slot is free again: the next request is taken (not "busy"), and ended too.
+        with pytest.raises(IsolationError):
+            ask(path, str(second).encode(), timeout=1)
+        assert all(_gone(pid) for pid in _pids(second))
 
 
 @pytest.mark.skipif(not parser_support.FILTERED, reason="the filter exists on Linux only")
@@ -336,7 +367,7 @@ def test_without_a_filter_the_parser_refuses_and_says_so(tmp_path: Path) -> None
         )
 
     assert served == []
-    assert client.state(str(tmp_path / "state")) == parser.UNAVAILABLE
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNAVAILABLE
     assert (tmp_path / "state").stat().st_mode & 0o777 == 0o640
 
 
@@ -355,7 +386,7 @@ def test_the_other_ruling_serves_without_a_filter_and_says_so(
     server.run(tmp_path / "p.sock", tmp_path / "state", available=lambda: False, serve=serve)
 
     assert seen["deny"] is not nosocket.deny_sockets
-    assert client.state(str(tmp_path / "state")) == parser.UNFILTERED
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNFILTERED
 
 
 def test_with_a_filter_the_parser_serves_filtered(tmp_path: Path) -> None:
@@ -370,7 +401,33 @@ def test_with_a_filter_the_parser_serves_filtered(tmp_path: Path) -> None:
     server.run(tmp_path / "p.sock", tmp_path / "state", available=lambda: True, serve=serve)
 
     assert seen["deny"] is nosocket.deny_sockets
-    assert client.state(str(tmp_path / "state")) == parser.READY
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.READY
+
+
+def test_the_parser_keeps_its_temporary_files_in_its_own_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every request's file and answer: in the parser's own `0700` directory, not the shared
+    /tmp (review of PR #74, runtime L1)."""
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    own = tmp_path / "parser-tmp"
+    own.mkdir()
+    seen: list[str] = []
+
+    def serve(path: Path, **options: object) -> None:
+        seen.append(tempfile.gettempdir())
+
+    server.run(
+        tmp_path / "p.sock",
+        tmp_path / "state",
+        available=lambda: True,
+        serve=serve,
+        temporary=own,
+    )
+
+    assert seen == [str(own)]
 
 
 def test_a_filter_refused_at_serving_is_unavailable(tmp_path: Path) -> None:
@@ -386,8 +443,78 @@ def test_a_filter_refused_at_serving_is_unavailable(tmp_path: Path) -> None:
             serve=serve,
         )
 
-    assert client.state(str(tmp_path / "state")) == parser.UNAVAILABLE
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNAVAILABLE
 
 
 def test_no_state_file_reads_as_nothing(tmp_path: Path) -> None:
-    assert client.state(str(tmp_path / "missing")) == ""
+    assert client.state(str(tmp_path / "missing"), owner=os.getuid()) == ""
+
+
+# --- what the api reads from the parser's directory (review of PR #74, runtime L3) ---------
+
+
+def test_the_state_is_one_of_three_words_or_nothing(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.write_text("ready\n")
+    assert client.state(str(state), owner=os.getuid()) == parser.READY
+    state.write_text("anything else the parser could write\n")
+    assert client.state(str(state), owner=os.getuid()) == ""
+
+
+def test_a_state_that_is_a_link_is_not_followed(tmp_path: Path) -> None:
+    # A child taken over by a file could point `state` at a key the api may read.
+    target = tmp_path / "master_key"
+    target.write_text("ready\n")
+    (tmp_path / "state").symlink_to(target)
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == ""
+
+
+def test_a_state_of_another_owner_or_not_a_file_is_nothing(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.write_text("ready\n")
+    assert client.state(str(state), owner=os.getuid() + 1) == ""
+    assert client.state(str(state)) == ("ready" if os.getuid() == ids.PARSER else "")
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    assert client.state(str(folder), owner=os.getuid()) == ""
+
+
+def test_a_server_whose_socket_name_is_gone_stops(tmp_path: Path) -> None:
+    """A child that unlinks `parser.sock` must not leave a server listening on a name nobody
+    can reach: it stops, and s6 starts it again (review of PR #74, runtime L3)."""
+    with parser_support.start_process(tmp_path / "p.sock", "count") as (path, process):
+        path.unlink()
+        deadline = time.monotonic() + 10
+        while process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert process.poll() is not None
+
+
+def test_a_file_planted_at_the_socket_name_does_not_stop_the_next_start(tmp_path: Path) -> None:
+    """A child could leave a regular file (or a link) at `parser.sock`; the server started
+    again must still bind there, not fail every second (review of PR #74, runtime L3)."""
+    planted = tmp_path / "p.sock"
+    planted.write_text("not a socket")
+    with parser_support.start(planted, "count") as path:
+        assert ask(path, b"abc") == {"ok": True, "pages": 3}
+    folder = tmp_path / "f.sock"
+    folder.mkdir()
+    with (
+        pytest.raises(AssertionError, match="did not start"),
+        parser_support.start(folder, "count"),
+    ):
+        pass
+
+
+def test_a_server_whose_socket_name_points_elsewhere_stops(tmp_path: Path) -> None:
+    with parser_support.start_process(tmp_path / "p.sock", "count") as (path, process):
+        path.unlink()
+        other = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        other.bind(str(path))
+        try:
+            deadline = time.monotonic() + 10
+            while process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert process.poll() is not None
+        finally:
+            other.close()
