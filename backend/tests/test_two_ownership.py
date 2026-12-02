@@ -103,8 +103,13 @@ def test_legacy_gives_documents_and_the_authority_back_to_10001_as_they_were() -
     assert back[Path("/data/authority")] == Rule(
         Path("/data/authority"), ids.KEEPER, ids.KEEPER, 0o700, 0o600, True
     )
+    # Caddy's data back to root, the old Caddy's own (review of PR #74): files the old form
+    # writes there afterwards (its Caddy, a restore of the authority) are root's, and a
+    # later move must then walk the tree again instead of skipping a root that looks right.
+    assert back[Path("/caddy-data")] == Rule(Path("/caddy-data"), 0, 0, 0o700, None, True)
     # The rest is the same in both forms (the back-up config is the keeper's, 10001).
-    for root in set(forward) - {Path("/data/documents"), Path("/data/authority")}:
+    changed = {Path("/data/documents"), Path("/data/authority"), Path("/caddy-data")}
+    for root in set(forward) - changed:
         assert back[root] == forward[root]
 
 

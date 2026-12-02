@@ -4386,4 +4386,10 @@ medium and twelve low findings. What was decided, finding by finding:
   hand trees to their owners (not only `apps.installer.ownership`), and in the two-container
   form the key step comes before the gate (it gives the vault to root and writes
   PostgreSQL's password; the gate comes before any other change).
+- **`ownership --legacy` gives Caddy's data back to root** (found by CI while proving
+  lifecycle M2). After the old form's way back, the old Caddy (root) and the old `admin`
+  restore of the authority write root-owned files into `caddy-data`, while its root still
+  belonged to uid 10005 from the move; the next move's ownership pass skipped that root as
+  already right, and the new Caddy could not read its own CA. The legacy plan now sets
+  `caddy-data` to `0:0 0700` (files keep their modes), so a later move walks the tree again.
 
