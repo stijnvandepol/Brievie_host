@@ -75,7 +75,8 @@ bestand.
 ### Beveiliging
 
 - Brievie in twee containers is vóór deze versie vier keer extra gecontroleerd op
-  veiligheid. Alles wat die vier rondes vonden, is opgelost. Zo leest de `parser` één
+  veiligheid: twee reviews en twee herreviews. Wat ze vonden, is opgelost, op twee punten
+  na die als bewust risico in docs/DECISIONS.md staan. Zo leest de `parser` één
   bestand tegelijk, kan een bestand dat hij leest de `parser` niet stilleggen of andere
   brieven inzien, en blijft lezen werken als een bestand iets in zijn map kapotmaakt. De
   details staan in docs/DECISIONS.md.
