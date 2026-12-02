@@ -82,7 +82,8 @@ def _tree_bytes(root: Path) -> int:
     `lost+found`) counts as empty."""
 
     def refuse_the_root(error: OSError) -> None:
-        if error.filename is not None and Path(error.filename) == root:
+        missing = isinstance(error, FileNotFoundError)
+        if not missing and error.filename is not None and Path(error.filename) == root:
             raise error
 
     total = 0

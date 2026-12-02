@@ -184,6 +184,7 @@ def test_a_documents_root_that_cannot_be_listed_is_an_error_never_zero(tmp_path:
     (root / "ws").mkdir(parents=True)
     (root / "ws" / "page.sealed").write_bytes(b"x" * 3000)
     (root / "lost+found").mkdir(mode=0o000)
+    assert services._tree_bytes(tmp_path / "not-made-yet") == 0
     try:
         assert services._tree_bytes(root) == 3000
         root.chmod(0o000)
