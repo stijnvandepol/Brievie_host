@@ -874,6 +874,10 @@ the release (`v0.6.0` and later), shown in full below. It pulls one image of Bri
 `ghcr.io/stijnvandepol/brievie`, for `amd64` and `arm64`, published with every release from
 0.6.0 on as `brievie:X.Y.Z`. There is no `latest` tag: the file always names the version.
 
+Every release (from `v0.6.0`) also attaches this file as `brievie-compose.yml`: one download
+from the release page on GitHub, already on that release's version, without a checkout. Save
+it as `docker-compose.yml` (or start it with `docker compose -f brievie-compose.yml up -d`).
+
 Needs: Docker with Compose v2 (the file is tested on 2.20.2 and on the version of a GitHub
 runner), about 4 GB free, and a fixed name or IP address for the server. One server per Docker
 host: the project is called `brievie`, as with `./brievie`; never start two forms at once on

@@ -319,6 +319,26 @@ def test_the_release_attaches_the_compose_file_and_its_pinned_copy() -> None:
     assert "outputs:\n      digest: ${{ steps.build.outputs.digest }}" in job("publish-proxy")
 
 
+def test_the_release_attaches_the_two_container_file_as_brievie_compose() -> None:
+    """The owner's ruling of 2026-12-02: a NAS user downloads the one file of the release
+    without a checkout. It is the file of the tag, copied after release-check.py has
+    confirmed that its image line names exactly this version."""
+    release = job("release")
+    copy = 'cp deploy/brievie/docker-compose.yml "$RUNNER_TEMP/brievie-compose.yml"'
+    assert copy in release
+    assert release.index('release-check.py --tag "$REF_NAME"') < release.index(copy)
+    create = release[release.index("gh release create") :]
+    assert '"$RUNNER_TEMP/docker-compose.pinned.yml" "$RUNNER_TEMP/brievie-compose.yml"' in create
+    # The two-container file holds every setting itself: no .env.example goes with it.
+    assert ".env" not in create
+
+
+def test_selfhost_names_the_release_asset_of_the_two_container_file() -> None:
+    selfhost = (ROOT / "docs" / "SELFHOST.md").read_text()
+    install = selfhost.split("\n## 24. ", 1)[1].split("\n## ", 1)[0]
+    assert "`brievie-compose.yml`" in install
+
+
 # --- the brievie image (the two-container form) -------------------------------------
 
 

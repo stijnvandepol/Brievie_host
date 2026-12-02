@@ -24,8 +24,9 @@ This repository is the server and its web interface. The iOS app is
 
 You need Docker with Compose v2, on Linux, macOS or a NAS, and a fixed name or IP address
 for the server. Brievie is two containers: `brievie` and the stock `postgres:18`. Take the
-41-line file `deploy/brievie/docker-compose.yml` of a release (from 0.6.0), change the lines
-marked `<--` (the version, the name your iPhone uses, the ports) and start it:
+41-line file `deploy/brievie/docker-compose.yml` of a release (from 0.6.0; each release
+attaches it as `brievie-compose.yml`), change the lines marked `<--` (the version, the name
+your iPhone uses, the ports) and start it:
 
 ```sh
 docker compose up -d
