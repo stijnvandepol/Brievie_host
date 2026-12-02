@@ -4289,4 +4289,11 @@ medium and twelve low findings. What was decided, finding by finding:
   and intake parsing a stranger's file in a child of their own again. Both are now written
   with the image's values (`entry.IMAGE_VALUES`, and `oneoff.FIXED` for a one-off); the
   parser gets neither, as before.
+- **What the api reads from the parser's directory** (runtime L3). The parser owns
+  `/run/brievie/parser`, so a child taken over by a file could unlink `parser.sock` (the
+  server listened on, and nobody reached, a name that was gone) or put a link to a key the
+  api may read at `state`. `client.state` now opens without following a link, needs a
+  regular file of the parser's uid and returns only `ready`, `unfiltered` or `unavailable`
+  (else ""); the server compares its socket's name with what it bound on every turn of its
+  loop and stops when it changed, so s6 starts it again and it binds anew.
 

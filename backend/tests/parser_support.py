@@ -140,6 +140,15 @@ def main(socket_path: str, fake: str) -> None:
 @contextmanager
 def start(socket_path: Path, fake: str = "real") -> Iterator[Path]:
     """A server at `socket_path` until the block ends; the path once it listens."""
+    with start_process(socket_path, fake) as (path, _process):
+        yield path
+
+
+@contextmanager
+def start_process(
+    socket_path: Path, fake: str = "real"
+) -> Iterator[tuple[Path, "subprocess.Popen[bytes]"]]:
+    """As `start`, with the server's process."""
     code = (
         f"import sys; sys.path.insert(0, {str(BACKEND)!r});"
         f" from tests.parser_support import main; main({str(socket_path)!r}, {fake!r})"
@@ -153,7 +162,7 @@ def start(socket_path: Path, fake: str = "real") -> Iterator[Path]:
             if process.poll() is not None or time.monotonic() > deadline:
                 raise AssertionError("the test parser did not start")
             time.sleep(0.05)
-        yield socket_path
+        yield socket_path, process
     finally:
         process.kill()
         process.wait()

@@ -17,7 +17,7 @@ from pathlib import Path
 import pytest
 
 from apps import parser
-from apps.common import nosocket
+from apps.common import ids, nosocket
 from apps.intake import sandbox
 from apps.intake.sandbox import IsolationError, ParserUnavailableError
 from apps.parser import client, server
@@ -367,7 +367,7 @@ def test_without_a_filter_the_parser_refuses_and_says_so(tmp_path: Path) -> None
         )
 
     assert served == []
-    assert client.state(str(tmp_path / "state")) == parser.UNAVAILABLE
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNAVAILABLE
     assert (tmp_path / "state").stat().st_mode & 0o777 == 0o640
 
 
@@ -386,7 +386,7 @@ def test_the_other_ruling_serves_without_a_filter_and_says_so(
     server.run(tmp_path / "p.sock", tmp_path / "state", available=lambda: False, serve=serve)
 
     assert seen["deny"] is not nosocket.deny_sockets
-    assert client.state(str(tmp_path / "state")) == parser.UNFILTERED
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNFILTERED
 
 
 def test_with_a_filter_the_parser_serves_filtered(tmp_path: Path) -> None:
@@ -401,7 +401,7 @@ def test_with_a_filter_the_parser_serves_filtered(tmp_path: Path) -> None:
     server.run(tmp_path / "p.sock", tmp_path / "state", available=lambda: True, serve=serve)
 
     assert seen["deny"] is nosocket.deny_sockets
-    assert client.state(str(tmp_path / "state")) == parser.READY
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.READY
 
 
 def test_a_filter_refused_at_serving_is_unavailable(tmp_path: Path) -> None:
@@ -417,8 +417,62 @@ def test_a_filter_refused_at_serving_is_unavailable(tmp_path: Path) -> None:
             serve=serve,
         )
 
-    assert client.state(str(tmp_path / "state")) == parser.UNAVAILABLE
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNAVAILABLE
 
 
 def test_no_state_file_reads_as_nothing(tmp_path: Path) -> None:
-    assert client.state(str(tmp_path / "missing")) == ""
+    assert client.state(str(tmp_path / "missing"), owner=os.getuid()) == ""
+
+
+# --- what the api reads from the parser's directory (review of PR #74, runtime L3) ---------
+
+
+def test_the_state_is_one_of_three_words_or_nothing(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.write_text("ready\n")
+    assert client.state(str(state), owner=os.getuid()) == parser.READY
+    state.write_text("anything else the parser could write\n")
+    assert client.state(str(state), owner=os.getuid()) == ""
+
+
+def test_a_state_that_is_a_link_is_not_followed(tmp_path: Path) -> None:
+    # A child taken over by a file could point `state` at a key the api may read.
+    target = tmp_path / "master_key"
+    target.write_text("ready\n")
+    (tmp_path / "state").symlink_to(target)
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == ""
+
+
+def test_a_state_of_another_owner_or_not_a_file_is_nothing(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.write_text("ready\n")
+    assert client.state(str(state), owner=os.getuid() + 1) == ""
+    assert client.state(str(state)) == ("ready" if os.getuid() == ids.PARSER else "")
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    assert client.state(str(folder), owner=os.getuid()) == ""
+
+
+def test_a_server_whose_socket_name_is_gone_stops(tmp_path: Path) -> None:
+    """A child that unlinks `parser.sock` must not leave a server listening on a name nobody
+    can reach: it stops, and s6 starts it again (review of PR #74, runtime L3)."""
+    with parser_support.start_process(tmp_path / "p.sock", "count") as (path, process):
+        path.unlink()
+        deadline = time.monotonic() + 10
+        while process.poll() is None and time.monotonic() < deadline:
+            time.sleep(0.1)
+        assert process.poll() is not None
+
+
+def test_a_server_whose_socket_name_points_elsewhere_stops(tmp_path: Path) -> None:
+    with parser_support.start_process(tmp_path / "p.sock", "count") as (path, process):
+        path.unlink()
+        other = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        other.bind(str(path))
+        try:
+            deadline = time.monotonic() + 10
+            while process.poll() is None and time.monotonic() < deadline:
+                time.sleep(0.1)
+            assert process.poll() is not None
+        finally:
+            other.close()

@@ -269,6 +269,15 @@ def _listen(socket_path: Path, backlog: int) -> socket.socket:
     return listener
 
 
+def _still_ours(socket_path: Path, bound: os.stat_result) -> bool:
+    """Whether `socket_path` still names the socket this server bound."""
+    try:
+        now = os.lstat(socket_path)
+    except OSError:
+        return False
+    return (now.st_dev, now.st_ino) == (bound.st_dev, bound.st_ino)
+
+
 def serve(
     socket_path: Path,
     *,
@@ -284,11 +293,18 @@ def serve(
     hardening.forbid_inspection()
     deny("unix_only")
     listener = _listen(socket_path, backlog)
+    bound = os.lstat(socket_path)
     ready()
     jobs: dict[int, _Job] = {}
     poller = select.poll()
     try:
         while not stop():
+            if not _still_ours(socket_path, bound):
+                # Its name was removed or replaced (the directory is the parser's own, so a
+                # child taken over by a file can): nobody reaches this listener any more.
+                # Stop; s6 starts the service again, which binds anew (PR #74, runtime L3).
+                print("brievie parser: the socket's name is gone; stopping", file=sys.stderr)
+                return
             for pid in list(jobs):
                 done, status = os.waitpid(pid, os.WNOHANG)
                 if done:
