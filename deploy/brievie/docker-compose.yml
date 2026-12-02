@@ -3,7 +3,7 @@
 name: brievie
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.5.0 # <-- the version; change it only to update
+    image: ghcr.io/stijnvandepol/brievie:0.6.0 # <-- the version; change it only to update
     restart: unless-stopped
     stop_grace_period: 70s # the services get a minute to stop
     environment:

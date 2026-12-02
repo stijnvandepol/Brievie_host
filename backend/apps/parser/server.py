@@ -44,7 +44,8 @@ from apps import parser
 from apps.common import hardening, nosocket
 from apps.intake import parsers, sandbox
 
-# Owner ruling O3 (open): what the parser does on a kernel without seccomp filters.
+# Owner ruling O3 (decided 2026-12-02: refuse): what the parser does on a kernel without
+# seccomp filters.
 # "refuse": it does not serve; nothing is read (an upload is refused, a letter waits) and
 # the server admin's status page says so. "uid_only": it serves with the uid separation only
 # (no key, but a network) and the status page says that. One line decides.

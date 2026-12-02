@@ -107,7 +107,7 @@ processes. Honest consequence: plain file modes cannot give the keeper read-only
 while three other uids write, so **the keeper can now change or remove sealed page files**,
 where today its mount is `:ro`. It still cannot read them (no master key), a changed file
 fails its AEAD check, and the keeper could already ruin the back-ups. Recorded as accepted;
-the alternative is open question O2.
+the alternative was open question O2 (decided 2026-12-02: accepted).
 
 ### 3.4 Keys: one vault, placed per process in memory
 
@@ -665,6 +665,9 @@ removed at the end, no literal secret). The CI override for the new file is
 6. PostgreSQL restarts a few times on the very first start (S 3.8).
 
 ## 13. Open questions for the owner
+
+Answered by the owner on 2026-12-02: all six as recommended below (docs/DECISIONS.md,
+"The owner's questions O1 to O6").
 
 - **O1. Image name.** A new package `ghcr.io/stijnvandepol/brievie` (recommended; you make
   it public once), or reuse `brievie-backend` with another entrypoint?

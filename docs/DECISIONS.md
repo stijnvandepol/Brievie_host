@@ -3861,7 +3861,7 @@ process runs in the new image.
   `S6_KILL_GRACETIME=60000` every stop waited a full minute after the services were down
   (measured: `docker stop --time 30` ended in `SIGKILL`, exit 137). Later tasks: Docker's
   own stop grace (10 s by default) must then be raised for the worker to get its minute.
-- **Provisional rulings, still to be confirmed by the owner:** O1, a new image
+- **Rulings, confirmed by the owner on 2026-12-02 (O1 to O6 below):** O1, a new image
   `ghcr.io/stijnvandepol/brievie`; O6, PostgreSQL may restart a few times on the very first
   start.
 
@@ -3889,11 +3889,11 @@ that kills another architecture, refuses x32 numbers and answers `EPERM` for `so
 behaviour in the image on amd64 (`image`) and on a native arm64 runner
 (`two-filter-arm64`), and in `two-proof` (`two-check.sh parser`).
 
-- **O3 stays open; the default is "refuse".** On a kernel that refuses the filter the parser
-  does not serve: an upload answers 503 `parser_unavailable`, a scan-folder file stays where
-  it is, a letter stays "being read" (`PostponedError`, queued again by
+- **O3 is "refuse"** (decided by the owner on 2026-12-02). On a kernel that refuses the
+  filter the parser does not serve: an upload answers 503 `parser_unavailable`, a scan-folder
+  file stays where it is, a letter stays "being read" (`PostponedError`, queued again by
   `requeue_abandoned_documents`), and the server admin's status page shows
-  `parser_unavailable`. The owner's other choice is one line,
+  `parser_unavailable`. The other choice, not taken, is one line,
   `apps.parser.server.WITHOUT_FILTER = "uid_only"`: the parser then serves with the uid
   separation only (no key, but a network) and the page shows `parser_unfiltered`. A
   constant, not a setting: the parser's environment is exactly `PATH` and `LANG` (T3), and
@@ -4159,26 +4159,26 @@ forms, and README, `docs/SPEC.md` S 11, `docs/PRIVACY.md` and the changelog foll
 5. Every process can reach PostgreSQL's port; the passwords are what protects it (S 4).
 6. PostgreSQL restarts a few times on the very first start (S 3.8).
 
-**The owner's questions O1 to O6.** Not answered yet. What is built follows the recommended
-answer of the spec; each is **voorlopig, wacht op antwoord eigenaar**, and changes here (and in
-the code where named) once the owner answers.
+**The owner's questions O1 to O6.** The owner decided all six on 2026-12-02, each as the
+recommended answer of the spec, so what is built stays as it is.
 
-- **O1, image name** (voorlopig, wacht op antwoord eigenaar): a new package
+- **O1, image name** (decided by the owner on 2026-12-02): a new package
   `ghcr.io/stijnvandepol/brievie`, made public once by the owner. Not `brievie-backend` with
   another entrypoint: the old files rely on that image's `USER` and default command.
-- **O2, the keeper and the documents** (voorlopig, wacht op antwoord eigenaar): accepted that
+- **O2, the keeper and the documents** (decided by the owner on 2026-12-02): accepted that
   the keeper can change or remove sealed page files but not read them (risk 4). The other
   choice, one uid for api, worker and intake with a read-only group for the keeper, is not
   built.
-- **O3, a kernel without seccomp filters** (voorlopig, wacht op antwoord eigenaar): refuse to
+- **O3, a kernel without seccomp filters** (decided by the owner on 2026-12-02): refuse to
   parse. One constant, `apps.parser.server.WITHOUT_FILTER = "refuse"`; the other answer is
-  `"uid_only"` (plan T5 above). Recommended only if a Synology test shows the filter works (Niet getest: nobody
-  has tried the filter on a Synology kernel yet).
-- **O4, how long the old form lives** (voorlopig, wacht op antwoord eigenaar): `./brievie` and
+  `"uid_only"` (plan T5 above). The spec recommended it only if a Synology test shows the
+  filter works; that test is still to be done (Niet getest: nobody has tried the filter on a
+  Synology kernel yet).
+- **O4, how long the old form lives** (decided by the owner on 2026-12-02): `./brievie` and
   the nine-service file are removed one release later (0.7.0), plan T14.
-- **O5, a strict variant for offices** (voorlopig, wacht op antwoord eigenaar): later and
+- **O5, a strict variant for offices** (decided by the owner on 2026-12-02): later and
   optional (the parser or intake as a third container); not in 0.6.0.
-- **O6, the first start of PostgreSQL** (voorlopig, wacht op antwoord eigenaar): the few
+- **O6, the first start of PostgreSQL** (decided by the owner on 2026-12-02): the few
   restarts are accepted (risk 6); no line that makes it wait.
 
 **What T1 measured** (above, "Brievie in two containers"): PID 1 keeps `KILL SETGID SETUID`

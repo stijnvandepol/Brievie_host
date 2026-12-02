@@ -386,3 +386,29 @@ def test_the_switch_job_moves_a_nine_service_install_in_three_scenarios() -> Non
     stop = block.rsplit("- name: Stop", 1)[1]
     assert "$MOVE down --volumes" in stop
     assert "$OLD down --volumes" in stop
+
+
+def _services(text: str) -> dict[str, str]:
+    """The services of a compose file, each with its block (two-space keys under services:)."""
+    body = text.split("\nservices:\n", 1)[1]
+    body = re.split(r"\n(?=\S)", body, maxsplit=1)[0]
+    parts = re.split(r"^  ([\w-]+):\n", body, flags=re.M)
+    return dict(zip(parts[1::2], parts[2::2], strict=True))
+
+
+def test_the_ci_override_names_a_local_image_for_every_service_of_brievie() -> None:
+    """On the release commit the version's images are not on ghcr yet: a service the CI
+    override forgets pulls `brievie-backend:<version>` and fails (or, on any other commit,
+    silently runs the released image instead of this commit's). The scan service `intake`
+    was missing until 0.6.0."""
+    compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
+    override = _services((ROOT / "deploy" / "compose" / "ci.override.yml").read_text())
+    ours = {
+        name
+        for name, block in _services(compose).items()
+        if "<<: *backend" in block or "ghcr.io/" in block
+    }
+    assert "intake" in ours
+    assert ours == set(override)
+    for name in ours:
+        assert re.search(r"image: brievie/(backend|proxy):\$\{BRIEVIE_CI_TAG:-ci\}", override[name])

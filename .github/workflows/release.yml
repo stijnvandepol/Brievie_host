@@ -7,8 +7,9 @@ name: Release
 # image of the two-container form (built on the backend image it just pushed, by digest)
 # for amd64 and arm64, pushes each by digest and scans both architectures; only when all
 # three are pushed and scanned (job publish-tags) does each digest get the version tag and
-# its attestation; then the GitHub release from the CHANGELOG section, with the compose file
-# (docker-compose.yml, and a copy with both images pinned by digest) as assets. Nothing is
+# its attestation; then the GitHub release from the CHANGELOG section, with the compose files
+# as assets: the nine-service file (docker-compose.yml, and a copy with both images pinned by
+# digest) and the two-container file (brievie-compose.yml, on this version). Nothing is
 # pushed before all three images were built and scanned (jobs scan and scan-brievie), and no
 # version tag is set before all three were pushed and scanned again. A run by hand (workflow_dispatch) checks, builds and
 # scans without publishing anything: the proof before the first tag.
@@ -471,5 +472,8 @@ jobs:
           cp deploy/compose/docker-compose.yml "$RUNNER_TEMP/docker-compose.yml"
           python3 .github/scripts/pin-compose.py deploy/compose/docker-compose.yml \
             "$RUNNER_TEMP/docker-compose.pinned.yml" --backend "$BACKEND_DIGEST" --proxy "$PROXY_DIGEST"
+          # The two-container file of the tag, one download without a checkout (owner,
+          # 2026-12-02). release-check.py above refused it unless it names brievie:$VERSION.
+          cp deploy/brievie/docker-compose.yml "$RUNNER_TEMP/brievie-compose.yml"
           gh release create "$REF_NAME" --verify-tag --title "Brievie $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
-            "$RUNNER_TEMP/docker-compose.yml" "$RUNNER_TEMP/docker-compose.pinned.yml"
+            "$RUNNER_TEMP/docker-compose.yml" "$RUNNER_TEMP/docker-compose.pinned.yml" "$RUNNER_TEMP/brievie-compose.yml"
