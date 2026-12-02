@@ -4370,3 +4370,14 @@ medium and twelve low findings. What was decided, finding by finding:
   would leave a server on such a kernel unable to start at all. The parser, which parses a
   stranger's file, keeps refusing without the filter (`WITHOUT_FILTER = "refuse"`, O3), so
   there only reading stops, and the status page says it.
+- **Accepted: a restore typed during the ownership pass** (lifecycle L5). `restore_install`
+  refuses while any role or the superuser holds a database session; during `entry`'s
+  ownership pass (minutes on a large tree) nobody does, so a `restore_install --replace`
+  typed then without `docker compose stop brievie` runs beside the pass, and `init-migrate`
+  follows on a database being replaced. The documented three lines start with `stop`, so this
+  needs a user who skips it. A real guard needs a lock both containers see while one of
+  them may be gone: a mark in `/run` is invisible to the one-off container, a mark in the
+  database or a volume stays after a power cut and would then block the very restore that is
+  the way out, and a `flock` would have to be held by PID 1 across the exec of s6 (every
+  service would inherit the descriptor). That is a design of its own, not a fix of this
+  review.
