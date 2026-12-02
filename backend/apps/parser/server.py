@@ -4,8 +4,11 @@
 happens on a kernel that refuses it is `WITHOUT_FILTER` (owner ruling O3). Then `serve`:
 
 - the process forbids itself every socket but `AF_UNIX` before it binds;
-- per connection it reads the header (`HEADER_WAIT`), checks it and forks a child, at most
-  `MAX_CHILDREN` at once; a further caller waits in the backlog;
+- the process makes itself undumpable first (`hardening.forbid_inspection`): a child taken
+  over by a file may not list its descriptors (every request's files), read its memory or
+  attach to it;
+- per connection it reads the header (`HEADER_WAIT`), checks it and forks a child, one at a
+  time (`MAX_CHILDREN`); a further caller waits in the backlog;
 - the child takes its own process group, forbids itself every socket (`deny_sockets("all")`),
   reads the file into an unnamed temporary file and execs what `sandbox.command_for` names
   (a fresh `python -I parsers.py ...`, which sets its own limits, or Tesseract under
@@ -34,7 +37,7 @@ from pathlib import Path
 from typing import BinaryIO, Literal
 
 from apps import parser
-from apps.common import nosocket
+from apps.common import hardening, nosocket
 from apps.intake import parsers, sandbox
 
 # Owner ruling O3 (open): what the parser does on a kernel without seccomp filters.
@@ -43,7 +46,11 @@ from apps.intake import parsers, sandbox
 # (no key, but a network) and the status page says that. One line decides.
 WITHOUT_FILTER: Literal["refuse", "uid_only"] = "refuse"
 
-MAX_CHILDREN = 2
+# One child at a time (security review of PR #74, M1): a second one would be a sibling of the
+# same uid, and an exec makes a process dumpable again (a Python child until it says
+# otherwise, Tesseract always), so a child taken over by a file could read the other
+# request's letter from /proc/<sibling>/fd. A caller waits up to `client.QUEUE_WAIT`.
+MAX_CHILDREN = 1
 HEADER_WAIT = 5.0
 SEND_WAIT = 30.0
 # What a header may ask: the parser reads no setting, so these bound a confused caller.
@@ -260,8 +267,10 @@ def serve(
     ready: Callable[[], None] = lambda: None,
     stop: Callable[[], bool] = lambda: False,
 ) -> None:
-    """Serves until `stop()` says so (never, in the service). `deny("unix_only")` comes
-    before the bind; it raises `NoSocketError` when the kernel refuses the filter."""
+    """Serves until `stop()` says so (never, in the service). The process is made
+    undumpable first; `deny("unix_only")` comes before the bind; it raises `NoSocketError`
+    when the kernel refuses the filter."""
+    hardening.forbid_inspection()
     deny("unix_only")
     listener = _listen(socket_path, backlog)
     ready()

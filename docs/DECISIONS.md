@@ -4225,3 +4225,23 @@ release after removes them (plan T14, after O4).
   is published as `ghcr.io/<owner>/brievie:X.Y.Z`, never `latest` (plan T11), and SELFHOST says
   so; a manual run of the release workflow (`workflow_dispatch`) proves its scan before the
   first tag.
+
+### Review fixes of PR #74 (two containers, 2026-12-02)
+
+Two security reviews of PR #74 (runtime isolation; lifecycle and supply chain) found four
+medium and twelve low findings. What was decided, finding by finding:
+
+- **The parser runs one child at a time, and is undumpable** (runtime M1). The parser and
+  its children share uid 10006. An exec makes a process dumpable again, so a second child
+  (a Python child until its own `prctl`, Tesseract always) is a sibling whose
+  `/proc/<pid>/fd/0` holds another member's letter; read-level ptrace access is all that
+  needs, and Yama does not restrict it. No construction with two children closes that, so
+  `MAX_CHILDREN` is 1. The server makes itself undumpable before it binds (its descriptors
+  hold every request's files), `parsers.set_limits` makes each Python child undumpable
+  before it reads, and both filter modes refuse `ptrace`, `process_vm_readv`,
+  `process_vm_writev` and `pidfd_getfd` (numbers from Linux v6.12's `syscall_64.tbl` and
+  `asm-generic/unistd.h`; the selftest calls each by number with arguments that fail with
+  another error unfiltered). The cost is throughput: a second request waits up to
+  `client.QUEUE_WAIT` (120 s) behind the first, then is "busy" (an upload is refused, a scan
+  is retried by the pipeline).
+

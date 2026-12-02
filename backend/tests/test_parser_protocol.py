@@ -246,7 +246,10 @@ def test_a_caller_that_hangs_up_gets_its_child_killed(tmp_path: Path) -> None:
         assert all(_gone(pid) for pid in pids)
 
 
-def test_at_most_two_children_run_at_once(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+def test_one_child_runs_at_a_time(tmp_path: Path, monkeypatch: pytest.MonkeyPatch) -> None:
+    # No sibling exists for a child taken over by a file to look into: a Python child is
+    # dumpable from its exec until it says otherwise, Tesseract always (PR #74, M1).
+    assert server.MAX_CHILDREN == 1
     monkeypatch.setattr(client, "QUEUE_WAIT", 1.0)
     with parser_support.start(tmp_path / "p.sock", "sleep") as path:
         held = []
@@ -258,12 +261,24 @@ def test_at_most_two_children_run_at_once(tmp_path: Path, monkeypatch: pytest.Mo
             assert connection.recv(1) == parser.TAKEN
             held.append(connection)
 
-        # A third waits in the backlog, past QUEUE_WAIT: busy, try again later.
+        # The next waits in the backlog, past QUEUE_WAIT: busy, try again later.
         with pytest.raises(ParserUnavailableError):
             ask(path, b"")
 
         for connection in held:
             connection.close()
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="PR_SET_DUMPABLE exists on Linux only")
+def test_a_child_cannot_look_into_the_server(tmp_path: Path) -> None:
+    """The server is undumpable: its own uid may not list its descriptors (the files of
+    every request), read its environment or attach to it (security review of PR #74, M1)."""
+    with parser_support.start(tmp_path / "p.sock", "inspect") as path:
+        answer = ask(path, b"")
+
+    assert answer["fd"] == "EACCES"
+    assert answer["environ"] == "EACCES"
+    assert answer["ptrace"] == "EPERM"
 
 
 @pytest.mark.skipif(not parser_support.FILTERED, reason="the filter exists on Linux only")

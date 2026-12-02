@@ -6,6 +6,7 @@ Fakes run in the server's forked child with the file on stdin and the answer fil
 as the real launch does, and end with `os._exit`.
 """
 
+import errno
 import json
 import os
 import socket
@@ -59,6 +60,29 @@ def _fork_and_sleep(request: server.Request) -> None:
     os._exit(0)
 
 
+def _inspect(request: server.Request) -> None:
+    """What a child taken over by a file would try against the server, its parent: list its
+    descriptors (the files of every request in flight) and attach to it."""
+    import ctypes
+
+    parent = os.getppid()
+    try:
+        os.listdir(f"/proc/{parent}/fd")
+        descriptors = "listed"
+    except OSError as error:
+        descriptors = errno.errorcode.get(error.errno or 0, "?")
+    try:
+        with open(f"/proc/{parent}/environ", "rb") as handle:
+            handle.read(1)
+        environment = "read"
+    except OSError as error:
+        environment = errno.errorcode.get(error.errno or 0, "?")
+    libc = ctypes.CDLL(None, use_errno=True)
+    attached = libc.ptrace(16, parent, None, None)  # PTRACE_ATTACH
+    ptrace = "attached" if attached == 0 else errno.errorcode.get(ctypes.get_errno(), "?")
+    _answer({"ok": True, "fd": descriptors, "environ": environment, "ptrace": ptrace})
+
+
 def _refused(family: int) -> bool:
     try:
         socket.socket(family, socket.SOCK_STREAM).close()
@@ -85,6 +109,7 @@ FAKES: dict[str, Callable[[server.Request], None]] = {
     "sleep": _sleep,
     "fork_and_sleep": _fork_and_sleep,
     "sockets": _sockets,
+    "inspect": _inspect,
     "real": server.launch,
 }
 

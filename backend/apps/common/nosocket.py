@@ -11,7 +11,10 @@ The program
 2. on x86-64 refuses the x32 numbers (`nr >= 0x40000000`);
 3. answers `EPERM` for `socket`, `connect`, `socketpair` and `io_uring_setup` (which could
    open a socket past this filter). In the `unix_only` mode `socket` is allowed when its
-   first argument is `AF_UNIX` (the parser's own listening socket).
+   first argument is `AF_UNIX` (the parser's own listening socket);
+4. in both modes answers `EPERM` for `ptrace`, `process_vm_readv`, `process_vm_writev` and
+   `pidfd_getfd`: a process taken over by a file may not read or change another process of
+   its uid, nor take its descriptors (security review of PR #74, M1).
 
 A kernel without seccomp filters, another machine or a failing `prctl` raises `NoSocketError`;
 what then happens is the caller's choice (the parser: `apps.parser.server.WITHOUT_FILTER`).
@@ -59,18 +62,46 @@ _AF_UNIX = 1
 
 
 class _Numbers:
-    def __init__(self, arch: int, socket: int, connect: int, socketpair: int, *, x32: bool) -> None:
+    def __init__(
+        self,
+        arch: int,
+        socket: int,
+        connect: int,
+        socketpair: int,
+        inspection: tuple[int, ...],
+        *,
+        x32: bool,
+    ) -> None:
         self.arch = arch
         self.socket = socket
         self.connect = connect
         self.socketpair = socketpair
+        self.inspection = inspection
         self.x32 = x32
 
 
+# The calls one process uses to look into another (`INSPECTION_CALLS`, in this order). Their
+# numbers, as every number here, are those of Linux v6.12: arch/x86/entry/syscalls/
+# syscall_64.tbl for x86-64 and include/uapi/asm-generic/unistd.h, which arm64 uses.
+INSPECTION_CALLS = ("ptrace", "process_vm_readv", "process_vm_writev", "pidfd_getfd")
 _IO_URING_SETUP = 425  # the same number on both machines
 MACHINES: dict[str, _Numbers] = {
-    "x86_64": _Numbers(AUDIT_ARCH_X86_64, socket=41, connect=42, socketpair=53, x32=True),
-    "aarch64": _Numbers(AUDIT_ARCH_AARCH64, socket=198, connect=203, socketpair=199, x32=False),
+    "x86_64": _Numbers(
+        AUDIT_ARCH_X86_64,
+        socket=41,
+        connect=42,
+        socketpair=53,
+        inspection=(101, 310, 311, 438),
+        x32=True,
+    ),
+    "aarch64": _Numbers(
+        AUDIT_ARCH_AARCH64,
+        socket=198,
+        connect=203,
+        socketpair=199,
+        inspection=(117, 270, 271, 438),
+        x32=False,
+    ),
 }
 
 _PR_SET_NO_NEW_PRIVS = 38
@@ -100,7 +131,7 @@ def program(mode: Mode, machine: str) -> list[tuple[int, int, int, int]]:
     ]
     if numbers.x32:
         body.append((BPF_JGE, "eperm", "next", _X32_SYSCALL_BIT))
-    for nr in (numbers.connect, numbers.socketpair, _IO_URING_SETUP):
+    for nr in (numbers.connect, numbers.socketpair, _IO_URING_SETUP, *numbers.inspection):
         body.append((BPF_JEQ, "eperm", "next", nr))
     if mode == "all":
         body.append((BPF_JEQ, "eperm", "next", numbers.socket))
@@ -192,6 +223,50 @@ def _refused(family: int) -> bool:
     return False
 
 
+# Arguments the kernel refuses with another error than EPERM when no filter stands (a pid
+# that cannot exist, flags it does not know): EPERM can then only be the filter's answer.
+_NO_PID = 0x7FFFFFFF
+_PTRACE_ATTACH = 16
+
+
+def _inspection_allowed() -> list[str]:
+    """The calls of `INSPECTION_CALLS` the kernel did not refuse with EPERM, each tried by its
+    number on this machine with harmless arguments."""
+    numbers = MACHINES.get(platform.machine())
+    if numbers is None:
+        return list(INSPECTION_CALLS)
+    libc = ctypes.CDLL(None, use_errno=True)
+    libc.syscall.restype = ctypes.c_long
+    null = ctypes.c_void_p(0)
+    arguments: dict[str, tuple[object, ...]] = {
+        "ptrace": (ctypes.c_long(_PTRACE_ATTACH), ctypes.c_long(_NO_PID), null, null),
+        "process_vm_readv": (
+            ctypes.c_long(_NO_PID),
+            null,
+            ctypes.c_ulong(0),
+            null,
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(1),
+        ),
+        "process_vm_writev": (
+            ctypes.c_long(_NO_PID),
+            null,
+            ctypes.c_ulong(0),
+            null,
+            ctypes.c_ulong(0),
+            ctypes.c_ulong(1),
+        ),
+        "pidfd_getfd": (ctypes.c_int(-1), ctypes.c_int(0), ctypes.c_uint(1)),
+    }
+    allowed: list[str] = []
+    for name, nr in zip(INSPECTION_CALLS, numbers.inspection, strict=True):
+        ctypes.set_errno(0)
+        result = libc.syscall(ctypes.c_long(nr), *arguments[name])
+        if result != -1 or ctypes.get_errno() != _EPERM:
+            allowed.append(name)
+    return allowed
+
+
 def _check(mode: Mode) -> list[str]:
     """In the filtered child: what does not hold (empty when all does)."""
     problems: list[str] = []
@@ -211,6 +286,7 @@ def _check(mode: Mode) -> list[str]:
             problems.append("all: a socket pair was made")
         except PermissionError:
             pass
+    problems.extend(f"{mode}: {name} was not refused" for name in _inspection_allowed())
     try:
         with open("/etc/hostname", "rb") as handle:
             handle.read(64)

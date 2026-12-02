@@ -17,7 +17,7 @@ from pathlib import Path
 from apps import parser
 from apps.intake.sandbox import IsolationError, ParserUnavailableError
 
-# The parser runs two requests at once; a third waits for a free child up to this long.
+# The parser runs one request at a time; the next waits for the child up to this long.
 QUEUE_WAIT = 120.0
 CONNECT_WAIT = 5.0
 # Starting the child (a fresh interpreter) and sending the answer, beyond its own time.

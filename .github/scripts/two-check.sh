@@ -406,6 +406,29 @@ print(" ".join(sorted(results)))
 print("the parser's uid opening key files:", tried)
 expect("the parser's uid opening key files", tried, "EACCES")
 
+# The parser is undumpable (PR #74 review, M1): its own uid, as a child taken over by a file
+# would be, may not list its descriptors (every request's files), open one, read its
+# environment or attach to it. One child at a time, so no sibling is there to look into.
+for pid in pids:
+    looked = as_process("parser", f"""
+import ctypes, errno, os
+def tried(action):
+    try:
+        action()
+        return "OPENED"
+    except OSError as error:
+        return errno.errorcode.get(error.errno, "?")
+fd = tried(lambda: os.listdir("/proc/{pid}/fd"))
+fd0 = tried(lambda: open("/proc/{pid}/fd/0", "rb").close())
+environ = tried(lambda: open("/proc/{pid}/environ", "rb").close())
+libc = ctypes.CDLL(None, use_errno=True)
+ptrace = "ATTACHED" if libc.ptrace(16, {pid}, None, None) == 0 else errno.errorcode.get(ctypes.get_errno(), "?")
+print(fd, fd0, environ, ptrace)
+""")
+    print("the parser's uid looking into the parser:", looked)
+    expect("the parser's uid looking into the parser", looked, "EACCES EACCES EACCES EPERM")
+    expect("the parser's environ is root's (undumpable)", os.stat(f"/proc/{pid}/environ").st_uid, 0)
+
 # The api's uid (group parse) gets real answers: a count, a render and Tesseract's text.
 answers = as_process("api", """
 import io
@@ -633,9 +656,10 @@ for name in sorted(placement.PROCESS_FILES):
                value in found.values(), holder == name)
 
 # Each running service's environment: only its names, read as its own uid; another uid may
-# not read it. A Django process makes itself undumpable (apps.common.hardening; measured: the
-# api, the worker and the keeper): then not even its own uid reads it, which is checked
-# instead (its environment file above is what it was given).
+# not read it. A Django process and the parser make themselves undumpable
+# (apps.common.hardening; measured: the api, the worker, the keeper and the parser): then not
+# even its own uid reads it, which is checked instead (its environment file above is what it
+# was given).
 for name, pid in sorted(services().items()):
     read_end, write_end = os.pipe()
 

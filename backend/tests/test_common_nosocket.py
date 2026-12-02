@@ -114,6 +114,24 @@ def test_aarch64_has_no_x32_rule() -> None:
     assert run(nosocket.program("all", "aarch64"), 0x40000000, AUDIT_ARCH_AARCH64) == RET_ALLOW
 
 
+# Linux v6.12: arch/x86/entry/syscalls/syscall_64.tbl and include/uapi/asm-generic/unistd.h
+# (which arm64 uses): ptrace, process_vm_readv, process_vm_writev, pidfd_getfd.
+INSPECTION = {"x86_64": (101, 310, 311, 438), "aarch64": (117, 270, 271, 438)}
+
+
+@pytest.mark.parametrize("mode", ["all", "unix_only"])
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_both_modes_refuse_looking_into_another_process(mode: nosocket.Mode, machine: str) -> None:
+    """A parser child taken over by a file may not read or write a sibling's or its
+    parent's memory or descriptors (security review of PR #74, M1)."""
+    program = nosocket.program(mode, machine)
+    arch = AUDIT_ARCH_X86_64 if machine == "x86_64" else AUDIT_ARCH_AARCH64
+
+    for nr in INSPECTION[machine]:
+        assert nr in compared(program)
+        assert run(program, nr, arch) == RET_EPERM
+
+
 @pytest.mark.parametrize(("machine", "socket_nr"), [("x86_64", 41), ("aarch64", 198)])
 def test_unix_only_compares_the_family_of_socket(machine: str, socket_nr: int) -> None:
     program = nosocket.program("unix_only", machine)
@@ -254,6 +272,21 @@ def test_the_filter_reaches_an_execd_program() -> None:
 def test_the_selftest_passes_here() -> None:
     assert nosocket.selftest() == []
     assert nosocket.available()
+
+
+@linux_only
+def test_all_refuses_ptrace_and_reading_another_process() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("all")
+        return nosocket._inspection_allowed() == []
+
+    assert in_child(check)
+
+
+@linux_only
+def test_without_the_filter_the_inspection_calls_are_not_eperm() -> None:
+    """The selftest's probes would pass by accident if an unfiltered call said EPERM."""
+    assert in_child(lambda: nosocket._inspection_allowed() == list(nosocket.INSPECTION_CALLS))
 
 
 def test_deny_sockets_raises_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:

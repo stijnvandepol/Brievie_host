@@ -305,6 +305,12 @@ headers in pure Python; Pillow and PDFium are only in `intake/parsers.py`).
 
 - **No key:** the key files are `0400` of other uids in `0500` directories; the parser's uid
   owns nothing but its socket directory. `/proc/<pid>` of other uids is closed to it.
+- **No look into another request** (review of PR #74, M1): the parser process is undumpable
+  (`hardening.forbid_inspection`), so its own uid cannot list its descriptors, read its
+  memory or attach to it; it runs **one child at a time** (an exec makes a process dumpable
+  again, so a second child would be a sibling whose `/proc/<pid>/fd/0` is another letter);
+  each filter also refuses `ptrace`, `process_vm_readv`, `process_vm_writev` and
+  `pidfd_getfd`.
 - **No network:** at start the parser sets `no_new_privs` and installs a seccomp filter
   (S 5.2) that allows `socket()` only for `AF_UNIX`; the per-request child adds a filter
   that forbids `socket`, `socketpair`, `connect` and `io_uring_setup` entirely. This holds
