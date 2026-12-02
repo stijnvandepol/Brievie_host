@@ -1399,6 +1399,10 @@ msgstr "Brievie kan de scanmap niet lezen. Geef de groep 'users' lees- en schrij
 msgid "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
 msgstr "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
 
+#: src/routes/server-external-access.tsx
+msgid "Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen."
+msgstr "Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie kon de scanmap de laatste keer niet helemaal lezen. Er komen nu geen brieven binnen. Vraag de serverbeheerder om in het logboek van de dienst intake te kijken."
 msgstr "Brievie kon de scanmap de laatste keer niet helemaal lezen. Er komen nu geen brieven binnen. Vraag de serverbeheerder om in het logboek van de dienst intake te kijken."

@@ -4455,8 +4455,11 @@ medium and twelve low findings. What was decided, finding by finding:
   `BRIEVIE_LOCAL_ADDRESSES` held loopback only and a process inside was private (home) again
   from the container's own address, silently. Now an unreadable `fib_trie`, or an
   `if_inet6` that exists but cannot be read, logs one line (an errno name, no address) and
-  sets `0.0.0.0/0 ::/0`: every source is public until the next start (home devices then
-  need what the public route needs). A missing `if_inet6` is a kernel without IPv6 and
+  sets `0.0.0.0/0 ::/0`: every source is public (home devices then need what the public
+  route needs), at every start until `/proc/net` can be read again. Since the re-review of
+  PR #88 (N9) the line says so, and entry publishes `/run/brievie/flags/addresses-unknown`
+  while it applies, which the status page shows as the problem `own_addresses_unknown`
+  (two-container form only; SELFHOST, "Home devices are treated as outside"). A missing `if_inet6` is a kernel without IPv6 and
   counts as no IPv6 address, not as a failure.
 - **`restic check` builds its temporary cache on the keeper's own place** (N5). It used
   `$TMPDIR`, unset, so the shared `/tmp` (512 MB), where a hijacked parser child can also

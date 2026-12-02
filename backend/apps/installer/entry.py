@@ -333,7 +333,8 @@ FIB_TRIE = Path("/proc/net/fib_trie")
 IF_INET6 = Path("/proc/net/if_inet6")
 # When the container's own addresses cannot be read: every source is public (re-review of
 # PR #74, N6). A process inside could otherwise pass as a home device from the container's
-# own address; this way home devices lose the private route until the next start instead.
+# own address; this way home devices lose the private route instead, at every start until
+# /proc/net can be read again, and the status page says so (`addresses_flag_step`, N9).
 EVERY_ADDRESS = ("0.0.0.0/0", "::/0")
 
 
@@ -365,17 +366,37 @@ def local_addresses(read: Callable[[], list[str]] | None = None) -> str:
     """Caddy's `BRIEVIE_LOCAL_ADDRESSES`: loopback and the container's own addresses, as
     ranges. A request from one of them comes from a process inside, which Caddy treats as
     the public route, never as home (review of PR #74, runtime L2). When they cannot be
-    read, every address, with one line in the log (fail closed, N6)."""
+    read, every address, with one line in the log (fail closed, N6; N9 for the line)."""
     try:
         own = [ipaddress.ip_network(address) for address in (read or own_addresses)()]
     except AddressesUnknownError as error:
         print(
             f"brievie entry: the container's own addresses could not be read ({error});"
-            " every source is treated as public until the next start",
+            " every source is treated as public, at every start until /proc/net can be read"
+            " again: home devices cannot pair (the status page says so)",
             file=sys.stderr,
         )
         return " ".join(EVERY_ADDRESS)
     return " ".join([*LOOPBACK, *(str(net) for net in own if not net.network_address.is_loopback)])
+
+
+def addresses_flag_step(
+    read: Callable[[], list[str]] | None = None, *, flags: Path = legacy_keys.FLAGS
+) -> None:
+    """At every start, after the environments: the flag `addresses-unknown` for the api's
+    status page while the container's own addresses cannot be read (so Caddy treats every
+    source as public, `local_addresses`), and no flag once they can (re-review of PR #88,
+    N9). Never stops the start: a flag that cannot be written is said by its errno name."""
+    try:
+        (read or own_addresses)()
+        unknown = False
+    except AddressesUnknownError:
+        unknown = True
+    try:
+        legacy_keys.set_flag(legacy_keys.ADDRESSES_UNKNOWN, unknown, flags)
+    except OSError as error:
+        name = errno.errorcode.get(error.errno or 0, type(error).__name__)
+        print(f"brievie entry: the address flag not written ({name})", file=sys.stderr)
 
 
 def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
@@ -1161,6 +1182,7 @@ class Steps:
     key_step: Callable[[Mapping[str, str]], str] = key_step
     write_environments: Callable[[Mapping[str, str]], int] = write_environments
     socket_directories: Callable[[], None] = make_socket_directories
+    addresses_flag: Callable[[], None] = addresses_flag_step
     settings_copy: Callable[[Mapping[str, str]], None] = write_settings_copy
     write_state: Callable[[str], None] = write_state
     say: Callable[[str, Mapping[str, str]], None] = say
@@ -1282,6 +1304,8 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
                 f"brievie entry: environments not written ({type(error).__name__})", file=sys.stderr
             )
             state = "failed:environment"
+    if state.startswith(OUTCOME):
+        steps.addresses_flag()
     steps.write_state(state)
     if not state.startswith(OUTCOME):
         print(f"brievie entry: {state}; no service starts", file=sys.stderr)

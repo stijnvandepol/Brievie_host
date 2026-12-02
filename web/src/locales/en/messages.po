@@ -1399,6 +1399,10 @@ msgstr "Brievie cannot read the scan folder. Give the group 'users' read and wri
 msgid "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
 msgstr "Brievie cannot read mail right now. New mail is still kept. This server cannot shield reading from the network, so Brievie reads nothing."
 
+#: src/routes/server-external-access.tsx
+msgid "Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen."
+msgstr "At startup Brievie could not read its own network addresses. So every device counts as away from home: pairing at home does not work, and the web interface works only if it is on for use away from home. This stays so until Docker lets Brievie read those addresses. Read in the manual what you can do."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie kon de scanmap de laatste keer niet helemaal lezen. Er komen nu geen brieven binnen. Vraag de serverbeheerder om in het logboek van de dienst intake te kijken."
 msgstr "Brievie could not read all of the scan folder the last time. No letters are coming in now. Ask the server administrator to look at the log of the intake service."

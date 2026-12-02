@@ -90,6 +90,20 @@ describe("the external access page", () => {
     expect(items[1]).toHaveTextContent("zonder afscherming van het netwerk");
   });
 
+  it("says when the server could not read its own addresses", async () => {
+    asServerAdmin({
+      ...ownTunnel,
+      checks: [{ code: "own_addresses_unknown", level: "problem" }],
+    });
+    renderApp("/server/van-buiten");
+    const list = await screen.findByRole("list", { name: "Controles" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Probleem");
+    expect(items[0]).toHaveTextContent(
+      "Brievie kon bij het starten de eigen netwerkadressen niet lezen.",
+    );
+  });
+
   it("says when old copies of the keys may still be in Docker volumes", async () => {
     asServerAdmin({ ...ownTunnel, checks: [{ code: "old_key_copies", level: "warning" }] });
     renderApp("/server/van-buiten");

@@ -65,6 +65,9 @@ CHECK_LEVELS: dict[str, Level] = {
     # Two-container form after a move (spec S 7.2): the old role volumes (secrets-api, ...)
     # may still hold copies of the keys, until entry wiped them through the moving variant.
     "old_key_copies": "warning",
+    # Two-container form: the start could not read the container's own addresses, so every
+    # source is public (re-review of PR #74, N6; of PR #88, N9): home devices cannot pair.
+    "own_addresses_unknown": "problem",
 }
 CHECK_CODES: tuple[str, ...] = tuple(CHECK_LEVELS)
 
@@ -227,6 +230,17 @@ def _legacy_codes(
     return []
 
 
+def _address_codes(addresses_unknown: Callable[[], bool] | None) -> list[str]:
+    """`own_addresses_unknown` while entry's flag (`legacy_keys.ADDRESSES_UNKNOWN_FLAG`) says
+    that this start could not read the container's own addresses."""
+    if not sandbox.in_two_layout():
+        return []
+    unknown = addresses_unknown or (
+        lambda: legacy_keys.flag_is_set(legacy_keys.ADDRESSES_UNKNOWN_FLAG)
+    )
+    return ["own_addresses_unknown"] if unknown() else []
+
+
 def external_access_status(
     request: HttpRequest,
     *,
@@ -236,6 +250,7 @@ def external_access_status(
     parser_state: Callable[[], str] | None = None,
     legacy_wiped: Callable[[], bool] | None = None,
     update_history: Callable[[], list[str]] | None = None,
+    addresses_unknown: Callable[[], bool] | None = None,
 ) -> ExternalAccess:
     app_versions = app_versions or _active_app_versions
     admin_without_factor = admin_without_factor or _admin_without_factor
@@ -311,6 +326,7 @@ def external_access_status(
         codes.append("app_update_needed")
     codes.extend(_parser_codes(parser_state))
     codes.extend(_legacy_codes(legacy_wiped, update_history))
+    codes.extend(_address_codes(addresses_unknown))
 
     return ExternalAccess(
         hostname=hostname,
