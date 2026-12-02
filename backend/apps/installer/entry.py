@@ -327,20 +327,52 @@ def own_ipv6(if_inet6: str) -> list[str]:
     return sorted(found, key=ipaddress.IPv6Address)
 
 
-def own_addresses() -> list[str]:
-    """Every address a process of this container can connect from (read at the start)."""
+FIB_TRIE = Path("/proc/net/fib_trie")
+IF_INET6 = Path("/proc/net/if_inet6")
+# When the container's own addresses cannot be read: every source is public (re-review of
+# PR #74, N6). A process inside could otherwise pass as a home device from the container's
+# own address; this way home devices lose the private route until the next start instead.
+EVERY_ADDRESS = ("0.0.0.0/0", "::/0")
+
+
+class AddressesUnknownError(Exception):
+    """The container's own addresses could not be read; the message is an errno name."""
+
+
+def own_addresses(fib_trie: Path = FIB_TRIE, if_inet6: Path = IF_INET6) -> list[str]:
+    """Every address a process of this container can connect from (read at the start).
+    Raises `AddressesUnknownError` when `fib_trie` cannot be read, or `if_inet6` exists but
+    cannot be read; a missing `if_inet6` is a kernel without IPv6 (no address there)."""
     found: list[str] = []
-    for path, read in (("/proc/net/fib_trie", own_ipv4), ("/proc/net/if_inet6", own_ipv6)):
-        with contextlib.suppress(OSError):
-            found.extend(read(Path(path).read_text(encoding="ascii", errors="replace")))
+    for path, read, optional in ((fib_trie, own_ipv4, False), (if_inet6, own_ipv6, True)):
+        try:
+            text = path.read_text(encoding="ascii", errors="replace")
+        except FileNotFoundError:
+            if optional:
+                continue
+            raise AddressesUnknownError("ENOENT") from None
+        except OSError as error:
+            raise AddressesUnknownError(
+                errno.errorcode.get(error.errno or 0, type(error).__name__)
+            ) from None
+        found.extend(read(text))
     return found
 
 
-def local_addresses() -> str:
+def local_addresses(read: Callable[[], list[str]] | None = None) -> str:
     """Caddy's `BRIEVIE_LOCAL_ADDRESSES`: loopback and the container's own addresses, as
     ranges. A request from one of them comes from a process inside, which Caddy treats as
-    the public route, never as home (review of PR #74, runtime L2)."""
-    own = [ipaddress.ip_network(address) for address in own_addresses()]
+    the public route, never as home (review of PR #74, runtime L2). When they cannot be
+    read, every address, with one line in the log (fail closed, N6)."""
+    try:
+        own = [ipaddress.ip_network(address) for address in (read or own_addresses)()]
+    except AddressesUnknownError as error:
+        print(
+            f"brievie entry: the container's own addresses could not be read ({error});"
+            " every source is treated as public until the next start",
+            file=sys.stderr,
+        )
+        return " ".join(EVERY_ADDRESS)
     return " ".join([*LOOPBACK, *(str(net) for net in own if not net.network_address.is_loopback)])
 
 
