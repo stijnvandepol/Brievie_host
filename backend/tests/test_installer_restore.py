@@ -6,11 +6,14 @@ from dataclasses import replace
 from pathlib import Path
 
 import pytest
+from pytest_django import Settings
 
 from apps.backup import safepaths
 from apps.backup.errors import BackupError
 from apps.installer import init_secrets, restore_install
 from apps.installer.restore_install import StepError, Steps, remove_staging, run
+
+SELFHOST = (Path(__file__).resolve().parents[2] / "docs" / "SELFHOST.md").read_text()
 
 
 @pytest.fixture(autouse=True)
@@ -250,3 +253,186 @@ def test_the_printed_way_back_is_the_documented_one() -> None:
     assert "--profile admin" in printed
     assert "restore_install pre-update-0.5.0 --replace" in printed
     assert "docker compose stop api worker intake keeper caddy" in printed
+
+
+# --- the two-container form (plan T8) ------------------------------------------------------
+
+
+def test_the_two_container_restore_is_three_lines() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    # The plan's three lines; the third is `up -d`, not `start`: on a new machine there is no
+    # container to start, and on the way back `start` would run the failed version again.
+    assert restore_commands("", "", layout="two") == [
+        "docker compose stop brievie",
+        "docker compose run --rm brievie restore_install --replace",
+        "docker compose up -d",
+    ]
+
+
+def test_the_two_container_way_back_is_the_same_line_with_the_name() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    # The restore finds the emergency back-up in /update-backup itself (as the update made it
+    # there, plan T7): no extra mount on the line.
+    assert restore_commands("pre-update-0.5.0", layout="two") == [
+        "docker compose stop brievie",
+        "docker compose run --rm brievie restore_install pre-update-0.5.0 --replace",
+        "docker compose up -d",
+    ]
+
+
+def test_without_a_destination_the_restore_reads_the_update_backup_volume(
+    settings: Settings,
+) -> None:
+    from apps.installer import restore_runtime
+
+    settings.BRIEVIE_LAYOUT = "two"
+    settings.BRIEVIE_BACKUP_DIR_SET = False
+    settings.BRIEVIE_BACKUP_REPOSITORY = ""
+    settings.BRIEVIE_BACKUP_MOUNT = "/backup"
+    restore_runtime.use_update_backup_without_destination()
+    assert settings.BRIEVIE_BACKUP_DIR_SET is True
+    assert str(safepaths.UPDATE_BACKUP_MOUNT) == settings.BRIEVIE_BACKUP_MOUNT
+
+
+@pytest.mark.parametrize(
+    ("layout", "folder", "repository"),
+    [
+        ("two", True, ""),
+        ("two", False, "rest:https://backup.example.invalid/x"),
+        ("services", False, ""),
+    ],
+)
+def test_a_destination_of_the_users_or_the_old_form_is_left_alone(
+    settings: Settings, layout: str, folder: bool, repository: str
+) -> None:
+    from apps.installer import restore_runtime
+
+    settings.BRIEVIE_LAYOUT = layout
+    settings.BRIEVIE_BACKUP_DIR_SET = folder
+    settings.BRIEVIE_BACKUP_REPOSITORY = repository
+    settings.BRIEVIE_BACKUP_MOUNT = "/backup"
+    restore_runtime.use_update_backup_without_destination()
+    assert settings.BRIEVIE_BACKUP_DIR_SET is folder
+    assert settings.BRIEVIE_BACKUP_MOUNT == "/backup"
+
+
+def test_every_role_of_a_running_brievie_counts_as_a_session() -> None:
+    from apps.installer import restore_runtime
+
+    # Also the superuser: init's check phase and a migration that is still running.
+    assert set(restore_runtime.session_roles("postgres")) == {
+        "brievie_app",
+        "brievie_backup",
+        "brievie_owner",
+        "postgres",
+    }
+
+
+def test_both_forms_are_the_documented_ones() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    selfhost = (Path(__file__).resolve().parents[2] / "docs" / "SELFHOST.md").read_text()
+    blocks = selfhost.split("```")[1::2]
+    for lines in (
+        restore_commands("pre-update-<version>"),
+        restore_commands("pre-update-<version>", layout="two"),
+        restore_commands("", "", layout="two"),
+    ):
+        # Each list is one fenced block, in this order, as a person types it.
+        assert "\n".join(lines) in [block.strip() for block in blocks], lines
+
+
+def test_the_printed_way_back_of_the_two_container_form() -> None:
+    from apps.installer.prepare import way_back
+    from apps.installer.restore_install import restore_commands
+    from apps.updates.release import Version
+
+    printed = way_back(Version.parse("0.5.0"), layout="two")
+    for line in restore_commands("pre-update-0.5.0", layout="two"):
+        assert line in printed
+    assert "--profile admin" not in printed
+    assert "api worker" not in printed
+    assert "BRIEVIE_BACKUP_DIR" not in printed
+
+
+def test_the_old_forms_way_back_is_the_documented_one() -> None:
+    """After a first move whose migration failed (data before the two-container form), the
+    printed lines are the ones SELFHOST 24a gives under "The way back" (PR #74, M2)."""
+    from apps.installer.prepare import old_form_way_back, way_back
+    from apps.updates.release import Version
+
+    printed = way_back(
+        Version.parse("0.6.1"), "pre-update-0.6.1", layout="two", installed=Version.parse("0.5.3")
+    )
+    first, then = old_form_way_back("pre-update-<version>")
+    # Fenced blocks, each line without the indent of the list item they stand in.
+    blocks = [
+        "\n".join(line.strip() for line in block.strip().splitlines())
+        for block in SELFHOST.split("```")[1::2]
+    ]
+    for lines in (first, then):
+        assert "\n".join(lines) in blocks, lines
+    for line in [
+        *old_form_way_back("pre-update-0.6.1")[0],
+        *old_form_way_back("pre-update-0.6.1")[1],
+    ]:
+        assert f"  {line}\n" in printed + "\n", line
+    # Data of a two-container version keeps the two-container way back.
+    same_form = way_back(
+        Version.parse("0.6.1"), "pre-update-0.6.1", layout="two", installed=Version.parse("0.6.0")
+    )
+    assert "--profile admin" not in same_form
+
+
+def test_a_restore_over_a_running_brievie_names_the_one_service() -> None:
+    log = Log()
+    log.sessions = 2
+    assert (
+        run(
+            log.steps(),
+            run_id=None,
+            replace=True,
+            say=log.said.append,
+            complain=log.complained.append,
+            layout="two",
+        )
+        == 1
+    )
+    assert log.calls == []
+    assert "docker compose stop brievie" in log.complained[0]
+    assert "api worker" not in log.complained[0]
+
+
+def test_a_restore_in_the_two_container_form_says_how_to_start_again() -> None:
+    log = Log()
+    assert (
+        run(
+            log.steps(),
+            run_id=None,
+            replace=False,
+            say=log.said.append,
+            complain=log.complained.append,
+            layout="two",
+        )
+        == 0
+    )
+    assert "docker compose up -d" in log.said[-1]
+
+
+def test_the_staging_folder_of_each_form_is_one_the_restore_allows() -> None:
+    # In the two-container form /out is on the read-only root and holds the mount of
+    # PostgreSQL's password: the restore stages on the one-off container's tmpfs instead.
+    assert restore_install.staging("services") == safepaths.RESTORE_STAGING
+    assert restore_install.staging("two") == safepaths.RESTORE_STAGING_TWO
+    assert safepaths.out_dir_rule(safepaths.RESTORE_STAGING_TWO) == Path("/run/restore")
+
+
+def test_the_vault_of_each_form() -> None:
+    from apps.installer import restore_runtime
+
+    # The installation id is read from where the vault is: /run/brievie in the old admin
+    # container, /vault (root's) in the two-container form.
+    assert restore_runtime.vault_for("services") == Path("/run/brievie")
+    assert restore_runtime.vault_for("two") == Path("/vault")

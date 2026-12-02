@@ -22,8 +22,23 @@ This repository is the server and its web interface. The iOS app is
 
 ## Install in short
 
-You need Docker with Compose v2 and git, on macOS or Linux. Ports 80 and 443 must be
-free.
+You need Docker with Compose v2, on Linux, macOS or a NAS, and a fixed name or IP address
+for the server. Brievie is two containers: `brievie` and the stock `postgres:18`. Take the
+41-line file `deploy/brievie/docker-compose.yml` of a release (from 0.6.0), change the lines
+marked `<--` (the version, the name your iPhone uses, the ports) and start it:
+
+```sh
+docker compose up -d
+```
+
+Or paste it into Portainer or Synology Container Manager (**Niet getest**). The first start
+makes the keys itself; the installation code is in `docker compose logs brievie`. Every step,
+the back-up folder, the scan folder, updating and restoring are in
+[docs/SELFHOST.md](docs/SELFHOST.md) section 24. An existing installation moves over with
+section 24a.
+
+**With a git checkout (`./brievie`)**: still works in 0.6.0 and goes in the next release
+(`./brievie move` prepares the move). You need git as well, and ports 80 and 443 free:
 
 ```sh
 git clone https://github.com/stijnvandepol/Brievie_host.git
@@ -71,25 +86,38 @@ phone and back-ups, are under [Installation](#installation).
 
 ```mermaid
 flowchart LR
+  subgraph brievie["container brievie (each part its own Linux user)"]
+    caddy["Caddy<br/>TLS with its own CA<br/>the only part with a port"] -->|unix socket| api
+    api["api<br/>Django + Ninja, gunicorn<br/>serves the web build"]
+    worker["worker<br/>document pipeline"]
+    keeper["keeper<br/>back-ups (restic, pg_dump)"]
+    parser["parser<br/>reads strangers' files<br/>no key, no network"]
+    api --> parser
+    worker --> parser
+  end
   phone["iPhone app<br/>(pins the server's CA)"] -->|HTTPS| caddy
   browser[Browser] -->|HTTPS| caddy
-  caddy["Caddy<br/>TLS with its own CA<br/>the only service reachable from outside"] --> api
-  api["api<br/>Django + Ninja, gunicorn<br/>serves the web build"] --> db
-  worker["worker<br/>document pipeline"] --> db
-  keeper["keeper<br/>back-ups (restic, pg_dump)"] --> db
-  db[("PostgreSQL 18<br/>row-level security<br/>job queue")]
+  api --> db
+  worker --> db
+  keeper --> db
+  db[("container postgres<br/>PostgreSQL 18, row-level security<br/>job queue")]
   api --- files[("documents volume<br/>sealed page files")]
   worker --- files
-  keeper -.->|read-only| files
+  keeper -.->|no master key| files
   keeper -->|encrypted| dest[("back-up destination")]
   worker -.->|only when AI is on,<br/>masked text| ai["AI service<br/>(local or external)"]
 ```
 
-One Docker Compose stack (`deploy/docker-compose.yml`). All backend containers run the
-same image (`deploy/Dockerfile`): `api` serves the API under `/api/v1` and the built web
-app, `worker` runs the background jobs, `keeper` makes back-ups, a one-shot `migrate`
-applies migrations, and an `admin` container is started only by `./brievie` for set-up
-and restore. Background jobs use [Procrastinate](https://procrastinate.readthedocs.io/)
+Two containers (`deploy/brievie/docker-compose.yml`): `brievie` and the stock
+`postgres:18`. The image `ghcr.io/stijnvandepol/brievie` (`deploy/Dockerfile.brievie`) runs
+every part of Brievie as its own Linux user under a small supervisor (s6-overlay): `api`
+serves the API under `/api/v1` and the built web app on a unix socket only Caddy can open,
+`worker` runs the background jobs, `keeper` makes back-ups, `intake` reads the scan folder,
+`parser` reads every file a stranger sends (no key, no network), Caddy is the only part that
+listens on a port, and a one-shot `init` checks the version and applies migrations. Each
+process gets only its own keys, in memory. Until the next release the older forms still
+work: `./brievie` with `deploy/docker-compose.yml`, and the nine-service file
+`deploy/compose/docker-compose.yml` (images `brievie-backend` and `brievie-proxy`). Background jobs use [Procrastinate](https://procrastinate.readthedocs.io/)
 on PostgreSQL; there is no Redis or Celery. The web interface (`web/`, React and
 TypeScript) is built into the image; no Node runs in the stack. The API contract with
 the app is `docs/api/openapi.json`. The full design is in `docs/SPEC.md` (Dutch) and
@@ -102,7 +130,7 @@ What is stored where and what leaves the server is described in
 
 - **Workspaces are separated in the database.** Every workspace table has row-level
   security, enabled and forced. The application connects as a role that cannot bypass
-  it; a separate owner role runs migrations, and the `api` container never receives its
+  it; a separate owner role runs migrations, and the `api` process never receives its
   password. The test suite runs as a role that row-level security applies to.
 - **Document files are sealed.** Page images are encrypted (AES-256-GCM) with a key per
   workspace, which is itself wrapped with `BRIEVIE_MASTER_KEY`. An AI API key is
@@ -127,10 +155,11 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md); please do not open a publ
 
 ## Installation
 
-**With only a compose file** (Portainer, Synology Container Manager, Dockge, Unraid, or
-`docker compose up -d`; no checkout, no script): see
-[docs/SELFHOST.md](docs/SELFHOST.md) section 24. The file is `deploy/compose/docker-compose.yml`,
-attached to every release. The rest of this section is the `./brievie` way (a git checkout).
+**With only a compose file** (the way to install from 0.6.0: two containers, no checkout,
+no script; `docker compose up -d`, or Portainer or Synology Container Manager,
+**Niet getest**): see [docs/SELFHOST.md](docs/SELFHOST.md) section 24. The file is
+`deploy/brievie/docker-compose.yml`. Moving an existing installation to it: section 24a. The
+rest of this section is the `./brievie` way (a git checkout), which goes in the next release.
 
 **Away from home** (a VPN, a tunnel or a reverse proxy of your own, set up outside Brievie): see
 [docs/SELFHOST.md](docs/SELFHOST.md) section 25, "Van buiten bereikbaar".
@@ -212,6 +241,11 @@ verified yet and advice for organisations are in [docs/SELFHOST.md](docs/SELFHOS
 
 ## Updating
 
+With the compose file: change the version in its `image:` line and start it again
+(`docker compose up -d`). Brievie checks the jump, backs up, then migrates; a refused update
+changes nothing and keeps the container up without services, with the reason in
+`docker compose logs brievie` (docs/SELFHOST.md, section 24). With `./brievie`:
+
 ```sh
 ./brievie update          # to the newest version (asks you to type BIJWERKEN)
 ./brievie update 0.3.0    # to that version
@@ -290,7 +324,7 @@ Not there yet:
 
 The stack and a full back-up and restore run in CI on GitHub's Linux runners; restore was
 also tested by hand on a Mac with Docker Desktop. Not yet tested on a Synology or other
-NAS. The roadmap is section 16 of `docs/SPEC.md`.
+NAS (**Niet getest**). The roadmap is section 16 of `docs/SPEC.md`.
 
 ## Licence
 

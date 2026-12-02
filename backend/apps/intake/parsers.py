@@ -6,18 +6,46 @@ is imported here: the child starts with no settings, keys or database.
 PDFium is used without its form environment (`init_forms` is never called), so a PDF's
 JavaScript never runs and nothing is fetched; Pillow decodes only PNG and JPEG and stops
 at `MAX_IMAGE_PIXELS`. Each raises `ParseError(code)` with a code a user may see.
+
+Run as the child, the script makes itself undumpable before anything else, PDFium and Pillow
+included (re-review of PR #74, N1): from its exec until then another process of its uid
+could open its /proc/<pid>/fd/0, the file it is about to read.
 """
 
-import base64
-import io
-import json
 import sys
-import warnings
-from dataclasses import dataclass
 
-import pypdfium2
-import pypdfium2.raw as pdfium_c
-from PIL import Image, ImageOps
+_PR_SET_DUMPABLE = 4
+
+
+def _forbid_inspection() -> None:
+    """Not dumpable (Linux): another process of the parser's uid may not open this child's
+    /proc/<pid>/fd (the file it reads), environ or mem, nor attach to it. An exec resets
+    the flag, so the child sets it itself (security review of PR #74, M1). Elsewhere
+    nothing; refused, `OSError` (the child then ends without reading the file)."""
+    if not sys.platform.startswith("linux"):
+        return
+    import ctypes
+
+    prctl = ctypes.CDLL(None, use_errno=True).prctl
+    prctl.restype = ctypes.c_int
+    prctl.argtypes = [ctypes.c_int, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong, ctypes.c_ulong]
+    if prctl(_PR_SET_DUMPABLE, 0, 0, 0, 0) != 0:
+        raise OSError(ctypes.get_errno(), "prctl(PR_SET_DUMPABLE, 0) failed")
+
+
+if __name__ == "__main__":
+    _forbid_inspection()
+
+# After the step above, on purpose.
+import base64  # noqa: E402
+import io  # noqa: E402
+import json  # noqa: E402
+import warnings  # noqa: E402
+from dataclasses import dataclass  # noqa: E402
+
+import pypdfium2  # noqa: E402
+import pypdfium2.raw as pdfium_c  # noqa: E402
+from PIL import Image, ImageOps  # noqa: E402
 
 MAX_IMAGE_PIXELS = 40_000_000
 RENDER_DPI = 200
@@ -101,11 +129,12 @@ def render_image(data: bytes) -> list[ParsedPage]:
 
 
 def set_limits(*, cpu_seconds: int, memory_bytes: int, answer_bytes: int) -> None:
-    """The child's own limits, set before it reads the file: address space, CPU time, the
-    size of any file it writes (its answer) and no new process (`RLIMIT_NPROC` 0: a fork
-    fails, so nothing can outlive the child or leave its process group; root is not bound
-    by it, and the server never runs as root). macOS refuses `RLIMIT_AS`; the parent's
-    timeout and answer limit still hold there."""
+    """The child's own limits, set before it reads the file: not dumpable, address space,
+    CPU time, the size of any file it writes (its answer) and no new process
+    (`RLIMIT_NPROC` 0: a fork fails, so nothing can outlive the child or leave its process
+    group; root is not bound by it, and the server never runs as root). macOS refuses
+    `RLIMIT_AS`; the parent's timeout and answer limit still hold there."""
+    _forbid_inspection()
     try:
         import resource
     except ImportError:  # pragma: no cover - not on Linux or macOS

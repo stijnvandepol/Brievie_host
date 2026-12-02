@@ -193,6 +193,7 @@ def test_redact_cuts_long_text() -> None:
 
 def test_env_contains_only_what_restic_needs(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BRIEVIE_MASTER_KEY", "must-not-leak")
+    monkeypatch.delenv("TMPDIR", raising=False)
     repository = Repository("s3", "s3:https://h/b", {"AWS_ACCESS_KEY_ID": "k"})
     env = restic.restic_env(repository, "pw", extra={"PGHOST": "db"})
     assert set(env) == {
@@ -208,6 +209,18 @@ def test_env_contains_only_what_restic_needs(monkeypatch: pytest.MonkeyPatch) ->
     assert env["TZ"] == "UTC"
     assert env["RESTIC_REPOSITORY"] == "s3:https://h/b"
     assert env["RESTIC_PASSWORD"] == "pw"
+
+
+def test_the_temporary_cache_of_check_follows_the_processs_tmpdir(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Re-review of PR #74, N5: the two-container keeper sets TMPDIR to its own home on the
+    sized /run; restic's check then builds its temporary cache there, not in /tmp."""
+    repository = Repository("folder", "/r", {})
+    monkeypatch.setenv("TMPDIR", "/run/brievie/keeper-home")
+    assert restic.restic_env(repository, "pw")["TMPDIR"] == "/run/brievie/keeper-home"
+    monkeypatch.setenv("TMPDIR", "")
+    assert "TMPDIR" not in restic.restic_env(repository, "pw")
 
 
 @pytest.mark.parametrize(

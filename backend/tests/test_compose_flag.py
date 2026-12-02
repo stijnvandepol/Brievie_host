@@ -72,3 +72,21 @@ def test_the_flag_is_off_unless_the_variable_says_true() -> None:
     # The revision the gate reads is not the flag: it alone must not turn it on.
     assert _setting({"BRIEVIE_COMPOSE_REVISION": "1"}) == "False"
     assert _setting({"BRIEVIE_COMPOSE_INSTALL": "true"}) == "True"
+
+
+def test_the_two_container_form_sets_it_for_the_api_only() -> None:
+    """Plan T6: neither the brievie image nor the user's two-container file carries the flag;
+    the start writes it into the api's own environment (apps.installer.entry), nobody
+    else's, and the container's own value cannot reach any process."""
+    from apps.installer import entry, placement
+
+    brievie = (ROOT / "deploy" / "Dockerfile.brievie").read_text()
+    two = (ROOT / "deploy" / "brievie" / "docker-compose.yml").read_text()
+    for name, text in (("Dockerfile.brievie", brievie), ("two-container file", two)):
+        assert "BRIEVIE_COMPOSE_INSTALL" not in text, name
+    holders = {p for p, values in entry.FIXED_VALUES.items() if "BRIEVIE_COMPOSE_INSTALL" in values}
+    assert holders == {"api"}
+    assert entry.FIXED_VALUES["api"]["BRIEVIE_COMPOSE_INSTALL"] == "true"
+    lists = ROOT / "deploy" / "brievie" / "env"
+    for process in placement.PROCESS_FILES:
+        assert "BRIEVIE_COMPOSE_INSTALL" not in entry.load_list(process, lists), process

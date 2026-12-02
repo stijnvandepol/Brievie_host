@@ -319,3 +319,139 @@ def test_check_unknown_proxy_names_its_local_peer(home: Settings) -> None:
     found = external_access_status(request(), app_versions=list)
     assert "unknown_proxy" in [c.code for c in found.checks]
     assert found.untrusted_public_name_peer == "192.168.1.5"
+
+
+@pytest.mark.parametrize(
+    ("state", "expected"),
+    [
+        ("unavailable", ["parser_unavailable"]),
+        ("unfiltered", ["parser_unfiltered"]),
+        ("ready", []),
+        ("", []),
+    ],
+)
+def test_the_parser_state_is_a_check_in_the_two_container_form(
+    monkeypatch: pytest.MonkeyPatch, state: str, expected: list[str]
+) -> None:
+    # Spec S 5.1: when the kernel refuses the filter nothing is read; the admin is told.
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    found = external_access_status(
+        request(),
+        app_versions=list,
+        admin_without_factor=lambda: False,
+        parser_state=lambda: state,
+        update_history=list,
+    )
+    assert [check.code for check in found.checks] == expected
+
+
+def test_the_parser_checks_have_their_levels() -> None:
+    assert status.CHECK_LEVELS["parser_unavailable"] == "problem"
+    assert status.CHECK_LEVELS["parser_unfiltered"] == "warning"
+
+
+def test_the_nine_service_form_has_no_parser_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    found = external_access_status(
+        request(),
+        app_versions=list,
+        admin_without_factor=lambda: False,
+        parser_state=lambda: "unavailable",
+    )
+    assert found.checks == []
+
+
+# --- old key copies after a move to two containers (spec S 7.2, plan T9) ----------------------
+
+
+def legacy_codes(*, wiped: bool, history: list[str]) -> list[str]:
+    found = external_access_status(
+        request(),
+        app_versions=list,
+        admin_without_factor=lambda: False,
+        parser_state=lambda: "ready",
+        legacy_wiped=lambda: wiped,
+        update_history=lambda: history,
+    )
+    return [check.code for check in found.checks]
+
+
+def test_old_key_copies_are_shown_until_the_flag_is_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    # A move from the nine-service form is an update from a version before 0.6.0, and the
+    # role volumes are not mounted in the plain file: Brievie cannot see them.
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    assert legacy_codes(wiped=False, history=["0.5.0"]) == ["old_key_copies"]
+    assert legacy_codes(wiped=False, history=["0.6.0", "0.5.2"]) == ["old_key_copies"]
+    assert legacy_codes(wiped=True, history=["0.5.0"]) == []
+
+
+def test_an_install_that_began_with_two_containers_is_not_told(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    assert legacy_codes(wiped=False, history=[]) == []
+    assert legacy_codes(wiped=False, history=["0.6.0", "0.6.1", "1.0.0"]) == []
+    # A value that is no version is no evidence either way.
+    assert legacy_codes(wiped=False, history=["", "x.y.z"]) == []
+
+
+def test_the_nine_service_form_has_no_old_key_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    # There the role volumes are in use: their copies are not old.
+    monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    assert legacy_codes(wiped=False, history=["0.5.0"]) == []
+
+
+def test_the_old_key_check_is_a_warning() -> None:
+    assert status.CHECK_LEVELS["old_key_copies"] == "warning"
+    assert status.FIRST_TWO_CONTAINER_VERSION == "0.6.0"
+
+
+def test_the_flag_is_read_where_entry_publishes_it() -> None:
+    from apps.installer import legacy_keys
+
+    assert Path("/run/brievie/flags/legacy-wiped") == legacy_keys.FLAG
+
+
+# --- own addresses that could not be read (re-review of PR #88, N9) -------------------------
+
+
+def addresses_codes(*, unknown: bool) -> list[str]:
+    found = external_access_status(
+        request(),
+        app_versions=list,
+        admin_without_factor=lambda: False,
+        parser_state=lambda: "ready",
+        update_history=list,
+        addresses_unknown=lambda: unknown,
+    )
+    return [check.code for check in found.checks]
+
+
+def test_unreadable_own_addresses_are_a_check_in_the_two_container_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where /proc/net cannot be read every source is public at every start: home devices
+    cannot pair, and with the web off outside the home has no web either. The admin is told
+    while entry's flag is there."""
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    assert addresses_codes(unknown=True) == ["own_addresses_unknown"]
+    assert addresses_codes(unknown=False) == []
+
+
+def test_the_nine_service_form_has_no_address_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    assert addresses_codes(unknown=True) == []
+
+
+def test_the_address_check_is_a_problem() -> None:
+    assert status.CHECK_LEVELS["own_addresses_unknown"] == "problem"
+
+
+def test_the_address_flag_is_read_where_entry_publishes_it(tmp_path: Path) -> None:
+    from apps.installer import legacy_keys
+
+    assert Path("/run/brievie/flags/addresses-unknown") == legacy_keys.ADDRESSES_UNKNOWN_FLAG
+    flag = tmp_path / "addresses-unknown"
+    assert not legacy_keys.flag_is_set(flag)
+    flag.write_bytes(b"")
+    assert legacy_keys.flag_is_set(flag)

@@ -25,10 +25,11 @@ HOST = "brievie"
 # days, counted from now, by services._apply_retention).
 SAFETY_TAG = "kind:safety"
 DB_FILENAME = "brievie.pgdump"
-# The name of an update's emergency back-up (`./brievie restore pre-update-0.3.0`), on
+# The name of an update's emergency back-up (`./brievie restore pre-update-0.3.0`), or of
+# an adoption's (`pre-adopt-0.5.0`: data taken over at a version, apps.updates.gate), on
 # both snapshots as the tag `label:<name>`. ASCII digits only, nothing around it.
 LABEL_PATTERN = re.compile(
-    r"pre-update-(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})"
+    r"pre-(?:update|adopt)-(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})\.(0|[1-9][0-9]{0,3})"
 )
 TMP_EXCLUDE = ".tmp-*"
 # Every snapshot of the last two days (counted from the newest) stays; older ones
@@ -96,7 +97,7 @@ def tags(run_id: UUID, kind: Literal["db", "files"]) -> list[str]:
 
 
 def check_label(label: str) -> None:
-    """Refuse (`label_invalid`) anything but `pre-update-X.Y.Z`."""
+    """Refuse (`label_invalid`) anything but `pre-update-X.Y.Z` or `pre-adopt-X.Y.Z`."""
     if LABEL_PATTERN.fullmatch(label) is None:
         raise BackupError("label_invalid")
 
@@ -263,6 +264,10 @@ def restic_env(
     return {
         "PATH": os.environ.get("PATH", _DEFAULT_PATH),
         "HOME": os.environ.get("HOME", "/tmp"),  # noqa: S108
+        # `restic check` builds a temporary cache in TMPDIR (else /tmp). The two-container
+        # keeper sets it to its own home on the 2 GB /run, not the shared 512 MB /tmp
+        # (re-review of PR #74, N5); the nine-service form sets none and keeps /tmp.
+        **({"TMPDIR": os.environ["TMPDIR"]} if os.environ.get("TMPDIR") else {}),
         "RESTIC_REPOSITORY": repository.location,
         "RESTIC_PASSWORD": password,
         # --time and the snapshot times are UTC, whatever the container's zone.

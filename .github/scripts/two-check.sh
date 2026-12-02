@@ -1,0 +1,1354 @@
+#!/usr/bin/env bash
+# Checks of the two-container form, run on a CI runner against a running `brievie` container.
+#
+#   two-check.sh proof <container>   plan T1: the process model (spec S 3.3, 3.6); plan T3:
+#                                    the keys and the environment per process (S 3.4, 3.5),
+#                                    a second start, nothing of a key in any output
+#   two-check.sh keys <container>    plan T3 only: the keys and environments of a running start
+#   two-check.sh refusals <image>    plan T3: never a key over existing data (a database with
+#                                    no vault and no back-up settings; no pgdata mount)
+#   two-check.sh owners <image>      plan T4: volumes of the old form (uid 10001) re-owned per
+#                                    process; a pass stopped halfway (EPERM on the documents
+#                                    root) starts no service and is finished by the next start
+#   two-check.sh parser <container>  plan T5: the parser runs with no key and no socket, the
+#                                    filter works in the image, the api's uid gets answers
+#   two-check.sh stack <container>   plan T6: on the compose stack, the documents tree shared
+#                                    by its writers and the keeper, closed to Caddy and parser
+#   two-check.sh scan <container>    plan T6: only intake reads the scan share (SCAN_GID)
+#   two-check.sh proof <container>   runs on the real services since T6 (job two-stack): the
+#                                    probes of T1 are gone
+#   two-check.sh idle <container> <state>  plan T7: a refused or failed start stays up, idle,
+#                                    unhealthy, without a restart (job two-update)
+#
+# What a process may do is read from /proc inside the container (`docker exec` as root, with
+# the container's capabilities), or tried as that process's uid in a forked child, never
+# taken from the image's own claims. Nothing here prints a key or a setting's value: names,
+# modes, owners, counts and errno names only. Needs PLANTED_TOKEN and PLANTED_REST_PASSWORD
+# (planted by the job on `docker run`; they reach the api and the keeper only).
+set -euo pipefail
+
+fail() {
+  echo "two-check: $*" >&2
+  exit 1
+}
+
+# A command line of a service (plan T6: the real services, no probe). A start that was
+# refused or stopped runs none of them: every service idles in `sleep infinity`.
+SERVICE_PATTERN='gunicorn|procrastinate|/usr/bin/caddy|publish-root|/app/deploy/brievie/parser|prepare_server'
+
+proof() {
+  local container=$1
+  # Every assertion about a running process is made in one Python program inside the
+  # container: /proc/<pid>/status of PID 1 (s6-svscan) and of every process of the
+  # services (plan T6: the real ones, no probes), a key file of uid 10001 read as another uid
+  # and with exactly PID 1's credentials (no s6-setuidgid: a forked child gives up what
+  # `entry` gives up), and writes on the read-only root. SCAN_GID: intake's extra group.
+  docker exec -i -e "SCAN_GID=${SCAN_GID:-}" "$container" /opt/venv/bin/python -I - <<'PY' || fail "the process model does not hold"
+import ctypes
+import errno
+import os
+import sys
+import time
+
+sys.path.insert(0, "/app")
+from apps.common import ids  # noqa: E402
+from apps.installer.entry import SUPERVISOR_CAPABILITIES, drop_capabilities  # noqa: E402
+
+SECRET = "/run/brievie/keys/keeper/backup_db_password"
+problems: list[str] = []
+
+
+def status(pid: int | str) -> dict[str, str]:
+    fields = {}
+    with open(f"/proc/{pid}/status") as handle:
+        for line in handle:
+            name, _, value = line.partition(":")
+            fields[name] = value.strip()
+    return fields
+
+
+def mask(capabilities: frozenset[int]) -> str:
+    return f"{sum(1 << cap for cap in capabilities):016x}"
+
+
+def expect(what: str, got: object, want: object) -> None:
+    if got != want:
+        problems.append(f"{what}: {got!r}, expected {want!r}")
+
+
+EXPECTED = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+
+
+def service_of(argv: list[bytes], uid: int) -> str | None:
+    """Which service a process is the main process of, by its command line and uid."""
+    if argv[0] == b"/bin/sh" and argv[1:2] == [b"-c"]:
+        return None  # a run script's shell, before it execs the service
+    if uid == ids.API and any(a.endswith(b"gunicorn") for a in argv[:2]):
+        return "api"
+    if b"procrastinate" in argv:
+        for name, queue in (("worker", b"pipeline"), ("intake", b"intake"), ("keeper", b"backup")):
+            if queue in argv and uid == ids.PROCESSES[name].uid:
+                return name
+    if uid == ids.CADDY and argv[0] == b"/usr/bin/caddy":
+        return "caddy"
+    if uid == ids.CADDY and argv[:2] == [b"/bin/sh", b"/etc/caddy/publish-root.sh"]:
+        return "publish"
+    if uid == ids.PARSER and b"/app/deploy/brievie/parser" in argv:
+        return "parser"
+    if uid == ids.INTAKE and argv[0] == b"/bin/sleep":
+        return "intake"  # idle: no scan folder
+    return None
+
+
+def services() -> dict[str, int]:
+    """The main process (lowest pid) of each running service."""
+    found: dict[str, int] = {}
+    for pid in sorted(int(e) for e in os.listdir("/proc") if e.isdigit()):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as handle:
+                argv = handle.read().split(b"\0")
+            with open(f"/proc/{pid}/status") as handle:
+                uid = int(next(l for l in handle if l.startswith("Uid:")).split()[1])
+        except (OSError, StopIteration):
+            continue
+        name = service_of(argv, uid)
+        if name and name not in found:
+            found[name] = pid
+    return found
+
+
+deadline = time.monotonic() + 300
+while time.monotonic() < deadline and set(services()) != set(EXPECTED):
+    time.sleep(2)
+if set(services()) != set(EXPECTED):
+    sys.exit(f"the services did not all start: {sorted(services())}")
+
+# (a) PID 1: the supervisor, root, with only SETUID, SETGID and KILL.
+one = status(1)
+supervisor = mask(SUPERVISOR_CAPABILITIES)
+print("PID 1:", one["Name"], "CapEff", one["CapEff"], "CapPrm", one["CapPrm"],
+      "CapBnd", one["CapBnd"], "CapInh", one["CapInh"], "CapAmb", one["CapAmb"],
+      "NoNewPrivs", one["NoNewPrivs"])
+expect("PID 1 name", one["Name"], "s6-svscan")
+expect("PID 1 uid", one["Uid"].split(), ["0"] * 4)
+expect("PID 1 CapEff", one["CapEff"], supervisor)
+expect("PID 1 CapPrm", one["CapPrm"], supervisor)
+expect("PID 1 CapInh", one["CapInh"], "0" * 16)
+expect("PID 1 CapAmb", one["CapAmb"], "0" * 16)
+expect("PID 1 NoNewPrivs", one["NoNewPrivs"], "1")
+# The bounding set cannot shrink without CAP_SETPCAP, which the container does not have
+# (spec S 3.6 as corrected by T1): it stays the container's six, and no_new_privs keeps
+# every exec of PID 1 and its children from gaining any of them back.
+expect("PID 1 CapBnd", one["CapBnd"], mask(frozenset(ids.CONTAINER_CAPABILITIES.values())))
+
+# (b) every process in the supervisor's tree: a service's uid with exactly that row's groups
+# (intake: plus the scan group when one is mounted), no capability, no_new_privs; root only
+# as the supervisor is (s6 and the run scripts before they become their process). What
+# `docker exec` starts (this check, the health check) has no parent in the container.
+def in_supervisors_tree(pid: int) -> bool:
+    seen = 0
+    while pid not in (0, 1) and seen < 64:
+        try:
+            pid = int(status(pid)["PPid"])
+        except (OSError, KeyError):
+            return False
+        seen += 1
+    return pid == 1
+
+
+scan = int(os.environ["SCAN_GID"]) if os.environ.get("SCAN_GID") else None
+counted: dict[str, int] = {}
+for pid in sorted(int(e) for e in os.listdir("/proc") if e.isdigit()):
+    if pid == 1 or not in_supervisors_tree(pid):
+        continue
+    try:
+        st = status(pid)
+    except OSError:
+        continue  # gone meanwhile
+    uid = int(st["Uid"].split()[0])
+    expect(f"pid {pid} uids", len(set(st["Uid"].split())), 1)
+    expect(f"pid {pid} NoNewPrivs", st["NoNewPrivs"], "1")
+    if uid == 0:
+        for field in ("CapEff", "CapPrm"):
+            if int(st[field], 16) & ~int(supervisor, 16):
+                problems.append(f"root pid {pid} ({st['Name']}) {field} {st[field]}")
+        counted["root"] = counted.get("root", 0) + 1
+        continue
+    rows = [n for n, r in ids.PROCESSES.items() if r.uid == uid and n != "entry"]
+    groups = sorted(int(g) for g in st["Groups"].split())
+    allowed = [sorted({ids.PROCESSES[n].gid, *ids.PROCESSES[n].groups}) for n in rows]
+    if "intake" in rows and scan is not None:
+        row = ids.PROCESSES["intake"]
+        allowed.append(sorted({row.gid, *row.groups, scan}))
+    if not rows or groups not in allowed:
+        problems.append(f"pid {pid} ({st['Name']}): uid {uid} groups {groups}, allowed {allowed}")
+    for field in ("CapEff", "CapPrm", "CapAmb", "CapInh"):
+        expect(f"pid {pid} ({st['Name']}) {field}", st[field], "0" * 16)
+    name = "/".join(rows)
+    counted[name] = counted.get(name, 0) + 1
+print("processes per uid:", counted)
+for name, pid in sorted(services().items()):
+    row = ids.PROCESSES[name]
+    st = status(pid)
+    print(f"{name}: pid {pid} Uid {st['Uid']} Gid {st['Gid']} Groups {st['Groups']}"
+          f" CapEff {st['CapEff']} NoNewPrivs {st['NoNewPrivs']}")
+    expect(f"{name} uid", st["Uid"].split(), [str(row.uid)] * 4)
+    expect(f"{name} gid", st["Gid"].split(), [str(row.gid)] * 4)
+
+# (c) a 0400 key file of uid 10001 (the keeper's) is closed to the api's and Caddy's uid, and
+# to a root process with PID 1's credentials.
+secret = os.stat(SECRET)
+expect("secret owner", (secret.st_uid, secret.st_mode & 0o7777), (ids.KEEPER, 0o400))
+for name in ("api", "caddy"):
+    row = ids.PROCESSES[name]
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setgroups([row.gid, *row.groups])
+            os.setgid(row.gid)
+            os.setuid(row.uid)
+            with open(SECRET, "rb"):
+                os._exit(1)
+        except PermissionError:
+            os._exit(0)
+        except BaseException:
+            os._exit(2)
+    _, code = os.waitpid(child, 0)
+    expect(f"{name} reading the keeper's key (0 = EACCES)", os.waitstatus_to_exitcode(code), 0)
+child = os.fork()
+if child == 0:
+    # The drop and its check stand apart from the read: a failed drop is never an EACCES.
+    try:
+        drop_capabilities(SUPERVISOR_CAPABILITIES)
+    except BaseException:
+        os._exit(2)
+    if status("self")["CapEff"] != supervisor or status("self")["CapPrm"] != supervisor:
+        os._exit(3)
+    try:
+        with open(SECRET, "rb"):
+            os._exit(1)
+    except OSError as error:
+        os._exit(0 if error.errno == errno.EACCES else 4)
+_, code = os.waitpid(child, 0)
+expect("root with PID 1's credentials reading the keeper's key (0 = EACCES)",
+       os.waitstatus_to_exitcode(code), 0)
+
+# Measured, for DECISIONS: can root in this container shrink its bounding set? The kernel
+# asks CAP_SETPCAP for that, which the compose file does not give.
+libc = ctypes.CDLL(None, use_errno=True)
+result = libc.prctl(24, ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0), ctypes.c_ulong(0))
+print("PR_CAPBSET_DROP as root in the container:",
+      "allowed" if result == 0 else errno.errorcode.get(ctypes.get_errno()))
+
+# (d) the root filesystem is read-only, also for root with every capability of the container.
+for path in ("/app/x", "/etc/x", "/usr/local/bin/x"):
+    try:
+        with open(path, "w"):
+            problems.append(f"{path} could be written")
+    except OSError as error:
+        expect(f"writing {path}", errno.errorcode.get(error.errno or 0), "EROFS")
+
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print("the process model holds")
+PY
+
+  # (f) plan T3: the keys and the environment per process; nothing of a key in any output.
+  keys "$container"
+  # (h) plan T5: no key and no socket for the parser.
+  parser "$container"
+  .github/scripts/compose-secrets-check.sh two "$container"
+  local before
+  before=$(vault_digest "$container")
+
+  # (e) a stop ends the container with exit code 0 (never 137, Docker's SIGKILL), well
+  # within the grace of the user's file (stop_grace_period 70 s) for services at rest.
+  local start elapsed code
+  start=$(date +%s)
+  docker stop --time 70 "$container" >/dev/null
+  elapsed=$(($(date +%s) - start))
+  code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
+  echo "docker stop took ${elapsed}s, ExitCode $code"
+  [ "$elapsed" -le 30 ] || fail "docker stop took ${elapsed}s"
+  [ "$code" = 0 ] || fail "the container exited with $code"
+
+  # (g) a second start makes no new key and places the same ones again (the tmpfs is new).
+  docker start "$container" >/dev/null
+  wait_healthy "$container"
+  keys "$container"
+  [ "$(vault_digest "$container")" = "$before" ] || fail "the second start changed the vault"
+  .github/scripts/compose-secrets-check.sh two "$container"
+  echo "the second start made no new key"
+}
+
+parser() {
+  local container=$1
+  # In the container, as root: the selftest stands for the key step's child (root, before
+  # the supervisor, `deny_sockets("all")`); then the parser's own process from /proc, its
+  # directory, what its uid can read, and real requests from the api's uid and Caddy's.
+  docker exec -i "$container" /opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest \
+    || fail "the socket filter does not hold for root in the image"
+  docker exec -i "$container" /opt/venv/bin/python -I - <<'PY' || fail "the parser is not as spec S 5.1 says"
+import errno
+import io
+import os
+import stat
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/app")
+from apps import parser  # noqa: E402
+from apps.common import ids  # noqa: E402
+
+problems: list[str] = []
+
+
+def expect(what: str, got: object, want: object) -> None:
+    if got != want:
+        problems.append(f"{what}: {got!r}, expected {want!r}")
+
+
+def status(pid: int) -> dict[str, str]:
+    fields = {}
+    with open(f"/proc/{pid}/status") as handle:
+        for line in handle:
+            name, _, value = line.partition(":")
+            fields[name] = value.strip()
+    return fields
+
+
+def parser_pids() -> list[int]:
+    found = []
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as handle:
+                argv = handle.read().split(b"\0")
+        except OSError:
+            continue
+        if b"/app/deploy/brievie/parser" in argv:
+            found.append(int(entry))
+    return found
+
+
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline and not (
+    parser_pids() and os.path.exists(parser.SOCKET) and os.path.exists(parser.STATE)
+):
+    time.sleep(1)
+pids = parser_pids()
+expect("parser processes", len(pids), 1)
+for pid in pids:
+    st = status(pid)
+    print(f"parser: pid {pid} Uid {st['Uid']} Groups {st['Groups']} CapEff {st['CapEff']}"
+          f" NoNewPrivs {st['NoNewPrivs']} Seccomp {st['Seccomp']}"
+          f" filters {st.get('Seccomp_filters', '?')}")
+    expect("parser uid", st["Uid"].split(), [str(ids.PARSER)] * 4)
+    expect("parser gid", st["Gid"].split(), [str(ids.PARSER)] * 4)
+    expect("parser groups", st["Groups"].split(), [str(ids.PARSER)])
+    expect("parser CapEff", st["CapEff"], "0" * 16)
+    expect("parser CapPrm", st["CapPrm"], "0" * 16)
+    expect("parser NoNewPrivs", st["NoNewPrivs"], "1")
+    # 2 = a seccomp filter is in force (Docker's own profile is one; the parser adds its own).
+    expect("parser Seccomp", st["Seccomp"], "2")
+    if "Seccomp_filters" in st:
+        if int(st["Seccomp_filters"]) < 2:
+            problems.append(f"parser has {st['Seccomp_filters']} filter(s); its own is missing")
+with open(parser.STATE) as handle:
+    expect("parser state", handle.read().strip(), parser.READY)
+
+directory = os.lstat(os.path.dirname(parser.SOCKET))
+expect("socket directory", (directory.st_uid, directory.st_gid, stat.S_IMODE(directory.st_mode)),
+       (ids.PARSER, ids.PARSE_GID, 0o2750))
+sock = os.lstat(parser.SOCKET)
+expect("socket", (stat.S_ISSOCK(sock.st_mode), sock.st_uid, sock.st_gid, stat.S_IMODE(sock.st_mode)),
+       (True, ids.PARSER, ids.PARSE_GID, 0o660))
+
+
+def as_process(name: str, code: str) -> str:
+    """`code` run by a fresh interpreter under `name`'s uid, gid and groups; its stdout."""
+    row = ids.PROCESSES[name]
+
+    def drop() -> None:
+        os.setgroups([row.gid, *row.groups])
+        os.setgid(row.gid)
+        os.setuid(row.uid)
+
+    done = subprocess.run(
+        ["/opt/venv/bin/python", "-I", "-c", "import sys; sys.path.insert(0, '/app')\n" + code],
+        preexec_fn=drop, capture_output=True, text=True, timeout=180,
+        env={"PATH": "/usr/bin:/bin", "LANG": "C.UTF-8", "BRIEVIE_LAYOUT": "two"},
+    )
+    if done.returncode != 0:
+        problems.append(f"{name}: exit {done.returncode}: {done.stderr.strip()[-400:]}")
+    return done.stdout.strip()
+
+
+# The parser's uid reads no key: every key directory is another uid's (0500), the vault root's.
+key_files = ["/vault/master_key"] + [
+    os.path.join(root, name) for root, _dirs, names in os.walk("/run/brievie/keys") for name in names
+]
+expect("key files found to try", len(key_files) > 5, True)
+tried = as_process("parser", f"""
+import errno
+results = set()
+for path in {key_files!r}:
+    try:
+        open(path, "rb").close()
+        results.add("READ " + path)
+    except OSError as error:
+        results.add(errno.errorcode.get(error.errno, "?"))
+print(" ".join(sorted(results)))
+""")
+print("the parser's uid opening key files:", tried)
+expect("the parser's uid opening key files", tried, "EACCES")
+
+# The parser is undumpable (PR #74 review, M1): its own uid, as a child taken over by a file
+# would be, may not list its descriptors (every request's files), open one, read its
+# environment or attach to it. One child at a time, so no sibling is there to look into.
+for pid in pids:
+    looked = as_process("parser", f"""
+import ctypes, errno, os
+def tried(action):
+    try:
+        action()
+        return "OPENED"
+    except OSError as error:
+        return errno.errorcode.get(error.errno, "?")
+fd = tried(lambda: os.listdir("/proc/{pid}/fd"))
+fd0 = tried(lambda: open("/proc/{pid}/fd/0", "rb").close())
+environ = tried(lambda: open("/proc/{pid}/environ", "rb").close())
+libc = ctypes.CDLL(None, use_errno=True)
+ptrace = "ATTACHED" if libc.ptrace(16, {pid}, None, None) == 0 else errno.errorcode.get(ctypes.get_errno(), "?")
+print(fd, fd0, environ, ptrace)
+""")
+    print("the parser's uid looking into the parser:", looked)
+    expect("the parser's uid looking into the parser", looked, "EACCES EACCES EACCES EPERM")
+    expect("the parser's environ is root's (undumpable)", os.stat(f"/proc/{pid}/environ").st_uid, 0)
+
+# One child at a time (PR #74 review, M1): two renders asked at once by the api's uid both
+# answer, and the parser never has more than one child meanwhile (sampled from /proc).
+import threading  # noqa: E402
+
+both: list[str] = []
+asking = threading.Thread(target=lambda: both.append(as_process("api", """
+import io, threading
+import pypdfium2
+from apps.intake import sandbox
+document = pypdfium2.PdfDocument.new()
+for _ in range(20):
+    document.new_page(595, 842)
+pdf = io.BytesIO()
+document.save(pdf)
+answers = []
+def render():
+    answers.append(len(sandbox.render(pdf.getvalue(), kind="pdf", max_pages=30, timeout=120)))
+threads = [threading.Thread(target=render) for _ in range(2)]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+print(" ".join(str(n) for n in sorted(answers)))
+""")))
+asking.start()
+most = 0
+while asking.is_alive():
+    children = 0
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat") as handle:
+                fields = handle.read().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if int(fields[1]) in pids:
+            children += 1
+    most = max(most, children)
+    time.sleep(0.02)
+asking.join()
+print("two renders at once:", both, "most children of the parser at a time:", most)
+expect("two renders at once", both, ["20 20"])
+expect("most children of the parser at a time", most, 1)
+
+# The api's uid (group parse) gets real answers: a count, a render and Tesseract's text.
+answers = as_process("api", """
+import io
+import pypdfium2
+from PIL import Image, ImageDraw, ImageFont
+from apps.intake import sandbox
+document = pypdfium2.PdfDocument.new()
+document.new_page(595, 842)
+document.new_page(595, 842)
+pdf = io.BytesIO()
+document.save(pdf)
+picture = Image.new("RGB", (1600, 300), "white")
+ImageDraw.Draw(picture).text((60, 100), "Betaal 3 december 2026", font=ImageFont.load_default(size=64), fill="black")
+jpeg = io.BytesIO()
+picture.save(jpeg, "JPEG", quality=90)
+count = sandbox.count_pdf_pages(pdf.getvalue(), timeout=30)
+pages = sandbox.render(pdf.getvalue(), kind="pdf", max_pages=30, timeout=60)
+text = sandbox.read_text(jpeg.getvalue(), timeout=60)
+try:
+    sandbox.count_pdf_pages(b"%PDF-1.7 broken", timeout=30)
+    broken = "read"
+except sandbox.IsolationError as error:
+    broken = str(error)
+print(count, len(pages), "december" in text, broken)
+""")
+print("the api's uid asking the parser:", answers)
+expect("count, pages, OCR, a broken file", answers, "2 2 True file_unreadable")
+
+# Caddy's uid (no group parse) cannot open the socket: unavailable, never an answer.
+refused = as_process("caddy", """
+from apps.intake import sandbox
+try:
+    sandbox.count_pdf_pages(b"%PDF", timeout=10)
+    print("answered")
+except sandbox.ParserUnavailableError:
+    print("unavailable")
+""")
+expect("Caddy's uid asking the parser", refused, "unavailable")
+
+# Tesseract is undumpable while it reads a page (re-review of PR #74, N1): it may be run but
+# not read by its uid, so the kernel leaves it undumpable after the exec. Sampled from /proc
+# during real OCR requests: its environ belongs to root, as the server's does.
+import signal  # noqa: E402
+
+reading = threading.Thread(target=lambda: as_process("api", """
+import io
+from PIL import Image, ImageDraw, ImageFont
+from apps.intake import sandbox
+picture = Image.new("RGB", (2400, 3400), "white")
+draw = ImageDraw.Draw(picture)
+font = ImageFont.load_default(size=40)
+for row in range(60):
+    draw.text((60, 40 + row * 55), f"Regel {row} van een lange brief met veel woorden erin", font=font, fill="black")
+jpeg = io.BytesIO()
+picture.save(jpeg, "JPEG", quality=90)
+for _ in range(3):
+    sandbox.read_text(jpeg.getvalue(), timeout=120)
+"""))
+reading.start()
+owners: set[int] = set()
+while reading.is_alive():
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as handle:
+                argv = handle.read().split(b"\0")
+            if not argv[0].endswith(b"tesseract"):
+                continue
+            owners.add(os.stat(f"/proc/{entry}/environ").st_uid)
+        except OSError:
+            continue
+    time.sleep(0.005)
+reading.join()
+print("owners of a running Tesseract's environ:", sorted(owners))
+expect("Tesseract was seen running", bool(owners), True)
+expect("owners of a running Tesseract's environ (undumpable)", owners, {0} if owners else set())
+
+# A filtered child of the parser's uid cannot signal the server (N1): signal 0 (harmless)
+# from a process that installed the children's filter is refused; the same call without
+# the filter is allowed, so the refusal is the filter's.
+for pid in parser_pids():
+    signalled = as_process("parser", f"""
+import os
+from apps.common import nosocket
+def tried():
+    try:
+        os.kill({pid}, 0)
+        return "SENT"
+    except PermissionError:
+        return "EPERM"
+before = tried()
+nosocket.deny_sockets("all")
+print(before, tried())
+""")
+    print("the parser's uid signalling the server, without and with the filter:", signalled)
+    expect("signal 0 to the server, without and with the children's filter", signalled, "SENT EPERM")
+
+# The parser's filter in its children, measured by behaviour: the selftest under its uid.
+selftest = as_process("parser", """
+from apps.common import nosocket
+print(" ".join(nosocket.selftest()) or "ok")
+""")
+expect("the selftest as the parser's uid", selftest, "ok")
+
+# A process of the parser's uid that outlived its server (N1) is gone after the parser
+# starts again: a stray of that uid, then the server killed as an OOM kill would; s6 starts
+# it again, and its run script ends the stray (as root) before the new server serves.
+def drop_to_parser() -> None:
+    row = ids.PROCESSES["parser"]
+    os.setgroups([row.gid])
+    os.setgid(row.gid)
+    os.setuid(row.uid)
+
+
+stray = subprocess.Popen(["/bin/sleep", "600"], preexec_fn=drop_to_parser)
+old_servers = parser_pids()
+expect("one server before the restart", len(old_servers), 1)
+for pid in old_servers:
+    os.kill(pid, signal.SIGKILL)
+try:
+    code = stray.wait(timeout=60)
+except subprocess.TimeoutExpired:
+    stray.kill()
+    code = stray.wait()
+    problems.append("the stray of the parser's uid outlived the parser's restart")
+print("the stray of the parser's uid ended with", code)
+expect("the stray ended by SIGKILL", code, -signal.SIGKILL)
+
+
+def new_servers() -> list[int]:
+    found = []
+    for pid in parser_pids():
+        try:
+            if pid not in old_servers and status(pid)["Uid"].split()[0] == str(ids.PARSER):
+                found.append(pid)
+        except (OSError, KeyError):
+            continue
+    return found
+
+
+deadline = time.monotonic() + 60
+while time.monotonic() < deadline and not new_servers():
+    time.sleep(0.5)
+expect("a new server after the restart", len(new_servers()), 1)
+again = as_process("api", """
+import time
+from apps.intake import sandbox
+for _ in range(60):
+    try:
+        sandbox.count_pdf_pages(b"%PDF-1.7 broken", timeout=30)
+        print("read")
+        break
+    except sandbox.ParserUnavailableError:
+        time.sleep(1)
+    except sandbox.IsolationError as error:
+        print(str(error) or "isolation")
+        break
+else:
+    print("unavailable")
+""")
+expect("the restarted parser answers", again, "file_unreadable")
+
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print("the parser holds: no key, no socket, answers for the parse group only")
+PY
+}
+
+keys() {
+  local container=$1
+  # Every assertion in one Python program inside the container. A process's view is tried in
+  # a forked child that takes that process's uid, gid and groups (the container's root may;
+  # the child then holds no capability), so "may not read" is the kernel's answer.
+  docker exec -i -e "PLANTED_TOKEN=${PLANTED_TOKEN:?}" \
+    -e "PLANTED_REST_PASSWORD=${PLANTED_REST_PASSWORD:?}" "$container" \
+    /opt/venv/bin/python -I - <<'PY' || fail "the keys or the environments per process do not hold"
+import errno
+import os
+import stat
+import sys
+import time
+
+sys.path.insert(0, "/app")
+from apps.common import ids  # noqa: E402
+from apps.installer import entry, placement  # noqa: E402
+
+PLANTED = {"api": os.environ["PLANTED_TOKEN"], "keeper": os.environ["PLANTED_REST_PASSWORD"]}
+problems: list[str] = []
+
+
+def expect(what: str, got: object, want: object) -> None:
+    if got != want:
+        problems.append(f"{what}: {got!r}, expected {want!r}")
+
+
+def owner_mode(path: str) -> tuple[int, int, int]:
+    info = os.lstat(path)
+    if stat.S_ISLNK(info.st_mode):
+        problems.append(f"{path} is a link")
+    return info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)
+
+
+def as_process(name: str, action) -> int:
+    """Runs `action` in a child with the uid, gid and groups of process `name`; its result
+    (an int below 256) is the child's exit code."""
+    row = ids.PROCESSES[name]
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setgroups([row.gid, *row.groups])
+            os.setgid(row.gid)
+            os.setuid(row.uid)
+            code = action()
+        except BaseException:
+            code = 250
+        os._exit(code)
+    _, status = os.waitpid(child, 0)
+    return os.waitstatus_to_exitcode(status)
+
+
+def opened(path: str, *, directory: bool = False) -> int:
+    """0 when `path` opens (a directory: lists), else the errno (EACCES, ...)."""
+    try:
+        if directory:
+            os.listdir(path)
+        else:
+            with open(path, "rb") as handle:
+                handle.read(1)
+        return 0
+    except OSError as error:
+        return error.errno or 255
+
+
+EXPECTED = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+
+
+def service_of(argv: list[bytes], uid: int) -> str | None:
+    """Which service a process is the main process of, by its command line and uid."""
+    if argv[0] == b"/bin/sh" and argv[1:2] == [b"-c"]:
+        return None  # a run script's shell, before it execs the service
+    if uid == ids.API and any(a.endswith(b"gunicorn") for a in argv[:2]):
+        return "api"
+    if b"procrastinate" in argv:
+        for name, queue in (("worker", b"pipeline"), ("intake", b"intake"), ("keeper", b"backup")):
+            if queue in argv and uid == ids.PROCESSES[name].uid:
+                return name
+    if uid == ids.CADDY and argv[0] == b"/usr/bin/caddy":
+        return "caddy"
+    if uid == ids.CADDY and argv[:2] == [b"/bin/sh", b"/etc/caddy/publish-root.sh"]:
+        return "publish"
+    if uid == ids.PARSER and b"/app/deploy/brievie/parser" in argv:
+        return "parser"
+    if uid == ids.INTAKE and argv[0] == b"/bin/sleep":
+        return "intake"  # idle: no scan folder
+    return None
+
+
+def services() -> dict[str, int]:
+    """The main process (lowest pid) of each running service."""
+    found: dict[str, int] = {}
+    for pid in sorted(int(e) for e in os.listdir("/proc") if e.isdigit()):
+        try:
+            with open(f"/proc/{pid}/cmdline", "rb") as handle:
+                argv = handle.read().split(b"\0")
+            with open(f"/proc/{pid}/status") as handle:
+                uid = int(next(l for l in handle if l.startswith("Uid:")).split()[1])
+        except (OSError, StopIteration):
+            continue
+        name = service_of(argv, uid)
+        if name and name not in found:
+            found[name] = pid
+    return found
+
+
+deadline = time.monotonic() + 300
+while time.monotonic() < deadline and set(services()) != set(EXPECTED):
+    time.sleep(2)
+if set(services()) != set(EXPECTED):
+    sys.exit(f"the services did not all start: {sorted(services())}")
+
+expect("state", entry.read_state(), entry.READY)
+
+# The vault: root's, 0700, the eight files 0400; PostgreSQL's password for uid 999.
+expect("vault", owner_mode("/vault"), (0, 0, 0o700))
+expect("vault files", sorted(os.listdir("/vault")), sorted(placement.VAULT_NAMES))
+for name in placement.VAULT_NAMES:
+    expect(f"vault {name}", owner_mode(f"/vault/{name}"), (0, 0, 0o400))
+expect("postgres password", owner_mode("/out/postgres/postgres_password")[0::2], (999, 0o400))
+
+# The keys in memory: per process exactly its files, 0400 and 0500, owner that process.
+root = str(placement.KEYS_ROOT)
+expect("keys root", owner_mode(root), (0, 0, 0o711))
+expect("key directories", sorted(os.listdir(root)), sorted(placement.PROCESS_FILES))
+for process, names in placement.PROCESS_FILES.items():
+    row = ids.PROCESSES[process]
+    expect(f"{process} directory", owner_mode(f"{root}/{process}"), (row.uid, row.gid, 0o500))
+    expect(f"{process} files", sorted(os.listdir(f"{root}/{process}")), sorted(names))
+    for name in names:
+        expect(f"{process}/{name}", owner_mode(f"{root}/{process}/{name}"), (row.uid, row.gid, 0o400))
+print("keys:", {p: len(n) for p, n in placement.PROCESS_FILES.items()})
+
+# The environments: root's alone.
+expect("environment directory", owner_mode(str(entry.ENV_ROOT)), (0, 0, 0o700))
+for process in placement.PROCESS_FILES:
+    expect(f"{process} environment file", owner_mode(f"{entry.ENV_ROOT}/{process}"), (0, 0, 0o400))
+
+# What each process may open, tried as that process.
+for process, names in placement.PROCESS_FILES.items():
+    uid = ids.PROCESSES[process].uid
+    for name in names:
+        path = f"{root}/{process}/{name}"
+        expect(f"{process} reads its {name}", as_process(process, lambda p=path: opened(p)), 0)
+    for other, other_names in placement.PROCESS_FILES.items():
+        if ids.PROCESSES[other].uid == uid:
+            continue
+        expect(f"{process} lists {other}'s keys",
+               as_process(process, lambda o=other: opened(f"{root}/{o}", directory=True)),
+               errno.EACCES)
+        for name in other_names:
+            path = f"{root}/{other}/{name}"
+            expect(f"{process} reads {other}'s {name}",
+                   as_process(process, lambda p=path: opened(p)), errno.EACCES)
+    for path in ("/vault", str(entry.ENV_ROOT)):
+        expect(f"{process} lists {path}",
+               as_process(process, lambda p=path: opened(p, directory=True)), errno.EACCES)
+    for path in ("/vault/master_key", f"{entry.ENV_ROOT}/{process}"):
+        expect(f"{process} reads {path}", as_process(process, lambda p=path: opened(p)),
+               errno.EACCES)
+print("each process reads its own keys and nothing of another's, the vault or the environments")
+
+# Each process's environment file: only its names; the planted values only where they
+# belong. The file is what run-as gives the process (it replaces the whole environment).
+for name in sorted(placement.PROCESS_FILES):
+    found = entry.read_environment(name)
+    allowed = entry.allowed_names(name)
+    if not set(found) <= allowed:
+        problems.append(f"{name}'s environment file holds {sorted(set(found) - allowed)}")
+    for holder, value in PLANTED.items():
+        expect(f"the planted value of {holder} in {name}'s environment file",
+               value in found.values(), holder == name)
+
+# Each running service's environment: only its names, read as its own uid; another uid may
+# not read it. A Django process and the parser make themselves undumpable
+# (apps.common.hardening; measured: the api, the worker, the keeper and the parser): then not
+# even its own uid reads it, which is checked instead (its environment file above is what it
+# was given).
+for name, pid in sorted(services().items()):
+    read_end, write_end = os.pipe()
+
+    def environment(pid: int = pid, write_end: int = write_end) -> int:
+        try:
+            with open(f"/proc/{pid}/environ", "rb") as handle:
+                os.write(write_end, handle.read())
+        except PermissionError:
+            return 13
+        return 0
+
+    code = as_process(name, environment)
+    os.close(write_end)
+    data = b""
+    while chunk := os.read(read_end, 65536):
+        data += chunk
+    os.close(read_end)
+    if code == 13:
+        expect(f"{name} is undumpable (its environ is root's)", os.stat(f"/proc/{pid}/environ").st_uid, 0)
+        print(f"{name}: undumpable, its environment is unreadable even to its own uid")
+        continue
+    expect(f"{name} reads its own environment", code, 0)
+    found = dict(e.decode().partition("=")[::2] for e in data.split(b"\0") if e)
+    # A run script that chains two commands does so in `sh -c` (dash), which hands its
+    # working directory on as PWD: the shell's, never a setting of the container.
+    allowed = entry.allowed_names(name) | {"PWD"}
+    if not set(found) <= allowed:
+        problems.append(f"{name}'s environment holds {sorted(set(found) - allowed)}")
+    if found.get("PWD", "/app") != "/app":
+        problems.append(f"{name}'s PWD is not the run script's working directory")
+    for holder, value in PLANTED.items():
+        expect(f"the planted value of {holder} in {name}'s environment",
+               value in found.values(), holder == name)
+    print(f"{name}: {len(found)} variables, all on its list")
+    if name != "parser":
+        expect(f"parser reads {name}'s environment",
+               as_process("parser", lambda pid=pid: opened(f"/proc/{pid}/environ")) in
+               (errno.EACCES, errno.EPERM), True)
+
+# The supervisor: PATH and its own settings only; s6's copy of its environment likewise
+# (s6-overlay adds PWD, the working directory, to that copy itself; measured).
+SUPERVISOR_NAMES = {"PATH", "PWD"}
+with open("/proc/1/environ", "rb") as handle:
+    names = {e.split(b"=", 1)[0].decode() for e in handle.read().split(b"\0") if e}
+outside = sorted(n for n in names if n not in SUPERVISOR_NAMES and not n.startswith("S6_"))
+expect("PID 1's environment beyond PATH, PWD and S6_*", outside, [])
+copy = "/run/s6/container_environment"
+if os.path.isdir(copy):
+    outside = sorted(
+        n for n in os.listdir(copy) if n not in SUPERVISOR_NAMES and not n.startswith("S6_")
+    )
+    expect("s6's copy of the environment beyond PATH, PWD and S6_*", outside, [])
+
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print("the keys and the environments hold")
+PY
+}
+
+# A digest per vault file, to compare two starts; never printed (a digest is no key, but
+# nothing of the vault goes to the log at all).
+vault_digest() {
+  docker exec "$1" sh -c 'cd /vault && sha256sum postgres_password owner_password app_password backup_db_password secret_key installation_id backup_password master_key' | sha256sum | cut -d' ' -f1
+}
+
+# One start of <image> as the user's file starts it, with fresh volumes named <prefix>-*;
+# "$@" are extra docker run options (the pgdata mount or not).
+start_like_the_file() {
+  local name=$1 image=$2
+  shift 2
+  docker run --detach --name "$name" --read-only \
+    --tmpfs /run:exec,mode=0755 --tmpfs /tmp:mode=1777 \
+    --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
+    --cap-add SETUID --cap-add SETGID --cap-add KILL \
+    --security-opt no-new-privileges:true \
+    --env BRIEVIE_COMPOSE_REVISION=2 \
+    --volume "$name-secrets:/vault" \
+    --volume "$name-secrets-postgres:/out/postgres" \
+    --volume "$name-documents:/data/documents" \
+    --volume "$name-backup-config:/data/backup-config" \
+    "$@" "$image" >/dev/null
+}
+
+# Waits for /run/brievie/state, then asserts the refusal: the state, the Dutch sentence in
+# the log, an empty vault, no key placed, the container up (no restart loop) and idle.
+expect_refusal() {
+  local name=$1 code=$2 sentence=$3 state=""
+  for _ in $(seq 1 60); do
+    state=$(docker exec "$name" cat /run/brievie/state 2>/dev/null || true)
+    [ -n "$state" ] && break
+    sleep 1
+  done
+  [ "$state" = "refused:$code" ] || fail "$name: state '$state', expected refused:$code"
+  # The state file can appear a moment before the container's log shows the sentence.
+  said=no
+  for _ in $(seq 1 15); do
+    # Read whole first: `grep -q` stops at the first match and the pipe's writer would fail.
+    if grep -qF "$sentence" <<<"$(docker logs "$name" 2>&1)"; then said=yes && break; fi
+    sleep 1
+  done
+  [ "$said" = yes ] || fail "$name: the log does not say why"
+  [ -z "$(docker exec "$name" ls -A /vault)" ] || fail "$name: a key was made"
+  if docker exec "$name" test -e /run/brievie/keys; then fail "$name: keys were placed"; fi
+  sleep 5
+  [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$name")" = "running 0" ] ||
+    fail "$name: not up, or restarted"
+  if docker exec "$name" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
+    grep -qE "$SERVICE_PATTERN"; then
+    fail "$name: a service started after a refusal"
+  fi
+  echo "$name: refused:$code, nothing made, idle"
+}
+
+refusals() {
+  local image=$1
+  # A database exists (PG_VERSION where postgres:18 keeps it), the vault and the back-up's
+  # settings are empty: a lost `secrets` volume. Never a new master key over it.
+  docker run --rm --user 0 --network none --entrypoint sh \
+    --volume two-refuse-pgdata:/p "$image" \
+    -c 'mkdir -p /p/18/docker && echo 18 > /p/18/docker/PG_VERSION'
+  start_like_the_file two-refuse "$image" --volume two-refuse-pgdata:/var/lib/postgresql:ro
+  expect_refusal two-refuse data_without_keys "Er zijn al gegevens, maar de sleutels ontbreken."
+  # A file without the pgdata line: the start cannot see a database, so it makes nothing.
+  start_like_the_file two-nopg "$image"
+  expect_refusal two-nopg pgdata_not_mounted "pgdata:/var/lib/postgresql:ro"
+}
+
+# --- plan T4: the owners of the volumes ---------------------------------------------------
+
+OWNER_VOLUMES="documents authority backup-config caddy-data update-backup backup secrets"
+
+# Plan T7: the check runs as `init` before the ownership pass and needs PostgreSQL, so the
+# proof starts one beside the image, as the user's file does (it restarts until the first
+# start wrote its password).
+owners_postgres() {
+  docker network inspect two-owners >/dev/null 2>&1 || docker network create two-owners >/dev/null
+  if ! docker inspect two-owners-pg >/dev/null 2>&1; then
+    docker run --detach --name two-owners-pg --network two-owners --network-alias postgres \
+      --restart unless-stopped \
+      --env POSTGRES_PASSWORD_FILE=/run/brievie/postgres_password \
+      --volume two-owners-pgdata:/var/lib/postgresql \
+      --volume two-owners-secrets-postgres:/run/brievie:ro \
+      postgres:18 >/dev/null
+  fi
+}
+
+owners_start() {
+  owners_postgres
+  start_like_the_file two-owners "$1" \
+    --network two-owners --env BRIEVIE_HOSTNAME=localhost \
+    --volume two-owners-pgdata:/var/lib/postgresql:ro \
+    --volume two-owners-authority:/data/authority \
+    --volume two-owners-caddy-data:/caddy-data \
+    --volume two-owners-update-backup:/update-backup \
+    --volume two-owners-backup:/backup
+}
+
+# Up to five minutes: a first start migrates an empty database before it says `ready`.
+wait_state() {
+  local name=$1 want=$2 state=""
+  for _ in $(seq 1 300); do
+    state=$(docker exec "$name" cat /run/brievie/state 2>/dev/null || true)
+    [ "$state" = "$want" ] && return 0
+    sleep 1
+  done
+  fail "$name: state '$state', expected $want"
+}
+
+# Every entry of the volumes as `uid:gid mode type links path -> target`, read by root in a
+# helper container (read-only mounts, no network).
+owners_listing() {
+  local image=$1 mounts=() volume
+  for volume in $OWNER_VOLUMES; do
+    mounts+=(--volume "two-owners-$volume:/v/$volume:ro")
+  done
+  docker run --rm --user 0 --network none --entrypoint find "${mounts[@]}" "$image" /v \
+    -mindepth 1 -printf '%U:%G %m %y %n %p -> %l\n'
+}
+
+# The volumes as the old form leaves them: everything 10001 (Caddy's data root's), owner-only
+# modes, plus what the pass must leave alone: links out of the volume, a hard link, a fifo.
+owners_fill_old_form() {
+  local image=$1 mounts=() volume
+  for volume in $OWNER_VOLUMES; do
+    mounts+=(--volume "two-owners-$volume:/v/$volume")
+  done
+  docker run --rm --user 0 --network none --entrypoint sh "${mounts[@]}" "$image" -euc '
+    D=/v/documents A=/v/authority B=/v/backup-config C=/v/caddy-data U=/v/update-backup K=/v/backup
+    for w in 1 2 3; do for d in $(seq 1 50); do
+      mkdir -p "$D/ws$w/doc$d"
+      for p in 1 2 3 4; do printf sealed > "$D/ws$w/doc$d/$p.page"; done
+    done; done
+    mkdir -p "$D/exports/x" && printf sealed > "$D/exports/x/e.sealed"
+    printf twice > "$D/ws1/twice" && ln "$D/ws1/twice" "$D/ws2/twice"
+    mkfifo "$D/ws1/pipe"
+    printf marked > "$D/ws1/marked"
+    ln -s /backup/keep "$D/ws1/to-backup-file"
+    ln -s /backup "$D/to-backup-dir"
+    printf crt > "$A/root.crt" && printf key > "$A/root.key"
+    printf manifest > "$B/manifest"
+    mkdir -p "$C/caddy/pki/authorities/local"
+    printf key > "$C/caddy/pki/authorities/local/root.key" && printf tool > "$C/caddy/tool"
+    mkdir -p "$U/restic/data" && printf config > "$U/restic/config"
+    printf keep > "$K/keep"
+    chown -R 10001:10001 "$D" "$A" "$B" "$U" "$K"
+    chown -R 0:0 "$C"
+    # Five digits: GNU chmod keeps the setgid bit of a directory for a four-digit mode.
+    find "$D" -type d -exec chmod 00755 {} +
+    find "$D" -type f -exec chmod 0600 {} +
+    chmod 4755 "$D/ws1/marked"
+    chmod 00700 "$A" && chmod 0600 "$A/root.crt" "$A/root.key"
+    chmod 00755 "$C" && chmod 6755 "$C/caddy/tool" && chmod 0600 "$C/caddy/pki/authorities/local/root.key"
+    chmod 00755 "$U" "$U/restic" "$U/restic/data"
+    chmod 00750 "$K" && chmod 0600 "$K/keep"
+  '
+}
+
+# Compares the listing with the rules of spec S 7.3. `stopped`: the documents root is still
+# the old form's, everything below it already the new one's.
+owners_expect() {
+  local image=$1 phase=$2
+  owners_listing "$image" | PHASE=$phase python3 -c '
+import os
+import sys
+
+PHASE = os.environ["PHASE"]
+API, CADDY, KEEPER, DATA, AUTHORITY = 10002, 10005, 10001, 10010, 10013
+problems = []
+
+
+def want(path, owner, mode=None):
+    got_owner, got_mode = entries[path][0], entries[path][1]
+    if got_owner != owner or (mode is not None and got_mode != mode):
+        problems.append(f"{path}: {got_owner} {got_mode}, expected {owner} {mode or ...}")
+
+
+entries = {}
+for line in sys.stdin:
+    left, _, target = line.rstrip("\n").partition(" -> ")
+    owner, mode, kind, links, path = left.split(" ", 4)
+    entries[path] = (owner, mode, kind, int(links), target)
+
+for path, (owner, mode, kind, links, target) in sorted(entries.items()):
+    volume = path.split("/")[2]
+    top = path.count("/") == 2
+    if volume == "documents":
+        if top and PHASE == "stopped":
+            want(path, f"{KEEPER}:{KEEPER}", "755")
+        elif kind == "d":
+            want(path, f"{API}:{DATA}", "2770")
+        elif kind == "f" and links == 1:
+            want(path, f"{API}:{DATA}", "660")
+        elif kind == "f":
+            want(path, f"{KEEPER}:{KEEPER}", "600")  # a hard link: left alone
+        elif kind == "l":
+            if target not in ("/backup/keep", "/backup"):
+                problems.append(f"{path}: a link now points to {target}")
+        elif kind == "p":
+            want(path, f"{KEEPER}:{KEEPER}")
+        else:
+            problems.append(f"{path}: unexpected type {kind}")
+    elif volume == "authority":
+        want(path, f"{CADDY}:{AUTHORITY}", "2750" if kind == "d" else "640")
+    elif volume in ("backup-config", "update-backup"):
+        want(path, f"{KEEPER}:{KEEPER}", "700" if kind == "d" else None)
+    elif volume == "caddy-data":
+        modes = {"/v/caddy-data/caddy/tool": "755", "/v/caddy-data/caddy/pki/authorities/local/root.key": "600"}
+        want(path, f"{CADDY}:{CADDY}", "700" if kind == "d" else modes.get(path))
+    elif volume == "backup":
+        want(path, f"{KEEPER}:{KEEPER}", "750" if kind == "d" else "600")
+    elif volume == "secrets":
+        want(path, "0:0", "700" if kind == "d" else "400")
+
+for needed in ("/v/documents/ws1/to-backup-file", "/v/documents/ws1/pipe", "/v/backup/keep"):
+    if needed not in entries:
+        problems.append(f"{needed} is gone")
+if len([p for p in entries if p.endswith(".page")]) != 600:
+    problems.append("a page file is gone")
+if problems:
+    print("\n".join(problems[:40]), file=sys.stderr)
+    sys.exit(1)
+print(f"owners ({PHASE}): {len(entries)} entries as the rules say")
+' || fail "the owners do not hold ($phase)"
+}
+
+# The volumes and the root as the docker host sees them: `chattr` needs the host's root.
+documents_root() {
+  docker volume inspect --format '{{.Mountpoint}}' two-owners-documents
+}
+
+# How many processes of a service run (the first may be init-migrate's prepare_server).
+owners_running_services() {
+  docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
+    grep -cE "$SERVICE_PATTERN" || true
+}
+
+owners() {
+  local image=$1 last
+  # 1. A first start makes the keys (the volumes are empty: a fresh install).
+  owners_start "$image"
+  wait_state two-owners ready
+  docker rm --force two-owners >/dev/null
+  # 2. The volumes as the old form leaves them, and a documents root the kernel refuses to
+  #    re-own: the pass changes everything below it (bottom-up) and stops at the root, as a
+  #    power cut just before the last step would. EPERM stands in for the power cut.
+  owners_fill_old_form "$image"
+  sudo chattr +i "$(documents_root)"
+  owners_start "$image"
+  wait_state two-owners failed:ownership
+  grep -qF "ownership stopped (EPERM)" <<<"$(docker logs two-owners 2>&1)" ||
+    fail "two-owners: the log does not say the pass stopped"
+  sleep 5
+  [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' two-owners)" = "running 0" ] ||
+    fail "two-owners: not up, or restarted"
+  [ "$(owners_running_services two-owners)" = "0" ] || fail "two-owners: a service started"
+  docker rm --force two-owners >/dev/null
+  owners_expect "$image" stopped
+  # 3. The next start finishes the pass, root last, and starts the services.
+  sudo chattr -i "$(documents_root)"
+  owners_start "$image"
+  wait_state two-owners ready
+  owners_expect "$image" done
+  for _ in $(seq 1 60); do
+    [ "$(owners_running_services two-owners)" != "0" ] && break
+    sleep 1
+  done
+  [ "$(owners_running_services two-owners)" != "0" ] || fail "two-owners: no service started"
+  docker rm --force two-owners >/dev/null
+  # 4. Every root right: the next start walks nothing.
+  owners_start "$image"
+  wait_state two-owners ready
+  last=$(docker logs two-owners 2>&1 | grep -F "brievie entry: ownership:" | tail -n 1 || true)
+  [ "$last" = "brievie entry: ownership: 0 changed, 6 volumes already right, 0 left alone" ] ||
+    fail "two-owners: a third start changed something: $last"
+  owners_expect "$image" done
+  echo "two-owners: re-owned, a stopped pass finished by the next start, the third a no-op"
+}
+
+# --- plan T7: a start that stays up, idle ------------------------------------------------------
+
+# A start refused or failed after its keys (the gate in the check, a failed back-up or
+# migration): the state, the container up without a restart, no service running, the health
+# check failing. Up to ten minutes for the state: an update makes its back-up first.
+idle() {
+  local container=$1 want=$2 state=""
+  for _ in $(seq 1 600); do
+    state=$(docker exec "$container" cat /run/brievie/state 2>/dev/null || true)
+    [ "$state" = "$want" ] && break
+    sleep 1
+  done
+  [ "$state" = "$want" ] || fail "$container: state '$state', expected $want"
+  sleep 5
+  [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' "$container")" = "running 0" ] ||
+    fail "$container: not up, or restarted"
+  if docker exec "$container" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
+    grep -qE "$SERVICE_PATTERN"; then
+    fail "$container: a service runs after $want"
+  fi
+  if docker exec "$container" /app/deploy/brievie/health >/dev/null; then
+    fail "$container: healthy after $want"
+  fi
+  echo "$container: $want, up, idle, unhealthy"
+}
+
+# --- plan T6: the services on the compose stack --------------------------------------------
+
+# Waits until Docker calls the container healthy (its own HEALTHCHECK: the api through its
+# socket, asked as Caddy).
+wait_healthy() {
+  local container=$1 health=""
+  for _ in $(seq 1 150); do
+    health=$(docker inspect --format '{{.State.Health.Status}}' "$container")
+    [ "$health" = healthy ] && return 0
+    sleep 2
+  done
+  fail "$container: health '$health' after 300 s"
+}
+
+stack() {
+  local container=$1
+  # The documents tree (spec S 3.3): owner api, group data, 2770; its three writers and the
+  # keeper share it through the group with umask 0007. A file the worker's uid writes, as
+  # the worker does, is read by the keeper's and the api's; Caddy's and the parser's uid
+  # cannot even enter the tree.
+  docker exec -i "$container" /opt/venv/bin/python -I - <<'PY' || fail "the documents tree is not as spec S 3.3 says"
+import errno
+import os
+import stat
+import sys
+
+sys.path.insert(0, "/app")
+from apps.common import ids  # noqa: E402
+
+ROOT = "/data/documents"
+NAME = f"{ROOT}/two-check-{os.getpid()}"
+problems: list[str] = []
+
+
+def as_process(name: str, action) -> int:
+    row = ids.PROCESSES[name]
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setgroups([row.gid, *row.groups])
+            os.setgid(row.gid)
+            os.setuid(row.uid)
+            os.umask(0o007)
+            code = action()
+        except OSError as error:
+            code = 100 + (error.errno or 0) if (error.errno or 0) < 100 else 99
+        except BaseException:
+            code = 250
+        os._exit(code)
+    _, status = os.waitpid(child, 0)
+    return os.waitstatus_to_exitcode(status)
+
+
+def write() -> int:
+    handle = os.open(NAME, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o666)
+    os.write(handle, b"two-check\n")
+    os.close(handle)
+    return 0
+
+
+def read() -> int:
+    with open(NAME, "rb") as handle:
+        return 0 if handle.read() == b"two-check\n" else 1
+
+
+tree = os.lstat(ROOT)
+print("documents:", tree.st_uid, tree.st_gid, oct(stat.S_IMODE(tree.st_mode)))
+if (tree.st_uid, tree.st_gid, stat.S_IMODE(tree.st_mode)) != (ids.API, ids.DATA_GID, 0o2770):
+    problems.append("the documents root is not api:data 2770")
+if as_process("worker", write) != 0:
+    problems.append("the worker's uid cannot write in the documents tree")
+else:
+    info = os.lstat(NAME)
+    print("a file of the worker:", info.st_uid, info.st_gid, oct(stat.S_IMODE(info.st_mode)))
+    if (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) != (ids.WORKER, ids.DATA_GID, 0o660):
+        problems.append("the worker's file is not worker:data 0660")
+    for name in ("keeper", "api", "intake"):
+        if as_process(name, read) != 0:
+            problems.append(f"{name} cannot read the worker's file")
+    for name in ("caddy", "parser", "publish", "init"):
+        if as_process(name, read) != 100 + errno.EACCES:
+            problems.append(f"{name} is not refused the worker's file")
+    os.unlink(NAME)
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print("the documents tree: shared by its writers and the keeper, closed to the others")
+PY
+}
+
+scan() {
+  local container=$1
+  # Only intake has the share's group (spec S 8): the api, the worker, Caddy and the parser
+  # cannot read the share, the running intake process can. Each read is tried with the
+  # groups that process really runs with (/proc), not the table's.
+  docker exec -i -e "SCAN_GID=${SCAN_GID:?}" "$container" /opt/venv/bin/python -I - <<'PY' || fail "the scan share is not intake's alone"
+import errno
+import os
+import sys
+
+sys.path.insert(0, "/app")
+from apps.common import ids  # noqa: E402
+
+scan = int(os.environ["SCAN_GID"])
+problems: list[str] = []
+
+
+def groups_of(uid: int) -> list[int] | None:
+    for pid in sorted(int(e) for e in os.listdir("/proc") if e.isdigit()):
+        try:
+            with open(f"/proc/{pid}/status") as handle:
+                fields = dict(line.partition(":")[::2] for line in handle)
+        except OSError:
+            continue
+        if int(fields["Uid"].split()[0]) == uid and fields["Name"].strip() != "sleep":
+            return [int(g) for g in fields["Groups"].split()]
+    return None
+
+
+def listed(uid: int, gid: int, groups: list[int]) -> str:
+    child = os.fork()
+    if child == 0:
+        try:
+            os.setgroups(groups)
+            os.setgid(gid)
+            os.setuid(uid)
+            os.listdir("/scan")
+            os._exit(0)
+        except OSError as error:
+            os._exit(1 if error.errno == errno.EACCES else 2)
+    _, status = os.waitpid(child, 0)
+    return {0: "read", 1: "EACCES"}.get(os.waitstatus_to_exitcode(status), "other")
+
+
+for name in ("intake", "api", "worker", "caddy", "parser"):
+    row = ids.PROCESSES[name]
+    groups = groups_of(row.uid)
+    if groups is None:
+        problems.append(f"{name} does not run")
+        continue
+    if (scan in groups) != (name == "intake"):
+        problems.append(f"{name} runs with groups {groups}")
+    got = listed(row.uid, row.gid, groups)
+    print(f"{name}: groups {groups}, the share: {got}")
+    if got != ("read" if name == "intake" else "EACCES"):
+        problems.append(f"{name} reading the share: {got}")
+if problems:
+    print("\n".join(problems), file=sys.stderr)
+    sys.exit(1)
+print("the scan share: intake's alone")
+PY
+}
+
+case "${1:-}" in
+  healthy) wait_healthy "${2:?container name}" ;;
+  proof) proof "${2:?container name}" ;;
+  stack) stack "${2:?container name}" ;;
+  scan) scan "${2:?container name}" ;;
+  keys) keys "${2:?container name}" ;;
+  parser) parser "${2:?container name}" ;;
+  refusals) refusals "${2:?image}" ;;
+  owners) owners "${2:?image}" ;;
+  idle) idle "${2:?container name}" "${3:?state}" ;;
+  *) fail "usage: two-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image> | idle <container> <state>" ;;
+esac

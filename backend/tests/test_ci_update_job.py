@@ -55,11 +55,13 @@ def git(cwd: Path, *args: str) -> str:
 def source(tmp_path: Path) -> Path:
     upstream = tmp_path / "upstream"
     (upstream / "backend" / "apps" / "updates" / "migrations").mkdir(parents=True)
-    (upstream / "deploy").mkdir()
+    (upstream / "deploy" / "brievie").mkdir(parents=True)
     files = (
         "backend/pyproject.toml",
         "backend/uv.lock",
         "deploy/release.json",
+        "deploy/brievie/docker-compose.yml",
+        "deploy/brievie/docker-compose.move.yml",
         "CHANGELOG.md",
         "backend/apps/updates/migrations/__init__.py",
         "backend/apps/updates/migrations/0001_initial.py",
@@ -74,9 +76,9 @@ def source(tmp_path: Path) -> Path:
     return clone
 
 
-def make(source: Path) -> subprocess.CompletedProcess[str]:
+def make(source: Path, *options: str) -> subprocess.CompletedProcess[str]:
     return subprocess.run(  # noqa: S603
-        [sys.executable, "-I", str(MAKER), str(source)],
+        [sys.executable, "-I", str(MAKER), *options, str(source)],
         env={**GIT_ENV, "HOME": str(source.parent)},
         capture_output=True,
         text=True,
@@ -114,6 +116,101 @@ def test_two_releases_on_top_of_the_installed_one(source: Path) -> None:
     for name in (passing, failing):
         with pytest.raises(subprocess.CalledProcessError):
             version_at(source, f"v{good}", name)
+
+
+def test_each_release_names_its_own_two_container_image(source: Path) -> None:
+    """`./brievie move` refuses a two-container file of another version than the one that
+    runs; job two-adopt moves an install after `./brievie update` (review of PR #74)."""
+    done = make(source)
+    assert done.returncode == 0, done.stderr
+    lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
+    for name in ("installed", "good", "bad"):
+        for path in ("deploy/brievie/docker-compose.yml", "deploy/brievie/docker-compose.move.yml"):
+            text = version_at(source, f"v{lines[name]}", path)
+            assert f"    image: ghcr.io/stijnvandepol/brievie:{lines[name]} # <--" in text, (
+                name,
+                path,
+            )
+
+
+def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
+    source: Path,
+) -> None:
+    """Job two-update (plan T7) interrupts an update while it migrates: a release whose
+    migration takes minutes, between the good one and the failing one."""
+    done = make(source, "--layout", "two")
+    assert done.returncode == 0, done.stderr
+    lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
+    assert set(lines) == {"installed", "good", "slow", "bad", "broken"}
+    major, minor, patch = (int(part) for part in lines["installed"].split("."))
+    assert lines["good"] == f"{major}.{minor}.{patch + 1}"
+    assert lines["slow"] == f"{major}.{minor}.{patch + 2}"
+    assert lines["bad"] == f"{major}.{minor}.{patch + 3}"
+    # The slow one is reachable straight from the installed one (job two-switch, plan T9,
+    # interrupts a move from the nine-service form while it migrates); the failing one is not.
+    for name, minimum in (
+        ("good", "installed"),
+        ("slow", "installed"),
+        ("bad", "slow"),
+        ("broken", "installed"),
+    ):
+        release = json.loads(version_at(source, f"v{lines[name]}", "deploy/release.json"))
+        assert (release["version"], release["min_upgrade_from"]) == (lines[name], lines[minimum])
+    slow = "backend/apps/updates/migrations/0002_ci_slow.py"
+    text = version_at(source, f"v{lines['slow']}", slow)
+    assert 'dependencies = [("updates", "0001_initial")]' in text
+    assert ".sleep(" in text
+    bad = f"v{lines['bad']}"
+    assert 'dependencies = [("updates", "0002_ci_slow")]' in version_at(
+        source, bad, "backend/apps/updates/migrations/0003_ci_ok.py"
+    )
+    assert "RuntimeError" in version_at(
+        source, bad, "backend/apps/updates/migrations/0004_ci_fails.py"
+    )
+    with pytest.raises(subprocess.CalledProcessError):
+        version_at(source, f"v{lines['good']}", slow)
+    # The broken one (job two-switch, review of PR #74) is the failing one's code, reachable
+    # from the installed release: a first move that fails after migrations were applied.
+    assert lines["broken"] == f"{major}.{minor}.{patch + 4}"
+    broken = f"v{lines['broken']}"
+    assert "RuntimeError" in version_at(
+        source, broken, "backend/apps/updates/migrations/0004_ci_fails.py"
+    )
+
+
+@pytest.mark.parametrize("base", ["0.5.90", "0.6.90", "1.0.0"])
+def test_a_base_sets_the_installed_version_whatever_the_repositorys(
+    source: Path, base: str
+) -> None:
+    """Re-review of PR #74, N3: two-switch must stay below 0.6.0 and two-update above it,
+    also on the commit that bumps the repository to 0.6.0."""
+    done = make(source, "--layout", "two", "--base", base)
+    assert done.returncode == 0, done.stderr
+    lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
+    major, minor, patch = (int(part) for part in base.split("."))
+    assert lines["installed"] == base
+    assert lines["broken"] == f"{major}.{minor}.{patch + 4}"
+    assert f'version = "{base}"' in version_at(source, f"v{base}", "backend/pyproject.toml")
+    assert f'name = "brievie"\nversion = "{base}"' in version_at(
+        source, f"v{base}", "backend/uv.lock"
+    )
+    compose = version_at(source, f"v{base}", "deploy/brievie/docker-compose.yml")
+    assert f"    image: ghcr.io/stijnvandepol/brievie:{base} # <--" in compose
+    release = json.loads(version_at(source, f"v{lines['good']}", "deploy/release.json"))
+    assert release["min_upgrade_from"] == base
+
+
+@pytest.mark.parametrize("base", ["0.6", "v0.6.0", "0.6.0-rc1"])
+def test_a_base_that_is_no_version_is_refused(source: Path, base: str) -> None:
+    done = make(source, "--base", base)
+    assert done.returncode == 2
+    assert git(source, "tag", "-l") == ""
+
+
+def test_an_unknown_layout_is_refused(source: Path) -> None:
+    done = make(source, "--layout", "three")
+    assert done.returncode != 0
+    assert git(source, "tag", "-l") == ""
 
 
 def test_the_throwaway_migrations_compile() -> None:

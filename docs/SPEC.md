@@ -322,23 +322,28 @@ De veldnamen in dit schema blijven Nederlands: dat werkt beter op Nederlandse br
 - De iOS-repo haalt het schema op met één commando (`make sync-api`), legt de versie vast en genereert er zijn client uit. Er wordt nooit met de hand een API-type geschreven.
 - De server meldt zijn API-versie; de app toont een nette melding als de server te oud of te nieuw is.
 
-### `Brievie_host`: wat er draait (Docker Compose)
+### `Brievie_host`: wat er draait (Docker Compose, twee containers)
+
+Vanaf 0.6.0 (2026-12, `docs/superpowers/specs/2026-12-01-twee-containers-design.md`) is Brievie
+**twee containers**. Het bestand is `deploy/brievie/docker-compose.yml` (41 regels).
 
 | Container | Rol |
 |---|---|
-| `brievie-api` | Django + Django Ninja. Bevat ook de gebouwde webinterface als statische bestanden |
-| `brievie-worker` | Dezelfde image, ander startcommando: OCR, AI, regels, herinneringen, mail-inname |
-| `postgres` | PostgreSQL met row-level security per werkruimte. Is ook de wachtrij |
-| `caddy` | HTTPS en het uitserveren van de webinterface |
-| `ollama` (optioneel) | Lokaal taalmodel |
-| `cloudflared` (optioneel) | Toegang van buitenaf |
-| Opslag | Documenten op een volume (NAS-share), versleuteld per werkruimte |
+| `brievie` | Image `ghcr.io/stijnvandepol/brievie`. Eén supervisor (s6-overlay) start elk onderdeel als eigen Linux-gebruiker, zonder rechten (capabilities), op een alleen-lezen schijf, met alleen de eigen sleutels in het geheugen. Onderdelen: `api` (Django + Django Ninja en de gebouwde webinterface, alleen bereikbaar voor Caddy via een unix-socket), `worker` (OCR, AI, regels, herinneringen), `keeper` (back-ups, zonder hoofdsleutel), `intake` (de scanmap), `parser` (leest elk bestand van buiten, zonder sleutel en zonder netwerk), `caddy` (HTTPS; het enige onderdeel met een poort) en `init` (versiecontrole en migraties, één keer per start) |
+| `postgres` | Het gewone image `postgres:18`, met row-level security per werkruimte. Is ook de wachtrij. Alleen op een intern netwerk, publiceert niets |
+| `ollama` (optioneel, eigen keuze) | Lokaal taalmodel, naast Brievie |
+| Opslag | Documenten op een volume, versleuteld per werkruimte. De sleutels in één kluis (volume `secrets`) die alleen root leest |
 
-Er is geen Redis en geen Node-container. De onderbouwing staat in sectie 18.
+Toegang van buitenaf (VPN, eigen Cloudflare Tunnel, eigen reverse proxy) is het eigen
+gereedschap van de gebruiker, buiten Brievie; Brievie start geen tunnel (DECISIONS,
+2026-11-26). Er is geen Redis en geen Node-container. De onderbouwing staat in sectie 18.
+De oude vormen (`./brievie` en het bestand met negen diensten) blijven één release bestaan als
+oude vorm en verdwijnen daarna; een bestaande installatie stapt over volgens
+`docs/SELFHOST.md` sectie 24a.
 
-**Installeren met alleen een compose-bestand (2026-11-23):** naast `./brievie` kan Brievie met één bestand (`deploy/compose/docker-compose.yml`, release-asset) worden geïnstalleerd en bijgewerkt in Portainer, Synology Container Manager, Dockge of met `docker compose up -d`, zonder checkout of script. De sleutels worden bij de eerste start gemaakt en staan als bestanden in volumes (per dienst alleen wat die nodig heeft); de eerste container, `init`, bewaakt versies en data (geen stap terug, geen te grote sprong, dezelfde PostgreSQL), maakt vóór een update de back-up en zet de database tijdens de update op alleen-lezen. Herstelblad, nachtelijke back-up en back-upstatus staan in de webinterface. Zie `docs/SELFHOST.md` sectie 24 en de besluiten van 2026-11-23 in `docs/DECISIONS.md`.
+**Installeren met alleen een compose-bestand (2026-11-23; vanaf 0.6.0 vervangen door de twee containers hierboven):** naast `./brievie` kan Brievie met één bestand (`deploy/compose/docker-compose.yml`, release-asset) worden geïnstalleerd en bijgewerkt in Portainer, Synology Container Manager, Dockge (Niet getest) of met `docker compose up -d`, zonder checkout of script. De sleutels worden bij de eerste start gemaakt en staan als bestanden in volumes (per dienst alleen wat die nodig heeft); de eerste container, `init`, bewaakt versies en data (geen stap terug, geen te grote sprong, dezelfde PostgreSQL), maakt vóór een update de back-up en zet de database tijdens de update op alleen-lezen. Herstelblad, nachtelijke back-up en back-upstatus staan in de webinterface. Zie `docs/SELFHOST.md` sectie 24 en de besluiten van 2026-11-23 in `docs/DECISIONS.md`.
 
-**Installatiedoelen:** Synology Container Manager en gewone Linux + Docker in fase 1. Daarna Unraid, Proxmox LXC en Raspberry Pi 5 (zonder lokale AI). Unraid verwacht één container; daarvoor komt er in fase 4 een alles-in-één image naast de Compose-opzet. Alle images zijn multi-arch (amd64 en arm64).
+**Installatiedoelen:** Synology Container Manager en gewone Linux + Docker in fase 1. Daarna Unraid, Proxmox LXC en Raspberry Pi 5 (zonder lokale AI). Unraid verwacht één container; daarvoor komt er in fase 4 een alles-in-één image naast de Compose-opzet (de twee containers van 0.6.0 brengen dat dichterbij: alleen PostgreSQL staat nog apart). Niet getest op Synology, Unraid of Portainer. Alle images zijn multi-arch (amd64 en arm64).
 
 **Hardware-profielen in de wizard:**
 

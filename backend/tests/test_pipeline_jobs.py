@@ -10,7 +10,7 @@ from procrastinate.contrib.django.models import ProcrastinateJob
 
 from apps.documents.models import Document
 from apps.pipeline import jobs
-from apps.pipeline.errors import PermanentError, PipelineError, RetryableError
+from apps.pipeline.errors import PermanentError, PipelineError, PostponedError, RetryableError
 from apps.pipeline.steps import mark_failed, run_pipeline
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
@@ -102,6 +102,34 @@ def test_retryable_error_on_the_last_attempt_marks_the_document_failed(ws_a: Wor
     )
 
     assert status_of(ws_a, document) == ("failed", "ai_unavailable")
+
+
+def test_postponed_error_is_raised_again_before_the_last_attempt(ws_a: Workspace) -> None:
+    document = make_document(ws_a)
+
+    with pytest.raises(PostponedError):
+        jobs.run_job(
+            ws_a.id, document.id, attempts=0, run=raising(PostponedError("parser_unavailable"))
+        )
+
+    assert status_of(ws_a, document) == ("processing", "")
+
+
+def test_postponed_error_on_the_last_attempt_leaves_the_letter_processing(
+    ws_a: Workspace,
+) -> None:
+    # Spec S 5.1: a letter is never failed because the parser was away; it waits and is
+    # queued again by requeue_abandoned_documents.
+    document = make_document(ws_a)
+
+    jobs.run_job(
+        ws_a.id,
+        document.id,
+        attempts=jobs.MAX_ATTEMPTS - 1,
+        run=raising(PostponedError("parser_unavailable")),
+    )
+
+    assert status_of(ws_a, document) == ("processing", "")
 
 
 def test_permanent_error_marks_the_document_failed_at_once(ws_a: Workspace) -> None:

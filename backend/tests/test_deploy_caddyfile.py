@@ -121,7 +121,8 @@ def test_every_proxy_to_the_api_sets_the_three_edge_headers() -> None:
     # One snippet holds the only reverse_proxy; header_up replaces a client's value.
     assert code(CADDYFILE).count("reverse_proxy") == 1
     to_api = block("(to_api) {")
-    assert "reverse_proxy api:8000 {" in to_api
+    # api:8000 in the nine services, the api's socket in the two-container form (plan T6).
+    assert "reverse_proxy {$BRIEVIE_API_UPSTREAM:api:8000} {" in to_api
     for line in (
         "header_up X-Brievie-Route {vars.brievie_route}",
         "header_up X-Brievie-Client-IP {client_ip}",
@@ -151,7 +152,7 @@ def test_there_is_no_tunnel_listener_and_no_cf_connecting_ip() -> None:
 def test_trusted_proxies_only_from_the_variable_on_443() -> None:
     text = code(CADDYFILE)
     assert text.count("trusted_proxies static") == 1
-    on_443 = block("servers :443 {")
+    on_443 = block("servers :{$BRIEVIE_CADDY_HTTPS:443} {")
     assert "trusted_proxies static {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}" in on_443
     assert "trusted_proxies_strict" in on_443
     # Nobody passes X-Forwarded-For on by hand: Caddy writes it from its trust rules.
@@ -209,6 +210,19 @@ def test_the_route_on_443_is_decided_by_name_first_and_fails_closed() -> None:
     ]
     assert order == sorted(order)
     assert "header_up X-Brievie-Via {vars.brievie_via}" in block("(to_api) {")
+
+
+def test_a_local_source_address_is_never_home() -> None:
+    """Review of PR #74, runtime L2: a process inside the two-container form may connect from
+    any local address (127.0.0.2, ::1, the container's own); each is public, as 127.0.0.1
+    is, whatever BRIEVIE_TRUSTED_PROXIES says. The start writes the list (entry); the
+    default covers loopback for the nine-service Caddy."""
+    home = site_home()
+    assert "@local remote_ip {$BRIEVIE_LOCAL_ADDRESSES:127.0.0.0/8}" in home
+    local = block("vars @local {")
+    assert "brievie_route public" in local
+    assert "brievie_via proxy" in local
+    assert home.index("vars @direct {") < home.index("vars @local {")
 
 
 def test_hsts_comes_from_the_route_var() -> None:

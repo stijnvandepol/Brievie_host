@@ -17,7 +17,7 @@ import errno
 import os
 import pwd
 import stat
-from collections.abc import Iterable, Sequence
+from collections.abc import Callable, Iterable, Sequence
 from dataclasses import dataclass
 from pathlib import Path
 
@@ -34,18 +34,26 @@ CADDY_LEAF = Path("/caddy-data/caddy/certificates/local")
 CADDY_AUTHORITY_TAIL = ("caddy", "pki", "authorities", "local")
 # The back-up disk and Caddy's volume: never emptied, never an output folder.
 BACKUP_MOUNT = Path("/backup")
+# The volume `update-backup` in the two-container form: the fallback of an update's
+# emergency back-up when no back-up folder is mounted (the nine-service form mounts the
+# same volume at /backup for that one call).
+UPDATE_BACKUP_MOUNT = Path("/update-backup")
 CADDY_DATA = Path("/caddy-data")
 # Everything a restore output folder must stay clear of.
-PRODUCTION_VOLUMES = (*PRODUCTION_DIRECTORIES, BACKUP_MOUNT, CADDY_DATA)
+PRODUCTION_VOLUMES = (*PRODUCTION_DIRECTORIES, BACKUP_MOUNT, UPDATE_BACKUP_MOUNT, CADDY_DATA)
 # Where ./brievie bind-mounts deploy/.restore for `restore_fetch --out`.
 RESTORE_STAGING = Path("/out")
+# The same in the two-container form: the one-off container's own tmpfs (its /out is on the
+# read-only root and holds the mount of PostgreSQL's password).
+RESTORE_STAGING_TWO = Path("/run/restore")
 # Top-level names of a system (Linux, macOS) or a Brievie volume, compared casefolded.
 _SYSTEM_TOPS = frozenset(
     name.casefold()
     for name in (
         "etc", "usr", "bin", "sbin", "lib", "lib64", "var", "opt", "boot", "dev", "proc",
         "sys", "run", "root", "home", "Users", "System", "Library", "Applications",
-        "private", "Volumes", "data", "backup", "caddy-data", "tmp", "srv", "mnt", "media",
+        "private", "Volumes", "data", "backup", "update-backup", "caddy-data", "tmp", "srv",
+        "mnt", "media",
     )
 )  # fmt: skip
 _LEAF_DIR = "certificates"
@@ -389,10 +397,11 @@ def is_system_path(path: Path) -> bool:
 
 def out_dir_rule(out_dir: Path) -> Path:
     """By the text alone: the restore staging mount `/out` (./brievie bind-mounts
-    deploy/.restore there), or a folder strictly inside the test root. Everything
-    else, a system directory above all, is refused on every platform alike."""
+    deploy/.restore there), `/run/restore` (the two-container form's one-off), or a folder
+    strictly inside the test root. Everything else, a system directory above all, is
+    refused on every platform alike."""
     _plain_absolute(out_dir)
-    if out_dir == RESTORE_STAGING or _lexically_in_test_root(out_dir):
+    if out_dir in (RESTORE_STAGING, RESTORE_STAGING_TWO) or _lexically_in_test_root(out_dir):
         return out_dir
     raise _unsafe()
 
@@ -416,9 +425,10 @@ def require_out_dir(out_dir: Path, *, avoid: Sequence[Path | str]) -> Path:
 
 
 def require_backup_mount(mount: Path) -> Path:
-    """The back-up mount by its text: `/backup`, or a folder inside the test root."""
+    """The back-up mount by its text: `/backup`, `/update-backup` (the two-container form's
+    fallback volume), or a folder inside the test root."""
     _plain_absolute(mount)
-    if mount == BACKUP_MOUNT or _lexically_in_test_root(mount):
+    if mount in (BACKUP_MOUNT, UPDATE_BACKUP_MOUNT) or _lexically_in_test_root(mount):
         return mount
     raise _unsafe()
 
@@ -615,20 +625,20 @@ def _open_regular(parent: int, name: str, seen: os.stat_result) -> int | None:
     return descriptor
 
 
-def _settle(descriptor: int, info: os.stat_result, owner: int | None) -> None:
-    """Clear setuid, setgid and sticky bits, and hand the inode to `owner`."""
+def _settle(descriptor: int, info: os.stat_result, owner: tuple[int, int] | None) -> None:
+    """Clear setuid, setgid and sticky bits, and hand the inode to `owner` (uid, gid)."""
     if info.st_mode & _SPECIAL_BITS:
         os.fchmod(descriptor, stat.S_IMODE(info.st_mode) & ~_SPECIAL_BITS)
     if owner is not None:
-        os.fchown(descriptor, owner, owner)
+        os.fchown(descriptor, *owner)
 
 
-def clean_tree(descriptor: int, *, owner: int | None) -> Cleaned:
+def clean_tree(descriptor: int, *, owner: tuple[int, int] | None) -> Cleaned:
     """After a restore: keep only regular files and directories in the tree open as
     `descriptor`. Anything else (links, devices, fifos, sockets) is removed and
     counted, and so is a file with more than one hard link (its other names may lie
     elsewhere: it is never kept with a foreign owner); setuid, setgid and sticky bits
-    are cleared; with `owner`, every directory and file is handed to that uid and gid.
+    are cleared; with `owner` (uid, gid), every directory and file is handed to it.
     """
     removed = 0
     _settle(descriptor, os.fstat(descriptor), owner)
@@ -731,3 +741,100 @@ def write_new_at(parent: int, name: str, data: bytes, *, mode: int = 0o600) -> i
         os.unlink(name, dir_fd=parent)
         raise
     return descriptor
+
+
+# --- the ownership step of the two-container form --------------------------------------------
+
+
+def require_fixed_root(path: Path, fixed: Sequence[Path]) -> Path:
+    """`path` when it is one of `fixed` (compared as text) or lies strictly inside the test
+    root (tests only), and is not a link nor reached through one (except a system link
+    directly below `/`); refuses (`unsafe_path`) everything else, by its text first."""
+    _plain_absolute(path)
+    if path not in set(fixed) and not _lexically_in_test_root(path):
+        raise _unsafe()
+    if _through_link(path):
+        raise _unsafe()
+    return path
+
+
+@dataclass(frozen=True)
+class Owned:
+    changed: int  # entries whose owner, group or mode was changed
+    left: int  # links, special files, files with more than one name, other file systems
+
+
+Chown = Callable[[int, int, int], None]
+
+
+def fchown(descriptor: int, uid: int, gid: int) -> None:
+    os.fchown(descriptor, uid, gid)  # looked up at call time (tests replace os.fchown)
+
+
+def own_entry(descriptor: int, uid: int, gid: int, mode: int | None, chown: Chown = fchown) -> bool:
+    """Hand the inode open as `descriptor` to `uid:gid` and set `mode` (None: keep it, but
+    without setuid, setgid and sticky bits). The owner first: a chown may clear bits the
+    mode sets. Returns whether anything was changed."""
+    info = os.fstat(descriptor)
+    changed = False
+    if (info.st_uid, info.st_gid) != (uid, gid):
+        chown(descriptor, uid, gid)
+        info = os.fstat(descriptor)
+        changed = True
+    wanted = stat.S_IMODE(info.st_mode) & ~_SPECIAL_BITS if mode is None else mode
+    if stat.S_IMODE(info.st_mode) != wanted:
+        os.fchmod(descriptor, wanted)
+        changed = True
+        # Without CAP_FSETID the kernel drops a setgid bit silently when the caller is not in
+        # the file's group: a mode that did not stick is an error, never a quiet success.
+        if stat.S_IMODE(os.fstat(descriptor).st_mode) != wanted:
+            raise OSError(errno.EPERM, "the mode did not stick")
+    return changed
+
+
+def own_tree(
+    descriptor: int,
+    *,
+    uid: int,
+    gid: int,
+    dir_mode: int,
+    file_mode: int | None,
+    chown: Chown = fchown,
+) -> Owned:
+    """Hand everything inside the directory open as `descriptor` to `uid:gid`, bottom-up:
+    a directory's contents before the directory itself. The directory `descriptor` itself
+    is not changed (the caller sets the root last). Links are never followed and never
+    changed; special files, files with more than one name and directories on another file
+    system are left as they are and counted. Nothing is removed. An error stops the walk
+    and is raised: nothing after it is changed."""
+    changed = left = 0
+    device = os.fstat(descriptor).st_dev
+    with os.scandir(descriptor) as entries:
+        names = [entry.name for entry in entries]
+    for name in names:
+        info = os.stat(name, dir_fd=descriptor, follow_symlinks=False)
+        if stat.S_ISDIR(info.st_mode):
+            if info.st_dev != device:
+                left += 1  # a mount inside the tree is not ours
+                continue
+            child = _open_subdir(descriptor, name, info)
+            try:
+                inner = own_tree(
+                    child, uid=uid, gid=gid, dir_mode=dir_mode, file_mode=file_mode, chown=chown
+                )
+                changed += inner.changed + own_entry(child, uid, gid, dir_mode, chown)
+            finally:
+                os.close(child)
+            left += inner.left
+            continue
+        opened = _open_regular(descriptor, name, info) if stat.S_ISREG(info.st_mode) else None
+        if opened is None or info.st_nlink > 1 or os.fstat(opened).st_nlink > 1:
+            if opened is not None:
+                os.close(opened)
+            left += 1
+            continue
+        try:
+            changed += own_entry(opened, uid, gid, file_mode, chown)
+        finally:
+            os.close(opened)
+    return Owned(changed=changed, left=left)

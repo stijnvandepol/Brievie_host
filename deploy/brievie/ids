@@ -1,0 +1,26 @@
+# The fixed uids and gids of the two-container form (spec S 3.3), sourced by the image's
+# shell scripts. The same table as backend/apps/common/ids.py (tests/test_two_image.py).
+# <PROCESS>=uid (the primary gid is the same number), <PROCESS>_GROUPS=supplementary gids.
+KEEPER=10001
+API=10002
+WORKER=10003
+INTAKE=10004
+CADDY=10005
+PARSER=10006
+INIT=10007
+DATA_GID=10010
+WEB_GID=10011
+PARSE_GID=10012
+AUTHORITY_GID=10013
+POSTGRES=999
+ENTRY=0
+PUBLISH=10005
+ENTRY_GROUPS=
+KEEPER_GROUPS=10010,10013
+API_GROUPS=10010,10012
+WORKER_GROUPS=10010,10012
+INTAKE_GROUPS=10010,10012
+CADDY_GROUPS=10011
+PARSER_GROUPS=
+INIT_GROUPS=
+PUBLISH_GROUPS=10013

@@ -4,9 +4,16 @@
 only then changes anything: freeze, emergency back-up, migrate, record. Everything it
 touches outside the database it reads comes in through `Deps`, so the tests drive every
 branch; `apps.installer.runtime` builds the real ones.
+
+The two-container form runs the same start in three processes (`run_phase`, spec S 6.2):
+`check` as `init` (the gate, the roles, the freeze), `backup` as the keeper (the emergency
+back-up; it has no superuser password, so `entry` runs `thaw_after_backup` as `init` when it
+fails) and `migrate` as `init` (the mark, the migrations, the record, the thaw). They tell
+each other only the state file's word (`apps.installer.state`).
 """
 
 import re
+import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from typing import Literal
@@ -24,8 +31,17 @@ from apps.installer.database import (
     Passwords,
     ensure_roles_and_database,
 )
-from apps.installer.restore_install import restore_commands
-from apps.updates.gate import decide_start
+from apps.installer.restore_install import (
+    COMMAND_TWO,
+    LAYOUT_TWO,
+    START_COMMAND,
+    START_COMMAND_TWO,
+    STOP_COMMAND_TWO,
+    restore_commands,
+)
+from apps.installer.state import FAILED, OUTCOME, READY, REFUSED, StateFile
+from apps.updates import gate
+from apps.updates.gate import GateDecision, decide_start, reason_code
 from apps.updates.release import Decision, Release, Version, refusal_message
 
 PLACEHOLDER_HOSTNAME = "verander-mij.local"
@@ -86,7 +102,8 @@ class Deps:
     image: Version
     release: Release
     compose_revision: int
-    image_compose_revision: int
+    # The revisions of the compose file this image accepts (apps.updates.gate.accepted_for).
+    accepted_revisions: frozenset[int]
     adopt_version: Version | None
     hostname: str
     known_migrations: frozenset[tuple[str, str]]
@@ -105,6 +122,16 @@ class Deps:
     preflight: Callable[[], tuple[int, int]]
     say: Callable[[str], None]
     complain: Callable[[str], None]
+    # The image's layout (`BRIEVIE_LAYOUT`): "services" (nine services) or "two".
+    layout: str = "services"
+    # The back-up phase (the keeper, no superuser password): whether this session sees the
+    # migrating mark. None: read it over `connect` (`freeze.is_migrating`).
+    migrating_mark: Callable[[], bool] | None = None
+    # The check phase waits this long for PostgreSQL (the first start of the two-container
+    # form: PostgreSQL restarts until `entry` wrote its password).
+    database_wait: float = 0.0
+    sleep: Callable[[float], None] = time.sleep
+    clock: Callable[[], float] = time.monotonic
 
 
 @dataclass(frozen=True)
@@ -115,6 +142,9 @@ class State:
     has_data: bool
     installed: Version | None
     unknown_migrations: bool
+    # Whether `installed` is recorded (`updates_installedversion`, written only by
+    # `prepare_server`), not derived from the update history of `./brievie update`.
+    recorded: bool = False
 
 
 def unknown_migrations(
@@ -143,17 +173,19 @@ def read_state(deps: Deps) -> State:
                 (str(app), str(name))
                 for app, name in conn.execute("SELECT app, name FROM django_migrations").fetchall()
             ]
-        installed = _installed_version(conn)
+        installed, recorded = _installed_version(conn)
     return State(
         major=major,
         has_data=bool(applied),
         installed=installed,
         unknown_migrations=unknown_migrations(applied, deps.known_migrations, deps.own_apps),
+        recorded=recorded,
     )
 
 
-def _installed_version(conn: Connection) -> Version | None:
-    """The recorded version, else the newest finished update's target (as the ORM does)."""
+def _installed_version(conn: Connection) -> tuple[Version | None, bool]:
+    """The recorded version, else the newest finished update's target (as the ORM does);
+    and whether it was the recorded one."""
     for table, column, order in (
         ("updates_installedversion", "version", "updated_at"),
         ("updates_serverupdate", "to_version", "finished_at"),
@@ -165,13 +197,58 @@ def _installed_version(conn: Connection) -> Version | None:
             f"SELECT {column} FROM {table} ORDER BY {order} DESC LIMIT 1"  # noqa: S608 - fixed names
         ).fetchone()
         if row:
-            return Version.parse(str(row[0]))
-    return None
+            return Version.parse(str(row[0])), table == "updates_installedversion"
+    return None, False
 
 
-def way_back(image: Version) -> str:
-    """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md."""
-    commands = "\n".join(f"  {line}" for line in restore_commands(f"pre-update-{image}"))
+# The way out when the start cannot read the documents tree (N4): a one-off skips the check.
+OWNERSHIP_COMMAND_TWO = f"{COMMAND_TWO} brievie ownership"
+
+
+def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
+    """The way back of a first move whose migration failed (docs/SELFHOST.md 24a): what to
+    type with the new file in place (stop, and give the trees back to the old form's
+    owners), then with the old file back (its restore, and the start without the new
+    container)."""
+    restore = restore_commands(label, layout="services")[1]
+    legacy = f"{COMMAND_TWO} brievie ownership --legacy"
+    return [STOP_COMMAND_TWO, legacy], [restore, f"{START_COMMAND} --remove-orphans"]
+
+
+def way_back(
+    image: Version,
+    label: str = "",
+    layout: str = "services",
+    installed: Version | None = None,
+) -> str:
+    """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md, of
+    the running layout. Data of a version before the two-container form (`installed`) has
+    no image of that version in two containers: its way back is the old file."""
+    label = label or f"pre-update-{image}"
+    first = Version.parse(gate.FIRST_TWO_CONTAINER_VERSION)
+    if layout == LAYOUT_TWO and installed is not None and installed < first:
+        now, then = old_form_way_back(label)
+        return _(
+            "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, "
+            "van vóór Brievie in twee containers; die versie bestaat niet in twee containers. "
+            "Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way "
+            "back). Typ eerst, met het nieuwe bestand:\n%(now)s\n"
+            "Zet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n"
+            "%(then)s\n"
+            "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats "
+            "van update-backup."
+        ) % {
+            "installed": installed,
+            "now": "\n".join(f"  {line}" for line in now),
+            "then": "\n".join(f"  {line}" for line in then),
+        }
+    lines = restore_commands(label, layout=layout)
+    commands = "\n".join(f"  {line}" for line in lines)
+    if layout == LAYOUT_TWO:
+        return _(
+            "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
+            "vorige versie en typ dan, een voor een:\n%(commands)s"
+        ) % {"commands": commands}
     return _(
         "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
         "vorige versie en typ dan, een voor een:\n%(commands)s\n"
@@ -180,9 +257,18 @@ def way_back(image: Version) -> str:
     ) % {"commands": commands}
 
 
-def run(deps: Deps) -> int:
-    """The start of a compose install. 0: ready for the api; 1: refused or failed (the
-    sentence says what; a refusal before the freeze changes nothing)."""
+@dataclass(frozen=True)
+class Judged:
+    """What the check found: the database's state and the gate's outcome."""
+
+    state: State
+    outcome: Literal["fresh", "same", "update", "adopt"]
+
+
+def judge(deps: Deps) -> Judged | str:
+    """The host name, the database as it is, the gate, then the roles (only when the start
+    may go on). Returns what was found, or the word of a refusal (`refused:<code>`) or a
+    failure (`failed:check`), after saying why; a refusal changes nothing."""
     hostname = check_hostname(deps.hostname)
     if hostname.verdict == "placeholder":
         deps.complain(
@@ -191,7 +277,7 @@ def run(deps: Deps) -> int:
                 "bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
             )
         )
-        return 1
+        return f"{REFUSED}hostname"
     if hostname.verdict == "invalid":
         deps.complain(
             _(
@@ -199,7 +285,7 @@ def run(deps: Deps) -> int:
                 "Er is niets veranderd."
             )
         )
-        return 1
+        return f"{REFUSED}hostname"
     if hostname.verdict == "loopback":
         deps.say(
             _(
@@ -215,43 +301,79 @@ def run(deps: Deps) -> int:
         state = read_state(deps)
     except (psycopg.Error, DatabaseSetupError):
         deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
-        return 1
+        return f"{FAILED}check"
 
-    # Space only matters for an update (it makes a back-up first); a new server has no data.
-    free, needed = deps.preflight() if state.installed is not None else (0, 0)
-    decision = decide_start(
+    # Space only matters for an update or an adoption (both make a back-up first); a new
+    # server has no data.
+    backs_up = state.installed is not None or (state.has_data and deps.adopt_version is not None)
+    try:
+        free, needed = deps.preflight() if backs_up else (0, 0)
+    except OSError:
+        if deps.layout == LAYOUT_TWO:
+            # One-offs skip the check, so the ownership pass sets the root right and the next
+            # start can measure (re-review of PR #74, N4).
+            deps.complain(
+                _(
+                    "De ruimte voor de back-up kon niet worden gemeten: de map met de "
+                    "documenten is niet te lezen. Er is niets veranderd. Geef de mappen hun "
+                    "eigenaars terug met %(command)s en start daarna opnieuw met %(start)s."
+                )
+                % {"command": OWNERSHIP_COMMAND_TWO, "start": START_COMMAND_TWO}
+            )
+            return f"{FAILED}check"
+        deps.complain(
+            _(
+                "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is "
+                "niet te lezen. Er is niets veranderd."
+            )
+        )
+        return f"{FAILED}check"
+    decision: GateDecision = decide_start(
         image=deps.image,
         installed=state.installed,
         release=deps.release,
         database_major=state.major,
         unknown_migrations=state.unknown_migrations,
         compose_revision=deps.compose_revision,
-        image_compose_revision=deps.image_compose_revision,
+        accepted_revisions=deps.accepted_revisions,
         adopt_version=deps.adopt_version,
         has_data=state.has_data,
         free_bytes=free,
         needed_bytes=needed,
+        # Review of PR #74 (lifecycle M1): the two-container form takes over data whose
+        # version only `./brievie update` wrote, with the adoption's back-up and mark.
+        derived=not state.recorded and deps.layout == LAYOUT_TWO,
     )
     if decision.outcome != "refused":
         try:
             ensure_roles_and_database(deps.connect, deps.passwords, deps.names)
         except DatabaseSetupError:
             deps.complain(_("De database kon niet worden ingericht. Er is niets veranderd."))
-            return 1
+            return f"{FAILED}check"
     if decision.outcome == "refused":
+        code = reason_code(decision.code, deps.layout)
         deps.complain(
             refusal_message(
-                Decision("refused", decision.code, go_first=decision.go_first),
+                Decision("refused", code, go_first=decision.go_first),
                 installed=state.installed or deps.image,
                 target=deps.image,
                 postgres_major=deps.release.postgres_major,
             )
         )
+        return f"{REFUSED}{code}"
+    return Judged(state, decision.outcome)
+
+
+def run(deps: Deps) -> int:
+    """The start of a compose install. 0: ready for the api; 1: refused or failed (the
+    sentence says what; a refusal before the freeze changes nothing)."""
+    judged = judge(deps)
+    if isinstance(judged, str):
         return 1
     note = deps.auto_init()
     if note:
         deps.say(note)
-    return _apply(deps, state, decision.outcome)
+    return _apply(deps, judged.state, judged.outcome)
 
 
 def _checked(deps: Deps, run_id: UUID | None) -> bool:
@@ -262,10 +384,12 @@ def _checked(deps: Deps, run_id: UUID | None) -> bool:
 
 
 def _apply(deps: Deps, state: State, outcome: str) -> int:
-    label = f"pre-update-{deps.image}"
+    # An adoption (data without a recorded version, taken over at this version) gets the
+    # same emergency back-up, freeze and resume as an update, under its own label.
+    label = f"pre-{'adopt' if outcome == 'adopt' else 'update'}-{deps.image}"
     migrating = freeze.is_migrating(deps.connect, deps.names)
     backup_run: UUID | None = None
-    if outcome == "update":
+    if outcome in ("update", "adopt"):
         if migrating:
             # An earlier start made its back-up and went on to migrate: finish that, but
             # only when its back-up exists (a new one would back up a half-migrated schema).
@@ -289,9 +413,15 @@ def _apply(deps: Deps, state: State, outcome: str) -> int:
                     _("Een eerdere start brak af tijdens de back-up; die wordt opnieuw gemaakt.")
                 )
             freeze.freeze(deps.connect, deps.names)
-            deps.say(
-                _("Brievie wordt bijgewerkt: eerst een back-up (%(label)s).") % {"label": label}
-            )
+            if outcome == "adopt":
+                deps.say(
+                    _("Brievie neemt deze gegevens over: eerst een back-up (%(label)s).")
+                    % {"label": label}
+                )
+            else:
+                deps.say(
+                    _("Brievie wordt bijgewerkt: eerst een back-up (%(label)s).") % {"label": label}
+                )
             try:
                 result = deps.backup(label)
             except Exception:  # noqa: BLE001 - whatever stopped it, nothing was migrated yet
@@ -316,6 +446,18 @@ def _apply(deps: Deps, state: State, outcome: str) -> int:
         deps.say(
             _("Een eerdere start liet de database op alleen-lezen staan; dat wordt opgeheven.")
         )
+    return _finish(deps, state.installed, label, migrating, backup_run)
+
+
+def _finish(
+    deps: Deps,
+    installed: Version | None,
+    label: str,
+    migrating: bool,
+    backup_run: UUID | None,
+) -> int:
+    """The migrations, the record of the version, the thaw. `migrating`: an earlier start
+    already began to migrate (its mark stood before this one set it)."""
     try:
         deps.migrate()
     except MigrateError as failure:
@@ -323,16 +465,24 @@ def _apply(deps: Deps, state: State, outcome: str) -> int:
         # once (nothing applied this time) is still a half-migrated database: it stays frozen
         # with its mark, and the back-up of the first start stays the one to restore.
         if failure.applied_any or migrating:
-            deps.complain(_("Het bijwerken is halverwege mislukt.") + " " + way_back(deps.image))
+            deps.complain(
+                _("Het bijwerken is halverwege mislukt.")
+                + " "
+                + way_back(deps.image, label, deps.layout, installed)
+            )
         else:
             freeze.thaw(deps.connect, deps.names)
             deps.complain(_("De database kon niet worden bijgewerkt. Er is niets veranderd."))
         return 1
     except Exception:  # noqa: BLE001 - unknown: the schema may have changed, so stay read-only
-        deps.complain(_("Het bijwerken is halverwege mislukt.") + " " + way_back(deps.image))
+        deps.complain(
+            _("Het bijwerken is halverwege mislukt.")
+            + " "
+            + way_back(deps.image, label, deps.layout, installed)
+        )
         return 1
     try:
-        deps.record(state.installed, deps.image, backup_run)
+        deps.record(installed, deps.image, backup_run)
     except Exception:  # noqa: BLE001 - migrated but not recorded: stay read-only, resume next start
         deps.complain(
             _(
@@ -345,3 +495,169 @@ def _apply(deps: Deps, state: State, outcome: str) -> int:
     deps.store_settings_copy()
     deps.say(_("Brievie %(version)s is klaar om te starten.") % {"version": deps.image})
     return 0
+
+
+# --- the three phases of the two-container form (spec S 6.2, plan T7) -----------------------
+
+Phase = Literal["check", "backup", "migrate"]
+PHASES: tuple[Phase, ...] = ("check", "backup", "migrate")
+
+
+def _label(deps: Deps, outcome: str) -> str:
+    return f"pre-{'adopt' if outcome == 'adopt' else 'update'}-{deps.image}"
+
+
+def _wait_for_database(deps: Deps) -> None:
+    """Until PostgreSQL takes a connection, at most `deps.database_wait` seconds; whether it
+    did is then `judge`'s to say."""
+    deadline = deps.clock() + deps.database_wait
+    while True:
+        try:
+            with deps.connect("postgres"):
+                return
+        except psycopg.Error:
+            if deps.clock() >= deadline:
+                return
+            deps.sleep(1.0)
+
+
+def _check_phase(deps: Deps, state: StateFile) -> int:
+    """As `init`: the gate; for an update or an adoption the freeze. Writes the outcome."""
+    _wait_for_database(deps)
+    judged = judge(deps)
+    if isinstance(judged, str):
+        state.write(judged)
+        return 1
+    if judged.outcome in ("update", "adopt") and not freeze.is_migrating(deps.connect, deps.names):
+        # Frozen without the migrating mark: an earlier start stopped during its back-up,
+        # before any migration. Nothing changed; the back-up is made again. With the mark
+        # the database stays as it is: `migrate` resumes on the first start's back-up.
+        if freeze.is_frozen(deps.connect, deps.names):
+            deps.say(_("Een eerdere start brak af tijdens de back-up; die wordt opnieuw gemaakt."))
+        freeze.freeze(deps.connect, deps.names)
+    state.write(f"{OUTCOME}{judged.outcome}")
+    return 0
+
+
+def _migrating(deps: Deps) -> bool:
+    if deps.migrating_mark is not None:
+        return deps.migrating_mark()
+    return freeze.is_migrating(deps.connect, deps.names)
+
+
+def _backup_phase(deps: Deps, state: StateFile) -> int:
+    """As the keeper: the back-up folder's own preparation, then for an update or an
+    adoption the emergency back-up and restic's check of it. Never a second back-up while
+    the migrating mark stands. 1 when it failed (then `entry` thaws as `init`)."""
+    outcome = state.outcome()
+    if not outcome:
+        deps.complain(_("De back-up vóór het bijwerken is niet gemaakt: de controle ontbreekt."))
+        return 1
+    note = deps.auto_init()
+    if note:
+        deps.say(note)
+    if outcome not in ("update", "adopt"):
+        return 0
+    if _migrating(deps):
+        # A start that went on to migrate: its back-up is the one to keep (`migrate` looks
+        # for it); a new one would back up a half-migrated schema.
+        return 0
+    label = _label(deps, outcome)
+    if outcome == "adopt":
+        deps.say(
+            _("Brievie neemt deze gegevens over: eerst een back-up (%(label)s).") % {"label": label}
+        )
+    else:
+        deps.say(_("Brievie wordt bijgewerkt: eerst een back-up (%(label)s).") % {"label": label})
+    try:
+        result = deps.backup(label)
+    except Exception:  # noqa: BLE001 - whatever stopped it, nothing was migrated yet
+        result = BackupResult(ok=False)
+    if not result.ok:
+        deps.complain(_("De back-up vóór het bijwerken is mislukt. Er is niets veranderd."))
+        return 1
+    if not _checked(deps, result.run_id):
+        deps.complain(
+            _(
+                "De back-up vóór het bijwerken is gemaakt, maar de controle erop is "
+                "mislukt. Er is niets veranderd."
+            )
+        )
+        return 1
+    return 0
+
+
+def thaw_after_backup(deps: Deps) -> int:
+    """As `init`, after the keeper's phase failed: lift the freeze. Never while the
+    migrating mark stands (the schema may have changed; the way back is a restore)."""
+    if freeze.is_migrating(deps.connect, deps.names):
+        return 1
+    freeze.thaw(deps.connect, deps.names)
+    return 0
+
+
+def _migrate_phase(deps: Deps, state: StateFile) -> int:
+    """As `init`, the s6 one-shot: the mark, the migrations, the record, the thaw. Runs only
+    after a check that let the start go on; an update or an adoption only on the back-up of
+    this update (made by the keeper now, or by the start that began to migrate)."""
+    outcome = state.outcome()
+    if not outcome:
+        return 1
+    if _migrate(deps, outcome) != 0:
+        state.write(f"{FAILED}migrate")
+        return 1
+    state.write(READY)
+    return 0
+
+
+def _migrate(deps: Deps, outcome: str) -> int:
+    label = _label(deps, outcome)
+    # The version the data had before this start: read again (it is recorded only at the end).
+    try:
+        installed = read_state(deps).installed
+    except (psycopg.Error, DatabaseSetupError):
+        deps.complain(_("De database is niet bereikbaar."))
+        return 1
+    migrating = freeze.is_migrating(deps.connect, deps.names)
+    backup_run: UUID | None = None
+    if outcome in ("update", "adopt"):
+        backup_run = deps.earlier_backup(label)
+        if backup_run is None:
+            if migrating:
+                deps.complain(
+                    _(
+                        "Een eerdere start van dit bijwerken is afgebroken tijdens het "
+                        "migreren en er is geen back-up %(label)s. Herstel eerst een back-up. "
+                        "Er is niets veranderd."
+                    )
+                    % {"label": label}
+                )
+                return 1
+            # Nothing migrated yet and no back-up: lift the freeze and stop.
+            freeze.thaw(deps.connect, deps.names)
+            deps.complain(
+                _(
+                    "Er is geen back-up %(label)s, dus er wordt niets bijgewerkt. "
+                    "Er is niets veranderd."
+                )
+                % {"label": label}
+            )
+            return 1
+        if migrating:
+            deps.say(_("Het bijwerken wordt afgemaakt; de back-up van de eerdere start is er."))
+        freeze.mark_migrating(deps.connect, deps.names)
+    elif migrating or freeze.is_frozen(deps.connect, deps.names):
+        deps.say(
+            _("Een eerdere start liet de database op alleen-lezen staan; dat wordt opgeheven.")
+        )
+    return _finish(deps, installed, label, migrating, backup_run)
+
+
+def run_phase(phase: Phase, deps: Deps, state: StateFile) -> int:
+    """One phase of the two-container form's start. 0: done; 1: refused or failed (the
+    sentence says what; `check` and `migrate` write it in the state file as a word)."""
+    if phase == "check":
+        return _check_phase(deps, state)
+    if phase == "backup":
+        return _backup_phase(deps, state)
+    return _migrate_phase(deps, state)

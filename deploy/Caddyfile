@@ -18,9 +18,17 @@
 	# address, still gets the certificate of the home name.
 	default_sni {$BRIEVIE_HOSTNAME}
 
+	# The ports Caddy listens on inside its container: 80 and 443 in the proxy image, 8080
+	# and 8443 in the two-container image, where Caddy is not root. The api is its own
+	# container (api:8000) or a unix socket only Caddy may open. Caddy's admin endpoint is
+	# off there: every process of that container could reach localhost:2019.
+	http_port {$BRIEVIE_CADDY_HTTP:80}
+	https_port {$BRIEVIE_CADDY_HTTPS:443}
+	admin {$BRIEVIE_CADDY_ADMIN:localhost:2019}
+
 	# The published https port. X-Forwarded-For is believed only from your own reverse
 	# proxy (BRIEVIE_TRUSTED_PROXIES, CIDRs); the default trusts nobody but Caddy itself.
-	servers :443 {
+	servers :{$BRIEVIE_CADDY_HTTPS:443} {
 		trusted_proxies static {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
 		trusted_proxies_strict
 	}
@@ -54,7 +62,7 @@
 # port: a home install on BRIEVIE_HTTPS_PORT=8443 must keep Host equal to the browser's
 # Origin for the CSRF check).
 (to_api) {
-	reverse_proxy api:8000 {
+	reverse_proxy {$BRIEVIE_API_UPSTREAM:api:8000} {
 		header_up X-Brievie-Route {vars.brievie_route}
 		header_up X-Brievie-Client-IP {client_ip}
 		header_up X-Brievie-Peer-IP {remote_host}
@@ -121,6 +129,11 @@
 	# (trusted_proxies above) and the HSTS of a request from your own proxy. Every vars
 	# has a matcher; Caddy keeps their order for vars, so a later match wins.
 	@direct not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
+	# A process on this machine's side: loopback and, in the two-container form, the
+	# container's own addresses (entry writes them). Any of them can be the source a process
+	# inside binds; each is public, as the spec says of 127.0.0.1, whatever
+	# BRIEVIE_TRUSTED_PROXIES holds (security review of PR #74, runtime L2).
+	@local remote_ip {$BRIEVIE_LOCAL_ADDRESSES:127.0.0.0/8}
 	# A proxy that is not (yet) trusted: it leaves one of these headers on what it forwards.
 	# Public, the direct peer counts, and the page names it (security re-review of PR #53).
 	# A proxy that sends none of them and rewrites Host is invisible here: hence the rule in
@@ -160,6 +173,10 @@
 		brievie_route private
 		brievie_via home
 		brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}
+	}
+	vars @local {
+		brievie_route public
+		brievie_via proxy
 	}
 	vars @proxied_xff {
 		brievie_route public

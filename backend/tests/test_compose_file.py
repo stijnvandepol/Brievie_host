@@ -11,7 +11,7 @@ from pathlib import Path
 
 import pytest
 
-from apps.updates.gate import COMPOSE_REVISION
+from apps.updates.gate import ACCEPTED_REVISIONS
 
 ROOT = Path(__file__).resolve().parents[2]
 TEXT = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
@@ -180,7 +180,9 @@ def test_init_has_its_own_volume_without_the_master_key_and_drops_every_capabili
 
 
 def test_the_revision_of_the_file_is_the_one_of_the_image() -> None:
-    assert f'BRIEVIE_COMPOSE_REVISION: "{COMPOSE_REVISION}"' in TEXT
+    # The nine-service file is revision 1, the one revision the backend image accepts.
+    assert ACCEPTED_REVISIONS["services"] == frozenset({1})
+    assert 'BRIEVIE_COMPOSE_REVISION: "1"' in TEXT
 
 
 def test_the_three_places_to_change_are_marked() -> None:

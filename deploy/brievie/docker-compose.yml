@@ -1,0 +1,41 @@
+# Brievie. Paste this file, change the lines marked  <--  and start it.
+# No secret is in this file: Brievie makes its keys on the first start.
+name: brievie
+services:
+  brievie:
+    image: ghcr.io/stijnvandepol/brievie:0.5.0 # <-- the version; change it only to update
+    restart: unless-stopped
+    stop_grace_period: 70s # the services get a minute to stop
+    environment:
+      BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
+      BRIEVIE_HTTPS_PORT: "443" # <-- the left number of the second port below
+      BRIEVIE_SCAN_GID: "100" # <-- only with a scan folder: the group that may use it
+      BRIEVIE_COMPOSE_REVISION: "2"
+    ports: ["80:8080", "443:8443"] # <-- on a Synology: "8080:8080", "8443:8443"
+    volumes:
+      - secrets:/vault
+      - secrets-postgres:/out/postgres
+      - documents:/data/documents
+      - backup-config:/data/backup-config
+      - caddy-data:/caddy-data
+      - caddy-authority:/data/authority
+      - update-backup:/update-backup
+      - pgdata:/var/lib/postgresql:ro # only read: so Brievie sees a database
+      # - /volume1/brievie-backup:/backup # <-- your back-up folder (owner uid 10001)
+      # - /volume1/scans/brievie:/scan # <-- your scan folder
+    networks: [default, db]
+    read_only: true
+    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+  postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment: { POSTGRES_PASSWORD_FILE: /run/brievie/postgres_password }
+    volumes: ["pgdata:/var/lib/postgresql", "secrets-postgres:/run/brievie:ro"]
+    networks: [db]
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+networks: { db: { internal: true } }
+volumes: { pgdata: {}, documents: {}, secrets: {}, secrets-postgres: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {} }

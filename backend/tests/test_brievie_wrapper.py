@@ -256,6 +256,9 @@ elif "restore_database" in argv:
 elif "verify_restore" in argv:
     sys.stdout.write("workspaces=2\\npages_opened=2\\n")
     sys.stdout.write("Het herstel is gecontroleerd. Alles klopt.\\n")
+elif "backup_status" in argv and "--recent-hours" in argv:
+    # ./brievie move: whether a back-up succeeded in the last hours (one machine line).
+    sys.stdout.write(os.environ.get("FAKE_RECENT_BACKUP", "recent_backup=yes") + "\\n")
 elif "backup_status" in argv:
     sys.stdout.write("Brievie: 1.4.0\\nBestemming: map (schijf)\\n")
 elif "manage.py" in argv and argv[-1] == "--safety":
@@ -900,6 +903,27 @@ def test_start_keeps_an_existing_sheet(installed: Install) -> None:
 
 
 # --- restore ----------------------------------------------------------------------------
+
+
+def test_restore_takes_the_back_up_of_an_adoption_by_name(installed: Install) -> None:
+    # An adoption's back-up (`pre-adopt-X.Y.Z`, apps.updates.gate) is a name like an
+    # update's: the restore passes it on instead of calling it a usage error.
+    result = installed.run(
+        "restore", "pre-adopt-0.5.0", "--replace", "--keep-hostname", **restore_inputs(installed)
+    )
+
+    assert result.returncode == 0, result.stderr
+    fetched = [" ".join(c["argv"]) for c in installed.calls() if "restore_fetch" in c["argv"]]
+    assert fetched
+    assert all("pre-adopt-0.5.0" in c for c in fetched)
+
+
+@pytest.mark.parametrize("name", ["pre-adopt-0.5", "pre-adopt-", "pre-adopted-0.5.0"])
+def test_a_malformed_adoption_name_is_usage(installed: Install, name: str) -> None:
+    result = installed.run("restore", name, "--replace", **restore_inputs(installed))
+
+    assert result.returncode == 2
+    assert "pre-adopt-0.5.0" in result.stderr
 
 
 def test_restore_refuses_an_installation_with_data(installed: Install) -> None:

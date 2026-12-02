@@ -749,8 +749,8 @@ msgid "Op deze server maak je het herstelblad met ./brievie recovery-sheet."
 msgstr "On this server you make the recovery sheet with ./brievie recovery-sheet."
 
 #: apps/backup/errors.py
-msgid "De naam van een back-up van vóór het bijwerken ziet eruit als pre-update-0.3.0."
-msgstr "The name of a backup from before an update looks like pre-update-0.3.0."
+msgid "De naam van een back-up van vóór het bijwerken ziet eruit als pre-update-0.3.0, die van vóór het overnemen als pre-adopt-0.5.0."
+msgstr "The name of a backup from before an update looks like pre-update-0.3.0, one from before a takeover like pre-adopt-0.5.0."
 
 #: apps/backup/errors.py
 msgid "De noodback-up voor het bijwerken kon niet worden klaargezet."
@@ -2086,6 +2086,14 @@ msgstr "Give a reason of %(min)d to %(max)d characters."
 msgid "Met noodtoegang kun je deze brief alleen lezen."
 msgstr "With emergency access you can only read this letter."
 
+#: apps/installer/entry.py
+msgid "De scanmap werkt niet: BRIEVIE_SCAN_GID moet het nummer van een groep zijn. Gebruik alleen cijfers, niet 0 en geen nummer van Brievie zelf. Pas het aan en start opnieuw."
+msgstr "The scan folder does not work: BRIEVIE_SCAN_GID must be the number of a group. Use digits only, not 0 and no number of Brievie itself. Change it and start again."
+
+#: apps/installer/entry.py
+msgid "De oude kopieën van de sleutels zijn gewist. Je kunt de vier regels met /legacy-keys uit het compose-bestand halen en daarna de volumes secrets-api, secrets-keeper, secrets-init en secrets-intake verwijderen."
+msgstr "The old copies of the keys have been wiped. You can take the four lines with /legacy-keys out of the compose file and then remove the volumes secrets-api, secrets-keeper, secrets-init and secrets-intake."
+
 #: apps/installer/init_secrets.py
 msgid "Er zijn al gegevens, maar de sleutels ontbreken. Zet het volume 'secrets' terug, of zet de sleutels van je herstelblad terug met 'init_secrets --import'. Er is niets veranderd."
 msgstr "There is already data, but the keys are missing. Put the 'secrets' volume back, or restore the keys of your recovery sheet with 'init_secrets --import'. Nothing has changed."
@@ -2123,21 +2131,39 @@ msgid "De map met gegevens kan niet worden gelezen (controleer de rechten of de 
 msgstr "The folder with data cannot be read (check the permissions or the network disk). Without knowing whether there is data, Brievie makes no new keys. Nothing has changed."
 
 #: apps/installer/init_secrets.py
-msgid "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
-msgstr "The own back-up password cannot be read. Nothing has changed."
+msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al gegevens zijn. Zet de regel '- pgdata:/var/lib/postgresql:ro' terug onder volumes van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "Brievie cannot see the database, so it cannot tell whether there is data already. Put the line '- pgdata:/var/lib/postgresql:ro' back under the volumes of brievie in the compose file and start again. Nothing has changed."
 
 #: apps/installer/init_secrets.py
-msgid "Gebruik: init_secrets [--import <bestand>]"
-msgstr "Usage: init_secrets [--import <file>]"
+msgid "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
+msgstr "The own back-up password cannot be read. Nothing has changed."
 
 #: apps/installer/init_secrets.py
 #, python-format
 msgid "De sleutels staan klaar: %(made)d nieuw in de kluis, %(placed)d bestanden geplaatst."
 msgstr "The keys are ready: %(made)d new in the vault, %(placed)d files placed."
 
+#: apps/installer/init_secrets.py
+msgid "Gebruik: init_secrets [--import <bestand>]"
+msgstr "Usage: init_secrets [--import <file>]"
+
+#: apps/installer/management/commands/prepare_server.py
+msgid "--thaw hoort bij --phase check."
+msgstr "--thaw goes with --phase check."
+
 #: apps/installer/management/commands/prepare_server.py
 msgid "prepare_server draait als schema-eigenaar (BRIEVIE_DB_ROLE=owner)."
 msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, van vóór Brievie in twee containers; die versie bestaat niet in twee containers. Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way back). Typ eerst, met het nieuwe bestand:\n%(now)s\nZet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
+msgstr "The database stays read-only. These data come from version %(installed)s, from before Brievie in two containers; that version does not exist in two containers. Go back with the old compose file (docs/SELFHOST.md, section 24a, The way back). First type, with the new file:\n%(now)s\nThen put the old file with version %(installed)s back and type, one by one:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s"
+msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s"
 
 #: apps/installer/prepare.py
 #, python-format
@@ -2162,6 +2188,15 @@ msgid "De database is niet bereikbaar. Er is niets veranderd."
 msgstr "The database cannot be reached. Nothing has changed."
 
 #: apps/installer/prepare.py
+#, python-format
+msgid "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is niet te lezen. Er is niets veranderd. Geef de mappen hun eigenaars terug met %(command)s en start daarna opnieuw met %(start)s."
+msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing was changed. Give the folders their owners back with %(command)s, then start again with %(start)s."
+
+#: apps/installer/prepare.py
+msgid "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is niet te lezen. Er is niets veranderd."
+msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing was changed."
+
+#: apps/installer/prepare.py
 msgid "De database kon niet worden ingericht. Er is niets veranderd."
 msgstr "The database could not be set up. Nothing has changed."
 
@@ -2177,6 +2212,11 @@ msgstr "The update is being finished; the back-up of the earlier start exists."
 #: apps/installer/prepare.py
 msgid "Een eerdere start brak af tijdens de back-up; die wordt opnieuw gemaakt."
 msgstr "An earlier start broke off during the back-up; it is being made again."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "Brievie neemt deze gegevens over: eerst een back-up (%(label)s)."
+msgstr "Brievie is taking over this data: first a back-up (%(label)s)."
 
 #: apps/installer/prepare.py
 #, python-format
@@ -2211,6 +2251,23 @@ msgstr "The new version could not be recorded. The database stays read-only; sta
 #, python-format
 msgid "Brievie %(version)s is klaar om te starten."
 msgstr "Brievie %(version)s is ready to start."
+
+#: apps/installer/prepare.py
+msgid "De back-up vóór het bijwerken is niet gemaakt: de controle ontbreekt."
+msgstr "The back-up before the update was not made: the check is missing."
+
+#: apps/installer/prepare.py
+msgid "De database is niet bereikbaar."
+msgstr "The database cannot be reached."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "Er is geen back-up %(label)s, dus er wordt niets bijgewerkt. Er is niets veranderd."
+msgstr "There is no back-up %(label)s, so nothing is updated. Nothing was changed."
+
+#: apps/installer/restore_install.py
+msgid "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
+msgstr "Brievie is still running. Stop it first: docker compose stop brievie. Nothing has changed."
 
 #: apps/installer/restore_install.py
 msgid "Brievie draait nog. Stop eerst de services die de database gebruiken: docker compose stop api worker intake keeper caddy. Er is niets veranderd."
@@ -2276,6 +2333,10 @@ msgid "De wachtwoorden van de database ontbreken."
 msgstr "The database passwords are missing."
 
 #: apps/installer/runtime.py
+msgid "Deze stap heeft geen beheerder van de database."
+msgstr "This step has no administrator of the database."
+
+#: apps/installer/runtime.py
 #, python-format
 msgid "De back-upmap is niet vanzelf klaargezet: %(reason)s"
 msgstr "The backup folder could not be prepared automatically: %(reason)s"
@@ -2287,6 +2348,10 @@ msgstr "The backup folder is ready for the backups."
 #: apps/installer/runtime.py
 msgid "De versiegegevens van dit image kloppen niet."
 msgstr "The version data of this image is not right."
+
+#: apps/intake/api.py
+msgid "Brievie kan nu geen bestanden lezen. Probeer het later opnieuw."
+msgstr "Brievie cannot read files right now. Please try again later."
 
 #: apps/intake/api.py
 #, python-format
@@ -3134,6 +3199,10 @@ msgstr "Version {target} goes with PostgreSQL {postgres_major}, but the database
 #: apps/updates/release.py
 msgid "Dit compose-bestand is te oud voor versie {target}. Haal het nieuwe bestand op (bij de release) en plak het in de plaats van dit bestand."
 msgstr "This compose file is too old for version {target}. Get the new file (with the release) and paste it in place of this file."
+
+#: apps/updates/release.py
+msgid "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van brievie.com/nl/install."
+msgstr "This file belongs to the old form of Brievie. Use the new file from brievie.com/en/install."
 
 #: apps/updates/release.py
 msgid "Dit compose-bestand is nieuwer dan versie {target} kent. Gebruik het compose-bestand van versie {target}, of zet de versie in het bestand op de nieuwere versie."

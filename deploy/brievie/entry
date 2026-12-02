@@ -1,0 +1,14 @@
+#!/opt/venv/bin/python -I
+"""The ENTRYPOINT of the brievie image: apps.installer.entry (spec S 3.7).
+
+`-I` ignores PYTHON* variables and the script's directory, so the app is put on the path here.
+"""
+
+import os
+import sys
+
+sys.path.insert(0, "/app")
+
+from apps.installer.entry import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:], os.environ))

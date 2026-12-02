@@ -1395,6 +1395,14 @@ msgstr "Brievie instellen"
 msgid "Brievie kan de scanmap niet lezen. Geef de groep 'users' lees- en schrijfrechten op deze map."
 msgstr "Brievie kan de scanmap niet lezen. Geef de groep 'users' lees- en schrijfrechten op deze map."
 
+#: src/routes/server-external-access.tsx
+msgid "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
+msgstr "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
+
+#: src/routes/server-external-access.tsx
+msgid "Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen."
+msgstr "Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie kon de scanmap de laatste keer niet helemaal lezen. Er komen nu geen brieven binnen. Vraag de serverbeheerder om in het logboek van de dienst intake te kijken."
 msgstr "Brievie kon de scanmap de laatste keer niet helemaal lezen. Er komen nu geen brieven binnen. Vraag de serverbeheerder om in het logboek van de dienst intake te kijken."
@@ -1410,6 +1418,10 @@ msgstr "Brievie leest de map {quoted} niet. Koppel hem aan een persoon of afdeli
 #: src/routes/inbox.tsx
 msgid "Brievie leest deze brief nog. Je hoeft niets te doen."
 msgstr "Brievie leest deze brief nog. Je hoeft niets te doen."
+
+#: src/routes/server-external-access.tsx
+msgid "Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels."
+msgstr "Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels."
 
 #: src/routes/scan-folder.tsx
 msgid "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
@@ -2158,6 +2170,10 @@ msgstr "Er is nog niets gebeurd."
 #: src/routes/rule-editor.tsx
 msgid "Er is nog niets opgeslagen."
 msgstr "Er is nog niets opgeslagen."
+
+#: src/routes/server-external-access.tsx
+msgid "Er kunnen nog oude kopieën van je sleutels in Docker-volumes staan. Lees in de handleiding hoe je ze verwijdert."
+msgstr "Er kunnen nog oude kopieën van je sleutels in Docker-volumes staan. Lees in de handleiding hoe je ze verwijdert."
 
 #: src/routes/server-external-access.tsx
 msgid "Er kwamen verzoeken binnen die door een proxy zijn doorgestuurd, van een adres dat niet in BRIEVIE_TRUSTED_PROXIES staat. Brievie behandelde ze als publiek (alleen de app). Is dat je eigen reverse proxy? Zet zijn adres dan in BRIEVIE_TRUSTED_PROXIES."

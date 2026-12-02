@@ -7,6 +7,7 @@ so every branch is driven; the freeze is the real one on a real PostgreSQL.
 import os
 import secrets
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import psycopg
@@ -15,6 +16,7 @@ import pytest
 from apps.installer import freeze, prepare
 from apps.installer.database import Connect, Names, ensure_roles_and_database
 from apps.installer.prepare import BackupResult, Deps, MigrateError, unknown_migrations
+from apps.updates import gate
 from apps.updates.release import Release, Version
 from tests.installer_support import PASSWORDS, connect_as
 
@@ -97,6 +99,7 @@ def make_deps(
     *,
     hostname: str = "mijnnas.local",
     compose_revision: int = 1,
+    layout: str = "services",
     adopt: Version | None = None,
     free: int = 10**12,
     needed: int = 1,
@@ -110,7 +113,7 @@ def make_deps(
         image=IMAGE,
         release=RELEASE,
         compose_revision=compose_revision,
-        image_compose_revision=1,
+        accepted_revisions=gate.accepted_for(layout),
         adopt_version=adopt,
         hostname=hostname,
         known_migrations=known,
@@ -125,12 +128,29 @@ def make_deps(
         preflight=lambda: (free, needed),
         say=fakes.said.append,
         complain=fakes.complained.append,
+        layout=layout,
     )
 
 
-def seed(connect: Connect, names: Names, *, installed: str | None, applied: bool = True) -> None:
-    """A database as an earlier version left it: migrations, and a recorded version."""
+def seed(
+    connect: Connect,
+    names: Names,
+    *,
+    installed: str | None,
+    applied: bool = True,
+    updated_to: str | None = None,
+) -> None:
+    """A database as an earlier version left it: migrations, a recorded version, and (as
+    `./brievie update` leaves it) an update history that ends at `updated_to`."""
     with connect(names.database) as conn:
+        if updated_to is not None:
+            conn.execute(
+                "CREATE TABLE updates_serverupdate (from_version text, to_version text,"
+                " finished_at timestamptz)"
+            )
+            conn.execute(
+                "INSERT INTO updates_serverupdate VALUES ('0.4.0', %s, now())", [updated_to]
+            )
         if applied:
             conn.execute("CREATE TABLE django_migrations (app text, name text)")
             conn.execute("INSERT INTO django_migrations VALUES ('documents', '0001_initial')")
@@ -250,8 +270,101 @@ def test_data_without_a_recorded_version_needs_the_adopt_version(
     assert refused.calls == []
     adopted = Fakes()
     assert prepare.run(make_deps(connect, scratch, adopted, adopt=IMAGE)) == 0
-    assert adopted.calls == ["auto_init", "migrate", "record", "copy"]
-    assert adopted.recorded == [(None, IMAGE, None)]
+    # Taking the data over makes the emergency back-up first, as an update does.
+    assert adopted.calls == [
+        "auto_init",
+        "backup:pre-adopt-0.5.0",
+        "verify",
+        "migrate",
+        "record",
+        "copy",
+    ]
+    assert adopted.frozen_during == {
+        "backup": True,
+        "verify": True,
+        "migrate": True,
+        "record": True,
+    }
+    assert adopted.recorded == [(None, IMAGE, RUN_ID)]
+    assert any("pre-adopt-0.5.0" in line for line in adopted.said)
+    assert not adopted.is_frozen()
+
+
+def test_a_wrapper_install_that_was_updated_is_adopted_in_the_two_container_form(
+    connect: Connect, scratch: Names
+) -> None:
+    """Only `./brievie update` wrote its version (the history, no recorded row): the
+    two-container image takes it over with `pre-adopt-X.Y.Z`; the nine-service `init` keeps
+    reading it as installed (review of PR #74, lifecycle M1)."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed=None, updated_to="0.5.0")
+    refused = Fakes()
+    assert prepare.run(make_deps(connect, scratch, refused, layout="two", compose_revision=2)) == 1
+    assert "BRIEVIE_ADOPT_VERSION=0.5.0" in refused.complained[0]
+    adopted = Fakes()
+    deps = make_deps(connect, scratch, adopted, layout="two", compose_revision=2, adopt=IMAGE)
+    assert prepare.run(deps) == 0
+    assert adopted.calls[:2] == ["auto_init", "backup:pre-adopt-0.5.0"]
+    # Taken over at its own version: recorded, no update in the history.
+    assert adopted.recorded == [(IMAGE, IMAGE, RUN_ID)]
+    nine = Fakes()
+    assert prepare.run(make_deps(connect, scratch, nine)) == 0
+    assert nine.calls == ["auto_init", "migrate", "record", "copy"]
+
+
+def test_an_adoption_whose_back_up_fails_starts_nothing(connect: Connect, scratch: Names) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed=None)
+    fakes = Fakes(backup_ok=False)
+    assert prepare.run(make_deps(connect, scratch, fakes, adopt=IMAGE)) == 1
+    assert "Er is niets veranderd" in fakes.complained[0]
+    assert fakes.calls == ["auto_init", "backup:pre-adopt-0.5.0"]
+    assert fakes.recorded == []
+    assert not fakes.is_frozen()
+
+
+def test_an_adoption_without_the_space_for_its_back_up_refuses(
+    connect: Connect, scratch: Names
+) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed=None)
+    fakes = Fakes()
+    deps = make_deps(connect, scratch, fakes, adopt=IMAGE, free=9, needed=10)
+    assert prepare.run(deps) == 1
+    assert "te weinig vrije ruimte" in fakes.complained[0]
+    assert fakes.calls == []
+    assert not fakes.is_frozen()
+
+
+def test_an_adoption_that_died_while_migrating_resumes_on_its_own_back_up(
+    connect: Connect, scratch: Names
+) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed=None)
+    first = Fakes(migrate_error=MigrateError(applied_any=True))
+    assert prepare.run(make_deps(connect, scratch, first, adopt=IMAGE)) == 1
+    assert "pre-adopt-0.5.0" in first.complained[0]
+    assert first.is_frozen()
+    fakes = Fakes(earlier=RUN_ID)
+    assert prepare.run(make_deps(connect, scratch, fakes, adopt=IMAGE)) == 0
+    assert fakes.calls == ["auto_init", "earlier:pre-adopt-0.5.0", "migrate", "record", "copy"]
+    assert fakes.recorded == [(None, IMAGE, RUN_ID)]
+    assert not fakes.is_frozen()
+
+
+def test_the_old_file_on_the_two_container_image_names_the_new_file(
+    connect: Connect, scratch: Names
+) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes()
+    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=1)) == 1
+    assert fakes.complained == [
+        "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van "
+        "brievie.com/nl/install. Er is niets veranderd."
+    ]
+    assert fakes.calls == []
+    assert not fakes.is_frozen()
 
 
 # --- refusals change nothing ---
@@ -354,6 +467,88 @@ def test_a_migration_failing_after_one_applied_stays_frozen_with_the_way_back(
     assert "restore_install pre-update-0.5.0 --replace" in fakes.complained[0]
     assert fakes.is_frozen()
     assert "record" not in fakes.calls
+
+
+def test_the_way_back_of_the_two_container_form_names_its_own_commands(
+    connect: Connect, scratch: Names, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # Data of a version that exists in two containers (the first one is lowered here).
+    monkeypatch.setattr(gate, "FIRST_TWO_CONTAINER_VERSION", "0.4.0")
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes(migrate_error=MigrateError(applied_any=True))
+    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=2)) == 1
+    assert "docker compose stop brievie" in fakes.complained[0]
+    assert "--profile admin" not in fakes.complained[0]
+    assert fakes.is_frozen()
+
+
+def test_a_space_check_that_cannot_read_the_documents_fails_before_anything(
+    connect: Connect, scratch: Names
+) -> None:
+    """Review of PR #74 (lifecycle L7): an unreadable documents root is no reason to count
+    it as empty; the check fails and nothing is frozen or backed up."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes()
+
+    def unreadable() -> tuple[int, int]:
+        raise PermissionError(13, "Permission denied")
+
+    deps = replace(make_deps(connect, scratch, fakes), preflight=unreadable)
+    assert prepare.run(deps) == 1
+    assert "niet worden gemeten" in fakes.complained[0]
+    assert "Er is niets veranderd" in fakes.complained[0]
+    assert fakes.calls == []
+    assert not fakes.is_frozen()
+
+
+def test_an_unreadable_documents_root_names_the_way_out_in_two_containers(
+    connect: Connect, scratch: Names
+) -> None:
+    """Re-review of PR #74, N4: the start fails on every try until the owners are right; the
+    sentence names the one-off that sets them (one-offs skip the check), and SELFHOST says
+    the same."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes()
+
+    def unreadable() -> tuple[int, int]:
+        raise PermissionError(13, "Permission denied")
+
+    deps = replace(
+        make_deps(connect, scratch, fakes, layout="two", compose_revision=2), preflight=unreadable
+    )
+    assert prepare.run(deps) == 1
+    assert prepare.OWNERSHIP_COMMAND_TWO == "docker compose run --rm brievie ownership"
+    assert prepare.OWNERSHIP_COMMAND_TWO in fakes.complained[0]
+    assert "Er is niets veranderd" in fakes.complained[0]
+    assert fakes.calls == []
+    assert not fakes.is_frozen()
+    selfhost = (Path(__file__).resolve().parents[2] / "docs" / "SELFHOST.md").read_text()
+    assert f"`{prepare.OWNERSHIP_COMMAND_TWO}`" in selfhost
+    assert "niet te lezen" in selfhost
+
+
+def test_a_first_move_that_fails_halfway_prints_the_old_forms_way_back(
+    connect: Connect, scratch: Names
+) -> None:
+    """Data of a version before the two-container form: there is no image of that version
+    in two containers, so the way back is the old file (review of PR #74, lifecycle M2)."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes(migrate_error=MigrateError(applied_any=True))
+    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=2)) == 1
+    said = fakes.complained[0]
+    assert "halverwege mislukt" in said
+    assert "  docker compose stop brievie\n" in said
+    admin = "docker compose --profile admin run --rm admin python manage.py restore_install"
+    assert f"  BRIEVIE_BACKUP_DIR=update-backup {admin} pre-update-0.5.0 --replace\n" in said
+    assert "  docker compose up -d --remove-orphans\n" in said
+    assert "0.4.0" in said
+    assert "24a" in said
+    assert "docker compose run --rm brievie restore_install" not in said
+    assert fakes.is_frozen()
 
 
 def test_a_second_start_resumes_when_the_first_back_up_exists(

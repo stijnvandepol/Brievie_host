@@ -31,7 +31,7 @@ from apps.documents.models import Document
 from apps.documents.schemas import FileMetadataIn
 from apps.documents.storage import default_storage
 from apps.intake import scan_files
-from apps.intake.files import CheckedFile, FileRefusedError, check_file
+from apps.intake.files import PARSER_UNAVAILABLE, CheckedFile, FileRefusedError, check_file
 from apps.intake.models import ScanFile, ScanFolder, ScanFolderSettings
 from apps.intake.scan_files import Fingerprint, ImportedFile, RelPath, ScanRefusedError
 from apps.intake.scan_rules import (
@@ -522,6 +522,9 @@ def _take(workspace_id: UUID, root_fd: int, sighting: _Sighting) -> bool:
         )
         row_id, imported = _import(workspace_id, sighting, data, checked)
     except FileRefusedError as refusal:
+        if refusal.code == PARSER_UNAVAILABLE:
+            # The parser is away or busy, not the file's fault: it stays for the next round.
+            return False
         return _fail(workspace_id, root_fd, sighting, refusal.code)
     except PersonGoneError:
         return _fail(workspace_id, root_fd, sighting, "person_gone")

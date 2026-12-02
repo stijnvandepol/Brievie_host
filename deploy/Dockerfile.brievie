@@ -1,0 +1,109 @@
+# syntax=docker/dockerfile:1
+
+# The image of the two-container form (docs/superpowers/specs/2026-12-01-twee-containers-design.md
+# S 3.1): the backend image of the same commit plus s6-overlay, Caddy and deploy/brievie/.
+# It starts as root: deploy/brievie/entry gives up what the supervisor does not need and
+# s6 starts every process under its own uid (deploy/brievie/ids).
+ARG BACKEND=brievie/backend:ci
+
+# Build stage: unpack s6-overlay. The release tarballs are pinned by version and checksum
+# (DECISIONS 2026-12, s6-overlay); Python's tarfile unpacks them, as the image has no xz.
+FROM ${BACKEND} AS s6
+ARG S6_OVERLAY_VERSION=3.2.3.2
+ARG TARGETARCH
+# hadolint ignore=DL3002
+USER root
+ADD --checksum=sha256:5379750ed30a84bbd2e2dd74847ba6b5bd29cd0b2e3ea2ec58049b57eb2eda12 \
+    https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-noarch.tar.xz /tmp/s6/
+ADD --checksum=sha256:e6befcc96a437a3831386ecfc51808c5d3e939dc5fe3c02ae9284599e8aa2408 \
+    https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-x86_64.tar.xz /tmp/s6/
+ADD --checksum=sha256:b17f17a82e7a515c682a91edaf2ffdabb73f891981b6c1fd712115693a2f8b4c \
+    https://github.com/just-containers/s6-overlay/releases/download/v${S6_OVERLAY_VERSION}/s6-overlay-aarch64.tar.xz /tmp/s6/
+# s6-overlay-suexec ships setuid root, for containers started as another user. This one
+# always starts as root, so no setuid binary is kept (no-new-privileges ignores it as well).
+RUN case "$TARGETARCH" in \
+        amd64) arch=x86_64 ;; \
+        arm64) arch=aarch64 ;; \
+        *) echo "unsupported architecture: $TARGETARCH" >&2; exit 1 ;; \
+    esac \
+    && mkdir /s6 \
+    && python -I -c 'import sys, tarfile; [tarfile.open(p).extractall("/s6", filter="fully_trusted") for p in sys.argv[1:]]' \
+        /tmp/s6/s6-overlay-noarch.tar.xz "/tmp/s6/s6-overlay-${arch}.tar.xz" \
+    && chmod u-s /s6/package/admin/s6-overlay-helpers-*/command/s6-overlay-suexec \
+    && test -z "$(find /s6 -perm /6000)"
+
+FROM ${BACKEND}
+
+ARG VERSION=dev
+LABEL org.opencontainers.image.title="brievie" \
+      org.opencontainers.image.source="https://github.com/stijnvandepol/Brievie_host" \
+      org.opencontainers.image.version="${VERSION}"
+
+# Root: entry is the only process that runs as root with capabilities; it gives up all but
+# SETUID, SETGID and KILL before s6 starts (spec S 3.6). No service runs as root.
+# hadolint ignore=DL3002
+USER root
+
+COPY --from=s6 /s6/ /
+# The Caddy binary of the proxy image's pinned base (tests/test_two_image.py keeps them equal).
+COPY --from=caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b /usr/bin/caddy /usr/bin/caddy
+COPY deploy/Caddyfile /etc/caddy/Caddyfile
+COPY deploy/caddy-publish-root.sh /etc/caddy/publish-root.sh
+COPY deploy/brievie/ /app/deploy/brievie/
+COPY deploy/brievie/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
+COPY deploy/brievie/user-bundles.d/ /etc/s6-overlay/user-bundles.d/
+
+# One user and group per process, numbers from deploy/brievie/ids. The backend image's
+# user 10001 ("brievie") becomes the keeper, which keeps that number (spec S 3.3).
+RUN set -eu \
+    && . /app/deploy/brievie/ids \
+    && usermod --login keeper brievie \
+    && groupmod --new-name keeper brievie \
+    && for entry in "data:$DATA_GID" "web:$WEB_GID" "parse:$PARSE_GID" "authority:$AUTHORITY_GID"; do \
+        groupadd --system --gid "${entry#*:}" "${entry%%:*}"; \
+    done \
+    && for entry in "api:$API" "worker:$WORKER" "intake:$INTAKE" "caddy:$CADDY" "parser:$PARSER" "init:$INIT"; do \
+        groupadd --system --gid "${entry#*:}" "${entry%%:*}" \
+        && useradd --system --uid "${entry#*:}" --gid "${entry#*:}" --no-create-home \
+            --home-dir /nonexistent --shell /usr/sbin/nologin "${entry%%:*}"; \
+    done
+
+# The mount points of the user's volumes with each process's owner and mode: a new named
+# volume starts as a copy of them, so a first start finds them right before the ownership
+# pass of `entry` (plan T4, the same owners) has run. The pass keeps them right afterwards.
+RUN set -eu \
+    && . /app/deploy/brievie/ids \
+    && own() { mkdir -p "$1" && chown "$2" "$1" && chmod "$3" "$1"; } \
+    && own /vault 0:0 0700 \
+    && own /caddy-data $CADDY:$CADDY 0700 \
+    && own /data/authority $CADDY:$AUTHORITY_GID 2750 \
+    && own /data/backup-config $KEEPER:$KEEPER 0700 \
+    && own /update-backup $KEEPER:$KEEPER 0700 \
+    && own /data/documents $API:$DATA_GID 2770
+
+# Tesseract may be run but not read by the services' uids (re-review of PR #74, N1): the
+# kernel leaves a process undumpable after an exec of a file its uid cannot read, so no other
+# process of uid parser may open /proc/<tesseract>/fd/0 (another member's page) while it
+# reads. Tesseract cannot make itself undumpable as the Python children do. Measured in
+# .github/scripts/two-check.sh parser.
+RUN chmod 0711 /usr/bin/tesseract
+
+# S6_SERVICES_GRACETIME: how long a stop waits for the services (the worker's and keeper's
+# minute). S6_KILL_GRACETIME is the wait after that, before what is left is killed; s6
+# waits it out in full on every stop (measured in two-proof), so it stays short. The user's
+# file gives Docker's stop more than both (stop_grace_period). S6_CMD_WAIT_FOR_SERVICES_MAXTIME
+# 0: no time limit on starting the services (the migrations of `init` may take a while).
+ENV BRIEVIE_LAYOUT=two \
+    S6_READ_ONLY_ROOT=1 \
+    S6_BEHAVIOUR_IF_STAGE2_FAILS=0 \
+    S6_SERVICES_GRACETIME=60000 \
+    S6_KILL_GRACETIME=3000 \
+    S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0
+
+# Healthy when the start was not refused and the api answers through its socket, asked as
+# Caddy (deploy/brievie/health). The compose file needs no health check of its own.
+HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=30s \
+    CMD ["/app/deploy/brievie/health"]
+
+ENTRYPOINT ["/app/deploy/brievie/entry"]
+CMD []

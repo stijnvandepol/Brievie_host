@@ -19,7 +19,7 @@ import os
 import re
 import subprocess
 import threading
-from collections.abc import Mapping, Sequence
+from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass
 from datetime import datetime
 from pathlib import Path
@@ -44,6 +44,7 @@ from apps.backup.manifest import (
 from apps.backup.queue import settle_restored_queue
 from apps.backup.services import INSTALLATION_ID_NAME, location_secrets
 from apps.common import crypto
+from apps.installer import ownership
 
 logger = logging.getLogger(__name__)
 
@@ -70,13 +71,15 @@ _KEY_NOISE = re.compile(r"[\s-]+")
 _KEY_HEX = re.compile(rf"[0-9a-f]{{{2 * crypto.KEY_BYTES}}}")
 _CHUNK = 1 << 16
 _STDERR_TAIL = 500
+_STDERR_HEAD = 300
 _DEFAULT_PATH = "/usr/local/bin:/usr/bin:/bin"
 # What caddy-publish-root.sh copies of Caddy's authority (never its temporary files).
 _AUTHORITY_FILES = (AUTHORITY_FILE, "root.key", "intermediate.crt", "intermediate.key")
 # A certificate or key of Caddy's authority is a few KiB; anything larger is not one.
 _AUTHORITY_LIMIT = 64 * 1024
-# The uid and gid of the keeper: the restored files are its.
-SERVICE_UID = 10001
+# The fixed paths of the three restored directories, in the order of
+# `_configured_directories`: who owns each comes from `ownership.owner_of`.
+_FIXED_DIRECTORIES = (safepaths.DOCUMENTS, safepaths.AUTHORITY_COPY, safepaths.BACKUP_CONFIG)
 
 
 @dataclass(frozen=True)
@@ -92,7 +95,10 @@ def _secrets(repository: restic.Repository, password: str, extra: Sequence[str] 
 
 def _failure(returncode: int, stderr: str) -> BackupError:
     """The error of a failed restic call on the restore side; its stderr goes to the log."""
-    logger.warning("Restore: restic exited with %s: %s", returncode, stderr[-_STDERR_TAIL:])
+    # restic prints the error first and a stack after it: both ends reach the log.
+    first = stderr.lstrip().split("\n", 1)[0][:_STDERR_HEAD]
+    tail = stderr[-_STDERR_TAIL:]
+    logger.warning("Restore: restic exited with %s: %s [...] %s", returncode, first, tail)
     code = restic.classify(restic.ResticResult(returncode=returncode, stdout=b"", stderr=stderr))
     return BackupError(code if code in _RESTORE_CODES else "restore_failed")
 
@@ -102,15 +108,44 @@ def _restic_output(
     password: str,
     argv: Sequence[str],
     extra_secrets: Sequence[str] = (),
+    tolerated: Callable[[str], bool] | None = None,
 ) -> bytes:
+    """restic's stdout; any failure raises, except an exit 1 whose stderr `tolerated` accepts."""
     env = restic.restic_env(repository, password)
     try:
         result = restic.run(argv, env, secrets=_secrets(repository, password, extra_secrets))
     except BackupError as error:
         raise BackupError("restore_failed") from error
+    if result.returncode == 1 and tolerated is not None and tolerated(result.stderr):
+        return result.stdout
     if result.returncode != 0:
         raise _failure(result.returncode, result.stderr)
     return result.stdout
+
+
+_READ_ONLY_PARENT = re.compile(
+    r"ignoring error for (?P<path>/[^:]*): (?:lchown|chown|chmod|lchmod|chtimes|utimes|lutimes)"
+    r" (?P=path): read-only file system"
+)
+_ERROR_COUNT = re.compile(r"(?:Fatal: )?There were \d+ errors")
+
+
+def only_read_only_parents(stderr: str, directories: Sequence[Path]) -> bool:
+    """True when every line restic wrote is about the metadata of a folder ABOVE the restored
+    ones on a read-only file system (`/data` is the image's read-only root in the
+    two-container form; the folders below it are volumes), or its count of errors."""
+    parents = {str(parent) for directory in directories for parent in directory.parents}
+    lines = [line.strip() for line in stderr.splitlines() if line.strip()]
+    if not any(_READ_ONLY_PARENT.fullmatch(line) for line in lines):
+        return False
+    for line in lines:
+        match = _READ_ONLY_PARENT.fullmatch(line)
+        if match is not None and match.group("path") in parents:
+            continue
+        if _ERROR_COUNT.fullmatch(line):
+            continue
+        return False
+    return True
 
 
 def reads_without_lock(repository: restic.Repository) -> bool:
@@ -695,16 +730,23 @@ def _check_target(directory: Path) -> None:
         os.close(descriptor)
 
 
-def _clean_restored(directory: Path, owner: int | None) -> int:
-    """After restic: remove what is no regular file or directory, clear setuid bits and
-    hand the tree to `owner`; returns how many entries were removed."""
+def _clean_restored(directory: Path, fixed: Path | None) -> int:
+    """After restic: remove what is no regular file or directory, clear setuid bits and,
+    with `fixed` (the production path `directory` stands for; only as root), hand the tree
+    to its owner (`ownership.owner_of`). In the two-container form the tree also gets the
+    rule's modes, root directory last: a back-up of the old form holds `0600` pages, which
+    the worker could not read. Returns how many entries were removed."""
     _judge(directory)
     expected = safepaths.identity(directory)
     if expected is None:
         return 0
+    layout = str(settings.BRIEVIE_LAYOUT)
+    owner = None if fixed is None else ownership.owner_of(fixed, layout)
     descriptor = safepaths.open_dir_nofollow(directory, expect=expected)
     try:
         cleaned = safepaths.clean_tree(descriptor, owner=owner)
+        if fixed is not None and layout == ownership.LAYOUT_TWO:
+            ownership.settle_open(descriptor, ownership.rule_for(fixed))
     finally:
         os.close(descriptor)
     return cleaned.removed
@@ -784,6 +826,27 @@ def _place_authority(source: Path, target: Path) -> bool:
     return True
 
 
+def settle_caddy_volume(target: Path) -> None:
+    """In the two-container form, as root: Caddy's volume (the one holding `target`) walked
+    whole and given to Caddy by its rule in `ownership.PLAN`, root directory last.
+
+    `_place_authority` makes the chain as root (in the old form Caddy is root); here Caddy is
+    10005 and the volume's root already looks right, so the ownership step of the next start
+    would skip it. Done before the restore says it succeeded, so an interrupted one-off leaves
+    nothing for a start to miss."""
+    if str(settings.BRIEVIE_LAYOUT) != ownership.LAYOUT_TWO:
+        return
+    volume = safepaths.require_caddy_authority_dir(target).parents[3]
+    expected = safepaths.identity(volume)
+    if expected is None:
+        return
+    descriptor = safepaths.open_dir_nofollow(volume, expect=expected)
+    try:
+        ownership.settle_open(descriptor, ownership.rule_for(ownership.CADDY_DATA))
+    finally:
+        os.close(descriptor)
+
+
 def _remove_leaf(leaf: Path) -> None:
     """Remove Caddy's leaf directory `<caddy>/certificates/local` through descriptors."""
     certificates = leaf.parent
@@ -817,7 +880,8 @@ def restore_files(
     authority or manifest of the replaced installation stays behind or is taken for the
     back-up's. Afterwards the three trees are cleaned (`safepaths.clean_tree`): only
     regular files and directories stay, without setuid bits, owned by uid 10001 when
-    this runs as root.
+    this runs as root (`ownership.owner_of`: in the two-container form each directory's
+    own owner and modes).
     """
     directories = _judged_directories()
     safepaths.require_caddy_authority_dir(authority_target)
@@ -825,7 +889,7 @@ def restore_files(
     password = destination.backup_password()
     found = find_run(repository, password, run)
     authority_copy = directories[1]
-    owner = SERVICE_UID if os.geteuid() == 0 else None
+    settle = os.geteuid() == 0
     with backup_lock():
         if clear_documents:
             try:
@@ -841,12 +905,17 @@ def restore_files(
             found.files.id, "/", restore_includes(), no_lock=reads_without_lock(repository)
         )
         try:
-            _restic_output(repository, password, argv)
+            _restic_output(
+                repository,
+                password,
+                argv,
+                tolerated=lambda stderr: only_read_only_parents(stderr, directories),
+            )
         except BackupError as error:
             # Also after a failed restore, whatever it left behind is cleaned up; a
             # failing clean-up never hides restic's own error.
             try:
-                _clean_all(directories, owner)
+                _clean_all(directories, settle=settle)
             except (OSError, BackupError) as cleaning:
                 logger.warning(
                     "Restore: the clean-up after a failed restore failed: %s",
@@ -856,8 +925,10 @@ def restore_files(
                 raise BackupError("documents_incomplete") from error
             raise
         try:
-            removed = _clean_all(directories, owner)
+            removed = _clean_all(directories, settle=settle)
             placed = _place_authority(authority_copy, authority_target)
+            if placed and settle:
+                settle_caddy_volume(authority_target)
         except OSError:
             raise BackupError("restore_failed") from None
     return FilesRestored(authority_placed=placed, removed=removed)
@@ -875,5 +946,8 @@ def restore_includes() -> list[str]:
     ]
 
 
-def _clean_all(directories: list[Path], owner: int | None) -> int:
-    return sum(_clean_restored(directory, owner) for directory in directories)
+def _clean_all(directories: list[Path], *, settle: bool) -> int:
+    return sum(
+        _clean_restored(directory, fixed if settle else None)
+        for directory, fixed in zip(directories, _FIXED_DIRECTORIES, strict=True)
+    )

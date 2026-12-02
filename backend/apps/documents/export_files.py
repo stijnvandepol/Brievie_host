@@ -28,6 +28,7 @@ from django.conf import settings
 
 from apps.backup import safepaths
 from apps.backup.errors import BackupError
+from apps.installer import ownership
 
 EXPORT_DIRECTORY = "exports"
 EXPORT_SUFFIX = ".sealed"
@@ -132,18 +133,46 @@ def remove_export_file(path: Path) -> None:
 
 
 def open_export_for_write(path: Path) -> BinaryIO:
-    """A new, empty, owner-only file for the export; never overwrites one (O_EXCL) and
-    never follows a link. Its directory is made when needed."""
+    """A new, empty file for the export (owner only, or the documents tree's modes in the
+    two-container form); never overwrites one (O_EXCL) and never follows a link. Its
+    directory is made when needed."""
     judge_export_path(path)
     root = export_root()
-    # The export directory and the workspace's, owner only (the parents' own mode is the
-    # storage root's business).
-    os.makedirs(root, mode=_OWNER_ONLY_DIRECTORY, exist_ok=True)
-    os.makedirs(path.parent, mode=_OWNER_ONLY_DIRECTORY, exist_ok=True)
+    file_mode, directory_mode = _modes()
+    # The export directory and the workspace's (the parents' own mode is the storage root's
+    # business).
+    os.makedirs(root.parent, exist_ok=True)
+    for directory in (root, path.parent):
+        _make_directory(directory, directory_mode)
     _refuse_links(path)
     flags = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
-    descriptor = os.open(path, flags, _OWNER_ONLY_FILE)
+    descriptor = os.open(path, flags, file_mode)
+    try:
+        os.fchmod(descriptor, file_mode)
+    except BaseException:
+        os.close(descriptor)
+        raise
     return os.fdopen(descriptor, "wb")
+
+
+def _modes() -> tuple[int, int]:
+    """Owner only in the old form (one uid does everything); in the two-container form the
+    documents tree's modes, so the api serves what the worker made (spec S 3.3)."""
+    file_mode, directory_mode = ownership.document_modes(str(settings.BRIEVIE_LAYOUT))
+    return file_mode or _OWNER_ONLY_FILE, directory_mode or _OWNER_ONLY_DIRECTORY
+
+
+def _make_directory(directory: Path, mode: int) -> None:
+    """`directory` with `mode` when this call makes it (mkdir applies the umask)."""
+    try:
+        os.mkdir(directory, mode)
+    except FileExistsError:
+        return
+    handle = os.open(directory, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    try:
+        os.fchmod(handle, mode)
+    finally:
+        os.close(handle)
 
 
 def free_bytes() -> int:

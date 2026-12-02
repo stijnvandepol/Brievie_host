@@ -1,0 +1,13 @@
+#!/opt/venv/bin/python -I
+"""The parser's run script runs this as root before `run-as parser` (re-review of PR #74, N1):
+every other process of the parser's uid is ended first (apps.parser.sweep), so a child taken
+over by a file cannot outlive its server and look into the next one's requests. `-I` ignores
+PYTHON* variables and the script's directory, so the app is put on the path here."""
+
+import sys
+
+sys.path.insert(0, "/app")
+
+from apps.parser.sweep import main  # noqa: E402
+
+sys.exit(main())

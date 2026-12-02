@@ -8,10 +8,11 @@ from PIL import Image, ImageDraw, ImageFont
 from pytest_django import Settings
 
 from apps.documents.jpeg import jpeg_size
+from apps.intake import sandbox
 from apps.intake.files import FileKind
-from apps.intake.ocr import TesseractOcr
+from apps.intake.ocr import OcrFailedError, TesseractOcr
 from apps.intake.render import render_pages
-from apps.pipeline.errors import PermanentError
+from apps.pipeline.errors import PermanentError, PostponedError
 from tests.intake_fixtures import (
     FakeClock,
     FakeOcr,
@@ -163,3 +164,53 @@ def test_real_tesseract_reads_dutch() -> None:
     picture.save(out, "PNG")
     pages = render_pages(out.getvalue(), FileKind.PNG, TesseractOcr(timeout=60))
     assert "3 december 2026" in pages[0].text
+
+
+def test_a_parser_that_is_away_postpones_the_letter(monkeypatch: pytest.MonkeyPatch) -> None:
+    def away(data: bytes, *, kind: str, max_pages: int, timeout: float) -> list[object]:
+        raise sandbox.ParserUnavailableError
+
+    monkeypatch.setattr(sandbox, "render", away)
+
+    with pytest.raises(PostponedError) as caught:
+        render_pages(make_pdf([LAYER]), FileKind.PDF, FakeOcr())
+
+    assert caught.value.code == "parser_unavailable"
+
+
+class AwayOcr:
+    def read(self, jpeg: bytes, *, timeout: float) -> str:
+        raise sandbox.ParserUnavailableError
+
+
+def test_ocr_that_cannot_reach_the_parser_postpones_rather_than_fails() -> None:
+    # Not a page that could not be read (all of them failing is a permanent `ocr_failed`).
+    with pytest.raises(PostponedError):
+        render_pages(make_pdf([LAYER]), FileKind.PDF, AwayOcr())
+
+
+def test_tesseract_runs_in_the_parser_in_the_two_container_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    asked: list[tuple[bytes, float]] = []
+
+    def read_text(jpeg: bytes, *, timeout: float) -> str:
+        asked.append((jpeg, timeout))
+        return "Gelezen door de parser"
+
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    monkeypatch.setattr(sandbox, "read_text", read_text)
+
+    assert TesseractOcr(timeout=60).read(b"\xff\xd8page", timeout=30) == "Gelezen door de parser"
+    assert asked == [(b"\xff\xd8page", 30)]
+
+
+def test_a_failed_page_in_the_parser_is_a_failed_page(monkeypatch: pytest.MonkeyPatch) -> None:
+    def read_text(jpeg: bytes, *, timeout: float) -> str:
+        raise sandbox.IsolationError("")
+
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    monkeypatch.setattr(sandbox, "read_text", read_text)
+
+    with pytest.raises(OcrFailedError):
+        TesseractOcr(timeout=60).read(b"\xff\xd8page", timeout=30)

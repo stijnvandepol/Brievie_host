@@ -11,7 +11,7 @@ Superuser only, through a connection to the `postgres` database.
 
 from psycopg import sql
 
-from apps.installer.database import Connect, Names
+from apps.installer.database import Connect, Connection, Names
 
 SETTING = "default_transaction_read_only"
 # Set once the back-up is done and the migrations start: a frozen database without it was
@@ -71,3 +71,14 @@ def is_migrating(connect: Connect, names: Names) -> bool:
     return f"{MIGRATING}='on'" in _settings(connect, names) or f"{MIGRATING}=on" in _settings(
         connect, names
     )
+
+
+# What any session of the database sees of the mark (ALTER DATABASE ... SET applies to every
+# new session): the keeper's back-up phase has no superuser password to read the catalogue.
+SESSION_MIGRATING = "SELECT current_setting('brievie.migrating', true)"
+
+
+def session_is_migrating(conn: Connection) -> bool:
+    """The migrating mark as this session sees it (any role; read at its start)."""
+    row = conn.execute(SESSION_MIGRATING).fetchone()
+    return row is not None and str(row[0] or "").strip().lower() == "on"

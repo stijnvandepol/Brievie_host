@@ -1,0 +1,7 @@
+#!/bin/sh -e
+# init-migrate (one-shot, before every other service): the migrations, the record of the
+# version and the thaw (`prepare_server --phase migrate`, uid init; spec S 6.2). entry has
+# run the check (it waited for PostgreSQL) and the back-up. On a refused or failed start
+# run-as ends at once with exit 1, so no service starts and the container stays up, idle.
+cd /app
+exec /app/deploy/brievie/run-as init /opt/venv/bin/python manage.py prepare_server --phase migrate

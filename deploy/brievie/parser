@@ -1,0 +1,19 @@
+#!/opt/venv/bin/python -I
+"""The parser service (spec S 5.1): apps.parser.server.run, started by s6 through `run-as parser`
+(uid parser, no group but its own, only PATH and LANG). `-I` ignores PYTHON* variables and the
+script's directory, so the app is put on the path here.
+
+Undumpable before `apps.parser.server` imports PDFium and Pillow (re-review of PR #74, N1):
+no process of its uid may open its /proc/<pid>/mem or fd meanwhile."""
+
+import sys
+
+sys.path.insert(0, "/app")
+
+from apps.common import hardening  # noqa: E402
+
+hardening.forbid_inspection()
+
+from apps.parser.server import run  # noqa: E402
+
+sys.exit(run())

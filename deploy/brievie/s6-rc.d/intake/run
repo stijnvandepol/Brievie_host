@@ -1,0 +1,6 @@
+#!/bin/sh -e
+# intake: Procrastinate's queue `intake` (the scan folder). run-as starts it only when /scan
+# is a mount, and then with the share's group (BRIEVIE_SCAN_GID); otherwise it idles.
+umask 0007
+cd /app
+exec /app/deploy/brievie/run-as intake /bin/sh -c 'python manage.py check_master_key && exec python manage.py procrastinate worker --queues intake'

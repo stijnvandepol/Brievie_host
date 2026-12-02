@@ -14,6 +14,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.loader import MigrationLoader
 from django.utils.translation import gettext as _
 
+from apps.backup import safepaths
 from apps.backup import services as backup_services
 from apps.backup.destination import destination_kind
 from apps.backup.envcopy import store_env_copy
@@ -21,40 +22,31 @@ from apps.backup.errors import BackupError
 from apps.backup.models import BackupRun
 from apps.common import secrets as secret_files
 from apps.common.version import server_version
+from apps.installer import freeze
 from apps.installer.autoinit import should_auto_init
 from apps.installer.database import Connect, Connection, Names, Passwords
-from apps.installer.prepare import BackupResult, Deps, MigrateError
+from apps.installer.prepare import BackupResult, Deps, MigrateError, Phase
+from apps.installer.settings_copy import settings_copy_text
 from apps.updates import gate, services
 from apps.updates.release import ReleaseError, Version, parse_release
-
-# The settings (not secrets) that a restore on a new machine needs from the old one; the
-# back-up refuses without this copy (`env_copy_missing`).
-SETTINGS_COPY_KEYS = (
-    "BRIEVIE_HOSTNAME",
-    "BRIEVIE_HTTP_PORT",
-    "BRIEVIE_HTTPS_PORT",
-    "BRIEVIE_VERSION",
-    "BRIEVIE_HSTS_SECONDS",
-    "BRIEVIE_MAX_BODY_BYTES",
-    "BRIEVIE_MAX_UPLOAD_BYTES",
-    "BRIEVIE_AUDIT_RETENTION_DAYS",
-    "BRIEVIE_SESSION_IDLE_DAYS",
-    "BRIEVIE_SESSION_MAX_DAYS",
-    "BRIEVIE_AI_AUTOPILOT_ALLOWED",
-    # Two-step verification: who must use it, and the days to switch it on.
-    "BRIEVIE_REQUIRE_SECOND_FACTOR",
-    "BRIEVIE_SECOND_FACTOR_GRACE_DAYS",
-)
 
 
 class ConfigurationError(Exception):
     """The container is not set up as `init` needs; the text is a Dutch sentence."""
 
 
-def settings_copy_text(environ: Mapping[str, str]) -> str:
-    lines = ["# Written by Brievie at start (compose install): the settings without secrets."]
-    lines += [f"{key}={environ[key]}" for key in SETTINGS_COPY_KEYS if environ.get(key)]
-    return "\n".join(lines) + "\n"
+# How long the check phase waits for PostgreSQL (the two-container form's first start:
+# PostgreSQL restarts until `entry` wrote its password).
+DATABASE_WAIT = 120.0
+
+
+def settings_copy_store(layout: str, environ: Mapping[str, str]) -> Callable[[], None]:
+    """How `prepare_server` stores the settings copy. In the two-container form `entry`
+    wrote it as root for the keeper before any service started; `init`'s uid may not write
+    the keeper's back-up config."""
+    if layout == "two":
+        return lambda: None
+    return lambda: store_env_copy(settings_copy_text(environ))
 
 
 def release_file() -> Path:
@@ -122,22 +114,49 @@ def _migrate() -> None:
         raise MigrateError(applied_any=pending() < before) from None
 
 
-def _backup(label: str) -> BackupResult:
-    try:
-        if destination_kind() == "":
-            # No destination of the user's: the volume update-backup, prepared now.
-            settings.BRIEVIE_BACKUP_DIR_SET = True
-            try:
-                backup_services.initialise_destination(allow_same_disk=True, fallback=True)
-            except BackupError as error:
-                if error.code != "already_initialised":
-                    return BackupResult(ok=False)
-            run = backup_services.run_update_fallback(label=label)
-        else:
-            run = backup_services.run_update_safety(label=label)
-    except BackupError:
-        return BackupResult(ok=False)
-    return BackupResult(ok=run.status == BackupRun.Status.SUCCEEDED, run_id=run.id)
+def backup_for(layout: str) -> Callable[[str], BackupResult]:
+    """The emergency back-up of an update, in this process. Without a destination of the
+    user's it goes to the volume `update-backup`, prepared now: mounted at /backup in the
+    nine-service form's container, at /update-backup in the two-container form (where
+    /backup is the user's folder or nothing)."""
+
+    def backup(label: str) -> BackupResult:
+        try:
+            if destination_kind() == "":
+                settings.BRIEVIE_BACKUP_DIR_SET = True
+                if layout == "two":
+                    settings.BRIEVIE_BACKUP_MOUNT = str(safepaths.UPDATE_BACKUP_MOUNT)
+                try:
+                    backup_services.initialise_destination(allow_same_disk=True, fallback=True)
+                except BackupError as error:
+                    if error.code != "already_initialised":
+                        return BackupResult(ok=False)
+                run = backup_services.run_update_fallback(label=label)
+            else:
+                run = backup_services.run_update_safety(label=label)
+        except BackupError:
+            return BackupResult(ok=False)
+        return BackupResult(ok=run.status == BackupRun.Status.SUCCEEDED, run_id=run.id)
+
+    return backup
+
+
+def _no_backup(label: str) -> BackupResult:
+    """`init`'s phases: it has no restic password and may not write the back-up folder."""
+    return BackupResult(ok=False)
+
+
+def _no_superuser(dbname: str) -> Connection:
+    """The keeper's phase: it has no superuser password and never needs one."""
+    raise ConfigurationError(_("Deze stap heeft geen beheerder van de database."))
+
+
+def _session_migrating() -> bool:
+    """The migrating mark as the keeper's own session sees it (`freeze.SESSION_MIGRATING`)."""
+    with connection.cursor() as cursor:
+        cursor.execute(freeze.SESSION_MIGRATING)
+        row = cursor.fetchone()
+    return bool(row) and str(row[0] or "").strip().lower() == "on"
 
 
 def _auto_init() -> str:
@@ -203,8 +222,15 @@ def _preflight() -> tuple[int, int]:
 
 
 def build_deps(
-    environ: Mapping[str, str], say: Callable[[str], None], complain: Callable[[str], None]
+    environ: Mapping[str, str],
+    say: Callable[[str], None],
+    complain: Callable[[str], None],
+    *,
+    phase: Phase | None = None,
 ) -> Deps:
+    """The real `Deps`. `phase` (the two-container form): `check` and `migrate` run as
+    `init` (the superuser and the database passwords, no back-up); `backup` runs as the
+    keeper (no superuser, no owner password: its own session and the back-up)."""
     try:
         release = parse_release(release_file().read_text("utf-8"))
         adopt_text = environ.get("BRIEVIE_ADOPT_VERSION", "").strip()
@@ -213,32 +239,40 @@ def build_deps(
         raise ConfigurationError(_("De versiegegevens van dit image kloppen niet.")) from None
     revision_text = environ.get("BRIEVIE_COMPOSE_REVISION", "")
     revision = int(revision_text) if revision_text.isdigit() else 0
+    # The image says which form it is (deploy/Dockerfile.brievie sets "two"); the backend
+    # image of the nine services sets nothing.
+    layout = gate.layout_of(environ.get("BRIEVIE_LAYOUT", ""))
     loader = MigrationLoader(None, ignore_no_migrations=True)
     own = frozenset(
         config.label for config in apps.get_app_configs() if config.name.startswith("apps.")
     )
+    keeper = phase == "backup"
+    in_init = phase in ("check", "migrate")
     return Deps(
-        connect=_superuser_connect(),
+        connect=_no_superuser if keeper else _superuser_connect(),
         names=Names(),
-        passwords=_passwords(environ),
+        passwords=Passwords(owner="", app="", backup="") if keeper else _passwords(environ),
         image=Version.parse(server_version()),
         release=release,
         compose_revision=revision,
-        image_compose_revision=gate.COMPOSE_REVISION,
+        accepted_revisions=gate.accepted_for(layout),
         adopt_version=adopt,
         hostname=environ.get("BRIEVIE_HOSTNAME", ""),
         known_migrations=frozenset(loader.disk_migrations),
         own_apps=own,
-        auto_init=_auto_init,
+        auto_init=(lambda: "") if in_init else _auto_init,
         migrate=_migrate,
-        backup=_backup,
+        backup=_no_backup if in_init else backup_for(layout),
         verify_backup=_verify_backup,
         earlier_backup=_earlier_backup,
         record=_record,
-        store_settings_copy=lambda: store_env_copy(settings_copy_text(environ)),
+        store_settings_copy=settings_copy_store(layout, environ),
         preflight=_preflight,
         say=say,
         complain=complain,
+        layout=layout,
+        migrating_mark=_session_migrating if keeper else None,
+        database_wait=DATABASE_WAIT if phase == "check" else 0.0,
     )
 
 

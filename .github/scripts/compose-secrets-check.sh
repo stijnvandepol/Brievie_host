@@ -4,8 +4,13 @@
 #   compose-secrets-check.sh check      the vault, each role's volume, and where no secret may be
 #   compose-secrets-check.sh snapshot   one line per vault file: its checksum (not its content)
 #   compose-secrets-check.sh selftest   proves the detector finds a secret where it is planted
+#   compose-secrets-check.sh two <container>
+#                                       the two-container form (plan T3): no vault value in
+#                                       `docker inspect`, the log, any process's command line,
+#                                       s6's copy of its environment, the environment files
+#                                       or the state; run by two-check.sh in the job two-proof
 #
-# Needs COMPOSE (the docker compose command with both files) and RUNNER_TEMP. The secrets
+# Needs COMPOSE (the docker compose command with both files; not for `two`) and RUNNER_TEMP. The secrets
 # are read into files of this run only (mode 0600, removed at the end) and masked in the
 # log; the output of this script never holds a value, only names and counts.
 set -euo pipefail
@@ -146,7 +151,52 @@ check_nothing_leaks() {
 	echo "No secret of the vault is in the compose config, docker inspect, the logs or a process list."
 }
 
+# The two-container form: the vault is inside the `brievie` container, root's alone.
+two_read_values() {
+	local container=$1
+	: >"$work/values"
+	for name in $vault_files; do
+		value=$(docker exec "$container" cat "/vault/$name")
+		echo "::add-mask::$value"
+		printf '%s\n' "$value" >>"$work/values"
+	done
+	if awk 'length($0) < 16 { bad = 1 } END { exit !bad }' "$work/values"; then
+		echo "A vault value is shorter than 16 characters." >&2
+		exit 1
+	fi
+}
+
+two_check() {
+	local container=$1
+	two_read_values "$container"
+	docker inspect "$container" >"$work/inspect.txt"
+	docker logs "$container" >"$work/log.txt" 2>&1
+	# Every process's command line (world-readable in /proc, so this is what anyone sees).
+	docker exec "$container" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' \
+		>"$work/processes.txt"
+	# What the supervisor and the run scripts hold: s6's copy of the container's environment,
+	# the environment per process and the state. Keys are files; none may be in these.
+	docker exec "$container" sh -c 'cat /run/s6/container_environment/* 2>/dev/null; for f in /run/brievie/env/*; do tr "\0" "\n" <"$f"; echo; done; cat /run/brievie/state' \
+		>"$work/environments.txt"
+	# On the compose stack (two-stack), the file as Compose reads it too.
+	: >"$work/config.txt"
+	if [ -n "${COMPOSE:-}" ]; then
+		$COMPOSE config >"$work/config.txt"
+	fi
+	for file in "$work/inspect.txt" "$work/log.txt" "$work/processes.txt" "$work/environments.txt" \
+		"$work/config.txt"; do
+		if contains_secret "$work/values" "$file"; then
+			echo "A secret of the vault is in $(basename "$file")." >&2
+			exit 1
+		fi
+	done
+	test -s "$work/processes.txt"
+	test -s "$work/environments.txt"
+	echo "No secret of the vault is in docker inspect, the log, a command line, an environment or the state."
+}
+
 case ${1:-} in
+two) two_check "${2:?container name}" ;;
 check)
 	check_vault
 	check_roles
@@ -157,7 +207,7 @@ check)
 snapshot) snapshot ;;
 selftest) selftest ;;
 *)
-	echo "usage: compose-secrets-check.sh check|snapshot|selftest" >&2
+	echo "usage: compose-secrets-check.sh check|snapshot|selftest|two <container>" >&2
 	exit 2
 	;;
 esac

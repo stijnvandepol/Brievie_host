@@ -1395,6 +1395,14 @@ msgstr "Set up Brievie"
 msgid "Brievie kan de scanmap niet lezen. Geef de groep 'users' lees- en schrijfrechten op deze map."
 msgstr "Brievie cannot read the scan folder. Give the group 'users' read and write rights on this folder."
 
+#: src/routes/server-external-access.tsx
+msgid "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
+msgstr "Brievie cannot read mail right now. New mail is still kept. This server cannot shield reading from the network, so Brievie reads nothing."
+
+#: src/routes/server-external-access.tsx
+msgid "Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen."
+msgstr "At startup Brievie could not read its own network addresses. So every device counts as away from home: pairing at home does not work, and the web interface works only if it is on for use away from home. This stays so until Docker lets Brievie read those addresses. Read in the manual what you can do."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie kon de scanmap de laatste keer niet helemaal lezen. Er komen nu geen brieven binnen. Vraag de serverbeheerder om in het logboek van de dienst intake te kijken."
 msgstr "Brievie could not read all of the scan folder the last time. No letters are coming in now. Ask the server administrator to look at the log of the intake service."
@@ -1410,6 +1418,10 @@ msgstr "Brievie does not read the folder {quoted}. Link it to a person or depart
 #: src/routes/inbox.tsx
 msgid "Brievie leest deze brief nog. Je hoeft niets te doen."
 msgstr "Brievie is still reading this letter. You don't need to do anything."
+
+#: src/routes/server-external-access.tsx
+msgid "Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels."
+msgstr "Brievie reads mail without shielding it from the network, because this server cannot. Reading still happens separately, without access to your keys."
 
 #: src/routes/scan-folder.tsx
 msgid "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
@@ -2158,6 +2170,10 @@ msgstr "Nothing has happened yet."
 #: src/routes/rule-editor.tsx
 msgid "Er is nog niets opgeslagen."
 msgstr "Nothing has been saved yet."
+
+#: src/routes/server-external-access.tsx
+msgid "Er kunnen nog oude kopieën van je sleutels in Docker-volumes staan. Lees in de handleiding hoe je ze verwijdert."
+msgstr "Old copies of your keys may still be in Docker volumes. Read in the manual how to remove them."
 
 #: src/routes/server-external-access.tsx
 msgid "Er kwamen verzoeken binnen die door een proxy zijn doorgestuurd, van een adres dat niet in BRIEVIE_TRUSTED_PROXIES staat. Brievie behandelde ze als publiek (alleen de app). Is dat je eigen reverse proxy? Zet zijn adres dan in BRIEVIE_TRUSTED_PROXIES."

@@ -16,12 +16,23 @@
 #                                address from an untrusted peer changes nothing)
 #   routes-check.sh oldenv       Caddy with only the 0.5.0 variable: the public name is still public
 #   routes-check.sh isolation    a request that reaches the api without Caddy counts as public
+#   routes-check.sh isolation-two
+#                                the two-container form (spec S 4): no TCP listener but 8080 and
+#                                8443; only Caddy's uid opens the api's socket; a request from
+#                                inside through Caddy is public; PostgreSQL publishes nothing
 #
 # Needs COMPOSE, PUBLIC_HOST (the public name the stack serves), VPN_HOST and RUNNER_TEMP.
+# The two-container form sets CADDY_EXEC and API_EXEC (how to run a command as Caddy and as
+# the api, with that process's own environment), CADDY_LISTEN (:8443) and SERVICE (brievie);
+# the defaults are the nine-service form's. Every assertion is the same for both.
 set -euo pipefail
 umask 077
 
 : "${COMPOSE:?}" "${PUBLIC_HOST:?}" "${VPN_HOST:?}"
+CADDY_EXEC=${CADDY_EXEC:-$COMPOSE exec -T caddy}
+API_EXEC=${API_EXEC:-$COMPOSE exec -T api}
+CADDY_LISTEN=${CADDY_LISTEN:-:443}
+export CADDY_LISTEN
 work=$(mktemp -d "${RUNNER_TEMP:?}/routes-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 # Which check failed: the line, never a value.
@@ -31,7 +42,7 @@ trap 'echo "routes-check.sh: a check failed at line $LINENO." >&2' ERR
 # Whether the session with key $1 counts as having passed the second step ($2: True|False),
 # straight in the database from inside the api container. Fails unless one row changed.
 mark_passed() {
-	$COMPOSE exec -T api python - "$1" "$2" <<'PY'
+	$API_EXEC python - "$1" "$2" <<'PY'
 import os, sys
 import django
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "brievie.settings")
@@ -62,14 +73,14 @@ check_oldenv() {
 }
 
 check_caddy() {
-	$COMPOSE exec -T caddy caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >"$work/caddy.json"
+	$CADDY_EXEC caddy adapt --config /etc/caddy/Caddyfile --adapter caddyfile >"$work/caddy.json"
 	python3 - "$work/caddy.json" <<'PY'
-import json, sys
+import json, os, sys
 config = json.load(open(sys.argv[1]))
 servers = config["apps"]["http"]["servers"]
 assert len(servers) == 1, "one server"
 for name, server in servers.items():
-    assert server.get("listen") == [":443"], (name, server.get("listen"))
+    assert server.get("listen") == [os.environ["CADDY_LISTEN"]], (name, server.get("listen"))
     assert server.get("client_ip_headers") is None, (name, server.get("client_ip_headers"))
     assert server["trusted_proxies"]["ranges"], name
 proxies = []
@@ -165,8 +176,14 @@ check_listeners() {
 	answer=$(outside --request POST --header 'Content-Type: application/json' \
 		--header 'X-Forwarded-For: 198.51.100.1' "https://$PUBLIC_HOST/api/v1/devices/pairing-challenges")
 	test "$(jq -r .code <<<"$answer")" = pair_at_home
-	code=$(outside --output /dev/null --write-out '%{http_code}' \
-		--header 'X-Forwarded-For: 198.51.100.1' "https://$PUBLIC_HOST/api/v1/server/ca-certificate")
+	# Caddy publishes the CA only once its local authority has started; wait (bounded) for that,
+	# then assert the answer exactly as before.
+	for _ in $(seq 1 30); do
+		code=$(outside --output /dev/null --write-out '%{http_code}' \
+			--header 'X-Forwarded-For: 198.51.100.1' "https://$PUBLIC_HOST/api/v1/server/ca-certificate")
+		test "$code" = 200 && break
+		sleep 2
+	done
 	test "$code" = 200
 	# An unknown Host is served by no site: it never reaches the api.
 	other=$(curl --silent --insecure --resolve "unknown.example.test:443:127.0.0.1" \
@@ -306,14 +323,172 @@ PY
 	echo "Isolation: a request around Caddy is public."
 }
 
+# The two-container form (spec S 4): one container, so the walls are the network listeners,
+# the socket's directory and Caddy's own classification of a caller from inside.
+check_isolation_two() {
+	service=${SERVICE:-brievie}
+	# 1. No TCP listener in the container but Caddy's 8080 and 8443 (the network namespace is
+	#    the container's; /proc/net/tcp lists every socket in it, state 0A = LISTEN). Docker's
+	#    own resolver of a compose network listens on 127.0.0.11 (a random port) in every
+	#    container: dockerd's, not a process of the container (measured), so it is left out.
+	$COMPOSE exec -T "$service" cat /proc/net/tcp /proc/net/tcp6 >"$work/tcp"
+	python3 - "$work/tcp" <<'PY'
+import sys
+DOCKER_DNS = "0B00007F"  # 127.0.0.11, as /proc/net/tcp writes it
+ports, docker = set(), 0
+for line in open(sys.argv[1]):
+    fields = line.split()
+    if len(fields) > 3 and fields[3] == "0A":
+        address, port = fields[1].rsplit(":", 1)
+        if address == DOCKER_DNS:
+            docker += 1
+            continue
+        ports.add(int(port, 16))
+assert ports == {8080, 8443}, sorted(ports)
+print("Listeners: only", sorted(ports), f"(and Docker's resolver on 127.0.0.11: {docker})")
+PY
+	# 2. The api's socket: every uid but Caddy's (and the api's own) is refused by its
+	#    directory; Caddy's uid gets an answer. Tried in forked children that take each
+	#    process's uid, gid and groups (the container's root may; the child then has none).
+	$COMPOSE exec -T "$service" /opt/venv/bin/python -I - <<'PY'
+import errno, os, socket, sys
+sys.path.insert(0, "/app")
+from apps.common import ids
+SOCKET = "/run/brievie/api/api.sock"
+REQUEST = b"GET /api/v1/health HTTP/1.0\r\nHost: localhost\r\n\r\n"
+def tried(name: str) -> str:
+    row = ids.PROCESSES[name]
+    read_end, write_end = os.pipe()
+    child = os.fork()
+    if child == 0:
+        result = b"?"
+        try:
+            os.setgroups([row.gid, *row.groups])
+            os.setgid(row.gid)
+            os.setuid(row.uid)
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.settimeout(10)
+            client.connect(SOCKET)
+            client.sendall(REQUEST)
+            result = client.recv(12)
+        except OSError as error:
+            result = errno.errorcode.get(error.errno or 0, "OSError").encode()
+        os.write(write_end, result)
+        os._exit(0)
+    os.close(write_end)
+    answer = os.read(read_end, 64).decode()
+    os.waitpid(child, 0)
+    return answer
+seen = {name: tried(name) for name in ("worker", "intake", "keeper", "parser", "publish", "init", "caddy")}
+print("The api's socket per uid:", seen)
+for name in ("worker", "intake", "keeper", "parser", "publish", "init"):
+    assert seen[name] == "EACCES", (name, seen[name])
+assert seen["caddy"].startswith("HTTP/1."), seen["caddy"]
+PY
+	# 2b. A peer that may open the socket but is not Caddy (the api's own uid, root) and
+	#    forges Caddy's headers is the public route: the api believes them only from Caddy's
+	#    uid (SO_PEERCRED; legacy `isolation` does the same around Caddy's address).
+	$COMPOSE exec -T "$service" /opt/venv/bin/python -I - <<'PY'
+import http.client, json, os, socket, sys
+sys.path.insert(0, "/app")
+from apps.common import ids
+SOCKET = "/run/brievie/api/api.sock"
+class Unix(http.client.HTTPConnection):
+    def connect(self) -> None:
+        self.sock = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+        self.sock.settimeout(20)
+        self.sock.connect(SOCKET)
+def forged(name: str) -> str:
+    read_end, write_end = os.pipe()
+    child = os.fork()
+    if child == 0:
+        answer = "?"
+        try:
+            if name != "root":
+                row = ids.PROCESSES[name]
+                os.setgroups([row.gid, *row.groups])
+                os.setgid(row.gid)
+                os.setuid(row.uid)
+            conn = Unix("localhost", timeout=20)
+            conn.request("POST", "/api/v1/devices/pairing-challenges", body=b"{}", headers={
+                "Host": "localhost", "Content-Type": "application/json",
+                "X-Brievie-Route": "private", "X-Brievie-Via": "home",
+                "X-Brievie-Client-IP": "198.51.100.2", "X-Forwarded-Proto": "https"})
+            answer = str(json.loads(conn.getresponse().read()).get("code"))
+        except Exception as error:  # noqa: BLE001 (reported, never a pass)
+            answer = type(error).__name__
+        os.write(write_end, answer.encode())
+        os._exit(0)
+    os.close(write_end)
+    answer = os.read(read_end, 256).decode()
+    os.waitpid(child, 0)
+    return answer
+seen = {name: forged(name) for name in ("api", "root")}
+print("Over the socket, not Caddy, with Caddy's headers forged:", seen)
+for name, code in seen.items():
+    assert code == "pair_at_home", (name, code)
+PY
+	# 3. A process inside that calls Caddy itself, with a forged route header, is the public
+	#    route: from 127.0.0.1 (the default trusted proxy), and from every other address it
+	#    can bind as its source (127.0.0.2, ::1 where the container has it, the container's
+	#    own address; review of PR #74, runtime L2), whatever BRIEVIE_TRUSTED_PROXIES holds.
+	$COMPOSE exec -T "$service" /opt/venv/bin/python -I - <<'PY'
+import http.client, json, os, socket, ssl, sys
+sys.path.insert(0, "/app")
+from apps.common import ids
+row = ids.PROCESSES["worker"]
+os.setgroups([row.gid, *row.groups])
+os.setgid(row.gid)
+os.setuid(row.uid)
+context = ssl.create_default_context()
+context.check_hostname = False
+context.verify_mode = ssl.CERT_NONE
+own = socket.gethostbyname(socket.gethostname())
+tries = [("127.0.0.1", None), ("127.0.0.1", "127.0.0.2"), (own, None)]
+try:
+    socket.create_connection(("::1", 8443), timeout=5).close()
+    tries.append(("::1", None))
+except OSError as error:
+    print("No ::1 in this container:", type(error).__name__)
+seen = {}
+for target, source in tries:
+    conn = http.client.HTTPSConnection(
+        target, 8443, timeout=20, context=context,
+        source_address=(source, 0) if source else None)
+    conn.request("POST", "/api/v1/devices/pairing-challenges", body=b"{}", headers={
+        "Host": "localhost", "Content-Type": "application/json",
+        "X-Brievie-Route": "private", "X-Brievie-Via": "home"})
+    response = conn.getresponse()
+    seen[f"{source or 'any'}->{target}"] = json.loads(response.read()).get("code")
+print("From inside through Caddy, with a forged route:", seen)
+assert seen and set(seen.values()) == {"pair_at_home"}, seen
+PY
+	# 4. PostgreSQL publishes nothing and is only on the internal network; only Caddy's two
+	#    ports are published.
+	$COMPOSE config --format json >"$work/config.json"
+	python3 - "$work/config.json" <<'PY'
+import json, sys
+config = json.load(open(sys.argv[1]))
+postgres = config["services"]["postgres"]
+assert not postgres.get("ports"), postgres.get("ports")
+assert list(postgres["networks"]) == ["db"], postgres["networks"]
+assert config["networks"]["db"].get("internal") is True, config["networks"]["db"]
+published = [p for s in config["services"].values() for p in s.get("ports") or []]
+assert sorted(int(p["target"]) for p in published) == [8080, 8443], published
+print("PostgreSQL: no port, only on the internal network; published: 8080 and 8443 only.")
+PY
+	echo "Isolation (two containers): only 8080/8443, the socket for Caddy only, inside is public."
+}
+
 case ${1:-} in
 caddy) check_caddy ;;
 isolation) check_isolation ;;
+isolation-two) check_isolation_two ;;
 oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
 *)
-	echo "usage: routes-check.sh caddy|listeners|isolation|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|listeners|isolation|isolation-two|oldenv|session JAR" >&2
 	exit 2
 	;;
 esac

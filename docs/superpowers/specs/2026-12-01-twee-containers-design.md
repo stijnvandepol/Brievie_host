@@ -65,7 +65,10 @@ Rules for it, each tested:
 - Services are defined in `deploy/brievie/s6-rc.d/`; each `run` script is at most a few lines:
   set the uid, gid and groups (`s6-applyuidgid`), replace the environment (S 3.5), `exec`.
 - `S6_READ_ONLY_ROOT=1`, `S6_BEHAVIOUR_IF_STAGE2_FAILS=0` (S 6.3 explains why the container
-  does not exit on a refusal), `S6_KILL_GRACETIME=60000` (the worker's and keeper's minute).
+  does not exit on a refusal), `S6_SERVICES_GRACETIME=60000` (the worker's and keeper's minute) and
+  `S6_KILL_GRACETIME=3000` (corrected by T1: this is the wait before the last processes are
+  killed, and s6 sits it out in full on every stop; at 60000 a `docker stop` always took
+  longer than Docker's grace and ended in `SIGKILL`, exit 137).
 
 ### 3.3 Processes and uids
 
@@ -123,10 +126,11 @@ the alternative is open question O2.
 | `worker` | `secret_key`, `app_password`, `master_key` |
 | `intake` | `secret_key`, `app_password`, `master_key` |
 | `keeper` | `secret_key`, `app_password`, `backup_db_password`, `backup_password` |
-| `init` | `secret_key`, `postgres_password`, `owner_password`, `app_password` |
+| `init` | `secret_key`, `postgres_password`, `owner_password`, `app_password`, `backup_db_password` (plan T6: it sets the back-up role's password) |
 | `caddy`, `parser`, `publish` | none |
 
-  `init` loses the back-up passwords: the emergency back-up moves to the keeper's uid (S 6.2).
+  `init` loses the restic password: the emergency back-up moves to the keeper's uid (S 6.2).
+  It keeps the back-up role's database password, which it sets (DECISIONS, plan T6).
 - `secrets-postgres` stays as a second, tiny volume with only `postgres_password` (uid 999):
   the stock postgres image must read its password from a file, and mounting the vault into it
   would show it the master key. A volume `subpath` would avoid the second volume but needs a
@@ -144,8 +148,9 @@ environment is not inherited: `BRIEVIE_SETUP_TOKEN` reaches only the api, the pl
 nothing reaches the parser but `PATH` and `LANG`. A test compares the lists with the
 environment keys of today's services, so no variable is silently dropped. The fixed values
 the nine-service file spells out (`DATABASE_URL`, the `_FILE` paths, `BRIEVIE_PROXY_COUNT`,
-`BRIEVIE_BEHIND_CADDY`, `BRIEVIE_COMPOSE_INSTALL`) are written by the run scripts; that is
-where the 103 setting lines go.
+`BRIEVIE_BEHIND_CADDY`, `BRIEVIE_COMPOSE_INSTALL`) are written by `entry` into each process's
+environment file (plan T6: the run scripts cannot see the user's settings; DECISIONS); that
+is where the 103 setting lines go.
 
 ### 3.6 Capabilities, read-only root, no-new-privileges
 
@@ -153,11 +158,21 @@ where the 103 setting lines go.
   `security_opt: ["no-new-privileges:true"]`, `read_only: true`,
   `tmpfs: /run (exec), /tmp`. `no-new-privileges` blocks gaining rights through a setuid
   binary; it does not block root giving rights up, which is all the supervisor does.
-- **`entry` gives three of the six back.** After the first-start step it drops `CHOWN`,
-  `DAC_OVERRIDE` and `FOWNER` from its bounding, permitted and effective sets (`prctl` and
-  `capset` through `ctypes`; no new dependency) and only then `exec`s s6. The root process
-  that lives as long as the container keeps `SETUID`, `SETGID` and `KILL`: enough to start
-  and stop processes under their uids, not enough to read another uid's file directly.
+- **`entry` gives three of the six back.** After the first-start step it sets
+  `no_new_privs` itself, clears the ambient and inheritable sets and drops `CHOWN`,
+  `DAC_OVERRIDE` and `FOWNER` from its permitted and effective sets (`prctl` and `capset`
+  through `ctypes`; no new dependency), and only then `exec`s s6. The root process that
+  lives as long as the container keeps `SETUID`, `SETGID` and `KILL`: enough to start and
+  stop processes under their uids, not enough to read another uid's file directly.
+  **Corrected by plan T1 (measured in `two-proof`):** the *bounding* set cannot shrink, as
+  `PR_CAPBSET_DROP` needs `CAP_SETPCAP`, which the six do not include (`EPERM`). PID 1
+  measures `CapEff` = `CapPrm` = `00000000000000e0`, `CapBnd` = `00000000000000eb` (the
+  six), `CapInh` = `CapAmb` = 0, `NoNewPrivs` 1. What holds the three is `no_new_privs`: an
+  exec never raises the permitted set above what the process had, so a root run script or
+  s6 itself never regains `CHOWN`, `DAC_OVERRIDE` or `FOWNER`. `entry` sets it itself, so
+  this does not depend on the compose line. (Alternative for the owner: add `SETPCAP` to
+  `cap_add` and let `entry` drop it with the rest, for a bounding set of `e0`; one more
+  capability in the user's file, no change in what any process can do.)
 - Every other process has no capability at all (a non-root uid after `setuid`).
 - Caddy listens on 8080 and 8443 inside the container, so it needs no
   `NET_BIND_SERVICE` and is no longer root.
@@ -174,7 +189,11 @@ where the 103 setting lines go.
    refusals: never a new master key next to data without keys, `data_without_keys`,
    `data_unreadable`, `--import`), **in a child that first forbids itself every socket**
    (the seccomp filter of S 5.2). So the keys are still made by a process that cannot reach
-   a network, enforced by the kernel, although the container has one.
+   a network, enforced by the kernel, although the container has one. On a kernel that
+   refuses the filter the key step runs **without** it, and `entry` says so once in the log
+   (ruling of the review of PR #74, DECISIONS): its own code opens no socket, so the filter
+   is depth there, and refusing would leave such a server unable to start at all, where the
+   parser, which reads a stranger's file, refuses (S 5.1) and only reading stops.
 3. Give the vault to root (`0700`, files `0400`) and place the keys (S 3.4); write
    PostgreSQL's password to `/out/postgres`. This is the only change made before the gate.
    It is harmless to the old form: the old `init-secrets` reads the vault as root and does
@@ -225,8 +244,10 @@ compose file needs none.
 - Two networks: `db` (`internal: true`, PostgreSQL and `brievie`) and the default one.
   PostgreSQL is only on `db` and publishes nothing. The only published ports are Caddy's:
   `<http>:8080` and `<https>:8443`.
-- **The api listens on a unix socket**, `/run/brievie/api/api.sock`, owner `api`, group
-  `web`, mode `0660`, directory `0750`; gunicorn binds no TCP port. Only Caddy's uid can
+- **The api listens on a unix socket**, `/run/brievie/api/api.sock`, in a directory
+  `api:web 0750` (plan T6: gunicorn gives the socket its own uid and gid after the bind, so
+  the directory is the gate and the socket is `0666`; DECISIONS); gunicorn binds no TCP port.
+  The api believes Caddy's headers only from Caddy's uid at the other end (`SO_PEERCRED`). Only Caddy's uid can
   open it. This is the control against "any process in the container reaches the api on
   loopback and writes its own `X-Brievie-Route`", the hole the `scan` network closed in the
   review of PR #64, and it is stricter than today, where the worker and keeper can reach
@@ -244,7 +265,14 @@ compose file needs none.
   Caddy on `127.0.0.1:8443` comes from the default trusted address `127.0.0.1/32` and is
   therefore classified **public** (`via proxy`), the most restricted route. It could set
   `X-Forwarded-For`, which only changes the address in throttling and the log. That default
-  stays; a "trust nobody" default would make such a caller private.
+  stays; a "trust nobody" default would make such a caller private. **Every other local
+  source is public too** (review of PR #74, L2): a process inside can bind any loopback
+  address (`127.0.0.2`, `::1`) or the container's own address as its source, so `entry`
+  writes `BRIEVIE_LOCAL_ADDRESSES` for Caddy (`127.0.0.0/8 ::1/128` and the addresses read
+  from `/proc/net` at the start) and the Caddyfile's `@local` makes each public, whatever
+  `BRIEVIE_TRUSTED_PROXIES` holds. Not distinguishable, and so not covered: a process that
+  goes out through the host to a published port comes back from Docker's gateway, as a
+  device of the home network may.
 - Lost: per-service networks. The intake process can reach the internet (today it reaches
   PostgreSQL only), and every process can reach PostgreSQL's port, without a password.
   The first matters less than it looks, because the reason for the rule was the PDF checker
@@ -259,7 +287,9 @@ the public route, pairing refused). New assertions, `routes-check.sh isolation-t
 2. connecting to the api's socket as uid `worker`, `intake`, `keeper` and `parser` fails
    with `EACCES`; as `caddy` it answers;
 3. a request to `https://127.0.0.1:8443` from inside, with a forged `X-Brievie-Route:
-   private`, reaches the api as `public`;
+   private`, reaches the api as `public`; so does one from the source `127.0.0.2`, one to
+   the container's own address and one to `[::1]` where the container has it, also with
+   `BRIEVIE_TRUSTED_PROXIES` set to another address;
 4. `docker compose config` shows no port on `postgres` and `internal: true` on `db`.
 
 ## 5. Parsing a stranger's file
@@ -277,7 +307,8 @@ worker and intake no longer start a parser child; `apps.intake.sandbox.execute` 
 bytes and the request (`count`, `render` or `ocr`, kind, `max_pages`, the time limit) over
 the socket and reads one JSON answer, checked field by field as today. For each request the
 parser forks a child that sets the existing limits (`parsers.set_limits`), runs the existing
-`parsers.py`, answers and is killed with its process group.
+`parsers.py`, answers and is killed by its pid and its process group (a group leader may move
+itself into another group of the session; review of PR #74, M2).
 
 **Tesseract moves there too.** `apps/intake/ocr.py` starts `tesseract` in the worker for
 every page, also for a scan from the iPhone: C code (Leptonica) decoding a stranger's JPEG
@@ -288,6 +319,12 @@ headers in pure Python; Pillow and PDFium are only in `intake/parsers.py`).
 
 - **No key:** the key files are `0400` of other uids in `0500` directories; the parser's uid
   owns nothing but its socket directory. `/proc/<pid>` of other uids is closed to it.
+- **No look into another request** (review of PR #74, M1): the parser process is undumpable
+  (`hardening.forbid_inspection`), so its own uid cannot list its descriptors, read its
+  memory or attach to it; it runs **one child at a time** (an exec makes a process dumpable
+  again, so a second child would be a sibling whose `/proc/<pid>/fd/0` is another letter);
+  each filter also refuses `ptrace`, `process_vm_readv`, `process_vm_writev` and
+  `pidfd_getfd`.
 - **No network:** at start the parser sets `no_new_privs` and installs a seccomp filter
   (S 5.2) that allows `socket()` only for `AF_UNIX`; the per-request child adds a filter
   that forbids `socket`, `socketpair`, `connect` and `io_uring_setup` entirely. This holds
@@ -480,9 +517,11 @@ the ownership step fixes the owners at the next start. The restore command is th
 ```
 docker compose stop brievie
 docker compose run --rm brievie restore_install --replace
-docker compose start brievie
+docker compose up -d
 ```
 
+(`up -d`, corrected by plan T8: `start` finds no container on a new machine and would run the
+failed version again on the way back; DECISIONS.)
 `entry` with a command does the key step and runs the command as root with the six
 capabilities (as `admin` today, which has more) and starts no service.
 `restore_install.restore_commands` prints these three lines for `BRIEVIE_LAYOUT=two` and
@@ -491,7 +530,7 @@ machine: sheet's master key into the vault first (`import-keys`), as today.
 
 ## 8. The file a user pastes
 
-39 lines counted (35 of YAML, 2 header comments and the 2 optional folder lines; the nine-service file has 405). A user
+41 lines counted (37 of YAML, 2 header comments and the 2 optional folder lines; the nine-service file has 405). `stop_grace_period` was added by plan T6: Docker's own 10 s would kill the worker and the keeper in the middle of their minute (T1). A user
 always changes three lines (version on update, hostname, ports) and at most four more.
 
 ```yaml
@@ -502,6 +541,7 @@ services:
   brievie:
     image: ghcr.io/stijnvandepol/brievie:0.6.0 # <-- the version; change it only to update
     restart: unless-stopped
+    stop_grace_period: 70s # the services get a minute to stop
     environment:
       BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
       BRIEVIE_HTTPS_PORT: "443" # <-- the left number of the second port below
@@ -516,11 +556,12 @@ services:
       - caddy-data:/caddy-data
       - caddy-authority:/data/authority
       - update-backup:/update-backup
+      - pgdata:/var/lib/postgresql:ro # only read: so Brievie sees a database
       # - /volume1/brievie-backup:/backup # <-- your back-up folder (owner uid 10001)
       # - /volume1/scans/brievie:/scan # <-- your scan folder
     networks: [default, db]
     read_only: true
-    tmpfs: ["/run:exec,mode=0755", "/tmp:mode=1777"]
+    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
     security_opt: ["no-new-privileges:true"]

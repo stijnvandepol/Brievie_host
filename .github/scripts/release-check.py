@@ -4,15 +4,19 @@
 
 The version lives in backend/pyproject.toml; deploy/release.json, the newest released
 entry of CHANGELOG.md, the default version in deploy/compose/docker-compose.yml (both
-Brievie image lines) and (when given) the git tag must all say the same; the compose
-file's BRIEVIE_COMPOSE_REVISION must equal COMPOSE_REVISION in
-backend/apps/updates/gate.py (what the image knows). On success it
+Brievie image lines) and (when given) the git tag must all say the same; each compose
+file's BRIEVIE_COMPOSE_REVISION must be one its layout accepts in ACCEPTED_REVISIONS of
+backend/apps/updates/gate.py: the nine-service file "services", the two-container files
+"two". Both two-container files (deploy/brievie/docker-compose.yml, the user's, and
+docker-compose.move.yml, the moving variant that `./brievie move` refuses on another
+version) name the brievie image once, on exactly this version. On success it
 prints `version=X.Y.Z` (for $GITHUB_OUTPUT) and, with --notes, writes that version's
 CHANGELOG section to FILE as the release notes. Anything else: one line on stderr and
 exit 1. Standard library only; it reads files and writes nothing but FILE.
 """
 
 import argparse
+import ast
 import json
 import re
 import sys
@@ -76,20 +80,84 @@ def check_release_json(root: Path, version: str) -> None:
 
 
 COMPOSE_FILE = Path("deploy") / "compose" / "docker-compose.yml"
+TWO_FILE = Path("deploy") / "brievie" / "docker-compose.yml"
+MOVE_FILE = Path("deploy") / "brievie" / "docker-compose.move.yml"
+GATE_FILE = Path("backend") / "apps" / "updates" / "gate.py"
 _VERSION_DEFAULT = re.compile(r"\$\{BRIEVIE_VERSION:-([^}]*)\}")
 _BRIEVIE_IMAGE = re.compile(r"^\s*image:\s*(ghcr\.io/\S+/brievie-(?:backend|proxy):\S+)", re.MULTILINE)
+# `/brievie:` and no other name: brievie-backend and brievie-proxy do not match.
+_TWO_IMAGE = re.compile(r"^\s*image:\s*ghcr\.io/[^/\s]+/brievie:(\S+)", re.MULTILINE)
 _FILE_REVISION = re.compile(r"^\s*BRIEVIE_COMPOSE_REVISION:\s*\"?(\d+)\"?\s*$", re.MULTILINE)
-_IMAGE_REVISION = re.compile(r"^COMPOSE_REVISION = (\d+)\s*$", re.MULTILINE)
+
+
+def accepted_revisions(gate: str) -> dict[str, set[int]]:
+    """ACCEPTED_REVISIONS of gate.py, read without importing it (standard library only):
+    a dict of layout names to `frozenset({...})` of numbers, assigned once."""
+    found: list[ast.expr] = []
+    for node in ast.parse(gate).body:
+        if isinstance(node, ast.AnnAssign | ast.Assign) and node.value is not None:
+            targets = [node.target] if isinstance(node, ast.AnnAssign) else node.targets
+            if any(isinstance(t, ast.Name) and t.id == "ACCEPTED_REVISIONS" for t in targets):
+                found.append(node.value)
+    if len(found) != 1 or not isinstance(found[0], ast.Dict):
+        raise ReleaseCheckError(f"{GATE_FILE}: ACCEPTED_REVISIONS must be assigned once, as a dict")
+    shape = ReleaseCheckError(
+        f"{GATE_FILE}: ACCEPTED_REVISIONS must map names to frozenset({{numbers}})"
+    )
+    result: dict[str, set[int]] = {}
+    for key, value in zip(found[0].keys, found[0].values, strict=True):
+        if not (isinstance(key, ast.Constant) and isinstance(key.value, str)):
+            raise shape
+        if not (
+            isinstance(value, ast.Call)
+            and isinstance(value.func, ast.Name)
+            and value.func.id == "frozenset"
+            and len(value.args) == 1
+            and isinstance(value.args[0], ast.Set)
+        ):
+            raise shape
+        numbers = [item.value for item in value.args[0].elts if isinstance(item, ast.Constant)]
+        if len(numbers) != len(value.args[0].elts) or not all(_plain_int(n) for n in numbers):
+            raise shape
+        result[key.value] = {int(n) for n in numbers}
+    return result
+
+
+def check_revision(text: str, name: Path, layout: str, accepted: dict[str, set[int]]) -> None:
+    revisions = set(_FILE_REVISION.findall(text))
+    if len(revisions) != 1:
+        raise ReleaseCheckError(f"{name}: BRIEVIE_COMPOSE_REVISION must be set once")
+    revision = int(revisions.pop())
+    allowed = accepted.get(layout, set())
+    if revision not in allowed:
+        raise ReleaseCheckError(
+            f"BRIEVIE_COMPOSE_REVISION is {revision} in {name}, but ACCEPTED_REVISIONS[{layout!r}] "
+            f"in {GATE_FILE} is {sorted(allowed)}"
+        )
+
+
+def check_two_image(text: str, name: Path, version: str) -> None:
+    tags = _TWO_IMAGE.findall(text)
+    if len(tags) != 1:
+        raise ReleaseCheckError(f"{name}: expected one line `image: ghcr.io/<owner>/brievie:X.Y.Z`")
+    if tags[0] != version:
+        raise ReleaseCheckError(f"{name} names brievie:{tags[0]}, pyproject says {version!r}")
+
+
+def _read(root: Path, name: Path) -> str:
+    try:
+        return (root / name).read_text(encoding="utf-8")
+    except OSError:
+        raise ReleaseCheckError(f"{name} cannot be read") from None
 
 
 def check_compose(root: Path, version: str) -> None:
     """The compose file of the release names this version, in both Brievie image lines,
-    and its structure revision is the one the image knows (apps.updates.gate)."""
-    try:
-        text = (root / COMPOSE_FILE).read_text(encoding="utf-8")
-        gate = (root / "backend" / "apps" / "updates" / "gate.py").read_text(encoding="utf-8")
-    except OSError:
-        raise ReleaseCheckError(f"{COMPOSE_FILE} or backend/apps/updates/gate.py cannot be read") from None
+    and its structure revision is one its layout accepts (apps.updates.gate); both
+    two-container files name the brievie image on this version, with a revision of "two"."""
+    text = _read(root, COMPOSE_FILE)
+    gate = _read(root, GATE_FILE)
+    twos = {name: _read(root, name) for name in (TWO_FILE, MOVE_FILE)}
     lines = _BRIEVIE_IMAGE.findall(text)
     if len(lines) != 2:
         raise ReleaseCheckError(f"{COMPOSE_FILE}: expected the two Brievie image lines")
@@ -100,15 +168,14 @@ def check_compose(root: Path, version: str) -> None:
         raise ReleaseCheckError(
             f"{COMPOSE_FILE} defaults to {sorted(defaults)[0]!r}, pyproject says {version!r}"
         )
-    file_revision = _FILE_REVISION.findall(text)
-    image_revision = _IMAGE_REVISION.findall(gate)
-    if len(set(file_revision)) != 1 or len(image_revision) != 1:
-        raise ReleaseCheckError("BRIEVIE_COMPOSE_REVISION must be set once in the file and COMPOSE_REVISION once in gate.py")
-    if file_revision[0] != image_revision[0]:
-        raise ReleaseCheckError(
-            f"BRIEVIE_COMPOSE_REVISION is {file_revision[0]} in the compose file "
-            f"but {image_revision[0]} in apps/updates/gate.py"
-        )
+    try:
+        accepted = accepted_revisions(gate)
+    except (SyntaxError, ValueError):
+        raise ReleaseCheckError(f"{GATE_FILE} cannot be parsed") from None
+    check_revision(text, COMPOSE_FILE, "services", accepted)
+    for name, two in twos.items():
+        check_two_image(two, name, version)
+        check_revision(two, name, "two", accepted)
 
 
 def changelog_notes(root: Path, version: str) -> str:
