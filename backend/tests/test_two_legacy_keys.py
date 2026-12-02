@@ -199,6 +199,23 @@ def test_a_link_in_place_of_a_role_directory_is_not_followed(tmp_path: Path) -> 
     assert not legacy_keys.is_marked(vault)
 
 
+def test_a_role_directory_that_is_the_vault_wipes_nothing(tmp_path: Path) -> None:
+    """A wrong line in the moving variant (`- secrets:/legacy-keys/api`) mounts the vault a
+    second time: the wipe must not empty the only vault, nor any other role first (review
+    of PR #74, lifecycle L1). Here the vault directory itself stands at the role's place."""
+    legacy = make_roles(tmp_path, ("keeper", "init", "intake"))
+    vault = make_vault(tmp_path).rename(legacy / "api")
+    before = {role: key_files(legacy / role) for role in ("keeper", "init", "intake")}
+
+    with pytest.raises(OSError, match="is the vault"):
+        legacy_keys.wipe(legacy, vault_complete=True, vault=vault, is_mount=mounted(legacy))
+
+    assert key_files(vault) == set(placement.VAULT_NAMES)
+    assert {role: key_files(legacy / role) for role in before} == before
+    assert not (legacy / "keeper" / legacy_keys.EMPTIED).exists()
+    assert not legacy_keys.is_marked(vault)
+
+
 def test_a_marker_that_is_a_link_does_not_count(tmp_path: Path) -> None:
     vault = make_vault(tmp_path)
     (tmp_path / "file").write_text("")

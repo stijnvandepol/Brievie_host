@@ -4320,4 +4320,10 @@ medium and twelve low findings. What was decided, finding by finding:
   through the host to a published port arrives from Docker's gateway, like a home device may,
   and stays private; an address added to the container after the start (`docker network
   connect`) counts from the next start.
+- **The wipe refuses a role directory that is the vault** (lifecycle L1). SELFHOST 24a has
+  the user add four volume lines by hand; one wrong line (`- secrets:/legacy-keys/api`)
+  mounts the vault a second time, and the wipe would remove all eight keys from the only
+  vault (the next start then refuses `data_without_keys`). `legacy_keys.wipe` now compares
+  device and inode of the vault with every mounted role directory first and raises before
+  anything is emptied; `entry` says one line and tries again at the next start.
 
