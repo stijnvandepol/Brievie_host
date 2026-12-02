@@ -829,7 +829,7 @@ jobs:
       # The third file is the scan folder's line of the user's file, written by the job.
       COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml -f two-scan.override.yml
       BRIEVIE_HOSTNAME: localhost
-      # The group of the user's file (BRIEVIE_SCAN_GID "100"), which owns the share.
+      # The image's default scan group (100): the user's file sets no BRIEVIE_SCAN_GID.
       SCAN_GID: "100"
     steps:
       - name: Only on a GitHub-hosted runner

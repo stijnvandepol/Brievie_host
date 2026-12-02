@@ -905,7 +905,7 @@ services:
     environment:
       BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
       BRIEVIE_HTTPS_PORT: "443" # <-- the left number of the second port below
-      BRIEVIE_SCAN_GID: "100" # <-- only with a scan folder: the group that may use it
+      # BRIEVIE_SCAN_GID: "100" # <-- the scan folder's group, only when it is not 100 (users)
       BRIEVIE_COMPOSE_REVISION: "2"
     ports: ["80:8080", "443:8443"] # <-- on a Synology: "8080:8080", "8443:8443"
     volumes:
@@ -954,8 +954,9 @@ Only the lines marked `<--`:
   put your folder on the left. The folder's owner must be uid 10001, as with `./brievie`
   (section 4).
 - **A scan folder** (optional, section 11b): remove the `#` before the line with `/scan` and put
-  your folder on the left. `BRIEVIE_SCAN_GID` is the group that may use it (`100` is the group
-  `users`). Only the `intake` process gets that group; the api, the worker and Caddy cannot read
+  your folder on the left. The folder's group is `users` (`100`) unless you remove the `#`
+  before `BRIEVIE_SCAN_GID` and put another group there. Only the `intake` process gets that
+  group; the api, the worker and Caddy cannot read
   the folder unless it is open to everyone.
 - On a Synology the back-up folder is a shared folder with write permission for uid 10001, and
   the scan folder one for the group `users`. **Niet getest** on a Synology.

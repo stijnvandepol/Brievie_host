@@ -158,6 +158,9 @@ def test_the_volumes_the_start_needs_and_the_two_optional_folders() -> None:
         assert f"      - {mount}\n" in code(brievie) + "\n", mount
     assert "      # - /volume1/brievie-backup:/backup " in brievie
     assert "      # - /volume1/scans/brievie:/scan " in brievie
+    # The scan group too is optional: without it intake takes 100 (test_two_quickstart).
+    assert '      # BRIEVIE_SCAN_GID: "100" # <-- ' in brievie
+    assert "SCAN_GID" not in code(brievie)
     # Both bounded: a parser child taken over by a file can write /tmp, and memory is the
     # host's (review of PR #74, runtime L1).
     assert 'tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]' in brievie

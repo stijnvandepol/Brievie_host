@@ -1453,8 +1453,13 @@ move_file() {
 			printf '      BRIEVIE_HTTPS_PORT: "%s" # <-- %s\n' "$m_https" "$note"
 			m_seen="${m_seen}s"
 			;;
-		"      BRIEVIE_SCAN_GID: "*"# <-- "*)
-			printf '      BRIEVIE_SCAN_GID: "%s" # <-- %s\n' "$m_gid" "$note"
+		"      # BRIEVIE_SCAN_GID: "*"# <-- "*)
+			# 100 is the image's default: the line stays a comment, as the folder lines do.
+			if [ "$m_gid" != 100 ]; then
+				printf '      BRIEVIE_SCAN_GID: "%s" # <-- %s\n' "$m_gid" "$note"
+			else
+				printf '%s\n' "$line"
+			fi
 			m_seen="${m_seen}g"
 			;;
 		'      BRIEVIE_COMPOSE_REVISION: "2"')

@@ -9,7 +9,7 @@ services:
     environment:
       BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
       BRIEVIE_HTTPS_PORT: "443" # <-- the left number of the second port below
-      BRIEVIE_SCAN_GID: "100" # <-- only with a scan folder: the group that may use it
+      # BRIEVIE_SCAN_GID: "100" # <-- the scan folder's group, only when it is not 100 (users)
       BRIEVIE_COMPOSE_REVISION: "2"
     ports: ["80:8080", "443:8443"] # <-- on a Synology: "8080:8080", "8443:8443"
     volumes:
