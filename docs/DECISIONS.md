@@ -4376,12 +4376,16 @@ medium and twelve low findings. What was decided, finding by finding:
   ownership pass (minutes on a large tree) nobody does, so a `restore_install --replace`
   typed then without `docker compose stop brievie` runs beside the pass, and `init-migrate`
   follows on a database being replaced. The documented three lines start with `stop`, so this
-  needs a user who skips it. A real guard needs a lock both containers see while one of
-  them may be gone: a mark in `/run` is invisible to the one-off container, a mark in the
-  database or a volume stays after a power cut and would then block the very restore that is
-  the way out, and a `flock` would have to be held by PID 1 across the exec of s6 (every
-  service would inherit the descriptor). That is a design of its own, not a fix of this
-  review.
+  needs a user who skips it. A mark in `/run` is invisible to the one-off container, and a
+  mark in the database or a volume stays after a power cut and would then block the very
+  restore that is the way out. (Corrected after the re-review of PR #87:) a database session
+  held for the length of the pass does not have that flaw: `restore_install` already refuses
+  while any of `session_roles` holds one, and a session ends with its process, so a power cut
+  leaves nothing behind. That is the known cheap guard. It is not built yet because `entry`
+  (PID 1) holds no database password by design: the holder would be another child as `init`
+  (a phase that connects as one of `session_roles` and waits on its stdin), started before
+  the pass and ended after it, and the start must go on when it cannot connect. Until then
+  the documented `stop` is the guard.
 - **CLAUDE.md now says what the code does**: the restore and `placement.secure_vault` also
   hand trees to their owners (not only `apps.installer.ownership`), and in the two-container
   form the key step comes before the gate (it gives the vault to root and writes
