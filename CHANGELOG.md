@@ -7,7 +7,10 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
-Brievie in twee containers: `brievie` en het gewone `postgres:18`. Dit wordt versie 0.6.0.
+## [0.6.0] - 2026-12-02
+
+Brievie in twee containers: `brievie` en het gewone `postgres:18`, te installeren met één kort
+bestand.
 
 ### Voor je bijwerkt
 
@@ -58,6 +61,9 @@ Brievie in twee containers: `brievie` en het gewone `postgres:18`. Dit wordt ver
   pagina Van buiten bereikbaar.
 - `./brievie move` en `./brievie stop`.
 - Een serverbeheerder ziet een waarschuwing zolang oude kopieën van de sleutels kunnen bestaan.
+- Elke versie heeft het bestand voor twee containers als bijlage `brievie-compose.yml` op de
+  pagina van de versie op GitHub: één download, zonder git. Het noemt al het juiste
+  versienummer.
 
 ### Gewijzigd
 
@@ -65,6 +71,14 @@ Brievie in twee containers: `brievie` en het gewone `postgres:18`. Dit wordt ver
   openen.
 - De pagina Van buiten bereikbaar toont alleen nog wat is ingesteld (namen, vertrouwde adressen,
   webinterface aan of uit) en verwijst naar de uitleg op brievie.com.
+
+### Beveiliging
+
+- Brievie in twee containers is vóór deze versie vier keer extra gecontroleerd op
+  veiligheid. Alles wat die vier rondes vonden, is opgelost. Zo leest de `parser` één
+  bestand tegelijk, kan een bestand dat hij leest de `parser` niet stilleggen of andere
+  brieven inzien, en blijft lezen werken als een bestand iets in zijn map kapotmaakt. De
+  details staan in docs/DECISIONS.md.
 
 ## [0.5.0] - 2026-11-25
 
