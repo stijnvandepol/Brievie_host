@@ -2088,7 +2088,13 @@ jobs:
           $COMPOSE stop brievie
           $COMPOSE run --rm brievie ownership --legacy
           $COMPOSE down
-          ./brievie start
+          if ! ./brievie start; then
+            # What the old api says, without the line of the installation code.
+            $WRAPPER logs --no-color api migrate 2>&1 | grep -v Installatiecode | tail -n 80 || true
+            $WRAPPER exec -T api python -c "import urllib.request as u; print(u.urlopen(u.Request('http://127.0.0.1:8000/api/v1/health', headers={'Host': 'localhost'}), timeout=5).read()[:300])" 2>&1 | tail -n 20 || true
+            docker run --rm --user 0 --network none -v brievie_documents:/v:ro --entrypoint find brievie/backend:ci /v -maxdepth 2 -printf '%u:%g %m %p\n' | head -n 20 || true
+            exit 1
+          fi
           version=$(cat "$RUNNER_TEMP/version.txt")
           curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
             --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
