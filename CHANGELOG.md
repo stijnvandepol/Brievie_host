@@ -7,8 +7,35 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+Brievie in twee containers: `brievie` en het gewone `postgres:18`. Dit wordt versie 0.6.0.
+
 ### Voor je bijwerkt
 
+- **Brievie is nu twee containers.** Je installeert met één kort bestand,
+  `deploy/brievie/docker-compose.yml` (41 regels): plak het in je Docker-programma of typ
+  `docker compose up -d`. Uitleg: docs/SELFHOST.md, sectie 24. Op Synology, Portainer en
+  Unraid: **Niet getest**.
+- **Overstappen kost een paar minuten en je verliest niets.** Volumes, de certificaatautoriteit
+  (gekoppelde iPhones), de back-upplek en je gegevens blijven. Brievie maakt eerst een back-up
+  en verandert pas daarna iets. Hoe het moet: docs/SELFHOST.md, sectie 24a.
+  - Met het bestand met negen diensten: stop met `docker compose down` (**nooit `-v`**), neem
+    `deploy/brievie/docker-compose.move.yml` met het nieuwe versienummer en start met
+    `docker compose up -d --remove-orphans`. Na de eerste goede start kun je de vier oude
+    sleutelvolumes weghalen:
+    `docker volume rm brievie_secrets-api brievie_secrets-keeper brievie_secrets-init brievie_secrets-intake`.
+  - Met `./brievie`: werk bij naar 0.6.0, maak een back-up en typ `./brievie move`. Dat schrijft
+    het nieuwe bestand en zegt welke stappen je typt (`./brievie stop`, `import-keys`, starten).
+    Een externe back-upplek en de namen voor van buiten (VPN, tunnel, proxy) zet je er zelf in;
+    `move` noemt ze.
+- **`./brievie` en het bestand met negen diensten verdwijnen in de volgende versie.** Ze werken
+  in 0.6.0 nog. `./brievie start` en `./brievie update` zeggen dat; een update naar een versie
+  zonder `./brievie` wordt geweigerd voordat er iets verandert.
+- In het nieuwe bestand luistert Brievie binnen de container op 8080 en 8443. Op een Synology
+  gebruik je `"8080:8080", "8443:8443"` en `BRIEVIE_HTTPS_PORT: "8443"` (**Niet getest**).
+- Een geweigerde update zet de container niet uit: hij blijft aan, zonder diensten, en
+  `docker compose logs brievie` zegt waarom. Zet het oude versienummer terug en start opnieuw.
+- Je back-upmap blijft van uid 10001. Een scanmap koppel je als map aan `/scan`; alleen het
+  onderdeel `intake` krijgt de groep `BRIEVIE_SCAN_GID`.
 - **Brievie start geen tunnel meer.** Van buiten bereikbaar is nu je eigen keuze, buiten
   Brievie: een VPN (Tailscale), een eigen Cloudflare Tunnel (een eigen `cloudflared`-container)
   of je eigen reverse proxy. `BRIEVIE_TUNNEL_TOKEN`, `BRIEVIE_TUNNEL_TOKEN_FILE` en
@@ -20,8 +47,22 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 - Verzoeken voor `BRIEVIE_PUBLIC_HOSTNAME` blijven publiek: alleen de app, de webinterface dicht
   tenzij `BRIEVIE_PUBLIC_WEB=true` (dan met tweestapsverificatie), koppelen alleen thuis.
 
+### Toegevoegd
+
+- Het image `ghcr.io/stijnvandepol/brievie` (amd64 en arm64). Elk onderdeel draait als eigen
+  Linux-gebruiker, zonder extra rechten, op een alleen-lezen schijf. Elk onderdeel krijgt alleen
+  zijn eigen sleutels, in het geheugen.
+- Een apart onderdeel `parser` leest elk bestand van buiten (upload, scan, scanmap). Het heeft
+  geen sleutel en kan geen netwerkverbinding maken. Lukt dat afschermen niet op een server, dan
+  bewaart Brievie nieuwe post wel, maar leest die niet; een serverbeheerder ziet dat op de
+  pagina Van buiten bereikbaar.
+- `./brievie move` en `./brievie stop`.
+- Een serverbeheerder ziet een waarschuwing zolang oude kopieën van de sleutels kunnen bestaan.
+
 ### Gewijzigd
 
+- De api luistert niet meer op een netwerkpoort, alleen op een socket die alleen Caddy kan
+  openen.
 - De pagina Van buiten bereikbaar toont alleen nog wat is ingesteld (namen, vertrouwde adressen,
   webinterface aan of uit) en verwijst naar de uitleg op brievie.com.
 

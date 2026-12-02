@@ -67,3 +67,42 @@ def test_the_volume_names_are_those_of_the_nine_service_file() -> None:
 def test_the_old_role_names_are_entrys() -> None:
     assert legacy_keys.ROLES == ("api", "keeper", "init", "intake")
     assert Path("/legacy-keys") == legacy_keys.ROOT
+
+
+# --- moving, as SELFHOST tells it (plan T12) -----------------------------------------------
+
+SELFHOST = (ROOT / "docs" / "SELFHOST.md").read_text()
+MOVING = SELFHOST.split("\n## 24a. ", 1)[1].split("\n## ", 1)[0]
+
+
+def test_selfhost_shows_the_four_lines_of_the_moving_variant() -> None:
+    assert "deploy/brievie/docker-compose.move.yml" in MOVING
+    for line in MOVE.splitlines():
+        if "/legacy-keys/" in line:
+            assert line in MOVING, line
+    # And the volume names, or Compose refuses the four lines.
+    volumes = next(line for line in MOVE.splitlines() if line.startswith("volumes: "))
+    assert volumes in MOVING
+
+
+def test_selfhost_moves_a_nine_service_install_without_losing_data() -> None:
+    assert "**never `-v`**" in MOVING
+    # Both ways: the old containers are orphans of the new file, and the reverse.
+    assert MOVING.count("--remove-orphans") >= 2
+    assert "docker compose run --rm brievie ownership --legacy" in MOVING
+    assert MOVING.index("ownership --legacy") < MOVING.rindex("--remove-orphans")
+    removal = "docker volume rm " + " ".join(f"brievie_{name}" for name in NAMES)
+    assert removal in MOVING
+
+
+def test_selfhost_moves_a_wrapper_install() -> None:
+    for words in (
+        "./brievie move",
+        "./brievie stop",
+        "brievie import-keys /import/env",
+        "BRIEVIE_ADOPT_VERSION",
+        "pre-adopt-",
+        "BRIEVIE_BACKUP_REPOSITORY",
+        "BRIEVIE_PUBLIC_HOSTNAME",
+    ):
+        assert words in MOVING, words
