@@ -429,6 +429,51 @@ print(fd, fd0, environ, ptrace)
     expect("the parser's uid looking into the parser", looked, "EACCES EACCES EACCES EPERM")
     expect("the parser's environ is root's (undumpable)", os.stat(f"/proc/{pid}/environ").st_uid, 0)
 
+# One child at a time (PR #74 review, M1): two renders asked at once by the api's uid both
+# answer, and the parser never has more than one child meanwhile (sampled from /proc).
+import threading  # noqa: E402
+
+both: list[str] = []
+asking = threading.Thread(target=lambda: both.append(as_process("api", """
+import io, threading
+import pypdfium2
+from apps.intake import sandbox
+document = pypdfium2.PdfDocument.new()
+for _ in range(20):
+    document.new_page(595, 842)
+pdf = io.BytesIO()
+document.save(pdf)
+answers = []
+def render():
+    answers.append(len(sandbox.render(pdf.getvalue(), kind="pdf", max_pages=30, timeout=120)))
+threads = [threading.Thread(target=render) for _ in range(2)]
+for thread in threads:
+    thread.start()
+for thread in threads:
+    thread.join()
+print(" ".join(str(n) for n in sorted(answers)))
+""")))
+asking.start()
+most = 0
+while asking.is_alive():
+    children = 0
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit():
+            continue
+        try:
+            with open(f"/proc/{entry}/stat") as handle:
+                fields = handle.read().rsplit(")", 1)[1].split()
+        except OSError:
+            continue
+        if int(fields[1]) in pids:
+            children += 1
+    most = max(most, children)
+    time.sleep(0.02)
+asking.join()
+print("two renders at once:", both, "most children of the parser at a time:", most)
+expect("two renders at once", both, ["20 20"])
+expect("most children of the parser at a time", most, 1)
+
 # The api's uid (group parse) gets real answers: a count, a render and Tesseract's text.
 answers = as_process("api", """
 import io
