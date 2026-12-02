@@ -1994,10 +1994,15 @@ jobs:
           ./brievie stop
           test -z "$($WRAPPER ps -aq)"
           docker volume inspect brievie_pgdata brievie_documents brievie_backup-config brievie_caddy-authority > /dev/null
+      # From a worktree of the release, not the install: the wrapper checks out with umask
+      # 077, and an image of those files cannot be read by its own uids.
       - name: Build the images of the updated release to the tag of the CI override
+        env:
+          GOOD: ${{ steps.releases.outputs.good }}
         run: |
           set -euo pipefail
-          cd "$RUNNER_TEMP/install"
+          git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$GOOD" "v$GOOD"
+          cd "$RUNNER_TEMP/tree-$GOOD"
           docker build --file deploy/Dockerfile --tag brievie/backend:ci .
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
             --tag brievie/brievie:ci .
