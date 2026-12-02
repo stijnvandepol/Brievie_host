@@ -1397,9 +1397,27 @@ see a volume that is not mounted.
   ```
 
   and then put the old file back and start it with `docker compose up -d --remove-orphans`.
-- **After the migrations:** restore `pre-update-<version>` with the old file and the old version
-  (section 24, "The nine-service file", Updating). The old file fills the four key volumes
-  again; a later move with the moving variant empties them again.
+- **After the migrations began** (the move failed halfway: `docker compose logs brievie` says
+  "Het bijwerken is halverwege mislukt" and prints these lines with your version): there is no
+  two-container image of your old version, so you go back with the old file. With the new
+  file still in place, stop it and give the documents back to the old form's owner:
+
+  ```
+  docker compose stop brievie
+  docker compose run --rm brievie ownership --legacy
+  ```
+
+  Then put the old file with the old version back and restore the back-up the move made
+  (`update-backup` is the volume of that back-up; use your own back-up folder instead if you
+  set `BRIEVIE_BACKUP_DIR`):
+
+  ```
+  BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin python manage.py restore_install pre-update-<version> --replace
+  docker compose up -d --remove-orphans
+  ```
+
+  The old file fills the four key volumes again; a later move with the moving variant empties
+  them again.
 
 ### From a `./brievie` install
 

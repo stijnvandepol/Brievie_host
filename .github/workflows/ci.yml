@@ -1236,7 +1236,7 @@ jobs:
             --tag "brievie/backend:$installed" "$RUNNER_TEMP/tree-$installed"
           docker build --file "$RUNNER_TEMP/tree-$installed/deploy/Dockerfile.proxy" \
             --tag "brievie/proxy:$installed" "$RUNNER_TEMP/tree-$installed"
-          for version in $(sed -n -E 's/^(good|slow|bad)=//p' "$GITHUB_OUTPUT"); do
+          for version in $(sed -n -E 's/^(good|slow|bad|broken)=//p' "$GITHUB_OUTPUT"); do
             git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$version" "v$version"
             docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile" \
               --tag "brievie/backend:$version" "$RUNNER_TEMP/tree-$version"
@@ -1375,6 +1375,61 @@ jobs:
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
           test "$(frozen)" = 0
           test "$(sql "select version from updates_installedversion")" = "$INSTALLED"
+          # The old init-secrets filled the role volumes again from the vault.
+          test "$(key_copies)" = "$(cat "$RUNNER_TEMP/copies.txt")"
+          test "$(vault_digest)" = "$(cat "$RUNNER_TEMP/vault.sha")"
+      # Review of PR #74 (lifecycle M2): a first move whose migration fails after others were
+      # applied. No two-container image of the old version exists, so the printed way back is
+      # the old file's; every printed line is found in the log, then typed as printed.
+      - name: A first move that fails halfway prints the old form's way back
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.broken }}
+          BROKEN: ${{ steps.releases.outputs.broken }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/switch.sh"
+          $OLD down
+          $MOVE up -d --remove-orphans
+          .github/scripts/two-check.sh idle "$($MOVE ps -q brievie)" failed:migrate
+          $MOVE logs --no-color brievie | grep -v Installatiecode > "$RUNNER_TEMP/broken.log"
+          grep -F -A 12 'halverwege mislukt' "$RUNNER_TEMP/broken.log"
+          grep -qF "versie $INSTALLED" "$RUNNER_TEMP/broken.log"
+          for line in \
+            "  docker compose stop brievie" \
+            "  docker compose run --rm brievie ownership --legacy" \
+            "  BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin python manage.py restore_install pre-update-$BROKEN --replace" \
+            "  docker compose up -d --remove-orphans"; do
+            grep -qF -- "$line" "$RUNNER_TEMP/broken.log" || { echo "not printed: $line" >&2; exit 1; }
+          done
+          if grep -qF 'docker compose run --rm brievie restore_install' "$RUNNER_TEMP/broken.log"; then
+            echo "The two-container way back was printed for data of the old form." >&2
+            exit 1
+          fi
+          test "$(sql "select status from backup_backuprun where label = 'pre-update-$BROKEN'")" = succeeded
+          test "$(frozen)" = 1
+      - name: Take that way back, as printed, with the old file and number
+        env:
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+          BROKEN: ${{ steps.releases.outputs.broken }}
+        run: |
+          set -euo pipefail
+          . "$RUNNER_TEMP/switch.sh"
+          BRIEVIE_CI_TAG=$BROKEN $MOVE stop brievie
+          BRIEVIE_CI_TAG=$BROKEN $MOVE run --rm brievie ownership --legacy
+          test -z "$(not_old_owner documents)"
+          export BRIEVIE_CI_TAG=$INSTALLED
+          BRIEVIE_BACKUP_DIR=update-backup $OLD --profile admin run --rm admin python manage.py restore_install "pre-update-$BROKEN" --replace |
+            tee "$RUNNER_TEMP/broken-back.log"
+          grep -q 'Herstel gelukt' "$RUNNER_TEMP/broken-back.log"
+          $OLD up -d --remove-orphans --wait --wait-timeout 600
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$INSTALLED" '.server_version == $want'
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+          test "$(frozen)" = 0
+          test "$(sql "select version from updates_installedversion")" = "$INSTALLED"
+          test "$(sql "select count(*) from updates_serverupdate")" = 0
           # The old init-secrets filled the role volumes again from the vault.
           test "$(key_copies)" = "$(cat "$RUNNER_TEMP/copies.txt")"
           test "$(vault_digest)" = "$(cat "$RUNNER_TEMP/vault.sha")"

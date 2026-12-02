@@ -25,6 +25,7 @@ from apps.common.net import client_ip
 from apps.devices.models import Device
 from apps.installer import legacy_keys
 from apps.intake import sandbox
+from apps.updates import gate
 from apps.updates.models import ServerUpdate
 from apps.updates.release import ReleaseError, Version
 
@@ -34,7 +35,7 @@ EXTERNAL_ACCESS_DOCS_URL = "https://brievie.com/nl/install/#publieke-toegang"
 FIRST_APP_WITH_PUBLIC_ADDRESSES: tuple[int, ...] | None = None
 # The first release of the two-container form: an install whose update history holds an
 # older version may come from the nine-service form, whose role volumes held key copies.
-FIRST_TWO_CONTAINER_VERSION = "0.6.0"
+FIRST_TWO_CONTAINER_VERSION = gate.FIRST_TWO_CONTAINER_VERSION
 
 Level = Literal["ok", "warning", "problem"]
 Kind = Literal["home", "vpn", "public"]

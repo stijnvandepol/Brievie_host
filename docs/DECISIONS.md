@@ -4263,4 +4263,19 @@ medium and twelve low findings. What was decided, finding by finding:
   runs `./brievie update` to the next, moves, and asserts `pre-adopt-<next>` and an empty
   `_legacy_codes`; `update-releases.py` bumps the image line of the two-container files so
   `move` accepts the updated install.
+- **A failed first move prints the old file's way back** (lifecycle M2). After a migration
+  fails halfway, `way_back` printed the two-container restore "with the previous version";
+  for data of a version before `gate.FIRST_TWO_CONTAINER_VERSION` (0.6.0, moved here from
+  `apps.access.status`, which keeps the name) no two-container image of that version
+  exists, so the line could not be typed. Such data now gets the old form's way back,
+  `prepare.old_form_way_back`: with the new file `stop brievie` and `run --rm brievie
+  ownership --legacy` (the move had given the trees to the new users), then with the old
+  file the old `admin` restore of `pre-update-X.Y.Z` from `update-backup` and `up -d
+  --remove-orphans`. SELFHOST 24a holds the same lines (a test compares them). The version
+  is the criterion because it is what decides whether a two-container image exists; in CI
+  every throwaway release is 0.5.x, so `two-update` (two to two) now prints the old form's
+  lines too, which only it can reach. CI: `update-releases.py --layout two` adds a
+  `broken` release (the failing code, reachable from the installed one) and `two-switch`
+  moves into it from the nine-service form, finds every printed line in the log and types
+  them.
 

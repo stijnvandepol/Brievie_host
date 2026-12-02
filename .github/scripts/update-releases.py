@@ -20,9 +20,12 @@ With `--layout two` (job two-update, plan T7) a release sits between those two:
   container while it migrates; the failing release becomes vX.Y.(Z+3), on top of it.
   Its `min_upgrade_from` is the installed release, so the job two-switch (plan T9) can move
   to it straight from the nine-service form; the failing one stays a jump too large.
+- vX.Y.(Z+4) "broken": the failing release's code, but reachable from the installed one, so
+  two-switch moves straight from the nine-service form into a migration that fails after
+  others were applied, and takes the printed way back (review of PR #74, lifecycle M2).
 
-It prints `installed=`, `good=`, (`slow=`) and `bad=` lines for $GITHUB_OUTPUT. Nothing is
-pushed.
+It prints `installed=`, `good=`, (`slow=`), `bad=` (and `broken=`) lines for $GITHUB_OUTPUT.
+Nothing is pushed.
 """
 
 import json
@@ -152,13 +155,14 @@ def main(argv: list[str]) -> int:
         print("update-releases: no version in backend/pyproject.toml", file=sys.stderr)
         return 1
     major, minor, patch = (int(part) for part in match.groups())
-    names = ["installed", "good", *(["slow"] if layout == "two" else []), "bad"]
+    two = layout == "two"
+    names = ["installed", "good", *(["slow"] if two else []), "bad", *(["broken"] if two else [])]
     versions = {name: f"{major}.{minor}.{patch + step}" for step, name in enumerate(names)}
     git(source, "tag", f"v{versions['installed']}")
     previous = versions["installed"]
     for name in names[1:]:
-        migrations = {"good": (), "slow": (SLOW,), "bad": (OK, FAILS)}[name]
-        minimum = versions["installed"] if name == "slow" else previous
+        migrations = {"good": (), "slow": (SLOW,), "bad": (OK, FAILS), "broken": ()}[name]
+        minimum = versions["installed"] if name in ("slow", "broken") else previous
         release(source, previous, versions[name], migrations=migrations, minimum=minimum)
         previous = versions[name]
     print("\n".join(f"{name}={versions[name]}" for name in names))

@@ -31,8 +31,15 @@ from apps.installer.database import (
     Passwords,
     ensure_roles_and_database,
 )
-from apps.installer.restore_install import LAYOUT_TWO, restore_commands
+from apps.installer.restore_install import (
+    COMMAND_TWO,
+    LAYOUT_TWO,
+    START_COMMAND,
+    STOP_COMMAND_TWO,
+    restore_commands,
+)
 from apps.installer.state import FAILED, OUTCOME, READY, REFUSED, StateFile
+from apps.updates import gate
 from apps.updates.gate import GateDecision, decide_start, reason_code
 from apps.updates.release import Decision, Release, Version, refusal_message
 
@@ -193,10 +200,44 @@ def _installed_version(conn: Connection) -> tuple[Version | None, bool]:
     return None, False
 
 
-def way_back(image: Version, label: str = "", layout: str = "services") -> str:
+def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
+    """The way back of a first move whose migration failed (docs/SELFHOST.md 24a): what to
+    type with the new file in place (stop, and give the trees back to the old form's
+    owners), then with the old file back (its restore, and the start without the new
+    container)."""
+    restore = restore_commands(label, layout="services")[1]
+    legacy = f"{COMMAND_TWO} brievie ownership --legacy"
+    return [STOP_COMMAND_TWO, legacy], [restore, f"{START_COMMAND} --remove-orphans"]
+
+
+def way_back(
+    image: Version,
+    label: str = "",
+    layout: str = "services",
+    installed: Version | None = None,
+) -> str:
     """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md, of
-    the running layout."""
-    lines = restore_commands(label or f"pre-update-{image}", layout=layout)
+    the running layout. Data of a version before the two-container form (`installed`) has
+    no image of that version in two containers: its way back is the old file."""
+    label = label or f"pre-update-{image}"
+    first = Version.parse(gate.FIRST_TWO_CONTAINER_VERSION)
+    if layout == LAYOUT_TWO and installed is not None and installed < first:
+        now, then = old_form_way_back(label)
+        return _(
+            "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, "
+            "van vóór Brievie in twee containers; die versie bestaat niet in twee containers. "
+            "Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way "
+            "back). Typ eerst, met het nieuwe bestand:\n%(now)s\n"
+            "Zet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n"
+            "%(then)s\n"
+            "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats "
+            "van update-backup."
+        ) % {
+            "installed": installed,
+            "now": "\n".join(f"  {line}" for line in now),
+            "then": "\n".join(f"  {line}" for line in then),
+        }
+    lines = restore_commands(label, layout=layout)
     commands = "\n".join(f"  {line}" for line in lines)
     if layout == LAYOUT_TWO:
         return _(
@@ -401,7 +442,7 @@ def _finish(
             deps.complain(
                 _("Het bijwerken is halverwege mislukt.")
                 + " "
-                + way_back(deps.image, label, deps.layout)
+                + way_back(deps.image, label, deps.layout, installed)
             )
         else:
             freeze.thaw(deps.connect, deps.names)
@@ -411,7 +452,7 @@ def _finish(
         deps.complain(
             _("Het bijwerken is halverwege mislukt.")
             + " "
-            + way_back(deps.image, label, deps.layout)
+            + way_back(deps.image, label, deps.layout, installed)
         )
         return 1
     try:

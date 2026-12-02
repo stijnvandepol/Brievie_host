@@ -18,6 +18,9 @@ from apps.updates.release import Release, Version
 # volume; release-check.py compares each file with the set of its layout.
 ACCEPTED_REVISIONS: dict[str, frozenset[int]] = {"services": frozenset({1}), "two": frozenset({2})}
 DEFAULT_LAYOUT = "services"
+# The first release with the two-container image: data of an older version came from the
+# nine-service form or `./brievie`, and no two-container image of its version exists.
+FIRST_TWO_CONTAINER_VERSION = "0.6.0"
 
 
 def layout_of(text: str) -> str:
