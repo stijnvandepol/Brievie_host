@@ -13,7 +13,7 @@ import socket
 import stat
 import struct
 import time
-from collections.abc import Mapping
+from collections.abc import Callable, Mapping
 
 from apps import parser
 from apps.common import ids
@@ -98,9 +98,13 @@ def ask(
 _WORDS = frozenset({parser.READY, parser.UNFILTERED, parser.UNAVAILABLE})
 
 
-def state(path: str | None = None, *, owner: int = ids.PARSER) -> str:
+def state(
+    path: str | None = None, *, owner: int = ids.PARSER, now: Callable[[], float] = time.time
+) -> str:
     """What the parser wrote about itself: `apps.parser.READY`, `UNFILTERED` or
-    `UNAVAILABLE`, else `""` (not started yet, not this form, or anything else).
+    `UNAVAILABLE`, else `""` (not started yet, not this form, or anything else). A word the
+    server has not written again for `parser.STALE` seconds reads as `UNAVAILABLE`: the
+    server was stopped or hangs (re-review of PR #74, N1).
 
     The parser owns the directory, so a child taken over by a file could put a link to a
     key the api may read there (review of PR #74, runtime L3): the name is opened without
@@ -119,4 +123,8 @@ def state(path: str | None = None, *, owner: int = ids.PARSER) -> str:
         return ""
     finally:
         os.close(descriptor)
-    return word if word in _WORDS else ""
+    if word not in _WORDS:
+        return ""
+    if now() - found.st_mtime > parser.STALE:
+        return parser.UNAVAILABLE
+    return word

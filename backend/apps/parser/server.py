@@ -60,6 +60,11 @@ SEND_WAIT = 30.0
 TIMEOUT_MAX = 3600.0
 PAGES_MAX = 1000
 _LENGTH = struct.Struct(">I")
+# The state file is written again every BEAT seconds while the server serves; the api reads
+# a word older than `parser.STALE` as unavailable: a server that was stopped or hangs is no
+# longer `ready` (re-review of PR #74, N1). The loop blocks at most
+# `2 * HEADER_WAIT + SEND_WAIT` between two beats.
+BEAT = 20.0
 # After the socket could not be bound: unavailable, then exit after this wait so s6 tries
 # again, rather than a failing start every second (N2).
 RETRY_WAIT = 60.0
@@ -318,19 +323,26 @@ def serve(
     run: Launch = launch,
     ready: Callable[[], None] = lambda: None,
     stop: Callable[[], bool] = lambda: False,
+    beat: Callable[[], None] | None = None,
 ) -> None:
     """Serves until `stop()` says so (never, in the service). The process is made
     undumpable first; `deny("unix_only")` comes before the bind; it raises `NoSocketError`
-    when the kernel refuses the filter and `ListenError` when it cannot bind."""
+    when the kernel refuses the filter and `ListenError` when it cannot bind. `beat` (by
+    default `ready` again) runs every `BEAT` seconds while it serves."""
     hardening.forbid_inspection()
     deny("unix_only")
     listener = _listen(socket_path, backlog)
     bound = os.lstat(socket_path)
     ready()
+    beat = beat or ready
+    last_beat = time.monotonic()
     jobs: dict[int, _Job] = {}
     poller = select.poll()
     try:
         while not stop():
+            if time.monotonic() - last_beat >= BEAT:
+                beat()
+                last_beat = time.monotonic()
             if not _still_ours(socket_path, bound):
                 # Its name was removed or replaced (the directory is the parser's own, so a
                 # child taken over by a file can): nobody reaches this listener any more.

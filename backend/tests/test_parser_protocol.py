@@ -5,8 +5,10 @@ On Linux the server and its children run under the real socket filter."""
 import json
 import logging
 import os
+import signal
 import socket
 import struct
+import subprocess
 import sys
 import threading
 import time
@@ -20,7 +22,7 @@ from apps import parser
 from apps.common import ids, nosocket
 from apps.intake import sandbox
 from apps.intake.sandbox import IsolationError, ParserUnavailableError
-from apps.parser import client, server
+from apps.parser import client, server, sweep
 from tests import parser_support
 from tests.intake_fixtures import make_pdf
 
@@ -281,6 +283,17 @@ def test_a_child_cannot_look_into_the_server(tmp_path: Path) -> None:
     assert answer["ptrace"] == "EPERM"
 
 
+@pytest.mark.skipif(not parser_support.FILTERED, reason="the filter exists on Linux only")
+def test_a_child_cannot_signal_or_limit_its_server(tmp_path: Path) -> None:
+    """Re-review of PR #74, N1: a child may not end or stop the server that enforces its
+    timeout (signal 0 to it, or to its own group), nor set the server's limits; the server
+    still answers afterwards."""
+    with parser_support.start(tmp_path / "p.sock", "signal_parent") as path:
+        answer = ask(path, b"")
+        assert answer == {"ok": True, "kill": "EPERM", "killpg": "EPERM", "prlimit": "EPERM"}
+        assert ask(path, b"")["ok"] is True
+
+
 def test_a_child_that_leaves_its_group_is_still_killed_at_the_timeout(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -446,6 +459,52 @@ def test_a_filter_refused_at_serving_is_unavailable(tmp_path: Path) -> None:
     assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNAVAILABLE
 
 
+def test_a_serving_server_writes_its_state_again(tmp_path: Path) -> None:
+    """The beat (N1): while it serves, the server writes its state again, so a stopped one
+    goes stale."""
+    beats = tmp_path / "beats"
+    code = (
+        f"import sys; sys.path.insert(0, {str(parser_support.BACKEND)!r});"
+        " from tests.parser_support import main_beating;"
+        f" main_beating({str(tmp_path / 'p.sock')!r}, {str(beats)!r})"
+    )
+    process = subprocess.Popen(  # noqa: S603 (our interpreter, a fixed program)
+        [sys.executable, "-c", code], env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")}
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if beats.exists() and len(beats.read_text().splitlines()) >= 3:
+                break
+            time.sleep(0.1)
+        assert beats.exists()
+        assert len(beats.read_text().splitlines()) >= 3
+    finally:
+        process.kill()
+        process.wait()
+
+
+def test_a_state_not_written_again_reads_as_unavailable(tmp_path: Path) -> None:
+    """A server that was stopped (SIGSTOP) or hangs no longer beats: its `ready` goes stale
+    and the status page then says the parser is unavailable (N1)."""
+    state = tmp_path / "state"
+    server.write_state(parser.READY, state)
+    written = state.stat().st_mtime
+
+    def at(seconds: float) -> float:
+        return written + seconds
+
+    assert client.state(str(state), owner=os.getuid(), now=lambda: at(10)) == parser.READY
+    assert client.state(str(state), owner=os.getuid(), now=lambda: at(parser.STALE + 1)) == (
+        parser.UNAVAILABLE
+    )
+    server.write_state(parser.UNFILTERED, state)
+    later = state.stat().st_mtime + parser.STALE + 1
+    assert client.state(str(state), owner=os.getuid(), now=lambda: later) == parser.UNAVAILABLE
+    assert server.BEAT * 3 < parser.STALE
+    assert 2 * server.HEADER_WAIT + server.SEND_WAIT + server.BEAT < parser.STALE
+
+
 def test_no_state_file_reads_as_nothing(tmp_path: Path) -> None:
     assert client.state(str(tmp_path / "missing"), owner=os.getuid()) == ""
 
@@ -571,3 +630,70 @@ def test_a_server_whose_socket_name_points_elsewhere_stops(tmp_path: Path) -> No
             assert process.poll() is not None
         finally:
             other.close()
+
+
+# --- the sweep before every start (re-review of PR #74, N1) -------------------------------
+
+
+def _process(proc: Path, pid: int, uids: str, state: str = "S (sleeping)") -> None:
+    folder = proc / str(pid)
+    folder.mkdir()
+    (folder / "status").write_text(f"Name:\tx\nState:\t{state}\nUid:\t{uids}\nGid:\t1 1 1 1\n")
+
+
+def test_the_sweep_finds_every_process_of_the_parsers_uid_but_zombies(tmp_path: Path) -> None:
+    uid = ids.PARSER
+    _process(tmp_path, 1, "0\t0\t0\t0")
+    _process(tmp_path, 40, f"{uid}\t{uid}\t{uid}\t{uid}")
+    _process(tmp_path, 41, f"{uid}\t{uid}\t{uid}\t{uid}", "T (stopped)")
+    _process(tmp_path, 42, f"{ids.API}\t{ids.API}\t{uid}\t{ids.API}")  # a saved uid counts
+    _process(tmp_path, 43, f"{uid}\t{uid}\t{uid}\t{uid}", "Z (zombie)")
+    _process(tmp_path, 44, f"{ids.API}\t{ids.API}\t{ids.API}\t{ids.API}")
+    (tmp_path / "self").mkdir()
+
+    assert sweep.strays(uid, proc=tmp_path, own=99) == [40, 41, 42]
+    assert sweep.strays(uid, proc=tmp_path, own=40) == [41, 42]
+
+
+def test_the_sweep_kills_until_none_is_left(tmp_path: Path) -> None:
+    uid = ids.PARSER
+    _process(tmp_path, 40, f"{uid}\t{uid}\t{uid}\t{uid}")
+    _process(tmp_path, 41, f"{uid}\t{uid}\t{uid}\t{uid}", "T (stopped)")
+    _process(tmp_path, 44, f"{ids.API}\t{ids.API}\t{ids.API}\t{ids.API}")
+    sent: list[tuple[int, int]] = []
+
+    def kill(pid: int, number: int) -> None:
+        sent.append((pid, number))
+        for entry in (tmp_path / str(pid)).iterdir():
+            entry.unlink()
+        (tmp_path / str(pid)).rmdir()
+
+    ended, left = sweep.end_strays(uid, proc=tmp_path, kill=kill, pause=lambda _s: None)
+
+    assert (ended, left) == (2, [])
+    assert sent == [(40, signal.SIGKILL), (41, signal.SIGKILL)]
+    assert (tmp_path / "44").exists()
+
+
+def test_the_sweep_gives_up_at_its_deadline_and_says_who_is_left(tmp_path: Path) -> None:
+    uid = ids.PARSER
+    _process(tmp_path, 40, f"{uid}\t{uid}\t{uid}\t{uid}")
+    clock = iter([0.0, 1.0, 10.0])
+
+    ended, left = sweep.end_strays(
+        uid,
+        proc=tmp_path,
+        kill=lambda _pid, _number: None,
+        clock=lambda: next(clock),
+        pause=lambda _s: None,
+        deadline=5.0,
+    )
+
+    assert (ended, left) == (1, [40])
+
+
+def test_the_sweep_never_touches_root_and_refuses_off_the_image() -> None:
+    with pytest.raises(ValueError, match="root"):
+        sweep.end_strays(0)
+    if sys.platform != "linux" or os.geteuid() != 0:
+        assert sweep.main() == 2

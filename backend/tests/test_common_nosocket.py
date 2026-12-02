@@ -40,7 +40,7 @@ def _test_role_is_subject_to_rls() -> None:
     """Overrides the suite's session check: no database is used here."""
 
 
-def run(program: list[Instruction], nr: int, arch: int, arg0: int = 0) -> int:
+def run(program: list[Instruction], nr: int, arch: int, arg0: int = 0, arg1: int = 0) -> int:
     """A classic-BPF interpreter for the few instructions the filter uses: what the kernel
     would return for this call."""
     index = 0
@@ -48,7 +48,7 @@ def run(program: list[Instruction], nr: int, arch: int, arg0: int = 0) -> int:
     while True:
         code, jt, jf, k = program[index]
         if code == BPF_ABS_LOAD:
-            accumulator = {0: nr, 4: arch, 16: arg0}[k]
+            accumulator = {0: nr, 4: arch, 16: arg0, 24: arg1}[k]
             index += 1
         elif code == BPF_JEQ:
             index += 1 + (jt if accumulator == k else jf)
@@ -130,6 +130,64 @@ def test_both_modes_refuse_looking_into_another_process(mode: nosocket.Mode, mac
     for nr in INSPECTION[machine]:
         assert nr in compared(program)
         assert run(program, nr, arch) == RET_EPERM
+
+
+# Linux v6.12, the same tables: kill, tkill, tgkill, rt_sigqueueinfo, rt_tgsigqueueinfo,
+# pidfd_send_signal; then prlimit64 and fcntl.
+SIGNALS = {"x86_64": (62, 200, 234, 129, 297, 424), "aarch64": (129, 130, 131, 138, 240, 424)}
+PRLIMIT64 = {"x86_64": 302, "aarch64": 261}
+FCNTL = {"x86_64": 72, "aarch64": 25}
+
+
+def arch_of(machine: str) -> int:
+    return AUDIT_ARCH_X86_64 if machine == "x86_64" else AUDIT_ARCH_AARCH64
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_the_child_may_not_send_a_signal(machine: str) -> None:
+    """A parser child taken over by a file may not end or stop its server, nor any other
+    process of its uid (re-review of PR #74, N1), whatever pid it names: its own group (0)
+    and every process it may signal (-1) included."""
+    program = nosocket.program("all", machine)
+
+    for nr in SIGNALS[machine]:
+        assert nr in compared(program)
+        for pid in (0, 1, 4242, 0xFFFFFFFF):
+            assert run(program, nr, arch_of(machine), arg0=pid) == RET_EPERM
+
+
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_the_server_may_still_kill_its_children(machine: str) -> None:
+    program = nosocket.program("unix_only", machine)
+
+    for nr in SIGNALS[machine]:
+        assert run(program, nr, arch_of(machine), arg0=4242) == RET_ALLOW
+
+
+@pytest.mark.parametrize("mode", ["all", "unix_only"])
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_prlimit64_only_on_the_process_itself(mode: nosocket.Mode, machine: str) -> None:
+    """`prlimit64` checks uid and gid only, so `RLIMIT_CPU` 0 on the server would end it;
+    pid 0 (the C library's own `setrlimit`, which the children use) stays allowed."""
+    program = nosocket.program(mode, machine)
+
+    assert run(program, PRLIMIT64[machine], arch_of(machine), arg0=0) == RET_ALLOW
+    for pid in (1, 4242, 0xFFFFFFFF):
+        assert run(program, PRLIMIT64[machine], arch_of(machine), arg0=pid) == RET_EPERM
+
+
+@pytest.mark.parametrize("mode", ["all", "unix_only"])
+@pytest.mark.parametrize("machine", ["x86_64", "aarch64"])
+def test_fcntl_may_not_set_a_signal_owner(mode: nosocket.Mode, machine: str) -> None:
+    """`F_SETOWN`/`F_SETOWN_EX` would let a descriptor's SIGIO (any signal, with `F_SETSIG`)
+    reach another process; every other command stays allowed."""
+    program = nosocket.program(mode, machine)
+    nr = FCNTL[machine]
+
+    assert run(program, nr, arch_of(machine), arg0=3, arg1=nosocket.F_SETOWN) == RET_EPERM
+    assert run(program, nr, arch_of(machine), arg0=3, arg1=nosocket.F_SETOWN_EX) == RET_EPERM
+    for command in (0, 1, 2, 3, 4, 1030):  # F_DUPFD, F_GETFD, F_SETFD, F_GETFL, F_SETFL, ...
+        assert run(program, nr, arch_of(machine), arg0=3, arg1=command) == RET_ALLOW
 
 
 @pytest.mark.parametrize(("machine", "socket_nr"), [("x86_64", 41), ("aarch64", 198)])
@@ -287,6 +345,54 @@ def test_all_refuses_ptrace_and_reading_another_process() -> None:
 def test_without_the_filter_the_inspection_calls_are_not_eperm() -> None:
     """The selftest's probes would pass by accident if an unfiltered call said EPERM."""
     assert in_child(lambda: nosocket._inspection_allowed() == list(nosocket.INSPECTION_CALLS))
+
+
+@linux_only
+def test_all_refuses_every_signal_and_foreign_limit_but_keeps_its_own() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("all")
+        return nosocket._signalling_allowed() == [] and nosocket._own_limits_work()
+
+    assert in_child(check)
+
+
+@linux_only
+def test_all_cannot_signal_its_parent() -> None:
+    """The real case of N1: a filtered child sends its parent signal 0 (no harm), refused."""
+    parent = os.getpid()
+
+    def check() -> bool:
+        nosocket.deny_sockets("all")
+        try:
+            os.kill(parent, 0)
+        except PermissionError:
+            return True
+        return False
+
+    assert in_child(check)
+
+    # Without the filter the same call is allowed, so the refusal above is the filter's.
+    def unfiltered() -> bool:
+        os.kill(parent, 0)
+        return True
+
+    assert in_child(unfiltered)
+
+
+@linux_only
+def test_unix_only_keeps_signals_and_its_own_limits() -> None:
+    def check() -> bool:
+        nosocket.deny_sockets("unix_only")
+        allowed = nosocket._signalling_allowed()
+        return allowed == list(nosocket.SIGNAL_CALLS) and nosocket._own_limits_work()
+
+    assert in_child(check)
+
+
+@linux_only
+def test_without_the_filter_the_signal_probes_are_not_eperm() -> None:
+    expected = [*nosocket.SIGNAL_CALLS, "prlimit64", "fcntl_setown"]
+    assert in_child(lambda: nosocket._signalling_allowed() == expected)
 
 
 def test_deny_sockets_raises_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:

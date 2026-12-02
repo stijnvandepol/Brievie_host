@@ -4408,3 +4408,27 @@ medium and twelve low findings. What was decided, finding by finding:
   works whatever it holds) and removes it without following a link; a bind that still fails
   writes `unavailable`, logs one line and exits after a minute, so s6 tries again instead of
   a failing start every second.
+- **A parser child can no longer outlive its server** (N1). Child and server share uid
+  `parser`, so a hijacked child could `kill(getppid(), SIGKILL)` (or `SIGSTOP`), survive as
+  an orphan of PID 1 and look into every later request's child from `/proc`. Four layers:
+  (1) the sweep, which carries the guarantee: the parser's run script runs
+  `deploy/brievie/parser-sweep` as root before `run-as`, which ends every other process of
+  the parser's uid (any of its four uids; a zombie counts as gone) and does not start the
+  server while one remains (`apps.parser.sweep`); (2) the children's filter (`all`) refuses
+  `kill`, `tkill`, `tgkill`, `rt_sigqueueinfo`, `rt_tgsigqueueinfo` and `pidfd_send_signal`
+  whatever pid they name, and both modes refuse `prlimit64` on another pid (it checks uid and
+  gid only, so `RLIMIT_CPU` 0 would end the server; pid 0 stays allowed for `setrlimit`) and
+  `fcntl` `F_SETOWN`/`F_SETOWN_EX` (a descriptor's SIGIO, with `F_SETSIG` any signal, to
+  another process). Numbers checked against Linux v6.12's `syscall_64.tbl` and
+  `asm-generic/unistd.h`; the selftest also goes through Python's wrappers, so a wrong table
+  number would show. Ruling on "both modes": the kill family is refused in `all` only, as the
+  server (`unix_only`) kills its own children; its children run both programs. (3) Children
+  are undumpable before they handle data: `parsers.py` sets the flag before it imports PDFium
+  and Pillow, and Tesseract is `0711` in the image (an exec of a file its uid cannot read
+  leaves the process undumpable; sampled in `two-check.sh parser`); the server's script sets
+  the flag before it imports `apps.parser.server`. (4) The server writes its state again
+  every 20 s; the api reads a word older than 120 s as `unavailable`, so a stopped or hanging
+  server no longer shows as `ready`. CI (`two-check.sh parser`): signal 0 from a filtered
+  process of the parser's uid to the server is refused (and allowed without the filter), a
+  stray process of that uid is ended by SIGKILL when the parser starts again, and the
+  restarted parser answers.

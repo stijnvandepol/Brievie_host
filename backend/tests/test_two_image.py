@@ -326,6 +326,34 @@ def test_the_parser_is_a_service_under_its_own_uid() -> None:
     assert ids.PROCESSES["parser"].groups == ()
 
 
+def test_the_parser_starts_only_after_every_leftover_of_its_uid_is_gone() -> None:
+    """Re-review of PR #74, N1: as root, before `run-as` drops, the run script ends every
+    process of the parser's uid (a child that outlived its server); `-e` stops the start
+    when one remains."""
+    run = (BRIEVIE / "s6-rc.d" / "parser" / "run").read_text()
+    lines = [line for line in run.splitlines() if line and line[0] != "#"]
+    assert run.startswith("#!/bin/sh -e\n")
+    assert lines == [
+        "/app/deploy/brievie/parser-sweep",
+        "exec /app/deploy/brievie/run-as parser /app/deploy/brievie/parser",
+    ]
+    sweeper = BRIEVIE / "parser-sweep"
+    assert sweeper.stat().st_mode & 0o111
+    text = sweeper.read_text()
+    assert text.startswith("#!/opt/venv/bin/python -I\n")
+    assert "from apps.parser.sweep import main" in text
+
+
+def test_the_parser_is_undumpable_before_it_imports_pdfium() -> None:
+    text = (BRIEVIE / "parser").read_text()
+    assert text.index("hardening.forbid_inspection()") < text.index("from apps.parser.server")
+
+
+def test_tesseract_runs_but_cannot_be_read_by_the_services() -> None:
+    """An exec of a file its uid cannot read leaves Tesseract undumpable (N1)."""
+    assert "RUN chmod 0711 /usr/bin/tesseract" in DOCKERFILE
+
+
 def test_the_parser_script_runs_the_server_under_python_minus_i() -> None:
     script = BRIEVIE / "parser"
     text = script.read_text()

@@ -32,3 +32,6 @@ REFUSED = b"\x00"
 READY = "ready"
 UNFILTERED = "unfiltered"
 UNAVAILABLE = "unavailable"
+# The server writes `STATE` again every `server.BEAT` seconds; a word older than this is read
+# as `UNAVAILABLE` (a stopped or hanging server, re-review of PR #74, N1).
+STALE = 120.0
