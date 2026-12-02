@@ -66,6 +66,8 @@ function checkText(code: string): string {
       return t`Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets.`;
     case "parser_unfiltered":
       return t`Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels.`;
+    case "own_addresses_unknown":
+      return t`Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen.`;
     case "old_key_copies":
       return t`Er kunnen nog oude kopieën van je sleutels in Docker-volumes staan. Lees in de handleiding hoe je ze verwijdert.`;
     default:

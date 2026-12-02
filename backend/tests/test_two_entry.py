@@ -91,6 +91,9 @@ class Recorder:
         def socket_directories() -> None:
             self.calls.append("socket_directories")
 
+        def addresses_flag() -> None:
+            self.calls.append("addresses_flag")
+
         def settings_copy(environ: Mapping[str, str]) -> None:
             self.calls.append("settings_copy")
 
@@ -139,6 +142,7 @@ class Recorder:
             key_step=key_step,
             write_environments=write_environments,
             socket_directories=socket_directories,
+            addresses_flag=addresses_flag,
             settings_copy=settings_copy,
             write_state=write_state,
             say=say,
@@ -183,6 +187,7 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
         "settings_copy",
         "write_environments",
         "socket_directories",
+        "addresses_flag",
         "write_state",
         "drop_capabilities",
         f"exec:{entry.SUPERVISOR}",
@@ -965,9 +970,55 @@ def test_unreadable_own_addresses_make_every_source_public(
     logged = capsys.readouterr().err.strip().splitlines()
     assert logged == [
         "brievie entry: the container's own addresses could not be read (EACCES); every"
-        " source is treated as public until the next start"
+        " source is treated as public, at every start until /proc/net can be read again:"
+        " home devices cannot pair (the status page says so)"
     ]
     assert entry.local_addresses(lambda: ["172.18.0.3"]) == "127.0.0.0/8 ::1/128 172.18.0.3/32"
+
+
+def test_the_address_flag_tells_the_api_while_the_fallback_applies(tmp_path: Path) -> None:
+    """Re-review of PR #88, N9: the fallback holds at every start until /proc/net can be
+    read again, and the admin is told on the status page, not only in the container log.
+    Entry publishes `addresses-unknown` beside `legacy-wiped` while it applies."""
+    flags = tmp_path / "flags"
+
+    def unreadable() -> list[str]:
+        raise entry.AddressesUnknownError("EACCES")
+
+    entry.addresses_flag_step(read=unreadable, flags=flags)
+    flag = flags / legacy_keys.ADDRESSES_UNKNOWN
+    assert flag.is_file()
+    assert not flag.is_symlink()
+    assert flag.stat().st_mode & 0o777 == 0o644
+    assert legacy_keys.flag_is_set(flag)
+    # Written again at the next start: nothing changes.
+    entry.addresses_flag_step(read=unreadable, flags=flags)
+    assert legacy_keys.flag_is_set(flag)
+    # Readable again: the flag goes.
+    entry.addresses_flag_step(read=lambda: ["172.18.0.3"], flags=flags)
+    assert not flag.exists()
+    entry.addresses_flag_step(read=lambda: ["172.18.0.3"], flags=flags)
+    assert not flag.exists()
+
+
+def test_an_address_flag_that_cannot_be_written_never_stops_the_start(
+    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+) -> None:
+    planted = tmp_path / "flags"
+    planted.write_text("not a directory")
+
+    def unreadable() -> list[str]:
+        raise entry.AddressesUnknownError("EACCES")
+
+    capsys.readouterr()
+    entry.addresses_flag_step(read=unreadable, flags=planted)
+    logged = capsys.readouterr().err.strip().splitlines()
+    assert len(logged) == 1
+    assert logged[0].startswith("brievie entry: the address flag not written (")
+
+
+def test_the_address_flag_is_where_the_api_reads_it() -> None:
+    assert Path("/run/brievie/flags/addresses-unknown") == legacy_keys.ADDRESSES_UNKNOWN_FLAG
 
 
 def test_caddy_gets_the_defaults_of_the_nine_service_file() -> None:

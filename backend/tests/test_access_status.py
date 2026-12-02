@@ -410,3 +410,48 @@ def test_the_flag_is_read_where_entry_publishes_it() -> None:
     from apps.installer import legacy_keys
 
     assert Path("/run/brievie/flags/legacy-wiped") == legacy_keys.FLAG
+
+
+# --- own addresses that could not be read (re-review of PR #88, N9) -------------------------
+
+
+def addresses_codes(*, unknown: bool) -> list[str]:
+    found = external_access_status(
+        request(),
+        app_versions=list,
+        admin_without_factor=lambda: False,
+        parser_state=lambda: "ready",
+        update_history=list,
+        addresses_unknown=lambda: unknown,
+    )
+    return [check.code for check in found.checks]
+
+
+def test_unreadable_own_addresses_are_a_check_in_the_two_container_form(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Where /proc/net cannot be read every source is public at every start: home devices
+    cannot pair, and with the web off outside the home has no web either. The admin is told
+    while entry's flag is there."""
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "two")
+    assert addresses_codes(unknown=True) == ["own_addresses_unknown"]
+    assert addresses_codes(unknown=False) == []
+
+
+def test_the_nine_service_form_has_no_address_check(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    assert addresses_codes(unknown=True) == []
+
+
+def test_the_address_check_is_a_problem() -> None:
+    assert status.CHECK_LEVELS["own_addresses_unknown"] == "problem"
+
+
+def test_the_address_flag_is_read_where_entry_publishes_it(tmp_path: Path) -> None:
+    from apps.installer import legacy_keys
+
+    assert Path("/run/brievie/flags/addresses-unknown") == legacy_keys.ADDRESSES_UNKNOWN_FLAG
+    flag = tmp_path / "addresses-unknown"
+    assert not legacy_keys.flag_is_set(flag)
+    flag.write_bytes(b"")
+    assert legacy_keys.flag_is_set(flag)

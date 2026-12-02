@@ -109,7 +109,9 @@ def state(
     The parser owns the directory, so a child taken over by a file could put a link to a
     key the api may read there (review of PR #74, runtime L3): the name is opened without
     following a link, must be a regular file of the parser's uid, and only one of the three
-    words is ever returned."""
+    words is ever returned. A time after now is stale too: a child could otherwise date the
+    file in a far year, and a server stopped then would read `ready` for ever (re-review of
+    PR #88, N10)."""
     try:
         descriptor = os.open(path or parser.STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
     except OSError:
@@ -125,6 +127,7 @@ def state(
         os.close(descriptor)
     if word not in _WORDS:
         return ""
-    if now() - found.st_mtime > parser.STALE:
+    age = now() - found.st_mtime
+    if age < 0 or age > parser.STALE:
         return parser.UNAVAILABLE
     return word

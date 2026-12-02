@@ -2,9 +2,11 @@
 process of its own (`tests.parser_support`) with a fake parser function or the real launch.
 On Linux the server and its children run under the real socket filter."""
 
+import contextlib
 import json
 import logging
 import os
+import shutil
 import signal
 import socket
 import struct
@@ -505,6 +507,20 @@ def test_a_state_not_written_again_reads_as_unavailable(tmp_path: Path) -> None:
     assert 2 * server.HEADER_WAIT + server.SEND_WAIT + server.BEAT < parser.STALE
 
 
+def test_a_state_written_in_the_future_reads_as_unavailable(tmp_path: Path) -> None:
+    """A child could set the state file's time to a far year; were the server then to stop,
+    `ready` would never go stale (re-review of PR #88, N10). A time after now is stale."""
+    state = tmp_path / "state"
+    server.write_state(parser.READY, state)
+    now = time.time()
+    os.utime(state, (now + 10 * 365 * 86400, now + 10 * 365 * 86400))
+    assert client.state(str(state), owner=os.getuid(), now=lambda: now) == parser.UNAVAILABLE
+    os.utime(state, (now + 60, now + 60))
+    assert client.state(str(state), owner=os.getuid(), now=lambda: now) == parser.UNAVAILABLE
+    os.utime(state, (now - 1, now - 1))
+    assert client.state(str(state), owner=os.getuid(), now=lambda: now) == parser.READY
+
+
 def test_no_state_file_reads_as_nothing(tmp_path: Path) -> None:
     assert client.state(str(tmp_path / "missing"), owner=os.getuid()) == ""
 
@@ -632,13 +648,175 @@ def test_a_server_whose_socket_name_points_elsewhere_stops(tmp_path: Path) -> No
             other.close()
 
 
+# --- the state file in the parser's own directory (re-review of PR #88, N7) ---------------
+
+
+def test_a_failing_beat_is_said_once_and_the_server_serves_on(tmp_path: Path) -> None:
+    """A directory at `.state.new`, or the parser's directories at mode 000, make the beat
+    fail. The server must not crash on it (every later start would fail the same way): one
+    line with the errno name, then it serves on."""
+    beats = tmp_path / "beats"
+    socket_path = tmp_path / "p.sock"
+    code = (
+        f"import sys; sys.path.insert(0, {str(parser_support.BACKEND)!r});"
+        " from tests.parser_support import main_failing_beat;"
+        f" main_failing_beat({str(socket_path)!r}, {str(beats)!r})"
+    )
+    process = subprocess.Popen(  # noqa: S603 (our interpreter, a fixed program)
+        [sys.executable, "-c", code],
+        env={"PATH": os.environ.get("PATH", "/usr/bin:/bin")},
+        stderr=subprocess.PIPE,
+    )
+    try:
+        deadline = time.monotonic() + 30
+        while time.monotonic() < deadline:
+            if beats.exists() and len(beats.read_text().splitlines()) >= 3:
+                break
+            time.sleep(0.1)
+        assert len(beats.read_text().splitlines()) >= 3
+        assert process.poll() is None
+        assert ask(socket_path, b"abc") == {"ok": True, "pages": 3}
+    finally:
+        process.kill()
+        _out, err = process.communicate()
+    lines = [line for line in err.decode().splitlines() if line.strip()]
+    assert lines == [
+        "brievie parser: the state could not be written (EISDIR); serving on",
+    ]
+
+
+def test_a_beat_that_works_again_is_said_once(capsys: pytest.CaptureFixture[str]) -> None:
+    results: list[OSError | None] = [
+        PermissionError(13, "x"),
+        PermissionError(13, "x"),
+        None,
+        None,
+        OSError(28, "x"),
+    ]
+
+    def write() -> None:
+        failure = results.pop(0)
+        if failure is not None:
+            raise failure
+
+    said = server._StateWriter(write)
+    assert [said() for _ in range(5)] == [False, False, True, True, False]
+    assert capsys.readouterr().err.splitlines() == [
+        "brievie parser: the state could not be written (EACCES); serving on",
+        "brievie parser: the state is written again",
+        "brievie parser: the state could not be written (ENOSPC); serving on",
+    ]
+
+
+@pytest.mark.parametrize("planted", ["directory", "link", "fifo", "file"])
+def test_whatever_is_at_the_states_new_name_is_stepped_aside(tmp_path: Path, planted: str) -> None:
+    """A child taken over by a file may leave anything at `.state.new` (the directory is the
+    parser's own). The next write must neither fail on it, nor follow a link, nor block on a
+    FIFO; it goes the way N2 clears the socket's name."""
+    state = tmp_path / "state"
+    scratch = tmp_path / ".state.new"
+    target = tmp_path / "elsewhere"
+    target.write_text("untouched\n")
+    if planted == "directory":
+        scratch.mkdir()
+        (scratch / "inside").write_text("x")
+    elif planted == "link":
+        scratch.symlink_to(target)
+    elif planted == "fifo":
+        os.mkfifo(scratch)
+    else:
+        scratch.write_text("anything")
+
+    server.write_state(parser.READY, state)
+
+    assert client.state(str(state), owner=os.getuid()) == parser.READY
+    assert target.read_text() == "untouched\n"
+    assert not scratch.exists()
+    assert not scratch.is_symlink()
+
+
+def test_a_directory_at_the_states_own_name_is_stepped_aside(tmp_path: Path) -> None:
+    state = tmp_path / "state"
+    state.mkdir()
+    (state / "inside").write_text("x")
+
+    server.write_state(parser.READY, state)
+
+    assert client.state(str(state), owner=os.getuid()) == parser.READY
+
+
+def test_a_state_that_cannot_be_written_does_not_crash_the_start(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """The parser's directories at mode 000: the bind fails and so does the state. The start
+    says both and exits after its wait, so s6 does not start it again every second (N7)."""
+
+    def refuse(text: str, path: Path) -> None:
+        raise PermissionError(13, "refused")
+
+    monkeypatch.setattr(server, "write_state", refuse)
+    waited: list[bool] = []
+
+    def serve(path: Path, **options: object) -> None:
+        raise server.ListenError("PermissionError")
+
+    code = server.run(
+        tmp_path / "p.sock",
+        tmp_path / "state",
+        available=lambda: True,
+        serve=serve,
+        retry=lambda: waited.append(True),
+    )
+
+    assert code == 1
+    assert waited == [True]
+    err = capsys.readouterr().err
+    assert "the state could not be written (EACCES)" in err
+
+
+def test_an_os_error_while_serving_exits_after_the_wait(tmp_path: Path) -> None:
+    """Whatever else fails as an OSError while serving ends with a wait and exit 1, never a
+    traceback that s6 repeats every second."""
+    waited: list[bool] = []
+
+    def serve(path: Path, **options: object) -> None:
+        raise PermissionError(13, "refused")
+
+    code = server.run(
+        tmp_path / "p.sock",
+        tmp_path / "state",
+        available=lambda: True,
+        serve=serve,
+        retry=lambda: waited.append(True),
+    )
+
+    assert code == 1
+    assert waited == [True]
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNAVAILABLE
+
+
 # --- the sweep before every start (re-review of PR #74, N1) -------------------------------
 
 
-def _process(proc: Path, pid: int, uids: str, state: str = "S (sleeping)") -> None:
+def _process(
+    proc: Path, pid: int, uids: str, state: str = "S (sleeping)", *, threads: int = 1
+) -> None:
     folder = proc / str(pid)
     folder.mkdir()
     (folder / "status").write_text(f"Name:\tx\nState:\t{state}\nUid:\t{uids}\nGid:\t1 1 1 1\n")
+    (folder / "task").mkdir()
+    for number in range(threads):
+        (folder / "task" / str(pid + number)).mkdir()
+
+
+def _ended_in(proc: Path, pid: int) -> None:
+    """The fake process ended: its /proc entry goes."""
+    shutil.rmtree(proc / str(pid))
+
+
+def _no_pidfd(pid: int) -> int:
+    """A kernel or runtime without `pidfd_open`: the sweep falls back to `kill`."""
+    raise OSError(38, "ENOSYS")
 
 
 def test_the_sweep_finds_every_process_of_the_parsers_uid_but_zombies(tmp_path: Path) -> None:
@@ -664,11 +842,11 @@ def test_the_sweep_kills_until_none_is_left(tmp_path: Path) -> None:
 
     def kill(pid: int, number: int) -> None:
         sent.append((pid, number))
-        for entry in (tmp_path / str(pid)).iterdir():
-            entry.unlink()
-        (tmp_path / str(pid)).rmdir()
+        _ended_in(tmp_path, pid)
 
-    ended, left = sweep.end_strays(uid, proc=tmp_path, kill=kill, pause=lambda _s: None)
+    ended, left = sweep.end_strays(
+        uid, proc=tmp_path, kill=kill, open_pidfd=_no_pidfd, pause=lambda _s: None
+    )
 
     assert (ended, left) == (2, [])
     assert sent == [(40, signal.SIGKILL), (41, signal.SIGKILL)]
@@ -684,12 +862,183 @@ def test_the_sweep_gives_up_at_its_deadline_and_says_who_is_left(tmp_path: Path)
         uid,
         proc=tmp_path,
         kill=lambda _pid, _number: None,
+        open_pidfd=_no_pidfd,
         clock=lambda: next(clock),
         pause=lambda _s: None,
         deadline=5.0,
     )
 
     assert (ended, left) == (1, [40])
+
+
+def test_the_sweep_ends_a_thread_group_whose_leader_is_dead(tmp_path: Path) -> None:
+    """A thread group whose leader exited while other threads run shows `Z` at its tgid
+    (re-review of PR #88, N10). A real zombie (one task) holds nothing and counts as gone;
+    a `Z` with living threads is a stray."""
+    uid = ids.PARSER
+    _process(tmp_path, 43, f"{uid}\t{uid}\t{uid}\t{uid}", "Z (zombie)")
+    _process(tmp_path, 50, f"{uid}\t{uid}\t{uid}\t{uid}", "Z (zombie)", threads=3)
+    _process(tmp_path, 60, f"{ids.API}\t{ids.API}\t{ids.API}\t{ids.API}", "Z (zombie)", threads=3)
+    _process(tmp_path, 70, f"{uid}\t{uid}\t{uid}\t{uid}", "X (dead)", threads=2)
+
+    assert sweep.strays(uid, proc=tmp_path, own=99) == [50]
+
+
+class FakePidfds:
+    """`pidfd_open` and `pidfd_send_signal` for a fake /proc: a real descriptor (of
+    /dev/null) per opened pid, and what was signalled through which."""
+
+    def __init__(self, proc: Path, *, reuse: dict[int, str] | None = None) -> None:
+        self.proc = proc
+        self.reuse = reuse or {}
+        self.opened: dict[int, int] = {}
+        self.signalled: list[tuple[int, int]] = []
+
+    def open(self, pid: int) -> int:
+        if not (self.proc / str(pid)).exists():
+            raise ProcessLookupError(3, "ESRCH")
+        descriptor = os.open(os.devnull, os.O_RDONLY)
+        self.opened[descriptor] = pid
+        # The pid was given to another process between the sweep's read and the open.
+        if pid in self.reuse:
+            (self.proc / str(pid) / "status").write_text(self.reuse[pid])
+        return descriptor
+
+    def send(self, descriptor: int, number: int) -> None:
+        pid = self.opened[descriptor]
+        self.signalled.append((pid, number))
+        _ended_in(self.proc, pid)
+
+
+def test_the_sweep_signals_through_a_pidfd_and_never_kills_by_pid(tmp_path: Path) -> None:
+    uid = ids.PARSER
+    _process(tmp_path, 40, f"{uid}\t{uid}\t{uid}\t{uid}")
+    _process(tmp_path, 50, f"{uid}\t{uid}\t{uid}\t{uid}", "Z (zombie)", threads=2)
+    pidfds = FakePidfds(tmp_path)
+
+    def kill(pid: int, number: int) -> None:
+        raise AssertionError("kill by pid while a pidfd exists")
+
+    ended, left = sweep.end_strays(
+        uid,
+        proc=tmp_path,
+        kill=kill,
+        open_pidfd=pidfds.open,
+        signal_pidfd=pidfds.send,
+        pause=lambda _s: None,
+    )
+
+    assert (ended, left) == (2, [])
+    assert pidfds.signalled == [(40, signal.SIGKILL), (50, signal.SIGKILL)]
+    for descriptor in pidfds.opened:
+        with pytest.raises(OSError, match="Bad file descriptor"):
+            os.fstat(descriptor)  # closed again
+
+
+def test_the_sweep_reads_the_uid_again_through_the_pidfd(tmp_path: Path) -> None:
+    """Between reading /proc/<pid> and opening its pidfd the pid may be given to another
+    process (of another uid): the uid is read again once the descriptor holds the process,
+    and that process is left alone."""
+    uid = ids.PARSER
+    _process(tmp_path, 40, f"{uid}\t{uid}\t{uid}\t{uid}")
+    other = f"Name:\tx\nState:\tS (sleeping)\nUid:\t{ids.API}\t{ids.API}\t{ids.API}\t{ids.API}\n"
+    pidfds = FakePidfds(tmp_path, reuse={40: other})
+
+    ended, left = sweep.end_strays(
+        uid,
+        proc=tmp_path,
+        kill=lambda _pid, _number: None,
+        open_pidfd=pidfds.open,
+        signal_pidfd=pidfds.send,
+        pause=lambda _s: None,
+    )
+
+    assert pidfds.signalled == []
+    assert (ended, left) == (0, [])
+
+
+def test_the_sweep_falls_back_to_kill_without_pidfds(tmp_path: Path) -> None:
+    uid = ids.PARSER
+    _process(tmp_path, 40, f"{uid}\t{uid}\t{uid}\t{uid}")
+    sent: list[tuple[int, int]] = []
+
+    def kill(pid: int, number: int) -> None:
+        sent.append((pid, number))
+        _ended_in(tmp_path, pid)
+
+    for refusal in (OSError(38, "ENOSYS"), PermissionError(1, "EPERM")):
+        sent.clear()
+        if not (tmp_path / "40").exists():
+            _process(tmp_path, 40, f"{uid}\t{uid}\t{uid}\t{uid}")
+
+        def refuse(pid: int, error: OSError = refusal) -> int:
+            raise error
+
+        ended, left = sweep.end_strays(
+            uid, proc=tmp_path, kill=kill, open_pidfd=refuse, pause=lambda _s: None
+        )
+        assert (ended, left) == (1, [])
+        assert sent == [(40, signal.SIGKILL)]
+
+
+real_pidfds = pytest.mark.skipif(
+    sys.platform != "linux" or os.uname().machine not in ("x86_64", "aarch64"),
+    reason="pidfds and /proc exist on Linux",
+)
+
+
+def _killed(pid: int) -> bool:
+    _, status = os.waitpid(pid, 0)
+    return os.WIFSIGNALED(status) and os.WTERMSIG(status) == signal.SIGKILL
+
+
+@real_pidfds
+def test_the_sweep_ends_a_real_process_through_its_pidfd() -> None:
+    """The real `pidfd_open` and `pidfd_send_signal` on a child of this test's own uid;
+    `kill` by pid is never used."""
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover (the child sleeps until killed)
+        time.sleep(60)
+        os._exit(0)
+
+    def kill(target: int, number: int) -> None:
+        raise AssertionError("kill by pid while a pidfd exists")
+
+    try:
+        assert sweep.end(pid, os.getuid(), kill=kill)
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    assert _killed(pid)
+
+
+@real_pidfds
+def test_a_real_thread_group_whose_leader_exited_is_a_stray() -> None:
+    """A leader that called the raw `exit` (not `exit_group`) while a thread runs shows `Z`
+    at its tgid with two tasks: a stray, and the sweep ends the whole group."""
+    exit_call = {"x86_64": 60, "aarch64": 93}[os.uname().machine]
+    pid = os.fork()
+    if pid == 0:  # pragma: no cover (the leader exits, its thread sleeps until killed)
+        import ctypes
+
+        threading.Thread(target=time.sleep, args=(60,), daemon=True).start()
+        time.sleep(0.2)
+        ctypes.CDLL(None).syscall(exit_call, 0)
+        os._exit(1)
+    entry = Path(f"/proc/{pid}")
+    try:
+        deadline = time.monotonic() + 10
+        while time.monotonic() < deadline:
+            state = (entry / "status").read_text()
+            if "\nState:\tZ" in state and len(list((entry / "task").iterdir())) == 2:
+                break
+            time.sleep(0.05)
+        assert sweep.is_stray(entry, os.getuid())
+        assert sweep.end(pid, os.getuid())
+    finally:
+        with contextlib.suppress(ProcessLookupError):
+            os.kill(pid, signal.SIGKILL)
+    assert _killed(pid)
 
 
 def test_the_sweep_never_touches_root_and_refuses_off_the_image() -> None:

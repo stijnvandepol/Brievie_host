@@ -1126,6 +1126,17 @@ docker compose up -d
 
 `docker compose run --rm brievie ownership` skips the check, so it runs on such a tree.
 
+**Home devices are treated as outside.** At every start Brievie reads the container's own
+addresses from `/proc/net/fib_trie` and `/proc/net/if_inet6`. Where it cannot (a sandboxed
+runtime such as gVisor, or a hardened `/proc`), it treats every source as public: pairing at
+home is refused, and with `BRIEVIE_PUBLIC_WEB` off the web interface is closed at home too.
+The container log says "the container's own addresses could not be read" with an error name,
+and the page "Van buiten bereikbaar" says "Brievie kon bij het starten de eigen
+netwerkadressen niet lezen". This holds at every start until the container can read
+`/proc/net` again: run it where it can (Docker's default runtime can), then start it again.
+Until then the web interface works only through the public address, when
+`BRIEVIE_PUBLIC_WEB` is on and with the second step.
+
 ### What still needs a terminal
 
 | What | Why | How |

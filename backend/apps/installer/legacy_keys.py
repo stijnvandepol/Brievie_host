@@ -43,6 +43,11 @@ MARKER = "legacy-wiped"
 EMPTIED = "emptied"
 FLAGS = Path("/run/brievie/flags")
 FLAG = FLAGS / MARKER
+# The flags directory also carries entry's other word for the api (re-review of PR #88, N9):
+# there while this start could not read the container's own addresses (`entry`'s
+# `addresses_flag_step`), so every source is public.
+ADDRESSES_UNKNOWN = "addresses-unknown"
+ADDRESSES_UNKNOWN_FLAG = FLAGS / ADDRESSES_UNKNOWN
 # The temporary files of the old init-secrets (`init_secrets._TEMPORARY`; a test keeps them
 # equal): `.master_key.tmp-<16 hex>` holds the key it was about to write.
 TEMPORARY = re.compile(r"\.[a-z_]+\.tmp-[0-9a-f]{16}")
@@ -57,6 +62,8 @@ _NEW_FILE = os.O_WRONLY | os.O_CREAT | os.O_EXCL | os.O_NOFOLLOW
 IsMount = Callable[[str], bool]
 
 __all__ = [
+    "ADDRESSES_UNKNOWN",
+    "ADDRESSES_UNKNOWN_FLAG",
     "EMPTIED",
     "FLAG",
     "MARKER",
@@ -71,6 +78,7 @@ __all__ = [
     "mark_wiped",
     "mounted_roles",
     "publish",
+    "set_flag",
     "vault_is_complete",
     "wipe",
 ]
@@ -276,16 +284,22 @@ def publish(vault: Path = VAULT, flags: Path = FLAGS) -> bool:
     """At every start: the vault's marker as an empty file `flags/legacy-wiped` (`0644`)
     that the api may read, or no such file. Returns whether it is there."""
     marked = is_marked(vault)
+    set_flag(MARKER, marked, flags)
+    return marked
+
+
+def set_flag(name: str, on: bool, flags: Path = FLAGS) -> None:
+    """An empty file `flags/<name>` (`0644`) that the api may read, or no such file. Made
+    and removed through the directory's descriptor, never through a link."""
     directory = _flags_directory(flags)
     try:
-        if marked:
-            _write_new(directory, MARKER, b"", FLAG_MODE)
+        if on:
+            _write_new(directory, name, b"", FLAG_MODE)
         else:
             with contextlib.suppress(FileNotFoundError):
-                os.unlink(MARKER, dir_fd=directory)
+                os.unlink(name, dir_fd=directory)
     finally:
         os.close(directory)
-    return marked
 
 
 def flag_is_set(flag: Path = FLAG) -> bool:
