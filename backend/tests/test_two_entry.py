@@ -1255,7 +1255,15 @@ def test_a_check_that_did_not_say_go_on_is_its_refusal_or_a_failure(
 def test_the_back_up_runs_as_the_keeper_writable_for_this_call_only(tmp_path: Path) -> None:
     state = StateFile(tmp_path / "state")
     runs = Runs(state, [(0, "")])
-    assert entry.backup({**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "true"}, "update", run=runs)
+    made: list[bool] = []
+    assert entry.backup(
+        {**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "true"},
+        "update",
+        run=runs,
+        home=lambda: made.append(True),
+    )
+    # The keeper's HOME (restic's cache) exists before its phase runs.
+    assert made == [True]
     process, argv, groups, extra = runs.seen[0]
     assert process == "keeper"
     assert argv[-3:] == ["prepare_server", "--phase", "backup"]
@@ -1268,12 +1276,20 @@ def test_the_back_up_runs_as_the_keeper_writable_for_this_call_only(tmp_path: Pa
 def test_a_failed_back_up_is_thawed_by_init(tmp_path: Path) -> None:
     state = StateFile(tmp_path / "state")
     runs = Runs(state, [(1, ""), (0, "")])
-    assert entry.backup(ENVIRON, "update", run=runs) is False
+    assert entry.backup(ENVIRON, "update", run=runs, home=lambda: None) is False
     assert [(process, argv[2:]) for process, argv, _g, _e in runs.seen] == [
         ("keeper", ["prepare_server", "--phase", "backup"]),
         ("init", ["prepare_server", "--phase", "check", "--thaw"]),
     ]
     assert runs.seen[1][3] == {}
+
+
+def test_the_keepers_home_alone_is_made_before_its_phase(tmp_path: Path) -> None:
+    entry.make_socket_directories(
+        tmp_path, chown=lambda *_: None, only=frozenset({entry.KEEPER_HOME})
+    )
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["keeper-home"]
+    assert stat.S_IMODE((tmp_path / "keeper-home").stat().st_mode) == 0o700
 
 
 def test_a_phase_gets_its_processs_environment_and_the_extras_only() -> None:

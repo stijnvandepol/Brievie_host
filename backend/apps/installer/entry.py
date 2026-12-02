@@ -491,6 +491,7 @@ def read_environment(
 
 
 PARSER_SOCKETS = "parser"
+KEEPER_HOME = "keeper-home"
 # The directories of /run/brievie a service needs and may not make itself (the supervisor
 # and the run scripts keep no CAP_CHOWN): name, owner, group, mode (spec S 4, S 5.1).
 RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
@@ -506,19 +507,24 @@ RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
     ("caddy-config", ids.CADDY, ids.CADDY, 0o700),
     # The keeper's HOME (restic's cache) and the parser's temporary files, each its own: in
     # the shared /tmp any uid could make the name first (review of PR #74, runtime L1).
-    ("keeper-home", ids.KEEPER, ids.KEEPER, 0o700),
+    (KEEPER_HOME, ids.KEEPER, ids.KEEPER, 0o700),
     ("parser-tmp", ids.PARSER, ids.PARSER, 0o700),
 )
 
 
 def make_socket_directories(
-    root: Path = RUN_ROOT, *, chown: Callable[[int, int, int], None] = os.fchown
+    root: Path = RUN_ROOT,
+    *,
+    chown: Callable[[int, int, int], None] = os.fchown,
+    only: frozenset[str] | None = None,
 ) -> None:
-    """The directories of `RUN_DIRECTORIES` under `root`, each with its owner, group and
-    mode. Made here, as the supervisor and the run scripts keep no `CAP_CHOWN`. A link or
-    anything but a directory there is refused."""
+    """The directories of `RUN_DIRECTORIES` under `root` (or those named in `only`), each
+    with its owner, group and mode. Made here, as the supervisor and the run scripts keep no
+    `CAP_CHOWN`. A link or anything but a directory there is refused."""
     root.mkdir(mode=0o755, parents=True, exist_ok=True)
     for name, uid, gid, mode in RUN_DIRECTORIES:
+        if only is not None and name not in only:
+            continue
         directory = root / name
         with contextlib.suppress(FileExistsError):
             directory.mkdir(mode=0o700)
@@ -943,13 +949,32 @@ def wants_auto_init(environ: Mapping[str, str]) -> bool:
     return environ.get("BRIEVIE_BACKUP_AUTO_INIT", "").strip().lower() in _TRUE
 
 
-def backup(environ: Mapping[str, str], outcome: str, *, run: RunAs = run_as) -> bool:
+def _keeper_home() -> None:
+    make_socket_directories(only=frozenset({KEEPER_HOME}))
+
+
+def backup(
+    environ: Mapping[str, str],
+    outcome: str,
+    *,
+    run: RunAs = run_as,
+    home: Callable[[], None] = _keeper_home,
+) -> bool:
     """The keeper's phase (S 6.2 phase 2): for an update or an adoption the emergency
     back-up and its check; first the back-up folder's own preparation when
     BRIEVIE_BACKUP_AUTO_INIT says so. Its sessions may write while the database is frozen
     (`BRIEVIE_INIT_WRITABLE`, for this call only). When it fails, `init` lifts the freeze
-    (the keeper has no superuser password); True when it passed."""
+    (the keeper has no superuser password); True when it passed. The keeper's HOME (restic's
+    cache) is made first: the other run directories come only after the phases."""
     extra = {"BRIEVIE_INIT_WRITABLE": "true"}
+    try:
+        home()
+    except OSError as error:
+        print(
+            f"brievie entry: the keeper's home not made ({type(error).__name__})", file=sys.stderr
+        )
+        run("init", [*PHASE_ARGV, "check", "--thaw"], environ)
+        return False
     if "BRIEVIE_BACKUP_AUTO_INIT" in environ:
         extra["BRIEVIE_BACKUP_AUTO_INIT"] = environ["BRIEVIE_BACKUP_AUTO_INIT"]
     if run("keeper", [*PHASE_ARGV, "backup"], environ, extra_env=extra) == 0:
