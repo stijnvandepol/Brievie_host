@@ -9,6 +9,8 @@ import dataclasses
 import inspect
 import os
 import stat
+import subprocess
+import sys
 from collections.abc import Mapping, Sequence
 from pathlib import Path
 
@@ -117,6 +119,9 @@ class Recorder:
         def forget() -> None:
             self.calls.append("forget_wiped")
 
+        def no_new_privs() -> None:
+            self.calls.append("no_new_privs")
+
         def drop(keep: frozenset[int]) -> None:
             assert keep == entry.SUPERVISOR_CAPABILITIES
             self.calls.append("drop_capabilities")
@@ -141,6 +146,7 @@ class Recorder:
             ownership=ownership,
             wipe_legacy_keys=legacy,
             forget_wiped=forget,
+            no_new_privs=no_new_privs,
             drop_capabilities=drop,
             execve=execve,
             execvpe=execve,
@@ -163,6 +169,7 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
     recorder = Recorder()
     entry.main([], ENVIRON, recorder.steps())
     assert recorder.calls == [
+        "no_new_privs",
         "revision:2",
         "forget_wiped",
         "key_step",
@@ -195,7 +202,7 @@ def test_a_revision_of_1_stops_before_the_key_step() -> None:
     entry.main([], {**ENVIRON, "BRIEVIE_COMPOSE_REVISION": "1"}, recorder.steps())
     assert "key_step" not in recorder.calls
     assert "write_environments" not in recorder.calls
-    assert recorder.calls[:2] == ["revision:1", "say:compose_too_old"]
+    assert recorder.calls[:3] == ["no_new_privs", "revision:1", "say:compose_too_old"]
     assert recorder.states == ["refused:compose_too_old"]
     # It still becomes the supervisor, with nothing enabled (S 6.3: no restart loop).
     assert recorder.calls[-2:] == ["drop_capabilities", f"exec:{entry.SUPERVISOR}"]
@@ -268,6 +275,45 @@ def test_a_one_off_command_does_not_run_on_a_refusal() -> None:
     steps = dataclasses.replace(recorder.steps(), run_command=run_command)
     assert entry.main(["manage", "check"], ENVIRON, steps) == 1
     assert ran == []
+
+
+@pytest.mark.parametrize("argv", [[], ["manage", "check"]])
+def test_no_new_privs_is_the_first_thing_entry_does(argv: list[str]) -> None:
+    """Before the check (as `init`) and the back-up (as the keeper) run, also where the
+    compose file has no `no-new-privileges` line (review of PR #74, runtime L4); only the
+    pure reading of a one-off's words comes before it."""
+    recorder = Recorder()
+    steps = dataclasses.replace(
+        recorder.steps(), run_command=lambda argv, environment: 0, ownership=lambda: True
+    )
+    entry.main(argv, ENVIRON, steps)
+    assert recorder.calls[0] == "no_new_privs"
+
+
+def test_a_refused_no_new_privs_starts_nothing() -> None:
+    recorder = Recorder()
+
+    def refuse() -> None:
+        raise OSError("prctl refused")
+
+    steps = dataclasses.replace(recorder.steps(), no_new_privs=refuse)
+    assert entry.main([], ENVIRON, steps) == 1
+    assert "key_step" not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+
+
+@pytest.mark.skipif(sys.platform != "linux", reason="prctl exists on Linux only")
+def test_set_no_new_privs_sets_the_flag_in_a_child() -> None:
+    backend = str(Path(__file__).resolve().parents[1])
+    code = (
+        f"import sys; sys.path.insert(0, {backend!r}); from apps.installer import entry;"
+        " entry.set_no_new_privs();"
+        " print([l for l in open('/proc/self/status') if l.startswith('NoNewPrivs')][0])"
+    )
+    done = subprocess.run(  # noqa: S603 (our interpreter, a fixed program)
+        [sys.executable, "-I", "-c", code], capture_output=True, text=True, check=True
+    )
+    assert done.stdout.split() == ["NoNewPrivs:", "1"]
 
 
 def test_a_capability_that_cannot_be_dropped_stops_the_start() -> None:

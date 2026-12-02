@@ -162,7 +162,14 @@ class OneOffRecorder(Recorder):
 def test_a_restore_runs_after_the_key_step_and_before_the_owners_never_s6() -> None:
     recorder = OneOffRecorder()
     assert entry.main(["restore_install", "--replace"], ENVIRON, recorder.steps()) == 0
-    assert recorder.calls == ["revision:2", "forget_wiped", "key_step", "run", "ownership_all"]
+    assert recorder.calls == [
+        "no_new_privs",
+        "revision:2",
+        "forget_wiped",
+        "key_step",
+        "run",
+        "ownership_all",
+    ]
     argv, environment = recorder.ran[0]
     assert argv == [*MANAGE, "restore_install", "--replace"]
     assert environment == oneoff.environment(ENVIRON)
@@ -183,7 +190,7 @@ def test_an_ownership_pass_that_stopped_fails_a_good_command() -> None:
 def test_the_way_back_of_the_ownership_is_not_undone() -> None:
     recorder = OneOffRecorder()
     assert entry.main(["ownership", "--legacy"], ENVIRON, recorder.steps()) == 0
-    assert recorder.calls == ["revision:2", "forget_wiped", "key_step", "run"]
+    assert recorder.calls == ["no_new_privs", "revision:2", "forget_wiped", "key_step", "run"]
 
 
 def test_an_unknown_command_runs_nothing() -> None:
@@ -202,7 +209,7 @@ def test_a_refused_start_runs_no_command() -> None:
 def test_a_wrong_compose_file_runs_no_command_and_makes_no_key() -> None:
     recorder = OneOffRecorder(refusal="compose_too_old")
     assert entry.main(["import-keys", "/import/env"], ENVIRON, recorder.steps()) == 1
-    assert recorder.calls == ["revision:2", "say:compose_too_old"]
+    assert recorder.calls == ["no_new_privs", "revision:2", "say:compose_too_old"]
 
 
 def test_import_keys_is_the_key_step_and_nothing_else() -> None:
@@ -210,7 +217,12 @@ def test_import_keys_is_the_key_step_and_nothing_else() -> None:
     # sheet's key would then be refused as different (Review Focus 1).
     recorder = OneOffRecorder()
     assert entry.main(["import-keys", "/import/env"], ENVIRON, recorder.steps()) == 0
-    assert recorder.calls == ["revision:2", "forget_wiped", "import_keys:/import/env"]
+    assert recorder.calls == [
+        "no_new_privs",
+        "revision:2",
+        "forget_wiped",
+        "import_keys:/import/env",
+    ]
 
 
 def test_a_refused_import_says_so_with_exit_1() -> None:

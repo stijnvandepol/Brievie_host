@@ -4278,4 +4278,9 @@ medium and twelve low findings. What was decided, finding by finding:
   `broken` release (the failing code, reachable from the installed one) and `two-switch`
   moves into it from the nine-service form, finds every printed line in the log and types
   them.
+- **`entry` sets `no_new_privs` first** (runtime L4). It was set only inside
+  `drop_capabilities`, after `prepare_server --phase check` (uid `init`) and `--phase
+  backup` (the keeper) had run; a compose file without `no-new-privileges` (a NAS interface
+  that drops the line) left those two without it. `main` now sets it right after reading a
+  one-off's words, before the revision check; a refusal of the kernel starts nothing.
 

@@ -113,6 +113,14 @@ def mask(capabilities: frozenset[int]) -> int:
     return sum(1 << cap for cap in capabilities)
 
 
+def set_no_new_privs() -> None:
+    """`no_new_privs` for this process and all it starts, first thing in `main`: the check
+    (as `init`) and the back-up (as the keeper) run before `drop_capabilities`, and a file
+    without the compose line `no-new-privileges` must not leave them without it (review of
+    PR #74, runtime L4). It takes nothing from root's own capabilities."""
+    _prctl(_libc(), _PR_SET_NO_NEW_PRIVS, 1, "no_new_privs")
+
+
 def drop_capabilities(keep: frozenset[int]) -> None:
     """Gives up every capability outside `keep`, for this process and everything it execs.
 
@@ -1020,6 +1028,7 @@ class Steps:
     ownership: Callable[[], bool] = ownership_step
     wipe_legacy_keys: Callable[[str], None] = legacy_step
     forget_wiped: Callable[[], None] = forget_wiped_marker
+    no_new_privs: Callable[[], None] = set_no_new_privs
     drop_capabilities: Callable[[frozenset[int]], None] = drop_capabilities
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve
     execvpe: Callable[[str, list[str], dict[str, str]], None] = os.execvpe
@@ -1058,6 +1067,11 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
         except oneoff.OneOffError as error:
             print(str(error), file=sys.stderr)
             return 2
+    try:
+        steps.no_new_privs()
+    except OSError as error:
+        print(f"brievie entry: no_new_privs could not be set: {error}", file=sys.stderr)
+        return 1
     refusal = steps.revision_refusal(compose_revision(environ), accepted_revisions())
     if refusal:
         steps.say(refusal, environ)

@@ -480,6 +480,7 @@ class Spies:
             settings_copy=record("settings_copy"),  # type: ignore[arg-type]
             write_state=write_state,
             say=record("say"),  # type: ignore[arg-type]
+            no_new_privs=lambda: None,
             drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
             execve=record("execve"),  # type: ignore[arg-type]
             execvpe=record("execvpe"),  # type: ignore[arg-type]
