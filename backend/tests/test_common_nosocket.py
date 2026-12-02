@@ -498,6 +498,20 @@ def test_unix_only_keeps_its_scheduling_calls() -> None:
     assert in_child(check)
 
 
+@linux_only
+def test_own_scheduling_is_the_selftests_not_a_reason_to_stop_serving(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """A runtime that answers a process's own scheduling calls otherwise must not stop the
+    parser (`available`, which `server.run` asks); the selftest still reports it."""
+    monkeypatch.setattr(nosocket, "_own_scheduling_works", lambda: False)
+
+    assert nosocket.available()
+    found = nosocket.selftest()
+    assert "all: the process could not set its own scheduling" in found
+    assert "unix_only: the process could not set its own scheduling" in found
+
+
 def test_deny_sockets_raises_off_linux(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setattr(nosocket, "_system", lambda: "darwin")
 

@@ -533,8 +533,11 @@ def _own_limits_work() -> bool:
         return False
 
 
-def _check(mode: Mode) -> list[str]:
-    """In the filtered child: what does not hold (empty when all does)."""
+def _check(mode: Mode, *, strict: bool = True) -> list[str]:
+    """In the filtered child: what does not hold (empty when all does). `strict` (the
+    selftest) also asks that the process can still set its own scheduling, and that
+    `unix_only` refuses none of it; `available` leaves both out, so a runtime that answers
+    those calls otherwise does not stop the parser from serving."""
     problems: list[str] = []
     deny_sockets(mode)
     if not _refused(socket.AF_INET):
@@ -569,9 +572,9 @@ def _check(mode: Mode) -> list[str]:
     scheduling = _scheduling_allowed()
     if mode == "all":
         problems.extend(f"all: {name} on another process was not refused" for name in scheduling)
-    elif scheduling != list(_SCHEDULING_PROBES):
+    elif strict and scheduling != list(_SCHEDULING_PROBES):
         problems.append("unix_only: a scheduling call was refused")
-    if not _own_scheduling_works():
+    if strict and not _own_scheduling_works():
         problems.append(f"{mode}: the process could not set its own scheduling")
     try:
         with open("/etc/hostname", "rb") as handle:
@@ -581,8 +584,9 @@ def _check(mode: Mode) -> list[str]:
     return problems
 
 
-def _in_child(mode: Mode) -> list[str]:
-    """`_check(mode)` in a forked child; its findings, one per line over a pipe."""
+def _in_child(mode: Mode, *, strict: bool = True) -> list[str]:
+    """`_check(mode, strict=strict)` in a forked child; its findings, one per line over a
+    pipe."""
     read_end, write_end = os.pipe()
     sys.stdout.flush()
     sys.stderr.flush()
@@ -590,7 +594,7 @@ def _in_child(mode: Mode) -> list[str]:
     if child == 0:  # pragma: no cover (the child exits)
         os.close(read_end)
         try:
-            found = _check(mode)
+            found = _check(mode, strict=strict)
         except NoSocketError as error:
             found = [f"{mode}: {error}"]
         except Exception as error:  # noqa: BLE001 (reported by type)
@@ -615,8 +619,10 @@ def selftest() -> list[str]:
 
 
 def available() -> bool:
-    """Whether this kernel installs the filter (tried in a forked child)."""
-    return not _in_child("all")
+    """Whether this kernel installs the filter and it refuses what it should (tried in a
+    forked child). Not whether the process may set its own scheduling: that is the
+    selftest's (`strict`), and no reason to read nothing."""
+    return not _in_child("all", strict=False)
 
 
 if __name__ == "__main__":
