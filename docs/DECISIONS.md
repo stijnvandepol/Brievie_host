@@ -4347,4 +4347,13 @@ medium and twelve low findings. What was decided, finding by finding:
   `failed:entry` and PID 1 waits (`entry.idle_forever`, which ends on `SIGTERM`) without
   ever starting s6 with capabilities it should not have. A one-off command still ends with
   its code.
+- **No version tag before all three images are out** (lifecycle L2). Each publish job tagged
+  its own digest with the version as soon as it was scanned, so a failing `publish-brievie`
+  (its registry scan, a build on QEMU) left `brievie-backend:X.Y.Z` and `brievie-proxy:X.Y.Z`
+  public and tagged without `brievie:X.Y.Z` or a GitHub release, and a re-run moved those
+  tags to new digests. The publish jobs now only push and scan by digest (rights `contents:
+  read`, `packages: write`); the new job `publish-tags`, which needs all three, tags each
+  digest, reads the tag back against it and attests it (the only job with `id-token` and
+  `attestations`), and `release` needs it. Unchanged and recorded before: the release attaches
+  only the nine-service compose file.
 
