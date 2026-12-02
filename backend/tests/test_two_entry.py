@@ -739,7 +739,17 @@ def test_the_run_directories_of_the_services(tmp_path: Path) -> None:
         "ca": (ids.CADDY, ids.CADDY, 0o755),
         # Caddy's own config directory (autosave), on the tmpfs.
         "caddy-config": (ids.CADDY, ids.CADDY, 0o700),
+        # The keeper's HOME (restic's cache) and the parser's temporary files: each its own,
+        # not the shared /tmp, where any uid could make the name first (PR #74, runtime L1).
+        "keeper-home": (ids.KEEPER, ids.KEEPER, 0o700),
+        "parser-tmp": (ids.PARSER, ids.PARSER, 0o700),
     }
+
+
+def test_the_keeper_has_a_home_of_its_own() -> None:
+    keeper = entry.environment_for("keeper", FULL, lists=LISTS)
+    assert keeper["HOME"] == "/run/brievie/keeper-home"
+    assert set(keeper) <= entry.allowed_names("keeper", lists=LISTS)
 
 
 def test_a_link_in_place_of_the_apis_socket_directory_is_refused(tmp_path: Path) -> None:

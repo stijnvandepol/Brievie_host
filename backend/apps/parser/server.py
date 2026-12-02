@@ -372,12 +372,16 @@ def run(
     available: Callable[[], bool] = nosocket.available,
     wait: Callable[[], None] = signal.pause,
     serve: Callable[..., None] = serve,
+    temporary: Path = Path(parser.TEMPORARY),
 ) -> int:
     """The service: tries the filter, then serves or, refused, says so and waits.
 
     Waiting instead of exiting keeps s6 from starting it again every second; the socket does
-    not exist, so every caller gets `ParserUnavailableError`.
+    not exist, so every caller gets `ParserUnavailableError`. Temporary files go to the
+    parser's own directory when it exists (entry makes it), not the shared /tmp.
     """
+    if temporary.is_dir():
+        tempfile.tempdir = str(temporary)
     deny: Deny = nosocket.deny_sockets
     state = parser.READY
     if not available():

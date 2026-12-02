@@ -158,7 +158,9 @@ def test_the_volumes_the_start_needs_and_the_two_optional_folders() -> None:
         assert f"      - {mount}\n" in code(brievie) + "\n", mount
     assert "      # - /volume1/brievie-backup:/backup " in brievie
     assert "      # - /volume1/scans/brievie:/scan " in brievie
-    assert 'tmpfs: ["/run:exec,mode=0755", "/tmp:mode=1777"]' in brievie
+    # Both bounded: a parser child taken over by a file can write /tmp, and memory is the
+    # host's (review of PR #74, runtime L1).
+    assert 'tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]' in brievie
     # PostgreSQL reads only its own password file, never the vault.
     assert '"secrets-postgres:/run/brievie:ro"' in service("postgres")
     assert "secrets:" not in service("postgres")

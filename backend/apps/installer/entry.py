@@ -214,7 +214,12 @@ FIXED_VALUES: dict[str, dict[str, str]] = {
     },
     "worker": {"DATABASE_URL": _APP_URL},
     "intake": {"DATABASE_URL": _APP_URL},
-    "keeper": {"DATABASE_URL": _APP_URL, "DATABASE_BACKUP_URL": _BACKUP_URL},
+    "keeper": {
+        "DATABASE_URL": _APP_URL,
+        "DATABASE_BACKUP_URL": _BACKUP_URL,
+        # restic's cache goes below HOME (`apps.backup.restic.restic_env`).
+        "HOME": "/run/brievie/keeper-home",
+    },
     "init": {
         "BRIEVIE_DB_ROLE": "owner",
         "BRIEVIE_INIT_WRITABLE": "true",
@@ -445,6 +450,10 @@ RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
     ("ca", ids.CADDY, ids.CADDY, 0o755),
     # Caddy's own configuration directory (its autosave).
     ("caddy-config", ids.CADDY, ids.CADDY, 0o700),
+    # The keeper's HOME (restic's cache) and the parser's temporary files, each its own: in
+    # the shared /tmp any uid could make the name first (review of PR #74, runtime L1).
+    ("keeper-home", ids.KEEPER, ids.KEEPER, 0o700),
+    ("parser-tmp", ids.PARSER, ids.PARSER, 0o700),
 )
 
 

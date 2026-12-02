@@ -18,6 +18,8 @@ apart from one that failed on this file.
 
 SOCKET = "/run/brievie/parser/parser.sock"
 STATE = "/run/brievie/parser/state"
+# The parser's own temporary files (every request's file and answer), `0700`, made by entry.
+TEMPORARY = "/run/brievie/parser-tmp"
 HEADER_BYTES_MAX = 4096
 # The file, whatever BRIEVIE_MAX_UPLOAD_BYTES says (the parser reads no setting): the api
 # and the scan folder refuse larger files long before.

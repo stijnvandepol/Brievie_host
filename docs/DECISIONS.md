@@ -4296,4 +4296,15 @@ medium and twelve low findings. What was decided, finding by finding:
   regular file of the parser's uid and returns only `ready`, `unfiltered` or `unavailable`
   (else ""); the server compares its socket's name with what it bound on every turn of its
   loop and stops when it changed, so s6 starts it again and it binds anew.
+- **Own temporary places, and both tmpfs mounts bounded** (runtime L1). No service had a
+  `HOME`, so restic's cache was `/tmp/.cache/restic` in the one `/tmp` (1777) every uid
+  writes, where any uid could make the directory first; and neither tmpfs had a size, so a
+  parser child taken over by a file could fill memory. `entry` now makes
+  `/run/brievie/keeper-home` (keeper, `0700`; the keeper's fixed `HOME`) and
+  `/run/brievie/parser-tmp` (parser, `0700`; the parser's `tempfile` directory), and both
+  two-container files mount `/run` with `size=2g` and `/tmp` with `size=512m` (uploads are at
+  most 32 MB each; restic's cache, now under `/run`, is the largest user). Accepted: a
+  hijacked parser child can still write the shared `/tmp` up to its size until the container
+  restarts, which can refuse uploads in the meantime; only a separate `/tmp` per uid would
+  close that, a change of the image's mounts beyond this review.
 

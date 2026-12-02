@@ -404,6 +404,32 @@ def test_with_a_filter_the_parser_serves_filtered(tmp_path: Path) -> None:
     assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.READY
 
 
+def test_the_parser_keeps_its_temporary_files_in_its_own_directory(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Every request's file and answer: in the parser's own `0700` directory, not the shared
+    /tmp (review of PR #74, runtime L1)."""
+    import tempfile
+
+    monkeypatch.setattr(tempfile, "tempdir", None)
+    own = tmp_path / "parser-tmp"
+    own.mkdir()
+    seen: list[str] = []
+
+    def serve(path: Path, **options: object) -> None:
+        seen.append(tempfile.gettempdir())
+
+    server.run(
+        tmp_path / "p.sock",
+        tmp_path / "state",
+        available=lambda: True,
+        serve=serve,
+        temporary=own,
+    )
+
+    assert seen == [str(own)]
+
+
 def test_a_filter_refused_at_serving_is_unavailable(tmp_path: Path) -> None:
     def serve(path: Path, **options: object) -> None:
         raise nosocket.NoSocketError("refused")

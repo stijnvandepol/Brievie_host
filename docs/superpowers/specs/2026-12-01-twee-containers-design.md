@@ -548,7 +548,7 @@ services:
       # - /volume1/scans/brievie:/scan # <-- your scan folder
     networks: [default, db]
     read_only: true
-    tmpfs: ["/run:exec,mode=0755", "/tmp:mode=1777"]
+    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
     cap_drop: [ALL]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
     security_opt: ["no-new-privileges:true"]
