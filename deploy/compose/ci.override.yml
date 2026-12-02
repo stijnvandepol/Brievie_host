@@ -11,6 +11,8 @@ services:
     image: brievie/backend:${BRIEVIE_CI_TAG:-ci}
   worker:
     image: brievie/backend:${BRIEVIE_CI_TAG:-ci}
+  intake:
+    image: brievie/backend:${BRIEVIE_CI_TAG:-ci}
   keeper:
     image: brievie/backend:${BRIEVIE_CI_TAG:-ci}
   admin:
