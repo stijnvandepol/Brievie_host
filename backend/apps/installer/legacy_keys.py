@@ -185,6 +185,8 @@ def _refuse_the_vault(root: Path, roles: tuple[str, ...], vault: Path) -> None:
     """Raises `OSError` when a mounted role directory is the vault itself (device and inode;
     a wrong line `- secrets:/legacy-keys/<role>` mounts it twice), before any is emptied
     (review of PR #74, lifecycle L1)."""
+    if not roles:
+        return
     directory = os.open(vault, _DIRECTORY)
     try:
         own = os.fstat(directory)
