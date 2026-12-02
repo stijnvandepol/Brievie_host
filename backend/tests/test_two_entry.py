@@ -1149,7 +1149,7 @@ def test_the_settings_copy_never_writes_through_a_link(tmp_path: Path) -> None:
 def test_an_update_or_an_adoption_is_backed_up_before_the_owners_change(outcome: str) -> None:
     recorder = Recorder(check=f"outcome:{outcome}")
     entry.main([], ENVIRON, recorder.steps())
-    assert recorder.calls[3:7] == ["check", f"backup:{outcome}", "ownership", f"legacy:{outcome}"]
+    assert recorder.calls[4:8] == ["check", f"backup:{outcome}", "ownership", f"legacy:{outcome}"]
     assert recorder.states == [f"outcome:{outcome}"]
 
 
