@@ -35,6 +35,7 @@ from apps.installer.restore_install import (
     COMMAND_TWO,
     LAYOUT_TWO,
     START_COMMAND,
+    START_COMMAND_TWO,
     STOP_COMMAND_TWO,
     restore_commands,
 )
@@ -200,6 +201,10 @@ def _installed_version(conn: Connection) -> tuple[Version | None, bool]:
     return None, False
 
 
+# The way out when the start cannot read the documents tree (N4): a one-off skips the check.
+OWNERSHIP_COMMAND_TWO = f"{COMMAND_TWO} brievie ownership"
+
+
 def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
     """The way back of a first move whose migration failed (docs/SELFHOST.md 24a): what to
     type with the new file in place (stop, and give the trees back to the old form's
@@ -304,6 +309,18 @@ def judge(deps: Deps) -> Judged | str:
     try:
         free, needed = deps.preflight() if backs_up else (0, 0)
     except OSError:
+        if deps.layout == LAYOUT_TWO:
+            # One-offs skip the check, so the ownership pass sets the root right and the next
+            # start can measure (re-review of PR #74, N4).
+            deps.complain(
+                _(
+                    "De ruimte voor de back-up kon niet worden gemeten: de map met de "
+                    "documenten is niet te lezen. Er is niets veranderd. Geef de mappen hun "
+                    "eigenaars terug met %(command)s en start daarna opnieuw met %(start)s."
+                )
+                % {"command": OWNERSHIP_COMMAND_TWO, "start": START_COMMAND_TWO}
+            )
+            return f"{FAILED}check"
         deps.complain(
             _(
                 "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is "

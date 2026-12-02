@@ -7,6 +7,7 @@ so every branch is driven; the freeze is the real one on a real PostgreSQL.
 import os
 import secrets
 from dataclasses import dataclass, field, replace
+from pathlib import Path
 from uuid import UUID, uuid4
 
 import psycopg
@@ -500,6 +501,33 @@ def test_a_space_check_that_cannot_read_the_documents_fails_before_anything(
     assert "Er is niets veranderd" in fakes.complained[0]
     assert fakes.calls == []
     assert not fakes.is_frozen()
+
+
+def test_an_unreadable_documents_root_names_the_way_out_in_two_containers(
+    connect: Connect, scratch: Names
+) -> None:
+    """Re-review of PR #74, N4: the start fails on every try until the owners are right; the
+    sentence names the one-off that sets them (one-offs skip the check), and SELFHOST says
+    the same."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes()
+
+    def unreadable() -> tuple[int, int]:
+        raise PermissionError(13, "Permission denied")
+
+    deps = replace(
+        make_deps(connect, scratch, fakes, layout="two", compose_revision=2), preflight=unreadable
+    )
+    assert prepare.run(deps) == 1
+    assert prepare.OWNERSHIP_COMMAND_TWO == "docker compose run --rm brievie ownership"
+    assert prepare.OWNERSHIP_COMMAND_TWO in fakes.complained[0]
+    assert "Er is niets veranderd" in fakes.complained[0]
+    assert fakes.calls == []
+    assert not fakes.is_frozen()
+    selfhost = (Path(__file__).resolve().parents[2] / "docs" / "SELFHOST.md").read_text()
+    assert f"`{prepare.OWNERSHIP_COMMAND_TWO}`" in selfhost
+    assert "niet te lezen" in selfhost
 
 
 def test_a_first_move_that_fails_halfway_prints_the_old_forms_way_back(

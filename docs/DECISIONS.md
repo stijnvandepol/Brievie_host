@@ -4441,3 +4441,8 @@ medium and twelve low findings. What was decided, finding by finding:
   takes `--base X.Y.Z`; `two-switch` installs 0.5.90 (a first move), `two-update` 0.6.90
   (two containers already), and `two-update` now finds the three two-container lines in the
   log, and none of the old form's, before it types them.
+- **An unreadable documents root names its way out** (N4). Since lifecycle L7 such a root
+  fails the start (`failed:check`) before the ownership pass that used to set it right, on
+  every start. The way out existed (`docker compose run --rm brievie ownership`; one-offs
+  skip the check) but nothing named it: the two-container sentence and SELFHOST ("A start
+  that cannot read the documents") now do.
