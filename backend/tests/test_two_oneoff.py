@@ -284,3 +284,11 @@ def test_a_bad_sheet_is_refused_and_makes_no_key(
     )
     assert result == code
     assert list(layout.vault.iterdir()) == []
+
+
+def test_a_one_off_runs_in_the_images_layout_whatever_the_container_says() -> None:
+    """Review of PR #74, runtime L5: a restore reads `BRIEVIE_LAYOUT` for the owners and
+    modes it gives; the image's value wins over a pasted line."""
+    environment = oneoff.environment({"BRIEVIE_LAYOUT": "services", "BRIEVIE_IN_CONTAINER": ""})
+    assert environment["BRIEVIE_LAYOUT"] == "two"
+    assert environment["BRIEVIE_IN_CONTAINER"] == "1"

@@ -180,7 +180,10 @@ IDLE = ("/bin/sleep", "infinity")
 STATE_OK = "ok"
 STRICT_FLAG = "BRIEVIE_STRICT_SECRET_FILES"
 # Set by the image (deploy/Dockerfile, Dockerfile.brievie), given to every process but the
-# parser, whose list says exactly what it gets.
+# parser, whose list says exactly what it gets. The layout and the container flag are written
+# with the image's own values (`IMAGE_VALUES`), never the container's: a pasted
+# `BRIEVIE_LAYOUT: services` would have the api, the worker and intake parse a stranger's
+# file in a child of their own again (review of PR #74, runtime L5).
 IMAGE_NAMES = (
     "PATH",
     "LANG",
@@ -189,6 +192,7 @@ IMAGE_NAMES = (
     "BRIEVIE_IN_CONTAINER",
     "BRIEVIE_LAYOUT",
 )
+IMAGE_VALUES = {"BRIEVIE_LAYOUT": "two", "BRIEVIE_IN_CONTAINER": "1"}
 NO_FIXED = frozenset({"parser"})
 MAX_ENV_BYTES = 256 * 1024
 
@@ -303,6 +307,7 @@ def fixed_environment(process: str, environ: Mapping[str, str]) -> dict[str, str
     if process in NO_FIXED:
         return {}
     fixed = {name: environ[name] for name in IMAGE_NAMES if name in environ}
+    fixed.update(IMAGE_VALUES)
     fixed[STRICT_FLAG] = "true"
     fixed.update(placement.file_variables(process))
     fixed.update(FIXED_VALUES.get(process, {}))

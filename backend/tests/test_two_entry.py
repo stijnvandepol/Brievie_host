@@ -528,6 +528,26 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
             assert "BRIEVIE_BACKUP_REST_PASSWORD" not in environment, process
 
 
+@pytest.mark.parametrize(
+    "container",
+    [{}, {"BRIEVIE_LAYOUT": "services", "BRIEVIE_IN_CONTAINER": "0"}, {"BRIEVIE_LAYOUT": ""}],
+)
+def test_the_layout_of_every_process_comes_from_the_image(container: dict[str, str]) -> None:
+    """A pasted `BRIEVIE_LAYOUT: services` would make the api, the worker and intake parse a
+    stranger's file in a child of their own again, with their keys and the network (review
+    of PR #74, runtime L5): the start writes the image's values, whatever the container
+    says. The parser gets neither (it reads no setting)."""
+    environ = {**ENVIRON, **container}
+    for process in placement.PROCESS_FILES:
+        environment = entry.environment_for(process, environ, lists=LISTS)
+        if process == "parser":
+            assert "BRIEVIE_LAYOUT" not in environment
+            continue
+        assert environment["BRIEVIE_LAYOUT"] == "two", process
+        assert environment["BRIEVIE_IN_CONTAINER"] == "1", process
+        assert set(environment) <= entry.allowed_names(process, lists=LISTS), process
+
+
 def test_an_environment_survives_the_file_exactly() -> None:
     environment = {"A": "with = and spaces", "B": "", "C": "line\nbreak", "D": "ü"}
     data = entry.encode_environment(environment)

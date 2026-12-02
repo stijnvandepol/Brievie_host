@@ -4283,4 +4283,10 @@ medium and twelve low findings. What was decided, finding by finding:
   backup` (the keeper) had run; a compose file without `no-new-privileges` (a NAS interface
   that drops the line) left those two without it. `main` now sets it right after reading a
   one-off's words, before the revision check; a refusal of the kernel starts nothing.
+- **The layout of every process comes from the image** (runtime L5). `fixed_environment`
+  copied `BRIEVIE_LAYOUT` and `BRIEVIE_IN_CONTAINER` from the container's environment, so a
+  pasted `BRIEVIE_LAYOUT: services` started the two-container form with the api, the worker
+  and intake parsing a stranger's file in a child of their own again. Both are now written
+  with the image's values (`entry.IMAGE_VALUES`, and `oneoff.FIXED` for a one-off); the
+  parser gets neither, as before.
 
