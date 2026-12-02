@@ -4399,3 +4399,12 @@ medium and twelve low findings. What was decided, finding by finding:
   and the api could not read `/app/pyproject.toml` (health 500). The checkout now runs in a
   subshell with umask 022.
 
+
+### Fixes of the re-review of PR #87 (two containers, 2026-12-02)
+
+- **A directory at the parser's socket name no longer stops the parser** (N2). A hijacked
+  child could `unlink` `parser.sock` and `mkdir` it; every later start failed to bind while
+  the state still said `ready`. `_listen` now renames whatever directory is there aside (that
+  works whatever it holds) and removes it without following a link; a bind that still fails
+  writes `unavailable`, logs one line and exits after a minute, so s6 tries again instead of
+  a failing start every second.

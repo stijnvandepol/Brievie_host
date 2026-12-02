@@ -497,13 +497,66 @@ def test_a_file_planted_at_the_socket_name_does_not_stop_the_next_start(tmp_path
     planted.write_text("not a socket")
     with parser_support.start(planted, "count") as path:
         assert ask(path, b"abc") == {"ok": True, "pages": 3}
+
+
+def test_a_directory_planted_at_the_socket_name_does_not_stop_the_next_start(
+    tmp_path: Path,
+) -> None:
+    """`unlink` + `mkdir` of `parser.sock` by a child must not make every later bind fail
+    (re-review of PR #74, N2), whatever the directory holds: one the owner cannot list
+    included. It is moved aside, then removed as far as it can be."""
     folder = tmp_path / "f.sock"
     folder.mkdir()
-    with (
-        pytest.raises(AssertionError, match="did not start"),
-        parser_support.start(folder, "count"),
-    ):
-        pass
+    (folder / "inside").write_text("x")
+    closed = folder / "closed"
+    closed.mkdir()
+    (closed / "deeper").write_text("x")
+    closed.chmod(0)
+    try:
+        with parser_support.start(folder, "count") as path:
+            assert ask(path, b"abc") == {"ok": True, "pages": 3}
+        assert not any(entry.is_symlink() for entry in tmp_path.iterdir())
+    finally:
+        for leftover in tmp_path.glob(".f.sock.stale-*/closed"):
+            leftover.chmod(0o700)
+
+
+def test_a_socket_that_cannot_be_bound_says_unavailable_and_exits(tmp_path: Path) -> None:
+    """No crash every second, no `ready` left from before: the state says unavailable, and
+    the process ends after a wait so s6 tries again (N2)."""
+    state = tmp_path / "state"
+    server.write_state(parser.READY, state)
+    waited: list[bool] = []
+
+    def serve(path: Path, **options: object) -> None:
+        raise server.ListenError("OSError")
+
+    code = server.run(
+        tmp_path / "p.sock",
+        state,
+        available=lambda: True,
+        serve=serve,
+        retry=lambda: waited.append(True),
+    )
+
+    assert code == 1
+    assert waited == [True]
+    assert client.state(str(state), owner=os.getuid()) == parser.UNAVAILABLE
+
+
+def test_a_name_that_cannot_be_cleared_is_a_listen_error(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    planted = tmp_path / "p.sock"
+    planted.mkdir()
+
+    def refuse(source: object, target: object) -> None:
+        raise PermissionError(13, "refused")
+
+    monkeypatch.setattr(os, "rename", refuse)
+
+    with pytest.raises(server.ListenError):
+        server._listen(planted, 1)
 
 
 def test_a_server_whose_socket_name_points_elsewhere_stops(tmp_path: Path) -> None:

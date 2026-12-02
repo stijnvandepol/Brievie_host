@@ -24,7 +24,9 @@ Nothing of a file, an answer or a child's error output is logged; the log holds 
 import contextlib
 import json
 import os
+import secrets
 import select
+import shutil
 import signal
 import socket
 import stat
@@ -58,6 +60,9 @@ SEND_WAIT = 30.0
 TIMEOUT_MAX = 3600.0
 PAGES_MAX = 1000
 _LENGTH = struct.Struct(">I")
+# After the socket could not be bound: unavailable, then exit after this wait so s6 tries
+# again, rather than a failing start every second (N2).
+RETRY_WAIT = 60.0
 # poll(2): a caller that hung up. Requested as no event at all: POLLHUP and POLLERR are
 # always reported.
 _GONE = select.POLLHUP | select.POLLERR | select.POLLNVAL
@@ -254,21 +259,45 @@ def _take(connection: socket.socket, jobs: dict[int, _Job], deny: Deny, run: Lau
         jobs[pid].killed = True
 
 
+class ListenError(Exception):
+    """The socket could not be bound at its name (and nothing at that name could be moved
+    away). Not an `OSError`, so `run` tells it apart from anything else."""
+
+
+def _clear(socket_path: Path) -> None:
+    """Whatever is at the socket's name goes. The directory is the parser's own, so a child
+    taken over by a file could leave a file, a link or a directory there (review of PR #74,
+    runtime L3; re-review N2), and the next start would then fail to bind every second. A
+    directory is first renamed aside (that works whatever it holds), then removed without
+    following a link; what cannot be removed stays under the hidden name."""
+    try:
+        found = socket_path.lstat()
+    except FileNotFoundError:
+        return
+    if not stat.S_ISDIR(found.st_mode):
+        socket_path.unlink()
+        return
+    aside = socket_path.with_name(f".{socket_path.name}.stale-{secrets.token_hex(8)}")
+    os.rename(socket_path, aside)
+    shutil.rmtree(aside, ignore_errors=True)
+
+
 def _listen(socket_path: Path, backlog: int) -> socket.socket:
-    # Whatever is at the name but a directory goes: the directory is the parser's own, so a
-    # child taken over by a file could leave a file or a link there, and the next start
-    # would then fail to bind every second (review of PR #74, runtime L3).
-    with contextlib.suppress(FileNotFoundError):
-        if not stat.S_ISDIR(socket_path.lstat().st_mode):
-            socket_path.unlink()
+    try:
+        _clear(socket_path)
+    except OSError as error:
+        raise ListenError(type(error).__name__) from None
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     previous = os.umask(0o117)
     try:
         listener.bind(str(socket_path))
+        os.chmod(socket_path, 0o660)
+        listener.listen(backlog)
+    except OSError as error:
+        listener.close()
+        raise ListenError(type(error).__name__) from None
     finally:
         os.umask(previous)
-    os.chmod(socket_path, 0o660)
-    listener.listen(backlog)
     return listener
 
 
@@ -292,7 +321,7 @@ def serve(
 ) -> None:
     """Serves until `stop()` says so (never, in the service). The process is made
     undumpable first; `deny("unix_only")` comes before the bind; it raises `NoSocketError`
-    when the kernel refuses the filter."""
+    when the kernel refuses the filter and `ListenError` when it cannot bind."""
     hardening.forbid_inspection()
     deny("unix_only")
     listener = _listen(socket_path, backlog)
@@ -376,12 +405,15 @@ def run(
     wait: Callable[[], None] = signal.pause,
     serve: Callable[..., None] = serve,
     temporary: Path = Path(parser.TEMPORARY),
+    retry: Callable[[], None] = lambda: time.sleep(RETRY_WAIT),
 ) -> int:
     """The service: tries the filter, then serves or, refused, says so and waits.
 
     Waiting instead of exiting keeps s6 from starting it again every second; the socket does
-    not exist, so every caller gets `ParserUnavailableError`. Temporary files go to the
-    parser's own directory when it exists (entry makes it), not the shared /tmp.
+    not exist, so every caller gets `ParserUnavailableError`. A socket that cannot be bound
+    is said the same way, and the process exits (1) after `retry`, so s6 tries again.
+    Temporary files go to the parser's own directory when it exists (entry makes it), not
+    the shared /tmp.
     """
     if temporary.is_dir():
         tempfile.tempdir = str(temporary)
@@ -397,6 +429,14 @@ def run(
         print("brievie parser: no socket filter on this kernel; serving without", file=sys.stderr)
     try:
         serve(socket_path, deny=deny, ready=lambda: write_state(state, state_path))
+    except ListenError as error:
+        write_state(parser.UNAVAILABLE, state_path)
+        print(
+            f"brievie parser: the socket could not be bound ({error}); trying again",
+            file=sys.stderr,
+        )
+        retry()
+        return 1
     except nosocket.NoSocketError:
         write_state(parser.UNAVAILABLE, state_path)
         print("brievie parser: the socket filter was refused; not serving", file=sys.stderr)
