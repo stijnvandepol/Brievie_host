@@ -465,3 +465,13 @@ def test_update_to_a_version_with_the_wrappers_compose_file_goes_on(
     update_install.run("update", "0.3.0")
 
     assert update_install.has("update_preflight")
+
+
+def test_update_checks_out_the_new_version_readable_for_the_image() -> None:
+    """The wrapper runs with umask 077; a checkout under it leaves the changed files `0600`,
+    and the image a later `./brievie start` builds from them cannot read them (found by CI
+    job two-adopt while proving the way back of review PR #74, lifecycle L4)."""
+    script = (Path(__file__).resolve().parents[2] / "brievie").read_text()
+    assert (
+        '(umask 022 && quietly git -C "${here:?}" -c advice.detachedHead=false checkout' in script
+    )

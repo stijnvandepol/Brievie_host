@@ -4392,4 +4392,10 @@ medium and twelve low findings. What was decided, finding by finding:
   belonged to uid 10005 from the move; the next move's ownership pass skipped that root as
   already right, and the new Caddy could not read its own CA. The legacy plan now sets
   `caddy-data` to `0:0 0700` (files keep their modes), so a later move walks the tree again.
+- **`./brievie update` checks the new version out with umask 022** (found by CI while
+  proving lifecycle L4). The wrapper runs with umask 077, so the files its checkout changed
+  were `0600`; the update itself builds from `git archive` and was fine, but a later
+  `./brievie start` (the way back to `./brievie`) rebuilt the image from the working tree,
+  and the api could not read `/app/pyproject.toml` (health 500). The checkout now runs in a
+  subshell with umask 022.
 

@@ -2792,7 +2792,9 @@ cmd_update() {
 
 	# 5. Switch the checkout; the new version's wrapper does the rest.
 	echo "De map wordt op versie $update_to gezet…"
-	if ! quietly git -C "${here:?}" -c advice.detachedHead=false checkout --quiet "v$update_to"; then
+	# With the usual umask, not this script's 077: a later ./brievie start builds the image
+	# from these files, and files only the user can read are unreadable in the image.
+	if ! (umask 022 && quietly git -C "${here:?}" -c advice.detachedHead=false checkout --quiet "v$update_to"); then
 		fail "De map kon niet op versie $update_to worden gezet (staat er een bestand in de weg?)."
 	fi
 	write_update_marker checked-out || true
