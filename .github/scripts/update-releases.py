@@ -1,4 +1,5 @@
-"""Makes throwaway releases for the CI jobs `update`, `compose-update` and `two-update`.
+"""Makes throwaway releases for the CI jobs `update`, `compose-update`, `two-update`,
+`two-switch` and `two-adopt`.
 
     python3 .github/scripts/update-releases.py [--layout two] SOURCE
 
@@ -7,7 +8,8 @@ without its own .git, and one whose origin is not a local path). On its HEAD, at
 version X.Y.Z (backend/pyproject.toml), it tags vX.Y.Z, then commits and tags two
 releases on top:
 
-- vX.Y.(Z+1): only the version moves (pyproject, uv.lock, release.json, CHANGELOG);
+- vX.Y.(Z+1): only the version moves (pyproject, uv.lock, release.json, CHANGELOG and the
+  image line of the two-container files);
 - vX.Y.(Z+2): the same, plus two migrations of the `updates` app: one that does nothing
   (so a migration is applied) and one that fails, so its update fails after the switch and
   the way back has to be taken.
@@ -74,6 +76,16 @@ def set_version(source: Path, old: str, new: str, *, minimum: str) -> None:
             f'name = "brievie"\nversion = "{old}"', f'name = "brievie"\nversion = "{new}"', 1
         )
     )
+    # The two-container files name the image's version; `./brievie move` refuses another
+    # than the one that runs (job two-adopt moves an install after `./brievie update`).
+    for name in ("docker-compose.yml", "docker-compose.move.yml"):
+        compose = source / "deploy" / "brievie" / name
+        if compose.is_file():
+            compose.write_text(
+                compose.read_text().replace(
+                    f"ghcr.io/stijnvandepol/brievie:{old} ", f"ghcr.io/stijnvandepol/brievie:{new} "
+                )
+            )
     release = source / "deploy" / "release.json"
     data = json.loads(release.read_text())
     data.update(version=new, min_upgrade_from=minimum)

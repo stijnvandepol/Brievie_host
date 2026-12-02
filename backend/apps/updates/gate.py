@@ -71,6 +71,7 @@ def decide_start(
     has_data: bool,
     free_bytes: int,
     needed_bytes: int,
+    derived: bool = False,
 ) -> GateDecision:
     """The rules in the order of S 4.6; the first that refuses wins.
 
@@ -82,17 +83,20 @@ def decide_start(
        back-up).
 
     Data without a recorded version, with `adopt_version` equal to the image, is `adopt`:
-    the version is taken over after a back-up (`pre-adopt-X.Y.Z`).
+    the version is taken over after a back-up (`pre-adopt-X.Y.Z`). `derived`: `installed`
+    is not recorded but read from the update history (a `./brievie` install that ran
+    `./brievie update`); the two-container form takes such data over too, and the derived
+    version still judges the downgrade and the jump.
     """
     if unknown_migrations or (installed is not None and image < installed):
         return _refused("unknown_migrations" if unknown_migrations else "downgrade")
-    adopting = installed is None and has_data
+    adopting = has_data and (installed is None or derived)
     if adopting:
         if adopt_version is None:
             return _refused("adopt_needed")
         if adopt_version != image:
             return _refused("adopt_differs")
-        installed = image
+        installed = installed or image
     if installed is not None and installed != image and release.min_upgrade_from > installed:
         return _refused("jump_too_large", go_first=release.min_upgrade_from)
     if database_major is not None and database_major != release.postgres_major:

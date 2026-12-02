@@ -4250,4 +4250,17 @@ medium and twelve low findings. What was decided, finding by finding:
   slot. `_kill` now sends `SIGKILL` to the pid, then the group, on every path before the
   child is reaped; after `waitpid` reaped it only the group (the pid may be another
   process's by then). The child cannot fork (`RLIMIT_NPROC` 0), so its pid is all of it.
+- **A version only `./brievie update` wrote is taken over, in the two-container form**
+  (lifecycle M1). SELFHOST 24a has every wrapper user run `./brievie update` first; that
+  writes a `ServerUpdate` row and never `updates_installedversion` (only `prepare_server`
+  writes that). The gate read the row's target as installed, so the move was `same`: no
+  `pre-adopt` back-up, and no adoption mark, so `old_key_copies` stayed for ever.
+  `prepare.read_state` now says whether the version was recorded; on layout `two` a derived
+  one with data is an adoption (`BRIEVIE_ADOPT_VERSION` equal to the image), and the derived
+  version still judges the downgrade and the jump. The nine-service `init` is unchanged. A
+  wrapper-made back-up restored on the two-container form is therefore an adoption too, as
+  one without any update row already was. CI: `two-adopt` now installs a throwaway release,
+  runs `./brievie update` to the next, moves, and asserts `pre-adopt-<next>` and an empty
+  `_legacy_codes`; `update-releases.py` bumps the image line of the two-container files so
+  `move` accepts the updated install.
 

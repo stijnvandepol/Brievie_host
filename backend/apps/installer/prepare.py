@@ -134,6 +134,9 @@ class State:
     has_data: bool
     installed: Version | None
     unknown_migrations: bool
+    # Whether `installed` is recorded (`updates_installedversion`, written only by
+    # `prepare_server`), not derived from the update history of `./brievie update`.
+    recorded: bool = False
 
 
 def unknown_migrations(
@@ -162,17 +165,19 @@ def read_state(deps: Deps) -> State:
                 (str(app), str(name))
                 for app, name in conn.execute("SELECT app, name FROM django_migrations").fetchall()
             ]
-        installed = _installed_version(conn)
+        installed, recorded = _installed_version(conn)
     return State(
         major=major,
         has_data=bool(applied),
         installed=installed,
         unknown_migrations=unknown_migrations(applied, deps.known_migrations, deps.own_apps),
+        recorded=recorded,
     )
 
 
-def _installed_version(conn: Connection) -> Version | None:
-    """The recorded version, else the newest finished update's target (as the ORM does)."""
+def _installed_version(conn: Connection) -> tuple[Version | None, bool]:
+    """The recorded version, else the newest finished update's target (as the ORM does);
+    and whether it was the recorded one."""
     for table, column, order in (
         ("updates_installedversion", "version", "updated_at"),
         ("updates_serverupdate", "to_version", "finished_at"),
@@ -184,8 +189,8 @@ def _installed_version(conn: Connection) -> Version | None:
             f"SELECT {column} FROM {table} ORDER BY {order} DESC LIMIT 1"  # noqa: S608 - fixed names
         ).fetchone()
         if row:
-            return Version.parse(str(row[0]))
-    return None
+            return Version.parse(str(row[0])), table == "updates_installedversion"
+    return None, False
 
 
 def way_back(image: Version, label: str = "", layout: str = "services") -> str:
@@ -268,6 +273,9 @@ def judge(deps: Deps) -> Judged | str:
         has_data=state.has_data,
         free_bytes=free,
         needed_bytes=needed,
+        # Review of PR #74 (lifecycle M1): the two-container form takes over data whose
+        # version only `./brievie update` wrote, with the adoption's back-up and mark.
+        derived=not state.recorded and deps.layout == LAYOUT_TWO,
     )
     if decision.outcome != "refused":
         try:

@@ -152,6 +152,19 @@ def test_the_two_adopt_job_moves_with_the_wrappers_own_file_and_imports_from_a_f
     assert ".github/scripts/compose-secrets-check.sh two" in block
 
 
+def test_the_two_adopt_job_moves_an_install_that_ran_brievie_update() -> None:
+    """Review of PR #74 (lifecycle M1): SELFHOST has every wrapper user run `./brievie
+    update` before `move`; that leaves an update history and no recorded version. The move
+    must still be an adoption: `pre-adopt-X.Y.Z` and the old key copies' warning gone."""
+    block = job("two-adopt")
+    assert "update-releases.py" in block
+    assert 'BRIEVIE_UPDATE_CONFIRM=BIJWERKEN ./brievie update "$GOOD"' in block
+    assert block.index('./brievie update "$GOOD"') < block.index("./brievie move |")
+    assert "from_version || '>' || to_version from updates_serverupdate" in block
+    assert "_legacy_codes(None, None)" in block
+    assert '= "checks: []"' in block
+
+
 def test_no_job_writes_a_literal_secret() -> None:
     for name in JOBS:
         # An action pinned by commit and the checksum of the Compose binary are public.

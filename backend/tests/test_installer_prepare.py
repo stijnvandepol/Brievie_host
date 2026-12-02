@@ -131,9 +131,25 @@ def make_deps(
     )
 
 
-def seed(connect: Connect, names: Names, *, installed: str | None, applied: bool = True) -> None:
-    """A database as an earlier version left it: migrations, and a recorded version."""
+def seed(
+    connect: Connect,
+    names: Names,
+    *,
+    installed: str | None,
+    applied: bool = True,
+    updated_to: str | None = None,
+) -> None:
+    """A database as an earlier version left it: migrations, a recorded version, and (as
+    `./brievie update` leaves it) an update history that ends at `updated_to`."""
     with connect(names.database) as conn:
+        if updated_to is not None:
+            conn.execute(
+                "CREATE TABLE updates_serverupdate (from_version text, to_version text,"
+                " finished_at timestamptz)"
+            )
+            conn.execute(
+                "INSERT INTO updates_serverupdate VALUES ('0.4.0', %s, now())", [updated_to]
+            )
         if applied:
             conn.execute("CREATE TABLE django_migrations (app text, name text)")
             conn.execute("INSERT INTO django_migrations VALUES ('documents', '0001_initial')")
@@ -271,6 +287,28 @@ def test_data_without_a_recorded_version_needs_the_adopt_version(
     assert adopted.recorded == [(None, IMAGE, RUN_ID)]
     assert any("pre-adopt-0.5.0" in line for line in adopted.said)
     assert not adopted.is_frozen()
+
+
+def test_a_wrapper_install_that_was_updated_is_adopted_in_the_two_container_form(
+    connect: Connect, scratch: Names
+) -> None:
+    """Only `./brievie update` wrote its version (the history, no recorded row): the
+    two-container image takes it over with `pre-adopt-X.Y.Z`; the nine-service `init` keeps
+    reading it as installed (review of PR #74, lifecycle M1)."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed=None, updated_to="0.5.0")
+    refused = Fakes()
+    assert prepare.run(make_deps(connect, scratch, refused, layout="two", compose_revision=2)) == 1
+    assert "BRIEVIE_ADOPT_VERSION=0.5.0" in refused.complained[0]
+    adopted = Fakes()
+    deps = make_deps(connect, scratch, adopted, layout="two", compose_revision=2, adopt=IMAGE)
+    assert prepare.run(deps) == 0
+    assert adopted.calls[:2] == ["auto_init", "backup:pre-adopt-0.5.0"]
+    # Taken over at its own version: recorded, no update in the history.
+    assert adopted.recorded == [(IMAGE, IMAGE, RUN_ID)]
+    nine = Fakes()
+    assert prepare.run(make_deps(connect, scratch, nine)) == 0
+    assert nine.calls == ["auto_init", "migrate", "record", "copy"]
 
 
 def test_an_adoption_whose_back_up_fails_starts_nothing(connect: Connect, scratch: Names) -> None:

@@ -1807,10 +1807,12 @@ jobs:
   # `./brievie move` prints it: a back-up of today, the ready file, stop, the keys of
   # deploy/.env imported from that file, then the start that takes the data over after its
   # own back-up (pre-adopt-X.Y.Z). Without the keys the new form refuses next to the data.
+  # As SELFHOST 24a says, the install first runs `./brievie update` (throwaway releases): its
+  # version is then only in the update history, and the move must still be an adoption.
   two-adopt:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
-    timeout-minutes: 50
+    timeout-minutes: 70
     defaults:
       run:
         shell: bash
@@ -1819,6 +1821,10 @@ jobs:
       # The file ./brievie move wrote; the CI override only names the image built here.
       COMPOSE: docker compose -f deploy/.move/docker-compose.yml -f deploy/brievie/ci.override.yml
       BRIEVIE_HOSTNAME: localhost
+      GIT_AUTHOR_NAME: CI
+      GIT_AUTHOR_EMAIL: ci@example.invalid
+      GIT_COMMITTER_NAME: CI
+      GIT_COMMITTER_EMAIL: ci@example.invalid
     steps:
       # This job ends with `down --volumes` of the fixed project brievie: only on a fresh
       # GitHub-hosted machine, never on a self-hosted runner that may run Brievie itself.
@@ -1827,9 +1833,21 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Make throwaway releases and check out the oldest, as the job update does
+        id: releases
+        run: |
+          set -euo pipefail
+          git -C "$GITHUB_WORKSPACE" branch -f ci-update HEAD
+          git clone -q --no-hardlinks --branch ci-update "$GITHUB_WORKSPACE" "$RUNNER_TEMP/source"
+          python3 .github/scripts/update-releases.py "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
+          git clone -q --bare "$RUNNER_TEMP/source" "$RUNNER_TEMP/origin.git"
+          git clone -q "$RUNNER_TEMP/origin.git" "$RUNNER_TEMP/install"
+          installed=$(sed -n 's/^installed=//p' "$GITHUB_OUTPUT" | tail -n 1)
+          git -C "$RUNNER_TEMP/install" -c advice.detachedHead=false checkout -q "v$installed"
       - name: A ./brievie install with data and a back-up folder outside the stack
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           umask 077
           sh deploy/init-env.sh
           mkdir "$RUNNER_TEMP/backup"
@@ -1843,22 +1861,37 @@ jobs:
             grep '^{"token"' > "$RUNNER_TEMP/seed.json"
           echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
           test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
-          python3 -c 'import tomllib; print(tomllib.load(open("backend/pyproject.toml", "rb"))["project"]["version"])' \
-            > "$RUNNER_TEMP/version.txt"
       - name: Without a back-up of today move refuses and writes nothing
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           rc=0
           ./brievie move > "$RUNNER_TEMP/refused-move.txt" 2>&1 || rc=$?
           cat "$RUNNER_TEMP/refused-move.txt"
           test "$rc" = 1
           grep -q 'geen geslaagde back-up' "$RUNNER_TEMP/refused-move.txt"
           test ! -e deploy/.move
+      - name: Update with the wrapper first, as SELFHOST 24a says
+        env:
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/install"
+          ./brievie backup --init --allow-same-disk
+          BRIEVIE_UPDATE_CONFIRM=BIJWERKEN ./brievie update "$GOOD" | tee "$RUNNER_TEMP/update.log"
+          grep -qx "Bijgewerkt naar versie $GOOD\." "$RUNNER_TEMP/update.log"
+          grep -qx "BRIEVIE_VERSION=$GOOD" deploy/.env
+          printf '%s\n' "$GOOD" > "$RUNNER_TEMP/version.txt"
+          # Only the update history holds the version: no recorded row in this form.
+          sql() { $WRAPPER exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(sql "select from_version || '>' || to_version from updates_serverupdate")" = "$INSTALLED>$GOOD"
+          test "$(sql "select count(*) from updates_installedversion")" = 0
       - name: After a back-up move writes the ready file, with no secret, and changes nothing else
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           umask 077
-          ./brievie backup --init --allow-same-disk
           ./brievie backup
           before=$(sha256sum deploy/.env)
           ./brievie move | tee "$RUNNER_TEMP/move.txt"
@@ -1868,6 +1901,7 @@ jobs:
           grep -qxF "      - \"$RUNNER_TEMP/backup:/backup\" # <-- your back-up folder (owner uid 10001)" deploy/.move/docker-compose.yml
           grep -qF "      BRIEVIE_ADOPT_VERSION: \"$version\" # <--" deploy/.move/docker-compose.yml
           grep -qF "    image: ghcr.io/stijnvandepol/brievie:$version # <--" deploy/.move/docker-compose.yml
+          grep -qF "pre-adopt-$version" "$RUNNER_TEMP/move.txt"
           # No value of a key of deploy/.env is in the file (compared from a file of this run).
           for name in POSTGRES_PASSWORD BRIEVIE_OWNER_PASSWORD BRIEVIE_APP_PASSWORD BRIEVIE_BACKUP_DB_PASSWORD \
             SECRET_KEY BRIEVIE_MASTER_KEY BRIEVIE_BACKUP_PASSWORD BRIEVIE_INSTALLATION_ID; do
@@ -1890,18 +1924,21 @@ jobs:
       - name: ./brievie stop takes the containers down and keeps every volume
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           ./brievie stop
           test -z "$($WRAPPER ps -aq)"
           docker volume inspect brievie_pgdata brievie_documents brievie_backup-config brievie_caddy-authority > /dev/null
-      - name: Build the images to the tag of the CI override
+      - name: Build the images of the updated release to the tag of the CI override
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           docker build --file deploy/Dockerfile --tag brievie/backend:ci .
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
             --tag brievie/brievie:ci .
       - name: Without the keys the new file refuses next to the data, stays idle and makes no key
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           $COMPOSE up -d
           .github/scripts/two-check.sh idle "$($COMPOSE ps -q brievie)" refused:data_without_keys
           logs=$($COMPOSE logs --no-color brievie 2>&1)
@@ -1912,6 +1949,7 @@ jobs:
       - name: The keys of deploy/.env into the vault, from the file, by the line move printed
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           printed="docker compose -f \"$PWD/deploy/.move/docker-compose.yml\" run --rm --no-deps -v \"$PWD/deploy/.env:/import/env:ro\" brievie import-keys /import/env"
           grep -qxF "     $printed" "$RUNNER_TEMP/move.txt"
           # The same line; the CI override names the image built here.
@@ -1921,30 +1959,46 @@ jobs:
       - name: Start the new file; the data is taken over after its own back-up
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           grep -qF -- "up -d --remove-orphans" "$RUNNER_TEMP/move.txt"
           $COMPOSE up -d --remove-orphans
           .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
-      - name: Taking the data over made pre-adopt-X.Y.Z first, and recorded the version
+      - name: Taking the data over made pre-adopt-X.Y.Z first, recorded the version, and cleared the old copies' warning
+        env:
+          INSTALLED: ${{ steps.releases.outputs.installed }}
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           version=$(cat "$RUNNER_TEMP/version.txt")
           sql() { $COMPOSE exec -T postgres psql -U postgres -d brievie -tA -c "$1"; }
           test "$(sql "select status from backup_backuprun where label = 'pre-adopt-$version'")" = succeeded
           # To the user's own folder, not the emergency volume.
           test "$(sql "select count(*) from backup_backuprun where label = 'pre-adopt-$version' and destination_kind <> 'update'")" = 1
           test "$(sql "select version from updates_installedversion")" = "$version"
+          # Taken over at its own version: the history is the wrapper's update only.
+          test "$(sql "select from_version || '>' || to_version from updates_serverupdate")" = "$INSTALLED>$version"
           # The freeze is lifted again.
           test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
-          test "$(docker exec "$($COMPOSE ps -q brievie)" cat /run/brievie/state)" = ready
+          container=$($COMPOSE ps -q brievie)
+          test "$(docker exec "$container" cat /run/brievie/state)" = ready
+          # The history holds versions before the two-container form, yet a wrapper install had
+          # no role volumes: the adoption's mark says so, and the admin sees no warning.
+          checks=$(docker exec "$container" /app/deploy/brievie/run-as api python manage.py shell \
+            -c 'from apps.access.status import _legacy_codes; print("checks:", _legacy_codes(None, None))' 2>/dev/null |
+            grep '^checks:')
+          echo "$checks"
+          test "$checks" = "checks: []"
       - name: The same server answers with the same authority, pages and device
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
             --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
       - name: The keys were imported, not made, the owners moved, and nothing leaks
         run: |
           set -euo pipefail
+          cd "$RUNNER_TEMP/install"
           # The master key of the vault is still the one of deploy/.env.
           test "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key | sha256sum)" = \
             "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' deploy/.env | tail -n 1 | sha256sum)"
@@ -1955,12 +2009,14 @@ jobs:
       - name: Container state on failure
         if: failure()
         run: |
+          cd "$RUNNER_TEMP/install" || exit 0
           $COMPOSE ps --all || true
           $COMPOSE logs --no-color 2>&1 | grep -v Installatiecode | tail -n 200 || true
           cat deploy/.brievie-last.log || true
       - name: Stop
         if: always()
         run: |
+          cd "$RUNNER_TEMP/install" || exit 0
           $COMPOSE down --volumes || true
           $WRAPPER down --volumes || true
 
