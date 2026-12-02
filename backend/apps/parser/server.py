@@ -255,8 +255,11 @@ def _take(connection: socket.socket, jobs: dict[int, _Job], deny: Deny, run: Lau
 
 
 def _listen(socket_path: Path, backlog: int) -> socket.socket:
+    # Whatever is at the name but a directory goes: the directory is the parser's own, so a
+    # child taken over by a file could leave a file or a link there, and the next start
+    # would then fail to bind every second (review of PR #74, runtime L3).
     with contextlib.suppress(FileNotFoundError):
-        if stat.S_ISSOCK(socket_path.lstat().st_mode):
+        if not stat.S_ISDIR(socket_path.lstat().st_mode):
             socket_path.unlink()
     listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     previous = os.umask(0o117)

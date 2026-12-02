@@ -4295,7 +4295,8 @@ medium and twelve low findings. What was decided, finding by finding:
   api may read at `state`. `client.state` now opens without following a link, needs a
   regular file of the parser's uid and returns only `ready`, `unfiltered` or `unavailable`
   (else ""); the server compares its socket's name with what it bound on every turn of its
-  loop and stops when it changed, so s6 starts it again and it binds anew.
+  loop and stops when it changed, so s6 starts it again and it binds anew (a start removes
+  whatever but a directory stands at the name, so a planted file cannot stop that).
 - **Own temporary places, and both tmpfs mounts bounded** (runtime L1). No service had a
   `HOME`, so restic's cache was `/tmp/.cache/restic` in the one `/tmp` (1777) every uid
   writes, where any uid could make the directory first; and neither tmpfs had a size, so a

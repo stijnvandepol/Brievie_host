@@ -10,6 +10,7 @@ import errno
 import json
 import os
 import socket
+import stat
 import subprocess
 import sys
 import time
@@ -158,7 +159,7 @@ def start_process(
     )
     try:
         deadline = time.monotonic() + 30
-        while not socket_path.exists():
+        while not (socket_path.exists() and stat.S_ISSOCK(socket_path.lstat().st_mode)):
             if process.poll() is not None or time.monotonic() > deadline:
                 raise AssertionError("the test parser did not start")
             time.sleep(0.05)

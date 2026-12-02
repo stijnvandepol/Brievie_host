@@ -490,6 +490,22 @@ def test_a_server_whose_socket_name_is_gone_stops(tmp_path: Path) -> None:
         assert process.poll() is not None
 
 
+def test_a_file_planted_at_the_socket_name_does_not_stop_the_next_start(tmp_path: Path) -> None:
+    """A child could leave a regular file (or a link) at `parser.sock`; the server started
+    again must still bind there, not fail every second (review of PR #74, runtime L3)."""
+    planted = tmp_path / "p.sock"
+    planted.write_text("not a socket")
+    with parser_support.start(planted, "count") as path:
+        assert ask(path, b"abc") == {"ok": True, "pages": 3}
+    folder = tmp_path / "f.sock"
+    folder.mkdir()
+    with (
+        pytest.raises(AssertionError, match="did not start"),
+        parser_support.start(folder, "count"),
+    ):
+        pass
+
+
 def test_a_server_whose_socket_name_points_elsewhere_stops(tmp_path: Path) -> None:
     with parser_support.start_process(tmp_path / "p.sock", "count") as (path, process):
         path.unlink()
