@@ -4334,4 +4334,9 @@ medium and twelve low findings. What was decided, finding by finding:
   are `0755` again (files stay `0600`, all sealed), and a root that cannot be listed now
   raises: the check says so and stops (`failed:check`, nothing changed). A subdirectory that
   cannot be read (a disk's `lost+found`) still counts as empty.
+- **`./brievie move` quotes the name and refuses a folder it cannot print** (lifecycle L6).
+  The project's name is written as `name: "<name>"`: a valid name of digits only (2024) was a
+  number in YAML. The printed steps hold the install's folder in double quotes and in `-v`;
+  a folder with `$`, a backquote, `"`, `:` or `#` (outside the set `move` already allows for
+  the back-up and scan folders) is refused before anything is written.
 
