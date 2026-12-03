@@ -2094,6 +2094,14 @@ msgstr "The scan folder does not work: BRIEVIE_SCAN_GID must be the number of a 
 msgid "De oude kopieën van de sleutels zijn gewist. Je kunt de vier regels met /legacy-keys uit het compose-bestand halen en daarna de volumes secrets-api, secrets-keeper, secrets-init en secrets-intake verwijderen."
 msgstr "The old copies of the keys have been wiped. You can take the four lines with /legacy-keys out of the compose file and then remove the volumes secrets-api, secrets-keeper, secrets-init and secrets-intake."
 
+#: apps/installer/entry.py
+msgid "Let op: de database staat op een netwerkschijf (NFS of SMB). PostgreSQL werkt daar niet goed, en twee servers zien daar misschien niet dat de ander al draait. Zet de database liever op een schijf van deze computer."
+msgstr "Note: the database is on a network disk (NFS or SMB). PostgreSQL does not work well there, and two servers may not see there that the other one is already running. Better put the database on a disk of this computer."
+
+#: apps/installer/entry.py
+msgid "Brievie kan in /data/backup-config niet opschrijven dat er een database is. Zonder die aantekening start Brievie niet. Controleer de rechten van die map en start opnieuw."
+msgstr "Brievie cannot note in /data/backup-config that there is a database. Without that note Brievie does not start. Check the permissions of that folder and start again."
+
 #: apps/installer/init_secrets.py
 msgid "Er zijn al gegevens, maar de sleutels ontbreken. Zet het volume 'secrets' terug, of zet de sleutels van je herstelblad terug met 'init_secrets --import'. Er is niets veranderd."
 msgstr "There is already data, but the keys are missing. Put the 'secrets' volume back, or restore the keys of your recovery sheet with 'init_secrets --import'. Nothing has changed."
@@ -2135,6 +2143,10 @@ msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of 
 msgstr "Brievie cannot see the database, so it cannot tell whether there is data already. Put the line '- pgdata:/var/lib/postgresql:ro' back under the volumes of brievie in the compose file and start again. Nothing has changed."
 
 #: apps/installer/init_secrets.py
+msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al gegevens zijn. Zet 'pgdata:/var/lib/postgresql' terug in de regel volumes van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "Brievie cannot see the database, so Brievie cannot tell whether there is data already. Put 'pgdata:/var/lib/postgresql' back in the volumes line of brievie in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
 msgid "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter 'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. Er is niets veranderd."
 msgstr "The folder with the database is given to Brievie read-only. Remove ':ro' after 'pgdata:/var/lib/postgresql' in the compose file and start again. Nothing has changed."
 
@@ -2161,6 +2173,10 @@ msgstr "An old PostgreSQL container is still running or was not stopped cleanly.
 #: apps/installer/init_secrets.py
 msgid "De database heeft een andere hoofdversie dan PostgreSQL 18. Die overstap maakt Brievie niet zelf. Lees \"Voor je bijwerkt\" in CHANGELOG.md. Er is niets veranderd."
 msgstr "The database has a different major version than PostgreSQL 18. Brievie does not make that step itself. Read \"Voor je bijwerkt\" in CHANGELOG.md. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "Brievie gebruikt zijn eigen database in de container. Een andere database (BRIEVIE_DATABASE_URL) kan in deze versie niet. Haal BRIEVIE_DATABASE_URL uit het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "Brievie uses its own database inside the container. Another database (BRIEVIE_DATABASE_URL) is not possible in this version. Remove BRIEVIE_DATABASE_URL from the compose file and start again. Nothing has changed."
 
 #: apps/installer/init_secrets.py
 msgid "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
@@ -2210,6 +2226,10 @@ msgstr "BRIEVIE_HOSTNAME may only contain letters, digits, dots and dashes. Noth
 #, python-format
 msgid "Let op: met de naam %(name)s kan een iPhone deze server niet bereiken. Zet BRIEVIE_HOSTNAME op de naam of het IP-adres van deze server."
 msgstr "Note: with the name %(name)s an iPhone cannot reach this server. Set BRIEVIE_HOSTNAME to the name or IP address of this server."
+
+#: apps/installer/prepare.py
+msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
+msgstr "The database uses a language setting that this version of Brievie does not have, so PostgreSQL cannot open the database. Put the previous compose file back and report this to Brievie. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De database is niet bereikbaar. Er is niets veranderd."
@@ -2279,6 +2299,16 @@ msgstr "The new version could not be recorded. The database stays read-only; sta
 #, python-format
 msgid "Brievie %(version)s is klaar om te starten."
 msgstr "Brievie %(version)s is ready to start."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "Let op: in de database staan %(count)d instellingen per gebruiker of per database (pg_db_role_setting). Brievie maakt die zelf niet. Kijk of ze nodig zijn."
+msgstr "Note: the database holds %(count)d settings per user or per database (pg_db_role_setting). Brievie does not make these itself. Check whether they are needed."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "Let op: %(count)d databases sorteren tekst met een andere versie van de sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op tekst kan onbetrouwbaar zijn; een REINDEX lost dat op."
+msgstr "Note: %(count)d databases sort text with another version of the sorting rules than this image. The data can be read, but an index on text may be unreliable; a REINDEX fixes that."
 
 #: apps/installer/prepare.py
 msgid "De back-up vóór het bijwerken is niet gemaakt: de controle ontbreekt."
@@ -3231,6 +3261,10 @@ msgstr "This compose file is too old for version {target}. Get the new file (wit
 #: apps/updates/release.py
 msgid "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van brievie.com/nl/install."
 msgstr "This file belongs to the old form of Brievie. Use the new file from brievie.com/en/install."
+
+#: apps/updates/release.py
+msgid "Dit bestand hoort bij Brievie in twee containers. Brievie draait nu in één container. Gebruik het nieuwe bestand van brievie.com/nl/install en neem je eigen instellingen over. De oude container postgres draait tot dan gewoon door."
+msgstr "This file belongs to Brievie in two containers. Brievie now runs in one container. Use the new file from brievie.com/en/install and carry over your own settings. Until then the old postgres container keeps running."
 
 #: apps/updates/release.py
 msgid "Dit compose-bestand is nieuwer dan versie {target} kent. Gebruik het compose-bestand van versie {target}, of zet de versie in het bestand op de nieuwere versie."

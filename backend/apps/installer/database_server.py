@@ -24,18 +24,22 @@ from types import TracebackType
 from typing import Literal, Protocol
 
 from apps.backup import safepaths
+from apps.common import ids
 
-# TODO(Task 2): use apps.common.ids
-POSTGRES_UID = 999
-POSTGRES_GID = 999
-# TODO(Task 2): use apps.common.ids
-DB_GID = 10014
+POSTGRES_UID = ids.PROCESSES["postgres"].uid
+POSTGRES_GID = ids.PROCESSES["postgres"].gid
+DB_GID = ids.DB_GID
 
 PGROOT = Path("/var/lib/postgresql")
 PGDATA = PGROOT / "18" / "docker"
 LOCK = PGROOT / "brievie.lock"
 SOCKET_DIR = Path("/run/postgresql")
 CLAIM_LINE = "include '/etc/brievie/postgres/claimed'  # brievie: one container"
+# Written once a cluster exists on the volume (S 6.1): with it, an empty PGDATA is a lost one.
+BACKUP_CONFIG = Path("/data/backup-config")
+MARKER = "database-initialised"
+MARKER_OWNER = (ids.KEEPER, ids.KEEPER)
+_MARKER_MODE = 0o400
 
 PG_BIN = Path("/usr/lib/postgresql/18/bin")
 CONFIG_DIR = Path("/etc/brievie/postgres")
@@ -144,8 +148,9 @@ def judge_volume(
 ) -> str:
     """`""` when the volume may be started on, or the first refusal code of S 6.2's file rows.
 
-    Read-only, links never followed. `has_brievie_data`: a vault's installation id or any
-    document exists, so an empty database is a lost one. `uid`: the owner PGDATA must have.
+    Read-only, links never followed. `has_brievie_data` (`has_brievie_data()`): this volume
+    held a cluster before, or a document exists, so an empty database is a lost one. `uid`:
+    the owner PGDATA must have.
     """
     if not is_mount(root):
         return "pgdata_not_mounted"
@@ -169,6 +174,42 @@ def judge_volume(
     if not _pgdata_private(pgdata, uid):
         return "pgdata_owner_differs"
     return ""
+
+
+def has_brievie_data(*, marker: bool, documents: bool) -> bool:
+    """Whether an empty `PGDATA` is a lost database (`database_missing`, S 6.1): the marker
+    says a cluster was made or found here before, or a letter exists. The keys and the
+    installation id never count: a first start writes them before its `initdb`, and a first
+    start that stopped before the cluster existed must be able to start again."""
+    return marker or documents
+
+
+def write_marker(config: Path = BACKUP_CONFIG, *, owner: tuple[int, int] = MARKER_OWNER) -> bool:
+    """The marker in `config` once a cluster exists (after the rename of `initdb`, or found on
+    a start): a temporary file, then a rename; never through a link. False when it was there."""
+    directory = safepaths.open_dir_nofollow(config)
+    try:
+        with contextlib.suppress(FileNotFoundError):
+            os.stat(MARKER, dir_fd=directory, follow_symlinks=False)
+            return False
+        temporary = f".{MARKER}.tmp-{secrets.token_hex(8)}"
+        # Makes, syncs and on its own failure removes the temporary file.
+        handle = safepaths.write_new_at(directory, temporary, b"18\n", mode=_MARKER_MODE)
+        try:
+            try:
+                os.fchown(handle, *owner)
+            finally:
+                os.close(handle)
+            os.replace(temporary, MARKER, src_dir_fd=directory, dst_dir_fd=directory)
+        except BaseException:
+            # Through the directory's descriptor; an unlink never follows a link.
+            with contextlib.suppress(OSError):
+                os.unlink(temporary, dir_fd=directory)
+            raise
+        os.fsync(directory)
+        return True
+    finally:
+        os.close(directory)
 
 
 # --- postmaster.pid (S 6.3) -------------------------------------------------------------
@@ -486,6 +527,9 @@ def postgres_argv() -> list[str]:
         "full_page_writes=on",
         "synchronous_commit=on",
         "allow_alter_system=off",
+        # English server messages whatever a volume's `postgresql.auto.conf` says: the
+        # check's locale match reads them (`prepare.locale_missing`).
+        "lc_messages=C",
     )
     argv = [str(PG_BIN / "postgres"), "-D", str(PGDATA)]
     for setting in settings:
@@ -532,6 +576,7 @@ class StartStepServer:
     def __init__(
         self,
         *,
+        lock_descriptor: int | None = None,
         lock_path: Path = LOCK,
         pgdata: Path = PGDATA,
         spawn: Spawn = subprocess.Popen,
@@ -540,6 +585,7 @@ class StartStepServer:
         stop_seconds: float = STOP_SECONDS,
         poll_seconds: float = 0.2,
     ) -> None:
+        self._lock_descriptor = lock_descriptor
         self._lock_path = lock_path
         self._pgdata = pgdata
         self._spawn = spawn
@@ -550,7 +596,11 @@ class StartStepServer:
         self._process: Process | None = None
 
     def __enter__(self) -> "StartStepServer":
-        descriptor = take_lock(self._lock_path)
+        # A lock the caller already holds (`entry` takes it before `initdb`) is taken over,
+        # and closed here like one taken now.
+        descriptor, self._lock_descriptor = self._lock_descriptor, None
+        if descriptor is None:
+            descriptor = take_lock(self._lock_path)
         try:
             clear_stale_pid_file(self._pgdata)
             try:

@@ -242,6 +242,13 @@ REASONS: dict[str, Promise] = {
         "Dit bestand hoort bij de oude vorm van Brievie. "
         "Gebruik het nieuwe bestand van brievie.com/nl/install."
     ),
+    # The two-container file of 0.6.0 (revision 2) on the one-container image: its own
+    # `postgres` container keeps running until the new file replaces it (S 8.1).
+    "compose_too_old_one": _(
+        "Dit bestand hoort bij Brievie in twee containers. Brievie draait nu in één "
+        "container. Gebruik het nieuwe bestand van brievie.com/nl/install en neem je eigen "
+        "instellingen over. De oude container postgres draait tot dan gewoon door."
+    ),
     "compose_too_new": _(
         "Dit compose-bestand is nieuwer dan versie {target} kent. Gebruik het compose-bestand "
         "van versie {target}, of zet de versie in het bestand op de nieuwere versie."

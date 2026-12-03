@@ -22,6 +22,7 @@ from uuid import UUID
 import psycopg
 from django.utils.translation import gettext as _
 
+from apps.common.layout import ONE, supervised
 from apps.installer import freeze
 from apps.installer.database import (
     Connect,
@@ -122,13 +123,14 @@ class Deps:
     preflight: Callable[[], tuple[int, int]]
     say: Callable[[str], None]
     complain: Callable[[str], None]
-    # The image's layout (`BRIEVIE_LAYOUT`): "services" (nine services) or "two".
+    # The image's layout (`BRIEVIE_LAYOUT`): "services" (nine services), "two" or "one".
     layout: str = "services"
     # The back-up phase (the keeper, no superuser password): whether this session sees the
     # migrating mark. None: read it over `connect` (`freeze.is_migrating`).
     migrating_mark: Callable[[], bool] | None = None
     # The check phase waits this long for PostgreSQL (the first start of the two-container
-    # form: PostgreSQL restarts until `entry` wrote its password).
+    # form: PostgreSQL restarts until `entry` wrote its password; in form one the start-step
+    # server is up already, so this only bridges a slow first connection).
     database_wait: float = 0.0
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
@@ -145,6 +147,21 @@ class State:
     # Whether `installed` is recorded (`updates_installedversion`, written only by
     # `prepare_server`), not derived from the update history of `./brievie update`.
     recorded: bool = False
+
+
+# What PostgreSQL answers a connection when a database's locale (`datcollate`, `datctype`)
+# is not in the image (`CheckMyDatabase`; its messages are English, the server has no
+# `lc_messages` of another language). Unproven against the real image until `one-gate`.
+_LOCALE_FAILURES = (
+    "locale is incompatible with operating system",
+    "which is not recognized by setlocale",
+)
+
+
+def locale_missing(message: str) -> bool:
+    """Whether a failed connection's message says a database's locale is missing (one
+    container S 6.2). Pure; the message is only matched, never shown or logged."""
+    return any(failure in message for failure in _LOCALE_FAILURES)
 
 
 def unknown_migrations(
@@ -299,7 +316,19 @@ def judge(deps: Deps) -> Judged | str:
     # really changes nothing (not even a password).
     try:
         state = read_state(deps)
-    except (psycopg.Error, DatabaseSetupError):
+    except psycopg.Error as error:
+        if locale_missing(str(error)):
+            deps.complain(
+                _(
+                    "De database gebruikt een taalinstelling die deze versie van Brievie niet "
+                    "heeft, dus kan PostgreSQL de database niet openen. Zet het vorige "
+                    "compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
+                )
+            )
+            return f"{REFUSED}locale_missing"
+        deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
+        return f"{FAILED}check"
+    except DatabaseSetupError:
         deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
         return f"{FAILED}check"
 
@@ -309,7 +338,7 @@ def judge(deps: Deps) -> Judged | str:
     try:
         free, needed = deps.preflight() if backs_up else (0, 0)
     except OSError:
-        if deps.layout == LAYOUT_TWO:
+        if supervised(deps.layout):
             # One-offs skip the check, so the ownership pass sets the root right and the next
             # start can measure (re-review of PR #74, N4).
             deps.complain(
@@ -340,9 +369,10 @@ def judge(deps: Deps) -> Judged | str:
         has_data=state.has_data,
         free_bytes=free,
         needed_bytes=needed,
-        # Review of PR #74 (lifecycle M1): the two-container form takes over data whose
-        # version only `./brievie update` wrote, with the adoption's back-up and mark.
-        derived=not state.recorded and deps.layout == LAYOUT_TWO,
+        # Review of PR #74 (lifecycle M1): the two- and one-container forms take over data
+        # whose version only `./brievie update` wrote, with the adoption's back-up and mark
+        # (one container S 8.4).
+        derived=not state.recorded and supervised(deps.layout),
     )
     if decision.outcome != "refused":
         try:
@@ -509,16 +539,60 @@ def _label(deps: Deps, outcome: str) -> str:
 
 def _wait_for_database(deps: Deps) -> None:
     """Until PostgreSQL takes a connection, at most `deps.database_wait` seconds; whether it
-    did is then `judge`'s to say."""
+    did is then `judge`'s to say. A missing locale does not go away by waiting."""
     deadline = deps.clock() + deps.database_wait
     while True:
         try:
             with deps.connect("postgres"):
                 return
-        except psycopg.Error:
-            if deps.clock() >= deadline:
+        except psycopg.Error as error:
+            if locale_missing(str(error)) or deps.clock() >= deadline:
                 return
             deps.sleep(1.0)
+
+
+# Counts only: a setting's name or value, a role or a database name never reaches the log.
+_ROLE_SETTINGS = "SELECT count(*) FROM pg_db_role_setting"
+_COLLATION_DIFFERS = (
+    "SELECT count(*) FROM pg_database WHERE datcollversion IS NOT NULL"
+    " AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid)"
+)
+
+
+def _count(server: Connection, query: str) -> int:
+    row = server.execute(query).fetchone()
+    return int(row[0]) if row else 0
+
+
+def report_server_settings(connect: Connect, say: Callable[[str], None]) -> None:
+    """Form one, after the gate (one container S 5.3, S 4.1, S 16.9): how many settings per
+    role or per database a superuser stored (`ALTER ROLE/DATABASE ... SET` beats the
+    command line, `synchronous_commit` included), and how many databases sort by another
+    collation version than the image's. Counts only; never refuses, never fails the check."""
+    try:
+        with connect("postgres") as server:
+            settings = _count(server, _ROLE_SETTINGS)
+            collations = _count(server, _COLLATION_DIFFERS)
+    except psycopg.Error:
+        return
+    if settings:
+        say(
+            _(
+                "Let op: in de database staan %(count)d instellingen per gebruiker of per "
+                "database (pg_db_role_setting). Brievie maakt die zelf niet. Kijk of ze nodig "
+                "zijn."
+            )
+            % {"count": settings}
+        )
+    if collations:
+        say(
+            _(
+                "Let op: %(count)d databases sorteren tekst met een andere versie van de "
+                "sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op "
+                "tekst kan onbetrouwbaar zijn; een REINDEX lost dat op."
+            )
+            % {"count": collations}
+        )
 
 
 def _check_phase(deps: Deps, state: StateFile) -> int:
@@ -528,6 +602,8 @@ def _check_phase(deps: Deps, state: StateFile) -> int:
     if isinstance(judged, str):
         state.write(judged)
         return 1
+    if deps.layout == ONE:
+        report_server_settings(deps.connect, deps.say)
     if judged.outcome in ("update", "adopt") and not freeze.is_migrating(deps.connect, deps.names):
         # Frozen without the migrating mark: an earlier start stopped during its back-up,
         # before any migration. Nothing changed; the back-up is made again. With the mark

@@ -493,6 +493,16 @@ class Spies:
             drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
             execve=record("execve"),  # type: ignore[arg-type]
             execvpe=record("execvpe"),  # type: ignore[arg-type]
+            # PostgreSQL's start step (test_one_entry.py); none changes an owner.
+            brievie_data=lambda: False,
+            judge_volume=lambda _: "",
+            postgres_directory=lambda: None,
+            lock=lambda: None,
+            start_server=lambda: None,
+            stop_server=lambda: None,
+            claim=lambda: None,
+            thaw=lambda _: None,
+            stop_signals=lambda _: None,
         )
 
 

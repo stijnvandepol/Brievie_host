@@ -131,6 +131,13 @@ REASONS = {
         "gegevens zijn. Zet de regel '- pgdata:/var/lib/postgresql:ro' terug onder volumes "
         "van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
     ),
+    # The same refusal in form one, where the volume is mounted read-write (one container
+    # S 12.1); a sentence only, the state word stays `refused:pgdata_not_mounted`.
+    "pgdata_not_mounted_one": gettext_lazy(
+        "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al "
+        "gegevens zijn. Zet 'pgdata:/var/lib/postgresql' terug in de regel volumes van "
+        "brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
+    ),
     "pgdata_read_only": gettext_lazy(
         "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter "
         "'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. "
@@ -166,6 +173,13 @@ REASONS = {
         "De database heeft een andere hoofdversie dan PostgreSQL 18. Die overstap maakt "
         'Brievie niet zelf. Lees "Voor je bijwerkt" in CHANGELOG.md. Er is niets veranderd.'
     ),
+    # One container S 14.2: refused rather than ignored, so nobody believes the data is
+    # elsewhere while it is not.
+    "external_database_unsupported": gettext_lazy(
+        "Brievie gebruikt zijn eigen database in de container. Een andere database "
+        "(BRIEVIE_DATABASE_URL) kan in deze versie niet. Haal BRIEVIE_DATABASE_URL uit het "
+        "compose-bestand en start opnieuw. Er is niets veranderd."
+    ),
     "backup_password_invalid": gettext_lazy(
         "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
     ),
@@ -175,12 +189,14 @@ REASONS = {
 class InitSecretsError(Exception):
     """A refusal by code; the sentence is in REASONS and holds no value."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, sentence_code: str = "") -> None:
         super().__init__(code)
         self.code = code
+        # A form's own sentence for the same code (`Layout.sentences`).
+        self.sentence_code = sentence_code or code
 
     def sentence(self) -> str:
-        return str(REASONS[self.code])
+        return str(REASONS[self.sentence_code])
 
 
 @dataclass(frozen=True)
@@ -212,6 +228,8 @@ class Layout:
     # The vault names this form requires and makes (S 5.6). The older forms need all eight;
     # form `one` has no database passwords: those that are present are kept, never made.
     required_names: tuple[str, ...] = VAULT_NAMES
+    # A form's own sentence for a refusal code (a key of REASONS), where the advice differs.
+    sentences: Mapping[str, str] = field(default_factory=dict)
 
 
 # --- small file helpers (all relative to a directory descriptor) ---------------------
@@ -437,7 +455,8 @@ def _run(
             raise InitSecretsError("vault_unsafe")
         present[name] = value
     if layout.pgdata_must_be_mounted and (layout.pgdata is None or not _is_mount(layout.pgdata)):
-        raise InitSecretsError("pgdata_not_mounted")
+        code = "pgdata_not_mounted"
+        raise InitSecretsError(code, layout.sentences.get(code, ""))
     config_id = _read_config_id(config)
     data = data_exists(layout, config_id)
 
@@ -573,6 +592,7 @@ CONTAINER_LAYOUT_ONE = Layout(
     pgdata_must_be_mounted=True,
     owners={"vault": (0, 0), "backup_config": (ids.KEEPER, ids.KEEPER)},
     required_names=("secret_key", "installation_id", "backup_password", "master_key"),
+    sentences={"pgdata_not_mounted": "pgdata_not_mounted_one"},
 )
 
 # The two-container form (spec S 3.4, 3.7): the vault belongs to root, only PostgreSQL's
