@@ -1512,6 +1512,7 @@ FORMS = {
     "A user@%2Fdir/db": "postgres://brievie_app@%2Frun%2Fpostgresql/postgres",
     "B user@/db?host=/dir": "postgres://brievie_app@/postgres?host=/run/postgresql",
     "C user@localhost/db?host=%2Fdir": "postgres://brievie_app@localhost/postgres?host=%2Frun%2Fpostgresql",
+    "D user@//dir/db": "postgres://brievie_app@//run/postgresql/postgres",
 }
 DJANGO = (
     "import json, sys\n"
@@ -1543,6 +1544,41 @@ for label, argv in (
 ):
     result, _ = as_user("keeper", [f"{PG}/pg_dump", "--schema-only", *argv])
     print(f"NON-GATING pg_dump as keeper, {label}: exit {result.returncode} {result.stderr.strip()[-120:]}")
+
+# Asserted (controller ruling, fix round 1): the form `postgres://<role>@//<dir>/<db>`. The
+# config django-environ gives is used the way apps/backup/database.py builds its conninfo
+# (make_conninfo with host/port/user/password/dbname from the parsed config, password and port
+# empty) and psycopg connects with it as api; pg_dump runs with libpq_env's PG* variables.
+URL = "postgres://brievie_app@//run/postgresql/postgres"
+import environ
+
+config = environ.Env.db_url_config(URL)
+print("socket URL config:", {k: config.get(k) for k in ("HOST", "PORT", "USER", "NAME", "PASSWORD", "OPTIONS")})
+if (config.get("HOST"), config.get("USER"), config.get("NAME")) != ("/run/postgresql", "brievie_app", "postgres"):
+    problems.append("django-environ did not give HOST=/run/postgresql from the // form")
+else:
+    PROBE = (
+        "import json, subprocess, sys\n"
+        "import psycopg\n"
+        "from psycopg.conninfo import conninfo_to_dict, make_conninfo\n"
+        "config = json.loads(sys.argv[1])\n"
+        "conninfo = make_conninfo(dbname=str(config['NAME']), user=str(config['USER']),\n"
+        "    password=str(config.get('PASSWORD', '')), host=str(config['HOST']),\n"
+        "    port=str(config.get('PORT', '')), connect_timeout='10')\n"
+        "with psycopg.connect(conninfo, autocommit=True) as c:\n"
+        "    print('psycopg current_user:', c.execute('select current_user').fetchone()[0])\n"
+        "parts = conninfo_to_dict(conninfo)\n"
+        "names = {'PGHOST': 'host', 'PGPORT': 'port', 'PGUSER': 'user', 'PGPASSWORD': 'password', 'PGDATABASE': 'dbname'}\n"
+        "env = {n: str(parts[k]) for n, k in names.items() if parts.get(k) is not None}\n"
+        "r = subprocess.run(['/usr/lib/postgresql/18/bin/pg_dump', '--schema-only'], env=env, capture_output=True, text=True)\n"
+        "print('pg_dump exit', r.returncode, 'bytes', len(r.stdout), r.stderr.strip()[-150:])\n"
+        "print('PG env keys:', sorted(env))\n"
+        "sys.exit(r.returncode)\n"
+    )
+    result, _ = as_user("api", [sys.executable, "-I", "-c", PROBE, json.dumps(config)])
+    print(result.stdout.strip() or "(no stdout)", result.stderr.strip()[-300:])
+    if result.returncode != 0 or "psycopg current_user: brievie_app" not in result.stdout:
+        problems.append("psycopg or pg_dump with the // form failed")
 
 if problems:
     print("PROBLEMS:", *problems, sep="\n  ")
