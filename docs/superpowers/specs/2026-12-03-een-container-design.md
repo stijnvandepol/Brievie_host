@@ -321,8 +321,8 @@ empty `PORT` and `PASSWORD`. Proven in `one-proof` (asserted, as `api`, peer): D
 and answers `brievie_app`; psycopg connects with a conninfo built as `apps.backup.database`
 builds it (`make_conninfo` from the parsed HOST/NAME/USER/PASSWORD/PORT); and `pg_dump` run with
 the `PG*` variables of `libpq_env` of that conninfo exits 0. The `DATABASE_URL` values of
-`entry.FIXED_VALUES` use this form.
-are no longer written.
+`entry.FIXED_VALUES` use this form, and `DATABASE_SUPERUSER_URL` likewise (the socket form,
+without a password). The `_FILE` password variables are no longer written.
 
 ### 5.6 Passwords: dormant, not deleted
 

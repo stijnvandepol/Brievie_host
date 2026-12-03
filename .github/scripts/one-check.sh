@@ -1575,6 +1575,11 @@ else:
         "print('PG env keys:', sorted(env))\n"
         "sys.exit(r.returncode)\n"
     )
+    result, _ = as_user("api", [sys.executable, "-I", "-c", DJANGO, json.dumps(config)])
+    django_answer = result.stdout.strip()
+    print("Django (settings.DATABASES from the parsed config) current_user:", django_answer or result.stderr.strip()[-200:])
+    if django_answer != "brievie_app":
+        problems.append("Django did not answer brievie_app with the // form")
     result, _ = as_user("api", [sys.executable, "-I", "-c", PROBE, json.dumps(config)])
     print(result.stdout.strip() or "(no stdout)", result.stderr.strip()[-300:])
     if result.returncode != 0 or "psycopg current_user: brievie_app" not in result.stdout:
