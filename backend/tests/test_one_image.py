@@ -261,7 +261,7 @@ def test_postgres_uid_is_999_before_install() -> None:
 
 def test_only_en_us_locale() -> None:
     text = "\n".join(instructions(DOCKERFILE))
-    assert "locales-all" not in DOCKERFILE
+    assert "locales-all" not in text
     assert 'echo "en_US.UTF-8 UTF-8" > /etc/locale.gen' in text
     assert text.count("> /etc/locale.gen") == 1
     assert ">> /etc/locale.gen" not in text

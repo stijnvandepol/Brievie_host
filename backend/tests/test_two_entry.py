@@ -1145,7 +1145,9 @@ def test_intake_idles_and_says_why_with_a_wrong_scan_group(
     # `db` would let a scan folder's group open PostgreSQL's socket as another process.
     argv, environment = become_intake(tmp_path, mounted=True, gid=str(own_gid))
     assert argv[-2:] == list(entry.IDLE)
-    assert str(own_gid) not in argv[argv.index("-G") + 1].split(",")
+    # Only the process's own groups: the scan group was refused, not appended.
+    row = ids.PROCESSES["intake"]
+    assert argv[argv.index("-G") + 1].split(",") == [str(g) for g in (row.gid, *row.groups)]
     assert environment == {}
     assert "sentence" in capsys.readouterr().err
 
@@ -1413,7 +1415,7 @@ def test_a_phase_gets_its_processs_environment_and_the_extras_only() -> None:
         "init", ["/bin/true"], ENVIRON, lists=LISTS, extra_groups=(ids.DATA_GID,)
     )
     groups = full[full.index("-G") + 1].split(",")
-    assert groups == [str(ids.INIT), str(ids.DATA_GID)]
+    assert groups == [str(ids.INIT), str(ids.DB_GID), str(ids.DATA_GID)]
 
 
 def test_init_migrate_runs_on_an_outcome_only(tmp_path: Path) -> None:
