@@ -1138,11 +1138,12 @@ def test_intake_idles_without_a_scan_folder(tmp_path: Path) -> None:
     assert environment == {}
 
 
-@pytest.mark.parametrize("own_gid", [ids.WEB_GID, ids.DB_GID])
+@pytest.mark.parametrize("own_gid", [ids.WEB_GID, ids.DB_GID, ids.POSTGRES])
 def test_intake_idles_and_says_why_with_a_wrong_scan_group(
     tmp_path: Path, capsys: pytest.CaptureFixture[str], own_gid: int
 ) -> None:
-    # `db` would let a scan folder's group open PostgreSQL's socket as another process.
+    # `db` would let a scan folder's group open PostgreSQL's socket as another process; 999 is
+    # the postgres group of the image (a host group 999 must be remapped, DECISIONS 2026-12).
     argv, environment = become_intake(tmp_path, mounted=True, gid=str(own_gid))
     assert argv[-2:] == list(entry.IDLE)
     # Only the process's own groups: the scan group was refused, not appended.

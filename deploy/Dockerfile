@@ -61,6 +61,9 @@ COPY --from=restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35
 ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 --chmod=0644 \
     https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.asc
 ARG POSTGRES_PACKAGE_VERSION=18.7-1.pgdg13+5
+# libpq5 has its own build numbers (PGDG: 18.7-1.pgdg13+2 is the build of the 18.7 sources, the
+# unpinned one is PostgreSQL 19's): pg_dump and the server then share one client library too.
+ARG POSTGRES_LIBPQ_VERSION=18.7-1.pgdg13+2
 RUN . /etc/os-release \
     && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list \
@@ -68,7 +71,7 @@ RUN . /etc/os-release \
         >> /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
-    && apt-get install -y --no-install-recommends "postgresql-client-18=${POSTGRES_PACKAGE_VERSION}" tesseract-ocr tesseract-ocr-nld \
+    && apt-get install -y --no-install-recommends "postgresql-client-18=${POSTGRES_PACKAGE_VERSION}" "libpq5=${POSTGRES_LIBPQ_VERSION}" tesseract-ocr tesseract-ocr-nld \
     && rm -rf /var/lib/apt/lists/* \
     && /usr/local/bin/python3 -m pip uninstall --yes pip
 

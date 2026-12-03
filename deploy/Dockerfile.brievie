@@ -81,6 +81,7 @@ RUN set -eu \
 # publish or the parser (S 5.1). No cluster is made by the package; the server is run from
 # /usr/lib/postgresql/18/bin with the configuration of the image.
 ARG POSTGRES_PACKAGE_VERSION=18.7-1.pgdg13+5
+ARG POSTGRES_LIBPQ_VERSION=18.7-1.pgdg13+2
 RUN set -eu \
     && . /app/deploy/brievie/ids \
     && groupmod --gid "$KEEPER" keeper \
@@ -113,8 +114,14 @@ RUN set -eu \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
         -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
-        "postgresql-18=${POSTGRES_PACKAGE_VERSION}" \
-    && rm -rf /var/lib/apt/lists/*
+        "postgresql-18=${POSTGRES_PACKAGE_VERSION}" "libpq5=${POSTGRES_LIBPQ_VERSION}" \
+    && rm -rf /var/lib/apt/lists/* \
+    && case " $(id -nG postgres) " in *" ssl-cert "*) gpasswd -d postgres ssl-cert ;; esac \
+    && rm -f /etc/ssl/private/ssl-cert-snakeoil.key /etc/ssl/certs/ssl-cert-snakeoil.pem
+
+# The package's side effects are undone in its own layer: postgresql-common adds postgres to
+# group ssl-cert (S 5.2: postgres is in no group), and ssl-cert generates a self-signed key
+# that must not ship in a public image. Nothing uses either.
 
 # The mount points of the user's volumes with each process's owner and mode: a new named
 # volume starts as a copy of them, so a first start finds them right before the ownership
@@ -157,6 +164,8 @@ ENV BRIEVIE_LAYOUT=one \
 RUN set -eu \
     && . /app/deploy/brievie/ids \
     && test "$(id -u postgres)" = "$POSTGRES" \
+    && test "$(id -nG postgres)" = postgres \
+    && test ! -e /etc/ssl/private/ssl-cert-snakeoil.key \
     && test "$(awk -F: -v id="$POSTGRES" '$3 == id || $4 == id { print $1 }' /etc/passwd)" = postgres \
     && test "$(awk -F: -v id="$POSTGRES" '$3 == id { print $1 }' /etc/group)" = postgres \
     && find / -xdev -type f -perm /6000 -exec chmod ug-s {} + \

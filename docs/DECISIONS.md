@@ -4607,6 +4607,17 @@ adds `postgresql-18` and `locales` only to itself.
   next minor, and old tags can be rebuilt (orchestrator ruling D6). The hadolint ignore of
   DL3008 for `deploy/Dockerfile` stays (tesseract and the base's packages are not pinned); the
   PostgreSQL client no longer needs it.
+- **`libpq5` is pinned as well** (fix round 1): PGDG's unpinned `libpq5` is PostgreSQL 19's
+  (`19.0-2`), which CI pulled in with the client. `libpq5` has build numbers of its own, so it
+  has its own build argument, `POSTGRES_LIBPQ_VERSION=18.7-1.pgdg13+2` (the build of the 18.7
+  sources; the same value in both Dockerfiles, kept equal by a test), not the server's.
+- **The sources follow `${VERSION_CODENAME}`** (trixie today), not a literal `trixie`: a base
+  image that moves to another Debian release then fails the pinned `pgdg13+` build loudly
+  instead of installing another release's package. The spec's literal `trixie-pgdg-archive` is
+  that value today.
+- **The package's side effects are removed in its own layer**: `postgres` leaves group
+  `ssl-cert` (S 5.2: no supplementary group) and the generated `ssl-cert-snakeoil.key` and
+  certificate are deleted (no private key in a public image); `image-postgres` asserts both.
 - **uid and gid 999 for `postgres`**, created before the package. The keeper's group first
   moves from gid 999 (measured in Task 1) to 10001, files that carried 999 are re-grouped, and
   the build fails when anything else holds 999. Group `db` is 10014 with the members `keeper`,
@@ -4621,3 +4632,6 @@ adds `postgresql-18` and `locales` only to itself.
 - **Size.** The `image` job compares the compressed image with the published 0.6.0 image and
   fails above +100 MB; Task 1 measured +20.9 MiB amd64 / +20.7 MiB arm64 before the locale
   tables were dropped.
+- **Gid 999 belongs to `postgres` in the image.** `entry` refuses a scan folder group of 999
+  (it is one of Brievie's own ids since `postgres` is in `ids.PROCESSES`), so a host group with
+  gid 999 (often `docker` or `systemd-journal`) must be remapped for the scan share.

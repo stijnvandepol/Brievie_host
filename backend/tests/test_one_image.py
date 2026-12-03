@@ -23,6 +23,7 @@ CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 CHECK = (ROOT / ".github" / "scripts" / "two-check.sh").read_text()
 S6_TARBALLS = ("noarch", "x86_64", "aarch64")
 PG_PIN = r"^ARG POSTGRES_PACKAGE_VERSION=(\d+\.\d+-\d+\.pgdg\d+\+\d+)$"
+LIBPQ_PIN = r"^ARG POSTGRES_LIBPQ_VERSION=(\d+\.\d+-\d+\.pgdg\d+\+\d+)$"
 
 
 @pytest.fixture(autouse=True)
@@ -208,6 +209,23 @@ def test_postgres_pinned_in_both_dockerfiles() -> None:
     backend = "\n".join(instructions(BACKEND_DOCKERFILE))
     assert '"postgresql-client-18=${POSTGRES_PACKAGE_VERSION}"' in backend
     assert not re.search(r"postgresql-client-18(?!=)", backend)
+    # The client library too: libpq5 has build numbers of its own (the unpinned one is
+    # PostgreSQL 19's), so it has its own ARG, equal in both files and used in both installs.
+    libpq = []
+    for name, text in (
+        ("deploy/Dockerfile", BACKEND_DOCKERFILE),
+        ("Dockerfile.brievie", DOCKERFILE),
+    ):
+        found = re.findall(LIBPQ_PIN, text, re.M)
+        assert len(found) == 1, name
+        libpq.append(found[0])
+        assert f"ARG POSTGRES_LIBPQ_VERSION={found[0]}" in last_stage(text), name
+        assert '"libpq5=${POSTGRES_LIBPQ_VERSION}"' in "\n".join(instructions(text)), name
+        assert not re.search(r"libpq5(?!=)", "\n".join(instructions(text))), name
+    assert libpq[0] == libpq[1], libpq
+    assert libpq[0].startswith(versions[0].split("-")[0] + "-"), (
+        "libpq5 is of the same 18.N sources"
+    )
 
 
 def test_apt_archive_is_a_second_source() -> None:
@@ -257,6 +275,16 @@ def test_postgres_uid_is_999_before_install() -> None:
     # After the install, nothing else holds 999 (the maintainer scripts reused the account).
     assert 'test "$(id -u postgres)" = "$POSTGRES"' in install
     assert "--no-install-recommends" in next(line for line in lines if "postgresql-18=" in line)
+
+
+def test_the_package_side_effects_are_undone() -> None:
+    """postgresql-common puts postgres in group ssl-cert and ssl-cert makes a key (S 5.2)."""
+    text = "\n".join(instructions(DOCKERFILE))
+    install = next(line for line in instructions(DOCKERFILE) if '"postgresql-18=' in line)
+    assert "gpasswd -d postgres ssl-cert" in install
+    assert "rm -f /etc/ssl/private/ssl-cert-snakeoil.key" in install
+    assert 'test "$(id -nG postgres)" = postgres' in text
+    assert "test ! -e /etc/ssl/private/ssl-cert-snakeoil.key" in text
 
 
 def test_only_en_us_locale() -> None:
@@ -314,6 +342,8 @@ def test_the_image_job_judges_the_postgres_layer() -> None:
     body = check.split("\nimage_postgres() {", 1)[1].split("\nimage_size() {", 1)[0]
     for needle in (
         "pw_uid == 999",
+        'os.getgrouplist("postgres", 999) == [999]',
+        "ssl-cert-snakeoil.key",
         "10001",
         "no other account or group has 999",
         "en_US.utf8",

@@ -1930,6 +1930,8 @@ check(
     (keeper.pw_uid, keeper.pw_gid, grp.getgrnam("keeper").gr_gid) == (10001, 10001, 10001),
     "keeper is 10001 with primary group 10001",
 )
+check(os.getgrouplist("postgres", 999) == [999], "postgres is in no group but its own (S 5.2)")
+check(not os.path.exists("/etc/ssl/private/ssl-cert-snakeoil.key"), "no generated private key (ssl-cert-snakeoil.key) in the image")
 db = grp.getgrnam("db")
 check(db.gr_gid == 10014, "group db is 10014")
 check(sorted(db.gr_mem) == ["api", "init", "intake", "keeper", "worker"], f"members of db: {sorted(db.gr_mem)}")
