@@ -101,9 +101,11 @@ def test_the_environment_is_the_old_admins_with_the_keys_read_from_the_vault() -
     )
     for name, variable in placement.FILE_VARIABLES.items():
         assert environment[variable] == f"/vault/{name}"
-    assert environment["DATABASE_URL"] == "postgres://brievie_app@postgres:5432/brievie"
-    assert environment["DATABASE_SUPERUSER_URL"] == "postgres://postgres@postgres:5432/brievie"
-    assert environment["DATABASE_BACKUP_URL"] == "postgres://brievie_backup@postgres:5432/brievie"
+    assert environment["DATABASE_URL"] == "postgres://brievie_app@//run/postgresql/brievie"
+    assert environment["DATABASE_SUPERUSER_URL"] == "postgres://postgres@//run/postgresql/brievie"
+    assert (
+        environment["DATABASE_BACKUP_URL"] == "postgres://brievie_backup@//run/postgresql/brievie"
+    )
     assert environment["BRIEVIE_STRICT_SECRET_FILES"] == "true"
     # The root file system is read-only: restic's cache and Python's files go to the tmpfs.
     assert environment["HOME"] == "/tmp"  # noqa: S108
@@ -164,7 +166,7 @@ def test_a_restore_runs_after_the_key_step_and_before_the_owners_never_s6() -> N
     assert entry.main(["restore_install", "--replace"], ENVIRON, recorder.steps()) == 0
     assert recorder.calls == [
         "no_new_privs",
-        "revision:2",
+        "revision:3",
         "forget_wiped",
         "key_step",
         "run",
@@ -190,7 +192,7 @@ def test_an_ownership_pass_that_stopped_fails_a_good_command() -> None:
 def test_the_way_back_of_the_ownership_is_not_undone() -> None:
     recorder = OneOffRecorder()
     assert entry.main(["ownership", "--legacy"], ENVIRON, recorder.steps()) == 0
-    assert recorder.calls == ["no_new_privs", "revision:2", "forget_wiped", "key_step", "run"]
+    assert recorder.calls == ["no_new_privs", "revision:3", "forget_wiped", "key_step", "run"]
 
 
 def test_an_unknown_command_runs_nothing() -> None:
@@ -209,7 +211,7 @@ def test_a_refused_start_runs_no_command() -> None:
 def test_a_wrong_compose_file_runs_no_command_and_makes_no_key() -> None:
     recorder = OneOffRecorder(refusal="compose_too_old")
     assert entry.main(["import-keys", "/import/env"], ENVIRON, recorder.steps()) == 1
-    assert recorder.calls == ["no_new_privs", "revision:2", "say:compose_too_old"]
+    assert recorder.calls == ["no_new_privs", "revision:3", "say:compose_too_old"]
 
 
 def test_import_keys_is_the_key_step_and_nothing_else() -> None:
@@ -219,7 +221,7 @@ def test_import_keys_is_the_key_step_and_nothing_else() -> None:
     assert entry.main(["import-keys", "/import/env"], ENVIRON, recorder.steps()) == 0
     assert recorder.calls == [
         "no_new_privs",
-        "revision:2",
+        "revision:3",
         "forget_wiped",
         "import_keys:/import/env",
     ]
@@ -290,5 +292,5 @@ def test_a_one_off_runs_in_the_images_layout_whatever_the_container_says() -> No
     """Review of PR #74, runtime L5: a restore reads `BRIEVIE_LAYOUT` for the owners and
     modes it gives; the image's value wins over a pasted line."""
     environment = oneoff.environment({"BRIEVIE_LAYOUT": "services", "BRIEVIE_IN_CONTAINER": ""})
-    assert environment["BRIEVIE_LAYOUT"] == "two"
+    assert environment["BRIEVIE_LAYOUT"] == "one"
     assert environment["BRIEVIE_IN_CONTAINER"] == "1"

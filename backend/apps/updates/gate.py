@@ -16,7 +16,11 @@ from apps.updates.release import Release, Version
 # in a compose file): the nine-service file says "1", the two-container file "2". Add a
 # number (and the same one in the compose file) when a release needs a new service or
 # volume; release-check.py compares each file with the set of its layout.
-ACCEPTED_REVISIONS: dict[str, frozenset[int]] = {"services": frozenset({1}), "two": frozenset({2})}
+ACCEPTED_REVISIONS: dict[str, frozenset[int]] = {
+    "services": frozenset({1}),
+    "two": frozenset({2}),
+    "one": frozenset({3}),
+}
 DEFAULT_LAYOUT = "services"
 # The first release with the two-container image: data of an older version came from the
 # nine-service form or `./brievie`, and no two-container image of its version exists.

@@ -1,0 +1,32 @@
+#!/bin/sh
+# TEMPORARY proof entry (S 6.1, S 6.3), root: what `entry` does before s6 starts. The
+# PostgreSQL server itself is the s6 longrun `postgres` (it takes the lock).
+set -eu
+PGROOT=/var/lib/postgresql
+PGDATA=$PGROOT/18/docker
+PG=/usr/lib/postgresql/18/bin
+as999() { setpriv --reuid=999 --regid=999 --clear-groups "$@"; }
+
+# S 6.1: the socket directory, set-group-id db.
+# FINDING (b): the mode first, the owner after. Without CAP_FSETID (not in the seven of S 12.1)
+# a chmod that sets set-group-id is undone when the caller is not in the file's group; chown
+# keeps the bit on a directory. chown first gave 0750 and a socket of group 999.
+mkdir -p /run/postgresql
+chmod 2750 /run/postgresql
+chown 999:10014 /run/postgresql
+# S 6.2/6.3: root makes the lock file in the volume root; 999 locks it.
+mkdir -p "$PGROOT/18"
+chown 999:999 "$PGROOT/18"
+if [ ! -e "$PGROOT/brievie.lock" ]; then : > "$PGROOT/brievie.lock"; fi
+chown 999:999 "$PGROOT/brievie.lock"
+chmod 600 "$PGROOT/brievie.lock"
+echo "proof: volume root $(stat -c '%u:%g %a' "$PGROOT"), lock $(stat -c '%u:%g %a' "$PGROOT/brievie.lock")"
+
+if [ ! -e "$PGDATA/PG_VERSION" ]; then
+    as999 "$PG/initdb" --pgdata="$PGDATA" --username=postgres --auth-local=peer --auth-host=reject \
+        --encoding=UTF8 --locale-provider=builtin --builtin-locale=C.UTF-8 --data-checksums >/dev/null
+    printf 'create role brievie_app login;\n' | as999 "$PG/postgres" --single -D "$PGDATA" postgres >/dev/null
+fi
+
+# S 12.1: PID 1 keeps KILL, SETGID and SETUID only (CapBnd 00000000000000e0).
+exec setpriv --bounding-set=-all,+kill,+setgid,+setuid --inh-caps=-all /init "$@"

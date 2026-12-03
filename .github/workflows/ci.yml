@@ -552,6 +552,110 @@ jobs:
           docker run --rm --network none \
             brievie/backend:arm64 /opt/venv/bin/python -I /app/apps/common/nosocket.py --selftest
 
+  # TEMPORARY (Task 1 of the one-container plan; Task 6 removes this job, deploy/brievie/proof/
+  # and the proof-one mode of one-check.sh): measures what the one-container spec only assumes,
+  # in a copy of the brievie image that also holds the PGDG PostgreSQL 18 server. Each check is
+  # its own step, so one run reports all of them; the numbers go to docs/DECISIONS.md.
+  one-proof:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      ONE: .github/scripts/one-check.sh
+      PROOF: brievie/pgproof:ci
+    steps:
+      - name: Only on a GitHub-hosted runner (the job starts containers and removes volumes)
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0 # the tag v0.6.0 holds the file of (d)
+          persist-credentials: false
+      - name: Build the backend image, the brievie image and the proof image on it
+        id: proofimage
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+          docker build --progress=plain --file deploy/brievie/proof/Dockerfile.pgproof \
+            --build-arg BASE=brievie/brievie:ci --tag "$PROOF" . 2>&1 | tee "$RUNNER_TEMP/pgproof-build.log"
+      - name: Start the proof container with the options of S 12.1
+        id: proofstart
+        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
+        run: |
+          set -euo pipefail
+          docker volume create one-proof-pg
+          "$ONE" proof-one start one-proof "$PROOF" one-proof-pg plain
+          "$ONE" proof-one info one-proof
+      - name: (b) the socket group, EACCES for the parser, peer authentication
+        if: ${{ !cancelled() && steps.proofstart.conclusion == 'success' }}
+        run: $ONE proof-one socket one-proof
+      - name: (f) capabilities of PID 1 and of an exec shell
+        if: ${{ !cancelled() && steps.proofstart.conclusion == 'success' }}
+        run: $ONE proof-one caps one-proof
+      - name: (a) the lock across containers, after kill -9 of the postmaster alone
+        if: ${{ !cancelled() && steps.proofstart.conclusion == 'success' }}
+        run: $ONE proof-one lock one-proof "$PROOF" one-proof-pg
+      - name: (c) the stop, services then postgres, docker stop --time 100
+        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
+        run: $ONE proof-one stop "$PROOF"
+      - name: (c) S6_SERVICES_GRACETIME, in total or per service
+        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
+        run: $ONE proof-one grace "$PROOF"
+      - name: (d) the volume of the published 0.6.0 two-container stack
+        id: volume
+        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
+        run: |
+          set -euo pipefail
+          git show v0.6.0:deploy/brievie/docker-compose.yml |
+            sed 's/verander-mij.local/localhost/' > "$RUNNER_TEMP/old-compose.yml"
+          "$ONE" proof-one volume "$PROOF" "$RUNNER_TEMP/old-compose.yml"
+      - name: (e) the claim keeps the official postgres:18 off the volume
+        if: ${{ !cancelled() && steps.volume.conclusion == 'success' }}
+        run: $ONE proof-one claim "$PROOF"
+      - name: (g) the compressed size delta, amd64
+        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
+        run: $ONE proof-one size amd64 brievie/brievie:ci "$PROOF"
+      - name: The package sizes behind the delta (from the build log)
+        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
+        run: |
+          grep -E '^#[0-9]+ [0-9.]+ PROOF-' "$RUNNER_TEMP/pgproof-build.log" | sed -E 's/^#[0-9]+ [0-9.]+ //' |
+            sort -k3 -n -r | head -n 40
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
+        with:
+          platforms: arm64
+      # arm64 for the build only (QEMU runs apt, not Brievie): on the published 0.6.0 image,
+      # because the delta does not depend on the base and the arm64 backend build under QEMU
+      # would take an hour.
+      - name: (g) the compressed size delta, arm64 (built under QEMU)
+        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/arm64 ghcr.io/stijnvandepol/brievie:0.6.0
+          docker tag ghcr.io/stijnvandepol/brievie:0.6.0 one-base:arm64
+          docker build --platform linux/arm64 --progress=plain \
+            --file deploy/brievie/proof/Dockerfile.pgproof --build-arg BASE=one-base:arm64 \
+            --tag brievie/pgproof:arm64 . 2>&1 | tee "$RUNNER_TEMP/pgproof-arm64.log"
+          "$ONE" proof-one size arm64 one-base:arm64 brievie/pgproof:arm64
+          grep -E '^#[0-9]+ [0-9.]+ PROOF-(VERSION|PACKAGE)' "$RUNNER_TEMP/pgproof-arm64.log" |
+            sed -E 's/^#[0-9]+ [0-9.]+ //' | sort -k3 -n -r | head -n 12
+      - name: Container logs on failure
+        if: failure()
+        run: |
+          for name in one-proof one-stop one-grace one-claim; do
+            echo "== $name"; docker logs "$name" 2>&1 | tail -n 80 || true
+          done
+      - name: Stop
+        if: always()
+        run: |
+          docker rm --force one-proof one-stop one-grace one-claim one-registry || true
+          docker compose -p one-old -f "$RUNNER_TEMP/old-compose.yml" down --volumes --remove-orphans || true
+          docker volume rm one-proof-pg one-stop-pg one-grace-pg || true
+
   # The two-container form (plan T1, T3): the image lints and builds, and a start that must
   # refuse makes nothing. Since plan T6 the running process model (capabilities, uids and
   # groups per process, keys, the read-only root, a stop) is checked on the real services of

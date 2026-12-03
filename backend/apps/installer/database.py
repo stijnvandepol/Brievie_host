@@ -112,29 +112,42 @@ def _database_exists(connection: Connection, name: str) -> bool:
     return row is not None
 
 
+def _alter_role(role: str, attributes: str, secrets: dict[str, str] | None, new: bool) -> Statement:
+    if secrets is not None:
+        return sql.SQL("ALTER ROLE {} {} PASSWORD {}").format(
+            _ident(role), sql.SQL(attributes), sql.Literal(secrets[role])
+        )
+    if new:
+        return sql.SQL("ALTER ROLE {} {} PASSWORD NULL").format(_ident(role), sql.SQL(attributes))
+    return sql.SQL("ALTER ROLE {} {}").format(_ident(role), sql.SQL(attributes))
+
+
 def ensure_roles_and_database(
-    connect: Connect, passwords: Passwords, names: Names = Names()
+    connect: Connect, passwords: Passwords | None, names: Names = Names()
 ) -> None:
-    """Roles and database as the wrapper's scripts make them; safe to run at every start."""
-    secrets = {
-        names.owner: passwords.owner,
-        names.app: passwords.app,
-        names.backup: passwords.backup,
-    }
+    """Roles and database as the wrapper's scripts make them; safe to run at every start.
+
+    `passwords=None` (form `one`, S 5.6): the roles log in by peer authentication. An existing
+    role gets no `PASSWORD` clause (an upgraded install keeps its stored hash, inert and
+    dormant); a new role gets `PASSWORD NULL`."""
+    secrets = (
+        None
+        if passwords is None
+        else {
+            names.owner: passwords.owner,
+            names.app: passwords.app,
+            names.backup: passwords.backup,
+        }
+    )
     attributes = role_attributes(names)
     try:
         with connect("postgres") as server:
             _quiet(server)
             for role in (names.owner, names.app, names.backup):
-                if not _role_exists(server, role):
+                new = not _role_exists(server, role)
+                if new:
                     _execute(server, sql.SQL("CREATE ROLE {}").format(_ident(role)), "create_role")
-                _execute(
-                    server,
-                    sql.SQL("ALTER ROLE {} {} PASSWORD {}").format(
-                        _ident(role), sql.SQL(attributes[role]), sql.Literal(secrets[role])
-                    ),
-                    "alter_role",
-                )
+                _execute(server, _alter_role(role, attributes[role], secrets, new), "alter_role")
             if not _database_exists(server, names.database):
                 _execute(
                     server,

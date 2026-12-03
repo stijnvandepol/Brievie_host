@@ -89,9 +89,14 @@ def test_compose_revision_both_directions() -> None:
 
 
 def test_the_accepted_revisions_per_layout() -> None:
-    assert {"services": frozenset({1}), "two": frozenset({2})} == ACCEPTED_REVISIONS
+    assert {
+        "services": frozenset({1}),
+        "two": frozenset({2}),
+        "one": frozenset({3}),
+    } == ACCEPTED_REVISIONS
     assert accepted_for("services") == frozenset({1})
     assert accepted_for("two") == frozenset({2})
+    assert accepted_for("one") == frozenset({3})
     # An image that names no layout, or one this code does not know, is the nine services.
     assert accepted_for("") == frozenset({1})
     assert accepted_for("three") == frozenset({1})

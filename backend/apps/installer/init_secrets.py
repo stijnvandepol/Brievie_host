@@ -209,6 +209,9 @@ class Layout:
     # The two-container form: PostgreSQL's data is mounted read-only only to be looked at;
     # without that mount a database cannot be seen, so nothing may be made (fail closed).
     pgdata_must_be_mounted: bool = False
+    # The vault names this form requires and makes (S 5.6). The older forms need all eight;
+    # form `one` has no database passwords: those that are present are kept, never made.
+    required_names: tuple[str, ...] = VAULT_NAMES
 
 
 # --- small file helpers (all relative to a directory descriptor) ---------------------
@@ -444,7 +447,8 @@ def _run(
         # An existing database keeps the superuser password it was made with: minting a new
         # one here would never fit it, and the next import would then differ from the vault.
         if (
-            _has_database(layout, data)
+            "postgres_password" in layout.required_names
+            and _has_database(layout, data)
             and "postgres_password" not in import_values
             and "postgres_password" not in present
         ):
@@ -452,7 +456,7 @@ def _run(
         for name, value in import_values.items():
             if name in present and present[name] != value:
                 raise InitSecretsError("import_differs")
-        for name in VAULT_NAMES:
+        for name in layout.required_names:
             if name in import_values and name not in present:
                 values[name] = import_values[name]
                 created.append(name)
@@ -460,13 +464,13 @@ def _run(
         # Data without keys: only what can be derived or read from the data may be made
         # anew (the back-up password, and the installation id the data already has).
         derivable = {"backup_password", "installation_id" if config_id else ""}
-        if any(n not in present and n not in derivable for n in VAULT_NAMES):
+        if any(n not in present and n not in derivable for n in layout.required_names):
             raise InitSecretsError("data_without_keys")
     # The installation id of the data wins over a made one.
     if "installation_id" not in values and config_id is not None:
         values["installation_id"] = config_id
         created.append("installation_id")
-    for name in sorted(VAULT_NAMES, key=lambda item: item != "master_key"):
+    for name in sorted(layout.required_names, key=lambda item: item != "master_key"):
         if name not in values:
             values[name] = _generate(name, values, environ)
             created.append(name)
@@ -474,7 +478,7 @@ def _run(
         raise InitSecretsError("installation_differs")
 
     _secure_directory(vault, layout.owners["vault"])
-    for name in VAULT_NAMES:
+    for name in layout.required_names:
         if name in created:
             _write(vault, name, values[name], layout.owners["vault"])
     if config_id is None:
@@ -554,6 +558,22 @@ CONTAINER_LAYOUT = Layout(
     owners={"vault": (10001, 10001), "postgres": (999, 999), "api": (10001, 10001),
             "keeper": (10001, 10001), "init": (10001, 10001), "intake": (10001, 10001)},
 )  # fmt: skip
+
+# Form `one` (spec S 5.5, S 5.6): PostgreSQL runs in the container and knows its callers by
+# their uid, so no role has a password and no volume of a role is filled (`out` is empty;
+# `placement.place` puts every process's keys in memory). The four database passwords of
+# an older install stay in the vault, dormant: never made, required or removed. The vault
+# belongs to root; the installation id in the back-up's settings stays the keeper's.
+CONTAINER_LAYOUT_ONE = Layout(
+    vault=Path("/vault"),
+    out={},
+    backup_config=Path("/data/backup-config"),
+    documents=Path("/data/documents"),
+    pgdata=Path("/var/lib/postgresql"),
+    pgdata_must_be_mounted=True,
+    owners={"vault": (0, 0), "backup_config": (ids.KEEPER, ids.KEEPER)},
+    required_names=("secret_key", "installation_id", "backup_password", "master_key"),
+)
 
 # The two-container form (spec S 3.4, 3.7): the vault belongs to root, only PostgreSQL's
 # password is written to a volume (the stock image reads it from a file); every process's

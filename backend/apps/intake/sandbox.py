@@ -38,6 +38,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from apps.common.layout import supervised
 from apps.intake.parsers import ParsedPage
 
 # The parser script; it imports no Django and nothing of this project.
@@ -76,7 +77,7 @@ class ParserUnavailableError(Exception):
 
 def in_two_layout() -> bool:
     """The image says which form runs (`BRIEVIE_LAYOUT`, set in deploy/Dockerfile.brievie)."""
-    return os.environ.get("BRIEVIE_LAYOUT", "") == "two"
+    return supervised(os.environ.get("BRIEVIE_LAYOUT", ""))
 
 
 def _child_env() -> dict[str, str]:

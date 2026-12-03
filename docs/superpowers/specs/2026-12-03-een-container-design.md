@@ -7,9 +7,11 @@ Builds on `2026-12-01-twee-containers-design.md` (cited as "2C S 3.4" and so on)
 DECISIONS entries under "2026-12: Brievie in two containers" (T1 to T12, the review fixes of
 PR #74, #87, #88, O1 to O6) and `2026-11-23-installatie-met-compose-design.md` (CI S 4.6).
 
-Nothing in this design was run. Every claim about PostgreSQL's lock file across namespaces,
-s6-rc's stop timing, package sizes and Debian's PostgreSQL packages is **from knowledge** and
-is proven or corrected by Task 1 of the plan (S 17) before anything else is built. As in 2C,
+Nothing in this design was run **until Task 1** (2026-12-03, CI job `one-proof`, numbers in
+DECISIONS "2026-12: Brievie in one container, Task 1 measured"). Task 1 proved the lock across
+containers, the socket group, the stop order, the claim and the capabilities, and corrected six
+places: S 4.1 (gid 999, no LLVM), S 4.2, S 5.2, S 5.3 and S 6.1 (the order of `chmod` and
+`chown`), S 5.5 (the socket URL) and S 7 (`S6_SERVICES_GRACETIME`); each says "Corrected by Task 1". As in 2C,
 no form of Brievie has been tried on a real Synology.
 
 Marked **(builder/owner may revisit)**: choices made by this design rather than by the owner.
@@ -120,7 +122,14 @@ point 2 (back-up paths) are unchanged, because `caddy-data`, `caddy-authority`, 
 - **uid and gid 999** for `postgres`, created by `groupadd --gid 999` and `useradd --uid 999`
   *before* the package is installed, so the package's maintainer scripts reuse them. The
   official image does the same; `deploy/brievie/ids` already says `POSTGRES=999`. A build test
-  asserts `id -u postgres` is 999 and that no other account has 999.
+  asserts `id -u postgres` is 999 and that no other account or group has 999.
+  **Corrected by Task 1:** gid 999 is not free in the backend image. Its `useradd --system
+  --uid 10001 brievie` took the highest free system gid, 999, and `Dockerfile.brievie` only
+  renamed the group, so the keeper is `keeper:x:10001:999` and `groupadd --gid 999 postgres`
+  fails. The image first runs `groupmod --gid 10001 keeper && usermod --gid 10001 keeper`
+  (the number of `deploy/brievie/ids`; the volumes already use 10001:10001) and asserts
+  `id -g keeper` is 10001, then creates `postgres`. Files in the image that carry group 999
+  from the backend build become `postgres`-group files; nothing reads them by group.
 - The package's own cluster and service files are not used: `postgresql-common`'s
   `/etc/postgresql` and `pg_ctlcluster` play no part, the package's default cluster is not
   created (`create_main_cluster = false` before install), and the server binaries are run
@@ -144,21 +153,26 @@ point 2 (back-up paths) are unchanged, because `caddy-data`, `caddy-authority`, 
   the official image.) The cost of the choice: fresh and upgraded installs sort text
   differently in SQL (code points against `en_US`); the plain alternative is `en_US.UTF-8`
   everywhere.**
-- **JIT/LLVM.** Debian's `postgresql-18` depends on LLVM for JIT, which Brievie switches off
-  on every connection (`settings.py`, `jit=off`; DECISIONS 2026-11-20). The server is also
-  started with `jit=off` (S 5.4). LLVM stays installed in 0.7.0 (removing a dependency against
-  dpkg is fragile and Trivy would report a broken package state); its weight is measured.
-  **(builder/owner may revisit)**
+- **JIT/LLVM.** Brievie switches JIT off on every connection (`settings.py`, `jit=off`;
+  DECISIONS 2026-11-20). The server is also started with `jit=off` (S 5.4).
+  **Corrected by Task 1:** the PGDG `postgresql-18` package does not depend on LLVM. The JIT
+  provider is the separate package `postgresql-18-jit`, only a Recommends, so
+  `--no-install-recommends` leaves LLVM out (no `libllvm*` package is installed: the new
+  packages are listed in DECISIONS). Nothing to remove. `jit=off` stays (a server without the
+  provider only warns when JIT is asked for). `postgresql-common` does pull `systemd`,
+  `libsystemd-shared` and `ssl-cert` (5.3 MB compressed, see DECISIONS); they are not used,
+  and Trivy judges them with the rest.
 
 ### 4.2 Image size
 
-Estimates, measured by Task 1 and recorded in DECISIONS:
+Measured by Task 1 (compressed layers as a registry stores them, DECISIONS has the method):
 
-| Part | Compressed, per architecture (estimate) |
-|---|---|
-| PostgreSQL 18 server and contrib | +15 to 25 MB |
-| LLVM (JIT dependency) | +30 to 40 MB |
-| `en_US.UTF-8` locale | +1 MB |
+| Part | Compressed, per architecture (estimate) | Measured amd64 / arm64 |
+|---|---|---|
+| PostgreSQL 18 server and contrib (with `postgresql-common`, `systemd`) | +15 to 25 MB | 14.5 / 14.3 MiB |
+| LLVM (JIT dependency) | +30 to 40 MB | **0** (not installed, S 4.1) |
+| `en_US.UTF-8` locale | +1 MB | **6.4 MiB** (the `locales` package's tables; Task 2 may trim `/usr/share/i18n` after `locale-gen`) |
+| Whole delta over the current `brievie` image | 46 to 66 MB | **20.9 / 20.7 MiB** (21.86 / 21.66 MB) |
 
 The `image` job fails when `brievie` grows more than 100 MB compressed over the 0.6.0 image.
 A new user downloads less in total than in 0.6.0, because `postgres:18` (about 150 MB
@@ -193,6 +207,12 @@ equal covers it).
   file beyond its list (S 5.5).
 - `pgdata` (`/var/lib/postgresql`, the volume root) is `999:999 0700`, and `PGDATA` is
   `999:999 0700` (PostgreSQL itself refuses a looser mode). No other uid can list it.
+  **Corrected by Task 1 (measured on a stopped 0.6.0 volume made by the official image):** the
+  root is `999:999 1777`, `18` is `root:root 0755` and `18/docker` is `999:root 0700` (group
+  0). So a moved volume has a world-writable root until the ownership pass (S 8.2) makes it
+  `0700`; `pgdata_owner_differs` judges the uid and the mode of `PGDATA`, never its group; and
+  on a *fresh* volume `entry` (root) makes `18` and gives it to 999 before `initdb` writes
+  `18/docker.initdb-*` (the official layout leaves `18` to root).
 - `postgres` is in no group (not even `db`: the socket gets its group from the directory,
   S 5.3), so it cannot read the documents tree (`api:data 2770`), the
   back-up settings (`keeper 0700`), Caddy's data or the authority copy.
@@ -210,7 +230,13 @@ override `postgresql.conf` and `postgresql.auto.conf` alike:
 - `listen_addresses=''`: no TCP socket at all, not even loopback.
 - `unix_socket_directories=/run/postgresql`; the directory is made by `entry` before the
   start-step server (S 6.1) as `postgres:db 2750`. The set-group-id bit gives the socket the
-  group `db` when PostgreSQL creates it; `unix_socket_permissions=0770`. **No
+  group `db` when PostgreSQL creates it; `unix_socket_permissions=0770`. **Corrected by Task 1:
+  the order is `mkdir`, `chmod 2750`, then `chown 999:10014`.** The container has no
+  `CAP_FSETID` (S 12.1), and without it a `chmod` that sets the bit is silently undone when the
+  caller (root, group 0) is not in the directory's group; `chown` keeps the bit on a
+  directory. `chown` first gave `0750` and a socket of group 999 (measured). With the order
+  above: directory `999:10014 2750`, socket group 10014 mode `0770`, the postmaster started
+  with no `unix_socket_group`. **No
   `unix_socket_group`**: the postmaster would `chown` the socket to that group, which a
   process outside the group may not do (`EPERM`, PostgreSQL stops). The same pattern as the
   parser's directory today (`RUN_DIRECTORIES`, `0o2750`, `PARSER_GROUPS` empty). Only members
@@ -285,8 +311,18 @@ anyway. The superuser stays named `postgres` (no install set `POSTGRES_USER`;
 The database URLs that `entry` writes (`entry.FIXED_VALUES`) become socket URLs without a
 password: `postgres://brievie_app@%2Frun%2Fpostgresql/brievie` and so on (django-environ's
 form for a socket host; Task 1 confirms the parse, including `pg_dump`'s use of the same URL
-in `apps.backup.database`). `DATABASE_SUPERUSER_URL` likewise. The `_FILE` password variables
-are no longer written.
+in `apps.backup.database`). **Corrected by Task 1: that form does not parse.** django-environ 0.14.0 leaves the host as
+`%2Frun%2Fpostgresql` and psycopg fails with "failed to resolve host". `?host=/run/postgresql`
+is no better for Brievie: django-environ then leaves `HOST` empty (the directory only in
+`OPTIONS["host"]`), and `apps.backup.database` and `apps.installer.runtime` read `config["HOST"]`.
+The form is **`postgres://<role>@//run/postgresql/<db>`** (an empty host, the directory as the
+start of the path): django-environ gives `HOST=/run/postgresql`, `NAME=<db>`, `USER=<role>`,
+empty `PORT` and `PASSWORD`. Proven in `one-proof` (asserted, as `api`, peer): Django connects
+and answers `brievie_app`; psycopg connects with a conninfo built as `apps.backup.database`
+builds it (`make_conninfo` from the parsed HOST/NAME/USER/PASSWORD/PORT); and `pg_dump` run with
+the `PG*` variables of `libpq_env` of that conninfo exits 0. The `DATABASE_URL` values of
+`entry.FIXED_VALUES` use this form, and `DATABASE_SUPERUSER_URL` likewise (the socket form,
+without a password). The `_FILE` password variables are no longer written.
 
 ### 5.6 Passwords: dormant, not deleted
 
@@ -374,7 +410,8 @@ start-step server around their command (S 10); everyday management commands run 
 running container instead (S 10.1).
 
 **Before the start-step server**, `entry` makes `/run/postgresql` (outside `RUN_ROOT`, like
-`_keeper_home` before the phases): `postgres:db 2750` (set-group-id, see S 5.3).
+`_keeper_home` before the phases): `postgres:db 2750` (set-group-id; `chmod` before `chown`,
+see S 5.3).
 
 **The start-step server is stopped on every way out of `entry`**: after a refusal of the check,
 a failed back-up, a failed ownership pass, an exception (`failed:entry`), **a `SIGTERM` or
@@ -551,10 +588,17 @@ s6: postgres (longrun, uid 999, lock)
   `worker` and `keeper` 60000 (their minute, 2C S 3.2), `api`, `intake`, `parser`, `caddy`,
   `publish` 10000, `postgres` 25000 (the checkpoint on a NAS hard disk). With the services
   stopped in parallel, the worst case is 60 s + 25 s = 85 s.
-- `S6_SERVICES_GRACETIME` becomes **90000**, `S6_KILL_GRACETIME` stays 3000, and the file's
-  `stop_grace_period` becomes **100s** (more than 90 + 3). Task 1 measures whether s6-overlay
-  applies `S6_SERVICES_GRACETIME` to the whole s6-rc stop or per service, and corrects the
-  numbers from that measurement.
+- `S6_KILL_GRACETIME` stays 3000 and the file's `stop_grace_period` becomes **100s** (more
+  than 60 + 25 + 3). **Corrected by Task 1:** `S6_SERVICES_GRACETIME` applies neither to the
+  whole s6-rc stop nor per service: s6-overlay 3.2.3.2 reads it only in `services-down`, for
+  the legacy `/etc/services.d` bundle (`s6-svwait -D -t`), and Brievie has no legacy service. A
+  chain of three services that slept through `SIGTERM` for 20 s each, with the variable at
+  15000, took 63.2 s: each ran its full `timeout-kill`. So the stop is bounded by the
+  services' `timeout-kill` values and their dependency order alone, and the variable is not
+  set (`Dockerfile.brievie` today sets 60000, which does nothing). Measured stop of the
+  proof tree (two services of 60 s, `postgres` after them): `docker stop --time 100` took
+  63.2 s and exited 0; postgres logged "received fast shutdown request" and "database system is
+  shut down" after both services ended (`SIGINT` as `down-signal` reached the postmaster).
 - If `postgres` outlives its `timeout-kill`, it is killed. No committed transaction is lost
   (WAL is flushed on commit, `fsync` and `synchronous_commit` on); the next start runs crash
   recovery, and the lock of S 6.3 makes the stale lock file safe to remove. If Docker kills the
@@ -1064,7 +1108,7 @@ one-off commands are `snake_case`; new files and jobs carry `one`, never `two`, 
 |---|---|---|
 | 4.1 Create a user for the container | **Partly, chosen** | The image starts as root because one supervisor must start eleven processes under seven uids and set the owners of the user's volumes; no service runs as root (`CapEff` 0, own uid). PID 1 keeps three capabilities and takes no input (2C S 3.7). The alternative, one container per process, is the nine-service form this release removes. |
 | 4.2 Trusted base images | Yes | `python:3.13-slim` and `caddy` pinned by digest; restic by digest; s6-overlay tarballs by SHA-256; PGDG by a key pinned by checksum. **Gap**: the web build stage `node:26.13-slim` is pinned by tag only; pinned by digest in this work (it leaves no file in the image, but it runs the build). |
-| 4.3 No unnecessary packages | Yes, measured | `--no-install-recommends`; pip removed; no `locales-all`; LLVM is the one known dead weight (S 4.1, kept for a clean dpkg state). |
+| 4.3 No unnecessary packages | Yes, measured | `--no-install-recommends`; pip removed; no `locales-all`; no LLVM (S 4.1, measured). |
 | 4.4 Scan and rebuild for patches | Yes | Trivy HIGH/CRITICAL gate in CI and before every push (`release.yml`, `exit-code 1`), the scheduled scan opens an issue, the PostgreSQL patch trigger (S 13.2). |
 | 4.5 Content trust / signing | Yes, by provenance | Every pushed digest gets a GitHub build-provenance attestation (Sigstore-signed, SLSA provenance; `actions/attest-build-provenance`); SELFHOST shows `gh attestation verify`. Docker Content Trust (Notary v1) is not used: deprecated in practice and not offered by GHCR. |
 | 4.6 HEALTHCHECK | Yes | In the image (S 16.4); the compose file needs none. |
@@ -1150,7 +1194,7 @@ one-off commands are `snake_case`; new files and jobs carry `one`, never `two`, 
 | Property | Test |
 |---|---|
 | No TCP listener but Caddy's | `one-stack`: `/proc/net/tcp` and `tcp6` list only 8080 and 8443; `SHOW listen_addresses` is empty |
-| Socket only for `db` | `one-stack`: connect as parser, caddy, publish gives `EACCES`; `stat` of `/run/postgresql` is `999:10014 0750` |
+| Socket only for `db` | `one-stack`: connect as parser, caddy, publish gives `EACCES`; `stat` of `/run/postgresql` is `999:10014 2750` |
 | Peer map is exact | `one-stack`: each uid connects to its own roles and is refused every other (a matrix of S 5.5) |
 | Uids and capabilities | `one-stack`: process table, `CapEff`/`CapPrm`/`CapBnd`/`NoNewPrivs` per process from `/proc/<pid>/status` |
 | File modes | `one-stack`: vault, key copies, `pgdata`, `PGDATA`, documents, run directories against S 16.2 |
@@ -1246,6 +1290,6 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - Readiness of `postgres` through `s6-notifyoncheck`, with the postmaster as the supervised
   process (S 6.4).
 - The lock-file judgement runs as uid 999 (PID 1 has no `DAC_OVERRIDE` after the drop).
-- The django-environ form of the socket URL and `pg_dump` with the same URL: proven in Task 1.
+- The django-environ form of the socket URL and `pg_dump` with the same URL: proven in Task 1 (S 5.5: the form changed).
 - The health check's start period: 10 minutes (S 9.2).
 - The warning for a network filesystem under `pgdata` (S 6.3).

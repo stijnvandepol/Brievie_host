@@ -12,9 +12,11 @@ LABEL org.opencontainers.image.title="brievie-proxy" \
       org.opencontainers.image.source="https://github.com/stijnvandepol/Brievie_host" \
       org.opencontainers.image.version="${VERSION}"
 
-# Security fixes of the Alpine base between Caddy releases (for example OpenSSL); the
-# image scan (CI job `image`) fails on a fixed HIGH or CRITICAL finding.
-RUN apk upgrade --no-cache libcrypto3 libssl3
+# Security fixes of the Alpine base between Caddy releases (OpenSSL, BusyBox: the three
+# busybox packages come from one source and move together); the image scan (CI job
+# `image`) fails on a fixed HIGH or CRITICAL finding. Remove a name when a new Caddy base
+# already carries the fix.
+RUN apk upgrade --no-cache libcrypto3 libssl3 busybox busybox-binsh ssl_client
 
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/caddy-publish-root.sh /etc/caddy/publish-root.sh
