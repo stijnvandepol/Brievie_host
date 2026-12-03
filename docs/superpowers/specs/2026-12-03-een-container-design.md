@@ -9,7 +9,7 @@ PR #74, #87, #88, O1 to O6) and `2026-11-23-installatie-met-compose-design.md` (
 
 Nothing in this design was run. Every claim about PostgreSQL's lock file across namespaces,
 s6-rc's stop timing, package sizes and Debian's PostgreSQL packages is **from knowledge** and
-is proven or corrected by Task 1 of the plan (S 16) before anything else is built. As in 2C,
+is proven or corrected by Task 1 of the plan (S 17) before anything else is built. As in 2C,
 no form of Brievie has been tried on a real Synology.
 
 Marked **(builder/owner may revisit)**: choices made by this design rather than by the owner.
@@ -128,7 +128,9 @@ point 2 (back-up paths) are unchanged, because `caddy-data`, `caddy-authority`, 
   on glibc's collation again. Sorting is code-point order; Brievie's sorting of names happens in
   Python or the web, not by collation. **(builder/owner may revisit: verify no `ORDER BY` on a
   text column depends on Dutch collation; if one does, fresh clusters use `en_US.UTF-8` like
-  the official image.)**
+  the official image.) The cost of the choice: fresh and upgraded installs sort text
+  differently in SQL (code points against `en_US`); the plain alternative is `en_US.UTF-8`
+  everywhere.**
 - **JIT/LLVM.** Debian's `postgresql-18` depends on LLVM for JIT, which Brievie switches off
   on every connection (`settings.py`, `jit=off`; DECISIONS 2026-11-20). The server is also
   started with `jit=off` (S 5.4). LLVM stays installed in 0.7.0 (removing a dependency against
@@ -197,6 +199,9 @@ override `postgresql.conf` and `postgresql.auto.conf` alike:
   `unix_socket_permissions=0770`. Only members of `db` reach the socket; the parser, whose
   seccomp filter allows `AF_UNIX`, gets `EACCES` on the directory.
 - `hba_file` and `ident_file` from the image (`/etc/brievie/postgres/`, read-only root).
+- `fsync=on`, `full_page_writes=on`, `synchronous_commit=on` and `allow_alter_system=off`,
+  so neither a volume file nor the superuser can switch durability off or widen the
+  configuration (S 16.9).
 
 `pg_hba.conf` of the image, the whole file:
 
@@ -210,11 +215,13 @@ No `host` line, so even a mistaken `listen_addresses` would accept nobody over T
 
 A 0.6.0 volume carries the official image's `postgresql.conf` (`listen_addresses='*'`) and a
 `pg_hba.conf` with `host all all all scram-sha-256`. Neither is read: `hba_file` and
-`ident_file` point into the image, and the security settings of S 5.3 are command-line flags,
-which beat every file. The tuning settings live in `/etc/brievie/postgres/brievie.conf`,
-included as S 6.3 describes. So an upgraded and a fresh install run the same configuration,
-and the volume's files stay byte for byte what the official image wrote, except the one
-include line of S 6.3.
+`ident_file` point into the image, the security settings of S 5.3 are command-line flags,
+which beat every file, and **`config_file=/etc/brievie/postgres/postgresql.conf`** (also a
+command-line flag) holds the tuning below, so the volume's `postgresql.conf` is not read at
+all. An upgraded and a fresh install therefore run the same configuration from their very
+first server start, the start-step server included. The volume's files stay byte for byte
+what the official image wrote, except the one claim line of S 6.3, which only the official
+image reads.
 
 Server settings (tuning for a small NAS; Task 1 measures, `visibility-perf` judges):
 
@@ -224,7 +231,7 @@ Server settings (tuning for a small NAS; Task 1 measures, `visibility-perf` judg
 | `shared_buffers` | 128MB | PostgreSQL's default; anonymous memory, not `/dev/shm` |
 | `effective_cache_size` | 512MB | a planner hint, allocates nothing |
 | `work_mem` / `maintenance_work_mem` | 8MB / 64MB | bounded per sort; a 2 GB NAS stays safe |
-| `max_parallel_workers_per_gather` | 0 | S 12.2: no parallel query, so no large `/dev/shm` segments |
+| `max_parallel_workers_per_gather`, `max_parallel_maintenance_workers` | 0, 0 | S 5.8: no parallel query or parallel index build, so no large `/dev/shm` segments |
 | `max_wal_size` | 1GB | fewer checkpoints on a slow disk |
 | `jit` | off | Brievie already sets it per connection |
 | `log_destination` / `logging_collector` | stderr / off | S 11 |
@@ -280,6 +287,41 @@ A list `deploy/brievie/env/postgres` with `PATH` and `LANG` only, as the parser'
 Brievie setting, no `PG*` variable from the container (a pasted `PGPASSWORD` or `PGOPTIONS`
 never reaches the server). `PGDATA` is a fixed value written by `entry`.
 
+### 5.8 Read-only root, tmpfs, `/dev/shm` and memory
+
+- **Where PostgreSQL writes** under `read_only: true`: `PGDATA` (the volume: data, WAL,
+  `pgsql_tmp` for sorts that spill), `/run/postgresql` (tmpfs: the socket and its lock file)
+  and `/dev/shm` (Docker's own tmpfs, not affected by `read_only`). Nothing in `/tmp`, nothing
+  on the root; statistics live in shared memory since PostgreSQL 15. The configuration files
+  are read from the image's read-only `/etc/brievie/postgres/`.
+- **tmpfs sizes** stay as in 0.6.0: `/run` 2 GB (the keeper's restic cache, the parser's
+  temporary files, now also PostgreSQL's socket, a few bytes), `/tmp` 512 MB. A tmpfs size is a
+  ceiling, not a reservation: it costs memory only for what is written.
+- **`/dev/shm`** is 64 MB by Docker's default. PostgreSQL's main shared memory
+  (`shared_buffers`) is anonymous memory and does not use it; only dynamic shared memory does,
+  which is what parallel query, parallel hash joins and **parallel index builds** (a migration
+  that adds an index on a large table) allocate. With 64 MB a large parallel hash or index
+  build fails with "could not resize shared memory segment". So both parallel settings are 0
+  (S 5.4): no extra compose line, and a NAS with two to four cores gains little from parallel
+  plans while OCR runs. If `visibility-perf` does not stay green with them, the fallback is
+  `shm_size: 256m` in the file and the defaults (O3). `one-proof` builds an index on a
+  100,000-letter table under the 64 MB `/dev/shm`.
+- **Memory on a small NAS** (estimates, measured by Task 1; no `mem_limit` in the file, as a
+  limit would kill Tesseract on a large page):
+
+| Process | Resident, typical | Peak |
+|---|---|---|
+| PostgreSQL (128 MB buffers, ~15 sessions) | 200 MB | 350 MB |
+| api (gunicorn, 2 workers) | 250 MB | 350 MB |
+| worker | 150 MB | 300 MB |
+| parser (one child at a time, Tesseract) | 30 MB | 400 MB (its own limits) |
+| keeper (restic during a back-up) | 120 MB | 400 MB |
+| intake, caddy, publish, s6 | 150 MB | 200 MB |
+| **Together** | **about 0.9 GB** | **about 1.6 GB, not all at once** |
+
+  The same as 0.6.0's two containers together; a 2 GB NAS runs it, with DSM's own share.
+  SELFHOST keeps its stated minimum.
+
 ## 6. Start
 
 ### 6.1 Who has PostgreSQL before s6
@@ -298,6 +340,11 @@ server start and clean stop per container start, a few seconds. The alternative,
 phases into s6 one-shots, would leave the supervisor with `CAP_CHOWN`, `DAC_OVERRIDE` and
 `FOWNER` for its whole life; rejected (2C S 3.6). One-off commands (`restore_install`,
 `manage ...`) use the same start-step server around their command (S 10).
+
+**The start-step server is stopped on every way out of `entry`**: after a refusal of the check,
+a failed back-up, a failed ownership pass, an exception (`failed:entry`), and before PID 1
+idles. A refusal therefore leaves no PostgreSQL running and the volume closed. `one-gate`
+asserts that no uid-999 process exists after each refusal.
 
 The fresh case: when `PGDATA` has no `PG_VERSION`, `entry` makes `/var/lib/postgresql/18`
 (`999:999 0700`) and runs `initdb` as uid 999 (`--username=postgres --auth-local=peer
@@ -318,15 +365,19 @@ these file-level facts are judged first, by `entry` as root, read-only. Each ref
 | Data, if any, is at `18/docker` (a `PG_VERSION` elsewhere, e.g. the volume root) | `pgdata_layout_unknown` |
 | `18/docker/PG_VERSION` says 18 (another major, or `17/docker` only) | `postgres_major_differs` (exists; now judged before start) |
 | `PGDATA` is owned by uid 999 and mode `0700` (refused, never re-owned) | `pgdata_owner_differs` |
-| The cluster's `lc_collate` (from `pg_controldata`) is a locale the image has | `locale_missing` |
 | No other server may be using the directory (S 6.3) | `database_in_use`, `old_database_running` |
 | `BRIEVIE_DATABASE_URL` is not set (S 14.2) | `external_database_unsupported` |
 
 All codes fit `apps.installer.state._WORD`; each gets a Dutch sentence (B1) and its English
 in the catalogue, naming what to do. `health` prints the state word as today.
 
-After the server is up, the check phase judges what it judges today (`server_version_num`,
-installed version, unknown migrations, revision, space) through `gate.decide_start`.
+After the start-step server is up, the check phase judges what it judges today
+(`server_version_num`, installed version, unknown migrations, revision, space) through
+`gate.decide_start`, and one new fact: **`locale_missing`**, when the first connection fails
+because a database's locale (`pg_database.datcollate`, which `pg_controldata` does not report)
+is not in the image. The postmaster itself starts without checking locales, so this cannot be
+judged earlier; on a cleanly stopped cluster that start and stop write only a shutdown
+checkpoint.
 
 ### 6.3 Never two servers on one directory
 
@@ -346,7 +397,8 @@ Three guards, all in `entry`, all before any server start:
 - **A lease.** Wherever Brievie runs a server (the s6 service, the start-step server, a
   one-off's server) a helper as uid 999 touches `/var/lib/postgresql/brievie-lease` every
   5 seconds (outside `PGDATA`, invisible to PostgreSQL and the official image). In s6 it is a
-  longrun `postgres-lease` that depends on `postgres`.
+  longrun `postgres-lease` that depends on `postgres`. (If Task 1 finds that the touch alone
+  keeps a NAS disk from sleeping, the interval becomes 30 seconds and the wait below 75.)
 - **The judgement of a `postmaster.pid`** found at start:
   - absent: start;
   - present, written by a Brievie server (its listen-address line is empty: only
@@ -365,8 +417,12 @@ Three guards, all in `entry`, all before any server start:
   `include '/etc/brievie/postgres/brievie.conf'  # brievie: one container`.
   The file exists only in the Brievie image (it holds the tuning of S 5.4), so Brievie's server
   reads it; **the official image's server stops with `FATAL` on a missing include** and never
-  opens the data. A forgotten orphan that starts after a reboot therefore crash-loops instead of
-  corrupting the database. The line is the only change to a file the official image wrote. Its
+  opens the data. Brievie's own server does not read this file at all (`config_file` points
+  into the image, S 5.4), so the line is purely a lock. Docker does not restart a container
+  that was stopped by hand, even with `restart: unless-stopped`; the case covered is the old
+  container **started again**: by "start all" in a NAS interface, by `docker start`, or by
+  bringing up the 0.6.0 file next to the new one. It then crash-loops instead of opening the
+  database under a running Brievie. The line is the only change to a file the official image wrote. Its
   removal is a one-off (`docker compose run --rm brievie database --release`), needed only for
   the way back after a migration (S 8.3). **(builder/owner may revisit; see O2.)**
 
@@ -395,10 +451,16 @@ s6: postgres (longrun, uid 999) -> postgres-lease
   `failed:claim`. The health check (`deploy/brievie/health`) is unchanged: healthy only when
   the state is `ready` and the api answers `GET /api/v1/health` (which opens a database
   connection) through its socket.
+- `postgres` and `postgres-lease` start through `run-as` like every service, and `become`
+  gets one more rule: they run when the state is an outcome or `ready`, and otherwise idle
+  (`IDLE`, no environment) as the other services do. **After a refusal no PostgreSQL starts**;
+  `one-gate` and `one-orphan` assert that no uid-999 process exists.
 - When the long-lived `postgres` dies, s6 restarts it; the services reconnect (Django opens a
   connection per request; Procrastinate's worker retries). Its run script removes a stale
-  `postmaster.pid` only when the pid in it is not a live uid-999 process in this container (a
-  left-over backend keeps it in place until it exits), so a reused pid never blocks a restart.
+  `postmaster.pid` only when the file has **Brievie's signature** (empty listen-address line)
+  and the pid in it is not a live uid-999 process in this container (a left-over backend keeps
+  it until it exits), so a reused pid never blocks a restart and an official image's lock file
+  is never touched.
 
 ## 7. Stop
 
@@ -437,8 +499,16 @@ and the image sets `BRIEVIE_LAYOUT=one`. So:
 
 1. In the web interface: "Nu back-uppen" and print the recovery sheet (advice, not a gate).
 2. Stop the project (Container Manager: Stop; CLI: `docker compose down`, **never `-v`**).
-3. Replace the file with the one of S 12, version 0.7.0. Start it (CLI:
+3. Replace the file with the one of S 12, version 0.7.0, and **carry over your own values**:
+   the `ports` line and `BRIEVIE_HTTPS_PORT` exactly as they were (0.6.0's default was
+   `"443:8443"` with `"443"`; a Synology had `"8443:8443"`), the `/backup` and `/scan` lines and
+   every `environment` line you added. Paired iPhones reach the server at the address and port
+   of their pairing; a changed port cuts them off until they are paired again. Start it (CLI:
    `docker compose up -d --remove-orphans`).
+   `entry` compares `BRIEVIE_HTTPS_PORT` with the value in the settings copy
+   (`installer.settings_copy` already records it) and, when paired devices exist and the two
+   differ, says so once in the log and on the admin status page. It does not refuse: a
+   deliberate port change is allowed.
 4. `entry`: revision 3 accepted; key step finds the vault complete and makes nothing; the
    pre-database checks pass (`18/docker`, uid 999, a clean stop left no lock file); the
    start-step server starts with the image's configuration; the check finds 0.6.x data, so the
@@ -475,13 +545,13 @@ T14 removes the wrapper (`./brievie`), the nine-service file, `Dockerfile.proxy`
 | Data from | With the 0.7.0 one-container file |
 |---|---|
 | 0.5.x, any form | `jump_too_large`, "go to 0.6.0 first" (existing code); 0.6.0's documented moves (SELFHOST 24a) do that |
-| 0.6.x nine-service file (the legacy form) | Supported as an `update`: the same volume names, the version is recorded, the ownership pass already re-owns 10001 documents (2C S 7.3). Old role volumes with key copies are not mounted, so the status page keeps saying they may exist and SELFHOST names `docker volume rm` (2C S 7.2); the moving variant's four lines are not offered again |
-| 0.6.x `./brievie` (wrapper) | Refused: the version is only derived, so the gate wants an adoption, and an adoption needs the same version (`adopt_differs`). The 0.7.0 sentence names `./brievie move` to 0.6.0's two containers first. Its keys are in `deploy/.env`, not in a vault, which only that move imports |
+| 0.6.x nine-service file (the legacy form) | Supported as an `update`: the same volume names, the version is recorded, the ownership pass already re-owns 10001 documents (2C S 7.3). Old role volumes with key copies are not mounted, so the status page keeps saying they may exist and SELFHOST names `docker volume rm` (2C S 7.2); the moving variant's four lines are not offered again. Proven by a leg of `one-switch` |
+| 0.6.x `./brievie` (wrapper) | Its keys are in `deploy/.env` and the vault is empty, so the key step first refuses `data_without_keys` (never a new master key over data). The way is 2C S 7.4 with the one-container file: `import-keys` from `deploy/.env`, then a start with `BRIEVIE_ADOPT_VERSION: "0.7.0"`. The gate takes the derived 0.6.x version over (`derived`), judges the jump from it and makes `pre-adopt-0.7.0`. Without the variable it refuses `adopt_needed`. Proven by `one-adopt` (was `two-adopt`) |
 
 The gate needs no new way to tell the forms apart: a recorded version (nine-service, two
 containers) is an update; a derived one (wrapper) is an adoption (`gate.decide_start`,
-`derived`). The owner's own test server (a wrapper install on 0.5.0) goes 0.5.0 to 0.6.0 by
-`./brievie move`, then to 0.7.0 by replacing the file.
+`derived`). The owner's own test server (a wrapper install on 0.5.0) goes to 0.6.0 first
+(`jump_too_large` otherwise), by `./brievie update` or `./brievie move`, then to 0.7.0.
 
 ## 9. Health, start states and the status page
 
@@ -648,9 +718,10 @@ S 10 did).
 | `one-oldest` | the same file on Compose 2.20.2 |
 | `one-restart` | write data (a workspace, a letter, a paired device), `docker compose restart`, `stop` and `up -d`: all present; then `docker kill` mid-upload: next start recovers, committed rows present, the stale lock file judged ours and removed |
 | `one-shutdown` | `docker compose stop` while the worker runs a job: the job finishes or is retried, the log shows PostgreSQL's fast shutdown completed before the container exited, exit code 0 not 137 |
-| `one-switch` (was `two-switch`) | a 0.6.0 two-container install **with real data** (seed of `restore-seed.py`: pages, devices, authority, tasks, audit rows) moved by replacing the file: same pages and device, `pre-update-0.7.0` exists and restores, the include line present, `secrets-postgres` no longer mounted; the way back after a refusal (0.6.0 file starts again); `database --release` then the 0.6.0 file after a claim |
-| `one-orphan` | the same move with the old `postgres` container left running (no `--remove-orphans`): `refused:old_database_running`, nothing changed; the old container then restarted after the claim: it exits with `FATAL` on the include, the database is intact |
-| `one-gate` | each refusal of S 6.2 and S 8.1 on a prepared volume: `pgdata_read_only`, `pgdata_layout_unknown`, `postgres_major_differs` (a `17/docker` cluster), `pgdata_owner_differs`, `locale_missing`, `database_in_use` (a one-off during a running service), `compose_too_old_one`, `external_database_unsupported`; after each the volume's checksum is unchanged |
+| `one-switch` (was `two-switch`) | a 0.6.0 two-container install **with real data** (seed of `restore-seed.py`: pages, devices, authority, tasks, audit rows) moved by replacing the file with the ports carried over: same pages, the paired device still connects at its old address and port, `pre-update-0.7.0` exists and restores, the claim line present, `secrets-postgres` no longer mounted; the way back after a refusal (0.6.0 file starts again); `database --release` then the 0.6.0 file after a claim. A second leg starts from a 0.6.0 **nine-service** install |
+| `one-adopt` (was `two-adopt`) | a 0.6.0 wrapper install: `data_without_keys` first, then `import-keys` and `BRIEVIE_ADOPT_VERSION`: `pre-adopt-0.7.0`, same pages and device |
+| `one-orphan` | the same move with the old `postgres` container left running (no `--remove-orphans`): `refused:old_database_running`, no uid-999 process in the new container, nothing changed; then the old container stopped, the new one started and claimed, the old one started again by `docker start`: it exits with `FATAL` on the include, the database is intact |
+| `one-gate` | each refusal of S 6.2 and S 8.1 on a prepared volume: `pgdata_read_only`, `pgdata_layout_unknown`, `postgres_major_differs` (a `17/docker` cluster), `pgdata_owner_differs`, `database_in_use` (a one-off during a running service), `compose_too_old_one`, `external_database_unsupported`: after each the volume's checksum is unchanged and no uid-999 process runs. `locale_missing` (a cluster made with a locale the image lacks): refused, no Brievie table changed, no PostgreSQL left running |
 | `one-update` (was `two-update`) | 0.7.0 to a 0.7.1-like image: freeze, back-up, migrate, the refusals of CI S 4.6, asserted on the state and health |
 | `one-restore` (was `two-restore`) | restores a back-up made by the 0.6.0 two-container form and one made by the nine-service form onto the one container |
 | `one-scan` | only the intake process reads the share (as `two-scan`) |
@@ -659,9 +730,9 @@ S 10 did).
 | `backend`, `backend-tests`, `web`, `audit-*`, `secrets`, `workflows`, `ocr-gate`, `two-filter-arm64` (renamed `one-filter-arm64`) | untouched |
 
 Removed with T14: `stack`, `compose-stack`, `compose-oldest`, `compose-update`,
-`compose-restore`, `adopt`, `update`, `restore`, `scan-folder-proof`, the parity test.
-`two-adopt` stays one release (it proves the 0.6.0 wrapper move that S 8.4 sends people to),
-running against the published 0.6.0 image.
+`compose-restore`, `adopt`, `update`, `restore`, `scan-folder-proof`, the parity test. The
+0.6.0 installs that `one-switch` and `one-adopt` start from are made with the published 0.6.0
+images and files, not with code of this branch.
 
 The amd64 jobs prove the stack; arm64 is proven by `image` and `one-proof` under QEMU (the
 start-step server, initdb and a fast stop), as 2C did for the filter. A real arm64 runner is
@@ -750,7 +821,207 @@ The list of 2C S 12 becomes:
 11. **New**: a 0.6.0 cluster keeps the official image's glibc collation; a future Debian
     release of the base image needs a collation check (S 4.1).
 
-## 16. Order of the work (for the plan)
+## 16. Structure, operability and conformance
+
+The owner asked (2026-12-03) for enterprise standards and container best practice. This
+section gives the overview a reviewer needs and then checks the design against named
+references, point by point. Where a practice conflicts with "paste one file on a NAS", the
+trade-off is stated and a choice is made.
+
+### 16.1 The process tree
+
+```
+container (one compose service, read-only root, published :8443)
+└─ PID 1  entry (root, Python)  ── first-start step, then exec ──┐
+                                                                 v
+   PID 1  s6-svscan (root; keeps KILL SETGID SETUID; no input, no socket)
+   ├─ postgres        uid 999    -> PGDATA rw; /run/postgresql (socket, group db)
+   ├─ postgres-lease  uid 999    -> /var/lib/postgresql/brievie-lease
+   ├─ init-migrate    uid 10007  one-shot: migrate, record, thaw     [needs postgres]
+   ├─ parser          uid 10006  no key, no network (seccomp)        [after init-migrate]
+   ├─ api             uid 10002  /run/brievie/api/api.sock           [needs postgres]       
+   ├─ worker          uid 10003  documents rw (group data)           [needs postgres]
+   ├─ intake          uid 10004  /scan, documents rw                 [needs postgres]
+   ├─ keeper          uid 10001  documents (group data), /backup     [needs postgres]
+   ├─ caddy           uid 10005  :8080 :8443 -> api.sock             [after api answers]
+   └─ publish         uid 10005  CA public root -> /run/brievie/ca, /data/authority
+Stop: the reverse; postgres last, by SIGINT (fast shutdown).
+```
+
+| Process | Reads | Writes | Keys (in `/run/brievie/keys/<p>`) | DB roles (peer) |
+|---|---|---|---|---|
+| entry (root, before s6) | vault, every volume | vault, owners, run dirs, the claim line | all (vault), only during the first step | `postgres` (one-offs) |
+| postgres | `PGDATA`, `/etc/brievie/postgres` | `PGDATA`, `/run/postgresql`, `/dev/shm` | none | (server) |
+| init | release file | the state file, the database | `secret_key` | owner, backup, `postgres` |
+| api | documents, CA copy | documents | `secret_key`, `master_key`, `backup_password` | `brievie_app` |
+| worker, intake | documents (intake: `/scan`) | documents | `secret_key`, `master_key` | `brievie_app` |
+| keeper | documents, authority copy, back-up settings | `/backup` or `update-backup`, back-up settings | `secret_key`, `backup_password` | `brievie_app`, `brievie_backup` |
+| parser | nothing of Brievie's | its own tmp dir | none | none (no socket access) |
+| caddy, publish | `caddy-data`, `/etc/caddy` | `caddy-data`, CA copy, authority | none | none |
+
+### 16.2 The volumes
+
+| Volume | Mount | Holds | Owner, mode | In a back-up |
+|---|---|---|---|---|
+| `secrets` | `/vault` | the master key, `secret_key`, installation id, back-up password, dormant DB passwords of a 0.6.0 install | root `0700`, files `0400` | no (the recovery sheet carries what is needed) |
+| `pgdata` | `/var/lib/postgresql` | the cluster at `18/docker`, the lease | 999 `0700` | as a logical dump |
+| `documents` | `/data/documents` | sealed page files | `api:data` `2770`/`0660` | yes |
+| `backup-config` | `/data/backup-config` | back-up settings, settings copy, installation id | keeper `0700` | yes |
+| `caddy-data` | `/caddy-data` | Caddy's CA and certificates (paired iPhones pin the CA) | caddy `0700` | through the authority copy |
+| `caddy-authority` | `/data/authority` | the CA copy the keeper backs up | `caddy:authority` `2750` | yes |
+| `update-backup` | `/update-backup` | the emergency back-up when no `/backup` is mounted | keeper `0700` | is one |
+| (optional) host folder | `/backup` | restic repository | uid 10001 | is one |
+| (optional) host folder | `/scan` | the scan share | the share's group | no |
+| tmpfs | `/run`, `/tmp` | sockets, key copies, state, environments | per process | never |
+
+### 16.3 Where it lives in the repository
+
+One place per kind of thing; after T14 nothing else describes an install:
+
+| Path | What |
+|---|---|
+| `deploy/Dockerfile` | the backend build (web, Python, OCR, client tools); after T14 merged into the next line's file as its build stages |
+| `deploy/Dockerfile.brievie` | the image: s6-overlay, Caddy, PostgreSQL, users, mount points, `HEALTHCHECK`, `ENTRYPOINT` |
+| `deploy/brievie/s6-rc.d/<service>/` | one directory per s6 service (`run`, `type`, `dependencies.d`, new `postgres/`, `postgres-lease/`), each `run` a few lines ending in `run-as` |
+| `deploy/brievie/postgres/` (new) | `postgresql.conf`, `pg_hba.conf`, `pg_ident.conf`, copied to `/etc/brievie/postgres/` |
+| `deploy/brievie/env/<process>` | each process's closed environment list (new `postgres`) |
+| `deploy/brievie/ids` + `backend/apps/common/ids.py` | uids and gids, kept equal by a test |
+| `deploy/brievie/docker-compose.yml` | the one file users paste (the release asset) |
+| `backend/apps/installer/` | `entry` and its steps; new `database_server.py` (start-step server, initdb, lock-file judgement, lease, claim) |
+| `backend/apps/updates/gate.py` | the gate, pure |
+| `.github/scripts/one-check.sh` | the in-container assertions of the `one-*` jobs (was `two-check.sh`) |
+
+Naming: s6 service names are the process names of S 5.1; state words, refusal codes and
+one-off commands are `snake_case`; new files and jobs carry `one`, never `two`, and the old
+`two-*` names go with the release (S 13.1).
+
+### 16.4 Health and readiness
+
+- **Live and ready are one signal** for Docker: `HEALTHCHECK` is healthy only when the state is
+  `ready` and the api answers `GET /api/v1/health` through its socket (which needs the
+  database). Starting, migrating, refused and failed are all "unhealthy", with the reason in
+  the state word and the log.
+- A refusal or failure **idles instead of exiting**, so `restart: unless-stopped` does not loop
+  the gate or the back-up (2C S 6.3); a crash of a single service is restarted by s6, not by
+  Docker.
+
+### 16.5 Back-up, disaster recovery, upgrade and rollback
+
+| Situation | What exists | What the user does |
+|---|---|---|
+| Nightly | restic back-up by the keeper (logical dump, documents, settings, authority) | nothing; the status page shows the last result |
+| Before every update | `pre-update-X.Y.Z`, checked, made before any change (S 6.1) | nothing |
+| Disk or NAS lost | a back-up off the machine and the printed recovery sheet | new machine, the same file, `import-keys`, the three restore lines (S 10) |
+| Update refused | nothing changed | the old file or version back (S 8.3) |
+| Update failed after a migration | `pre-update-X.Y.Z` | `database --release`, the old file, the restore (S 8.3) |
+| Container killed | WAL | nothing: recovery at the next start, the stale lock file is judged ours (S 6.3) |
+
+### 16.6 CIS Docker Benchmark (v1.6/v1.7 numbering, sections 4 and 5)
+
+| Control | Status | How, or why not |
+|---|---|---|
+| 4.1 Create a user for the container | **Partly, chosen** | The image starts as root because one supervisor must start eleven processes under seven uids and set the owners of the user's volumes; no service runs as root (`CapEff` 0, own uid). PID 1 keeps three capabilities and takes no input (2C S 3.7). The alternative, one container per process, is the nine-service form this release removes. |
+| 4.2 Trusted base images | Yes | `python:3.13-slim` and `caddy` pinned by digest; restic by digest; s6-overlay tarballs by SHA-256; PGDG by a key pinned by checksum. **Gap**: the web build stage `node:26.13-slim` is pinned by tag only; pinned by digest in this work (it leaves no file in the image, but it runs the build). |
+| 4.3 No unnecessary packages | Yes, measured | `--no-install-recommends`; pip removed; no `locales-all`; LLVM is the one known dead weight (S 4.1, kept for a clean dpkg state). |
+| 4.4 Scan and rebuild for patches | Yes | Trivy HIGH/CRITICAL gate in CI and before every push (`release.yml`, `exit-code 1`), the scheduled scan opens an issue, the PostgreSQL patch trigger (S 13.2). |
+| 4.5 Content trust / signing | Yes, by provenance | Every pushed digest gets a GitHub build-provenance attestation (Sigstore-signed, SLSA provenance; `actions/attest-build-provenance`); SELFHOST shows `gh attestation verify`. Docker Content Trust (Notary v1) is not used: deprecated in practice and not offered by GHCR. |
+| 4.6 HEALTHCHECK | Yes | In the image (S 16.4); the compose file needs none. |
+| 4.7 No `update` alone | Yes | `apt-get update` and `install` in one layer, lists removed. |
+| 4.8 Remove setuid/setgid | **Added** | Today only s6's tree is checked. The final stage strips every setuid and setgid bit in the image (`find / -xdev -perm /6000`), and the build fails if one is left. `no_new_privs` makes them inert anyway. |
+| 4.9 `COPY` not `ADD` | Yes, with one reason | `ADD` only for remote files with `--checksum` (s6-overlay, the PGDG key), which is the checked form. |
+| 4.10 No secrets in Dockerfiles | Yes | Keys are made at the first start into the vault; the build's `SECRET_KEY` is a marked dummy for `collectstatic`. |
+| 4.11 Verified packages | Yes | apt verifies PGDG and Debian signatures; the PostgreSQL version is pinned exactly. |
+| 5.2 / 5.21 SELinux/AppArmor, default seccomp | Host's | Docker's default profiles apply; the file does not weaken them (no `unconfined`). On a kernel without seccomp the parser refuses (O3). |
+| 5.3 Restrict capabilities | Yes, justified | Needed only by `entry` before s6: `CHOWN` (owners of volumes and run directories), `DAC_OVERRIDE` (read the vault and judge `pgdata` whatever their owner), `FOWNER` (set modes on files of other uids), `SETUID`/`SETGID` (start each process as its uid), `KILL` (signal processes of other uids). After the first step PID 1 keeps `KILL SETGID SETUID`; services keep nothing. With the file of S 12.1 `entry` also drops the bounding set (needs `SETPCAP`, which it then drops). |
+| 5.4 Not privileged | Yes | No `privileged`, no devices. |
+| 5.5 / 5.6 No sensitive host dirs, no sshd | Yes | Named volumes only; optional `/backup` and `/scan` are folders the user chooses. |
+| 5.7 / 5.13 Ports | Trade-off, chosen | One port, 8443, bound on all host interfaces: the iPhones on the home network must reach it. Binding to one address is a documented option, not the default. |
+| 5.10 / 5.11 Memory and CPU limits | **Not set, chosen** | A limit would kill Tesseract or the emergency back-up on a large letter, and the right number differs per NAS. S 5.8 gives the budget; SELFHOST shows `mem_limit` as an option. |
+| 5.12 Read-only root | Yes | `read_only: true`; writes go to volumes and two tmpfs (S 5.8). |
+| 5.15–5.20 Host namespaces, mount propagation | Yes | None shared; no `pid: host`, `network_mode: host`, `ipc: host`. |
+| 5.25 No new privileges | Yes, in the image | `entry` sets `no_new_privs` first thing; the compose line is not needed (O4). |
+| 5.26 Health at runtime | Yes | S 16.4. |
+| 5.28 PIDs limit | Not set | Same reason as 5.10; the parser's children have their own limits (`parsers.set_limits`). |
+| 5.31 No Docker socket | Yes | Never mounted (2C S 2 point 7). |
+| Secrets not in environment | Yes | No secret in the file, the image, `docker inspect` or any process's environment (the `one-stack` assertion); key files `0400` per process in memory. Optional remote back-up credentials come by `_FILE` from a read-only folder. |
+
+### 16.7 OWASP Docker Security Cheat Sheet and NIST SP 800-190
+
+| Rule or risk | Answer |
+|---|---|
+| OWASP 0/1: keep host and Docker updated; never expose the Docker socket | The user's NAS; SELFHOST says so. No socket. |
+| OWASP 2: set a user | S 16.6, 4.1. |
+| OWASP 3: limit capabilities | S 16.6, 5.3. |
+| OWASP 4: no new privileges | Yes. |
+| OWASP 5: inter-container connectivity | Gone: one container, no network to a database. Inside, the boundaries are uids and socket groups (accepted risk 2). |
+| OWASP 6: security modules | Host defaults kept; the parser adds its own seccomp filter. |
+| OWASP 7: limit resources | Not set, chosen (5.10). |
+| OWASP 8: read-only filesystem | Yes. |
+| OWASP 9: scan images in CI | Trivy gate. |
+| OWASP 10: logging at info level | Container stdout; nothing sensitive logged (S 11, CLAUDE.md log rules). |
+| OWASP 11: rootless Docker | Not required: users install on DSM or stock Docker. It works where the host offers it, but is not tested. |
+| NIST 4.1 image vulnerabilities, configuration defects | Trivy gate, pinned versions, patch trigger; configuration from the image, never from the volume (S 5.4). |
+| NIST 4.1 embedded malware, untrusted images | Only pinned, checksummed upstreams; provenance attestation on each release digest. |
+| NIST 4.1 embedded secrets | None (4.10). |
+| NIST 4.2 registry: insecure connections, stale images | GHCR over TLS; versions are fixed tags and never `latest`; the status page reports newer releases. |
+| NIST 4.3 orchestrator | Not applicable (Compose on one host). |
+| NIST 4.4 runtime vulnerabilities, unbounded network access | Read-only root, no capabilities, the parser without network; the database has no TCP socket at all. |
+| NIST 4.4 app vulnerabilities, rogue containers | Per-process uids and keys; the claim and lease stop a rogue old database container (S 6.3). |
+| NIST 4.5 shared kernel, host OS | The user's; on kernels without seccomp the parser refuses (O3). |
+
+### 16.8 Supply chain
+
+- **Provenance and signing**: the existing release flow (scan by digest, then tag, then
+  `attest-build-provenance` per image) carries over to the one image. Each attestation is a
+  signed SLSA provenance statement in Sigstore's public log, verifiable with
+  `gh attestation verify oci://ghcr.io/stijnvandepol/brievie:X.Y.Z --owner stijnvandepol`.
+- **SBOM (added)**: `release.yml` makes an SPDX SBOM of the scanned digest with Trivy (already
+  pinned; no new tool) and attests it with `actions/attest-sbom`. It is also attached to the
+  GitHub release (`brievie-X.Y.Z.spdx.json`). Pinned like the other actions.
+- **Scan gate**: no digest gets a version tag before Trivy (HIGH, CRITICAL, fixed) passes on
+  both architectures from the registry (`release.yml`). Accepted findings live in
+  `.trivyignore.yaml` with a date.
+- **Reproducible versions**: base images by digest, PGDG and Debian signatures checked by apt,
+  `postgresql-18` and `postgresql-client-18` at one exact version, s6-overlay and restic by
+  checksum or digest, Python by `uv.lock`, the web by `pnpm-lock.yaml`. Debian's own packages
+  follow the digest of the base plus `apt-get upgrade` at build time; that layer is the one
+  part that is not byte-reproducible, a deliberate choice so security fixes land without
+  waiting for the base image.
+
+### 16.9 PostgreSQL hardening
+
+| Practice | Setting |
+|---|---|
+| No network | `listen_addresses=''` on the command line; `pg_hba.conf` has no `host` line (S 5.3) |
+| Authentication | `peer` only, through `pg_ident` (S 5.5). `scram-sha-256` is not needed: there is no password and no network. It returns only with an external database (S 14.2) |
+| Least-privilege roles | `brievie_app`: no superuser, no `BYPASSRLS`, no DDL, RLS forced; `brievie_owner`: owns the schema, used only by `init`; `brievie_backup`: `BYPASSRLS` and `pg_read_all_data`, used only by the keeper; `postgres` only by `init` and one-offs. Unchanged (`installer.database.role_attributes`) |
+| Configuration cannot be widened from inside | Security settings on the command line beat both config files; `allow_alter_system = off` (PostgreSQL 17+), so even the superuser cannot write `postgresql.auto.conf` |
+| Durability | `fsync = on`, `full_page_writes = on`, `synchronous_commit = on`, set on the command line so no file can switch them off |
+| Data checksums | On for every fresh cluster (PostgreSQL 18's `initdb` default, also asked for explicitly); clusters of 0.6.0 were made by the PostgreSQL 18 image and have them too. The start writes `data_checksums` to the status page; a cluster without them is reported, not refused |
+| Logs without content | `log_min_error_statement = panic`, `log_statement = none`, no connection logging, no `auto_explain`; error messages carry no parameter values (S 11, CLAUDE.md "No document content, tokens, passwords or BSNs in logs" and the search-term rule) |
+| Safe shutdown | fast shutdown by `SIGINT`, stopped last, inside the grace period (S 7) |
+| Process isolation | its own uid, no keys, no group, an empty environment but `PATH`, `LANG`, `PGDATA` (S 5.2, 5.7) |
+| Extensions | only `pg_trgm` (contrib, from the same package); no `shared_preload_libraries` |
+
+### 16.10 How tests prove each property
+
+| Property | Test |
+|---|---|
+| No TCP listener but Caddy's | `one-stack`: `/proc/net/tcp` and `tcp6` list only 8080 and 8443; `SHOW listen_addresses` is empty |
+| Socket only for `db` | `one-stack`: connect as parser, caddy, publish gives `EACCES`; `stat` of `/run/postgresql` is `999:10014 0750` |
+| Peer map is exact | `one-stack`: each uid connects to its own roles and is refused every other (a matrix of S 5.5) |
+| Uids and capabilities | `one-stack`: process table, `CapEff`/`CapPrm`/`CapBnd`/`NoNewPrivs` per process from `/proc/<pid>/status` |
+| File modes | `one-stack`: vault, key copies, `pgdata`, `PGDATA`, documents, run directories against S 16.2 |
+| Read-only root, no setuid | `image` and `one-stack`: a write to `/` fails; `find / -xdev -perm /6000` is empty |
+| No secrets leak | `one-stack`: none in `docker inspect`, `config`, argv, environments, the log (existing check) |
+| Logs hold no statement | `one-stack`: a failing search with a planted term, then grep of the whole log |
+| Durability settings | `one-stack`: `SHOW fsync, full_page_writes, data_checksums, allow_alter_system` |
+| Never two servers | `one-orphan`, `one-gate` (`database_in_use`) |
+| Clean stop, crash recovery | `one-shutdown`, `one-restart` |
+| Upgrade and rollback | `one-switch`, `one-adopt`, `one-update`, `one-restore` |
+| Supply chain | `release.yml`: the scan gate, `gh attestation verify` of provenance and SBOM after publishing |
+
+## 17. Order of the work (for the plan)
 
 1. **Task 1, alone first**: the start-step server, `initdb`, peer authentication through
    the socket group, the stop order and timing under s6-overlay, `CapBnd` without the compose
@@ -762,7 +1033,7 @@ The list of 2C S 12 becomes:
    before anything is published or documented.
 4. Logs and the gunicorn fix (S 11), the patch trigger (S 13.2), the docs (S 12.2), T14 last.
 
-## 17. Open questions for the owner
+## 18. Open questions for the owner
 
 Most important first.
 
@@ -773,11 +1044,12 @@ Most important first.
   release notification. The alternative: the bot opens the pull request, you merge and tag (a
   day of delay, no new right for a bot).
 - **O2. The claim line in the volume's `postgresql.conf`** (S 6.3). It is the only guard
-  against a forgotten 0.6.0 `postgres` container that starts again after a NAS reboot and
-  would open the same files. Cost: one line in a file the official image wrote, and one extra
+  against a forgotten 0.6.0 `postgres` container that is **started again** while Brievie runs
+  (by "start all" in a NAS interface, by `docker start`, or by the old file) and would open the
+  same files; the refusal at start covers only an old container that already runs. Cost: one line in a file the official image wrote, and one extra
   command on the way back after a migration. Recommended: yes. The alternative: no change to
-  the volume, the guard is only the refusal at start and the move's instructions (the orphan
-  after a reboot is then not covered).
+  the volume, the guard is only the refusal at start and the move's instructions (an old
+  container started later is then not covered).
 - **O3. `/dev/shm`**: parallel query off (recommended: no extra line, small NAS gains little
   from it, `visibility-perf` must stay green) or keep it on and add `shm_size: 256m` to the file
   (one line more).
