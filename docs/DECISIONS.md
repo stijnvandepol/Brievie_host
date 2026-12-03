@@ -4501,3 +4501,92 @@ medium and twelve low findings. What was decided, finding by finding:
   stray. Each stray is signalled through a pidfd opened before its uid is read again, so a
   pid given to another process is never hit; without pidfds (`ENOSYS`, `EPERM` of an older
   seccomp profile) `kill` by pid. `client.state` reads any time after now as unavailable.
+
+## 2026-12: Brievie in one container, Task 1 measured
+
+Measured in CI (job `one-proof`, `.github/scripts/one-check.sh proof-one`, a copy of the
+`brievie` image plus PGDG `postgresql-18` 18.7-1.pgdg13+5 and the s6 tree of
+`deploy/brievie/proof/`; temporary, removed in Task 6) with exactly the options of S 12.1
+(`read_only`, the two tmpfs, `cap_drop ALL` + the seven, `no-new-privileges`). The runner was
+GitHub's `ubuntu-latest`, Docker 29.4.2, kernel with `flock` shared across containers on a
+local-disk volume. Each value below is a `MEASURED` line of that job's log; the spec
+(`docs/superpowers/specs/2026-12-03-een-container-design.md`) was corrected where a check
+disagreed ("Corrected by Task 1"). No dependency was added to the product; the proof image
+adds `postgresql-18` and `locales` only to itself.
+
+- **(a) Lock across containers: holds.** A second container on the same volume gets
+  `EWOULDBLOCK` on `/var/lib/postgresql/brievie.lock` while the postmaster (started by a
+  uid-999 shell that did `exec 9>>lock; flock -n 9; exec postgres`, descriptor left open) runs.
+  After `kill -9` of the postmaster alone, with one backend `SIGSTOP`ped so it outlives it, nine
+  children had been alive and eight exited at once, the lock was still held (`EWOULDBLOCK`
+  again from the second container), and after the backend ran on and exited the lock was free
+  at the next 10 ms poll: `lock_free_after_last_backend_exit_ms=0`. (An idle backend dies with
+  the postmaster in milliseconds, so the test has to stop one.) The run script then found the
+  lock free and a stale `postmaster.pid` of a Brievie server (below), removed it, and the
+  server recovered ("not properly shut down", automatic recovery) and took the lock again.
+- **(b) Socket group: holds, after one correction.** With `/run/postgresql` `999:10014 2750`
+  and no `unix_socket_group` the postmaster starts; the socket is group 10014 mode `0770`;
+  `connect` as `parser` (10006) and `caddy` (10005) gives `EACCES`, as `api` (10002) and
+  `keeper` (10001) it connects, and peer authentication as `api` gives `brievie_app`
+  (`psql -U postgres` as `api` is refused). **Correction:** `chown 999:10014` before
+  `chmod 2750` left the directory at `0750` and the socket in group 999, because without
+  `CAP_FSETID` a `chmod` that sets set-group-id is undone when the caller is not in the
+  directory's group. Order: `mkdir`, `chmod 2750`, `chown` (S 5.3, S 6.1).
+- **(c) Stop timing.** Two longruns that sleep through `SIGTERM` (`timeout-kill` 60000) and
+  `postgres` (`down-signal` `SIGINT`, `timeout-kill` 25000, depended on by both):
+  `docker stop --time 100` took **63.2 s** and exited **0**. The live service directories read
+  `timeout-kill=25000`, `down-signal=SIGINT` for postgres and `60000` for the others. The log
+  order was: both services' `finish` lines, then "received fast shutdown request", then
+  "database system is shut down". So the stop is the longest `timeout-kill` plus
+  `S6_KILL_GRACETIME` (3 s): 60 + 3. **`S6_SERVICES_GRACETIME` applies to neither the whole
+  s6-rc stop nor per service**: in s6-overlay 3.2.3.2 only `services-down` reads it, for the
+  legacy `/etc/services.d` bundle. A chain of three services sleeping through `SIGTERM` for
+  20 s each, with the variable at 15000, took 63.2 s (each ran its full `timeout-kill`). The
+  worst case for 0.7.0 is 60 (parallel services) + 25 (postgres) + 3 = 88 s, inside
+  `stop_grace_period: 100s`; the variable is not set in the image (S 7).
+- **(d) `postmaster.pid` lines 5 and 6, and the 0.6.0 volume.**
+  Official `postgres:18`, running: `[/var/run/postgresql]` `[*]`. Brievie's server (command-line
+  `unix_socket_directories=/run/postgresql`, `listen_addresses=''`): `[/run/postgresql]` `[]`
+  (line 6 empty). They differ, so S 6.3's test tells the two apart. The volume of the published
+  0.6.0 stack (file from tag `v0.6.0`, stopped cleanly; `postmaster.pid` gone): root
+  `/var/lib/postgresql` **`999:999 1777`**, `18` **`0:0 0755`**, `18/docker` **`999:0 0700`**
+  (group root). A fresh named volume of the proof image starts as `999:999 0755`.
+- **(e) The claim: holds.** On that volume, with the claim line appended to
+  `18/docker/postgresql.conf`, the official `postgres:18` exited **1** with
+  `LOG: could not open configuration file "/etc/brievie/postgres/claimed": No such file or
+  directory` and `FATAL: configuration file ".../postgresql.conf" contains errors`. A checksum
+  of every file's content plus the type, owner, mode and size of every entry of the volume was
+  the same before and after (`a54fc0a9b8b700dbeb323df9e1f856a1465be43790f515a44344f3c30a29b090`
+  in the final run).
+- **(f) Capabilities: holds.** PID 1 after the drop: `CapBnd` `00000000000000e0`, `CapPrm`
+  and `CapEff` `00000000000000e0`, `CapInh` 0, `NoNewPrivs` 1 (the drop here is
+  `setpriv --bounding-set=-all,+kill,+setgid,+setuid --inh-caps=-all`). A `docker exec` shell:
+  `CapEff` = `CapPrm` = `CapBnd` = **`00000000000001eb`** (CHOWN, DAC_OVERRIDE, FOWNER, KILL,
+  SETGID, SETUID, SETPCAP), `NoNewPrivs` 1. The postmaster (uid 999): `CapEff` 0, `CapBnd`
+  `e0`.
+- **(g) Compressed size delta.** Method: both images are pushed to a throwaway `registry:2`
+  on the runner (the daemon's own gzip) and the layer sizes read from the manifests; the delta
+  is the layers after the base's. amd64 (base: the `brievie` image of this commit, 190,822,165
+  bytes compressed): **+21,863,067 bytes** (20.9 MiB): users and groups 1,342, locale 6,678,360,
+  `postgresql-18` 15,179,623, the rest under 2 KB each. arm64 (built under QEMU on the published
+  0.6.0 image, 190,819,234 bytes; the delta does not depend on the base): **+21,655,218
+  bytes** (20.7 MiB), locale 6,678,478, `postgresql-18` 14,971,645. The server's own `.deb`
+  is 7.4 MB (amd64); `systemd` + `libsystemd-shared` (pulled by `postgresql-common`) 5.2 MB;
+  `procps` 0.9 MB, `libgcrypt20` 0.8 MB. **No LLVM is installed** (JIT is the separate
+  `postgresql-18-jit`, only a Recommends): the estimate of +30 to 40 MB for LLVM was wrong. The
+  `locales` package costs 6.4 MiB, not 1.
+- **gid 999 was taken.** In the product image the keeper's group (the backend's system group
+  `brievie`, renamed) is gid 999: `keeper:x:10001:999`. The proof image moves it to 10001
+  (`groupmod`, `usermod`) before `groupadd --gid 999 postgres` (S 4.1).
+- **The socket URL (S 18.4, not gating).** django-environ 0.14.0 parses
+  `postgres://brievie_app@%2Frun%2Fpostgresql/postgres` to HOST `%2Frun%2Fpostgresql`, and
+  Django then fails to resolve it. `postgres://brievie_app@/postgres?host=/run/postgresql`
+  parses to HOST `''` and OPTIONS `{"host": "/run/postgresql"}`, and Django (as `api`, peer)
+  connects and answers `brievie_app`. With `localhost` as host Django uses TCP. The
+  entry-written DATABASE_URL values take the second form (S 5.5). `pg_dump --schema-only`
+  as `keeper` (peer, role `brievie_app`) exits 0 with all three of
+  `--dbname=postgres://brievie_app@%2Frun%2Fpostgresql/postgres`,
+  `--dbname=postgres://brievie_app@/postgres?host=/run/postgresql` and `-h /run/postgresql -U
+  brievie_app`: libpq reads the percent-encoded host itself, so `apps.backup.database` may
+  pass either URL form. The proof's `pg_ident` map lists the five processes of S 5.5 that
+  connect as `brievie_app`; `brievie_backup`, `brievie_owner` and `init` were not exercised.

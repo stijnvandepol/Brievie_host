@@ -1425,7 +1425,11 @@ echo "PROOF-INFO scandir: $(ls /run/service 2>&1 | tr '\n' ' ')"
 echo "PROOF-INFO servicedirs: $(ls -d /run/s6-rc*/servicedirs/* 2>&1 | tr '\n' ' ')"
 echo "PROOF-INFO volume root: $(stat -c '%u:%g %a' /var/lib/postgresql)"
 echo "PROOF-INFO S6_SERVICES_GRACETIME in s6-overlay:"
-grep -rn 'S6_SERVICES_GRACETIME' /package/admin/s6-overlay*/ /etc/s6-overlay/ 2>/dev/null | head -n 12
+grep -rn 'S6_SERVICES_GRACETIME' /package/admin/s6-overlay/ /etc/s6-overlay/ 2>/dev/null | head -n 12
+echo "PROOF-INFO services-down script:"
+cat /package/admin/s6-overlay/etc/s6-rc/scripts/services-down 2>&1 | sed 's/^/  | /'
+echo "PROOF-INFO the other s6-overlay scripts that mention gracetime or s6-rc -d:"
+grep -rln 'GRACETIME\|s6-rc.* -d' /package/admin/s6-overlay/ 2>/dev/null | head -n 10
 SH
 }
 
@@ -1500,24 +1504,45 @@ print("psql as parser refused:", result.returncode != 0, (result.stderr.strip().
 if result.returncode == 0:
     problems.append("parser connected")
 
-# Not gating (S 18.4): the django-environ form of the socket URL, and pg_dump with it.
-url = "postgres://brievie_app@%2Frun%2Fpostgresql/postgres"
+# Not gating (S 18.4): which form of the socket URL django-environ and Django accept, and
+# pg_dump with a URL of libpq's own form.
+import json
+
+FORMS = {
+    "A user@%2Fdir/db": "postgres://brievie_app@%2Frun%2Fpostgresql/postgres",
+    "B user@/db?host=/dir": "postgres://brievie_app@/postgres?host=/run/postgresql",
+    "C user@localhost/db?host=%2Fdir": "postgres://brievie_app@localhost/postgres?host=%2Frun%2Fpostgresql",
+}
+DJANGO = (
+    "import json, sys\n"
+    "from django.conf import settings\n"
+    "settings.configure(DATABASES={'default': json.loads(sys.argv[1])})\n"
+    "import django\n"
+    "django.setup()\n"
+    "from django.db import connection\n"
+    "with connection.cursor() as c:\n"
+    "    c.execute('select current_user')\n"
+    "    print(c.fetchone()[0])\n"
+)
 try:
     import environ
 
-    config = environ.Env.db_url_config(url)
-    print("NON-GATING django-environ HOST:", repr(config["HOST"]), "USER:", repr(config["USER"]), "NAME:", repr(config["NAME"]))
-    code = (
-        "import sys, psycopg\n"
-        "c = psycopg.connect(host=sys.argv[1], user=sys.argv[2], dbname=sys.argv[3])\n"
-        "print(c.execute('select current_user').fetchone()[0])\n"
-    )
-    result, _ = as_user("api", [sys.executable, "-I", "-c", code, config["HOST"], config["USER"], config["NAME"]])
-    print("NON-GATING psycopg with the parsed parts:", result.stdout.strip() or result.stderr.strip()[-200:])
-    result, _ = as_user("keeper", [f"{PG}/pg_dump", "--schema-only", f"--dbname={url}"])
-    print("NON-GATING pg_dump with the same URL, as keeper: exit", result.returncode, result.stderr.strip()[-200:])
+    print("NON-GATING django-environ", getattr(environ, "__version__", "?"))
+    for label, url in FORMS.items():
+        config = environ.Env.db_url_config(url)
+        shown = {k: config.get(k) for k in ("ENGINE", "HOST", "PORT", "USER", "NAME", "OPTIONS")}
+        result, _ = as_user("api", [sys.executable, "-I", "-c", DJANGO, json.dumps(config)])
+        tail = result.stdout.strip() or (result.stderr.strip().splitlines() or [""])[-1][:160]
+        print(f"NON-GATING form {label}: parsed {shown} -> Django as api: {tail}")
 except Exception as error:  # a proof script: report, never fail on this part
     print("NON-GATING url check raised", type(error).__name__, str(error)[:200])
+for label, argv in (
+    ("libpq URL %2F", ["--dbname=postgres://brievie_app@%2Frun%2Fpostgresql/postgres"]),
+    ("libpq URL ?host=", ["--dbname=postgres://brievie_app@/postgres?host=/run/postgresql"]),
+    ("flags -h -U", ["-h", "/run/postgresql", "-U", "brievie_app", "postgres"]),
+):
+    result, _ = as_user("keeper", [f"{PG}/pg_dump", "--schema-only", *argv])
+    print(f"NON-GATING pg_dump as keeper, {label}: exit {result.returncode} {result.stderr.strip()[-120:]}")
 
 if problems:
     print("PROBLEMS:", *problems, sep="\n  ")
@@ -1711,6 +1736,7 @@ proof_stop() {
   echo "log order: sleep-a finished=$a sleep-b finished=$b fast shutdown request=$fast shut down=$down"
   [ "$a" -lt "$fast" ] && [ "$b" -lt "$fast" ] || fail "(c) postgres was told to stop before both sleepers ended"
   [ "$fast" -lt "$down" ] || fail "(c) the shutdown lines are out of order"
+  docker rm --force one-stop >/dev/null || true
   docker volume rm one-stop-pg >/dev/null || true
   passed "(c) stop: sleepers 60 s then postgres fast shutdown, exit 0, wall $wall s"
 }
@@ -1724,14 +1750,17 @@ proof_grace() {
   code=${result#* }
   logs=$(sorted_logs one-grace)
   { echo "$logs" | grep -E 'proof: |s6-rc: |s6-' || true; } | tail -n 40
-  measured "grace_wall_seconds=$wall grace_exit_code=$code (g1, g2, g3 chained, 10 s timeout-kill each, S6_SERVICES_GRACETIME=15000)"
+  measured "grace_wall_seconds=$wall grace_exit_code=$code (g1, g2, g3 chained, each sleeps through SIGTERM until its timeout-kill of 20 s, S6_SERVICES_GRACETIME=15000)"
   if awk -v w="$wall" 'BEGIN { exit !(w < 26) }'; then
-    measured "s6_services_gracetime_applies=in_total (three chained 10 s stops, 30 s in all, cut at 15 s)"
-  elif awk -v w="$wall" 'BEGIN { exit !(w >= 29) }'; then
-    measured "s6_services_gracetime_applies=per_service_or_not_at_all (three chained 10 s stops all ran)"
+    measured "s6_services_gracetime_applies=in_total (cut at 15 s)"
+  elif awk -v w="$wall" 'BEGIN { exit !(w >= 40 && w < 55) }'; then
+    measured "s6_services_gracetime_applies=per_service (each of the three chained stops cut at 15 s)"
+  elif awk -v w="$wall" 'BEGIN { exit !(w >= 58) }'; then
+    measured "s6_services_gracetime_applies=not_to_s6-rc_services (all three ran their 20 s timeout-kill)"
   else
     measured "s6_services_gracetime_applies=unclear (wall $wall s)"
   fi
+  docker rm --force one-grace >/dev/null || true
   docker volume rm one-grace-pg >/dev/null || true
 }
 
@@ -1780,7 +1809,7 @@ proof_claim() {
   [ "$code" -ne 0 ] || fail "(e) the official postgres:18 started on a claimed volume"
   grep -q 'FATAL' <<<"$out" || fail "(e) the official image exited without a FATAL line"
   [ "$before" = "$after" ] || fail "(e) PGDATA changed ($before -> $after)"
-  measured "claim_fatal_line=$(grep -m1 FATAL <<<"$out" | sed 's/^[0-9: .A-Z-]* //')"
+  measured "claim_log=$(grep -m1 'could not open' <<<"$out" | sed 's/^[0-9: .A-Z-]* //') / $(grep -m1 FATAL <<<"$out" | sed 's/^[0-9: .A-Z-]* //')"
   measured "claim_pgdata_digest_unchanged=$after"
   passed "(e) the claim: official postgres:18 exits $code with FATAL, PGDATA unchanged"
 }
@@ -1816,10 +1845,12 @@ proof_size() {
   echo "layers: base $(jq '.layers | length' <<<"$base_json"), proof $(jq '.layers | length' <<<"$proof_json"); media type $(jq -r '.layers[0].mediaType' <<<"$proof_json")"
   total_base=$(jq '[.layers[].size] | add' <<<"$base_json")
   total_proof=$(jq '[.layers[].size] | add' <<<"$proof_json")
+  # The layers after the base's own, by position: a base that was pulled may be recompressed
+  # under other digests than the layers of the image built on it.
   new=$(jq -n --argjson base "$base_json" --argjson proof "$proof_json" \
-    '[$proof.layers[] | select(.digest as $d | $base.layers | map(.digest) | index($d) | not)]')
+    '$proof.layers[($base.layers | length):]')
   total_new=$(jq '[.[].size] | add' <<<"$new")
-  jq -r 'to_entries[] | "new layer \(.key + 1) (in order: users, locale, postgresql-18, cleanup, proof files): \(.value.size) bytes"' <<<"$new"
+  jq -r '. as $all | to_entries[] | "layer \(.key + 1) of \($all | length) after the base: \(.value.size) bytes"' <<<"$new"
   measured "size_$label base_compressed_bytes=$total_base proof_compressed_bytes=$total_proof"
   measured "size_${label}_delta_bytes=$total_new size_${label}_delta_mb=$(awk -v n="$total_new" 'BEGIN { printf "%.1f", n / 1048576 }')"
   [ "$total_new" -lt $((100 * 1024 * 1024)) ] || fail "(g) the $label delta is over 100 MB"

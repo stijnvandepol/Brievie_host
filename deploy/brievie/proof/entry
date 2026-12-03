@@ -8,9 +8,12 @@ PG=/usr/lib/postgresql/18/bin
 as999() { setpriv --reuid=999 --regid=999 --clear-groups "$@"; }
 
 # S 6.1: the socket directory, set-group-id db.
+# FINDING (b): the mode first, the owner after. Without CAP_FSETID (not in the seven of S 12.1)
+# a chmod that sets set-group-id is undone when the caller is not in the file's group; chown
+# keeps the bit on a directory. chown first gave 0750 and a socket of group 999.
 mkdir -p /run/postgresql
-chown 999:10014 /run/postgresql
 chmod 2750 /run/postgresql
+chown 999:10014 /run/postgresql
 # S 6.2/6.3: root makes the lock file in the volume root; 999 locks it.
 mkdir -p "$PGROOT/18"
 chown 999:999 "$PGROOT/18"

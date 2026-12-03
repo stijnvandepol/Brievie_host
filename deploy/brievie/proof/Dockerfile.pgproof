@@ -17,8 +17,15 @@ USER root
 # uid and gid 999 for postgres BEFORE the package, so its maintainer scripts reuse them; the
 # build fails when 999 is already taken. Group db (10014): the socket's group. Members: the
 # processes that connect (S 5.3), not postgres, caddy, publish or parser.
+# FINDING: in the product image the keeper's primary group already has gid 999 (the backend
+# image's `useradd --system --uid 10001 brievie` took the highest free system gid, and Dockerfile
+# .brievie only renamed it). It moves to 10001, the number of deploy/brievie/ids, first.
 RUN set -eu \
-    && if getent passwd 999 >/dev/null || getent group 999 >/dev/null; then echo "uid or gid 999 exists" >&2; exit 1; fi \
+    && echo "PROOF-FINDING before: passwd [$(getent passwd keeper)] group [$(getent group 999)]" \
+    && groupmod --gid 10001 keeper \
+    && usermod --gid 10001 keeper \
+    && test "$(id -g keeper)" = 10001 \
+    && if getent passwd 999 >/dev/null || getent group 999 >/dev/null; then echo "uid or gid 999 exists: passwd [$(getent passwd 999)] group [$(getent group 999)]" >&2; exit 1; fi \
     && groupadd --gid 999 postgres \
     && useradd --uid 999 --gid 999 --no-create-home --home-dir /var/lib/postgresql \
         --shell /usr/sbin/nologin postgres \
