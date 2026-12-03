@@ -11,6 +11,7 @@ from pathlib import Path
 import environ
 import pytest
 
+from apps.backup import database
 from apps.common import secrets as secret_files
 from apps.installer import entry, init_secrets, oneoff, placement
 from apps.installer.init_secrets import (
@@ -26,7 +27,6 @@ from apps.updates import gate
 OWNER = (os.getuid(), os.getgid())
 DATABASE_PASSWORDS = ("postgres_password", "owner_password", "app_password", "backup_db_password")
 REQUIRED = ("secret_key", "installation_id", "backup_password", "master_key")
-SOCKET_URL = "postgres://{role}@//run/postgresql/{database}"
 
 
 @pytest.fixture(autouse=True)
@@ -221,14 +221,18 @@ def test_the_database_urls_are_socket_urls_without_a_password() -> None:
     }
     for key, url in urls.items():
         name = key.split(":")[1]
-        assert url.startswith(SOCKET_URL.format(role=roles[name], database="")), key
+        assert url.startswith(f"postgres://{roles[name]}@/"), key
+        assert url.endswith("?host=/run/postgresql"), key
 
 
 def test_socket_urls_parse() -> None:
     env = environ.Env()
     for key, url in fixed_urls().items():
         config = env.db_url_config(url)
-        assert config["HOST"] == "/run/postgresql", key
+        # django-environ puts the directory in OPTIONS and leaves HOST empty (S 5.5).
+        assert config["HOST"] == "", key
+        assert config["OPTIONS"] == {"host": "/run/postgresql"}, key
+        assert database.host_of(config) == "/run/postgresql", key
         assert not config["PASSWORD"], key
         assert not config.get("PORT"), key
         # No password variable is read for it, so the URL stays as written.

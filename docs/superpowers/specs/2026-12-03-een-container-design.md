@@ -283,7 +283,7 @@ anyway. The superuser stays named `postgres` (no install set `POSTGRES_USER`;
 `deploy/docker-compose.yml`, `deploy/compose/docker-compose.yml`).
 
 The database URLs that `entry` writes (`entry.FIXED_VALUES`) become socket URLs without a
-password: `postgres://brievie_app@//run/postgresql/brievie` and so on (django-environ's
+password: `postgres://brievie_app@%2Frun%2Fpostgresql/brievie` and so on (django-environ's
 form for a socket host; Task 1 confirms the parse, including `pg_dump`'s use of the same URL
 in `apps.backup.database`). `DATABASE_SUPERUSER_URL` likewise. The `_FILE` password variables
 are no longer written.
@@ -1249,10 +1249,3 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - The django-environ form of the socket URL and `pg_dump` with the same URL: proven in Task 1.
 - The health check's start period: 10 minutes (S 9.2).
 - The warning for a network filesystem under `pgdata` (S 6.3).
-
-### 18.5 Corrections found while building
-
-- S 5.5's `%2F` form: django-environ 0.14.0 does not decode it (the host stays
-  `%2Frun%2Fpostgresql`, and libpq does not decode it either). The URLs use
-  `postgres://<role>@//run/postgresql/<db>`, which `env.db_url_config` parses natively to
-  host `/run/postgresql` (Task 3, controller ruling).

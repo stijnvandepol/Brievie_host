@@ -820,7 +820,7 @@ def test_the_fixed_values_of_the_api() -> None:
     api = entry.environment_for(
         "api", {**FULL, "DATABASE_URL": "postgres://elsewhere"}, lists=LISTS
     )
-    assert api["DATABASE_URL"] == "postgres://brievie_app@//run/postgresql/brievie"
+    assert api["DATABASE_URL"] == "postgres://brievie_app@/brievie?host=/run/postgresql"
     assert api["BRIEVIE_PROXY_COUNT"] == "1"
     assert api["BRIEVIE_BEHIND_CADDY"] == "true"
     assert api["BRIEVIE_COMPOSE_INSTALL"] == "true"
@@ -851,8 +851,8 @@ def test_only_the_api_is_a_compose_install() -> None:
 
 
 def test_the_database_addresses_per_process() -> None:
-    app = "postgres://brievie_app@//run/postgresql/brievie"
-    backup = "postgres://brievie_backup@//run/postgresql/brievie"
+    app = "postgres://brievie_app@/brievie?host=/run/postgresql"
+    backup = "postgres://brievie_backup@/brievie?host=/run/postgresql"
     for process in ("worker", "intake"):
         environment = entry.environment_for(process, FULL, lists=LISTS)
         assert environment["DATABASE_URL"] == app, process
@@ -862,9 +862,9 @@ def test_the_database_addresses_per_process() -> None:
     init = entry.environment_for("init", FULL, lists=LISTS)
     assert init["BRIEVIE_DB_ROLE"] == "owner"
     assert init["BRIEVIE_INIT_WRITABLE"] == "true"
-    assert init["DATABASE_OWNER_URL"] == "postgres://brievie_owner@//run/postgresql/brievie"
+    assert init["DATABASE_OWNER_URL"] == "postgres://brievie_owner@/brievie?host=/run/postgresql"
     assert init["DATABASE_BACKUP_URL"] == backup
-    assert init["DATABASE_SUPERUSER_URL"] == "postgres://postgres@//run/postgresql/postgres"
+    assert init["DATABASE_SUPERUSER_URL"] == "postgres://postgres@/postgres?host=/run/postgresql"
     for process in ("caddy", "publish", "parser"):
         environment = entry.environment_for(process, FULL, lists=LISTS)
         assert not any(name.startswith("DATABASE") for name in environment), process
