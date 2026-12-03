@@ -18,7 +18,7 @@ def test_gunicorn_control_socket_disabled() -> None:
 
 def _setting(name: str) -> str:
     for line in POSTGRES_CONF.read_text().splitlines():
-        match = re.fullmatch(rf"{name}\s*=\s*(\S+)\s*(#.*)?", line)
+        match = re.fullmatch(rf"{name}\s*=\s*('[^']*'|\S+)\s*(#.*)?", line)
         if match:
             return match.group(1).strip("'")
     return ""
