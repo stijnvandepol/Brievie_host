@@ -29,6 +29,9 @@ PYTHON = "/opt/venv/bin/python"
 MANAGE = "/app/manage.py"
 WORKDIR = "/app"
 VAULT = "/vault"
+# PostgreSQL's socket directory as a URL host (S 5.5): root connects as itself, by peer
+# authentication, so no URL holds a password.
+SOCKET_HOST = "//run/postgresql"
 # `-I` keeps PYTHON* variables and the working directory off the path, so the code puts the
 # app there itself (as deploy/brievie/entry does); `-m` alone would not find it.
 OWNERSHIP_CODE = (
@@ -46,14 +49,15 @@ USAGE = (
 )
 
 # What the old `admin` service had as literal values (deploy/compose/docker-compose.yml),
-# with every key file read from the vault (root's) instead of a role volume.
+# with every key file read from the vault (root's) instead of a role volume, and the
+# database reached over its socket without a password (form `one`).
 FIXED: dict[str, str] = {
-    "DATABASE_URL": "postgres://brievie_app@postgres:5432/brievie",
-    "DATABASE_BACKUP_URL": "postgres://brievie_backup@postgres:5432/brievie",
-    "DATABASE_SUPERUSER_URL": "postgres://postgres@postgres:5432/brievie",
+    "DATABASE_URL": f"postgres://brievie_app@{SOCKET_HOST}/brievie",
+    "DATABASE_BACKUP_URL": f"postgres://brievie_backup@{SOCKET_HOST}/brievie",
+    "DATABASE_SUPERUSER_URL": f"postgres://postgres@{SOCKET_HOST}/brievie",
     "BRIEVIE_STRICT_SECRET_FILES": "true",
     # The image's layout, whatever the container says (review of PR #74, runtime L5).
-    "BRIEVIE_LAYOUT": "two",
+    "BRIEVIE_LAYOUT": "one",
     "BRIEVIE_IN_CONTAINER": "1",
     # The root file system is read-only: restic's cache (and anything else that writes below
     # HOME) goes to the one-off container's tmpfs, as for the services (no HOME: /tmp).

@@ -56,6 +56,16 @@ REMOVED_FROM = {"init": BACKUP_DESTINATION_SECRETS}
 # Named exception: init keeps no back-up password (S 3.4). It keeps the back-up role's
 # database password: it sets that role's password, as the superuser it already is (T6).
 KEY_FILES_REMOVED_FROM = {"init": {"BRIEVIE_BACKUP_PASSWORD_FILE"}}
+# Named exception (form `one`, S 5.6): the nine-service file still names the database password
+# files; the one-container start places and names none of them. They go with that file (T11).
+DATABASE_PASSWORD_VARIABLES = frozenset(
+    {
+        "DATABASE_PASSWORD_FILE",
+        "DATABASE_OWNER_PASSWORD_FILE",
+        "DATABASE_BACKUP_PASSWORD_FILE",
+        "DATABASE_SUPERUSER_PASSWORD_FILE",
+    }
+)
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +105,7 @@ def key_file_names(process: str, service_environment: Mapping[str, str]) -> set[
         for name, value in service_environment.items()
         if name.endswith("_FILE") and value.startswith("/run/brievie/")
     }
-    return named - KEY_FILES_REMOVED_FROM.get(process, set())
+    return named - KEY_FILES_REMOVED_FROM.get(process, set()) - DATABASE_PASSWORD_VARIABLES
 
 
 def listed(process: str) -> set[str]:

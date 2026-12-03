@@ -7,6 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 
 from apps.access.addresses import derive as _derive_addresses
 from apps.common import secrets as _secrets
+from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -423,7 +424,7 @@ BRIEVIE_SCAN_ROOT: str = env.str("BRIEVIE_SCAN_ROOT", default="/scan")
 # The two-container form has no variable for it: the share is there when /scan is a mount.
 BRIEVIE_SCAN_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_SCAN_ROOT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_SCAN_DIR_SET", default=False)
 )
 BRIEVIE_SCAN_STABLE_SECONDS: int = env.int("BRIEVIE_SCAN_STABLE_SECONDS", default=60)
@@ -438,7 +439,7 @@ BRIEVIE_BACKUP_MOUNT: str = env.str("BRIEVIE_BACKUP_MOUNT", default="/backup")
 # The two-container form, likewise: a back-up folder is there when /backup is a mount.
 BRIEVIE_BACKUP_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_BACKUP_MOUNT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_BACKUP_DIR_SET", default=False)
 )
 # The back-up folder as the host knows it (for the recovery sheet only).
