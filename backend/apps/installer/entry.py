@@ -976,7 +976,8 @@ def say(code: str, environ: Mapping[str, str]) -> None:
 
     init_secrets._bootstrap_translation()
     if code in init_secrets.REASONS:
-        print(str(init_secrets.REASONS[code]), file=sys.stderr)
+        shown = init_secrets.CONTAINER_LAYOUT_ONE.sentences.get(code, code)
+        print(str(init_secrets.REASONS[shown]), file=sys.stderr)
         return
     version = environ.get("BRIEVIE_VERSION", "").strip() or "?"
     shown = gate.reason_code(code, LAYOUT)

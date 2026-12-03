@@ -556,9 +556,34 @@ def test_without_the_pgdata_mount_nothing_is_made(tmp_path: Path) -> None:
 def test_the_pgdata_sentence_is_dutch_and_names_the_line() -> None:
     from apps.installer import init_secrets
 
-    sentence = str(init_secrets.REASONS["pgdata_not_mounted"])
-    assert "pgdata:/var/lib/postgresql:ro" in sentence
+    # Form one mounts the volume read-write: its advice never names a `:ro` line (that is
+    # `pgdata_read_only`); the two-container sentence stays until form two goes (Task 11).
+    assert init_secrets.CONTAINER_LAYOUT_ONE.sentences["pgdata_not_mounted"] == (
+        "pgdata_not_mounted_one"
+    )
+    sentence = init_secrets.InitSecretsError(
+        "pgdata_not_mounted", init_secrets.CONTAINER_LAYOUT_ONE.sentences["pgdata_not_mounted"]
+    ).sentence()
+    assert "'pgdata:/var/lib/postgresql'" in sentence
+    assert ":ro" not in sentence
     assert "Er is niets veranderd." in sentence
+    assert ":ro" in str(init_secrets.REASONS["pgdata_not_mounted"])
+
+
+def test_the_start_says_the_form_one_sentence_for_a_missing_mount(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
+    layout = dataclasses.replace(
+        with_pgdata(make_layout(tmp_path), tmp_path),
+        sentences={"pgdata_not_mounted": "pgdata_not_mounted_one"},
+    )
+    assert entry.key_step({}, layout=layout, keys_root=tmp_path / "k", chown=no_chown) == (
+        "pgdata_not_mounted"
+    )
+    entry.say("pgdata_not_mounted", {})  # the judge's refusal of the same fact
+    said = capfd.readouterr().err  # the key step's child writes to the descriptor
+    assert said.count("'pgdata:/var/lib/postgresql'") == 2
+    assert ":ro" not in said
 
 
 def test_the_key_step_makes_the_vault_and_places_each_processs_keys(tmp_path: Path) -> None:

@@ -2135,6 +2135,10 @@ msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of 
 msgstr "Brievie cannot see the database, so it cannot tell whether there is data already. Put the line '- pgdata:/var/lib/postgresql:ro' back under the volumes of brievie in the compose file and start again. Nothing has changed."
 
 #: apps/installer/init_secrets.py
+msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al gegevens zijn. Zet 'pgdata:/var/lib/postgresql' terug in de regel volumes van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "Brievie cannot see the database, so Brievie cannot tell whether there is data already. Put 'pgdata:/var/lib/postgresql' back in the volumes line of brievie in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
 msgid "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter 'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. Er is niets veranderd."
 msgstr "The folder with the database is given to Brievie read-only. Remove ':ro' after 'pgdata:/var/lib/postgresql' in the compose file and start again. Nothing has changed."
 

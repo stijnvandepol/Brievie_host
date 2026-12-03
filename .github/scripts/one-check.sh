@@ -949,7 +949,7 @@ refusals() {
   expect_refusal two-refuse data_without_keys "Er zijn al gegevens, maar de sleutels ontbreken."
   # A file without the pgdata line: the start cannot see a database, so it makes nothing.
   start_like_the_file two-nopg "$image"
-  expect_refusal two-nopg pgdata_not_mounted "pgdata:/var/lib/postgresql:ro"
+  expect_refusal two-nopg pgdata_not_mounted "'pgdata:/var/lib/postgresql' terug in de regel volumes"
 }
 
 # --- plan T4: the owners of the volumes ---------------------------------------------------
