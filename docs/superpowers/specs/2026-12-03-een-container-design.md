@@ -584,7 +584,7 @@ and the image sets `BRIEVIE_LAYOUT=one`. So:
 3. Replace the file with the one of S 12, version 0.7.0, and **carry over your own values**:
    the `ports` line and `BRIEVIE_HTTPS_PORT` exactly as they were (0.6.0's default was
    `"443:8443"` with `"443"`; a Synology had `"8443:8443"`), the `/backup` and `/scan` lines and
-   every `environment` line you added. Paired iPhones reach the server at the address and port
+   every `environment` line you added (the website shows where each goes). Paired iPhones reach the server at the address and port
    of their pairing; a changed port cuts them off until they are paired again. Start it (CLI:
    `docker compose up -d --remove-orphans`).
    **Admin checks (owner decision E6).** `entry` compares `BRIEVIE_HTTPS_PORT` with the value
@@ -593,8 +593,8 @@ and the image sets `BRIEVIE_LAYOUT=one`. So:
    `SETTINGS_COPY_KEYS` lacks today). When the port differs while devices are paired, or the
    back-up folder is gone, it says so once in the log and as a warning in the admin checks of
    the status page ("De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van
-   Brievie zelf"). It does not refuse: a deliberate change is allowed. The file carries the
-   `/backup` and `/scan` lines as comments (S 12.1).
+   Brievie zelf"). It does not refuse: a deliberate change is allowed. The file has no
+   comments (S 12.1); the website explains the optional `/backup` and `/scan` items.
 4. `entry`: revision 3 accepted; key step finds the vault complete and makes nothing; the
    pre-database checks pass (`18/docker`, uid 999, a clean stop left no lock file); the
    start-step server starts with the image's configuration; the check finds 0.6.x data, so the
@@ -761,29 +761,20 @@ docker compose exec brievie brievie-manage reset_password --email <adres>
 ### 12.1 `deploy/brievie/docker-compose.yml` (0.7.0)
 
 ```yaml
-# Brievie. Paste this file, change the lines marked  <--  and start it.
-# Brievie makes its keys and its database on the first start. Open https://<name>:8443
 name: brievie
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.7.0 # <-- the version; change it only to update
+    image: ghcr.io/stijnvandepol/brievie:0.7.0
     restart: unless-stopped
     stop_grace_period: 100s
     environment:
-      BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
-      BRIEVIE_HTTPS_PORT: "8443" # <-- change it together with the left number below
+      BRIEVIE_HOSTNAME: verander-mij.local
+      BRIEVIE_HTTPS_PORT: "8443"
       BRIEVIE_COMPOSE_REVISION: "3"
     ports: ["8443:8443"]
-    volumes:
-      - secrets:/vault
-      - pgdata:/var/lib/postgresql
-      - documents:/data/documents
-      - backup-config:/data/backup-config
-      - caddy-data:/caddy-data
-      - caddy-authority:/data/authority
-      - update-backup:/update-backup
-      # - /volume1/brievie-backup:/backup # <-- your back-up folder (owner uid 10001)
-      # - /volume1/scans/brievie:/scan # <-- your scan folder
+    volumes: ["secrets:/vault", "pgdata:/var/lib/postgresql", "documents:/data/documents",
+      "backup-config:/data/backup-config", "caddy-data:/caddy-data",
+      "caddy-authority:/data/authority", "update-backup:/update-backup"]
     read_only: true
     tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
     cap_drop: [ALL]
@@ -793,12 +784,13 @@ services:
 volumes: { secrets: {}, pgdata: {}, documents: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {} }
 ```
 
-Counted: **26 lines of YAML** plus 4 comment lines; 0.6.0 had 37 of YAML. The orchestrator's
-ruling for D1 (keep the hardening lines, add `SETPCAP`) gives 21 lines with the volumes as one
-flow list; the owner's decision E6 (the `/backup` line back as a comment) needs the block
-list, because a commented item cannot be switched on inside a flow list without placing commas
-by hand. Five lines more for a NAS user who can uncomment a line without a terminal: chosen.
-A user changes three values (version, name, port) and, optionally, uncomments two lines.
+Counted: **21 lines of YAML, no comment lines** (orchestrator ruling, 2026-12-03, after the
+owner's earlier wish for a compact file without comments; 0.6.0 had 37 of YAML and comments).
+The explanation of every line lives on the website and in SELFHOST: the three values a user
+changes (version, name, port, the last two always together with the left number of `ports`),
+and the two optional folders, each a quoted item added to the `volumes` list:
+`"/volume1/brievie-backup:/backup"` (owner uid 10001) and `"/volume1/scans/brievie:/scan"`.
+The owner's decision E6 is covered by the admin-check warnings of S 8.2, not by comments.
 
 What changed and why:
 
@@ -832,7 +824,8 @@ What changed and why:
 - **`logging` stays**: Docker's default `json-file` has no rotation, and a NAS disk fills.
   Whether Container Manager shows a `json-file` log is Niet getest; the owner's Synology test
   (owner decision O5) checks it.
-- Every line fits Compose 2.20.2 (`compose-oldest`).
+- Every line fits Compose 2.20.2 (`compose-oldest`). The flow lists are quoted because a `:`
+  inside an unquoted flow item is read differently by YAML 1.1 parsers.
 
 ### 12.2 Website and release assets
 
@@ -1209,8 +1202,9 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - **E5. An empty `PGDATA` next to an existing vault and documents is refused**
   (`database_missing`, S 6.1); only `restore_install` may make a new cluster then.
 - **E6. Moving from 0.6.0**: the admin checks (status page) warn when the back-up folder or
-  the HTTPS port differs from the last start (S 8.2), and the `/backup` and `/scan` lines are
-  back in the file as comments (S 12.1).
+  the HTTPS port differs from the last start (S 8.2). The `/backup` and `/scan` lines are
+  explained on the website and in SELFHOST, not as comments in the file (orchestrator ruling,
+  S 12.1).
 - **O5. The owner tests on his Synology before the release**, with the steps of S 8.2,
   including whether Container Manager shows the log and what it does with an orphan. Nothing
   in this design explains why 0.6.0 stayed at `outcome:fresh` there; the release notes do not
@@ -1222,6 +1216,7 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   every backend).
 - **D1/O4**: `cap_drop`, `cap_add` (plus `SETPCAP`) and `security_opt` stay in the file;
   `entry` still shrinks its own bounding set as a second wall (S 12.1).
+- **Compose file**: one flow list for the volumes and no comment lines: 21 lines (S 12.1).
 - **O3**: parallel query and parallel index builds off, no `shm_size` line (S 5.8).
 - **D5**: `initdb` into a temporary directory and a rename; a `SIGTERM` handler in `entry`
   for the whole start step (S 6.1).
