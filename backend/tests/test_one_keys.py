@@ -9,7 +9,10 @@ import os
 from pathlib import Path
 
 import environ
+import psycopg
 import pytest
+from psycopg.conninfo import conninfo_to_dict
+from pytest_django import Settings
 
 from apps.backup import database
 from apps.common import secrets as secret_files
@@ -221,21 +224,33 @@ def test_the_database_urls_are_socket_urls_without_a_password() -> None:
     }
     for key, url in urls.items():
         name = key.split(":")[1]
-        assert url.startswith(f"postgres://{roles[name]}@/"), key
-        assert url.endswith("?host=/run/postgresql"), key
+        assert url.startswith(f"postgres://{roles[name]}@//run/postgresql/"), key
 
 
 def test_socket_urls_parse() -> None:
     env = environ.Env()
     for key, url in fixed_urls().items():
         config = env.db_url_config(url)
-        # django-environ puts the directory in OPTIONS and leaves HOST empty (S 5.5).
-        assert config["HOST"] == "", key
-        assert config["OPTIONS"] == {"host": "/run/postgresql"}, key
-        assert database.host_of(config) == "/run/postgresql", key
+        assert config["HOST"] == "/run/postgresql", key
+        # The builders that read the settings dict get the directory as the host.
+        info = conninfo_to_dict(database._conninfo(config, "missing", None))
+        assert info["host"] == "/run/postgresql", key
         assert not config["PASSWORD"], key
         assert not config.get("PORT"), key
         # No password variable is read for it, so the URL stays as written.
         name = key.split(":")[1]
         strict = {name: url, "BRIEVIE_STRICT_SECRET_FILES": "true"}
         assert secret_files.database_url(name, strict) == url, key
+
+
+def test_the_runtime_superuser_connection_gets_the_directory_as_host(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    from apps.installer import runtime
+
+    seen: dict[str, object] = {}
+    monkeypatch.setattr(psycopg, "connect", lambda **kwargs: seen.update(kwargs))
+    for url in fixed_urls().values():
+        settings.DATABASE_SUPERUSER = environ.Env().db_url_config(url)
+        runtime._superuser_connect()("postgres")
+        assert seen["host"] == "/run/postgresql", url

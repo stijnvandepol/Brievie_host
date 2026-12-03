@@ -203,9 +203,9 @@ MAX_ENV_BYTES = 256 * 1024
 # api alone (it is the one that offers the recovery sheet).
 # Form `one` (S 5.5): the database is reached over its unix socket, as the role the
 # process's uid maps to (`pg_ident`); no URL holds a password and no `_FILE` variable names one.
-_SOCKET = "?host=/run/postgresql"
-_APP_URL = f"postgres://brievie_app@/brievie{_SOCKET}"
-_BACKUP_URL = f"postgres://brievie_backup@/brievie{_SOCKET}"
+_SOCKET = "//run/postgresql"
+_APP_URL = f"postgres://brievie_app@{_SOCKET}/brievie"
+_BACKUP_URL = f"postgres://brievie_backup@{_SOCKET}/brievie"
 API_SOCKET = "/run/brievie/api/api.sock"
 CA_COPY = "/run/brievie/ca"
 FIXED_VALUES: dict[str, dict[str, str]] = {
@@ -230,9 +230,9 @@ FIXED_VALUES: dict[str, dict[str, str]] = {
     "init": {
         "BRIEVIE_DB_ROLE": "owner",
         "BRIEVIE_INIT_WRITABLE": "true",
-        "DATABASE_OWNER_URL": f"postgres://brievie_owner@/brievie{_SOCKET}",
+        "DATABASE_OWNER_URL": f"postgres://brievie_owner@{_SOCKET}/brievie",
         "DATABASE_BACKUP_URL": _BACKUP_URL,
-        "DATABASE_SUPERUSER_URL": f"postgres://postgres@/postgres{_SOCKET}",
+        "DATABASE_SUPERUSER_URL": f"postgres://postgres@{_SOCKET}/postgres",
     },
     # Caddy is not root here: 8080 and 8443 inside, the api's socket as its upstream, and no
     # admin endpoint (every process of the container could reach localhost:2019).

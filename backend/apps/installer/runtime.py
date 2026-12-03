@@ -16,7 +16,6 @@ from django.utils.translation import gettext as _
 
 from apps.backup import safepaths
 from apps.backup import services as backup_services
-from apps.backup.database import host_of
 from apps.backup.destination import destination_kind
 from apps.backup.envcopy import store_env_copy
 from apps.backup.errors import BackupError
@@ -69,7 +68,7 @@ def _superuser_connect() -> Connect:
             dbname=dbname,
             user=str(account["USER"]),
             password=str(account["PASSWORD"]),
-            host=host_of(account),
+            host=str(account["HOST"]),
             port=str(account["PORT"]),
             autocommit=True,
             # The freeze does not apply to this session (apps.installer.freeze).

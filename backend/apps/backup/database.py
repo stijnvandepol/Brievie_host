@@ -11,16 +11,6 @@ _CONNECT_TIMEOUT = 10
 _PG_DUMP_VERSION = re.compile(r"\(PostgreSQL\)\s+(\d+)")
 
 
-def host_of(config: dict[str, object]) -> str:
-    """The server's host for libpq. A socket URL (`postgres://role@/db?host=/run/postgresql`,
-    form `one`) has no host: django-environ puts the directory in `OPTIONS["host"]`."""
-    host = str(config["HOST"])
-    options = config.get("OPTIONS")
-    if not host and isinstance(options, dict):
-        return str(options.get("host", ""))
-    return host
-
-
 def _conninfo(config: dict[str, object] | None, missing: str, dbname: str | None) -> str:
     if config is None:
         raise BackupError(missing)
@@ -28,7 +18,7 @@ def _conninfo(config: dict[str, object] | None, missing: str, dbname: str | None
         dbname=dbname or str(config["NAME"]),
         user=str(config["USER"]),
         password=str(config["PASSWORD"]),
-        host=host_of(config),
+        host=str(config["HOST"]),
         port=str(config["PORT"]),
         connect_timeout=str(_CONNECT_TIMEOUT),
     )
