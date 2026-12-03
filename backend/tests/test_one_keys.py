@@ -234,3 +234,11 @@ def test_socket_urls_parse() -> None:
         # No password variable is read for it, so the URL stays as written.
         name = key.split(":")[1]
         assert secret_files.database_url(name, {name: url}) == url, key
+
+
+def test_form_one_asks_for_no_password_of_the_roles() -> None:
+    from apps.installer import runtime
+
+    assert runtime._passwords({"BRIEVIE_LAYOUT": "one"}) is None
+    with pytest.raises(runtime.ConfigurationError):
+        runtime._passwords({"BRIEVIE_LAYOUT": "two"})

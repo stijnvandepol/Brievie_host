@@ -20,22 +20,16 @@ from pathlib import Path
 
 from apps.common import ids
 
-# Which vault files each started process gets (S 3.4). `ids.PROCESSES` minus `entry` (it is
-# the starter and reads the vault itself); `tests/test_two_placement.py` keeps them equal.
+# Which vault files each started process gets (S 16.1, form `one`): no process holds a
+# database password; PostgreSQL knows each by its uid (S 5.5). `ids.PROCESSES` minus `entry`
+# (it is the starter and reads the vault itself); `tests/test_one_placement.py` keeps them
+# equal. The dormant passwords of an older install stay in the vault and are placed nowhere.
 PROCESS_FILES: dict[str, tuple[str, ...]] = {
-    "api": ("secret_key", "app_password", "master_key", "backup_password"),
-    "worker": ("secret_key", "app_password", "master_key"),
-    "intake": ("secret_key", "app_password", "master_key"),
-    "keeper": ("secret_key", "app_password", "backup_db_password", "backup_password"),
-    # backup_db_password: init sets the back-up role's password (it is the superuser
-    # already; DECISIONS "init keeps the back-up role's password", plan T6).
-    "init": (
-        "secret_key",
-        "postgres_password",
-        "owner_password",
-        "app_password",
-        "backup_db_password",
-    ),
+    "api": ("secret_key", "master_key", "backup_password"),
+    "worker": ("secret_key", "master_key"),
+    "intake": ("secret_key", "master_key"),
+    "keeper": ("secret_key", "backup_password"),
+    "init": ("secret_key",),
     "caddy": (),
     "parser": (),
     "publish": (),
@@ -43,12 +37,8 @@ PROCESS_FILES: dict[str, tuple[str, ...]] = {
 # The variable that names each key file for the process that reads it (`X_FILE`).
 FILE_VARIABLES: dict[str, str] = {
     "secret_key": "SECRET_KEY_FILE",
-    "app_password": "DATABASE_PASSWORD_FILE",
     "master_key": "BRIEVIE_MASTER_KEY_FILE",
     "backup_password": "BRIEVIE_BACKUP_PASSWORD_FILE",
-    "backup_db_password": "DATABASE_BACKUP_PASSWORD_FILE",
-    "owner_password": "DATABASE_OWNER_PASSWORD_FILE",
-    "postgres_password": "DATABASE_SUPERUSER_PASSWORD_FILE",
 }
 # The eight names of `init_secrets.VAULT_NAMES` (kept equal by a test; that module imports
 # Django, this one may not).

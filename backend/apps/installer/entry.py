@@ -194,15 +194,18 @@ IMAGE_NAMES = (
     "BRIEVIE_IN_CONTAINER",
     "BRIEVIE_LAYOUT",
 )
-IMAGE_VALUES = {"BRIEVIE_LAYOUT": "two", "BRIEVIE_IN_CONTAINER": "1"}
+IMAGE_VALUES = {"BRIEVIE_LAYOUT": "one", "BRIEVIE_IN_CONTAINER": "1"}
 NO_FIXED = frozenset({"parser"})
 MAX_ENV_BYTES = 256 * 1024
 
 # What the nine-service file wrote into each service as a literal (spec S 3.5, plan T6): the
 # start writes it, whatever the container says. The flag of a compose install reaches the
 # api alone (it is the one that offers the recovery sheet).
-_APP_URL = "postgres://brievie_app@postgres:5432/brievie"
-_BACKUP_URL = "postgres://brievie_backup@postgres:5432/brievie"
+# Form `one` (S 5.5): the database is reached over its unix socket, as the role the
+# process's uid maps to (`pg_ident`); no URL holds a password and no `_FILE` variable names one.
+_SOCKET = "%2Frun%2Fpostgresql"
+_APP_URL = f"postgres://brievie_app@{_SOCKET}/brievie"
+_BACKUP_URL = f"postgres://brievie_backup@{_SOCKET}/brievie"
 API_SOCKET = "/run/brievie/api/api.sock"
 CA_COPY = "/run/brievie/ca"
 FIXED_VALUES: dict[str, dict[str, str]] = {
@@ -227,9 +230,9 @@ FIXED_VALUES: dict[str, dict[str, str]] = {
     "init": {
         "BRIEVIE_DB_ROLE": "owner",
         "BRIEVIE_INIT_WRITABLE": "true",
-        "DATABASE_OWNER_URL": "postgres://brievie_owner@postgres:5432/brievie",
+        "DATABASE_OWNER_URL": f"postgres://brievie_owner@{_SOCKET}/brievie",
         "DATABASE_BACKUP_URL": _BACKUP_URL,
-        "DATABASE_SUPERUSER_URL": "postgres://postgres@postgres:5432/postgres",
+        "DATABASE_SUPERUSER_URL": f"postgres://postgres@{_SOCKET}/postgres",
     },
     # Caddy is not root here: 8080 and 8443 inside, the api's socket as its upstream, and no
     # admin endpoint (every process of the container could reach localhost:2019).
@@ -785,8 +788,8 @@ def run_as(
 
 # --- the revision of the compose file ----------------------------------------------------
 
-# The layout of this image (S 6.1): the gate's revisions for "two" are the accepted ones.
-LAYOUT = "two"
+# The layout of this image (S 6.1): the gate's revisions for "one" are the accepted ones.
+LAYOUT = "one"
 
 
 def compose_revision(environ: Mapping[str, str]) -> int:
@@ -845,7 +848,7 @@ def _make_and_place(
     from apps.installer import init_secrets  # Django: only in the child
 
     init_secrets._bootstrap_translation()
-    layout = layout or init_secrets.CONTAINER_LAYOUT_TWO
+    layout = layout or init_secrets.CONTAINER_LAYOUT_ONE
     try:
         import_values = None
         if import_path:

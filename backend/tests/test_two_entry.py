@@ -162,7 +162,7 @@ class Recorder:
 
 
 ENVIRON = {
-    "BRIEVIE_COMPOSE_REVISION": "2",
+    "BRIEVIE_COMPOSE_REVISION": "3",
     "PATH": "/opt/venv/bin:/usr/bin:/bin",
     "S6_READ_ONLY_ROOT": "1",
     "BRIEVIE_SETUP_TOKEN": "planted-setup-token-0123456789",
@@ -178,7 +178,7 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
     entry.main([], ENVIRON, recorder.steps())
     assert recorder.calls == [
         "no_new_privs",
-        "revision:2",
+        "revision:3",
         "forget_wiped",
         "key_step",
         "check",
@@ -242,9 +242,15 @@ def test_the_revision_is_a_plain_number_or_zero(value: str, number: int) -> None
 
 @pytest.mark.parametrize(
     ("revision", "code"),
-    [(2, ""), (1, "compose_too_old"), (0, "compose_too_old"), (3, "compose_too_new")],
+    [
+        (3, ""),
+        (2, "compose_too_old"),
+        (1, "compose_too_old"),
+        (0, "compose_too_old"),
+        (4, "compose_too_new"),
+    ],
 )
-def test_the_image_accepts_revision_2_only(revision: int, code: str) -> None:
+def test_the_image_accepts_revision_3_only(revision: int, code: str) -> None:
     assert entry.revision_refusal(revision, entry.accepted_revisions()) == code
 
 
@@ -532,7 +538,7 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
         "DEBUG": "false",
         "LANG": "C.UTF-8",
         "PYTHONUNBUFFERED": "1",
-        "BRIEVIE_LAYOUT": "two",
+        "BRIEVIE_LAYOUT": "one",
         "BRIEVIE_STRICT_SECRET_FILES": "false",
         "SECRET_KEY": "a-plain-key-that-must-reach-nobody-0123456789",
         "SECRET_KEY_FILE": "/somewhere/else",
@@ -582,7 +588,7 @@ def test_the_layout_of_every_process_comes_from_the_image(container: dict[str, s
         if process == "parser":
             assert "BRIEVIE_LAYOUT" not in environment
             continue
-        assert environment["BRIEVIE_LAYOUT"] == "two", process
+        assert environment["BRIEVIE_LAYOUT"] == "one", process
         assert environment["BRIEVIE_IN_CONTAINER"] == "1", process
         assert set(environment) <= entry.allowed_names(process, lists=LISTS), process
 
@@ -804,7 +810,7 @@ def test_a_link_in_place_of_the_apis_socket_directory_is_refused(tmp_path: Path)
 FULL = {
     **ENVIRON,
     "LANG": "C.UTF-8",
-    "BRIEVIE_LAYOUT": "two",
+    "BRIEVIE_LAYOUT": "one",
     "BRIEVIE_HOSTNAME": "brievie.test",
     "BRIEVIE_PUBLIC_HOSTNAME": "brievie.example.test",
 }
@@ -814,7 +820,7 @@ def test_the_fixed_values_of_the_api() -> None:
     api = entry.environment_for(
         "api", {**FULL, "DATABASE_URL": "postgres://elsewhere"}, lists=LISTS
     )
-    assert api["DATABASE_URL"] == "postgres://brievie_app@postgres:5432/brievie"
+    assert api["DATABASE_URL"] == "postgres://brievie_app@%2Frun%2Fpostgresql/brievie"
     assert api["BRIEVIE_PROXY_COUNT"] == "1"
     assert api["BRIEVIE_BEHIND_CADDY"] == "true"
     assert api["BRIEVIE_COMPOSE_INSTALL"] == "true"
@@ -845,8 +851,8 @@ def test_only_the_api_is_a_compose_install() -> None:
 
 
 def test_the_database_addresses_per_process() -> None:
-    app = "postgres://brievie_app@postgres:5432/brievie"
-    backup = "postgres://brievie_backup@postgres:5432/brievie"
+    app = "postgres://brievie_app@%2Frun%2Fpostgresql/brievie"
+    backup = "postgres://brievie_backup@%2Frun%2Fpostgresql/brievie"
     for process in ("worker", "intake"):
         environment = entry.environment_for(process, FULL, lists=LISTS)
         assert environment["DATABASE_URL"] == app, process
@@ -856,9 +862,9 @@ def test_the_database_addresses_per_process() -> None:
     init = entry.environment_for("init", FULL, lists=LISTS)
     assert init["BRIEVIE_DB_ROLE"] == "owner"
     assert init["BRIEVIE_INIT_WRITABLE"] == "true"
-    assert init["DATABASE_OWNER_URL"] == "postgres://brievie_owner@postgres:5432/brievie"
+    assert init["DATABASE_OWNER_URL"] == "postgres://brievie_owner@%2Frun%2Fpostgresql/brievie"
     assert init["DATABASE_BACKUP_URL"] == backup
-    assert init["DATABASE_SUPERUSER_URL"] == "postgres://postgres@postgres:5432/postgres"
+    assert init["DATABASE_SUPERUSER_URL"] == "postgres://postgres@%2Frun%2Fpostgresql/postgres"
     for process in ("caddy", "publish", "parser"):
         environment = entry.environment_for(process, FULL, lists=LISTS)
         assert not any(name.startswith("DATABASE") for name in environment), process

@@ -71,7 +71,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
     use_update_backup_without_destination()
     connect: Connect = _superuser_connect()
     superuser = str((settings.DATABASE_SUPERUSER or {}).get("USER", "postgres"))
-    passwords: Passwords = _passwords(environ)
+    passwords: Passwords | None = _passwords(environ)
     names = Names()
     manifest = Path(settings.BRIEVIE_BACKUP_CONFIG_DIR) / MANIFEST_NAME
     layout = str(settings.BRIEVIE_LAYOUT)

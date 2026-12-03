@@ -77,7 +77,10 @@ def _superuser_connect() -> Connect:
     return connect
 
 
-def _passwords(environ: Mapping[str, str]) -> Passwords:
+def _passwords(environ: Mapping[str, str]) -> Passwords | None:
+    """The roles' passwords; None in form `one`, where the roles have none (S 5.6)."""
+    if gate.layout_of(environ.get("BRIEVIE_LAYOUT", "")) == "one":
+        return None
     try:
         found = {
             name: secret_files.read_secret(name, environ)

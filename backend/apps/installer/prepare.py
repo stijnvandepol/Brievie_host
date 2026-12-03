@@ -98,7 +98,7 @@ class Deps:
 
     connect: Connect
     names: Names
-    passwords: Passwords
+    passwords: Passwords | None
     image: Version
     release: Release
     compose_revision: int

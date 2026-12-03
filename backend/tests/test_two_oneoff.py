@@ -101,9 +101,14 @@ def test_the_environment_is_the_old_admins_with_the_keys_read_from_the_vault() -
     )
     for name, variable in placement.FILE_VARIABLES.items():
         assert environment[variable] == f"/vault/{name}"
-    assert environment["DATABASE_URL"] == "postgres://brievie_app@postgres:5432/brievie"
-    assert environment["DATABASE_SUPERUSER_URL"] == "postgres://postgres@postgres:5432/brievie"
-    assert environment["DATABASE_BACKUP_URL"] == "postgres://brievie_backup@postgres:5432/brievie"
+    assert environment["DATABASE_URL"] == "postgres://brievie_app@%2Frun%2Fpostgresql/brievie"
+    assert (
+        environment["DATABASE_SUPERUSER_URL"] == "postgres://postgres@%2Frun%2Fpostgresql/brievie"
+    )
+    assert (
+        environment["DATABASE_BACKUP_URL"]
+        == "postgres://brievie_backup@%2Frun%2Fpostgresql/brievie"
+    )
     assert environment["BRIEVIE_STRICT_SECRET_FILES"] == "true"
     # The root file system is read-only: restic's cache and Python's files go to the tmpfs.
     assert environment["HOME"] == "/tmp"  # noqa: S108
@@ -290,5 +295,5 @@ def test_a_one_off_runs_in_the_images_layout_whatever_the_container_says() -> No
     """Review of PR #74, runtime L5: a restore reads `BRIEVIE_LAYOUT` for the owners and
     modes it gives; the image's value wins over a pasted line."""
     environment = oneoff.environment({"BRIEVIE_LAYOUT": "services", "BRIEVIE_IN_CONTAINER": ""})
-    assert environment["BRIEVIE_LAYOUT"] == "two"
+    assert environment["BRIEVIE_LAYOUT"] == "one"
     assert environment["BRIEVIE_IN_CONTAINER"] == "1"
