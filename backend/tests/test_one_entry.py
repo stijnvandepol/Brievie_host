@@ -1919,7 +1919,8 @@ def test_run_dir_postgresql_made_before_server(tmp_path: Path) -> None:
 def test_a_link_in_place_of_the_postgresql_run_directory_is_refused(tmp_path: Path) -> None:
     (tmp_path / "elsewhere").mkdir()
     (tmp_path / "postgresql").symlink_to(tmp_path / "elsewhere")
-    with pytest.raises(OSError, match=r"Too many levels|ELOOP|symbolic"):
+    # O_NOFOLLOW with O_DIRECTORY: ENOTDIR on Linux, ELOOP on macOS; never the link's target.
+    with pytest.raises(OSError, match=r"Too many levels|Not a directory"):
         entry.make_postgres_run_directory(tmp_path / "postgresql", chown=lambda *_: None)
 
 
