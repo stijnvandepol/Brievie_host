@@ -735,7 +735,7 @@ def test_initdb_hands_the_directories_to_postgres_with_mode_0700(tmp_path: Path)
     owned = {path: (uid, gid) for path, uid, gid in chown.calls}
     assert owned[tmp_path / "18"] == (999, 999)
     assert owned[temporary[0]] == (999, 999)
-    assert chown.modes[tmp_path / "18"] == 0o700
+    assert chown.modes[tmp_path / "18"] == 0o755
     assert chown.modes[temporary[0]] == 0o700
     # The chown came before `run`: the recorder saw the temporary directory when it was empty.
     assert [p for p, _u, _g in chown.calls].index(temporary[0]) >= 0

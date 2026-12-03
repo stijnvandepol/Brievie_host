@@ -52,6 +52,7 @@ _NETWORK_TYPES = frozenset({0x6969, 0xFF534D42, 0xFE534D42})  # nfs, cifs, smb2
 _DEPTH = 4
 _VERSION_PARTS = 2  # `18/docker` below the root
 _MODE = 0o700
+_BASE_MODE = 0o755  # `18`, as the official image leaves it (measured on a 0.6.0 volume)
 
 # --- errors -----------------------------------------------------------------------------
 
@@ -336,13 +337,14 @@ def initdb(
     """A new cluster at `root/18/docker`, made in `18/docker.initdb-<token>` and renamed in
     one step after an `fsync` of everything, so a stop or a power cut leaves a leftover
     directory, never a half cluster with a `PG_VERSION`. `run` runs the argv as uid 999, so
-    the temporary directory (and `18`, when made here) is handed to `uid:gid`, `0700`, first.
+    the temporary directory (and `18`, when made here) is handed to `uid:gid`, first.
     An existing empty `18/docker` (a fresh install that was prepared) is replaced; anything
     else there is refused (`failed:database`, nothing removed)."""
     base = root / "18"
     target = base / "docker"
     try:
-        os.mkdir(base, _MODE)
+        os.mkdir(base, _BASE_MODE)
+        os.chmod(base, _BASE_MODE)
         chown(base, uid, gid)
     except FileExistsError:
         pass
