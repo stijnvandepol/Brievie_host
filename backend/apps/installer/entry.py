@@ -668,7 +668,7 @@ def command(process: str, argv: Sequence[str], extra_groups: Sequence[int] = ())
 # Brievie's own uids and gids, and root's: never the scan share's group (`web` would let
 # intake open the api's socket, `parse` is its own already).
 _OWN_IDS = frozenset(
-    {0, ids.DATA_GID, ids.WEB_GID, ids.PARSE_GID, ids.AUTHORITY_GID}
+    {0, ids.DATA_GID, ids.WEB_GID, ids.PARSE_GID, ids.AUTHORITY_GID, ids.DB_GID}
     | {row.uid for row in ids.PROCESSES.values()}
     | {row.gid for row in ids.PROCESSES.values()}
 )

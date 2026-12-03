@@ -36,7 +36,8 @@ From the environment and the spec:
   - Lock `/var/lib/postgresql/brievie.lock`, owner 999, `0600`. Claim line `include '/etc/brievie/postgres/claimed'  # brievie: one container`.
   - `BRIEVIE_COMPOSE_REVISION` `"3"`, `BRIEVIE_LAYOUT=one`, `ACCEPTED_REVISIONS = {"one": frozenset({3})}`.
   - Container capabilities: `CHOWN DAC_OVERRIDE FOWNER SETUID SETGID KILL SETPCAP`. PID 1 after `entry`: `KILL SETGID SETUID`, `CapBnd` `00000000000000e0`. Every service: none.
-  - `S6_SERVICES_GRACETIME=90000`, `S6_KILL_GRACETIME=3000`, `stop_grace_period: 100s`.
+  - `S6_KILL_GRACETIME=3000`, `stop_grace_period: 100s`. `S6_SERVICES_GRACETIME` is not set (measured in Task 1: s6-overlay 3.2.3.2 reads it only for the legacy `/etc/services.d` bundle, so it has no effect on s6-rc services).
+  - Database URLs are socket URLs without a password in the form `postgres://<role>@//run/postgresql/<db>` (an empty host, the directory as the start of the path): django-environ gives `HOST=/run/postgresql`, `NAME=<db>`, `USER=<role>`, empty `PORT` and `PASSWORD`. The `%2F` form and `?host=` do not parse for Brievie (measured in Task 1).
   - `timeout-kill` (ms): `worker` and `keeper` 60000, `postgres` 25000, `api`, `intake`, `parser`, `caddy` and `publish` 10000. `postgres` has `down-signal` `SIGINT`.
   - `HEALTHCHECK` start period 10 minutes, interval 5 s, 20 retries.
 - PostgreSQL settings are exactly the table of S 5.4 and the command-line list of S 5.3. That includes `max_parallel_workers_per_gather=0`, `max_parallel_maintenance_workers=0`, `log_min_error_statement=panic`, `log_error_verbosity=terse`, `allow_alter_system=off` and `jit=off`.

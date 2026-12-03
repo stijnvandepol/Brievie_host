@@ -418,11 +418,13 @@ jobs:
           dockerfile: deploy/Dockerfile
           # Style and info findings are shown, warnings and errors fail.
           failure-threshold: warning
-          # DL3008 (pin apt package versions): postgresql-client-18 comes from PGDG,
-          # which keeps only the newest build of each major; a pinned build would stop
-          # resolving within weeks. The major is pinned and tested against the server
-          # (test_pg_client_major_matches_the_server); the Trivy scan below covers
-          # known vulnerabilities in what was installed.
+          # DL3008 (pin apt package versions): tesseract and the base's own packages are
+          # Debian's, patched by the `apt-get upgrade` of the same layer; the Trivy scan
+          # below covers known vulnerabilities in what was installed. The PostgreSQL client
+          # IS pinned to one exact build, with apt-archive.postgresql.org as a second
+          # source so the pin keeps resolving (test_postgres_pinned_in_both_dockerfiles,
+          # test_apt_archive_is_a_second_source), and its major is tested against the
+          # server (test_pg_client_major_matches_the_server).
           ignore: DL3008
       - name: Lint the proxy Dockerfile
         uses: hadolint/hadolint-action@06be81baf89a55ffd0e24b8f04a4185738dd3387 # v3.5.0
@@ -444,6 +446,19 @@ jobs:
         run: |
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:scan \
             --tag brievie/brievie:scan .
+      # Plan T2 (spec S 4, S 5): the numbers, the locale, no setuid file, and a real server
+      # on the image's own configuration with peer authentication per uid, pg_dump as the
+      # keeper included. Then the size against the published 0.6.0 image (budget 100 MB).
+      - name: PostgreSQL in the brievie image
+        run: .github/scripts/one-check.sh image-postgres brievie/brievie:scan
+      - name: The brievie image against the published 0.6.0 image (compressed, amd64)
+        run: |
+          set -euo pipefail
+          docker pull --platform linux/amd64 ghcr.io/stijnvandepol/brievie:0.6.0
+          .github/scripts/one-check.sh image-size amd64 ghcr.io/stijnvandepol/brievie:0.6.0 brievie/brievie:scan
+      - name: Stop the throwaway registry
+        if: always()
+        run: docker rm --force one-registry || true
       # Plan T5 (spec S 5.2): in a forked child the filter takes every socket away (or all but
       # AF_UNIX) and a file still opens. As the parser's uid with no-new-privileges (the
       # parser), and as root (the key step of `entry`). No network: a socket would still be
@@ -580,8 +595,8 @@ jobs:
           docker build --file deploy/Dockerfile --tag brievie/backend:ci .
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
             --tag brievie/brievie:ci .
-          docker build --progress=plain --file deploy/brievie/proof/Dockerfile.pgproof \
-            --build-arg BASE=brievie/brievie:ci --tag "$PROOF" . 2>&1 | tee "$RUNNER_TEMP/pgproof-build.log"
+          docker build --file deploy/brievie/proof/Dockerfile.pgproof \
+            --build-arg BASE=brievie/brievie:ci --tag "$PROOF" .
       - name: Start the proof container with the options of S 12.1
         id: proofstart
         if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
@@ -616,33 +631,8 @@ jobs:
       - name: (e) the claim keeps the official postgres:18 off the volume
         if: ${{ !cancelled() && steps.volume.conclusion == 'success' }}
         run: $ONE proof-one claim "$PROOF"
-      - name: (g) the compressed size delta, amd64
-        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
-        run: $ONE proof-one size amd64 brievie/brievie:ci "$PROOF"
-      - name: The package sizes behind the delta (from the build log)
-        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
-        run: |
-          grep -E '^#[0-9]+ [0-9.]+ PROOF-' "$RUNNER_TEMP/pgproof-build.log" | sed -E 's/^#[0-9]+ [0-9.]+ //' |
-            sort -k3 -n -r | head -n 40
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
-        with:
-          platforms: arm64
-      # arm64 for the build only (QEMU runs apt, not Brievie): on the published 0.6.0 image,
-      # because the delta does not depend on the base and the arm64 backend build under QEMU
-      # would take an hour.
-      - name: (g) the compressed size delta, arm64 (built under QEMU)
-        if: ${{ !cancelled() && steps.proofimage.conclusion == 'success' }}
-        run: |
-          set -euo pipefail
-          docker pull --platform linux/arm64 ghcr.io/stijnvandepol/brievie:0.6.0
-          docker tag ghcr.io/stijnvandepol/brievie:0.6.0 one-base:arm64
-          docker build --platform linux/arm64 --progress=plain \
-            --file deploy/brievie/proof/Dockerfile.pgproof --build-arg BASE=one-base:arm64 \
-            --tag brievie/pgproof:arm64 . 2>&1 | tee "$RUNNER_TEMP/pgproof-arm64.log"
-          "$ONE" proof-one size arm64 one-base:arm64 brievie/pgproof:arm64
-          grep -E '^#[0-9]+ [0-9.]+ PROOF-(VERSION|PACKAGE)' "$RUNNER_TEMP/pgproof-arm64.log" |
-            sed -E 's/^#[0-9]+ [0-9.]+ //' | sort -k3 -n -r | head -n 12
+      # The compressed size is judged on the product image itself since plan T2 (job `image`,
+      # `one-check.sh image-size`): the proof image only swaps the services.
       - name: Container logs on failure
         if: failure()
         run: |
@@ -652,7 +642,7 @@ jobs:
       - name: Stop
         if: always()
         run: |
-          docker rm --force one-proof one-stop one-grace one-claim one-registry || true
+          docker rm --force one-proof one-stop one-grace one-claim || true
           docker compose -p one-old -f "$RUNNER_TEMP/old-compose.yml" down --volumes --remove-orphans || true
           docker volume rm one-proof-pg one-stop-pg one-grace-pg || true
 

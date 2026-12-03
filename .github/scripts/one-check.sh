@@ -1871,32 +1871,256 @@ registry_manifest() { # repository reference
   echo "$json"
 }
 
-proof_size() {
-  local label=$1 base=$2 proof=$3 base_json proof_json new total_new total_base total_proof
+# The brievie image of this commit (plan T2): the numbers, the locale, no setuid file, and a
+# real PostgreSQL started from the image's own configuration as the image will run it. A
+# scratch server in the container's own tmpfs (no volume), with the options of S 12.1.
+image_postgres() {
+  local image=$1
+  local -a options
+  mapfile -t options < <(proof_options)
+  docker run --rm -i "${options[@]}" --entrypoint /opt/venv/bin/python "$image" -I - <<'PY' ||
+import grp
+import os
+import pwd
+import signal
+import stat
+import subprocess
+import sys
+import time
+
+sys.path.insert(0, "/app")
+PG = "/usr/lib/postgresql/18/bin"
+CONF = "/etc/brievie/postgres"
+SCRATCH = "/tmp/pgscratch"
+DATA = f"{SCRATCH}/data"
+problems = []
+
+
+def check(ok, text):
+    print(("ok   " if ok else "FAIL ") + text)
+    if not ok:
+        problems.append(text)
+
+
+def drop(uid, gid, groups):
+    def preexec():
+        os.setgroups(groups)
+        os.setgid(gid)
+        os.setuid(uid)
+
+    return preexec
+
+
+def run_as(name, argv, **kwargs):
+    row = pwd.getpwnam(name)
+    groups = os.getgrouplist(name, row.pw_gid)
+    return subprocess.run(
+        argv, preexec_fn=drop(row.pw_uid, row.pw_gid, groups), capture_output=True, text=True, timeout=120, **kwargs
+    )
+
+
+# --- the numbers (S 4.1, S 5.1) ---
+postgres = pwd.getpwnam("postgres")
+check(postgres.pw_uid == 999 and postgres.pw_gid == 999, "postgres is uid 999 and gid 999")
+others = [row.pw_name for row in pwd.getpwall() if row.pw_name != "postgres" and 999 in (row.pw_uid, row.pw_gid)]
+others += [row.gr_name for row in grp.getgrall() if row.gr_name != "postgres" and row.gr_gid == 999]
+check(not others, f"no other account or group has 999 (found {others})")
+keeper = pwd.getpwnam("keeper")
+check(
+    (keeper.pw_uid, keeper.pw_gid, grp.getgrnam("keeper").gr_gid) == (10001, 10001, 10001),
+    "keeper is 10001 with primary group 10001",
+)
+db = grp.getgrnam("db")
+check(db.gr_gid == 10014, "group db is 10014")
+check(sorted(db.gr_mem) == ["api", "init", "intake", "keeper", "worker"], f"members of db: {sorted(db.gr_mem)}")
+
+# --- the locale (S 4.1): exactly en_US.UTF-8 besides the built-in ones ---
+locales = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
+check("en_US.utf8" in locales, f"locale -a lists en_US.utf8 ({locales})")
+check(not [name for name in locales if name not in ("C", "C.utf8", "POSIX", "en_US.utf8")], "no other locale")
+
+# --- no setuid or setgid file (S 16.6, CIS 4.8) ---
+left = subprocess.run(
+    ["find", "/", "-xdev", "-type", "f", "-perm", "/6000"], capture_output=True, text=True
+).stdout.split()
+check(not left, f"no setuid or setgid file left (found {left})")
+
+# --- the configuration files are the image's, root's, and read-only ---
+for name in ("postgresql.conf", "pg_hba.conf", "pg_ident.conf", "claimed"):
+    info = os.stat(f"{CONF}/{name}")
+    check(info.st_uid == 0 and not info.st_mode & 0o022, f"{CONF}/{name}: root's, nobody else may write")
+
+# --- a server started as the service will start it (S 5.3, S 5.4) ---
+# The order of S 5.3: mkdir, chmod 2750, then chown (the container has no CAP_FSETID).
+os.makedirs("/run/postgresql")
+os.chmod("/run/postgresql", 0o2750)
+os.chown("/run/postgresql", 999, 10014)
+info = os.stat("/run/postgresql")
+check((info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) == (999, 10014, 0o2750), "/run/postgresql is postgres:db 2750 (0o2750)")
+os.makedirs(DATA)
+os.chown(SCRATCH, 999, 999)
+os.chown(DATA, 999, 999)
+os.chmod(DATA, 0o700)
+result = run_as(
+    "postgres",
+    [f"{PG}/initdb", "--pgdata", DATA, "--username=postgres", "--auth-local=peer", "--encoding=UTF8",
+     "--locale-provider=builtin", "--builtin-locale=C.UTF-8", "--no-sync"],
+)
+check(result.returncode == 0, f"initdb as 999: {result.stderr.strip()[-200:]}")
+log = open(f"{SCRATCH}/log", "w")
+row = pwd.getpwnam("postgres")
+server = subprocess.Popen(
+    [f"{PG}/postgres", "-D", DATA,
+     "-c", f"config_file={CONF}/postgresql.conf", "-c", f"hba_file={CONF}/pg_hba.conf",
+     "-c", f"ident_file={CONF}/pg_ident.conf", "-c", "listen_addresses=",
+     "-c", "unix_socket_directories=/run/postgresql", "-c", "unix_socket_permissions=0770",
+     "-c", "fsync=on", "-c", "full_page_writes=on", "-c", "synchronous_commit=on",
+     "-c", "allow_alter_system=off"],
+    preexec_fn=drop(row.pw_uid, row.pw_gid, []), stdout=log, stderr=log,
+)
+
+
+def psql(user, role, sql="select current_user", dbname="postgres"):
+    return run_as(user, [f"{PG}/psql", "-h", "/run/postgresql", "-U", role, "-d", dbname, "-Atq", "-c", sql])
+
+
+def stop():
+    server.send_signal(signal.SIGINT)
+    try:
+        server.wait(60)
+    except subprocess.TimeoutExpired:
+        server.kill()
+
+
+try:
+    for _ in range(60):
+        if run_as("postgres", [f"{PG}/pg_isready", "-h", "/run/postgresql", "-q"]).returncode == 0:
+            break
+        time.sleep(1)
+    else:
+        print(open(f"{SCRATCH}/log").read()[-1500:])
+        raise SystemExit("the server did not start with the configuration of the image")
+    check(True, "the server started with config_file, hba_file and ident_file of the image")
+    sock = os.stat("/run/postgresql/.s.PGSQL.5432")
+    check((sock.st_gid, stat.S_IMODE(sock.st_mode)) == (10014, 0o770), "the socket is group db, mode 0770")
+
+    # S 5.4: every setting of the file is what the server runs with.
+    wanted = {}
+    for line in open(f"{CONF}/postgresql.conf"):
+        line = line.split("#", 1)[0].strip() if not line.lstrip().startswith("#") else ""
+        if line:
+            name, _, value = line.partition("=")
+            wanted[name.strip()] = value.strip().strip("'")
+    check(len(wanted) >= 16, f"{len(wanted)} settings read from the file")
+    for name, value in wanted.items():
+        got = psql("postgres", "postgres", f"select current_setting('{name}')").stdout.rstrip("\n")
+        ok = got.strip() == value.strip() or (name == "log_connections" and got in ("", "off"))
+        check(ok, f"setting {name} = {value!r} (server says {got!r})")
+    for name, value in (("listen_addresses", ""), ("allow_alter_system", "off"), ("fsync", "on"),
+                        ("unix_socket_permissions", "0770"), ("unix_socket_group", "")):
+        got = psql("postgres", "postgres", f"select current_setting('{name}')").stdout.rstrip("\n")
+        check(got == value, f"setting {name} = {value!r} (server says {got!r})")
+    refused = psql("postgres", "postgres", "alter system set work_mem = '1GB'")
+    check(refused.returncode != 0, "ALTER SYSTEM is refused")
+
+    # The libc collation of a 0.6.0 cluster opens (the image has en_US.utf8).
+    result = psql(
+        "postgres", "postgres",
+        "create database libc_check template template0 encoding 'UTF8' locale_provider libc "
+        "lc_collate 'en_US.utf8' lc_ctype 'en_US.utf8'",
+    )
+    check(result.returncode == 0, f"a database with the libc locale en_US.utf8: {result.stderr.strip()[-150:]}")
+
+    for sql in (
+        "create role brievie_owner login",
+        "create role brievie_app login",
+        "create role brievie_backup login bypassrls",
+        "create database brievie owner brievie_owner",
+    ):
+        result = psql("postgres", "postgres", sql)
+        check(result.returncode == 0, f"{sql}: {result.stderr.strip()[-150:]}")
+
+    # S 5.5, every pair: a uid reaches exactly the roles of the table.
+    allowed = {
+        ("api", "brievie_app"), ("worker", "brievie_app"), ("intake", "brievie_app"),
+        ("keeper", "brievie_app"), ("keeper", "brievie_backup"),
+        ("init", "brievie_owner"), ("init", "brievie_backup"), ("init", "postgres"),
+        ("postgres", "postgres"),
+    }
+    roles = ("brievie_app", "brievie_owner", "brievie_backup", "postgres")
+    for user in ("api", "worker", "intake", "keeper", "init", "postgres"):
+        for role in roles:
+            result = psql(user, role)
+            got = result.stdout.strip() == role and result.returncode == 0
+            check(got == ((user, role) in allowed), f"peer {user} as {role}: {'connected' if got else 'refused'}")
+    for user in ("parser", "caddy"):
+        result = psql(user, "brievie_app")
+        check(result.returncode != 0, f"{user} cannot reach the socket: {(result.stderr.strip().splitlines() or [''])[-1][:90]}")
+    for role in roles:
+        result = subprocess.run(
+            [f"{PG}/psql", "-h", "/run/postgresql", "-U", role, "-d", "postgres", "-Atq", "-c", "select current_user"],
+            capture_output=True, text=True, timeout=60,
+        )
+        check(result.stdout.strip() == role, f"peer root as {role}")
+
+    # Ruling 3: pg_dump as the keeper, with the conninfo apps.backup.database builds from the
+    # socket URL of S 5.5 (the real functions, not a copy of them).
+    KEEPER = (
+        "import os, subprocess, sys\n"
+        "sys.path.insert(0, '/app')\n"
+        "import environ\n"
+        "from apps.backup import database\n"
+        "config = environ.Env.db_url_config('postgres://brievie_backup@//run/postgresql/brievie')\n"
+        "conninfo = database._conninfo(config, 'backup_role_missing', None)\n"
+        "database.require_backup_role(conninfo)\n"
+        "database.require_client_for(conninfo)\n"
+        "env = {'PATH': os.environ['PATH'], **database.libpq_env(conninfo)}\n"
+        "result = subprocess.run(['pg_dump', '--format=custom', '--no-password', '--schema-only'],\n"
+        "                        env=env, capture_output=True)\n"
+        "print('pg_dump exit', result.returncode, 'bytes', len(result.stdout), result.stderr.decode()[-200:])\n"
+        "sys.exit(result.returncode)\n"
+    )
+    result = run_as("keeper", [sys.executable, "-I", "-c", KEEPER])
+    print(result.stdout.strip(), result.stderr.strip()[-300:])
+    check(result.returncode == 0, "pg_dump as keeper through the conninfo of apps.backup.database")
+finally:
+    stop()
+print(open(f"{SCRATCH}/log").read()[-600:])
+if problems:
+    print("PROBLEMS:", *problems, sep="\n  ")
+    sys.exit(1)
+print("the image: numbers, locale, no setuid file, configuration and peer authentication: ok")
+PY
+    fail "image-postgres: the checks above failed"
+  passed "the image: uids and gids, en_US.utf8, no setuid, the server runs on its configuration, peer authentication, pg_dump as keeper"
+}
+
+# The compressed size of the image against the published 0.6.0 image (plan T2, S 4.2): both
+# are pushed to a throwaway registry (the daemon's own gzip) and the layer sizes read from
+# the manifests. The base layers differ (the backend image changed: pinned client, archive
+# source), so totals are compared, not layers by position.
+image_size() {
+  local label=$1 base=$2 image=$3 base_json image_json total_base total_image delta
   if ! docker inspect one-registry >/dev/null 2>&1; then
     docker run --detach --name one-registry --publish 127.0.0.1:5000:5000 registry:2 >/dev/null
     for _ in $(seq 1 30); do curl -fsS "http://$REGISTRY/v2/" >/dev/null 2>&1 && break; sleep 1; done
   fi
   docker tag "$base" "$REGISTRY/one/$label-base:t"
-  docker tag "$proof" "$REGISTRY/one/$label-proof:t"
+  docker tag "$image" "$REGISTRY/one/$label-image:t"
   docker push --quiet "$REGISTRY/one/$label-base:t" >/dev/null
-  docker push --quiet "$REGISTRY/one/$label-proof:t" >/dev/null
+  docker push --quiet "$REGISTRY/one/$label-image:t" >/dev/null
   base_json=$(registry_manifest "one/$label-base" t)
-  proof_json=$(registry_manifest "one/$label-proof" t)
-  echo "layers: base $(jq '.layers | length' <<<"$base_json"), proof $(jq '.layers | length' <<<"$proof_json"); media type $(jq -r '.layers[0].mediaType' <<<"$proof_json")"
+  image_json=$(registry_manifest "one/$label-image" t)
   total_base=$(jq '[.layers[].size] | add' <<<"$base_json")
-  total_proof=$(jq '[.layers[].size] | add' <<<"$proof_json")
-  # The layers after the base's own, by position: a base that was pulled may be recompressed
-  # under other digests than the layers of the image built on it.
-  new=$(jq -n --argjson base "$base_json" --argjson proof "$proof_json" \
-    '$proof.layers[($base.layers | length):]')
-  total_new=$(jq '[.[].size] | add' <<<"$new")
-  jq -r '. as $all | to_entries[] | "layer \(.key + 1) of \($all | length) after the base: \(.value.size) bytes"' <<<"$new"
-  measured "size_$label base_compressed_bytes=$total_base proof_compressed_bytes=$total_proof"
-  measured "size_${label}_delta_bytes=$total_new size_${label}_delta_mb=$(awk -v n="$total_new" 'BEGIN { printf "%.1f", n / 1048576 }')"
-  [ "$total_new" -lt $((100 * 1024 * 1024)) ] || fail "(g) the $label delta is over 100 MB"
-  docker rmi "$REGISTRY/one/$label-base:t" "$REGISTRY/one/$label-proof:t" >/dev/null || true
-  passed "(g) compressed size delta $label: $total_new bytes"
+  total_image=$(jq '[.layers[].size] | add' <<<"$image_json")
+  delta=$((total_image - total_base))
+  echo "layers: 0.6.0 $(jq '.layers | length' <<<"$base_json"), this commit $(jq '.layers | length' <<<"$image_json"); media type $(jq -r '.layers[0].mediaType' <<<"$image_json")"
+  echo "the last layers of this commit's image (bytes): $(jq -c '[.layers[-9:][].size]' <<<"$image_json")"
+  measured "size_$label base_0.6.0_compressed_bytes=$total_base image_compressed_bytes=$total_image"
+  measured "size_${label}_delta_bytes=$delta size_${label}_delta_mib=$(awk -v n="$delta" 'BEGIN { printf "%.1f", n / 1048576 }')"
+  docker rmi "$REGISTRY/one/$label-base:t" "$REGISTRY/one/$label-image:t" >/dev/null || true
+  [ "$delta" -lt $((100 * 1024 * 1024)) ] || fail "the $label image is $delta bytes over the 0.6.0 image (budget: 100 MB)"
+  passed "compressed size $label: $delta bytes over 0.6.0 (budget 100 MB)"
 }
 
 proof_one() {
@@ -1910,8 +2134,7 @@ proof_one() {
     grace) proof_grace "${2:?image}" ;;
     volume) proof_volume "${2:?image}" "${3:?compose file}" ;;
     claim) proof_claim "${2:?image}" ;;
-    size) proof_size "${2:?label}" "${3:?base image}" "${4:?proof image}" ;;
-    *) fail "usage: one-check.sh proof-one start|info|socket|caps|lock|stop|grace|volume|claim|size ..." ;;
+    *) fail "usage: one-check.sh proof-one start|info|socket|caps|lock|stop|grace|volume|claim ..." ;;
   esac
 }
 
@@ -1926,5 +2149,7 @@ case "${1:-}" in
   owners) owners "${2:?image}" ;;
   idle) idle "${2:?container name}" "${3:?state}" ;;
   proof-one) proof_one "${@:2}" ;;
-  *) fail "usage: one-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image> | idle <container> <state> | proof-one <check> ..." ;;
+  image-postgres) image_postgres "${2:?image}" ;;
+  image-size) image_size "${2:?label}" "${3:?base image}" "${4:?image}" ;;
+  *) fail "usage: one-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image> | idle <container> <state> | proof-one <check> ... | image-postgres <image> | image-size <label> <base> <image>" ;;
 esac

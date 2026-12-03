@@ -204,9 +204,9 @@ def test_postgres_pinned_in_both_dockerfiles() -> None:
         assert f"ARG POSTGRES_PACKAGE_VERSION={found[0]}" in last_stage(text), name
     assert versions[0] == versions[1], versions
     # Server and pg_dump are the same build: the pin names both packages.
-    assert 'postgresql-18="${POSTGRES_PACKAGE_VERSION}"' in "\n".join(instructions(DOCKERFILE))
+    assert '"postgresql-18=${POSTGRES_PACKAGE_VERSION}"' in "\n".join(instructions(DOCKERFILE))
     backend = "\n".join(instructions(BACKEND_DOCKERFILE))
-    assert 'postgresql-client-18="${POSTGRES_PACKAGE_VERSION}"' in backend
+    assert '"postgresql-client-18=${POSTGRES_PACKAGE_VERSION}"' in backend
     assert not re.search(r"postgresql-client-18(?!=)", backend)
 
 
@@ -317,9 +317,10 @@ def test_the_image_job_judges_the_postgres_layer() -> None:
         "10001",
         "no other account or group has 999",
         "en_US.utf8",
-        "-perm /6000",
+        "/6000",
         "initdb",
-        "config_file=/etc/brievie/postgres/postgresql.conf",
+        'CONF = "/etc/brievie/postgres"',
+        "config_file={CONF}/postgresql.conf",
         "unix_socket_permissions=0770",
         "0o2750",
         "psql",
@@ -330,7 +331,7 @@ def test_the_image_job_judges_the_postgres_layer() -> None:
         "pg_dump",
     ):
         assert needle in body, needle
-    size = check.split("\nimage_size() {", 1)[1].split("\nimage_one() {", 1)[0]
+    size = check.split("\nimage_size() {", 1)[1].split("\nproof_one() {", 1)[0]
     assert "100 * 1024 * 1024" in size
 
 

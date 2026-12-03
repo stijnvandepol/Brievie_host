@@ -4588,3 +4588,36 @@ adds `postgresql-18` and `locales` only to itself.
   built like `apps.backup.database._conninfo` answers `brievie_app`; `pg_dump --schema-only`
   with the `libpq_env` variables (`PGDATABASE PGHOST PGPASSWORD PGPORT PGUSER`) exits 0 (720
   bytes). Not exercised: `brievie_backup`, `brievie_owner`, `init`, and `superuser_conninfo`.
+
+## 2026-12: Brievie in one container, Task 2: PostgreSQL 18 in the image
+
+- **New dependencies of the `brievie` image: the `postgresql-18` server and `locales`.**
+  `postgresql-18` (PGDG, the repository and signing key `deploy/Dockerfile` already uses for
+  `pg_dump`) is installed in `deploy/Dockerfile.brievie` with `--no-install-recommends`
+  (so no `postgresql-18-jit` and no LLVM; it does pull `postgresql-common`, `systemd`,
+  `libsystemd-shared` and `ssl-cert`, see Task 1 above), and `locales` generates exactly
+  `en_US.UTF-8` (the locale a 0.6.0 cluster of the official image was made with); the tables
+  behind `locale-gen` are removed in the same layer. No new Python or npm package.
+- **Pinned exactly: `18.7-1.pgdg13+5`**, one build argument `POSTGRES_PACKAGE_VERSION` in both
+  Dockerfiles (a test keeps the two equal), used for `postgresql-18` and
+  `postgresql-client-18`: server and `pg_dump` are one build. It is the newest build in PGDG's
+  index for amd64 and arm64 on 2026-12-03. `apt.postgresql.org` lists only the newest build of a
+  package, so the sources list has `apt-archive.postgresql.org` (`<codename>-pgdg-archive`) as
+  a second source with the same pinned key: the pin keeps resolving after PGDG publishes the
+  next minor, and old tags can be rebuilt (orchestrator ruling D6). The hadolint ignore of
+  DL3008 for `deploy/Dockerfile` stays (tesseract and the base's packages are not pinned); the
+  PostgreSQL client no longer needs it.
+- **uid and gid 999 for `postgres`**, created before the package. The keeper's group first
+  moves from gid 999 (measured in Task 1) to 10001, files that carried 999 are re-grouped, and
+  the build fails when anything else holds 999. Group `db` is 10014 with the members `keeper`,
+  `api`, `worker`, `intake` and `init` (`deploy/brievie/ids`, `apps.common.ids`).
+- **No setuid or setgid file in the image** (CIS 4.8, S 16.6): the last build step strips them
+  from every regular file and fails when one is left. Files only: the documents and authority
+  directories keep their set-group-id on purpose. The web build stage `node:26.13-slim` is
+  pinned by index digest (CIS 4.2).
+- **`S6_SERVICES_GRACETIME` is void and is not set** (Task 1 measured: it has no effect on
+  s6-rc services; `Dockerfile.brievie` set 60000 and the plan's Global Constraints named 90000).
+  The stop is bounded by the services' `timeout-kill` values; `stop_grace_period: 100s` stays.
+- **Size.** The `image` job compares the compressed image with the published 0.6.0 image and
+  fails above +100 MB; Task 1 measured +20.9 MiB amd64 / +20.7 MiB arm64 before the locale
+  tables were dropped.

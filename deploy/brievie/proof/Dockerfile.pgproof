@@ -1,65 +1,17 @@
 # syntax=docker/dockerfile:1
 
 # TEMPORARY (Task 1 of docs/superpowers/plans/2026-12-03-host-een-container.md; removed in
-# Task 6): the brievie image plus the PGDG PostgreSQL 18 server, to prove the assumptions of
-# docs/superpowers/specs/2026-12-03-een-container-design.md in CI before any product code
-# changes. It is not the product Dockerfile: the pin, the locale list, the build tests and the
-# real `entry` come in Task 2 and later. Shell lives here and in proof/entry only.
-#
-# Layers after the base, in this order (the size check reads them by position):
-#   1 uids and group  2 locale  3 postgresql-18  4 remove the product's services  5 proof files
+# Task 6): the brievie image with its product services replaced by the proof's s6 tree, to
+# prove the assumptions of docs/superpowers/specs/2026-12-03-een-container-design.md in CI
+# (job `one-proof`). Since Task 2 the brievie image carries PostgreSQL itself (uids, group
+# `db`, the locale, the server and /etc/brievie/postgres/), so the proof runs on the product's
+# own layers; what this file adds is the proof's services and entry only. Shell lives here
+# and in proof/entry only.
 ARG BASE=brievie/brievie:ci
 FROM ${BASE}
 
 # hadolint ignore=DL3002
 USER root
-
-# uid and gid 999 for postgres BEFORE the package, so its maintainer scripts reuse them; the
-# build fails when 999 is already taken. Group db (10014): the socket's group. Members: the
-# processes that connect (S 5.3), not postgres, caddy, publish or parser.
-# FINDING: in the product image the keeper's primary group already has gid 999 (the backend
-# image's `useradd --system --uid 10001 brievie` took the highest free system gid, and Dockerfile
-# .brievie only renamed it). It moves to 10001, the number of deploy/brievie/ids, first.
-RUN set -eu \
-    && echo "PROOF-FINDING before: passwd [$(getent passwd keeper)] group [$(getent group 999)]" \
-    && groupmod --gid 10001 keeper \
-    && usermod --gid 10001 keeper \
-    && test "$(id -g keeper)" = 10001 \
-    && if getent passwd 999 >/dev/null || getent group 999 >/dev/null; then echo "uid or gid 999 exists: passwd [$(getent passwd 999)] group [$(getent group 999)]" >&2; exit 1; fi \
-    && groupadd --gid 999 postgres \
-    && useradd --uid 999 --gid 999 --no-create-home --home-dir /var/lib/postgresql \
-        --shell /usr/sbin/nologin postgres \
-    && groupadd --system --gid 10014 db \
-    && for user in keeper api worker intake init; do usermod --append --groups db "$user"; done \
-    && for tool in setpriv flock; do command -v "$tool" >/dev/null || { echo "$tool missing" >&2; exit 1; }; done
-
-# Exactly en_US.UTF-8 (not locales-all). apt lists are fetched and removed in the same layer.
-RUN set -eu \
-    && apt-get update \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends locales \
-    && echo "en_US.UTF-8 UTF-8" > /etc/locale.gen \
-    && locale-gen \
-    && rm -rf /var/lib/apt/lists/*
-
-# The server from the PGDG repository that deploy/Dockerfile already set up. No cluster is
-# made by the package. The listing after the install is the size evidence of S 4.2: per new
-# package, the .deb size (compressed, what a pull carries) and the installed size.
-RUN set -eu \
-    && mkdir -p /etc/postgresql-common \
-    && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf \
-    && apt-get update \
-    && dpkg-query -W -f='${Package}\n' | sort > /tmp/before \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
-        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold postgresql-18 \
-    && dpkg-query -W -f='${Package}\n' | sort > /tmp/after \
-    && echo "PROOF-VERSION $(dpkg-query -W -f='${Package}=${Version}' postgresql-18)" \
-    && echo "PROOF-PACKAGES package deb_bytes installed_kib" \
-    && for package in $(comm -13 /tmp/before /tmp/after); do \
-        echo "PROOF-PACKAGE $package $(apt-cache show "$package" | sed -n 's/^Size: //p;' | head -n 1) $(dpkg-query -W -f='${Installed-Size}' "$package")"; \
-    done \
-    && rm -rf /var/lib/apt/lists/* /tmp/before /tmp/after \
-    && test "$(id -u postgres)" = 999 \
-    && test "$(getent passwd | awk -F: '$3 == 999' | wc -l)" = 1
 
 # The product's services and bundle entries go; the proof's replace them.
 RUN set -eu \
@@ -67,13 +19,11 @@ RUN set -eu \
         rm -rf "/etc/s6-overlay/s6-rc.d/$service" "/etc/s6-overlay/user-bundles.d/user/contents.d/$service"; \
     done
 
-COPY deploy/brievie/proof/etc/ /etc/brievie/postgres/
 COPY deploy/brievie/proof/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 COPY deploy/brievie/proof/user-bundles.d/ /etc/s6-overlay/user-bundles.d/
 COPY deploy/brievie/proof/entry /proof/entry
 
-# S 7: the services get 90 s, postgres is the last of them.
-ENV S6_SERVICES_GRACETIME=90000 S6_KILL_GRACETIME=3000 PROOF_MODE=plain
+ENV PROOF_MODE=plain
 
 HEALTHCHECK NONE
 ENTRYPOINT ["/proof/entry"]

@@ -1,9 +1,9 @@
 # syntax=docker/dockerfile:1
 
-# The image of the two-container form (docs/superpowers/specs/2026-12-01-twee-containers-design.md
-# S 3.1): the backend image of the same commit plus s6-overlay, Caddy and deploy/brievie/.
-# It starts as root: deploy/brievie/entry gives up what the supervisor does not need and
-# s6 starts every process under its own uid (deploy/brievie/ids).
+# The brievie image (docs/superpowers/specs/2026-12-03-een-container-design.md S 4): the
+# backend image of the same commit plus s6-overlay, Caddy, the PostgreSQL 18 server and
+# deploy/brievie/. It starts as root: deploy/brievie/entry gives up what the supervisor does
+# not need and s6 starts every process under its own uid (deploy/brievie/ids).
 ARG BACKEND=brievie/backend:ci
 
 # Build stage: unpack s6-overlay. The release tarballs are pinned by version and checksum
@@ -45,13 +45,16 @@ LABEL org.opencontainers.image.title="brievie" \
 USER root
 
 COPY --from=s6 /s6/ /
-# The Caddy binary of the proxy image's pinned base (tests/test_two_image.py keeps them equal).
+# The Caddy binary of the proxy image's pinned base (tests/test_one_image.py keeps them equal).
 COPY --from=caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b /usr/bin/caddy /usr/bin/caddy
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/caddy-publish-root.sh /etc/caddy/publish-root.sh
 COPY deploy/brievie/ /app/deploy/brievie/
 COPY deploy/brievie/s6-rc.d/ /etc/s6-overlay/s6-rc.d/
 COPY deploy/brievie/user-bundles.d/ /etc/s6-overlay/user-bundles.d/
+# The only configuration the PostgreSQL server reads (spec S 5.4): the volume's own files are
+# never read.
+COPY deploy/brievie/postgres/ /etc/brievie/postgres/
 
 # One user and group per process, numbers from deploy/brievie/ids. The backend image's
 # user 10001 ("brievie") becomes the keeper, which keeps that number (spec S 3.3).
@@ -67,6 +70,51 @@ RUN set -eu \
         && useradd --system --uid "${entry#*:}" --gid "${entry#*:}" --no-create-home \
             --home-dir /nonexistent --shell /usr/sbin/nologin "${entry%%:*}"; \
     done
+
+# PostgreSQL 18 from PGDG, the repository and key that deploy/Dockerfile set up (and its
+# apt-archive second source), as the same exact build as that image's pg_dump (spec S 4.1).
+# The account and group `postgres` get uid and gid 999 BEFORE the package is installed, so its
+# maintainer scripts reuse them, as the official image does: a 0.6.0 volume is then already
+# its own. The backend image's keeper group took gid 999 (measured in plan T1: `keeper:x:10001:999`),
+# so it moves to its own number first, and the build fails when anything else holds 999. Group
+# `db` is the socket's: its members are the processes that connect, not postgres, caddy,
+# publish or the parser (S 5.1). No cluster is made by the package; the server is run from
+# /usr/lib/postgresql/18/bin with the configuration of the image.
+ARG POSTGRES_PACKAGE_VERSION=18.7-1.pgdg13+5
+RUN set -eu \
+    && . /app/deploy/brievie/ids \
+    && groupmod --gid "$KEEPER" keeper \
+    && usermod --gid "$KEEPER" keeper \
+    && find / -xdev -gid "$POSTGRES" -exec chgrp -h "$KEEPER" {} + \
+    && test "$(id -g keeper)" = "$KEEPER" \
+    && if getent passwd "$POSTGRES" >/dev/null || getent group "$POSTGRES" >/dev/null; then echo "uid or gid $POSTGRES is taken" >&2; exit 1; fi \
+    && groupadd --gid "$POSTGRES" postgres \
+    && useradd --uid "$POSTGRES" --gid "$POSTGRES" --no-create-home --home-dir /var/lib/postgresql \
+        --shell /usr/sbin/nologin postgres \
+    && groupadd --system --gid "$DB_GID" db \
+    && for user in keeper api worker intake init; do usermod --append --groups db "$user"; done \
+    && for tool in setpriv flock; do command -v "$tool" >/dev/null || { echo "$tool missing" >&2; exit 1; }; done
+
+# Exactly en_US.UTF-8 and nothing else (not locales-all): a 0.6.0 cluster was made by the
+# official image with that locale, and PostgreSQL refuses to open a database whose locale the
+# OS lacks. The tables behind locale-gen are removed in the same layer (6.4 MiB compressed,
+# measured in plan T1): the generated archive stays.
+# hadolint ignore=DL3008
+RUN set -eu \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends locales \
+    && echo "en_US.UTF-8 UTF-8" > /etc/locale.gen \
+    && locale-gen \
+    && rm -rf /usr/share/i18n/locales /usr/share/i18n/charmaps /var/lib/apt/lists/*
+
+RUN set -eu \
+    && mkdir -p /etc/postgresql-common \
+    && echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf \
+    && apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends \
+        -o Dpkg::Options::=--force-confdef -o Dpkg::Options::=--force-confold \
+        "postgresql-18=${POSTGRES_PACKAGE_VERSION}" \
+    && rm -rf /var/lib/apt/lists/*
 
 # The mount points of the user's volumes with each process's owner and mode: a new named
 # volume starts as a copy of them, so a first start finds them right before the ownership
@@ -88,17 +136,31 @@ RUN set -eu \
 # .github/scripts/two-check.sh parser.
 RUN chmod 0711 /usr/bin/tesseract
 
-# S6_SERVICES_GRACETIME: how long a stop waits for the services (the worker's and keeper's
-# minute). S6_KILL_GRACETIME is the wait after that, before what is left is killed; s6
-# waits it out in full on every stop (measured in two-proof), so it stays short. The user's
-# file gives Docker's stop more than both (stop_grace_period). S6_CMD_WAIT_FOR_SERVICES_MAXTIME
-# 0: no time limit on starting the services (the migrations of `init` may take a while).
-ENV BRIEVIE_LAYOUT=two \
+# S6_KILL_GRACETIME is the wait after the services' own timeouts (`timeout-kill` in each
+# service directory), before what is left is killed; s6 waits it out in full on every stop
+# (measured in two-proof), so it stays short. The user's file gives Docker's stop more than
+# both (stop_grace_period). S6_SERVICES_GRACETIME is not set: measured in plan T1, s6-overlay
+# 3.2.3.2 reads it only for the legacy /etc/services.d bundle, which Brievie has none of.
+# S6_CMD_WAIT_FOR_SERVICES_MAXTIME 0: no time limit on starting the services (the migrations
+# of `init` may take a while).
+ENV BRIEVIE_LAYOUT=one \
     S6_READ_ONLY_ROOT=1 \
     S6_BEHAVIOUR_IF_STAGE2_FAILS=0 \
-    S6_SERVICES_GRACETIME=60000 \
     S6_KILL_GRACETIME=3000 \
     S6_CMD_WAIT_FOR_SERVICES_MAXTIME=0
+
+# No setuid or setgid file is left (CIS 4.8): the container always starts as root and gives
+# up its privileges by itself, and no-new-privileges makes them inert anyway. Files only: the
+# documents and authority directories carry set-group-id on purpose (owners above). The last
+# step that puts files in the image, and the build fails when one is left. The same step
+# judges the numbers once more: only `postgres` holds uid and gid 999.
+RUN set -eu \
+    && . /app/deploy/brievie/ids \
+    && test "$(id -u postgres)" = "$POSTGRES" \
+    && test "$(awk -F: -v id="$POSTGRES" '$3 == id || $4 == id { print $1 }' /etc/passwd)" = postgres \
+    && test "$(awk -F: -v id="$POSTGRES" '$3 == id { print $1 }' /etc/group)" = postgres \
+    && find / -xdev -type f -perm /6000 -exec chmod ug-s {} + \
+    && test -z "$(find / -xdev -type f -perm /6000)"
 
 # Healthy when the start was not refused and the api answers through its socket, asked as
 # Caddy (deploy/brievie/health). The compose file needs no health check of its own.

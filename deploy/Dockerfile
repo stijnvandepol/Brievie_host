@@ -1,7 +1,8 @@
 # syntax=docker/dockerfile:1
 
-# Build stage only: Node never ends up in the image that runs.
-FROM node:26.13-slim AS web
+# Build stage only: Node never ends up in the image that runs. Pinned by index digest
+# (amd64 and arm64) like the Python base below: it runs the build, so it is supply chain.
+FROM node:26.13-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS web
 # Node 25+ no longer ships corepack; the pnpm version is the one in web/package.json.
 RUN npm install --global pnpm@10.30.3
 WORKDIR /web
@@ -44,6 +45,12 @@ COPY --from=restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35
     /usr/bin/restic /usr/local/bin/restic
 # pg_dump/pg_restore from PGDG, the same major as the server (postgres:18 in compose;
 # test_pg_client_major_matches_the_server). The signing key is pinned by checksum.
+# The exact build is pinned as well, and it is the build of the server that
+# deploy/Dockerfile.brievie installs (tests/test_one_image.py keeps the two values equal):
+# pg_dump and the server are then one build. apt.postgresql.org lists only the newest build
+# of a package, so the older ones come from apt-archive.postgresql.org, a second source
+# signed by the same key: the pin keeps resolving after PGDG publishes the next minor, and an
+# old tag can be rebuilt.
 # The same layer installs Debian's pending security updates (the base image lags behind
 # them between its rebuilds) and removes the base image's pip: nothing runs it in this
 # image (the app's packages are in /opt/venv from the builder stage, whose python is
@@ -53,12 +60,15 @@ COPY --from=restic/restic:0.19.1@sha256:136600b6ff6843d61d355f7f71f460a166429f35
 # DECISIONS 2026-11-25); Debian's package, so the update above patches it too.
 ADD --checksum=sha256:0144068502a1eddd2a0280ede10ef607d1ec592ce819940991203941564e8e76 --chmod=0644 \
     https://www.postgresql.org/media/keys/ACCC4CF8.asc /usr/share/keyrings/pgdg.asc
+ARG POSTGRES_PACKAGE_VERSION=18.7-1.pgdg13+5
 RUN . /etc/os-release \
     && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" \
         > /etc/apt/sources.list.d/pgdg.list \
+    && echo "deb [signed-by=/usr/share/keyrings/pgdg.asc] https://apt-archive.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg-archive main" \
+        >> /etc/apt/sources.list.d/pgdg.list \
     && apt-get update \
     && DEBIAN_FRONTEND=noninteractive apt-get upgrade -y --no-install-recommends \
-    && apt-get install -y --no-install-recommends postgresql-client-18 tesseract-ocr tesseract-ocr-nld \
+    && apt-get install -y --no-install-recommends "postgresql-client-18=${POSTGRES_PACKAGE_VERSION}" tesseract-ocr tesseract-ocr-nld \
     && rm -rf /var/lib/apt/lists/* \
     && /usr/local/bin/python3 -m pip uninstall --yes pip
 
