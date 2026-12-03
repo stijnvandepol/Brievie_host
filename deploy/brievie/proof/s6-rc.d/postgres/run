@@ -1,0 +1,21 @@
+#!/bin/sh -e
+# S 6.3: as uid 999, take the lock on a descriptor that stays open, then exec postgres.
+# S 5.3: only the command-line settings of the socket; no unix_socket_group.
+exec setpriv --reuid=999 --regid=999 --clear-groups /bin/sh -c '
+    PGDATA=/var/lib/postgresql/18/docker
+    exec 9>>/var/lib/postgresql/brievie.lock
+    if ! flock --nonblock 9; then echo "proof: refused:database_in_use"; exit 1; fi
+    pid=$PGDATA/postmaster.pid
+    if [ -f "$pid" ]; then
+        if [ "$(sed -n 5p "$pid")" = /run/postgresql ] && [ -z "$(sed -n 6p "$pid")" ]; then
+            rm -f "$pid"; echo "proof: stale postmaster.pid of a Brievie server removed"
+        else
+            echo "proof: refused:old_database_running"; exit 1
+        fi
+    fi
+    exec /usr/lib/postgresql/18/bin/postgres -D "$PGDATA" \
+        -c listen_addresses= -c unix_socket_directories=/run/postgresql \
+        -c unix_socket_permissions=0770 \
+        -c hba_file=/etc/brievie/postgres/pg_hba.conf -c ident_file=/etc/brievie/postgres/pg_ident.conf \
+        -c jit=off
+'
