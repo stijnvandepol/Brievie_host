@@ -130,6 +130,7 @@ RUN set -eu \
     && . /app/deploy/brievie/ids \
     && own() { mkdir -p "$1" && chown "$2" "$1" && chmod "$3" "$1"; } \
     && own /vault 0:0 0700 \
+    && own /var/lib/postgresql $POSTGRES:$POSTGRES 0700 \
     && own /caddy-data $CADDY:$CADDY 0700 \
     && own /data/authority $CADDY:$AUTHORITY_GID 2750 \
     && own /data/backup-config $KEEPER:$KEEPER 0700 \
@@ -145,7 +146,7 @@ RUN chmod 0711 /usr/bin/tesseract
 
 # S6_KILL_GRACETIME is the wait after the services' own timeouts (`timeout-kill` in each
 # service directory), before what is left is killed; s6 waits it out in full on every stop
-# (measured in two-proof), so it stays short. The user's file gives Docker's stop more than
+# (measured in plan T1), so it stays short. The user's file gives Docker's stop more than
 # both (stop_grace_period). S6_SERVICES_GRACETIME is not set: measured in plan T1, s6-overlay
 # 3.2.3.2 reads it only for the legacy /etc/services.d bundle, which Brievie has none of.
 # S6_CMD_WAIT_FOR_SERVICES_MAXTIME 0: no time limit on starting the services (the migrations
@@ -173,7 +174,7 @@ RUN set -eu \
 
 # Healthy when the start was not refused and the api answers through its socket, asked as
 # Caddy (deploy/brievie/health). The compose file needs no health check of its own.
-HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=30s \
+HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=10m \
     CMD ["/app/deploy/brievie/health"]
 
 ENTRYPOINT ["/app/deploy/brievie/entry"]

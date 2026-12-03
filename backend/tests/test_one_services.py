@@ -1,9 +1,9 @@
-"""The services of the two-container image (spec S 3.3, 3.8, 4), read as text.
+"""The services of the brievie image (spec S 3.3, 3.8, 4; one container S 5, 6.4, 7), read as text.
 
 Every run script is a few lines: a umask, the working directory and `run-as <process>`, which
 replaces the environment by the process's own and takes its uid, gid and groups from
 `apps.common.ids` (T3's `entry.become`, the plan's `env -i`). What they do when they run is
-proven by the CI jobs `two-stack`, `two-oldest` and `two-scan`.
+proven by the CI jobs `one-stack`, `one-oldest` and `two-scan`.
 """
 
 import os
@@ -21,7 +21,7 @@ ROOT = Path(__file__).resolve().parents[2]
 BRIEVIE = ROOT / "deploy" / "brievie"
 SERVICES = BRIEVIE / "s6-rc.d"
 DOCKERFILE = (ROOT / "deploy" / "Dockerfile.brievie").read_text()
-LONGRUNS = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+LONGRUNS = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser", "postgres")
 ONESHOTS = ("init-migrate",)
 # A service whose process has another name (T7: the migrations are `init`'s).
 PROCESS_OF = {"init-migrate": "init"}
@@ -71,6 +71,10 @@ def test_every_service_has_a_type_and_a_short_run_script(name: str) -> None:
 @pytest.mark.parametrize("name", [*LONGRUNS, *ONESHOTS])
 def test_every_run_script_becomes_its_process_and_names_no_number(name: str) -> None:
     lines = code(run(name))
+    if name == "postgres":
+        # Wrapped by s6-notifyoncheck, which comes first (see the tests of the postgres service).
+        assert "run-as postgres " in lines[-1]
+        return
     process = lines[-1].split()[2] if len(lines[-1].split()) > 2 else ""
     assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), name
     assert process in ids.PROCESSES, name
@@ -96,9 +100,12 @@ def test_the_documents_writers_and_the_keeper_use_umask_0007(name: str) -> None:
 
 def test_the_order_init_first_caddy_after_the_api() -> None:
     for name in LONGRUNS:
+        if name == "postgres":
+            continue
         assert {"base", "init-migrate"} <= depends(name), name
         assert "init" not in depends(name), name
-    assert depends("init-migrate") == {"base"}
+    assert depends("postgres") == {"base"}
+    assert depends("init-migrate") == {"base", "postgres"}
     assert "api" in depends("caddy")
     assert "caddy" in depends("publish")
 
@@ -161,7 +168,7 @@ def test_no_service_sleeps_as_a_one_shot() -> None:
 
 def test_the_image_has_a_health_check_through_the_socket() -> None:
     assert (
-        "HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=30s "
+        "HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=10m "
         'CMD ["/app/deploy/brievie/health"]' in re.sub(r"\\\n\s*", "", DOCKERFILE)
     )
     health = BRIEVIE / "health"
@@ -192,6 +199,7 @@ def test_fresh_volumes_get_each_processs_owner_from_the_image() -> None:
     text = re.sub(r"\\\n\s*", " ", DOCKERFILE)
     for path, owner, mode in (
         ("/vault", "0:0", "0700"),
+        ("/var/lib/postgresql", "$POSTGRES:$POSTGRES", "0700"),
         ("/caddy-data", "$CADDY:$CADDY", "0700"),
         ("/data/authority", "$CADDY:$AUTHORITY_GID", "2750"),
         ("/data/backup-config", "$KEEPER:$KEEPER", "0700"),
@@ -242,3 +250,74 @@ def test_publish_copies_the_root_for_the_api_and_the_authority_for_the_keeper(
         assert (authority / name).read_text() == f"{name}\n"
         assert (authority / name).stat().st_mode & 0o777 == 0o640, name
     assert not list(authority.glob("*.tmp"))
+
+
+TIMEOUTS = {
+    "worker": 60000,
+    "keeper": 60000,
+    "postgres": 25000,
+    "api": 10000,
+    "intake": 10000,
+    "parser": 10000,
+    "caddy": 10000,
+    "publish": 10000,
+}
+
+
+@pytest.mark.parametrize("name", LONGRUNS)
+def test_every_service_has_timeout_kill(name: str) -> None:
+    """S 7 (ruling D10): s6-supervise's SIGKILL comes from `timeout-kill`, in ms."""
+    assert (SERVICES / name / "timeout-kill").read_text() == f"{TIMEOUTS[name]}\n"
+    assert set(TIMEOUTS) == set(LONGRUNS)
+    assert not (SERVICES / "init-migrate" / "timeout-kill").exists()
+
+
+def test_postgres_down_signal_is_sigint() -> None:
+    assert (SERVICES / "postgres" / "down-signal").read_text().strip() == "SIGINT"
+    for name in LONGRUNS:
+        if name != "postgres":
+            assert not (SERVICES / name / "down-signal").exists(), name
+
+
+@pytest.mark.parametrize("name", ["init-migrate", "api", "worker", "intake", "keeper"])
+def test_db_clients_depend_on_postgres(name: str) -> None:
+    assert "postgres" in depends(name)
+
+
+@pytest.mark.parametrize("name", ["parser", "caddy", "publish"])
+def test_the_others_reach_postgres_only_through_init_migrate(name: str) -> None:
+    assert "postgres" not in depends(name)
+    assert "init-migrate" in depends(name)
+
+
+def test_postgres_is_in_the_user_bundle_and_the_image_has_no_proof_tree() -> None:
+    contents = BRIEVIE / "user-bundles.d" / "user" / "contents.d"
+    assert (contents / "postgres").exists()
+    assert not (BRIEVIE / "proof").exists()
+
+
+def test_postgres_readiness_is_a_check_as_uid_999() -> None:
+    assert (SERVICES / "postgres" / "notification-fd").read_text().strip() == "3"
+    check = SERVICES / "postgres" / "data" / "check"
+    assert check.stat().st_mode & 0o111
+    text = check.read_text()
+    assert 's6-applyuidgid -u "$POSTGRES" -g "$POSTGRES" -G "$POSTGRES"' in text
+    assert ". /app/deploy/brievie/ids" in text
+    assert "999" not in text
+    assert "pg_isready -q -h /run/postgresql" in text
+    # An idle start (refused, failed) is ready at once, so init-migrate can end it.
+    assert "exit 0" in text
+    assert "outcome:* | ready" in text
+
+
+def test_postgres_run_execs_postmaster() -> None:
+    """notifyoncheck first (as root, so the checker never holds the lock), then run-as,
+    which becomes uid 999, takes the lock and execs the postmaster (entry.exec_database)."""
+    lines = code(run("postgres"))
+    assert len(lines) == 1
+    words = lines[0].split()
+    assert words[:2] == ["exec", "/command/s6-notifyoncheck"]
+    assert words.index("/app/deploy/brievie/run-as") > words.index("-d")
+    assert words[words.index("-n") + 1] == "0"  # unlimited tries
+    assert words[words.index("/app/deploy/brievie/run-as") + 1] == "postgres"
+    assert "cd " not in run("postgres")  # notifyoncheck reads ./notification-fd and ./data/check
