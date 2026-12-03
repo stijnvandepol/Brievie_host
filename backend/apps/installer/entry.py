@@ -793,6 +793,10 @@ def run_as(
         child = os.fork()
         if child == 0:  # pragma: no cover (the child execs or exits)
             try:
+                # Default handlers first: a stop held back during the fork then ends this child
+                # (never PID 1's handler here) and survives `execve`.
+                for number in STOP_SIGNALS:
+                    signal.signal(number, signal.SIG_DFL)
                 signal.pthread_sigmask(signal.SIG_SETMASK, before)
                 os.execve(full[0], full, environment)  # noqa: S606 (a fixed path)
             finally:
@@ -1368,6 +1372,20 @@ def network_filesystem_sentence() -> str:
     )
 
 
+def marker_sentence() -> str:
+    """Said before `failed:database` when the marker of a cluster cannot be written."""
+    from django.utils.translation import gettext
+
+    from apps.installer import init_secrets  # Django, only to print this sentence
+
+    init_secrets._bootstrap_translation()
+    return gettext(
+        "Brievie kan in /data/backup-config niet opschrijven dat er een database is. Zonder "
+        "die aantekening start Brievie niet. Controleer de rechten van die map en start "
+        "opnieuw."
+    )
+
+
 def run_as_postgres(argv: Sequence[str]) -> int:
     """`initdb` as uid 999 with PATH and LANG only (S 5.7)."""
     row = ids.PROCESSES["postgres"]
@@ -1442,6 +1460,7 @@ class StartStepDatabase:
             database_server.write_marker(self._config, owner=owner)
         except (BackupError, OSError):
             # Without it, a later empty volume would look like a fresh install.
+            print(marker_sentence(), file=sys.stderr)
             raise database_server.DatabaseStartError("database") from None
         descriptor, self._lock = self._lock, None
         # Known before it starts, so a stop signal while it waits stops it.

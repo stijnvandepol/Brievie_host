@@ -1894,13 +1894,22 @@ def _real_phase(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> None:
 def test_a_phase_does_not_inherit_the_held_back_stop_signals(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
+    """Neither the mask held during the fork nor PID 1's dispositions: an ignored SIGTERM
+    would survive `execve`, a caught one would run PID 1's handler in the child."""
     out = tmp_path / "status"
-    _real_phase(monkeypatch, ["/bin/sh", "-c", f"grep SigBlk /proc/self/status > {out}"])
+    _real_phase(
+        monkeypatch, ["/bin/sh", "-c", f"grep -E 'SigBlk|SigIgn' /proc/self/status > {out}"]
+    )
+    for number in (signal.SIGTERM, signal.SIGINT):
+        signal.signal(number, signal.SIG_IGN)  # the autouse fixture gives pytest its own back
     before = signal.pthread_sigmask(signal.SIG_BLOCK, set())
     assert entry.run_as("init", ["x"], ENVIRON) == 0
-    blocked = int(out.read_text().split()[1], 16)
+    masks = {line.split(":")[0]: int(line.split()[1], 16) for line in out.read_text().splitlines()}
+    assert set(masks) == {"SigBlk", "SigIgn"}
     for number in (signal.SIGTERM, signal.SIGINT):
-        assert not blocked & (1 << (number - 1))
+        assert not masks["SigBlk"] & (1 << (number - 1))
+        assert not masks["SigIgn"] & (1 << (number - 1))
+        assert signal.getsignal(number) == signal.SIG_IGN  # the parent's own are left alone
     assert signal.pthread_sigmask(signal.SIG_BLOCK, set()) == before
     assert not entry.PHASE_CHILDREN
 
@@ -2274,13 +2283,34 @@ def test_a_cluster_of_before_the_marker_gets_it_on_its_first_good_start(tmp_path
     assert marker.read_text() == "18\n"
 
 
-def test_a_marker_that_cannot_be_written_stops_the_start(tmp_path: Path) -> None:
+def test_a_marker_that_cannot_be_written_stops_the_start(
+    tmp_path: Path, capfd: pytest.CaptureFixture[str]
+) -> None:
     _data_places(tmp_path)
     (tmp_path / "config").rmdir()
     (tmp_path / "config").symlink_to(tmp_path / "documents")
     with pytest.raises(database_server.DatabaseStartError):
         _run_start(_start_step(tmp_path))
     assert list((tmp_path / "documents").iterdir()) == []
+    err = capfd.readouterr().err
+    assert "niet opschrijven dat er een database is" in err
+    assert str(tmp_path) not in err
+
+
+@pytest.mark.parametrize("failing", ["fchown", "replace"])
+def test_a_marker_write_that_fails_leaves_no_temporary_file(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, failing: str
+) -> None:
+    config = tmp_path / "config"
+    config.mkdir()
+
+    def broken(*_args: object, **_kwargs: object) -> None:
+        raise OSError("refused")
+
+    monkeypatch.setattr(os, failing, broken)  # only while the marker is written
+    with pytest.raises(OSError, match="refused"):
+        database_server.write_marker(config, owner=OWNER)
+    assert list(config.iterdir()) == []
 
 
 def test_the_database_refusals_have_their_sentences(capsys: pytest.CaptureFixture[str]) -> None:

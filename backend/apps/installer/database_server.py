@@ -193,14 +193,16 @@ def write_marker(config: Path = BACKUP_CONFIG, *, owner: tuple[int, int] = MARKE
             os.stat(MARKER, dir_fd=directory, follow_symlinks=False)
             return False
         temporary = f".{MARKER}.tmp-{secrets.token_hex(8)}"
+        # Makes, syncs and on its own failure removes the temporary file.
         handle = safepaths.write_new_at(directory, temporary, b"18\n", mode=_MARKER_MODE)
         try:
-            os.fchown(handle, *owner)
-        finally:
-            os.close(handle)
-        try:
+            try:
+                os.fchown(handle, *owner)
+            finally:
+                os.close(handle)
             os.replace(temporary, MARKER, src_dir_fd=directory, dst_dir_fd=directory)
         except BaseException:
+            # Through the directory's descriptor; an unlink never follows a link.
             with contextlib.suppress(OSError):
                 os.unlink(temporary, dir_fd=directory)
             raise
