@@ -169,7 +169,7 @@ def test_a_restore_runs_after_the_key_step_and_before_the_owners_never_s6() -> N
     assert entry.main(["restore_install", "--replace"], ENVIRON, recorder.steps()) == 0
     assert recorder.calls == [
         "no_new_privs",
-        "revision:2",
+        "revision:3",
         "forget_wiped",
         "key_step",
         "run",
@@ -195,7 +195,7 @@ def test_an_ownership_pass_that_stopped_fails_a_good_command() -> None:
 def test_the_way_back_of_the_ownership_is_not_undone() -> None:
     recorder = OneOffRecorder()
     assert entry.main(["ownership", "--legacy"], ENVIRON, recorder.steps()) == 0
-    assert recorder.calls == ["no_new_privs", "revision:2", "forget_wiped", "key_step", "run"]
+    assert recorder.calls == ["no_new_privs", "revision:3", "forget_wiped", "key_step", "run"]
 
 
 def test_an_unknown_command_runs_nothing() -> None:
@@ -214,7 +214,7 @@ def test_a_refused_start_runs_no_command() -> None:
 def test_a_wrong_compose_file_runs_no_command_and_makes_no_key() -> None:
     recorder = OneOffRecorder(refusal="compose_too_old")
     assert entry.main(["import-keys", "/import/env"], ENVIRON, recorder.steps()) == 1
-    assert recorder.calls == ["no_new_privs", "revision:2", "say:compose_too_old"]
+    assert recorder.calls == ["no_new_privs", "revision:3", "say:compose_too_old"]
 
 
 def test_import_keys_is_the_key_step_and_nothing_else() -> None:
@@ -224,7 +224,7 @@ def test_import_keys_is_the_key_step_and_nothing_else() -> None:
     assert entry.main(["import-keys", "/import/env"], ENVIRON, recorder.steps()) == 0
     assert recorder.calls == [
         "no_new_privs",
-        "revision:2",
+        "revision:3",
         "forget_wiped",
         "import_keys:/import/env",
     ]
