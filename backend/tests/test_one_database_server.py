@@ -495,6 +495,7 @@ def test_postgres_argv_has_s_5_3_flags() -> None:
         "full_page_writes=on",
         "synchronous_commit=on",
         "allow_alter_system=off",
+        "lc_messages=C",
     ):
         assert wanted in settings
     assert not any("unix_socket_group" in part for part in argv)

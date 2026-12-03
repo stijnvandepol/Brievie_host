@@ -4635,3 +4635,9 @@ adds `postgresql-18` and `locales` only to itself.
 - **Gid 999 belongs to `postgres` in the image.** `entry` refuses a scan folder group of 999
   (it is one of Brievie's own ids since `postgres` is in `ids.PROCESSES`), so a host group with
   gid 999 (often `docker` or `systemd-journal`) must be remapped for the scan share.
+- **`database_missing` reads a marker, not the keys.** A start writes `database-initialised`
+  in `/data/backup-config` (keeper, `0400`) once a cluster exists: after the rename of
+  `initdb`, or on any start that finds one (so 0.6.0 volumes get it). An empty `PGDATA` is a
+  lost database only next to that marker or a document; the keys and the installation id never
+  count, since a first start writes them before its `initdb` and a refused or failed first start
+  must be able to start again (review of Task 5, Important 1).

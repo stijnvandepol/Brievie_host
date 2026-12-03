@@ -245,7 +245,8 @@ override `postgresql.conf` and `postgresql.auto.conf` alike:
 - `hba_file` and `ident_file` from the image (`/etc/brievie/postgres/`, read-only root).
 - `fsync=on`, `full_page_writes=on`, `synchronous_commit=on` and `allow_alter_system=off`,
   so neither a volume file nor `ALTER SYSTEM` can switch durability off or widen the
-  configuration. A superuser could still `ALTER ROLE/DATABASE ... SET synchronous_commit`;
+  configuration. `lc_messages=C` keeps the server's messages English whatever a volume's
+  `postgresql.auto.conf` says (the check matches a missing locale by its message). A superuser could still `ALTER ROLE/DATABASE ... SET synchronous_commit`;
   only `init` and one-offs are superuser, and the check phase reports any such per-role or
   per-database setting (`pg_db_role_setting`) on the status page (S 16.9).
 
@@ -427,9 +428,9 @@ start step.
 
 **The fresh case.** When `PGDATA` has no `PG_VERSION`:
 
-- If the vault is complete and Brievie's data already exists elsewhere (an installation id in
-  `backup-config`, or any file in `documents`), the start refuses **`database_missing`**
-  (owner decision E5, S 18.1): an empty database next to existing letters means a lost or
+- If the vault is complete and Brievie's data already exists elsewhere (the marker
+  `database-initialised` in `backup-config`, or any file in `documents`), the start refuses
+  **`database_missing`** (owner decision E5, S 18.1): an empty database next to existing letters means a lost or
   wrong volume (another project name, a removed `pgdata`), and a silent fresh install would
   hide the letters. Only the one-off `restore_install` may then make a new cluster (S 10).
 - Otherwise **(orchestrator ruling, D5)** `entry` runs `initdb` as uid 999 into a temporary
@@ -440,6 +441,11 @@ start step.
   removes such a directory (it never held data: the name proves it) and starts again. The
   check phase then makes the roles and the database as today (`installer.database`), without
   passwords.
+- The marker is written (keeper, `0400`) right after that rename, and on every start that finds
+  a cluster, so a 0.6.0 volume gets it on its first good start. The keys and the installation
+  id never count as Brievie's data here: a first start writes them before its `initdb`, so a
+  first start refused or failed before the cluster existed starts again as a first start
+  (review of Task 5, Important 1).
 
 ### 6.2 What is judged before PostgreSQL starts
 
@@ -1243,8 +1249,9 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   another filter) is a follow-up release with its own design.
 - **E2. Management commands on a running server**: a supported `docker exec` path
   (`brievie-manage`, S 10.1).
-- **E5. An empty `PGDATA` next to an existing vault and documents is refused**
-  (`database_missing`, S 6.1); only `restore_install` may make a new cluster then.
+- **E5. An empty `PGDATA` next to existing Brievie data is refused** (the marker of an
+  earlier cluster or documents; `database_missing`, S 6.1); only `restore_install` may make a
+  new cluster then.
 - **E6. Moving from 0.6.0**: the admin checks (status page) warn when the back-up folder or
   the HTTPS port differs from the last start (S 8.2). The `/backup` and `/scan` lines are
   explained on the website and in SELFHOST, not as comments in the file (orchestrator ruling,

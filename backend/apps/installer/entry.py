@@ -64,7 +64,7 @@ from apps.installer import state as start_state
 from apps.installer.state import OUTCOME, READY, StateFile
 
 if TYPE_CHECKING:  # init_secrets imports Django; only the key step's child loads it
-    from apps.installer.database_server import DatabaseServerError, StartStepServer
+    from apps.installer.database_server import DatabaseServerError
     from apps.installer.init_secrets import Layout
 
 CAP_KILL = 5
@@ -785,15 +785,21 @@ def run_as(
     # Flushed first: a buffered line would otherwise be written by the child as well.
     sys.stdout.flush()
     sys.stderr.flush()
-    child = os.fork()
-    if child == 0:  # pragma: no cover (the child execs or exits)
-        try:
-            os.execve(full[0], full, environment)  # noqa: S606 (a fixed path)
-        finally:
-            os._exit(127)
     # Known before the wait: a stop signal ends it (`end_phase_children`), as only PID 1 gets
-    # Docker's SIGTERM.
-    PHASE_CHILDREN.add(child)
+    # Docker's SIGTERM. Held back from the fork until the child is recorded, so a stop never
+    # misses it; the child gets the mask of before.
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, STOP_SIGNALS)
+    try:
+        child = os.fork()
+        if child == 0:  # pragma: no cover (the child execs or exits)
+            try:
+                signal.pthread_sigmask(signal.SIG_SETMASK, before)
+                os.execve(full[0], full, environment)  # noqa: S606 (a fixed path)
+            finally:
+                os._exit(127)
+        PHASE_CHILDREN.add(child)
+    finally:
+        signal.pthread_sigmask(signal.SIG_SETMASK, before)
     _, status = os.waitpid(child, 0)
     PHASE_CHILDREN.discard(child)
     return os.waitstatus_to_exitcode(status)
@@ -801,6 +807,7 @@ def run_as(
 
 # The phase that runs now (`run_as`): at most one.
 PHASE_CHILDREN: set[int] = set()
+STOP_SIGNALS = frozenset({signal.SIGTERM, signal.SIGINT})
 PHASE_GRACE_SECONDS = 10.0
 
 
@@ -1240,16 +1247,22 @@ def ownership_of_every_tree() -> bool:
     return ownership_step(every_tree=True)
 
 
+def _exit_quietly(signum: int, frame: FrameType | None) -> None:
+    raise SystemExit(0)
+
+
+def quiet_stop() -> None:
+    """SIGTERM and SIGINT end PID 1 with 0 and no traceback (idling, or on the way there)."""
+    for number in STOP_SIGNALS:
+        signal.signal(number, _exit_quietly)
+
+
 def idle_forever() -> None:
     """PID 1 without the supervisor: waits until the container is stopped. An exit would let
     `restart: unless-stopped` start the container again, and each round would repeat the
     check and the emergency back-up (review of PR #74, lifecycle L3)."""
 
-    def stop(signum: int, _frame: object) -> None:
-        raise SystemExit(0)
-
-    signal.signal(signal.SIGTERM, stop)
-    signal.signal(signal.SIGINT, stop)
+    quiet_stop()
     while True:
         signal.pause()
 
@@ -1260,8 +1273,6 @@ POSTGRES_RUN = Path("/run/postgresql")
 POSTGRES_RUN_MODE = 0o2750
 PGROOT = Path("/var/lib/postgresql")
 DOCUMENTS = Path("/data/documents")
-INSTALLATION_ID = "installation-id"
-STALE_INITDB = "docker.initdb-"
 # One container S 14.2: refused in 0.7.0 rather than ignored (`X_FILE` is the same setting).
 EXTERNAL_DATABASE = ("BRIEVIE_DATABASE_URL", "BRIEVIE_DATABASE_URL_FILE")
 EXTERNAL_DATABASE_REFUSAL = "external_database_unsupported"
@@ -1309,26 +1320,15 @@ def _has_a_file(root: Path) -> bool:
         return True
 
 
-def _interrupted_initdb(pgroot: Path) -> bool:
-    try:
-        return any(name.startswith(STALE_INITDB) for name in os.listdir(pgroot / "18"))
-    except OSError:
-        return False
+def brievie_data_exists(*, config: Path = BACKUP_CONFIG, documents: Path = DOCUMENTS) -> bool:
+    """Whether an empty database volume would be a lost one (one container S 6.1): the marker
+    of an earlier cluster in the back-up's settings, or a letter in the documents tree. Never
+    the keys or the installation id (`database_server.has_brievie_data`)."""
+    from apps.installer import database_server
 
-
-def brievie_data_exists(
-    *, config: Path = BACKUP_CONFIG, documents: Path = DOCUMENTS, pgroot: Path = PGROOT
-) -> bool:
-    """Whether Brievie's data exists beside the database volume (one container S 6.1): a
-    letter in the documents tree, or the installation id in the back-up's settings. Read
-    before the key step, which writes that id on a first start. The id alone is no sign of
-    lost data when the volume holds the leftover of an interrupted first `initdb`: the start
-    that wrote it was this volume's own first start (removed and made again, S 6.1)."""
-    if _has_a_file(documents):
-        return True
-    if not os.path.lexists(config / INSTALLATION_ID):
-        return False
-    return not _interrupted_initdb(pgroot)
+    return database_server.has_brievie_data(
+        marker=os.path.lexists(config / database_server.MARKER), documents=_has_a_file(documents)
+    )
 
 
 def _writable(path: Path) -> bool:
@@ -1350,12 +1350,22 @@ def judge_database_volume(has_data: bool) -> str:
         writable=_writable,
     )
     if not code and database_server.network_filesystem(database_server.PGROOT):
-        print(
-            "brievie entry: the database volume is on a network file system (NFS or SMB);"
-            " PostgreSQL is not supported there and two servers may not see each other's lock",
-            file=sys.stderr,
-        )
+        print(network_filesystem_sentence(), file=sys.stderr)
     return code
+
+
+def network_filesystem_sentence() -> str:
+    """Said, never refused (one container S 6.3): the volume is on NFS or SMB."""
+    from django.utils.translation import gettext
+
+    from apps.installer import init_secrets  # Django, only to print this sentence
+
+    init_secrets._bootstrap_translation()
+    return gettext(
+        "Let op: de database staat op een netwerkschijf (NFS of SMB). PostgreSQL werkt daar "
+        "niet goed, en twee servers zien daar misschien niet dat de ander al draait. Zet de "
+        "database liever op een schijf van deze computer."
+    )
 
 
 def run_as_postgres(argv: Sequence[str]) -> int:
@@ -1373,36 +1383,72 @@ def run_as_postgres(argv: Sequence[str]) -> int:
     return done.returncode
 
 
+class _Server(Protocol):
+    def __enter__(self) -> object: ...
+    def stop(self) -> None: ...
+
+
 class StartStepDatabase:
     """The start-step server of `entry` (one container S 6.1): `lock` takes the volume's lock,
-    `start` removes an interrupted `initdb`, makes the cluster on an empty volume and starts
-    the server with that lock; `stop` undoes whatever of it there is (a fast shutdown, or only
-    the lock), and a second call does nothing."""
+    `start` removes an interrupted `initdb`, makes the cluster on an empty volume, writes the
+    marker of a cluster (`database_server.write_marker`; also for a cluster it finds, so a
+    volume of before the marker gets it on its first good start) and starts the server with
+    that lock; `stop` undoes whatever of it there is (a fast shutdown, or only the lock), and
+    a second call does nothing. The paths, `initdb`, the marker's owner and the server are
+    arguments for the tests; the defaults are the image's."""
 
-    def __init__(self) -> None:
+    def __init__(
+        self,
+        *,
+        pgroot: Path = PGROOT,
+        config: Path = BACKUP_CONFIG,
+        initdb: Callable[[Path], None] | None = None,
+        marker_owner: tuple[int, int] | None = None,
+        server: Callable[[int], _Server] | None = None,
+    ) -> None:
+        self._pgroot = pgroot
+        self._config = config
+        self._initdb = initdb
+        self._marker_owner = marker_owner
+        self._server_factory = server
         self._lock: int | None = None
-        self._server: StartStepServer | None = None
+        self._server: _Server | None = None
 
     def lock(self) -> None:
         from apps.installer import database_server
 
-        database_server.ensure_lock_file(database_server.LOCK)
-        self._lock = database_server.take_lock(database_server.LOCK)
+        path = self._pgroot / database_server.LOCK.name
+        database_server.ensure_lock_file(path)
+        self._lock = database_server.take_lock(path)
 
     def start(self) -> None:
+        from apps.backup.errors import BackupError
         from apps.installer import database_server
 
         if self._lock is None:
             raise database_server.DatabaseStartError("database")
-        removed = database_server.remove_stale_initdb(database_server.PGROOT)
+        removed = database_server.remove_stale_initdb(self._pgroot)
         if removed:
             print(f"brievie entry: {removed} interrupted initdb removed", flush=True)
-        if not os.path.lexists(database_server.PGDATA / "PG_VERSION"):
+        pgdata = self._pgroot / database_server.PGDATA.relative_to(database_server.PGROOT)
+        if not os.path.lexists(pgdata / "PG_VERSION"):
             print("brievie entry: a new database cluster is made", flush=True)
-            database_server.initdb(database_server.PGROOT, run_as_postgres)
+            if self._initdb is None:
+                database_server.initdb(self._pgroot, run_as_postgres)
+            else:
+                self._initdb(self._pgroot)
+        owner = self._marker_owner or database_server.MARKER_OWNER
+        try:
+            database_server.write_marker(self._config, owner=owner)
+        except (BackupError, OSError):
+            # Without it, a later empty volume would look like a fresh install.
+            raise database_server.DatabaseStartError("database") from None
         descriptor, self._lock = self._lock, None
         # Known before it starts, so a stop signal while it waits stops it.
-        self._server = database_server.StartStepServer(lock_descriptor=descriptor)
+        if self._server_factory is None:
+            self._server = database_server.StartStepServer(lock_descriptor=descriptor)
+        else:
+            self._server = self._server_factory(descriptor)
         self._server.__enter__()
 
     def stop(self) -> None:
@@ -1634,10 +1680,17 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
         print(f"brievie entry: stopped by {type(error).__name__}", file=sys.stderr)
         if argv:
             return 1
-        with contextlib.suppress(Exception):
-            steps.write_state(f"{start_state.FAILED}entry")
-        print("brievie entry: failed:entry; no service starts", file=sys.stderr)
-        steps.idle()
+        try:
+            # The start step is over (undone on the way out): a stop from here on, before
+            # `idle` installs its own, ends PID 1 quietly rather than with a traceback.
+            quiet_stop()
+            with contextlib.suppress(Exception):
+                steps.write_state(f"{start_state.FAILED}entry")
+            print("brievie entry: failed:entry; no service starts", file=sys.stderr)
+            steps.idle()
+        except StopRequested:
+            # A stop that reached the start step's handler just before `quiet_stop`.
+            return 0
         return 1
 
 

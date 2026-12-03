@@ -2094,6 +2094,10 @@ msgstr "The scan folder does not work: BRIEVIE_SCAN_GID must be the number of a 
 msgid "De oude kopieën van de sleutels zijn gewist. Je kunt de vier regels met /legacy-keys uit het compose-bestand halen en daarna de volumes secrets-api, secrets-keeper, secrets-init en secrets-intake verwijderen."
 msgstr "The old copies of the keys have been wiped. You can take the four lines with /legacy-keys out of the compose file and then remove the volumes secrets-api, secrets-keeper, secrets-init and secrets-intake."
 
+#: apps/installer/entry.py
+msgid "Let op: de database staat op een netwerkschijf (NFS of SMB). PostgreSQL werkt daar niet goed, en twee servers zien daar misschien niet dat de ander al draait. Zet de database liever op een schijf van deze computer."
+msgstr "Note: the database is on a network disk (NFS or SMB). PostgreSQL does not work well there, and two servers may not see there that the other one is already running. Better put the database on a disk of this computer."
+
 #: apps/installer/init_secrets.py
 msgid "Er zijn al gegevens, maar de sleutels ontbreken. Zet het volume 'secrets' terug, of zet de sleutels van je herstelblad terug met 'init_secrets --import'. Er is niets veranderd."
 msgstr "There is already data, but the keys are missing. Put the 'secrets' volume back, or restore the keys of your recovery sheet with 'init_secrets --import'. Nothing has changed."

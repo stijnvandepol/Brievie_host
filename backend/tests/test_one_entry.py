@@ -13,6 +13,7 @@ import signal
 import stat
 import subprocess
 import sys
+import threading
 import time
 from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
@@ -1878,6 +1879,85 @@ def test_a_one_off_keeps_the_default_signals() -> None:
     assert signal.getsignal(signal.SIGTERM) is before
 
 
+def _real_phase(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> None:
+    """`run_as` forks and execs `argv` itself (no s6-applyuidgid outside the image)."""
+
+    def phase_command(
+        process: str, _argv: Sequence[str], _environ: Mapping[str, str], **_options: object
+    ) -> tuple[list[str], dict[str, str]]:
+        return argv, {"PATH": "/usr/bin:/bin"}
+
+    monkeypatch.setattr(entry, "phase_command", phase_command)
+
+
+@pytest.mark.skipif(not Path("/proc/self/status").exists(), reason="Linux reads the mask")
+def test_a_phase_does_not_inherit_the_held_back_stop_signals(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    out = tmp_path / "status"
+    _real_phase(monkeypatch, ["/bin/sh", "-c", f"grep SigBlk /proc/self/status > {out}"])
+    before = signal.pthread_sigmask(signal.SIG_BLOCK, set())
+    assert entry.run_as("init", ["x"], ENVIRON) == 0
+    blocked = int(out.read_text().split()[1], 16)
+    for number in (signal.SIGTERM, signal.SIGINT):
+        assert not blocked & (1 << (number - 1))
+    assert signal.pthread_sigmask(signal.SIG_BLOCK, set()) == before
+    assert not entry.PHASE_CHILDREN
+
+
+def test_sigterm_during_a_real_phase_ends_and_reaps_it(monkeypatch: pytest.MonkeyPatch) -> None:
+    _real_phase(monkeypatch, ["/bin/sleep", "30"])
+    recorder = Recorder()
+    seen: list[set[int]] = []
+    main_thread = threading.main_thread().ident
+    assert main_thread is not None
+
+    def docker_stop() -> None:
+        seen.append(set(entry.PHASE_CHILDREN))
+        # To the waiting thread, as Docker's SIGTERM reaches the single-threaded PID 1.
+        signal.pthread_kill(main_thread, signal.SIGTERM)
+
+    def check(environ: Mapping[str, str]) -> str:
+        recorder.calls.append("check")
+        timer = threading.Timer(0.5, docker_stop)
+        timer.start()
+        try:
+            entry.run_as("init", ["x"], environ)
+        finally:
+            timer.cancel()
+        return "outcome:fresh"
+
+    steps = dataclasses.replace(recorder.steps(), check=check)
+    started = time.monotonic()
+    assert entry.main([], ENVIRON, steps) == 0
+    assert time.monotonic() - started < 10
+    assert len(seen) == 1
+    assert len(seen[0]) == 1
+    for child in seen[0]:
+        with pytest.raises(ChildProcessError):
+            os.waitpid(child, os.WNOHANG)  # reaped
+    assert not entry.PHASE_CHILDREN
+    assert recorder.calls.count("stop_server") == 1
+    assert "drop_capabilities" not in recorder.calls
+
+
+def test_a_stop_after_an_unexpected_error_exits_quietly() -> None:
+    recorder = Recorder()
+
+    def broken(environ: Mapping[str, str]) -> str:
+        raise OSError("the state file could not be prepared")
+
+    def write_state(word: str) -> None:
+        recorder.calls.append("write_state")
+        _raise_sigterm()
+
+    steps = dataclasses.replace(recorder.steps(), check=broken, write_state=write_state)
+    with pytest.raises(SystemExit) as stopped:
+        entry.main([], ENVIRON, steps)
+    assert stopped.value.code == 0
+    assert "idle" not in recorder.calls
+
+
 def test_exception_stops_server_then_idles() -> None:
     recorder = Recorder()
 
@@ -2027,8 +2107,7 @@ def test_a_stop_that_fails_is_a_database_failure() -> None:
 
 
 def test_whether_brievie_data_exists_is_read_before_the_key_step() -> None:
-    """The key step writes the installation id on a first start; read after it, every fresh
-    install would look like lost data (`database_missing`)."""
+    """Sampled once, before anything of the start is written."""
     recorder = Recorder(has_data=True)
     entry.main([], ENVIRON, recorder.steps())
     assert recorder.calls.index("brievie_data") < recorder.calls.index("key_step")
@@ -2042,48 +2121,166 @@ def _data_places(tmp_path: Path) -> tuple[Path, Path, Path]:
     return config, documents, pgroot
 
 
-def test_brievie_data_is_an_installation_id_or_a_document(tmp_path: Path) -> None:
-    config, documents, pgroot = _data_places(tmp_path)
+def _data(config: Path, documents: Path) -> bool:
+    return entry.brievie_data_exists(config=config, documents=documents)
 
-    def judge() -> bool:
-        return entry.brievie_data_exists(config=config, documents=documents, pgroot=pgroot)
 
-    assert judge() is False
+def test_brievie_data_is_the_marker_or_a_document_never_the_keys(tmp_path: Path) -> None:
+    config, documents, _pgroot = _data_places(tmp_path)
+    (config / "installation-id").write_text("ab" * 16 + "\n")
+    assert _data(config, documents) is False  # the key step's id alone is no lost database
     (documents / "ab").mkdir()
-    assert judge() is False  # an empty folder is no letter
+    assert _data(config, documents) is False  # an empty folder is no letter
     (documents / "ab" / "page-1.sealed").write_bytes(b"sealed")
-    assert judge() is True
+    assert _data(config, documents) is True
     (documents / "ab" / "page-1.sealed").unlink()
-    (config / "installation-id").write_text("ab" * 16 + "\n")
-    assert judge() is True
+    (config / database_server.MARKER).write_text("18\n")
+    assert _data(config, documents) is True
 
 
-def test_an_interrupted_first_initdb_is_no_lost_database(tmp_path: Path) -> None:
-    """S 6.1: a stop during the first `initdb` leaves `18/docker.initdb-*`; the next start
-    removes it and starts again. The installation id that first start wrote is then no sign of
-    lost data; a letter still is."""
-    config, documents, pgroot = _data_places(tmp_path)
-    (config / "installation-id").write_text("ab" * 16 + "\n")
-    (pgroot / "18" / "docker.initdb-0123abcd").mkdir(parents=True)
-
-    def judge() -> bool:
-        return entry.brievie_data_exists(config=config, documents=documents, pgroot=pgroot)
-
-    assert judge() is False
-    (documents / "page-1.sealed").write_bytes(b"sealed")
-    assert judge() is True
+def test_the_judgement_of_brievie_data_is_pure() -> None:
+    judge = database_server.has_brievie_data
+    assert judge(marker=False, documents=False) is False
+    assert judge(marker=True, documents=False) is True
+    assert judge(marker=False, documents=True) is True
 
 
 def test_an_unreadable_documents_tree_counts_as_data(tmp_path: Path) -> None:
-    config, documents, pgroot = _data_places(tmp_path)
+    config, documents, _pgroot = _data_places(tmp_path)
     (documents / "ab").mkdir()
     (documents / "ab").chmod(0)
     try:
         if os.access(documents / "ab", os.R_OK):
             pytest.skip("root reads everything")
-        assert entry.brievie_data_exists(config=config, documents=documents, pgroot=pgroot)
+        assert _data(config, documents)
     finally:
         (documents / "ab").chmod(0o700)
+
+
+# --- the marker of a cluster on a start (one container S 6.1) ------------------------------
+
+
+class FakeServer:
+    """The start-step server: started, and stopped by closing the lock it was handed."""
+
+    def __init__(self, descriptor: int) -> None:
+        self.descriptor = descriptor
+
+    def __enter__(self) -> "FakeServer":
+        return self
+
+    def stop(self) -> None:
+        os.close(self.descriptor)
+
+
+def _made_cluster(root: Path) -> None:
+    pgdata = root / "18" / "docker"
+    pgdata.mkdir(parents=True, mode=0o700)
+    pgdata.chmod(0o700)
+    (pgdata / "PG_VERSION").write_text("18\n")
+
+
+def _failed_initdb(root: Path) -> None:
+    raise database_server.DatabaseStartError("database")
+
+
+def _start_step(
+    tmp_path: Path, initdb: Callable[[Path], None] = _made_cluster
+) -> entry.StartStepDatabase:
+    database = entry.StartStepDatabase(
+        pgroot=tmp_path / "pg",
+        config=tmp_path / "config",
+        initdb=initdb,
+        marker_owner=OWNER,
+        server=FakeServer,
+    )
+    database._lock = os.open(tmp_path / "lock", os.O_RDWR | os.O_CREAT, 0o600)
+    return database
+
+
+def _run_start(database: entry.StartStepDatabase) -> None:
+    try:
+        database.start()
+    finally:
+        database.stop()
+
+
+def _judge(tmp_path: Path, *, writable: bool = True) -> str:
+    return database_server.judge_volume(
+        tmp_path / "pg",
+        has_brievie_data=_data(tmp_path / "config", tmp_path / "documents"),
+        is_mount=lambda _path: True,
+        writable=lambda _path: writable,
+        uid=os.getuid(),
+    )
+
+
+def _first_start_wrote_its_keys(tmp_path: Path) -> None:
+    _data_places(tmp_path)
+    (tmp_path / "config" / "installation-id").write_text("ab" * 16 + "\n")
+
+
+def test_a_refused_first_start_starts_again_on_the_same_files(tmp_path: Path) -> None:
+    """A first start refused `pgdata_read_only` wrote its keys and installation id, no
+    cluster; the next start on the same files makes the cluster and is no lost database."""
+    _first_start_wrote_its_keys(tmp_path)
+    assert _judge(tmp_path, writable=False) == "pgdata_read_only"
+    assert _judge(tmp_path) == ""
+    _run_start(_start_step(tmp_path))
+    assert (tmp_path / "pg" / "18" / "docker" / "PG_VERSION").exists()
+    assert (tmp_path / "config" / database_server.MARKER).exists()
+    assert _judge(tmp_path) == ""
+
+
+def test_a_first_initdb_that_failed_starts_again_on_the_same_files(tmp_path: Path) -> None:
+    """`failed:database` before the temporary directory: no marker, so the next start is a
+    first start again."""
+    _first_start_wrote_its_keys(tmp_path)
+    with pytest.raises(database_server.DatabaseStartError):
+        _run_start(_start_step(tmp_path, _failed_initdb))
+    assert not (tmp_path / "config" / database_server.MARKER).exists()
+    assert _judge(tmp_path) == ""
+    _run_start(_start_step(tmp_path))
+    assert (tmp_path / "config" / database_server.MARKER).exists()
+
+
+def test_the_marker_next_to_an_empty_volume_is_a_lost_database(tmp_path: Path) -> None:
+    _first_start_wrote_its_keys(tmp_path)
+    (tmp_path / "config" / database_server.MARKER).write_text("18\n")
+    assert _judge(tmp_path) == "database_missing"
+
+
+def test_a_letter_without_the_marker_next_to_an_empty_volume_is_a_lost_database(
+    tmp_path: Path,
+) -> None:
+    _data_places(tmp_path)
+    (tmp_path / "documents" / "page-1.sealed").write_bytes(b"sealed")
+    assert _judge(tmp_path) == "database_missing"
+
+
+def test_a_cluster_of_before_the_marker_gets_it_on_its_first_good_start(tmp_path: Path) -> None:
+    _first_start_wrote_its_keys(tmp_path)
+    _made_cluster(tmp_path / "pg")
+
+    def no_initdb(root: Path) -> None:
+        raise AssertionError("an existing cluster is never made again")
+
+    _run_start(_start_step(tmp_path, no_initdb))
+    marker = tmp_path / "config" / database_server.MARKER
+    assert marker.read_text() == "18\n"
+    assert stat.S_IMODE(marker.lstat().st_mode) == 0o400
+    assert [p.name for p in (tmp_path / "config").iterdir() if p.name.startswith(".")] == []
+    _run_start(_start_step(tmp_path, no_initdb))  # there already: left as it is
+    assert marker.read_text() == "18\n"
+
+
+def test_a_marker_that_cannot_be_written_stops_the_start(tmp_path: Path) -> None:
+    _data_places(tmp_path)
+    (tmp_path / "config").rmdir()
+    (tmp_path / "config").symlink_to(tmp_path / "documents")
+    with pytest.raises(database_server.DatabaseStartError):
+        _run_start(_start_step(tmp_path))
+    assert list((tmp_path / "documents").iterdir()) == []
 
 
 def test_the_database_refusals_have_their_sentences(capsys: pytest.CaptureFixture[str]) -> None:
