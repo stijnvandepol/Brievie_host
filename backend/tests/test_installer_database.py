@@ -215,3 +215,61 @@ def test_the_session_is_quiet_before_a_password_is_sent() -> None:
     password = [i for i, text in enumerate(fake.statements) if "PASSWORD" in text]
     assert quiet
     assert quiet[0] < password[0]
+
+
+# --- form `one`: no password statement (S 5.6) ---
+
+
+class _Recording:
+    """A connection that records every statement; `existing` names the roles and the
+    database the server already has."""
+
+    def __init__(self, existing: frozenset[str]) -> None:
+        self.existing = existing
+        self.statements: list[str] = []
+
+    def __enter__(self) -> "_Recording":
+        return self
+
+    def __exit__(self, *args: object) -> None:
+        return None
+
+    def execute(self, statement: object, params: list[str] | None = None) -> "_Recording":
+        text = statement.as_string() if isinstance(statement, sql.Composable) else str(statement)
+        self.statements.append(text)
+        self._found = bool(params) and params is not None and params[0] in self.existing
+        return self
+
+    def fetchone(self) -> tuple[int] | None:
+        return (1,) if self._found else None
+
+    _found: bool = False
+
+
+def _alter_role_statements(recording: _Recording) -> list[str]:
+    return [text for text in recording.statements if text.startswith("ALTER ROLE")]
+
+
+def test_roles_without_password_statement() -> None:
+    names = Names()
+    roles = frozenset({names.owner, names.app, names.backup, names.database})
+    existing = _Recording(roles)
+    ensure_roles_and_database(lambda _name: existing, None)  # type: ignore[arg-type,return-value]
+    assert len(_alter_role_statements(existing)) == 3
+    assert not any("PASSWORD" in text for text in existing.statements)
+
+    fresh = _Recording(frozenset())
+    ensure_roles_and_database(lambda _name: fresh, None)  # type: ignore[arg-type,return-value]
+    altered = _alter_role_statements(fresh)
+    assert len(altered) == 3
+    assert all(text.endswith("PASSWORD NULL") for text in altered)
+    assert not any("PASSWORD '" in text for text in fresh.statements)
+
+
+def test_a_new_role_gets_a_password_null_only_when_it_is_new() -> None:
+    names = Names()
+    partly = _Recording(frozenset({names.owner, names.app}))
+    ensure_roles_and_database(lambda _name: partly, None)  # type: ignore[arg-type,return-value]
+    with_null = [text for text in _alter_role_statements(partly) if "PASSWORD NULL" in text]
+    assert len(with_null) == 1
+    assert names.backup in with_null[0].replace('"', "")
