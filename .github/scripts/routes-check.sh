@@ -20,6 +20,8 @@
 #                                the two-container form (spec S 4): no TCP listener but 8080 and
 #                                8443; only Caddy's uid opens the api's socket; a request from
 #                                inside through Caddy is public; PostgreSQL publishes nothing
+#   routes-check.sh isolation-one
+#                                the same for the one-container form: one service, 8443 only
 #
 # Needs COMPOSE, PUBLIC_HOST (the public name the stack serves), VPN_HOST and RUNNER_TEMP.
 # The two-container form sets CADDY_EXEC and API_EXEC (how to run a command as Caddy and as
@@ -463,6 +465,20 @@ for target, source in tries:
 print("From inside through Caddy, with a forged route:", seen)
 assert seen and set(seen.values()) == {"pair_at_home"}, seen
 PY
+	if [ "${FORM:-two}" = one ]; then
+		# 4. One container: no other service, and only Caddy's HTTPS port is published.
+		$COMPOSE config --format json >"$work/config.json"
+		python3 - "$work/config.json" <<'PY'
+import json, sys
+config = json.load(open(sys.argv[1]))
+assert list(config["services"]) == ["brievie"], list(config["services"])
+published = [p for s in config["services"].values() for p in s.get("ports") or []]
+assert sorted(int(p["target"]) for p in published) == [8443], published
+print("One container: no postgres service; published: 8443 only.")
+PY
+		echo "Isolation (one container): only 8080/8443, the socket for Caddy only, inside is public."
+		return
+	fi
 	# 4. PostgreSQL publishes nothing and is only on the internal network; only Caddy's two
 	#    ports are published.
 	$COMPOSE config --format json >"$work/config.json"
@@ -484,11 +500,12 @@ case ${1:-} in
 caddy) check_caddy ;;
 isolation) check_isolation ;;
 isolation-two) check_isolation_two ;;
+isolation-one) FORM=one check_isolation_two ;;
 oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
 *)
-	echo "usage: routes-check.sh caddy|listeners|isolation|isolation-two|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
 	exit 2
 	;;
 esac

@@ -155,7 +155,9 @@ check_nothing_leaks() {
 two_read_values() {
 	local container=$1
 	: >"$work/values"
-	for name in $vault_files; do
+	# Whatever the vault holds: eight files in the two-container form, the four of a fresh
+	# install in the one-container form (the database passwords are not made there).
+	for name in $(docker exec "$container" ls /vault); do
 		value=$(docker exec "$container" cat "/vault/$name")
 		echo "::add-mask::$value"
 		printf '%s\n' "$value" >>"$work/values"

@@ -570,7 +570,7 @@ jobs:
   # The two-container form (plan T1, T3): the image lints and builds, and a start that must
   # refuse makes nothing. Since plan T6 the running process model (capabilities, uids and
   # groups per process, keys, the read-only root, a stop) is checked on the real services of
-  # the compose stack, in two-stack.
+  # the compose stack, in one-stack.
   two-proof:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
@@ -597,7 +597,7 @@ jobs:
             --tag brievie/brievie:ci .
       # Starts of the image with the options of the user's file (two-check.sh
       # start_like_the_file) that must refuse before any key is made. The running process
-      # model of T1 and T3 is checked on the real services in two-stack (plan T6).
+      # model of T1 and T3 is checked on the real services in one-stack (plan T6).
       - name: Never a key over existing data (database without vault; no pgdata mount)
         run: .github/scripts/two-check.sh refusals brievie/brievie:ci
       # Plan T4: volumes of the old form (uid 10001) get each process's owner; a pass that
@@ -631,12 +631,14 @@ jobs:
           done
           docker network rm two-owners || true
 
-  # The two-container form as a user starts it (plan T6; two-proof's process checks moved
-  # here): the file of spec S 8 with the image of this commit, nothing else beside it. The
-  # same assertions as compose-stack about the routes and the recovery sheet, plus the
-  # process table, the keys and environments per process, the api's socket for Caddy alone
-  # and a restart that makes no new key.
-  two-stack:
+  # The one-container form as a user starts it (one-container plan, Task 6; was two-stack):
+  # the file of spec S 12.1 (deploy/brievie/ci.one.yml until Task 11 replaces the user's
+  # file) with the image of this commit, nothing else beside it. The same assertions as
+  # compose-stack about the routes and the recovery sheet, plus the process table (postgres
+  # included), the keys and environments per process, the database (no TCP, the socket for
+  # group db, peer per uid, modes), the api's socket for Caddy alone and a restart that
+  # makes no new key.
+  one-stack:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 40
@@ -644,7 +646,7 @@ jobs:
       run:
         shell: bash
     env:
-      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      COMPOSE: docker compose -f deploy/brievie/ci.one.yml
       BRIEVIE_HOSTNAME: localhost
       BRIEVIE_VPN_HOSTNAME: vpn.example.test
       BRIEVIE_PUBLIC_HOSTNAME: brievie.example.test
@@ -655,12 +657,12 @@ jobs:
       # routes-check.sh in this form: Caddy on 8443 inside, commands as Caddy and as the api
       # through run-as (each with that process's own environment).
       CADDY_LISTEN: ":8443"
-      CADDY_EXEC: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml exec -T brievie /app/deploy/brievie/run-as caddy
-      API_EXEC: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml exec -T brievie /app/deploy/brievie/run-as api
+      CADDY_EXEC: docker compose -f deploy/brievie/ci.one.yml exec -T brievie /app/deploy/brievie/run-as caddy
+      API_EXEC: docker compose -f deploy/brievie/ci.one.yml exec -T brievie /app/deploy/brievie/run-as api
       # Two planted values (the setup token, a back-up password; ci.override.yml passes them):
-      # two-check.sh asserts each reaches only its own process (the api, the keeper).
-      PLANTED_TOKEN: two-stack-planted-setup-token-0123
-      PLANTED_REST_PASSWORD: two-stack-planted-rest-password-0123
+      # one-check.sh asserts each reaches only its own process (the api, the keeper).
+      PLANTED_TOKEN: one-stack-planted-setup-token-0123
+      PLANTED_REST_PASSWORD: one-stack-planted-rest-password-0123
     steps:
       - name: Only on a GitHub-hosted runner
         run: test "$RUNNER_ENVIRONMENT" = github-hosted
@@ -673,14 +675,14 @@ jobs:
           docker build --file deploy/Dockerfile --tag brievie/backend:ci .
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
             --tag brievie/brievie:ci .
-      # PostgreSQL restarts until the brievie container wrote its password (spec S 3.8), so
-      # the job waits for brievie's own health check (two-check.sh healthy).
+      # The job waits for brievie's own health check (one-check.sh healthy): `ready` and the api
+      # answers through its socket.
       - name: Start from the compose file alone
         run: |
           set -euo pipefail
           test ! -e deploy/.env
           $COMPOSE up -d
-          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
       - name: The API answers through Caddy and reports the version
         run: |
           set -euo pipefail
@@ -703,10 +705,10 @@ jobs:
           # Measured, for the report: where the http port sends a browser.
           curl --silent --show-error --output /dev/null --write-out 'http redirect: %{http_code} %{redirect_url}\n' \
             http://localhost/ || true
-      - name: The vault, no secret anywhere, and only PostgreSQL and brievie run
+      - name: The vault, no secret anywhere, and one container runs
         run: |
           set -euo pipefail
-          test "$($COMPOSE ps --status running --services | sort | tr '\n' ' ')" = "brievie postgres "
+          test "$($COMPOSE ps --status running --services)" = brievie
           .github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"
       - name: A server admin gets the recovery sheet through the web, with the master key
         run: |
@@ -722,11 +724,11 @@ jobs:
           .github/scripts/routes-check.sh caddy
           .github/scripts/routes-check.sh listeners
           .github/scripts/routes-check.sh session "$RUNNER_TEMP/jar"
-          .github/scripts/routes-check.sh isolation-two
-      - name: The documents tree is shared by its writers and the keeper only
-        run: .github/scripts/two-check.sh stack "$($COMPOSE ps -q brievie)"
-      - name: The process table, the keys and environments per process, the parser, a stop and a second start
-        run: .github/scripts/two-check.sh proof "$($COMPOSE ps -q brievie)"
+          .github/scripts/routes-check.sh isolation-one
+      - name: The documents tree, and the database (no TCP, the socket for group db only, peer per uid, modes)
+        run: .github/scripts/one-check.sh stack "$($COMPOSE ps -q brievie)"
+      - name: The process table, the keys and environments per process, the parser, a stop and a second start (postgres last)
+        run: .github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"
       - name: A restart makes no new secret and the server still answers
         run: |
           set -euo pipefail
@@ -734,7 +736,7 @@ jobs:
           before=$(digest)
           $COMPOSE down
           $COMPOSE up -d
-          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(digest)" = "$before"
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
             https://localhost/api/v1/health
@@ -746,9 +748,9 @@ jobs:
         run: |
           set -euo pipefail
           $COMPOSE up -d
-          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as caddy sh -c 'echo "$BRIEVIE_TRUSTED_PROXIES"')" = 192.0.2.10/32
-          .github/scripts/routes-check.sh isolation-two
+          .github/scripts/routes-check.sh isolation-one
       - name: Container state on failure
         if: failure()
         # The log without the line of the installation code (none is printed here: the token
@@ -760,8 +762,8 @@ jobs:
         if: always()
         run: $COMPOSE down --volumes || true
 
-  # The oldest Docker Compose we promise (S 4.13) on the two-container file (plan T6).
-  two-oldest:
+  # The oldest Docker Compose we promise (S 4.13) on the one-container file (Task 6; was two-oldest).
+  one-oldest:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 30
@@ -769,7 +771,7 @@ jobs:
       run:
         shell: bash
     env:
-      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      COMPOSE: docker compose -f deploy/brievie/ci.one.yml
       BRIEVIE_HOSTNAME: localhost
       # Raise this (and DECISIONS.md) when a feature of the file needs a newer Compose.
       OLDEST_COMPOSE: v2.20.2
@@ -800,25 +802,24 @@ jobs:
       - name: The file is valid and the old Compose has no warning about it
         run: |
           set -euo pipefail
-          docker compose -f deploy/brievie/docker-compose.yml config --quiet 2> "$RUNNER_TEMP/warnings.txt"
-          $COMPOSE config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
+          $COMPOSE config --quiet 2> "$RUNNER_TEMP/warnings.txt"
           cat "$RUNNER_TEMP/warnings.txt"
           test ! -s "$RUNNER_TEMP/warnings.txt"
       - name: Start and answer
         run: |
           set -euo pipefail
           $COMPOSE up -d
-          .github/scripts/two-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
             https://localhost/api/v1/health
       # No token planted here: as a user does, the installation code is read from the log,
       # where it is printed once (only the count is shown).
       - name: The installation code is printed once
         run: test "$($COMPOSE logs brievie | grep -c Installatiecode)" = 1
-      - name: The old Compose gives the services their minute to stop
+      - name: The old Compose gives the stop its 100 seconds
         run: |
           set -euo pipefail
-          test "$(docker inspect --format '{{.Config.StopTimeout}}' "$($COMPOSE ps -q brievie)")" = 70
+          test "$(docker inspect --format '{{.Config.StopTimeout}}' "$($COMPOSE ps -q brievie)")" = 100
           $COMPOSE stop brievie
           test "$(docker inspect --format '{{.State.ExitCode}}' "$($COMPOSE ps -aq brievie)")" = 0
       - name: Container state on failure

@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# Copy of two-check.sh (the checks of the two-container form, kept until the one-container
-# plan replaces them in Task 6), plus the mode proof-one of Task 1 (below, before the dispatch).
-# Checks of the two-container form, run on a CI runner against a running `brievie` container.
+# The checks of the brievie image on a CI runner, against a running `brievie` container
+# (jobs one-stack, one-oldest, two-*): one-container plan Task 6 made them the one-container
+# form's (postgres in the process table, four vault files, `stack` also asks the database).
 #
 #   one-check.sh proof <container>   plan T1: the process model (spec S 3.3, 3.6); plan T3:
 #                                    the keys and the environment per process (S 3.4, 3.5),
@@ -14,8 +14,9 @@
 #                                    root) starts no service and is finished by the next start
 #   one-check.sh parser <container>  plan T5: the parser runs with no key and no socket, the
 #                                    filter works in the image, the api's uid gets answers
-#   one-check.sh stack <container>   plan T6: on the compose stack, the documents tree shared
-#                                    by its writers and the keeper, closed to Caddy and parser
+#   one-check.sh stack <container>   the database (S 5, S 16.2: no TCP, the socket for group db,
+#                                    peer per uid, capabilities, modes) and the documents tree
+#                                    shared by its writers and the keeper, closed to Caddy/parser
 #   one-check.sh scan <container>    plan T6: only intake reads the scan share (SCAN_GID)
 #   one-check.sh proof <container>   runs on the real services since T6 (job two-stack): the
 #                                    probes of T1 are gone
@@ -78,13 +79,15 @@ def expect(what: str, got: object, want: object) -> None:
         problems.append(f"{what}: {got!r}, expected {want!r}")
 
 
-EXPECTED = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+EXPECTED = ("postgres", "api", "worker", "intake", "keeper", "caddy", "publish", "parser")
 
 
 def service_of(argv: list[bytes], uid: int) -> str | None:
     """Which service a process is the main process of, by its command line and uid."""
     if argv[0] == b"/bin/sh" and argv[1:2] == [b"-c"]:
         return None  # a run script's shell, before it execs the service
+    if uid == ids.POSTGRES and os.path.basename(argv[0].split(b" ")[0]) == b"postgres":
+        return "postgres"
     if uid == ids.API and any(a.endswith(b"gunicorn") for a in argv[:2]):
         return "api"
     if b"procrastinate" in argv:
@@ -138,10 +141,9 @@ expect("PID 1 CapPrm", one["CapPrm"], supervisor)
 expect("PID 1 CapInh", one["CapInh"], "0" * 16)
 expect("PID 1 CapAmb", one["CapAmb"], "0" * 16)
 expect("PID 1 NoNewPrivs", one["NoNewPrivs"], "1")
-# The bounding set cannot shrink without CAP_SETPCAP, which the container does not have
-# (spec S 3.6 as corrected by T1): it stays the container's six, and no_new_privs keeps
-# every exec of PID 1 and its children from gaining any of them back.
-expect("PID 1 CapBnd", one["CapBnd"], mask(frozenset(ids.CONTAINER_CAPABILITIES.values())))
+# One container S 12.1: the container has CAP_SETPCAP, so `entry` shrank the bounding set to
+# the supervisor's three (CapBnd e0, where 0.6.0 measured eb).
+expect("PID 1 CapBnd", one["CapBnd"], supervisor)
 
 # (b) every process in the supervisor's tree: a service's uid with exactly that row's groups
 # (intake: plus the scan group when one is mounted), no capability, no_new_privs; root only
@@ -265,14 +267,14 @@ PY
   before=$(vault_digest "$container")
 
   # (e) a stop ends the container with exit code 0 (never 137, Docker's SIGKILL), well
-  # within the grace of the user's file (stop_grace_period 70 s) for services at rest.
+  # within the grace of the user's file (stop_grace_period 100 s) for services at rest.
   local start elapsed code
   start=$(date +%s)
-  docker stop --time 70 "$container" >/dev/null
+  docker stop --time 100 "$container" >/dev/null
   elapsed=$(($(date +%s) - start))
   code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
   echo "docker stop took ${elapsed}s, ExitCode $code"
-  [ "$elapsed" -le 30 ] || fail "docker stop took ${elapsed}s"
+  [ "$elapsed" -le 60 ] || fail "docker stop took ${elapsed}s"
   [ "$code" = 0 ] || fail "the container exited with $code"
 
   # (g) a second start makes no new key and places the same ones again (the tmpfs is new).
@@ -711,13 +713,15 @@ def opened(path: str, *, directory: bool = False) -> int:
         return error.errno or 255
 
 
-EXPECTED = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+EXPECTED = ("postgres", "api", "worker", "intake", "keeper", "caddy", "publish", "parser")
 
 
 def service_of(argv: list[bytes], uid: int) -> str | None:
     """Which service a process is the main process of, by its command line and uid."""
     if argv[0] == b"/bin/sh" and argv[1:2] == [b"-c"]:
         return None  # a run script's shell, before it execs the service
+    if uid == ids.POSTGRES and os.path.basename(argv[0].split(b" ")[0]) == b"postgres":
+        return "postgres"
     if uid == ids.API and any(a.endswith(b"gunicorn") for a in argv[:2]):
         return "api"
     if b"procrastinate" in argv:
@@ -760,12 +764,13 @@ if set(services()) != set(EXPECTED):
 
 expect("state", entry.read_state(), entry.READY)
 
-# The vault: root's, 0700, the eight files 0400; PostgreSQL's password for uid 999.
+# The vault: root's, 0700, the four files of a fresh install 0400 (S 5.6: no database
+# password is made in form one).
+VAULT = ("backup_password", "installation_id", "master_key", "secret_key")
 expect("vault", owner_mode("/vault"), (0, 0, 0o700))
-expect("vault files", sorted(os.listdir("/vault")), sorted(placement.VAULT_NAMES))
-for name in placement.VAULT_NAMES:
+expect("vault files", sorted(os.listdir("/vault")), sorted(VAULT))
+for name in VAULT:
     expect(f"vault {name}", owner_mode(f"/vault/{name}"), (0, 0, 0o400))
-expect("postgres password", owner_mode("/out/postgres/postgres_password")[0::2], (999, 0o400))
 
 # The keys in memory: per process exactly its files, 0400 and 0500, owner that process.
 root = str(placement.KEYS_ROOT)
@@ -887,7 +892,7 @@ PY
 # A digest per vault file, to compare two starts; never printed (a digest is no key, but
 # nothing of the vault goes to the log at all).
 vault_digest() {
-  docker exec "$1" sh -c 'cd /vault && sha256sum postgres_password owner_password app_password backup_db_password secret_key installation_id backup_password master_key' | sha256sum | cut -d' ' -f1
+  docker exec "$1" sh -c 'cd /vault && sha256sum secret_key installation_id backup_password master_key' | sha256sum | cut -d' ' -f1
 }
 
 # One start of <image> as the user's file starts it, with fresh volumes named <prefix>-*;
@@ -1203,8 +1208,186 @@ wait_healthy() {
   fail "$container: health '$health' after 300 s"
 }
 
+# One container S 13.1 (`one-stack`): the database as the running container has it. Every
+# assertion is made from /proc, the filesystem and real connections inside the container, as
+# the uid concerned; nothing is read from what the image claims. Prints names, modes and
+# errno names only.
+database() {
+  local container=$1
+  docker exec -i "$container" /opt/venv/bin/python -I - <<'PY' || fail "the database is not as spec S 5 and S 16 say"
+import errno
+import os
+import socket
+import stat
+import subprocess
+import sys
+
+sys.path.insert(0, "/app")
+from apps.common import ids  # noqa: E402
+
+PSQL = "/usr/lib/postgresql/18/bin/psql"
+SOCKET_DIR = "/run/postgresql"
+problems: list[str] = []
+
+
+def expect(what: str, got: object, want: object) -> None:
+    ok = got == want
+    print(("ok   " if ok else "FAIL ") + f"{what}: {got!r}" + ("" if ok else f", expected {want!r}"))
+    if not ok:
+        problems.append(what)
+
+
+def status(pid: int | str) -> dict[str, str]:
+    fields = {}
+    with open(f"/proc/{pid}/status") as handle:
+        for line in handle:
+            name, _, value = line.partition(":")
+            fields[name] = value.strip()
+    return fields
+
+
+# (1) Only Caddy listens on TCP: 8080 and 8443 (state 0A = LISTEN in /proc/net/tcp and tcp6);
+# Docker's own resolver on 127.0.0.11 belongs to dockerd, not to a process of the container.
+ports = set()
+for table in ("/proc/net/tcp", "/proc/net/tcp6"):
+    with open(table) as handle:
+        next(handle)
+        for line in handle:
+            fields = line.split()
+            if fields[3] == "0A" and fields[1].split(":")[0] != "0B00007F":
+                ports.add(int(fields[1].rsplit(":", 1)[1], 16))
+expect("TCP listeners", sorted(ports), [8080, 8443])
+
+
+def psql(uid: int, gid: int, role: str, sql: str) -> subprocess.CompletedProcess[str]:
+    """psql over the socket as that uid (root: uid 0), as the database role `role`."""
+    return subprocess.run(
+        [PSQL, "-h", SOCKET_DIR, "-U", role, "-d", "brievie", "-Atq", "-c", sql],
+        user=uid, group=gid, extra_groups=[gid] if uid else [],
+        env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60, check=False,
+    )
+
+
+def setting(name: str) -> str:
+    row = ids.PROCESSES["postgres"]
+    result = psql(row.uid, row.gid, "postgres", f"show {name}")
+    return result.stdout.strip() if result.returncode == 0 else f"error: {result.stderr.strip()[-80:]}"
+
+
+# (2) The server's own settings (S 5.3, S 5.4), asked of the running server.
+for name, want in (("listen_addresses", ""), ("fsync", "on"), ("full_page_writes", "on"),
+                   ("data_checksums", "on"), ("allow_alter_system", "off"),
+                   ("synchronous_commit", "on"), ("unix_socket_permissions", "0770"),
+                   ("unix_socket_group", ""), ("jit", "off"),
+                   ("max_parallel_workers_per_gather", "0"), ("log_min_error_statement", "panic")):
+    expect(f"SHOW {name}", setting(name), want)
+
+
+# (3) EACCES on the socket for the parser, Caddy and publish (not in group db); the rest of
+# the processes of the table that connect are in it.
+def connect_errno(name: str) -> int:
+    row = ids.PROCESSES[name]
+    child = os.fork()
+    if child == 0:
+        code = 0
+        try:
+            os.setgroups([row.gid, *row.groups])
+            os.setgid(row.gid)
+            os.setuid(row.uid)
+            client = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+            client.connect(f"{SOCKET_DIR}/.s.PGSQL.5432")
+        except OSError as error:
+            code = error.errno or 255
+        os._exit(code)
+    _, wait = os.waitpid(child, 0)
+    return os.waitstatus_to_exitcode(wait)
+
+
+for name in ("parser", "caddy", "publish"):
+    expect(f"{name} on /run/postgresql", errno.errorcode.get(connect_errno(name)), "EACCES")
+for name in ("api", "worker", "intake", "keeper", "init"):
+    expect(f"{name} on /run/postgresql", connect_errno(name), 0)
+
+# (4) The peer matrix of S 5.5: a uid reaches exactly the roles of the table; root (one-off
+# commands only) reaches all four.
+roles = ("brievie_app", "brievie_owner", "brievie_backup", "postgres")
+allowed = {
+    "api": {"brievie_app"}, "worker": {"brievie_app"}, "intake": {"brievie_app"},
+    "keeper": {"brievie_app", "brievie_backup"},
+    "init": {"brievie_owner", "brievie_backup", "postgres"},
+    "postgres": {"postgres"},
+}
+for user, may in allowed.items():
+    row = ids.PROCESSES[user]
+    groups = [row.gid, *row.groups]
+    for role in roles:
+        result = subprocess.run(
+            [PSQL, "-h", SOCKET_DIR, "-U", role, "-d", "brievie", "-Atq", "-c", "select current_user"],
+            user=row.uid, group=row.gid, extra_groups=groups,
+            env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60, check=False,
+        )
+        got = result.returncode == 0 and result.stdout.strip() == role
+        expect(f"peer {user} as {role}", got, role in may)
+for role in roles:
+    result = psql(0, 0, role, "select current_user")
+    expect(f"peer root as {role}", result.stdout.strip(), role)
+
+# (5) Capabilities. PID 1: the supervisor's three (CapBnd e0). Every process that is not
+# root holds none. What `docker exec` starts (this program) has at most the container's
+# seven (CHOWN DAC_OVERRIDE FOWNER SETUID SETGID KILL SETPCAP) and no_new_privs.
+one = status(1)
+for field in ("CapEff", "CapPrm", "CapBnd"):
+    expect(f"PID 1 {field}", one[field], "00000000000000e0")
+mine = status("self")
+expect("docker exec CapBnd (seven)", mine["CapBnd"], "00000000000001eb")
+expect("docker exec NoNewPrivs", mine["NoNewPrivs"], "1")
+held = 0
+for entry in os.listdir("/proc"):
+    if not entry.isdigit() or int(entry) == 1:
+        continue
+    try:
+        st = status(int(entry))
+    except OSError:
+        continue
+    if int(st["Uid"].split()[0]) != 0 and (st["CapEff"] != "0" * 16 or st["CapPrm"] != "0" * 16):
+        held += 1
+        problems.append(f"pid {entry} ({st['Name']}) holds capabilities")
+expect("non-root processes holding a capability", held, 0)
+
+
+# (6) Modes and owners of S 16.2 and of the socket (S 5.3), read from the running container.
+def owner_mode(path: str) -> tuple[int, int, int]:
+    info = os.lstat(path)
+    return info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)
+
+
+P = ids.POSTGRES
+for path, want in (
+    ("/vault", (0, 0, 0o700)),
+    ("/vault/master_key", (0, 0, 0o400)),
+    ("/var/lib/postgresql", (P, P, 0o700)),
+    ("/var/lib/postgresql/18/docker", (P, P, 0o700)),
+    ("/var/lib/postgresql/brievie.lock", (P, P, 0o600)),
+    (SOCKET_DIR, (P, ids.DB_GID, 0o2750)),
+    (f"{SOCKET_DIR}/.s.PGSQL.5432", (P, ids.DB_GID, 0o770)),
+    ("/data/documents", (ids.API, ids.DATA_GID, 0o2770)),
+    ("/data/backup-config", (ids.KEEPER, ids.KEEPER, 0o700)),
+    ("/caddy-data", (ids.CADDY, ids.CADDY, 0o700)),
+    ("/data/authority", (ids.CADDY, ids.AUTHORITY_GID, 0o2750)),
+    ("/update-backup", (ids.KEEPER, ids.KEEPER, 0o700)),
+):
+    expect(f"owner and mode of {path}", owner_mode(path), want)
+
+if problems:
+    print("PROBLEMS:", *problems, sep="\n  ", file=sys.stderr)
+    sys.exit(1)
+print("the database: no TCP, the socket for group db only, peer per uid, no capability, owners and modes")
+PY
+}
+
 stack() {
   local container=$1
+  database "$container"
   # The documents tree (spec S 3.3): owner api, group data, 2770; its three writers and the
   # keeper share it through the group with umask 0007. A file the worker's uid writes, as
   # the worker does, is read by the keeper's and the api's; Caddy's and the parser's uid

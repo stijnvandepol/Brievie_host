@@ -769,7 +769,7 @@ def exec_database(
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve,
     chdir: Callable[[str], None] = os.chdir,
 ) -> None:
-    """The supervised PostgreSQL (one container S 6.3): become uid 999 with no group, take
+    """The supervised PostgreSQL (one container S 6.3): become uid 999 (its own group only), take
     the volume's lock as that uid (the supervisor has no CAP_DAC_OVERRIDE), judge and clear a
     stale `postmaster.pid` and exec the postmaster with the lock descriptor left open, so the
     lock lives as long as any of its processes. A refusal says its sentence, ends with exit
@@ -799,7 +799,7 @@ def exec_database(
 
 
 def _drop_to(uid: int, gid: int) -> None:
-    os.setgroups([])
+    os.setgroups([gid])  # as s6-applyuidgid -G lists it: its own group, no other
     os.setgid(gid)
     os.setuid(uid)
 
