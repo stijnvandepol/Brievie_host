@@ -718,6 +718,7 @@ def become(
     execve: Callable[[str, list[str], dict[str, str]], None] = os.execve,
     is_mount: Callable[[str], bool] = is_mount_point,
     sentence: Callable[[], str] = scan_group_sentence,
+    database: Callable[[Mapping[str, str]], None] | None = None,
 ) -> None:
     """A run script's one step (`deploy/brievie/run-as`): replace the environment by the
     process's own (written by `entry`), then exec `argv` under its uid. A service runs only
@@ -729,7 +730,14 @@ def become(
     target: list[str] = list(IDLE)
     extra: tuple[int, ...] = ()
     current = read_state(state)
-    if process == "init":
+    if process == "postgres":
+        # The supervised server (one container S 6.4): it runs on an outcome (init-migrate
+        # still has to run) or `ready` (s6 restarts it), and idles otherwise, as every service.
+        if current.startswith(OUTCOME) or current == READY:
+            environment = environment_for("postgres", _POSTGRES_ENVIRONMENT, lists=lists)
+            (database or exec_database)(environment)
+            return
+    elif process == "init":
         # The one-shot init-migrate: only on a check that let the start go on. Otherwise it
         # ends at once (never idles: s6 would wait on it), and no service starts after it.
         if not current.startswith(OUTCOME):
@@ -750,6 +758,50 @@ def become(
                 extra = (gid,)
     full = command(process, target, extra)
     execve(full[0], full, environment)
+
+
+def exec_database(
+    environment: Mapping[str, str],
+    *,
+    drop: Callable[[int, int], None] | None = None,
+    lock: Callable[[Path], int] | None = None,
+    clear: Callable[[Path], None] | None = None,
+    execve: Callable[[str, list[str], dict[str, str]], None] = os.execve,
+    chdir: Callable[[str], None] = os.chdir,
+) -> None:
+    """The supervised PostgreSQL (one container S 6.3): become uid 999 with no group, take
+    the volume's lock as that uid (the supervisor has no CAP_DAC_OVERRIDE), judge and clear a
+    stale `postmaster.pid` and exec the postmaster with the lock descriptor left open, so the
+    lock lives as long as any of its processes. A refusal says its sentence, ends with exit
+    1 and leaves the retry to s6."""
+    from apps.installer import database_server
+
+    row = ids.PROCESSES["postgres"]
+    (drop or _drop_to)(row.uid, row.gid)
+    try:
+        # `lock` is a name only the tests replace; the open descriptor stays in this process.
+        (lock or database_server.take_lock)(database_server.LOCK)
+        (clear or database_server.clear_stale_pid_file)(database_server.PGDATA)
+    except database_server.DatabaseServerError as error:
+        say(error.code, os.environ)
+        print(f"brievie: refused:{error.code}", file=sys.stderr)
+        raise SystemExit(1) from None
+    except OSError as error:
+        print(
+            "brievie: the database lock cannot be taken "
+            f"({errno.errorcode.get(error.errno or 0, 'error')})",
+            file=sys.stderr,
+        )
+        raise SystemExit(1) from None
+    chdir("/")
+    argv = database_server.postgres_argv()
+    execve(argv[0], argv, dict(environment))
+
+
+def _drop_to(uid: int, gid: int) -> None:
+    os.setgroups([])
+    os.setgid(gid)
+    os.setuid(uid)
 
 
 def phase_command(
