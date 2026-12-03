@@ -195,7 +195,8 @@ IMAGE_NAMES = (
     "BRIEVIE_LAYOUT",
 )
 IMAGE_VALUES = {"BRIEVIE_LAYOUT": "one", "BRIEVIE_IN_CONTAINER": "1"}
-NO_FIXED = frozenset({"parser"})
+# `postgres` reads no Brievie setting and holds no key (S 5.7, S 5.2); the start adds its PGDATA.
+NO_FIXED = frozenset({"parser", "postgres"})
 MAX_ENV_BYTES = 256 * 1024
 
 # What the nine-service file wrote into each service as a literal (spec S 3.5, plan T6): the

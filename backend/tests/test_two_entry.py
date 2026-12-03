@@ -1138,12 +1138,14 @@ def test_intake_idles_without_a_scan_folder(tmp_path: Path) -> None:
     assert environment == {}
 
 
+@pytest.mark.parametrize("own_gid", [ids.WEB_GID, ids.DB_GID])
 def test_intake_idles_and_says_why_with_a_wrong_scan_group(
-    tmp_path: Path, capsys: pytest.CaptureFixture[str]
+    tmp_path: Path, capsys: pytest.CaptureFixture[str], own_gid: int
 ) -> None:
-    argv, environment = become_intake(tmp_path, mounted=True, gid=str(ids.WEB_GID))
+    # `db` would let a scan folder's group open PostgreSQL's socket as another process.
+    argv, environment = become_intake(tmp_path, mounted=True, gid=str(own_gid))
     assert argv[-2:] == list(entry.IDLE)
-    assert str(ids.WEB_GID) not in argv[argv.index("-G") + 1].split(",")
+    assert str(own_gid) not in argv[argv.index("-G") + 1].split(",")
     assert environment == {}
     assert "sentence" in capsys.readouterr().err
 

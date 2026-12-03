@@ -61,7 +61,8 @@ def readable(path: Path) -> str:
 
 def test_the_table_is_the_spec() -> None:
     # S 16.1's key column: no process holds a database password in form `one`.
-    assert set(PROCESS_FILES) == set(ids.PROCESSES) - {"entry"}
+    # S 5.2: postgres gets no entry in placement (no key, no environment file beyond its list).
+    assert set(PROCESS_FILES) == set(ids.PROCESSES) - {"entry", "postgres"}
     assert PROCESS_FILES["api"] == ("secret_key", "master_key", "backup_password")
     assert PROCESS_FILES["worker"] == ("secret_key", "master_key")
     assert PROCESS_FILES["intake"] == ("secret_key", "master_key")
