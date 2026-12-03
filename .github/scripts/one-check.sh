@@ -57,7 +57,7 @@ sys.path.insert(0, "/app")
 from apps.common import ids  # noqa: E402
 from apps.installer.entry import SUPERVISOR_CAPABILITIES, drop_capabilities  # noqa: E402
 
-SECRET = "/run/brievie/keys/keeper/backup_db_password"
+SECRET = "/run/brievie/keys/keeper/backup_password"
 problems: list[str] = []
 
 
