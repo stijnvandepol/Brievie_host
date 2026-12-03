@@ -1,5 +1,5 @@
 #!/bin/sh
-# Ready when the server accepts a connection on its socket, asked as uid 999 (the socket
+# Ready when the server accepts a connection on its socket, asked as the postgres uid (the socket
 # directory is postgres:db 2750). A start that was refused or failed runs no server (`become`
 # idles that process): the idle process is ready too, so s6-rc goes on and init-migrate ends
 # the start at once instead of the supervisor waiting for ever.
