@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Opgelost
+
+- De proxy-image neemt de BusyBox-beveiligingsfix van Alpine over (CVE-2026-140044), zodat de
+  imagescan weer groen is.
+
 ## [0.6.0] - 2026-12-02
 
 Brievie in twee containers: `brievie` en het gewone `postgres:18`, te installeren met één kort
