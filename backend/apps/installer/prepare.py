@@ -12,10 +12,12 @@ fails) and `migrate` as `init` (the mark, the migrations, the record, the thaw).
 each other only the state file's word (`apps.installer.state`).
 """
 
+import contextlib
 import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
@@ -23,7 +25,7 @@ import psycopg
 from django.utils.translation import gettext as _
 
 from apps.common.layout import ONE, supervised
-from apps.installer import freeze
+from apps.installer import admin_flags, freeze
 from apps.installer.database import (
     Connect,
     Connection,
@@ -134,6 +136,9 @@ class Deps:
     database_wait: float = 0.0
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
+    # Where the check phase of form one writes what `entry` turns into flags
+    # (`admin_flags.FACTS_PATH`); None: nowhere (the tests, the other forms).
+    facts_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -564,17 +569,20 @@ def _count(server: Connection, query: str) -> int:
     return int(row[0]) if row else 0
 
 
-def report_server_settings(connect: Connect, say: Callable[[str], None]) -> None:
+def report_server_settings(connect: Connect, say: Callable[[str], None]) -> admin_flags.ServerFacts:
     """Form one, after the gate (one container S 5.3, S 4.1, S 16.9): how many settings per
     role or per database a superuser stored (`ALTER ROLE/DATABASE ... SET` beats the
     command line, `synchronous_commit` included), and how many databases sort by another
-    collation version than the image's. Counts only; never refuses, never fails the check."""
+    collation version than the image's. Counts only; never refuses, never fails the check.
+    Returns what the status page shows (the version and the collation count), nothing known
+    when the server cannot be asked."""
     try:
         with connect("postgres") as server:
             settings = _count(server, _ROLE_SETTINGS)
             collations = _count(server, _COLLATION_DIFFERS)
+            version_num = _count(server, "SHOW server_version_num")
     except psycopg.Error:
-        return
+        return admin_flags.ServerFacts()
     if settings:
         say(
             _(
@@ -593,6 +601,7 @@ def report_server_settings(connect: Connect, say: Callable[[str], None]) -> None
             )
             % {"count": collations}
         )
+    return admin_flags.ServerFacts(version_num=version_num, collations=collations)
 
 
 def _check_phase(deps: Deps, state: StateFile) -> int:
@@ -603,7 +612,11 @@ def _check_phase(deps: Deps, state: StateFile) -> int:
         state.write(judged)
         return 1
     if deps.layout == ONE:
-        report_server_settings(deps.connect, deps.say)
+        facts = report_server_settings(deps.connect, deps.say)
+        if deps.facts_path is not None:
+            # For `entry`, which makes flags of it (the status page); never stops the check.
+            with contextlib.suppress(OSError):
+                admin_flags.write_facts(deps.facts_path, facts)
     if judged.outcome in ("update", "adopt") and not freeze.is_migrating(deps.connect, deps.names):
         # Frozen without the migrating mark: an earlier start stopped during its back-up,
         # before any migration. Nothing changed; the back-up is made again. With the mark

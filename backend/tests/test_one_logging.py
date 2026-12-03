@@ -42,6 +42,7 @@ def test_privacy_says_which_messages_may_still_quote_a_value() -> None:
     # The old claim (a failing statement is logged by default, in another container) is gone.
     assert "log_min_error_statement = error" not in text
     # The exception in CLAUDE.md stays.
-    assert "PostgreSQL's own log can hold a failing statement" in (
-        REPOSITORY / "CLAUDE.md"
-    ).read_text()
+    assert (
+        "PostgreSQL's own log can hold a failing statement"
+        in (REPOSITORY / "CLAUDE.md").read_text()
+    )

@@ -652,6 +652,11 @@
           "level": {
             "title": "Level",
             "type": "string"
+          },
+          "value": {
+            "default": "",
+            "title": "Value",
+            "type": "string"
           }
         },
         "required": [

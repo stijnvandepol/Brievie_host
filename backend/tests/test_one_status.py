@@ -176,9 +176,7 @@ def test_backup_folder_gone_warns(
     assert "back-upmap" in capsys.readouterr().err
 
 
-def test_a_backup_folder_that_stays_or_never_was_says_nothing(
-    tmp_path: Path, flags: Path
-) -> None:
+def test_a_backup_folder_that_stays_or_never_was_says_nothing(tmp_path: Path, flags: Path) -> None:
     directory = old_copy(tmp_path, "BRIEVIE_BACKUP_DIR_SET=1\n")
     start_step(tmp_path, directory, {}, mounted=True)
     assert not (flags / admin_flags.BACKUP_FOLDER_GONE).exists()
@@ -199,9 +197,7 @@ def test_a_value_in_the_environment_cannot_fake_the_mount(tmp_path: Path, flags:
 def test_the_comparison_is_pure() -> None:
     old = settings_copy.parse_settings_copy("# comment\nBRIEVIE_HTTPS_PORT=443\nbad line\n")
     assert old == {"BRIEVIE_HTTPS_PORT": "443"}
-    changes = settings_copy.changes_since(
-        old, {"BRIEVIE_HTTPS_PORT": "8443"}, backup_mounted=False
-    )
+    changes = settings_copy.changes_since(old, {"BRIEVIE_HTTPS_PORT": "8443"}, backup_mounted=False)
     assert changes == settings_copy.Changes(https_port=True, backup_folder=False)
 
 

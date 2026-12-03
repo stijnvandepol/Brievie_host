@@ -3025,6 +3025,11 @@ export interface components {
             code: string;
             /** Level */
             level: string;
+            /**
+             * Value
+             * @default
+             */
+            value: string;
         };
         /** ClearSecondFactorIn */
         ClearSecondFactorIn: {
