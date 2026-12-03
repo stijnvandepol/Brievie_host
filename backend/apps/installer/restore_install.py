@@ -22,6 +22,7 @@ from pathlib import Path
 from django.utils.translation import gettext as _
 
 from apps.backup import safepaths
+from apps.common.layout import supervised
 
 STAGING = Path("/out")
 # The two files a restore writes to its staging folder (apps.backup.restore.fetch); they hold
@@ -45,7 +46,7 @@ def staging(layout: str) -> Path:
     """Where a restore stages the back-up's settings: `/out` (a tmpfs of the old `admin`
     service), or the one-off container's own tmpfs in the two-container form (`/out` is on
     the read-only root there and holds the mount of PostgreSQL's password)."""
-    return safepaths.RESTORE_STAGING_TWO if layout == LAYOUT_TWO else STAGING
+    return safepaths.RESTORE_STAGING_TWO if supervised(layout) else STAGING
 
 
 def restore_commands(

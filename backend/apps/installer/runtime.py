@@ -21,6 +21,7 @@ from apps.backup.envcopy import store_env_copy
 from apps.backup.errors import BackupError
 from apps.backup.models import BackupRun
 from apps.common import secrets as secret_files
+from apps.common.layout import supervised
 from apps.common.version import server_version
 from apps.installer import freeze
 from apps.installer.autoinit import should_auto_init
@@ -44,7 +45,7 @@ def settings_copy_store(layout: str, environ: Mapping[str, str]) -> Callable[[],
     """How `prepare_server` stores the settings copy. In the two-container form `entry`
     wrote it as root for the keeper before any service started; `init`'s uid may not write
     the keeper's back-up config."""
-    if layout == "two":
+    if supervised(layout):
         return lambda: None
     return lambda: store_env_copy(settings_copy_text(environ))
 
@@ -127,7 +128,7 @@ def backup_for(layout: str) -> Callable[[str], BackupResult]:
         try:
             if destination_kind() == "":
                 settings.BRIEVIE_BACKUP_DIR_SET = True
-                if layout == "two":
+                if supervised(layout):
                     settings.BRIEVIE_BACKUP_MOUNT = str(safepaths.UPDATE_BACKUP_MOUNT)
                 try:
                     backup_services.initialise_destination(allow_same_disk=True, fallback=True)

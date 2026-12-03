@@ -6,8 +6,8 @@ import environ
 from django.core.exceptions import ImproperlyConfigured
 
 from apps.access.addresses import derive as _derive_addresses
-from apps.common import database_url as _database_config
 from apps.common import secrets as _secrets
+from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -158,21 +158,21 @@ TEMPLATES = [
 # (tests/conftest.py) get its credentials, never the serving process.
 _use_owner_role = env.str("BRIEVIE_DB_ROLE", default="app") == "owner"
 DATABASE_OWNER: dict[str, object] | None = (
-    _database_config.config(_database_url("DATABASE_OWNER_URL"))
+    env.db_url_config(_database_url("DATABASE_OWNER_URL"))
     if _database_url("DATABASE_OWNER_URL")
     else None
 )
 # The read-only back-up role (BYPASSRLS, member of pg_read_all_data). On the host only
 # the test run uses it (tests/conftest.py); in the container only the keeper.
 DATABASE_BACKUP: dict[str, object] | None = (
-    _database_config.config(_database_url("DATABASE_BACKUP_URL"))
+    env.db_url_config(_database_url("DATABASE_BACKUP_URL"))
     if _database_url("DATABASE_BACKUP_URL")
     else None
 )
 # A superuser, only for the one-off container that restores a back-up (it creates roles
 # and extensions). Never set on the host or in the serving containers, nor in the tests.
 DATABASE_SUPERUSER: dict[str, object] | None = (
-    _database_config.config(_database_url("DATABASE_SUPERUSER_URL"))
+    env.db_url_config(_database_url("DATABASE_SUPERUSER_URL"))
     if _database_url("DATABASE_SUPERUSER_URL")
     else None
 )
@@ -181,7 +181,7 @@ if _use_owner_role and DATABASE_OWNER is None:
 DATABASES = {
     "default": DATABASE_OWNER
     if _use_owner_role and DATABASE_OWNER
-    else _database_config.config(_database_url("DATABASE_URL") or _secret("DATABASE_URL"))
+    else env.db_url_config(_database_url("DATABASE_URL") or _secret("DATABASE_URL"))
 }
 DATABASES["default"]["ATOMIC_REQUESTS"] = True
 # No JIT compilation, for every connection the app, the migrate run and the tests open.
@@ -424,7 +424,7 @@ BRIEVIE_SCAN_ROOT: str = env.str("BRIEVIE_SCAN_ROOT", default="/scan")
 # The two-container form has no variable for it: the share is there when /scan is a mount.
 BRIEVIE_SCAN_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_SCAN_ROOT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_SCAN_DIR_SET", default=False)
 )
 BRIEVIE_SCAN_STABLE_SECONDS: int = env.int("BRIEVIE_SCAN_STABLE_SECONDS", default=60)
@@ -439,7 +439,7 @@ BRIEVIE_BACKUP_MOUNT: str = env.str("BRIEVIE_BACKUP_MOUNT", default="/backup")
 # The two-container form, likewise: a back-up folder is there when /backup is a mount.
 BRIEVIE_BACKUP_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_BACKUP_MOUNT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_BACKUP_DIR_SET", default=False)
 )
 # The back-up folder as the host knows it (for the recovery sheet only).

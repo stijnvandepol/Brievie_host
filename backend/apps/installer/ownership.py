@@ -31,6 +31,7 @@ from pathlib import Path
 from apps.backup import safepaths
 from apps.backup.errors import BackupError
 from apps.common import ids
+from apps.common.layout import supervised
 
 VAULT = Path("/vault")
 CADDY_DATA = safepaths.CADDY_DATA
@@ -107,7 +108,7 @@ def owner_of(root: Path, layout: str) -> tuple[int, int]:
     """Who owns `root` (one of the fixed roots) and what it holds: the rule's owner in the
     two-container form, uid and gid 10001 (the keeper's number) in the old one."""
     rule = rule_for(root)
-    if layout == LAYOUT_TWO:
+    if supervised(layout):
         return rule.uid, rule.gid
     return ids.KEEPER, ids.KEEPER
 
@@ -116,7 +117,7 @@ def document_modes(layout: str) -> tuple[int | None, int | None]:
     """The modes of new files and directories in the documents tree: the rule's in the
     two-container form (three writers and a reader share the group `data`), else None (a
     file `0600`, directories by the umask; one uid does everything)."""
-    if layout != LAYOUT_TWO:
+    if not supervised(layout):
         return None, None
     rule = rule_for(DOCUMENTS)
     return rule.file_mode, rule.dir_mode

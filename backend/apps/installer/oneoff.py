@@ -31,7 +31,7 @@ WORKDIR = "/app"
 VAULT = "/vault"
 # PostgreSQL's socket directory as a URL host (S 5.5): root connects as itself, by peer
 # authentication, so no URL holds a password.
-SOCKET_HOST = "%2Frun%2Fpostgresql"
+SOCKET_HOST = "//run/postgresql"
 # `-I` keeps PYTHON* variables and the working directory off the path, so the code puts the
 # app there itself (as deploy/brievie/entry does); `-m` alone would not find it.
 OWNERSHIP_CODE = (

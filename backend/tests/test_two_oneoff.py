@@ -101,13 +101,10 @@ def test_the_environment_is_the_old_admins_with_the_keys_read_from_the_vault() -
     )
     for name, variable in placement.FILE_VARIABLES.items():
         assert environment[variable] == f"/vault/{name}"
-    assert environment["DATABASE_URL"] == "postgres://brievie_app@%2Frun%2Fpostgresql/brievie"
+    assert environment["DATABASE_URL"] == "postgres://brievie_app@//run/postgresql/brievie"
+    assert environment["DATABASE_SUPERUSER_URL"] == "postgres://postgres@//run/postgresql/brievie"
     assert (
-        environment["DATABASE_SUPERUSER_URL"] == "postgres://postgres@%2Frun%2Fpostgresql/brievie"
-    )
-    assert (
-        environment["DATABASE_BACKUP_URL"]
-        == "postgres://brievie_backup@%2Frun%2Fpostgresql/brievie"
+        environment["DATABASE_BACKUP_URL"] == "postgres://brievie_backup@//run/postgresql/brievie"
     )
     assert environment["BRIEVIE_STRICT_SECRET_FILES"] == "true"
     # The root file system is read-only: restic's cache and Python's files go to the tmpfs.

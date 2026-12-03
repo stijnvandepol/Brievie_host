@@ -141,7 +141,7 @@ Nothing in the spec was run. This task measures each assumption that a later tas
 - Produces: `init_secrets.CONTAINER_LAYOUT_ONE: Layout`, with `out={}`, `pgdata=Path("/var/lib/postgresql")` and `pgdata_must_be_mounted=True`. `Layout` gains `required_names: tuple[str, ...]`, which for form `one` is `("secret_key", "installation_id", "backup_password", "master_key")`.
 - Produces: `placement.PROCESS_FILES` for form `one`, as S 16.1's key column: `api` `secret_key, master_key, backup_password`; `worker` and `intake` `secret_key, master_key`; `keeper` `secret_key, backup_password`; `init` `secret_key`; the others none.
 - Produces: `database.ensure_roles_and_database(connect: Connect, passwords: Passwords | None, names: Names = Names()) -> None`. `None` means no `PASSWORD` clause on an existing role and `PASSWORD NULL` on a new one.
-- Produces: `entry.FIXED_VALUES` socket URLs `postgres://<role>@%2Frun%2Fpostgresql/<db>` for `DATABASE_URL`, `DATABASE_OWNER_URL`, `DATABASE_BACKUP_URL` and `DATABASE_SUPERUSER_URL`, and no `_FILE` password variable.
+- Produces: `entry.FIXED_VALUES` socket URLs `postgres://<role>@//run/postgresql/<db>` for `DATABASE_URL`, `DATABASE_OWNER_URL`, `DATABASE_BACKUP_URL` and `DATABASE_SUPERUSER_URL`, and no `_FILE` password variable.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_fresh_one_vault_starts_twice`: run `_run` with `CONTAINER_LAYOUT_ONE` on `tmp_path`, add a `PG_VERSION`, run again. Expected: no refusal, and none of the four database password files made.

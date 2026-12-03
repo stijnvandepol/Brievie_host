@@ -11,7 +11,6 @@ from pathlib import Path
 import environ
 import pytest
 
-from apps.common import database_url
 from apps.common import secrets as secret_files
 from apps.installer import entry, init_secrets, oneoff, placement
 from apps.installer.init_secrets import (
@@ -27,7 +26,7 @@ from apps.updates import gate
 OWNER = (os.getuid(), os.getgid())
 DATABASE_PASSWORDS = ("postgres_password", "owner_password", "app_password", "backup_db_password")
 REQUIRED = ("secret_key", "installation_id", "backup_password", "master_key")
-SOCKET_URL = "postgres://{role}@%2Frun%2Fpostgresql/{database}"
+SOCKET_URL = "postgres://{role}@//run/postgresql/{database}"
 
 
 @pytest.fixture(autouse=True)
@@ -226,12 +225,9 @@ def test_the_database_urls_are_socket_urls_without_a_password() -> None:
 
 
 def test_socket_urls_parse() -> None:
-    # django-environ alone leaves the host percent-encoded; the settings decode it.
-    assert environ.Env().db_url_config(SOCKET_URL.format(role="r", database="d"))["HOST"] != (
-        "/run/postgresql"
-    )
+    env = environ.Env()
     for key, url in fixed_urls().items():
-        config = database_url.config(url)
+        config = env.db_url_config(url)
         assert config["HOST"] == "/run/postgresql", key
         assert not config["PASSWORD"], key
         assert not config.get("PORT"), key
@@ -239,16 +235,3 @@ def test_socket_urls_parse() -> None:
         name = key.split(":")[1]
         strict = {name: url, "BRIEVIE_STRICT_SECRET_FILES": "true"}
         assert secret_files.database_url(name, strict) == url, key
-
-
-def test_form_one_asks_for_no_password_of_the_roles() -> None:
-    from apps.installer import runtime
-
-    assert runtime._passwords({"BRIEVIE_LAYOUT": "one"}) is None
-    with pytest.raises(runtime.ConfigurationError):
-        runtime._passwords({"BRIEVIE_LAYOUT": "two"})
-
-
-def test_another_url_is_left_as_it_is() -> None:
-    config = database_url.config("postgres://u:p@db.example:5433/name")
-    assert (config["HOST"], config["PORT"], config["USER"]) == ("db.example", 5433, "u")

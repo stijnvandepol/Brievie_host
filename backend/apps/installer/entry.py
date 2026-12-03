@@ -203,7 +203,7 @@ MAX_ENV_BYTES = 256 * 1024
 # api alone (it is the one that offers the recovery sheet).
 # Form `one` (S 5.5): the database is reached over its unix socket, as the role the
 # process's uid maps to (`pg_ident`); no URL holds a password and no `_FILE` variable names one.
-_SOCKET = "%2Frun%2Fpostgresql"
+_SOCKET = "//run/postgresql"
 _APP_URL = f"postgres://brievie_app@{_SOCKET}/brievie"
 _BACKUP_URL = f"postgres://brievie_backup@{_SOCKET}/brievie"
 API_SOCKET = "/run/brievie/api/api.sock"
