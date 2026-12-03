@@ -12,7 +12,6 @@ import ctypes
 import errno
 import fcntl
 import os
-import re
 import secrets
 import signal
 import stat
@@ -23,8 +22,6 @@ from dataclasses import dataclass
 from pathlib import Path
 from types import TracebackType
 from typing import Literal, Protocol
-
-from django.utils.translation import gettext_lazy
 
 from apps.backup import safepaths
 
@@ -55,41 +52,6 @@ _NETWORK_TYPES = frozenset({0x6969, 0xFF534D42, 0xFE534D42})  # nfs, cifs, smb2
 _DEPTH = 4
 _VERSION_PARTS = 2  # `18/docker` below the root
 _MODE = 0o700
-
-REASONS = {
-    "pgdata_read_only": gettext_lazy(
-        "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter "
-        "'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. "
-        "Er is niets veranderd."
-    ),
-    "pgdata_layout_unknown": gettext_lazy(
-        "De database staat niet op de plek waar Brievie hem verwacht (18/docker in de map "
-        "voor de database). Brievie verplaatst niets zelf. Er is niets veranderd."
-    ),
-    "pgdata_owner_differs": gettext_lazy(
-        "De map van de database is niet van gebruiker 999 of heeft niet de rechten 0700. "
-        "Dat gebeurt na een terugzetting door een back-upprogramma van een NAS. Brievie "
-        "geeft de map niet zelf een andere eigenaar. Zet de eigenaar op 999 en de rechten "
-        "op 0700 en start opnieuw. Er is niets veranderd."
-    ),
-    "database_missing": gettext_lazy(
-        "Er zijn al brieven en sleutels, maar de database is leeg of weg. Dat wijst op "
-        "een verkeerde of verloren map voor de database. Brievie maakt geen nieuwe database "
-        "naast bestaande brieven. Controleer de volumes in het compose-bestand en start "
-        "opnieuw. Er is niets veranderd."
-    ),
-    "database_in_use": gettext_lazy(
-        "Brievie draait al op deze gegevens. Stop dat eerst en start daarna opnieuw. "
-        "Er is niets veranderd."
-    ),
-    "old_database_running": gettext_lazy(
-        "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele "
-        "project en verwijder de container 'postgres' (docker compose up -d "
-        "--remove-orphans, of verwijder hem in Container Manager). Is hij geforceerd gestopt, "
-        "start dan het oude bestand eenmaal en stop het weer. Er is niets veranderd."
-    ),
-}
-
 
 # --- errors -----------------------------------------------------------------------------
 
@@ -138,8 +100,9 @@ def _is_docker_dir(path: Path, root: Path) -> bool:
 
 
 def _version_files(root: Path) -> list[Path]:
-    """Every regular `PG_VERSION` within the depth, links never followed, leftovers of an
-    interrupted `initdb` (`docker.initdb-*`, never a cluster) skipped."""
+    """Every regular `PG_VERSION` within the depth, links never followed. Not below one that
+    was found (a cluster's own `base/<oid>/PG_VERSION` is no layout), and leftovers of an
+    interrupted `initdb` (`docker.initdb-*`, never a cluster) are skipped."""
     found: list[Path] = []
     base = len(root.parts)
     for current, directories, files in os.walk(root, followlinks=False):
@@ -147,6 +110,8 @@ def _version_files(root: Path) -> list[Path]:
         here = Path(current)
         if "PG_VERSION" in files and _regular(here / "PG_VERSION"):
             found.append(here / "PG_VERSION")
+            # A cluster: its own `base/<oid>/PG_VERSION` files are not volume layout.
+            directories.clear()
         if len(here.parts) - base >= _DEPTH:
             directories.clear()
     return found
@@ -352,22 +317,45 @@ def _fsync_tree(root: Path) -> None:
         _fsync_path(Path(current), directory=True)
 
 
-def initdb(root: Path, run: Callable[[Sequence[str]], int]) -> None:
+def _empty_directory(path: Path) -> bool:
+    """A plain (not linked) directory with nothing in it."""
+    try:
+        return stat.S_ISDIR(os.lstat(path).st_mode) and not os.listdir(path)
+    except OSError:
+        return False
+
+
+def initdb(
+    root: Path,
+    run: Callable[[Sequence[str]], int],
+    *,
+    uid: int = POSTGRES_UID,
+    gid: int = POSTGRES_GID,
+    chown: Callable[[Path, int, int], None] = os.chown,
+) -> None:
     """A new cluster at `root/18/docker`, made in `18/docker.initdb-<token>` and renamed in
     one step after an `fsync` of everything, so a stop or a power cut leaves a leftover
-    directory, never a half cluster with a `PG_VERSION`. `run` runs the argv as uid 999."""
+    directory, never a half cluster with a `PG_VERSION`. `run` runs the argv as uid 999, so
+    the temporary directory (and `18`, when made here) is handed to `uid:gid`, `0700`, first.
+    An existing empty `18/docker` (a fresh install that was prepared) is replaced; anything
+    else there is refused (`failed:database`, nothing removed)."""
     base = root / "18"
     target = base / "docker"
-    with contextlib.suppress(FileExistsError):
+    try:
         os.mkdir(base, _MODE)
-    if os.path.lexists(target):
+        chown(base, uid, gid)
+    except FileExistsError:
+        pass
+    if os.path.lexists(target) and not _empty_directory(target):
         raise DatabaseStartError("database")
     temporary = base / f"{STALE_PREFIX}{secrets.token_hex(8)}"
     os.mkdir(temporary, _MODE)
+    chown(temporary, uid, gid)
     if run(initdb_argv(temporary)) != 0:
         raise DatabaseStartError("database")
     _fsync_tree(temporary)
     _fsync_path(base, directory=True)
+    # A rename over an empty directory is atomic; a link or a filled one was refused above.
     os.rename(temporary, target)
     _fsync_path(base, directory=True)
 
@@ -631,13 +619,3 @@ class StartStepServer:
         # Stopping must not hide the reason the caller is leaving.
         with contextlib.suppress(DatabaseServerError):
             self.stop()
-
-
-_SENTENCE_WORD = re.compile(r"[a-z_]+")
-
-
-def sentence(code: str) -> str:
-    """The Dutch sentence of one of this module's refusal codes."""
-    if _SENTENCE_WORD.fullmatch(code) is None or code not in REASONS:
-        raise KeyError(code)
-    return str(REASONS[code])

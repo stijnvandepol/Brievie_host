@@ -4,6 +4,7 @@ The judgements are pure functions over paths and file text; every file lives und
 `tmp_path`. No PostgreSQL is started here (Task 6's job proves that).
 """
 
+import ast
 import os
 import signal
 import stat
@@ -22,6 +23,7 @@ from apps.installer.database_server import (
     PidFile,
     StartStepServer,
 )
+from apps.installer.init_secrets import InitSecretsError
 
 MINE = os.getuid()  # stands for uid 999 in a test: the owner the judge is told to expect
 
@@ -262,6 +264,18 @@ def test_a_lock_file_is_made_private_and_never_a_link(tmp_path: Path) -> None:
 # --- initdb (S 6.1) -----------------------------------------------------------------------
 
 
+class _Chown:
+    """Records what `initdb` hands to uid 999 (a test runner may not chown)."""
+
+    def __init__(self) -> None:
+        self.calls: list[tuple[Path, int, int]] = []
+        self.modes: dict[Path, int] = {}
+
+    def __call__(self, path: Path, uid: int, gid: int) -> None:
+        self.calls.append((path, uid, gid))
+        self.modes[path] = stat.S_IMODE(path.stat().st_mode)
+
+
 def _target(argv: Sequence[str]) -> Path:
     return Path(argv[argv.index("-D") + 1])
 
@@ -295,7 +309,7 @@ def test_initdb_makes_the_cluster_in_one_rename(tmp_path: Path) -> None:
         (target / "postgresql.conf").write_text("# conf\n")
         return 0
 
-    server.initdb(tmp_path, run)
+    server.initdb(tmp_path, run, chown=_Chown())
     assert (tmp_path / "18" / "docker" / "PG_VERSION").read_text() == "18\n"
     assert not seen[0].exists()
     assert [p.name for p in (tmp_path / "18").iterdir()] == ["docker"]
@@ -304,13 +318,13 @@ def test_initdb_makes_the_cluster_in_one_rename(tmp_path: Path) -> None:
 def test_initdb_refuses_an_existing_cluster(tmp_path: Path) -> None:
     _volume(tmp_path)
     with pytest.raises(DatabaseStartError):
-        server.initdb(tmp_path, lambda _argv: 0)
+        server.initdb(tmp_path, lambda _argv: 0, chown=_Chown())
     assert (tmp_path / "18" / "docker" / "PG_VERSION").read_text() == "18\n"
 
 
 def test_a_failed_initdb_leaves_no_cluster(tmp_path: Path) -> None:
     with pytest.raises(DatabaseStartError):
-        server.initdb(tmp_path, lambda _argv: 1)
+        server.initdb(tmp_path, lambda _argv: 1, chown=_Chown())
     assert not (tmp_path / "18" / "docker").exists()
 
 
@@ -320,7 +334,7 @@ def test_interrupted_initdb_leaves_no_pg_version(tmp_path: Path) -> None:
         raise RuntimeError("the power went")
 
     with pytest.raises(RuntimeError):
-        server.initdb(tmp_path, run)
+        server.initdb(tmp_path, run, chown=_Chown())
     assert not (tmp_path / "18" / "docker").exists()
     left = [p.name for p in (tmp_path / "18").iterdir()]
     assert len(left) == 1
@@ -498,6 +512,19 @@ def test_the_constants_are_the_spec_values() -> None:
 # --- the refusal sentences ----------------------------------------------------------------
 
 
+def test_database_server_is_free_of_django() -> None:
+    tree = ast.parse(Path(server.__file__).read_text())
+    imported = {
+        node.module or "" for node in ast.walk(tree) if isinstance(node, ast.ImportFrom)
+    } | {
+        alias.name
+        for node in ast.walk(tree)
+        if isinstance(node, ast.Import)
+        for alias in node.names
+    }
+    assert not [name for name in imported if name.split(".")[0] == "django"]
+
+
 def test_every_refusal_of_the_judge_has_a_dutch_sentence() -> None:
     for code in (
         "pgdata_read_only",
@@ -506,9 +533,11 @@ def test_every_refusal_of_the_judge_has_a_dutch_sentence() -> None:
         "database_missing",
         "database_in_use",
         "old_database_running",
+        "pgdata_not_mounted",
+        "postgres_major_differs",
     ):
-        assert str(server.REASONS[code])
-    assert "999" in str(server.REASONS["pgdata_owner_differs"])
+        assert InitSecretsError(code).sentence()
+    assert "999" in InitSecretsError("pgdata_owner_differs").sentence()
 
 
 # --- the start-step server ----------------------------------------------------------------
@@ -653,3 +682,117 @@ def test_a_stale_brievie_pid_file_is_removed_and_the_server_starts(tmp_path: Pat
     with step:
         assert len(spawner.calls) == 1
         assert not (tmp_path / "pgdata" / "postmaster.pid").exists()
+
+
+# --- review fixes: a real cluster tree, ownership, an empty 18/docker --------------------
+
+
+def _cluster(root: Path, major: str) -> Path:
+    pgdata = root / major / "docker"
+    for sub in ("base/1", "base/16384", "global", "pg_wal", "pg_tblspc"):
+        (pgdata / sub).mkdir(parents=True)
+    (pgdata / "PG_VERSION").write_text(f"{major}\n")
+    (pgdata / "base" / "1" / "PG_VERSION").write_text(f"{major}\n")
+    (pgdata / "base" / "16384" / "PG_VERSION").write_text(f"{major}\n")
+    (pgdata / "postgresql.conf").write_text("# conf\n")
+    pgdata.chmod(0o700)
+    return pgdata
+
+
+def test_a_real_18_cluster_is_not_a_layout_problem(tmp_path: Path) -> None:
+    _cluster(tmp_path, "18")
+    assert _judge(tmp_path, data=True) == ""
+
+
+def test_a_real_17_cluster_is_major_differs(tmp_path: Path) -> None:
+    _cluster(tmp_path, "17")
+    assert _judge(tmp_path) == "postgres_major_differs"
+    assert _judge(tmp_path, data=True) == "postgres_major_differs"
+
+
+def test_a_17_and_an_18_cluster_side_by_side_start_on_18(tmp_path: Path) -> None:
+    _cluster(tmp_path, "17")
+    _cluster(tmp_path, "18")
+    assert _judge(tmp_path) == ""
+
+
+def test_a_cluster_at_the_volume_root_is_layout_unknown(tmp_path: Path) -> None:
+    (tmp_path / "base" / "1").mkdir(parents=True)
+    (tmp_path / "PG_VERSION").write_text("18\n")
+    (tmp_path / "base" / "1" / "PG_VERSION").write_text("18\n")
+    assert _judge(tmp_path) == "pgdata_layout_unknown"
+
+
+def test_initdb_hands_the_directories_to_postgres_with_mode_0700(tmp_path: Path) -> None:
+    chown = _Chown()
+    temporary: list[Path] = []
+
+    def run(argv: Sequence[str]) -> int:
+        temporary.append(_target(argv))
+        return 0
+
+    server.initdb(tmp_path, run, chown=chown)
+    owned = {path: (uid, gid) for path, uid, gid in chown.calls}
+    assert owned[tmp_path / "18"] == (999, 999)
+    assert owned[temporary[0]] == (999, 999)
+    assert chown.modes[tmp_path / "18"] == 0o700
+    assert chown.modes[temporary[0]] == 0o700
+    # The chown came before `run`: the recorder saw the temporary directory when it was empty.
+    assert [p for p, _u, _g in chown.calls].index(temporary[0]) >= 0
+
+
+def test_initdb_chowns_before_it_runs(tmp_path: Path) -> None:
+    order: list[str] = []
+
+    def chown(path: Path, _uid: int, _gid: int) -> None:
+        order.append(f"chown {path.name}")
+
+    def run(argv: Sequence[str]) -> int:
+        order.append("run")
+        return 0
+
+    server.initdb(tmp_path, run, chown=chown)
+    assert order[-1] == "run"
+    assert order[0] == "chown 18"
+    assert order[1].startswith("chown docker.initdb-")
+
+
+def test_initdb_leaves_an_existing_directory_18_alone(tmp_path: Path) -> None:
+    (tmp_path / "18").mkdir()
+    chown = _Chown()
+    server.initdb(tmp_path, lambda argv: 0, chown=chown)
+    assert tmp_path / "18" not in [p for p, _u, _g in chown.calls]
+
+
+def test_an_empty_18_docker_without_data_is_initialised(tmp_path: Path) -> None:
+    (tmp_path / "18" / "docker").mkdir(parents=True)
+    assert _judge(tmp_path) == ""
+
+    def run(argv: Sequence[str]) -> int:
+        (_target(argv) / "PG_VERSION").write_text("18\n")
+        return 0
+
+    server.initdb(tmp_path, run, chown=_Chown())
+    assert (tmp_path / "18" / "docker" / "PG_VERSION").read_text() == "18\n"
+    assert [p.name for p in (tmp_path / "18").iterdir()] == ["docker"]
+
+
+def test_an_empty_18_docker_with_data_is_still_database_missing(tmp_path: Path) -> None:
+    (tmp_path / "18" / "docker").mkdir(parents=True)
+    assert _judge(tmp_path, data=True) == "database_missing"
+
+
+def test_a_filled_or_linked_18_docker_is_never_replaced(tmp_path: Path) -> None:
+    filled = tmp_path / "a"
+    (filled / "18" / "docker").mkdir(parents=True)
+    (filled / "18" / "docker" / "junk").write_text("x")
+    with pytest.raises(DatabaseStartError):
+        server.initdb(filled, lambda _argv: 0, chown=_Chown())
+    assert (filled / "18" / "docker" / "junk").read_text() == "x"
+
+    linked = tmp_path / "b"
+    (linked / "18").mkdir(parents=True)
+    (linked / "18" / "docker").symlink_to(filled)
+    with pytest.raises(DatabaseStartError):
+        server.initdb(linked, lambda _argv: 0, chown=_Chown())
+    assert (linked / "18" / "docker").is_symlink()

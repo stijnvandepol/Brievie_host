@@ -2086,30 +2086,6 @@ msgstr "Give a reason of %(min)d to %(max)d characters."
 msgid "Met noodtoegang kun je deze brief alleen lezen."
 msgstr "With emergency access you can only read this letter."
 
-#: apps/installer/database_server.py
-msgid "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter 'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. Er is niets veranderd."
-msgstr "The folder with the database is given to Brievie read-only. Remove ':ro' after 'pgdata:/var/lib/postgresql' in the compose file and start again. Nothing has changed."
-
-#: apps/installer/database_server.py
-msgid "De database staat niet op de plek waar Brievie hem verwacht (18/docker in de map voor de database). Brievie verplaatst niets zelf. Er is niets veranderd."
-msgstr "The database is not where Brievie expects it (18/docker in the database folder). Brievie moves nothing by itself. Nothing has changed."
-
-#: apps/installer/database_server.py
-msgid "De map van de database is niet van gebruiker 999 of heeft niet de rechten 0700. Dat gebeurt na een terugzetting door een back-upprogramma van een NAS. Brievie geeft de map niet zelf een andere eigenaar. Zet de eigenaar op 999 en de rechten op 0700 en start opnieuw. Er is niets veranderd."
-msgstr "The database folder does not belong to user 999 or does not have the permissions 0700. This happens after a NAS back-up tool restored it. Brievie does not give the folder another owner by itself. Set the owner to 999 and the permissions to 0700 and start again. Nothing has changed."
-
-#: apps/installer/database_server.py
-msgid "Er zijn al brieven en sleutels, maar de database is leeg of weg. Dat wijst op een verkeerde of verloren map voor de database. Brievie maakt geen nieuwe database naast bestaande brieven. Controleer de volumes in het compose-bestand en start opnieuw. Er is niets veranderd."
-msgstr "There are letters and keys already, but the database is empty or gone. That points to a wrong or lost database folder. Brievie does not make a new database next to existing letters. Check the volumes in the compose file and start again. Nothing has changed."
-
-#: apps/installer/database_server.py
-msgid "Brievie draait al op deze gegevens. Stop dat eerst en start daarna opnieuw. Er is niets veranderd."
-msgstr "Brievie is already running on this data. Stop that first, then start again. Nothing has changed."
-
-#: apps/installer/database_server.py
-msgid "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele project en verwijder de container 'postgres' (docker compose up -d --remove-orphans, of verwijder hem in Container Manager). Is hij geforceerd gestopt, start dan het oude bestand eenmaal en stop het weer. Er is niets veranderd."
-msgstr "An old PostgreSQL container is still running or was not stopped cleanly. Stop the whole project and remove the container 'postgres' (docker compose up -d --remove-orphans, or delete it in Container Manager). If it was stopped by force, start the old file once and stop it again. Nothing has changed."
-
 #: apps/installer/entry.py
 msgid "De scanmap werkt niet: BRIEVIE_SCAN_GID moet het nummer van een groep zijn. Gebruik alleen cijfers, niet 0 en geen nummer van Brievie zelf. Pas het aan en start opnieuw."
 msgstr "The scan folder does not work: BRIEVIE_SCAN_GID must be the number of a group. Use digits only, not 0 and no number of Brievie itself. Change it and start again."
@@ -2157,6 +2133,34 @@ msgstr "The folder with data cannot be read (check the permissions or the networ
 #: apps/installer/init_secrets.py
 msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al gegevens zijn. Zet de regel '- pgdata:/var/lib/postgresql:ro' terug onder volumes van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
 msgstr "Brievie cannot see the database, so it cannot tell whether there is data already. Put the line '- pgdata:/var/lib/postgresql:ro' back under the volumes of brievie in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter 'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "The folder with the database is given to Brievie read-only. Remove ':ro' after 'pgdata:/var/lib/postgresql' in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "De database staat niet op de plek waar Brievie hem verwacht (18/docker in de map voor de database). Brievie verplaatst niets zelf. Er is niets veranderd."
+msgstr "The database is not where Brievie expects it (18/docker in the database folder). Brievie moves nothing by itself. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "De map van de database is niet van gebruiker 999 of heeft niet de rechten 0700. Dat gebeurt na een terugzetting door een back-upprogramma van een NAS. Brievie geeft de map niet zelf een andere eigenaar. Zet de eigenaar op 999 en de rechten op 0700 en start opnieuw. Er is niets veranderd."
+msgstr "The database folder does not belong to user 999 or does not have the permissions 0700. This happens after a NAS back-up tool restored it. Brievie does not give the folder another owner by itself. Set the owner to 999 and the permissions to 0700 and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "Er zijn al brieven en sleutels, maar de database is leeg of weg. Dat wijst op een verkeerde of verloren map voor de database. Brievie maakt geen nieuwe database naast bestaande brieven. Controleer de volumes in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "There are letters and keys already, but the database is empty or gone. That points to a wrong or lost database folder. Brievie does not make a new database next to existing letters. Check the volumes in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "Brievie draait al op deze gegevens. Stop dat eerst en start daarna opnieuw. Er is niets veranderd."
+msgstr "Brievie is already running on this data. Stop that first, then start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele project en verwijder de container 'postgres' (docker compose up -d --remove-orphans, of verwijder hem in Container Manager). Is hij geforceerd gestopt, start dan het oude bestand eenmaal en stop het weer. Er is niets veranderd."
+msgstr "An old PostgreSQL container is still running or was not stopped cleanly. Stop the whole project and remove the container 'postgres' (docker compose up -d --remove-orphans, or delete it in Container Manager). If it was stopped by force, start the old file once and stop it again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "De database heeft een andere hoofdversie dan PostgreSQL 18. Die overstap maakt Brievie niet zelf. Lees \"Voor je bijwerkt\" in CHANGELOG.md. Er is niets veranderd."
+msgstr "The database has a different major version than PostgreSQL 18. Brievie does not make that step itself. Read \"Voor je bijwerkt\" in CHANGELOG.md. Nothing has changed."
 
 #: apps/installer/init_secrets.py
 msgid "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."

@@ -131,6 +131,41 @@ REASONS = {
         "gegevens zijn. Zet de regel '- pgdata:/var/lib/postgresql:ro' terug onder volumes "
         "van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
     ),
+    "pgdata_read_only": gettext_lazy(
+        "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter "
+        "'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. "
+        "Er is niets veranderd."
+    ),
+    "pgdata_layout_unknown": gettext_lazy(
+        "De database staat niet op de plek waar Brievie hem verwacht (18/docker in de map "
+        "voor de database). Brievie verplaatst niets zelf. Er is niets veranderd."
+    ),
+    "pgdata_owner_differs": gettext_lazy(
+        "De map van de database is niet van gebruiker 999 of heeft niet de rechten 0700. "
+        "Dat gebeurt na een terugzetting door een back-upprogramma van een NAS. Brievie "
+        "geeft de map niet zelf een andere eigenaar. Zet de eigenaar op 999 en de rechten "
+        "op 0700 en start opnieuw. Er is niets veranderd."
+    ),
+    "database_missing": gettext_lazy(
+        "Er zijn al brieven en sleutels, maar de database is leeg of weg. Dat wijst op "
+        "een verkeerde of verloren map voor de database. Brievie maakt geen nieuwe database "
+        "naast bestaande brieven. Controleer de volumes in het compose-bestand en start "
+        "opnieuw. Er is niets veranderd."
+    ),
+    "database_in_use": gettext_lazy(
+        "Brievie draait al op deze gegevens. Stop dat eerst en start daarna opnieuw. "
+        "Er is niets veranderd."
+    ),
+    "old_database_running": gettext_lazy(
+        "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele "
+        "project en verwijder de container 'postgres' (docker compose up -d "
+        "--remove-orphans, of verwijder hem in Container Manager). Is hij geforceerd gestopt, "
+        "start dan het oude bestand eenmaal en stop het weer. Er is niets veranderd."
+    ),
+    "postgres_major_differs": gettext_lazy(
+        "De database heeft een andere hoofdversie dan PostgreSQL 18. Die overstap maakt "
+        'Brievie niet zelf. Lees "Voor je bijwerkt" in CHANGELOG.md. Er is niets veranderd.'
+    ),
     "backup_password_invalid": gettext_lazy(
         "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
     ),
