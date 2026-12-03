@@ -27,7 +27,7 @@ regexes = [
   # Not a secret: in `filter(session_key=request.session.session_key, second_factor=True)`
   # the generic rule takes the comma for an assignment and the next argument for a key.
   '''^second_factor=True$''',
-  # A made-up plain key in tests/test_two_entry.py (it must reach no process's environment).
+  # A made-up plain key in tests/test_one_entry.py (it must reach no process's environment).
   '''^a-plain-key-that-must-reach-nobody-0123456789$''',
   # Made-up settings of a one-off command's environment in tests/test_two_oneoff.py.
   '''^planted-s3-secret-0123456789$''',

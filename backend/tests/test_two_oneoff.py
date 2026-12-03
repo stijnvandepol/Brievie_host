@@ -12,7 +12,7 @@ import pytest
 
 from apps.installer import entry, oneoff, placement
 from apps.installer.init_secrets import VAULT_NAMES
-from tests.test_two_entry import ENVIRON, Recorder, make_layout, no_chown
+from tests.test_one_entry import ENVIRON, Recorder, make_layout, no_chown
 
 
 @pytest.fixture(autouse=True)

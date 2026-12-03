@@ -475,7 +475,7 @@ class Spies:
             self.calls.append("ownership")
             return self.ownership_result
 
-        return entry.Steps(
+        return _red_steps(
             revision_refusal=lambda *_: "",
             key_step=lambda _: entry.KEY_STEP_OK,
             check=record("check", self.check_result),  # type: ignore[arg-type]
@@ -493,6 +493,16 @@ class Spies:
             drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
             execve=record("execve"),  # type: ignore[arg-type]
             execvpe=record("execvpe"),  # type: ignore[arg-type]
+            # PostgreSQL's start step (test_one_entry.py); none changes an owner.
+            brievie_data=lambda: False,
+            judge_volume=lambda _: "",
+            postgres_directory=lambda: None,
+            lock=lambda: None,
+            start_server=lambda: None,
+            stop_server=lambda: None,
+            claim=lambda: None,
+            thaw=lambda _: None,
+            stop_signals=lambda _: None,
         )
 
 
@@ -679,3 +689,8 @@ def test_the_count_line_reaches_the_log_before_the_supervisor_is_execd(
     assert entry.ownership_step() is True
     assert flushed == [True]
     assert "3 changed, 5 volumes already right, 1 left alone" in capsys.readouterr().out
+
+
+def _red_steps(**fields: object) -> entry.Steps:  # RED-ONLY: removed with the implementation
+    known = {field.name for field in dataclasses.fields(entry.Steps)}
+    return entry.Steps(**{k: v for k, v in fields.items() if k in known})  # type: ignore[arg-type]

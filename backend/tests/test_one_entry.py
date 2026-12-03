@@ -1,23 +1,26 @@
-"""entry: the start of the brievie image, in its order (S 3.7). Files only under `tmp_path`.
+"""entry: the start of the brievie image, in its order (S 3.7; one container S 6.1 to 6.4).
+Files only under `tmp_path`.
 
 The key step really forks and runs `init_secrets` and `placement` on directories under
 `tmp_path` (with the test's own uid as every owner); everything that would start or replace
-a process is a recording fake.
+a process (PostgreSQL's start-step server included) is a recording fake.
 """
 
 import dataclasses
 import inspect
 import os
+import signal
 import stat
 import subprocess
 import sys
-from collections.abc import Mapping, Sequence
+import time
+from collections.abc import Callable, Iterator, Mapping, Sequence
 from pathlib import Path
 
 import pytest
 
 from apps.common import ids, nosocket
-from apps.installer import entry, legacy_keys, placement
+from apps.installer import database_server, entry, legacy_keys, placement
 from apps.installer.init_secrets import VAULT_NAMES, Layout
 from apps.installer.state import READY, StateFile
 
@@ -34,6 +37,15 @@ def _database() -> None:
 @pytest.fixture(scope="session", autouse=True)
 def _test_role_is_subject_to_rls() -> None:
     """Overrides the suite's session check: no database is used here."""
+
+
+@pytest.fixture(autouse=True)
+def _signal_handlers() -> Iterator[None]:
+    """`main` installs its own SIGTERM and SIGINT handlers (S 6.1); give pytest its own back."""
+    saved = {number: signal.getsignal(number) for number in (signal.SIGTERM, signal.SIGINT)}
+    yield
+    for number, handler in saved.items():
+        signal.signal(number, handler)
 
 
 def make_layout(root: Path) -> Layout:
@@ -64,7 +76,24 @@ class Recorder:
         check: str = "outcome:fresh",
         backup: bool = True,
         ownership: bool = True,
+        has_data: bool = False,
+        volume: str = "",
+        lock_error: Exception | None = None,
+        start_error: Exception | None = None,
+        stop_error: Exception | None = None,
+        claim_error: Exception | None = None,
+        in_backup: Callable[[], None] | None = None,
+        in_stop: Callable[[], None] | None = None,
     ) -> None:
+        self.has_data = has_data
+        self.volume = volume
+        self.lock_error = lock_error
+        self.start_error = start_error
+        self.stop_error = stop_error
+        self.claim_error = claim_error
+        self.in_backup = in_backup
+        self.in_stop = in_stop
+        self.judged_with: list[bool] = []
         self.check_result = check
         self.ownership_result = ownership
         self.backup_result = backup
@@ -110,7 +139,46 @@ class Recorder:
 
         def backup(environ: Mapping[str, str], outcome: str) -> bool:
             self.calls.append(f"backup:{outcome}")
+            if self.in_backup is not None:
+                self.in_backup()
             return self.backup_result
+
+        def thaw(environ: Mapping[str, str]) -> None:
+            self.calls.append("thaw")
+
+        def brievie_data() -> bool:
+            self.calls.append("brievie_data")
+            return self.has_data
+
+        def judge_volume(has_data: bool) -> str:
+            self.calls.append("judge_volume")
+            self.judged_with.append(has_data)
+            return self.volume
+
+        def postgres_directory() -> None:
+            self.calls.append("postgres_directory")
+
+        def lock() -> None:
+            self.calls.append("lock")
+            if self.lock_error is not None:
+                raise self.lock_error
+
+        def start_server() -> None:
+            self.calls.append("start_server")
+            if self.start_error is not None:
+                raise self.start_error
+
+        def stop_server() -> None:
+            self.calls.append("stop_server")
+            if self.in_stop is not None:
+                self.in_stop()
+            if self.stop_error is not None:
+                raise self.stop_error
+
+        def claim() -> None:
+            self.calls.append("claim")
+            if self.claim_error is not None:
+                raise self.claim_error
 
         def ownership() -> bool:
             self.calls.append("ownership")
@@ -137,7 +205,7 @@ class Recorder:
             self.exec_argv = argv
             self.exec_environment = environment
 
-        return entry.Steps(
+        return _red_steps(
             revision_refusal=revision_refusal,
             key_step=key_step,
             write_environments=write_environments,
@@ -158,6 +226,14 @@ class Recorder:
             drop_capabilities=drop,
             execve=execve,
             execvpe=execve,
+            thaw=thaw,
+            brievie_data=brievie_data,
+            judge_volume=judge_volume,
+            postgres_directory=postgres_directory,
+            lock=lock,
+            start_server=start_server,
+            stop_server=stop_server,
+            claim=claim,
         )
 
 
@@ -179,11 +255,18 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
     assert recorder.calls == [
         "no_new_privs",
         "revision:3",
+        "brievie_data",
         "forget_wiped",
         "key_step",
+        "judge_volume",
+        "postgres_directory",
+        "lock",
+        "start_server",
         "check",
         "ownership",
+        "claim",
         "legacy:fresh",
+        "stop_server",
         "settings_copy",
         "write_environments",
         "socket_directories",
@@ -406,8 +489,8 @@ def test_entry_makes_no_key_next_to_data(tmp_path: Path) -> None:
 
 
 def test_an_installation_id_alone_is_data_without_keys(tmp_path: Path) -> None:
-    # The two-container form sees no pgdata: the installation id the first start wrote into
-    # the back-up's settings is what says "there is a database" (with the documents).
+    # A layout that sees no pgdata: the installation id the first start wrote into the
+    # back-up's settings is what says "there is a database" (with the documents).
     layout = make_layout(tmp_path)
     (layout.backup_config / "installation-id").write_text("ab" * 16 + "\n")
     keys = tmp_path / "keys"
@@ -423,12 +506,12 @@ def with_pgdata(layout: Layout, root: Path) -> Layout:
     return dataclasses.replace(layout, pgdata=root / "pgdata", pgdata_must_be_mounted=True)
 
 
-def test_the_two_container_layout_looks_at_a_read_only_pgdata_mount() -> None:
+def test_the_one_container_layout_looks_at_the_pgdata_mount() -> None:
     from apps.installer import init_secrets
 
-    two = init_secrets.CONTAINER_LAYOUT_TWO
-    assert two.pgdata == Path("/var/lib/postgresql")
-    assert two.pgdata_must_be_mounted
+    one = init_secrets.CONTAINER_LAYOUT_ONE
+    assert one.pgdata == Path("/var/lib/postgresql")
+    assert one.pgdata_must_be_mounted
 
 
 def test_a_database_without_keys_or_settings_refuses_and_makes_nothing(
@@ -474,7 +557,9 @@ def test_the_pgdata_sentence_is_dutch_and_names_the_line() -> None:
     from apps.installer import init_secrets
 
     sentence = str(init_secrets.REASONS["pgdata_not_mounted"])
-    assert "pgdata:/var/lib/postgresql:ro" in sentence
+    # Form one writes to the volume: the line has no `:ro` (that is `pgdata_read_only`).
+    assert "'- pgdata:/var/lib/postgresql'" in sentence
+    assert ":ro" not in sentence
     assert "Er is niets veranderd." in sentence
 
 
@@ -1255,7 +1340,15 @@ def test_the_settings_copy_never_writes_through_a_link(tmp_path: Path) -> None:
 def test_an_update_or_an_adoption_is_backed_up_before_the_owners_change(outcome: str) -> None:
     recorder = Recorder(check=f"outcome:{outcome}")
     entry.main([], ENVIRON, recorder.steps())
-    assert recorder.calls[4:8] == ["check", f"backup:{outcome}", "ownership", f"legacy:{outcome}"]
+    start = recorder.calls.index("check")
+    assert recorder.calls[start : start + 6] == [
+        "check",
+        f"backup:{outcome}",
+        "ownership",
+        "claim",
+        f"legacy:{outcome}",
+        "stop_server",
+    ]
     assert recorder.states == [f"outcome:{outcome}"]
 
 
@@ -1621,3 +1714,371 @@ def test_the_wipe_sentence_is_dutch_and_names_the_volumes() -> None:
     assert "sleutels" in text
     for volume in ("secrets-api", "secrets-keeper", "secrets-init", "secrets-intake"):
         assert volume in text
+
+
+# --- PostgreSQL in the container: the start step (one container S 6.1 to 6.4) ---------------
+
+
+def test_order_is_judge_lock_server_check_backup_ownership_claim_stop_drop() -> None:
+    recorder = Recorder(check="outcome:update")
+    entry.main([], ENVIRON, recorder.steps())
+    order = [
+        "key_step",
+        "judge_volume",
+        "postgres_directory",
+        "lock",
+        "start_server",
+        "check",
+        "backup:update",
+        "ownership",
+        "claim",
+        "stop_server",
+        "drop_capabilities",
+        f"exec:{entry.SUPERVISOR}",
+    ]
+    assert [call for call in recorder.calls if call in order] == order
+    assert recorder.states == ["outcome:update"]
+    # The server is stopped once, before anything after the phases.
+    assert recorder.calls.count("stop_server") == 1
+    assert recorder.calls.index("stop_server") < recorder.calls.index("settings_copy")
+
+
+@pytest.mark.parametrize(
+    "code",
+    [
+        "pgdata_not_mounted",
+        "pgdata_read_only",
+        "pgdata_layout_unknown",
+        "postgres_major_differs",
+        "pgdata_owner_differs",
+        "database_missing",
+    ],
+)
+def test_refusal_before_server_starts_no_server(code: str) -> None:
+    recorder = Recorder(volume=code)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == [f"refused:{code}"]
+    assert f"say:{code}" in recorder.calls
+    for step in ("postgres_directory", "lock", "start_server", "stop_server", "check", "claim"):
+        assert step not in recorder.calls
+    # Still the supervisor with idle services (S 18.3.7): no restart loop.
+    assert recorder.calls[-2:] == ["drop_capabilities", f"exec:{entry.SUPERVISOR}"]
+
+
+@pytest.mark.parametrize(
+    "state", ["refused:jump_too_large", "refused:locale_missing", "failed:check"]
+)
+def test_check_refusal_stops_server_before_drop(state: str) -> None:
+    recorder = Recorder(check=state)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == [state]
+    assert "claim" not in recorder.calls
+    assert "ownership" not in recorder.calls
+    calls = recorder.calls
+    assert calls.index("check") < calls.index("stop_server") < calls.index("drop_capabilities")
+    assert calls.count("stop_server") == 1
+
+
+def test_a_failed_back_up_stops_the_server_and_claims_nothing() -> None:
+    recorder = Recorder(check="outcome:update", backup=False)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["failed:backup"]
+    assert "claim" not in recorder.calls
+    assert recorder.calls.index("stop_server") < recorder.calls.index("drop_capabilities")
+
+
+def _raise_sigterm() -> None:
+    signal.raise_signal(signal.SIGTERM)
+
+
+def test_sigterm_during_backup_thaws_and_stops_server() -> None:
+    recorder = Recorder(check="outcome:update", in_backup=_raise_sigterm)
+    assert entry.main([], ENVIRON, recorder.steps()) == 0
+    calls = recorder.calls
+    # The freeze of the check is lifted while the server still runs, then it stops fast.
+    assert calls[calls.index("backup:update") :] == ["backup:update", "thaw", "stop_server"]
+    assert not [c for c in calls if c.startswith("exec:")]
+    assert "drop_capabilities" not in calls
+    assert "idle" not in calls
+    assert recorder.states == []
+
+
+def test_sigterm_before_the_freeze_stops_the_server_without_a_thaw() -> None:
+    recorder = Recorder(check="outcome:fresh")
+
+    def ownership() -> bool:
+        recorder.calls.append("ownership")
+        _raise_sigterm()
+        return True
+
+    steps = dataclasses.replace(recorder.steps(), ownership=ownership)
+    assert entry.main([], ENVIRON, steps) == 0
+    assert "thaw" not in recorder.calls
+    assert recorder.calls[-1] == "stop_server"
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+
+
+def test_sigterm_during_the_stop_lets_the_stop_finish_then_exits() -> None:
+    recorder = Recorder(check="outcome:fresh", in_stop=_raise_sigterm)
+    assert entry.main([], ENVIRON, recorder.steps()) == 0
+    # Never a second, cut-short stop: the first one waits for PostgreSQL to be down.
+    assert recorder.calls.count("stop_server") == 1
+    assert "drop_capabilities" not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+
+
+def test_a_second_signal_during_the_stop_step_is_ignored() -> None:
+    def interrupt() -> None:
+        signal.raise_signal(signal.SIGINT)
+
+    recorder = Recorder(check="outcome:update", in_backup=_raise_sigterm, in_stop=interrupt)
+    assert entry.main([], ENVIRON, recorder.steps()) == 0
+    assert recorder.calls.count("thaw") == 1
+    assert recorder.calls.count("stop_server") == 1
+
+
+def test_sigterm_after_the_start_step_exits_without_the_supervisor() -> None:
+    recorder = Recorder()
+    steps = dataclasses.replace(recorder.steps(), addresses_flag=_raise_sigterm)
+    assert entry.main([], ENVIRON, steps) == 0
+    assert recorder.calls.count("stop_server") == 1
+    assert not [c for c in recorder.calls if c.startswith("exec:")]
+
+
+def test_a_one_off_keeps_the_default_signals() -> None:
+    before = signal.getsignal(signal.SIGTERM)
+    recorder = Recorder()
+    steps = dataclasses.replace(
+        recorder.steps(), run_command=lambda argv, environment: 0, ownership=lambda: True
+    )
+    entry.main(["manage", "check"], ENVIRON, steps)
+    assert signal.getsignal(signal.SIGTERM) is before
+
+
+def test_exception_stops_server_then_idles() -> None:
+    recorder = Recorder()
+
+    def broken(environ: Mapping[str, str]) -> str:
+        recorder.calls.append("check")
+        raise OSError("the state file could not be prepared")
+
+    steps = dataclasses.replace(recorder.steps(), check=broken)
+    assert entry.main([], ENVIRON, steps) == 1
+    assert recorder.calls[-4:] == ["check", "stop_server", "write_state", "idle"]
+    assert recorder.states == ["failed:entry"]
+    assert "drop_capabilities" not in recorder.calls
+
+
+def test_run_dir_postgresql_made_before_server(tmp_path: Path) -> None:
+    recorder = Recorder()
+    entry.main([], ENVIRON, recorder.steps())
+    calls = recorder.calls
+    assert calls.index("postgres_directory") < calls.index("start_server")
+
+    owners: list[tuple[int, int]] = []
+
+    def chown(descriptor: int, uid: int, gid: int) -> None:
+        # The mode is set first (S 5.3: without CAP_FSETID a chmod after the chown loses
+        # the set-group-id bit).
+        assert stat.S_IMODE(os.fstat(descriptor).st_mode) == 0o2750
+        owners.append((uid, gid))
+
+    directory = tmp_path / "postgresql"
+    entry.make_postgres_run_directory(directory, chown=chown)
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o2750
+    assert owners == [(ids.POSTGRES, ids.DB_GID)]
+    assert entry.POSTGRES_RUN == database_server.SOCKET_DIR == Path("/run/postgresql")
+    # Again on a directory that is there: the same result.
+    entry.make_postgres_run_directory(directory, chown=chown)
+    assert stat.S_IMODE(directory.stat().st_mode) == 0o2750
+
+
+def test_a_link_in_place_of_the_postgresql_run_directory_is_refused(tmp_path: Path) -> None:
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "postgresql").symlink_to(tmp_path / "elsewhere")
+    with pytest.raises(OSError, match=r"Too many levels|ELOOP|symbolic"):
+        entry.make_postgres_run_directory(tmp_path / "postgresql", chown=lambda *_: None)
+
+
+def test_a_run_directory_that_cannot_be_made_is_a_database_failure() -> None:
+    recorder = Recorder()
+
+    def refuse() -> None:
+        raise OSError("read-only")
+
+    steps = dataclasses.replace(recorder.steps(), postgres_directory=refuse)
+    entry.main([], ENVIRON, steps)
+    assert recorder.states == ["failed:database"]
+    assert "lock" not in recorder.calls
+    assert "start_server" not in recorder.calls
+
+
+def test_revision_2_is_compose_too_old_one(capsys: pytest.CaptureFixture[str]) -> None:
+    from apps.updates import gate
+
+    assert entry.revision_refusal(2, entry.accepted_revisions()) == "compose_too_old"
+    assert gate.reason_code("compose_too_old", entry.LAYOUT) == "compose_too_old_one"
+    entry.say("compose_too_old", {"BRIEVIE_VERSION": "0.7.0"})
+    sentence = capsys.readouterr().err
+    assert "brievie.com/nl/install" in sentence
+    assert "postgres" in sentence
+    assert "Er is niets veranderd." in sentence
+
+
+@pytest.mark.parametrize("name", ["BRIEVIE_DATABASE_URL", "BRIEVIE_DATABASE_URL_FILE"])
+def test_external_database_url_refused(name: str) -> None:
+    recorder = Recorder()
+    environ = {**ENVIRON, name: "postgres://brievie@db.example:5432/brievie"}
+    entry.main([], environ, recorder.steps())
+    assert recorder.states == ["refused:external_database_unsupported"]
+    assert "say:external_database_unsupported" in recorder.calls
+    # Judged before anything is made: no key, no lock, no server.
+    for step in ("key_step", "judge_volume", "lock", "start_server"):
+        assert step not in recorder.calls
+    assert recorder.calls[-1] == f"exec:{entry.SUPERVISOR}"
+
+
+def test_an_empty_external_database_url_is_not_set() -> None:
+    recorder = Recorder()
+    entry.main([], {**ENVIRON, "BRIEVIE_DATABASE_URL": " "}, recorder.steps())
+    assert recorder.states == ["outcome:fresh"]
+
+
+def test_database_in_use_refused_without_waiting(tmp_path: Path) -> None:
+    recorder = Recorder(lock_error=database_server.DatabaseInUseError("database_in_use"))
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["refused:database_in_use"]
+    assert "say:database_in_use" in recorder.calls
+    assert "start_server" not in recorder.calls
+    assert "check" not in recorder.calls
+
+    # The real lock answers at once while another description holds it (no wait, no retry).
+    lock = tmp_path / "brievie.lock"
+    held = database_server.take_lock(lock)
+    try:
+        began = time.monotonic()
+        with pytest.raises(database_server.DatabaseInUseError):
+            database_server.take_lock(lock)
+        assert time.monotonic() - began < 1.0
+    finally:
+        os.close(held)
+
+
+def test_an_old_database_running_is_refused_and_the_lock_released() -> None:
+    recorder = Recorder(start_error=database_server.OldDatabaseRunningError("x"))
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["refused:old_database_running"]
+    assert "say:old_database_running" in recorder.calls
+    assert "check" not in recorder.calls
+    # stop_server also lets go of a lock that no server took over.
+    assert recorder.calls.index("start_server") < recorder.calls.index("stop_server")
+
+
+@pytest.mark.parametrize(
+    "error", [database_server.DatabaseStartError("database"), OSError("initdb could not start")]
+)
+def test_a_server_that_does_not_start_is_a_database_failure(error: Exception) -> None:
+    recorder = Recorder(start_error=error)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["failed:database"]
+    assert "check" not in recorder.calls
+    assert "stop_server" in recorder.calls
+
+
+def test_a_claim_that_cannot_be_written_is_failed_claim() -> None:
+    recorder = Recorder(claim_error=OSError("read-only"))
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["failed:claim"]
+    assert "legacy:fresh" not in recorder.calls
+    assert recorder.calls.index("claim") < recorder.calls.index("stop_server")
+    assert "write_environments" not in recorder.calls
+
+
+def test_a_stop_that_fails_is_a_database_failure() -> None:
+    recorder = Recorder(stop_error=database_server.DatabaseStartError("database"))
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.states == ["failed:database"]
+    assert "write_environments" not in recorder.calls
+    assert recorder.calls[-1] == f"exec:{entry.SUPERVISOR}"
+
+
+def test_whether_brievie_data_exists_is_read_before_the_key_step() -> None:
+    """The key step writes the installation id on a first start; read after it, every fresh
+    install would look like lost data (`database_missing`)."""
+    recorder = Recorder(has_data=True)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.calls.index("brievie_data") < recorder.calls.index("key_step")
+    assert recorder.judged_with == [True]
+
+
+def _data_places(tmp_path: Path) -> tuple[Path, Path, Path]:
+    config, documents, pgroot = tmp_path / "config", tmp_path / "documents", tmp_path / "pg"
+    for path in (config, documents, pgroot):
+        path.mkdir()
+    return config, documents, pgroot
+
+
+def test_brievie_data_is_an_installation_id_or_a_document(tmp_path: Path) -> None:
+    config, documents, pgroot = _data_places(tmp_path)
+
+    def judge() -> bool:
+        return entry.brievie_data_exists(config=config, documents=documents, pgroot=pgroot)
+
+    assert judge() is False
+    (documents / "ab").mkdir()
+    assert judge() is False  # an empty folder is no letter
+    (documents / "ab" / "page-1.sealed").write_bytes(b"sealed")
+    assert judge() is True
+    (documents / "ab" / "page-1.sealed").unlink()
+    (config / "installation-id").write_text("ab" * 16 + "\n")
+    assert judge() is True
+
+
+def test_an_interrupted_first_initdb_is_no_lost_database(tmp_path: Path) -> None:
+    """S 6.1: a stop during the first `initdb` leaves `18/docker.initdb-*`; the next start
+    removes it and starts again. The installation id that first start wrote is then no sign of
+    lost data; a letter still is."""
+    config, documents, pgroot = _data_places(tmp_path)
+    (config / "installation-id").write_text("ab" * 16 + "\n")
+    (pgroot / "18" / "docker.initdb-0123abcd").mkdir(parents=True)
+
+    def judge() -> bool:
+        return entry.brievie_data_exists(config=config, documents=documents, pgroot=pgroot)
+
+    assert judge() is False
+    (documents / "page-1.sealed").write_bytes(b"sealed")
+    assert judge() is True
+
+
+def test_an_unreadable_documents_tree_counts_as_data(tmp_path: Path) -> None:
+    config, documents, pgroot = _data_places(tmp_path)
+    (documents / "ab").mkdir()
+    (documents / "ab").chmod(0)
+    try:
+        if os.access(documents / "ab", os.R_OK):
+            pytest.skip("root reads everything")
+        assert entry.brievie_data_exists(config=config, documents=documents, pgroot=pgroot)
+    finally:
+        (documents / "ab").chmod(0o700)
+
+
+def test_the_database_refusals_have_their_sentences(capsys: pytest.CaptureFixture[str]) -> None:
+    for code in (
+        "pgdata_read_only",
+        "pgdata_layout_unknown",
+        "pgdata_owner_differs",
+        "database_missing",
+        "database_in_use",
+        "old_database_running",
+        "external_database_unsupported",
+        "postgres_major_differs",
+    ):
+        entry.say(code, {})
+        text = capsys.readouterr().err
+        assert text.strip() != code, code
+        assert "Er is niets veranderd." in text, code
+
+
+def _red_steps(**fields: object) -> entry.Steps:  # RED-ONLY: removed with the implementation
+    known = {field.name for field in dataclasses.fields(entry.Steps)}
+    return entry.Steps(**{k: v for k, v in fields.items() if k in known})  # type: ignore[arg-type]
