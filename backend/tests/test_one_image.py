@@ -657,3 +657,14 @@ def test_the_ci_file_of_one_container_is_the_file_of_s_12_1() -> None:
     assert "read_only: true" in text
     assert "postgres:" not in text.replace("pgdata:/var/lib/postgresql", "")
     assert "networks" not in text
+
+
+def test_the_stack_checks_stop_lock_and_refusal_guard_of_the_review() -> None:
+    assert "received fast shutdown request" in ONE_CHECK
+    assert 'if [ "$elapsed" -le 30 ]' in ONE_CHECK or '[ "$elapsed" -le 30 ]' in ONE_CHECK
+    assert 'flock", "-n"' in ONE_CHECK
+    assert "/proc/locks" in ONE_CHECK
+    assert "no_database_process() {" in ONE_CHECK
+    assert "no-database-process)" in ONE_CHECK
+    secrets = (ROOT / ".github" / "scripts" / "compose-secrets-check.sh").read_text()
+    assert "The vault has no $need." in secrets

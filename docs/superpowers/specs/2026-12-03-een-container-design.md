@@ -1300,3 +1300,5 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - The django-environ form of the socket URL and `pg_dump` with the same URL: proven in Task 1 (S 5.5: the form changed).
 - The health check's start period: 10 minutes (S 9.2).
 - The warning for a network filesystem under `pgdata` (S 6.3).
+- (Task 6 review, ruling) S 6.4 "idles as the other services do" and "no uid-999 process exists after a refusal" are reconciled as: after a refusal the `postgres` service idles as **nobody** (uid and gid 65534, a `sleep infinity` built in `become`, no row in `apps.common.ids`), so no process of uid 999 exists. `one-check.sh no-database-process` asserts it for the refusal jobs.
+- (Task 6 review) The volume root `/var/lib/postgresql` becoming `999:999 0700` on a moved 0.6.0 volume (S 8.2) is the ownership pass's job and belongs to the moving task; a fresh named volume gets it from the image.

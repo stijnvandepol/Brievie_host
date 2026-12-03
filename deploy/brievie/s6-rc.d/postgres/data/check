@@ -7,5 +7,6 @@ case "$(cat /run/brievie/state 2>/dev/null)" in
     outcome:* | ready) ;;
     *) exit 0 ;;
 esac
-exec /command/s6-applyuidgid -u 999 -g 999 -G 999 \
+. /app/deploy/brievie/ids
+exec /command/s6-applyuidgid -u "$POSTGRES" -g "$POSTGRES" -G "$POSTGRES" \
     /usr/lib/postgresql/18/bin/pg_isready -q -h /run/postgresql -t 3

@@ -2376,13 +2376,17 @@ def test_postgres_runs_on_an_outcome_or_ready(tmp_path: Path, text: str) -> None
 def test_postgres_runs_only_on_outcome_or_ready(tmp_path: Path, text: str) -> None:
     started, idled = become_postgres(tmp_path, text)
     assert not started
-    assert idled[0][-2:] == list(entry.IDLE)
+    argv = idled[0]
+    # Nothing of uid 999 after a refusal (S 18.4): the idle runs as nobody, no table row.
+    assert argv[:7] == [entry.APPLYUIDGID, "-u", "65534", "-g", "65534", "-G", "65534"]
+    assert argv[-2:] == list(entry.IDLE)
+    assert str(ids.POSTGRES) not in argv
+    assert entry.NOBODY not in {row.uid for row in ids.PROCESSES.values()}
 
 
 def exec_database(
-    tmp_path: Path, *, lock: Callable[[Path], int], clear: Callable[[Path], None]
-) -> tuple[list[str], list[tuple[str, list[str], dict[str, str]]], list[str]]:
-    events: list[str] = []
+    events: list[str], *, lock: Callable[[Path], int], clear: Callable[[Path], None]
+) -> list[tuple[str, list[str], dict[str, str]]]:
     seen: list[tuple[str, list[str], dict[str, str]]] = []
 
     def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
@@ -2397,26 +2401,25 @@ def exec_database(
         execve=execve,
         chdir=lambda path: events.append(f"chdir:{path}"),
     )
-    return events, seen, events
+    return seen
 
 
-def test_postgres_run_execs_postmaster(tmp_path: Path) -> None:
-    order: list[str] = []
+def test_postgres_run_execs_postmaster() -> None:
+    events: list[str] = []
 
     def lock(path: Path) -> int:
-        order.append("lock")
+        events.append("lock")
         assert path == database_server.LOCK
         return 9
 
     def clear(path: Path) -> None:
-        order.append("clear")
+        events.append("clear")
         assert path == database_server.PGDATA
 
-    events, seen, _ = exec_database(tmp_path, lock=lock, clear=clear)
+    seen = exec_database(events, lock=lock, clear=clear)
     # Uid 999 first (the supervisor cannot open the lock file), then the lock, then the
     # pid file judged under the lock, then the postmaster itself.
-    assert events == ["drop:999:999", "chdir:/", "exec"]
-    assert order == ["lock", "clear"]
+    assert events == ["drop:999:999", "lock", "clear", "chdir:/", "exec"]
     path, argv, environment = seen[0]
     assert argv == database_server.postgres_argv()
     assert path == argv[0]
@@ -2431,20 +2434,37 @@ def test_postgres_run_execs_postmaster(tmp_path: Path) -> None:
     ],
 )
 def test_postgres_refused_by_the_lock_or_the_pid_file_exits_1_and_never_execs(
-    tmp_path: Path, error: database_server.DatabaseServerError
+    error: database_server.DatabaseServerError,
 ) -> None:
+    events: list[str] = []
+
     def lock(path: Path) -> int:
         raise error
 
     with pytest.raises(SystemExit) as caught:
-        exec_database(tmp_path, lock=lock, clear=lambda path: None)
+        exec_database(events, lock=lock, clear=lambda path: None)
     assert caught.value.code == 1
+    assert "exec" not in events
 
 
-def test_postgres_that_cannot_open_its_lock_exits_1(tmp_path: Path) -> None:
+def test_a_held_lock_logs_one_short_line_not_the_sentence(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """s6 retries every second while a left-over backend holds the lock; that recovers by
+    itself, so the log gets a code, not the advice to stop something."""
+
+    def lock(path: Path) -> int:
+        raise database_server.DatabaseInUseError("database_in_use")
+
+    with pytest.raises(SystemExit):
+        exec_database([], lock=lock, clear=lambda path: None)
+    assert capsys.readouterr().err == "brievie: refused:database_in_use\n"
+
+
+def test_postgres_that_cannot_open_its_lock_exits_1() -> None:
     def lock(path: Path) -> int:
         raise PermissionError(13, "no")
 
     with pytest.raises(SystemExit) as caught:
-        exec_database(tmp_path, lock=lock, clear=lambda path: None)
+        exec_database([], lock=lock, clear=lambda path: None)
     assert caught.value.code == 1

@@ -186,6 +186,9 @@ ENV_LISTS = Path("/app/deploy/brievie/env")
 APPLYUIDGID = "/command/s6-applyuidgid"
 # What an idle service runs (a refusal): nothing listens, nothing reads a key.
 IDLE = ("/bin/sleep", "infinity")
+# Who the postgres service idles as after a refusal: nobody's uid, no row of the table.
+NOBODY = 65534
+IDLE_AS_NOBODY = ("-u", str(NOBODY), "-g", str(NOBODY), "-G", str(NOBODY))
 # The key step passed (inside `main` only; the state file says `outcome:<...>` or `ready`).
 STATE_OK = "ok"
 STRICT_FLAG = "BRIEVIE_STRICT_SECRET_FILES"
@@ -737,6 +740,10 @@ def become(
             environment = environment_for("postgres", _POSTGRES_ENVIRONMENT, lists=lists)
             (database or exec_database)(environment)
             return
+        # Idle as nobody (S 18.4): after a refusal no process of uid 999 may exist, and
+        # `command()` only knows the table's rows, so the argv is built here.
+        execve(APPLYUIDGID, [APPLYUIDGID, *IDLE_AS_NOBODY, *IDLE], {})
+        return
     elif process == "init":
         # The one-shot init-migrate: only on a check that let the start go on. Otherwise it
         # ends at once (never idles: s6 would wait on it), and no service starts after it.
@@ -783,7 +790,10 @@ def exec_database(
         (lock or database_server.take_lock)(database_server.LOCK)
         (clear or database_server.clear_stale_pid_file)(database_server.PGDATA)
     except database_server.DatabaseServerError as error:
-        say(error.code, os.environ)
+        # s6 retries every second: the full sentence only for a server that is not ours (it
+        # does not go away by itself); a held lock is a left-over backend that does.
+        if isinstance(error, database_server.OldDatabaseRunningError):
+            say(error.code, os.environ)
         print(f"brievie: refused:{error.code}", file=sys.stderr)
         raise SystemExit(1) from None
     except OSError as error:

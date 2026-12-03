@@ -274,8 +274,19 @@ PY
   elapsed=$(($(date +%s) - start))
   code=$(docker inspect --format '{{.State.ExitCode}}' "$container")
   echo "docker stop took ${elapsed}s, ExitCode $code"
-  [ "$elapsed" -le 60 ] || fail "docker stop took ${elapsed}s"
+  [ "$elapsed" -le 30 ] || fail "docker stop took ${elapsed}s"
   [ "$code" = 0 ] || fail "the container exited with $code"
+  # PostgreSQL stopped fast (S 7: SIGINT): the last request is followed by the last shutdown
+  # (the start step's own server wrote an earlier pair).
+  local log fast down
+  log=$(docker logs "$container" 2>&1)
+  fast=$(grep -n 'received fast shutdown request' <<<"$log" | tail -n 1 | cut -d: -f1)
+  down=$(grep -n 'database system is shut down' <<<"$log" | tail -n 1 | cut -d: -f1)
+  [ -n "$fast" ] && [ -n "$down" ] && [ "$fast" -lt "$down" ] ||
+    fail "no fast shutdown of PostgreSQL in the log (request at '$fast', shut down at '$down')"
+  if grep -n 'terminating connection\|was interrupted\|automatic recovery' <<<"$log" | tail -n 3 | grep -q .; then
+    echo "note: the log mentions an interrupted database or recovery (the start of a recovery, if any, is shown above)"
+  fi
 
   # (g) a second start makes no new key and places the same ones again (the tmpfs is new).
   docker start "$container" >/dev/null
@@ -284,6 +295,24 @@ PY
   [ "$(vault_digest "$container")" = "$before" ] || fail "the second start changed the vault"
   .github/scripts/compose-secrets-check.sh two "$container"
   echo "the second start made no new key"
+}
+
+# After a refusal no process of uid 999 exists (S 6.1, S 6.4, S 18.4: the postgres service
+# idles as nobody, uid 65534). For the jobs that start a refusal (one-gate, one-orphan).
+no_database_process() {
+  local container=$1 found
+  found=$(docker exec -i "$container" sh -s <<'SH'
+for p in /proc/[0-9]*; do
+  uid=$(awk '/^Uid:/ { print $2 }' "$p/status" 2>/dev/null)
+  if [ "$uid" = 999 ]; then
+    echo "${p#/proc/}: $(tr '\000' ' ' <"$p/cmdline" | cut -c1-80)"
+  fi
+done
+true
+SH
+)
+  [ -z "$found" ] || fail "$container: a process of uid 999 after a refusal: $found"
+  echo "$container: no process of uid 999"
 }
 
 parser() {
@@ -1378,6 +1407,22 @@ for path, want in (
 ):
     expect(f"owner and mode of {path}", owner_mode(path), want)
 
+# (7) The lock (S 6.3) is held by the running server: a second flock fails at once, and
+# /proc/locks lists a FLOCK on the lock file's inode for a process of uid 999.
+lock_path = "/var/lib/postgresql/brievie.lock"
+second = subprocess.run(["flock", "-n", lock_path, "true"], capture_output=True, check=False)
+expect("a second flock on brievie.lock (1 = taken)", second.returncode, 1)
+inode = os.stat(lock_path).st_ino
+holders = []
+with open("/proc/locks") as handle:
+    for line in handle:
+        fields = line.split()
+        if "FLOCK" in fields and fields[5].split(":")[-1] == str(inode):
+            holders.append(int(fields[4]))
+expect("a FLOCK on brievie.lock is held", bool(holders), True)
+for pid in holders:
+    expect(f"the holder (pid {pid}) is uid 999", int(status(pid)["Uid"].split()[0]), P)
+
 if problems:
     print("PROBLEMS:", *problems, sep="\n  ", file=sys.stderr)
     sys.exit(1)
@@ -1823,6 +1868,7 @@ case "${1:-}" in
   refusals) refusals "${2:?image}" ;;
   owners) owners "${2:?image}" ;;
   idle) idle "${2:?container name}" "${3:?state}" ;;
+  no-database-process) no_database_process "${2:?container name}" ;;
   image-postgres) image_postgres "${2:?image}" ;;
   image-size) image_size "${2:?label}" "${3:?base image}" "${4:?image}" ;;
   *) fail "usage: one-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image> | idle <container> <state> | image-postgres <image> | image-size <label> <base> <image>" ;;

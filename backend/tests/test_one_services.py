@@ -301,7 +301,9 @@ def test_postgres_readiness_is_a_check_as_uid_999() -> None:
     check = SERVICES / "postgres" / "data" / "check"
     assert check.stat().st_mode & 0o111
     text = check.read_text()
-    assert "s6-applyuidgid -u 999 -g 999 -G 999" in text
+    assert 's6-applyuidgid -u "$POSTGRES" -g "$POSTGRES" -G "$POSTGRES"' in text
+    assert ". /app/deploy/brievie/ids" in text
+    assert "999" not in text
     assert "pg_isready -q -h /run/postgresql" in text
     # An idle start (refused, failed) is ready at once, so init-migrate can end it.
     assert "exit 0" in text
