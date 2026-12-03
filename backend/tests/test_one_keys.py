@@ -237,7 +237,8 @@ def test_socket_urls_parse() -> None:
         assert not config.get("PORT"), key
         # No password variable is read for it, so the URL stays as written.
         name = key.split(":")[1]
-        assert secret_files.database_url(name, {name: url}) == url, key
+        strict = {name: url, "BRIEVIE_STRICT_SECRET_FILES": "true"}
+        assert secret_files.database_url(name, strict) == url, key
 
 
 def test_form_one_asks_for_no_password_of_the_roles() -> None:
