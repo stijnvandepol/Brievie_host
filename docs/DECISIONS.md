@@ -4509,7 +4509,7 @@ Measured in CI (job `one-proof`, `.github/scripts/one-check.sh proof-one`, a cop
 `deploy/brievie/proof/`; temporary, removed in Task 6) with exactly the options of S 12.1
 (`read_only`, the two tmpfs, `cap_drop ALL` + the seven, `no-new-privileges`). The runner was
 GitHub's `ubuntu-latest`, Docker 29.4.2, kernel with `flock` shared across containers on a
-local-disk volume. Each value below is a `MEASURED` line of that job's log; the spec
+local-disk volume. Each value below is a `MEASURED` line of the log of job `one-proof` in CI run 47091684901 (the PR's final run; the stop and grace wall times were 63.2 s in every run); the spec
 (`docs/superpowers/specs/2026-12-03-een-container-design.md`) was corrected where a check
 disagreed ("Corrected by Task 1"). No dependency was added to the product; the proof image
 adds `postgresql-18` and `locales` only to itself.
@@ -4556,8 +4556,8 @@ adds `postgresql-18` and `locales` only to itself.
   `LOG: could not open configuration file "/etc/brievie/postgres/claimed": No such file or
   directory` and `FATAL: configuration file ".../postgresql.conf" contains errors`. A checksum
   of every file's content plus the type, owner, mode and size of every entry of the volume was
-  the same before and after (`a54fc0a9b8b700dbeb323df9e1f856a1465be43790f515a44344f3c30a29b090`
-  in the final run).
+  the same before and after (`9c6dfe44e82d127f4e035bacd438efc3cb6d2c9c9e29c97d126c5eed2e260e7a`
+  in run 47091684901; it differs per fresh volume).
 - **(f) Capabilities: holds.** PID 1 after the drop: `CapBnd` `00000000000000e0`, `CapPrm`
   and `CapEff` `00000000000000e0`, `CapInh` 0, `NoNewPrivs` 1 (the drop here is
   `setpriv --bounding-set=-all,+kill,+setgid,+setuid --inh-caps=-all`). A `docker exec` shell:
@@ -4566,11 +4566,11 @@ adds `postgresql-18` and `locales` only to itself.
   `e0`.
 - **(g) Compressed size delta.** Method: both images are pushed to a throwaway `registry:2`
   on the runner (the daemon's own gzip) and the layer sizes read from the manifests; the delta
-  is the layers after the base's. amd64 (base: the `brievie` image of this commit, 190,822,165
-  bytes compressed): **+21,863,067 bytes** (20.9 MiB): users and groups 1,342, locale 6,678,360,
-  `postgresql-18` 15,179,623, the rest under 2 KB each. arm64 (built under QEMU on the published
-  0.6.0 image, 190,819,234 bytes; the delta does not depend on the base): **+21,655,218
-  bytes** (20.7 MiB), locale 6,678,478, `postgresql-18` 14,971,645. The server's own `.deb`
+  is the layers after the base's. amd64 (base: the `brievie` image of this commit, 190,822,218
+  bytes compressed): **+21,863,086 bytes** (20.9 MiB): users and groups 1,343, locale 6,678,344,
+  `postgresql-18` 15,179,666, the rest under 2 KB each. arm64 (built under QEMU on the published
+  0.6.0 image, 190,819,234 bytes; the delta does not depend on the base): **+21,655,367
+  bytes** (20.7 MiB), locale 6,678,563, `postgresql-18` 14,971,707. The server's own `.deb`
   is 7.4 MB (amd64); `systemd` + `libsystemd-shared` (pulled by `postgresql-common`) 5.2 MB;
   `procps` 0.9 MB, `libgcrypt20` 0.8 MB. **No LLVM is installed** (JIT is the separate
   `postgresql-18-jit`, only a Recommends): the estimate of +30 to 40 MB for LLVM was wrong. The
@@ -4578,15 +4578,13 @@ adds `postgresql-18` and `locales` only to itself.
 - **gid 999 was taken.** In the product image the keeper's group (the backend's system group
   `brievie`, renamed) is gid 999: `keeper:x:10001:999`. The proof image moves it to 10001
   (`groupmod`, `usermod`) before `groupadd --gid 999 postgres` (S 4.1).
-- **The socket URL (S 18.4, not gating).** django-environ 0.14.0 parses
-  `postgres://brievie_app@%2Frun%2Fpostgresql/postgres` to HOST `%2Frun%2Fpostgresql`, and
-  Django then fails to resolve it. `postgres://brievie_app@/postgres?host=/run/postgresql`
-  parses to HOST `''` and OPTIONS `{"host": "/run/postgresql"}`, and Django (as `api`, peer)
-  connects and answers `brievie_app`. With `localhost` as host Django uses TCP. The
-  entry-written DATABASE_URL values take the second form (S 5.5). `pg_dump --schema-only`
-  as `keeper` (peer, role `brievie_app`) exits 0 with all three of
-  `--dbname=postgres://brievie_app@%2Frun%2Fpostgresql/postgres`,
-  `--dbname=postgres://brievie_app@/postgres?host=/run/postgresql` and `-h /run/postgresql -U
-  brievie_app`: libpq reads the percent-encoded host itself, so `apps.backup.database` may
-  pass either URL form. The proof's `pg_ident` map lists the five processes of S 5.5 that
-  connect as `brievie_app`; `brievie_backup`, `brievie_owner` and `init` were not exercised.
+- **The socket URL (S 18.4, asserted).** django-environ 0.14.0 parses
+  `postgres://brievie_app@%2Frun%2Fpostgresql/postgres` to HOST `%2Frun%2Fpostgresql`, and Django
+  then fails to resolve it. `...@/postgres?host=/run/postgresql` parses to HOST `''` with the
+  directory only in OPTIONS (Django connects through it, but `apps.backup.database` and
+  `apps.installer.runtime` read `config["HOST"]`, so they would not). **The form is
+  `postgres://<role>@//run/postgresql/<db>`**: HOST `/run/postgresql`, PORT and PASSWORD empty.
+  In run 47091684901, as `api` (peer): Django answers `brievie_app`; psycopg with the conninfo
+  built like `apps.backup.database._conninfo` answers `brievie_app`; `pg_dump --schema-only`
+  with the `libpq_env` variables (`PGDATABASE PGHOST PGPASSWORD PGPORT PGUSER`) exits 0 (720
+  bytes). Not exercised: `brievie_backup`, `brievie_owner`, `init`, and `superuser_conninfo`.

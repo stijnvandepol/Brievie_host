@@ -311,13 +311,17 @@ anyway. The superuser stays named `postgres` (no install set `POSTGRES_USER`;
 The database URLs that `entry` writes (`entry.FIXED_VALUES`) become socket URLs without a
 password: `postgres://brievie_app@%2Frun%2Fpostgresql/brievie` and so on (django-environ's
 form for a socket host; Task 1 confirms the parse, including `pg_dump`'s use of the same URL
-in `apps.backup.database`). **Corrected by Task 1: that form does not parse.** django-environ
-0.14.0 leaves the host as `%2Frun%2Fpostgresql` and psycopg fails with "failed to resolve
-host". The form that Django connects with (as `api`, peer) is
-`postgres://brievie_app@/brievie?host=/run/postgresql`: an empty host and the directory in the
-query, which django-environ turns into `OPTIONS {"host": "/run/postgresql"}`. (A
-`localhost` host with `?host=%2F...` makes Django use TCP.) The DATABASE_URL values of
-`entry.FIXED_VALUES` use this form; `pg_dump` is proven with it in DECISIONS. `DATABASE_SUPERUSER_URL` likewise. The `_FILE` password variables
+in `apps.backup.database`). **Corrected by Task 1: that form does not parse.** django-environ 0.14.0 leaves the host as
+`%2Frun%2Fpostgresql` and psycopg fails with "failed to resolve host". `?host=/run/postgresql`
+is no better for Brievie: django-environ then leaves `HOST` empty (the directory only in
+`OPTIONS["host"]`), and `apps.backup.database` and `apps.installer.runtime` read `config["HOST"]`.
+The form is **`postgres://<role>@//run/postgresql/<db>`** (an empty host, the directory as the
+start of the path): django-environ gives `HOST=/run/postgresql`, `NAME=<db>`, `USER=<role>`,
+empty `PORT` and `PASSWORD`. Proven in `one-proof` (asserted, as `api`, peer): Django connects
+and answers `brievie_app`; psycopg connects with a conninfo built as `apps.backup.database`
+builds it (`make_conninfo` from the parsed HOST/NAME/USER/PASSWORD/PORT); and `pg_dump` run with
+the `PG*` variables of `libpq_env` of that conninfo exits 0. The `DATABASE_URL` values of
+`entry.FIXED_VALUES` use this form.
 are no longer written.
 
 ### 5.6 Passwords: dormant, not deleted
