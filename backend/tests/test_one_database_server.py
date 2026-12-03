@@ -7,10 +7,13 @@ The judgements are pure functions over paths and file text; every file lives und
 import os
 import signal
 import stat
+import subprocess
 from collections.abc import Sequence
 from pathlib import Path
 
 import pytest
+
+from apps.installer import database_server as server
 from apps.installer.database_server import (
     CLAIM_LINE,
     DatabaseInUseError,
@@ -19,8 +22,6 @@ from apps.installer.database_server import (
     PidFile,
     StartStepServer,
 )
-
-from apps.installer import database_server as server
 
 MINE = os.getuid()  # stands for uid 999 in a test: the owner the judge is told to expect
 
@@ -532,7 +533,7 @@ class FakeProcess:
 
     def wait(self, timeout: float | None = None) -> int:
         if self._hangs and signal.SIGKILL not in self.signals:
-            raise server.subprocess.TimeoutExpired("postgres", timeout or 0)
+            raise subprocess.TimeoutExpired("postgres", timeout or 0)
         if self.returncode is None:
             self.returncode = self._exit_code if self._exit_code is not None else 0
         return self.returncode
