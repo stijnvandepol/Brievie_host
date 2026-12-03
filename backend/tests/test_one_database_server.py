@@ -618,6 +618,33 @@ def test_the_start_step_server_starts_as_postgres_with_the_lock_passed(tmp_path:
     os.close(server.take_lock(tmp_path / "brievie.lock"))
 
 
+def test_a_lock_taken_before_initdb_is_handed_to_the_server(tmp_path: Path) -> None:
+    """`entry` takes the lock before `initdb` (one container S 6.1) and gives the server that
+    same descriptor; taking it a second time would refuse itself (`flock` per description)."""
+    held = server.take_lock(tmp_path / "brievie.lock")
+    process = FakeProcess()
+    pgdata = tmp_path / "pgdata"
+    pgdata.mkdir()
+    spawner = Spawner(process)
+    step = StartStepServer(
+        lock_descriptor=held,
+        lock_path=tmp_path / "brievie.lock",
+        pgdata=pgdata,
+        spawn=spawner,
+        is_ready=lambda: True,
+        wait_seconds=0.05,
+        stop_seconds=0.05,
+        poll_seconds=0.01,
+    )
+    with step:
+        (call,) = spawner.calls
+        assert call["pass_fds"] == (held,)
+    # Closed by the server's start, like a lock it took itself.
+    with pytest.raises(OSError, match="Bad file descriptor"):
+        os.fstat(held)
+    os.close(server.take_lock(tmp_path / "brievie.lock"))
+
+
 def test_stop_is_idempotent_and_exit_stops_on_every_path(tmp_path: Path) -> None:
     process = FakeProcess()
     step, _spawner = _start_step(tmp_path, process)

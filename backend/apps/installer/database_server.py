@@ -24,12 +24,11 @@ from types import TracebackType
 from typing import Literal, Protocol
 
 from apps.backup import safepaths
+from apps.common import ids
 
-# TODO(Task 2): use apps.common.ids
-POSTGRES_UID = 999
-POSTGRES_GID = 999
-# TODO(Task 2): use apps.common.ids
-DB_GID = 10014
+POSTGRES_UID = ids.PROCESSES["postgres"].uid
+POSTGRES_GID = ids.PROCESSES["postgres"].gid
+DB_GID = ids.DB_GID
 
 PGROOT = Path("/var/lib/postgresql")
 PGDATA = PGROOT / "18" / "docker"
@@ -532,6 +531,7 @@ class StartStepServer:
     def __init__(
         self,
         *,
+        lock_descriptor: int | None = None,
         lock_path: Path = LOCK,
         pgdata: Path = PGDATA,
         spawn: Spawn = subprocess.Popen,
@@ -540,6 +540,7 @@ class StartStepServer:
         stop_seconds: float = STOP_SECONDS,
         poll_seconds: float = 0.2,
     ) -> None:
+        self._lock_descriptor = lock_descriptor
         self._lock_path = lock_path
         self._pgdata = pgdata
         self._spawn = spawn
@@ -550,7 +551,11 @@ class StartStepServer:
         self._process: Process | None = None
 
     def __enter__(self) -> "StartStepServer":
-        descriptor = take_lock(self._lock_path)
+        # A lock the caller already holds (`entry` takes it before `initdb`) is taken over,
+        # and closed here like one taken now.
+        descriptor, self._lock_descriptor = self._lock_descriptor, None
+        if descriptor is None:
+            descriptor = take_lock(self._lock_path)
         try:
             clear_stale_pid_file(self._pgdata)
             try:

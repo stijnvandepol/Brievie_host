@@ -132,11 +132,11 @@ def test_settle_caddy_volume_runs_for_one_and_not_for_the_nine_services(
 
 
 # What is left on purpose: branches about the separate PostgreSQL container, the two-container
-# file's commands and sentences, or the 0.5 -> 0.6 history. Task 5 (prepare, gate), Task 6/7
+# file's commands and sentences, or the 0.5 -> 0.6 history. Task 7 (prepare's way back), Task 6/7
 # (restore commands). Each name is a count: a new comparison must be added here, on purpose.
 LEFT_FOR_LATER_TASKS = {
-    "apps/updates/gate.py": 1,  # reason_code: where the new file is (Task 5)
-    "apps/installer/prepare.py": 4,  # way back, jump rule, derived adoption (Task 5)
+    # way_back: form one's way back needs `database --release` first (S 8.3, Task 7)
+    "apps/installer/prepare.py": 2,
     "apps/installer/restore_install.py": 2,  # restore commands naming the two files (Task 7)
 }
 _COMPARISON = re.compile(r"[!=]=\s*([\"']two[\"']|[\w.]*LAYOUT_TWO\b)")

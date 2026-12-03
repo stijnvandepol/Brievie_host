@@ -166,6 +166,13 @@ REASONS = {
         "De database heeft een andere hoofdversie dan PostgreSQL 18. Die overstap maakt "
         'Brievie niet zelf. Lees "Voor je bijwerkt" in CHANGELOG.md. Er is niets veranderd.'
     ),
+    # One container S 14.2: refused rather than ignored, so nobody believes the data is
+    # elsewhere while it is not.
+    "external_database_unsupported": gettext_lazy(
+        "Brievie gebruikt zijn eigen database in de container. Een andere database "
+        "(BRIEVIE_DATABASE_URL) kan in deze versie niet. Haal BRIEVIE_DATABASE_URL uit het "
+        "compose-bestand en start opnieuw. Er is niets veranderd."
+    ),
     "backup_password_invalid": gettext_lazy(
         "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
     ),

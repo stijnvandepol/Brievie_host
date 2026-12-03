@@ -11,11 +11,13 @@ from typing import Literal
 
 from apps.updates.release import Release, Version
 
-# The compose file revisions each layout of the image accepts (spec two containers S 6.1).
-# The layout comes from the image (`BRIEVIE_LAYOUT`, set in deploy/Dockerfile.brievie, never
-# in a compose file): the nine-service file says "1", the two-container file "2". Add a
-# number (and the same one in the compose file) when a release needs a new service or
-# volume; release-check.py compares each file with the set of its layout.
+# The compose file revisions each layout of the image accepts (spec two containers S 6.1,
+# one container S 8.1). The layout comes from the image (`BRIEVIE_LAYOUT`, set in
+# deploy/Dockerfile.brievie, never in a compose file): the nine-service file says "1", the
+# two-container file "2", the one-container file "3". The image is `one`, so it accepts 3
+# only; `services` and `two` stay until their files leave the repository (plan Task 11), as
+# release-check.py still compares those files with them. Add a number (and the same one in
+# the compose file) when a release needs a new service or volume.
 ACCEPTED_REVISIONS: dict[str, frozenset[int]] = {
     "services": frozenset({1}),
     "two": frozenset({2}),
@@ -46,11 +48,18 @@ def revision_refusal(compose_revision: int, accepted: frozenset[int]) -> str:
     return "compose_too_old"
 
 
+# The images on which a file that is too old is an older form's file, not an older revision of
+# the same form: the sentence says where the new file is (`compose_too_old_<layout>`).
+_NEW_FILE_LAYOUTS = frozenset({"two", "one"})
+
+
 def reason_code(code: str, layout: str) -> str:
-    """The sentence to show for a refusal: on the two-container image a file that is too
-    old is the old form's, and the sentence says where the new file is."""
-    if code == "compose_too_old" and layout_of(layout) == "two":
-        return "compose_too_old_two"
+    """The sentence to show for a refusal: on the two- or one-container image a file that is
+    too old is an older form's (on `one`, the two-container file of 0.6.0), and the sentence
+    says where the new file is."""
+    shown = layout_of(layout)
+    if code == "compose_too_old" and shown in _NEW_FILE_LAYOUTS:
+        return f"compose_too_old_{shown}"
     return code
 
 

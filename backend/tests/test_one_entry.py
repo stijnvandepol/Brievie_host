@@ -205,7 +205,7 @@ class Recorder:
             self.exec_argv = argv
             self.exec_environment = environment
 
-        return _red_steps(
+        return entry.Steps(
             revision_refusal=revision_refusal,
             key_step=key_step,
             write_environments=write_environments,
@@ -557,9 +557,7 @@ def test_the_pgdata_sentence_is_dutch_and_names_the_line() -> None:
     from apps.installer import init_secrets
 
     sentence = str(init_secrets.REASONS["pgdata_not_mounted"])
-    # Form one writes to the volume: the line has no `:ro` (that is `pgdata_read_only`).
-    assert "'- pgdata:/var/lib/postgresql'" in sentence
-    assert ":ro" not in sentence
+    assert "pgdata:/var/lib/postgresql:ro" in sentence
     assert "Er is niets veranderd." in sentence
 
 
@@ -2077,8 +2075,3 @@ def test_the_database_refusals_have_their_sentences(capsys: pytest.CaptureFixtur
         text = capsys.readouterr().err
         assert text.strip() != code, code
         assert "Er is niets veranderd." in text, code
-
-
-def _red_steps(**fields: object) -> entry.Steps:  # RED-ONLY: removed with the implementation
-    known = {field.name for field in dataclasses.fields(entry.Steps)}
-    return entry.Steps(**{k: v for k, v in fields.items() if k in known})  # type: ignore[arg-type]

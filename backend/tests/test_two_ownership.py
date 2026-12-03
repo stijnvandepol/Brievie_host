@@ -475,7 +475,7 @@ class Spies:
             self.calls.append("ownership")
             return self.ownership_result
 
-        return _red_steps(
+        return entry.Steps(
             revision_refusal=lambda *_: "",
             key_step=lambda _: entry.KEY_STEP_OK,
             check=record("check", self.check_result),  # type: ignore[arg-type]
@@ -689,8 +689,3 @@ def test_the_count_line_reaches_the_log_before_the_supervisor_is_execd(
     assert entry.ownership_step() is True
     assert flushed == [True]
     assert "3 changed, 5 volumes already right, 1 left alone" in capsys.readouterr().out
-
-
-def _red_steps(**fields: object) -> entry.Steps:  # RED-ONLY: removed with the implementation
-    known = {field.name for field in dataclasses.fields(entry.Steps)}
-    return entry.Steps(**{k: v for k, v in fields.items() if k in known})  # type: ignore[arg-type]
