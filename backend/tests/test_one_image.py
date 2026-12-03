@@ -132,6 +132,9 @@ def test_every_service_drops_to_its_own_uid_groups_and_environment() -> None:
         # init-migrate (T7) is the process `init`; every other service is its own process.
         process = "init" if service.name == "init-migrate" else service.name
         assert run.read_text().startswith("#!/bin/sh -e\n"), service.name
+        if service.name == "postgres":  # wrapped by s6-notifyoncheck (test_one_services)
+            assert " /app/deploy/brievie/run-as postgres " in lines[-1]
+            continue
         assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), service.name
 
 

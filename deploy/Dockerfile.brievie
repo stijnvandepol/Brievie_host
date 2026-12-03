@@ -130,6 +130,7 @@ RUN set -eu \
     && . /app/deploy/brievie/ids \
     && own() { mkdir -p "$1" && chown "$2" "$1" && chmod "$3" "$1"; } \
     && own /vault 0:0 0700 \
+    && own /var/lib/postgresql $POSTGRES:$POSTGRES 0700 \
     && own /caddy-data $CADDY:$CADDY 0700 \
     && own /data/authority $CADDY:$AUTHORITY_GID 2750 \
     && own /data/backup-config $KEEPER:$KEEPER 0700 \

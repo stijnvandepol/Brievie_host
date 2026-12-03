@@ -199,6 +199,7 @@ def test_fresh_volumes_get_each_processs_owner_from_the_image() -> None:
     text = re.sub(r"\\\n\s*", " ", DOCKERFILE)
     for path, owner, mode in (
         ("/vault", "0:0", "0700"),
+        ("/var/lib/postgresql", "$POSTGRES:$POSTGRES", "0700"),
         ("/caddy-data", "$CADDY:$CADDY", "0700"),
         ("/data/authority", "$CADDY:$AUTHORITY_GID", "2750"),
         ("/data/backup-config", "$KEEPER:$KEEPER", "0700"),
