@@ -1457,9 +1457,9 @@ import subprocess
 PSQL = "/usr/lib/postgresql/18/bin/psql"
 
 
-def run(sql: str) -> subprocess.CompletedProcess[str]:
+def run(sql: str, role: str = "brievie_app") -> subprocess.CompletedProcess[str]:
     return subprocess.run(
-        [PSQL, "-h", "/run/postgresql", "-U", "brievie_app", "-d", "brievie", "-Atq", "-c", sql],
+        [PSQL, "-h", "/run/postgresql", "-U", role, "-d", "brievie", "-Atq", "-c", sql],
         env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60, check=False,
     )
 
@@ -1471,8 +1471,10 @@ slow = run(
 )
 assert slow.returncode != 0, "the search did not fail"
 unique = run(
-    "create temp table planted (email text unique); "
-    f"insert into planted values ('{address}'); insert into planted values ('{address}')"
+    # One implicit transaction: the table is made, the second row fails, nothing is kept.
+    "create table planted (email text unique); "
+    f"insert into planted values ('{address}'); insert into planted values ('{address}')",
+    "brievie_owner",
 )
 assert unique.returncode != 0, "the unique violation did not happen"
 PY

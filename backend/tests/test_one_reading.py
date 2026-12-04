@@ -13,7 +13,7 @@ from tests.helpers import post_json
 def sign_in(client: Client) -> None:
     UserFactory.create(email="jan@example.nl")
     answer = post_json(
-        client, "/api/v1/auth/login", {"email": "jan@example.nl", "password": TEST_PASSWORD}
+        client, "/auth/login", {"email": "jan@example.nl", "password": TEST_PASSWORD}
     )
     assert answer.status_code == 200
 
