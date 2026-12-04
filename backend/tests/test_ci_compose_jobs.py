@@ -17,7 +17,7 @@ JOBS = (
     "one-stack",
     "one-oldest",
     "two-scan",
-    "two-restore",
+    "one-restore",
     "two-update",
     "two-adopt",
     "two-switch",
@@ -215,33 +215,42 @@ def test_no_job_writes_a_literal_secret() -> None:
         assert not re.search(r"(PASSWORD|SECRET_KEY|MASTER_KEY)=[A-Za-z0-9+/]{12,}", block), name
 
 
-def test_the_two_restore_job_restores_a_nine_service_back_up_with_the_printed_lines() -> None:
-    from apps.installer.restore_install import restore_commands
+def test_the_one_restore_job_restores_both_forms_of_0_6_0_with_the_printed_lines() -> None:
+    """Plan Task 7: a 0.6.0 two-container back-up (the published image and its file) and a
+    nine-service one (built from the tag) restore onto the one-container form."""
+    from apps.installer.restore_install import RELEASE_COMMAND, restore_commands
 
-    block = job("two-restore")
-    # The back-up is made by the nine-service form, of this commit and of the release 0.5.0.
-    assert "made-by: [this-commit, v0.5.0]" in block
+    block = job("one-restore")
+    assert "made-by: [nine-service, two-0.6.0]" in block
+    assert 'git worktree add -q "$source" v0.6.0' in block
     assert "/deploy/compose/docker-compose.yml" in block
     assert "--profile admin run --rm admin python manage.py backup" in block
-    # The two-container form, from its own files; the sheet's key is imported first.
-    assert "COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml" in block
+    assert "docker pull ghcr.io/stijnvandepol/brievie:0.6.0" in block
+    assert "git show v0.6.0:deploy/brievie/docker-compose.yml" in block
+    assert "run-as keeper python manage.py backup_init --allow-same-disk" in block
+    # The one-container form, from its own file; the sheet's key is imported first, and no
+    # PostgreSQL is started by hand: the restore runs its own server (initdb on a new volume).
+    assert "COMPOSE_FILE=deploy/brievie/ci.one.yml" in block
     assert "brievie import-keys /import/env" in block
     assert block.index("import-keys") < block.index("restore_install")
+    assert "up -d postgres" not in block
+    assert "a new database cluster is made" in block
+    assert "database-initialised" in block
     # The lines SELFHOST prints, as typed (COMPOSE_FILE names the files).
-    for line in restore_commands("", "", layout="two"):
+    for line in restore_commands("", "", layout="one"):
         assert line in block, line
-    assert restore_commands("", layout="two")[1] in block
+    assert RELEASE_COMMAND in block
     # Same pages, devices and authority after every restore; owners inside every tree.
     assert block.count(".github/scripts/restore-check.sh") >= 4
     assert "! -user 10002" in block
     assert "! -user 10005" in block
+    assert "wrong pgdata" in block
     # The keeper backs up again by itself; a restore over a running brievie is refused.
     assert "run-as keeper python manage.py backup" in block
+    assert "brievie-manage backup_status" in block
     assert "draait nog" in block
-    assert "RestartCount" in block
-    # Only the nine-service form waits with `up --wait`; the two-container form has its
-    # own health check (PostgreSQL restarts until brievie wrote its password).
-    assert "--wait" not in block.replace("$NINE up -d --wait --wait-timeout", "")
+    assert ".github/scripts/one-check.sh healthy" in block
+    assert "two-check.sh" not in block
 
 
 def test_the_two_update_job_takes_the_printed_way_back_from_the_update_backup_volume() -> None:

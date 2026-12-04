@@ -1156,7 +1156,7 @@ root. **Niet getest.**
 ### Not verified yet
 
 Proven on GitHub's Linux runners (CI jobs `two-proof`, `two-stack`, `two-oldest` on Compose
-2.20.2, `two-update`, `two-restore`, `two-switch`, `two-adopt`, `two-scan`, and
+2.20.2, `two-update`, `one-restore`, `two-switch`, `two-adopt`, `two-scan`, and
 `two-filter-arm64` for the network filter on arm64): a fresh start from the file alone, every
 process as its own user with only its own keys, no secret anywhere, a restart that keeps every
 key, an update, refused updates that change no data and come back with the old number, a failing

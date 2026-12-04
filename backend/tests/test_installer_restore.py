@@ -436,3 +436,62 @@ def test_the_vault_of_each_form() -> None:
     # container, /vault (root's) in the two-container form.
     assert restore_runtime.vault_for("services") == Path("/run/brievie")
     assert restore_runtime.vault_for("two") == Path("/vault")
+
+
+# --- the one-container form (one container S 8.3, S 10; plan Task 7) -------------------------
+
+
+def test_the_one_container_restore_is_the_two_container_forms_three_lines() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    for label in ("", "pre-update-0.7.0"):
+        assert restore_commands(label, layout="one") == restore_commands(label, layout="two")
+
+
+def test_a_restore_over_a_running_brievie_names_the_one_service_in_form_one() -> None:
+    log = Log()
+    log.sessions = 1
+    assert (
+        run(
+            log.steps(),
+            run_id=None,
+            replace=True,
+            say=log.said.append,
+            complain=log.complained.append,
+            layout="one",
+        )
+        == 1
+    )
+    assert "docker compose stop brievie" in log.complained[0]
+    assert "api worker" not in log.complained[0]
+
+
+def test_way_back_after_migration_starts_with_release() -> None:
+    """S 8.3: after a migration the way back is the old file's restore of
+    `pre-update-0.7.0`, after `database --release` (the claim line would stop the official
+    image's PostgreSQL). Stop first (the release takes the volume's lock), then the release,
+    then with the previous file the restore and the start."""
+    from apps.installer.prepare import way_back
+    from apps.installer.restore_install import RELEASE_COMMAND, restore_commands
+    from apps.updates.release import Version
+
+    assert RELEASE_COMMAND == "docker compose run --rm brievie database --release"
+    printed = way_back(Version.parse("0.7.0"), layout="one", installed=Version.parse("0.6.0"))
+    stop, restore, start = restore_commands("pre-update-0.7.0", layout="one")
+    positions = [printed.index(f"  {line}\n") for line in (stop, RELEASE_COMMAND, restore)]
+    positions.append(printed.index(f"  {start}"))
+    assert positions == sorted(positions)
+    # The first one-off is the release; the restore comes after the old file is back.
+    assert printed.index("docker compose run --rm brievie") == printed.index(RELEASE_COMMAND)
+    assert printed.index("compose-bestand terug") < printed.index(restore)
+    assert "--profile admin" not in printed
+    assert "api worker" not in printed
+    assert "BRIEVIE_BACKUP_DIR" not in printed
+
+
+def test_the_restore_says_how_to_reach_the_database_in_each_form() -> None:
+    from apps.installer.restore_runtime import unreachable_sentence
+
+    assert "docker compose up -d postgres" in unreachable_sentence("two")
+    assert "postgres" not in unreachable_sentence("one").replace("PostgreSQL", "")
+    assert "Er is niets veranderd." in unreachable_sentence("one")
