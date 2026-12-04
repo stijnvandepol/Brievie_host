@@ -466,7 +466,7 @@ def test_import_keys_and_ownership_need_no_database() -> None:
             assert step not in recorder.calls, (argv, step)
 
 
-def test_sigterm_during_a_real_one_off_ends_and_reaps_it() -> None:
+def test_sigterm_during_a_real_one_off_ends_and_reaps_it(tmp_path: Path) -> None:
     """The command is a child entry knows (`PHASE_CHILDREN`): a stop ends and reaps it before
     the server stops, and the one-off ends at once with a non-zero code."""
     recorder = OneOffRecorder()
@@ -483,7 +483,9 @@ def test_sigterm_during_a_real_one_off_ends_and_reaps_it() -> None:
         timer = threading.Timer(0.5, docker_stop)
         timer.start()
         try:
-            return entry.run_command(["/bin/sleep", "30"], {"PATH": "/usr/bin:/bin"})
+            return entry.run_command(
+                ["/bin/sleep", "30"], {"PATH": "/usr/bin:/bin"}, cwd=str(tmp_path)
+            )
         finally:
             timer.cancel()
 
@@ -501,8 +503,10 @@ def test_sigterm_during_a_real_one_off_ends_and_reaps_it() -> None:
     assert recorder.calls.index("run") < recorder.calls.index("stop_server")
 
 
-def test_a_real_one_off_returns_its_childs_code() -> None:
-    assert entry.run_command(["/bin/sh", "-c", "exit 3"], {"PATH": "/usr/bin:/bin"}) == 3
+def test_a_real_one_off_returns_its_childs_code(tmp_path: Path) -> None:
+    here = str(tmp_path.resolve())
+    argv = ["/bin/sh", "-c", 'test "$(pwd -P)" = "$1" || exit 9; exit 3', "sh", here]
+    assert entry.run_command(argv, {"PATH": "/usr/bin:/bin"}, cwd=str(tmp_path)) == 3
     assert not entry.PHASE_CHILDREN
 
 

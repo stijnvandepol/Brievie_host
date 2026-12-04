@@ -1336,12 +1336,13 @@ def import_keys_step(environ: Mapping[str, str], path: str) -> str:
     return key_step(environ, import_path=path)
 
 
-def run_command(argv: list[str], environment: dict[str, str]) -> int:
-    """A one-off command as a child of this root process; its exit code. The parent waits,
-    so the server can be stopped and the owners set afterwards (`one_off`). A child entry
-    knows (`PHASE_CHILDREN`): a stop signal ends it before the server stops."""
+def run_command(argv: list[str], environment: dict[str, str], *, cwd: str = oneoff.WORKDIR) -> int:
+    """A one-off command as a child of this root process, in `cwd` (the image's `/app`); its
+    exit code. The parent waits, so the server can be stopped and the owners set afterwards
+    (`one_off`). A child entry knows (`PHASE_CHILDREN`): a stop signal ends it before the
+    server stops."""
     # argv comes from the closed list of apps.installer.oneoff.
-    return run_child(argv, environment, cwd=oneoff.WORKDIR)
+    return run_child(argv, environment, cwd=cwd)
 
 
 def ownership_of_every_tree() -> bool:
