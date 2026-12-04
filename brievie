@@ -1539,10 +1539,11 @@ cmd_move() {
 		port=${port:-${pair#*=}}
 		valid_port "$port" ||
 			fail "$key in deploy/.env is geen poortnummer (1 tot 65535) en kan zo niet in het nieuwe bestand. Er is niets veranderd."
-		case $key in
-		BRIEVIE_HTTP_PORT) m_http=$port ;;
-		*) m_https=$port ;;
-		esac
+		# Only the HTTPS port goes into the file: one container publishes no HTTP port
+		# (S 12.1); a wrong HTTP port is still refused, as before.
+		if [ "$key" = BRIEVIE_HTTPS_PORT ]; then
+			m_https=$port
+		fi
 	done
 	m_gid=$(unquote "$(env_value BRIEVIE_SCAN_GID)")
 	m_gid=${m_gid:-100}

@@ -473,7 +473,8 @@ import json, sys
 config = json.load(open(sys.argv[1]))
 assert list(config["services"]) == ["brievie"], list(config["services"])
 published = [p for s in config["services"].values() for p in s.get("ports") or []]
-assert sorted(int(p["target"]) for p in published) == [8443], published
+# The file publishes 8443; the CI override adds 443 to the same port inside.
+assert published and {int(p["target"]) for p in published} == {8443}, published
 print("One container: no postgres service; published: 8443 only.")
 PY
 		echo "Isolation (one container): only 8080/8443, the socket for Caddy only, inside is public."

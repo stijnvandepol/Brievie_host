@@ -190,7 +190,7 @@ def test_a_base_sets_the_installed_version_whatever_the_repositorys(
         source, f"v{base}", "backend/uv.lock"
     )
     compose = version_at(source, f"v{base}", "deploy/brievie/docker-compose.yml")
-    assert f"    image: ghcr.io/stijnvandepol/brievie:{base} # <--" in compose
+    assert f"    image: ghcr.io/stijnvandepol/brievie:{base}\n" in compose
     release = json.loads(version_at(source, f"v{lines['good']}", "deploy/release.json"))
     assert release["min_upgrade_from"] == base
 
