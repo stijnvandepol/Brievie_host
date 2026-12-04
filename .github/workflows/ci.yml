@@ -1854,6 +1854,7 @@ jobs:
           for line in \
             "  docker compose stop brievie" \
             "  docker compose run --rm brievie database --release" \
+            "  docker compose up -d postgres" \
             "  docker compose run --rm brievie restore_install pre-update-0.7.0 --replace" \
             "  docker compose up -d" \
             "Was je vorige bestand het bestand met negen diensten" \
@@ -1871,9 +1872,11 @@ jobs:
           test "$(conf | grep -c 'brievie: one container' || true)" = 0
           if [ "$FROM" = nine-service ]; then
             $NEW run --rm brievie ownership --legacy
+            $OLD up -d postgres
             BRIEVIE_BACKUP_DIR=update-backup $OLD --profile admin run --rm admin python manage.py \
               restore_install pre-update-0.7.0 --replace | tee "$RUNNER_TEMP/way-back.log"
           else
+            $OLD up -d postgres
             $OLD run --rm brievie restore_install pre-update-0.7.0 --replace | tee "$RUNNER_TEMP/way-back.log"
           fi
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/way-back.log"

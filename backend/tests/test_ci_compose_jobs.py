@@ -464,7 +464,8 @@ def test_the_switch_job_moves_both_0_6_0_forms_and_takes_the_printed_way_back() 
     moving = block.rsplit("- name: Stop", 1)[0]
     assert "--volumes" not in moving
     back = block[block.index("Take that way back") :]
-    assert back.index("database --release") < back.index("restore_install pre-update-0.7.0")
+    assert back.index("database --release") < back.index("$OLD up -d postgres")
+    assert back.index("$OLD up -d postgres") < back.index("restore_install pre-update-0.7.0")
     assert "ownership --legacy" in back
     assert "BRIEVIE_BACKUP_DIR=update-backup $OLD --profile admin run --rm admin" in back
     for needle in (

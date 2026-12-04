@@ -455,6 +455,24 @@ def test_a_migration_failing_before_any_applied_thaws(connect: Connect, scratch:
     assert not fakes.is_frozen()
 
 
+def test_in_one_container_a_migration_failing_before_any_applied_names_the_release(
+    connect: Connect, scratch: Names
+) -> None:
+    """Form one claimed the volume before migrating: "nothing changed" would send the person
+    back to a file whose PostgreSQL stops on the claim (Task 9, job one-switch)."""
+    from apps.installer.restore_install import RELEASE_COMMAND
+
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes(migrate_error=MigrateError(applied_any=False))
+    deps = make_deps(connect, scratch, fakes, layout="one", compose_revision=3)
+    assert prepare.run(deps) == 1
+    assert "Er is niets veranderd" not in fakes.complained[0]
+    assert f"  {RELEASE_COMMAND}" in fakes.complained[0]
+    assert "  docker compose stop brievie" in fakes.complained[0]
+    assert not fakes.is_frozen()
+
+
 def test_a_migration_failing_after_one_applied_stays_frozen_with_the_way_back(
     connect: Connect, scratch: Names
 ) -> None:

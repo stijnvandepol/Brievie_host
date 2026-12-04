@@ -2243,8 +2243,8 @@ msgstr "The database stays read-only. First type, with this compose file, one at
 
 #: apps/installer/prepare.py
 #, python-format
-msgid "Was je vorige bestand het bestand met negen diensten (een container per dienst)? Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\nZet daarna dat bestand terug (met de vorige versie) en typ, een voor een, in plaats van de laatste twee regels:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
-msgstr "Was your previous file the nine-service file (one container per service)? Then, after the first two lines and still with this compose file, type:\n%(legacy)s\nThen put that file back (with the previous version) and type, one by one, instead of the last two lines:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
+msgid "Was je vorige bestand het bestand met negen diensten (een container per dienst)? Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\nZet daarna dat bestand terug (met de vorige versie) en typ, een voor een, in plaats van de laatste drie regels:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
+msgstr "Was your previous file the nine-service file (one container per service)? Then, after the first two lines and still with this compose file, type:\n%(legacy)s\nThen put that file back (with the previous version) and type, one by one, instead of the last three lines:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
 
 #: apps/installer/prepare.py
 #, python-format
@@ -2333,6 +2333,11 @@ msgstr "An earlier start left the database read-only; that is being lifted."
 #: apps/installer/prepare.py
 msgid "Het bijwerken is halverwege mislukt."
 msgstr "The update failed halfway."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "De database kon niet worden bijgewerkt; je gegevens zijn niet veranderd. Start opnieuw, of ga terug naar het vorige compose-bestand: typ eerst, met dit compose-bestand, een voor een:\n%(now)s\nZet dan het vorige compose-bestand terug en start het."
+msgstr "The database could not be updated; your data has not changed. Start again, or go back to the previous compose file: first type, with this compose file, one at a time:\n%(now)s\nThen put the previous compose file back and start it."
 
 #: apps/installer/prepare.py
 msgid "De database kon niet worden bijgewerkt. Er is niets veranderd."

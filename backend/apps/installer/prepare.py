@@ -240,6 +240,9 @@ def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
     return [STOP_COMMAND_TWO, legacy], [restore, f"{START_COMMAND} --remove-orphans"]
 
 
+POSTGRES_UP_COMMAND = "docker compose up -d postgres"
+
+
 def one_way_back(label: str, installed: Version | None = None) -> str:
     """Form one after a migration (one container S 8.3): with this file, stop and release
     the database (the claim line would stop the official image's PostgreSQL of a 0.6.0 file;
@@ -252,6 +255,11 @@ def one_way_back(label: str, installed: Version | None = None) -> str:
     alike). Its way back is printed too, labelled (Task 9): the old owners back
     (`ownership --legacy`, as `old_form_way_back`), then that file's own restore and start."""
     stop, restore, start = restore_commands(label, layout=ONE)
+    first_one = Version.parse(gate.FIRST_ONE_CONTAINER_VERSION)
+    before_one = installed is not None and installed < first_one
+    # A 0.6.0 file's restore needs its own PostgreSQL running first (its `postgres` service);
+    # an earlier one-container file's restore brings its own server (Task 9, job one-switch).
+    then = (POSTGRES_UP_COMMAND, restore, start) if before_one else (restore, start)
     text = _(
         "De database blijft alleen-lezen. Typ eerst, met dit compose-bestand, een voor een:\n"
         "%(now)s\n"
@@ -259,10 +267,9 @@ def one_way_back(label: str, installed: Version | None = None) -> str:
         "%(then)s"
     ) % {
         "now": "\n".join(f"  {line}" for line in (stop, RELEASE_COMMAND)),
-        "then": "\n".join(f"  {line}" for line in (restore, start)),
+        "then": "\n".join(f"  {line}" for line in then),
     }
-    first_one = Version.parse(gate.FIRST_ONE_CONTAINER_VERSION)
-    if installed is None or installed >= first_one:
+    if not before_one:
         return text
     nine_restore = restore_commands(label, layout="services")[1]
     return (
@@ -273,7 +280,7 @@ def one_way_back(label: str, installed: Version | None = None) -> str:
             "Typ dan na de eerste twee regels, nog met dit compose-bestand:\n"
             "%(legacy)s\n"
             "Zet daarna dat bestand terug (met de vorige versie) en typ, een voor een, in plaats "
-            "van de laatste twee regels:\n"
+            "van de laatste drie regels:\n"
             "%(then)s\n"
             "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats "
             "van update-backup."
@@ -281,7 +288,8 @@ def one_way_back(label: str, installed: Version | None = None) -> str:
         % {
             "legacy": f"  {COMMAND_TWO} brievie ownership --legacy",
             "then": "\n".join(
-                f"  {line}" for line in (nine_restore, f"{START_COMMAND} --remove-orphans")
+                f"  {line}"
+                for line in (POSTGRES_UP_COMMAND, nine_restore, f"{START_COMMAND} --remove-orphans")
             ),
         }
     )
@@ -562,6 +570,24 @@ def _finish(
                 _("Het bijwerken is halverwege mislukt.")
                 + " "
                 + way_back(deps.image, label, deps.layout, installed)
+            )
+        elif deps.layout == ONE:
+            # Form one claimed the volume and set its owners before migrating: the data is
+            # as it was, but the previous file starts only after the release (S 8.3; Task 9).
+            freeze.thaw(deps.connect, deps.names)
+            deps.complain(
+                _(
+                    "De database kon niet worden bijgewerkt; je gegevens zijn niet veranderd. "
+                    "Start opnieuw, of ga terug naar het vorige compose-bestand: typ eerst, met "
+                    "dit compose-bestand, een voor een:\n%(now)s\n"
+                    "Zet dan het vorige compose-bestand terug en start het."
+                )
+                % {
+                    "now": "\n".join(
+                        f"  {line}"
+                        for line in (restore_commands("", layout=ONE)[0], RELEASE_COMMAND)
+                    )
+                }
             )
         else:
             freeze.thaw(deps.connect, deps.names)

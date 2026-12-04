@@ -481,8 +481,10 @@ def test_way_back_after_migration_starts_with_release() -> None:
     printed, nine = full.split("negen diensten", 1)
     assert nine
     stop, restore, start = restore_commands("pre-update-0.7.0", layout="one")
-    positions = [printed.index(f"  {line}\n") for line in (stop, RELEASE_COMMAND, restore)]
-    positions.append(printed.index(f"  {start}"))
+    # A 0.6.0 file's restore needs its PostgreSQL first (Task 9, job one-switch).
+    up = "docker compose up -d postgres"
+    positions = [printed.index(f"  {line}\n") for line in (stop, RELEASE_COMMAND, up, restore)]
+    positions.append(printed.index(f"  {start}\n"))
     assert positions == sorted(positions)
     # The first one-off is the release; the restore comes after the old file is back.
     assert printed.index("docker compose run --rm brievie") == printed.index(RELEASE_COMMAND)
@@ -518,7 +520,8 @@ def test_the_way_back_of_data_from_the_nine_service_file_is_printed_after_it() -
         "BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin "
         "python manage.py restore_install pre-update-0.7.0 --replace"
     )
-    lines = [legacy, f"  {restore}\n", "  docker compose up -d --remove-orphans\n"]
+    up = "  docker compose up -d postgres\n"
+    lines = [legacy, up, f"  {restore}\n", "  docker compose up -d --remove-orphans\n"]
     positions = [nine.index(line) for line in lines]
     assert positions == sorted(positions)
     # The stop and the release come first, once, for both files.
@@ -529,3 +532,4 @@ def test_the_way_back_of_data_from_the_nine_service_file_is_printed_after_it() -
     later = way_back(Version.parse("0.7.1"), layout="one", installed=Version.parse("0.7.0"))
     assert "negen diensten" not in later
     assert "--profile admin" not in later
+    assert "up -d postgres" not in later  # an earlier one-container file has no such service
