@@ -155,7 +155,13 @@ check_nothing_leaks() {
 two_read_values() {
 	local container=$1
 	: >"$work/values"
-	for name in $vault_files; do
+	# Whatever the vault holds: eight files in the two-container form, the four of a fresh
+	# install in the one-container form (the database passwords are not made there).
+	names=$(docker exec "$container" ls /vault)
+	for need in backup_password installation_id master_key secret_key; do
+		case " $(echo $names) " in *" $need "*) ;; *) echo "The vault has no $need." >&2; exit 1 ;; esac
+	done
+	for name in $names; do
 		value=$(docker exec "$container" cat "/vault/$name")
 		echo "::add-mask::$value"
 		printf '%s\n' "$value" >>"$work/values"

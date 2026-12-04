@@ -21,6 +21,7 @@ BACKEND_DOCKERFILE = (ROOT / "deploy" / "Dockerfile").read_text()
 BRIEVIE = ROOT / "deploy" / "brievie"
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 CHECK = (ROOT / ".github" / "scripts" / "two-check.sh").read_text()
+ONE_CHECK = (ROOT / ".github" / "scripts" / "one-check.sh").read_text()
 S6_TARBALLS = ("noarch", "x86_64", "aarch64")
 PG_PIN = r"^ARG POSTGRES_PACKAGE_VERSION=(\d+\.\d+-\d+\.pgdg\d+\+\d+)$"
 LIBPQ_PIN = r"^ARG POSTGRES_LIBPQ_VERSION=(\d+\.\d+-\d+\.pgdg\d+\+\d+)$"
@@ -131,6 +132,9 @@ def test_every_service_drops_to_its_own_uid_groups_and_environment() -> None:
         # init-migrate (T7) is the process `init`; every other service is its own process.
         process = "init" if service.name == "init-migrate" else service.name
         assert run.read_text().startswith("#!/bin/sh -e\n"), service.name
+        if service.name == "postgres":  # wrapped by s6-notifyoncheck (test_one_services)
+            assert " /app/deploy/brievie/run-as postgres " in lines[-1]
+            continue
         assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), service.name
 
 
@@ -387,7 +391,7 @@ def test_the_proof_job_runs_only_on_code_and_on_a_github_runner() -> None:
 
 def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> None:
     """two-proof keeps the starts that must refuse (T3); since T6 the running process model
-    is proven on the compose stack (two-stack), whose options are the user's file."""
+    is proven on the compose stack (one-stack), whose options are the user's file."""
     block = job("two-proof")
     assert ".github/scripts/two-check.sh refusals brievie/brievie:ci" in block
     assert "two-check.sh proof" not in block
@@ -426,17 +430,18 @@ def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> No
 
 
 def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
-    block = job("two-stack")
-    assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
+    block = job("one-stack")
+    assert "-f deploy/brievie/ci.one.yml" in block
+    assert "two-stack" not in block
     for needle in (
-        '.github/scripts/two-check.sh proof "$($COMPOSE ps -q brievie)"',
-        '.github/scripts/two-check.sh stack "$($COMPOSE ps -q brievie)"',
+        '.github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"',
+        '.github/scripts/one-check.sh stack "$($COMPOSE ps -q brievie)"',
         '.github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"',
         ".github/scripts/recovery-sheet-check.sh 200",
         ".github/scripts/routes-check.sh caddy",
         ".github/scripts/routes-check.sh listeners",
         '.github/scripts/routes-check.sh session "$RUNNER_TEMP/jar"',
-        ".github/scripts/routes-check.sh isolation-two",
+        ".github/scripts/routes-check.sh isolation-one",
         'CADDY_LISTEN: ":8443"',
         "/app/deploy/brievie/run-as caddy",
         "/app/deploy/brievie/run-as api",
@@ -449,6 +454,38 @@ def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
     for step in block.split("- name: ")[1:]:
         if "logs" in step:
             assert "grep -v Installatiecode" in step, step[:60]
+
+
+def test_the_stack_check_asks_the_running_database_what_s_13_1_lists() -> None:
+    """S 13.1, one-stack: no TCP but 8080 and 8443, SHOW listen_addresses empty, EACCES for
+    parser, caddy and publish, the peer matrix of S 5.5, the capability masks, the modes of
+    S 16.2 and the durability settings."""
+    stack = ONE_CHECK.split("\ndatabase() {", 1)[1].split("\nstack() {", 1)[0]
+    for needle in (
+        "[8080, 8443]",
+        '("listen_addresses", "")',
+        '("fsync", "on")',
+        '("full_page_writes", "on")',
+        '("data_checksums", "on")',
+        '("allow_alter_system", "off")',
+        '("parser", "caddy", "publish")',
+        '"EACCES"',
+        '"keeper": {"brievie_app", "brievie_backup"}',
+        '"init": {"brievie_owner", "brievie_backup", "postgres"}',
+        "00000000000000e0",
+        "00000000000001eb",
+        "0o2750",
+        "brievie.lock",
+    ):
+        assert needle in stack, needle
+    assert 'database "$container"' in ONE_CHECK.split("\nstack() {", 1)[1]
+
+
+def test_the_proof_tree_and_its_job_are_gone() -> None:
+    assert not (ROOT / "deploy" / "brievie" / "proof").exists()
+    assert not re.search(r"^  one-proof:", CI, re.M)
+    assert "proof-one" not in ONE_CHECK
+    assert "S6_SERVICES_GRACETIME=" not in DOCKERFILE
 
 
 def test_the_scan_job_proves_the_share_is_intakes_alone() -> None:
@@ -607,3 +644,27 @@ def test_isolation_two_tries_the_socket_as_a_peer_that_is_not_caddy() -> None:
         'forged(name) for name in ("api", "root")',
     ):
         assert needle in block, needle
+
+
+def test_the_ci_file_of_one_container_is_the_file_of_s_12_1() -> None:
+    """Until Task 11 swaps in the user's file: one service, 100 s, the seven capabilities,
+    a writable pgdata, no postgres service and no network."""
+    text = (ROOT / "deploy" / "brievie" / "ci.one.yml").read_text()
+    assert "stop_grace_period: 100s" in text
+    assert "cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, SETPCAP]" in text
+    assert '"pgdata:/var/lib/postgresql"' in text
+    assert 'BRIEVIE_COMPOSE_REVISION: "3"' in text
+    assert "read_only: true" in text
+    assert "postgres:" not in text.replace("pgdata:/var/lib/postgresql", "")
+    assert "networks" not in text
+
+
+def test_the_stack_checks_stop_lock_and_refusal_guard_of_the_review() -> None:
+    assert "received fast shutdown request" in ONE_CHECK
+    assert 'if [ "$elapsed" -le 30 ]' in ONE_CHECK or '[ "$elapsed" -le 30 ]' in ONE_CHECK
+    assert 'flock", "-n"' in ONE_CHECK
+    assert "/proc/locks" in ONE_CHECK
+    assert "no_database_process() {" in ONE_CHECK
+    assert "no-database-process)" in ONE_CHECK
+    secrets = (ROOT / ".github" / "scripts" / "compose-secrets-check.sh").read_text()
+    assert "The vault has no $need." in secrets

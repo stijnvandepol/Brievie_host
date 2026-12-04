@@ -1,7 +1,0 @@
-#!/command/with-contenv sh
-# Mode stop: sleeps through SIGTERM, so only timeout-kill ends it. Otherwise stoppable.
-if [ "$PROOF_MODE" = stop ]; then
-    trap '' TERM
-    while :; do sleep 1; done
-fi
-exec sleep infinity

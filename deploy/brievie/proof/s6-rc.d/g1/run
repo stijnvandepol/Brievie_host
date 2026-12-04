@@ -1,7 +1,0 @@
-#!/command/with-contenv sh
-# Mode grace: three chained services, each sleeping through SIGTERM for its timeout-kill.
-if [ "$PROOF_MODE" = grace ]; then
-    trap '' TERM
-    while :; do sleep 1; done
-fi
-exec sleep infinity

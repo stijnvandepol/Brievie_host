@@ -2328,3 +2328,143 @@ def test_the_database_refusals_have_their_sentences(capsys: pytest.CaptureFixtur
         text = capsys.readouterr().err
         assert text.strip() != code, code
         assert "Er is niets veranderd." in text, code
+
+
+# --- the supervised PostgreSQL (one container S 6.3, S 6.4) --------------------------------
+
+
+def become_postgres(tmp_path: Path, text: str) -> tuple[list[Mapping[str, str]], list[list[str]]]:
+    state = tmp_path / "state"
+    if text:
+        entry.write_state(text, state)
+    started: list[Mapping[str, str]] = []
+    idled: list[list[str]] = []
+
+    def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+        idled.append(argv)
+        assert environment == {}
+
+    entry.become(
+        "postgres",
+        ["/usr/lib/postgresql/18/bin/postgres"],
+        state=state,
+        root=tmp_path / "none",
+        lists=LISTS,
+        execve=execve,
+        database=started.append,
+    )
+    return started, idled
+
+
+@pytest.mark.parametrize("text", ["outcome:fresh", "outcome:same", "outcome:update", READY])
+def test_postgres_runs_on_an_outcome_or_ready(tmp_path: Path, text: str) -> None:
+    started, idled = become_postgres(tmp_path, text)
+    assert started == [{"PATH": "/usr/local/bin:/usr/bin:/bin", "LANG": "en_US.UTF-8"}]
+    assert not idled
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "refused:database_in_use",
+        "refused:compose_too_old_one",
+        "failed:database",
+        "failed:backup",
+        "",
+    ],
+)
+def test_postgres_runs_only_on_outcome_or_ready(tmp_path: Path, text: str) -> None:
+    started, idled = become_postgres(tmp_path, text)
+    assert not started
+    argv = idled[0]
+    # Nothing of uid 999 after a refusal (S 18.4): the idle runs as nobody, no table row.
+    assert argv[:7] == [entry.APPLYUIDGID, "-u", "65534", "-g", "65534", "-G", "65534"]
+    assert argv[-2:] == list(entry.IDLE)
+    assert str(ids.POSTGRES) not in argv
+    assert entry.NOBODY not in {row.uid for row in ids.PROCESSES.values()}
+
+
+def exec_database(
+    events: list[str], *, lock: Callable[[Path], int], clear: Callable[[Path], None]
+) -> list[tuple[str, list[str], dict[str, str]]]:
+    seen: list[tuple[str, list[str], dict[str, str]]] = []
+
+    def execve(path: str, argv: list[str], environment: dict[str, str]) -> None:
+        events.append("exec")
+        seen.append((path, argv, environment))
+
+    entry.exec_database(
+        {"PATH": "/bin", "LANG": "C"},
+        drop=lambda uid, gid: events.append(f"drop:{uid}:{gid}"),
+        lock=lock,
+        clear=clear,
+        execve=execve,
+        chdir=lambda path: events.append(f"chdir:{path}"),
+    )
+    return seen
+
+
+def test_postgres_run_execs_postmaster() -> None:
+    events: list[str] = []
+
+    def lock(path: Path) -> int:
+        events.append("lock")
+        assert path == database_server.LOCK
+        return 9
+
+    def clear(path: Path) -> None:
+        events.append("clear")
+        assert path == database_server.PGDATA
+
+    seen = exec_database(events, lock=lock, clear=clear)
+    # Uid 999 first (the supervisor cannot open the lock file), then the lock, then the
+    # pid file judged under the lock, then the postmaster itself.
+    assert events == ["drop:999:999", "lock", "clear", "chdir:/", "exec"]
+    path, argv, environment = seen[0]
+    assert argv == database_server.postgres_argv()
+    assert path == argv[0]
+    assert environment == {"PATH": "/bin", "LANG": "C"}
+
+
+@pytest.mark.parametrize(
+    "error",
+    [
+        database_server.DatabaseInUseError("database_in_use"),
+        database_server.OldDatabaseRunningError("old_database_running"),
+    ],
+)
+def test_postgres_refused_by_the_lock_or_the_pid_file_exits_1_and_never_execs(
+    error: database_server.DatabaseServerError,
+) -> None:
+    events: list[str] = []
+
+    def lock(path: Path) -> int:
+        raise error
+
+    with pytest.raises(SystemExit) as caught:
+        exec_database(events, lock=lock, clear=lambda path: None)
+    assert caught.value.code == 1
+    assert "exec" not in events
+
+
+def test_a_held_lock_logs_one_short_line_not_the_sentence(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """s6 retries every second while a left-over backend holds the lock; that recovers by
+    itself, so the log gets a code, not the advice to stop something."""
+
+    def lock(path: Path) -> int:
+        raise database_server.DatabaseInUseError("database_in_use")
+
+    with pytest.raises(SystemExit):
+        exec_database([], lock=lock, clear=lambda path: None)
+    assert capsys.readouterr().err == "brievie: refused:database_in_use\n"
+
+
+def test_postgres_that_cannot_open_its_lock_exits_1() -> None:
+    def lock(path: Path) -> int:
+        raise PermissionError(13, "no")
+
+    with pytest.raises(SystemExit) as caught:
+        exec_database([], lock=lock, clear=lambda path: None)
+    assert caught.value.code == 1

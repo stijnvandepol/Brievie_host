@@ -14,15 +14,16 @@ JOBS = (
     "compose-update",
     "compose-restore",
     "adopt",
-    "two-stack",
-    "two-oldest",
+    "one-stack",
+    "one-oldest",
     "two-scan",
     "two-restore",
     "two-update",
     "two-adopt",
     "two-switch",
 )
-TWO_JOBS = ("two-stack", "two-oldest", "two-scan", "two-update")
+TWO_JOBS = ("two-scan", "two-update")
+ONE_JOBS = ("one-stack", "one-oldest")
 
 
 @pytest.fixture(autouse=True)
@@ -90,12 +91,25 @@ def test_the_two_container_jobs_start_from_the_two_container_file(name: str) -> 
     assert "--wait" not in block
 
 
-def test_the_oldest_compose_runs_the_two_container_file_and_its_stop() -> None:
-    block = job("two-oldest")
+@pytest.mark.parametrize("name", ONE_JOBS)
+def test_the_one_container_jobs_start_from_the_one_container_file(name: str) -> None:
+    """Task 6: the file of S 12.1 as `deploy/brievie/ci.one.yml` (Task 11 swaps in the user's
+    file); one service, the job waits for brievie's own health check."""
+    block = job(name)
+    assert "-f deploy/brievie/ci.one.yml" in block
+    assert "docker-compose.yml" not in block
+    assert ".github/scripts/one-check.sh healthy" in block
+    assert "--wait" not in block
+    assert "two-check.sh" not in block
+
+
+def test_the_oldest_compose_runs_the_one_container_file_and_its_stop() -> None:
+    block = job("one-oldest")
     assert "OLDEST_COMPOSE: v2.20.2" in block
     assert re.search(r"OLDEST_COMPOSE_SHA256: [0-9a-f]{64}", block)
     assert "sha256sum --check" in block
     assert "{{.Config.StopTimeout}}" in block
+    assert 'ps -q brievie)")" = 100' in block
     # Unplanted here: the user reads the installation code from the log, once.
     assert 'grep -c Installatiecode)" = 1' in block
 

@@ -1,0 +1,34 @@
+# For CI only (one-container plan, Task 6): the file of one-container spec S 12.1 with the
+# image built by the job and the names a job serves. Task 11 replaces this by the user's
+# deploy/brievie/docker-compose.yml with the overrides of ci.override.yml; until then the
+# user's file is still the two-container one of 0.6.0.
+name: brievie
+services:
+  brievie:
+    image: brievie/brievie:${BRIEVIE_CI_TAG:-ci}
+    stop_grace_period: 100s
+    environment:
+      BRIEVIE_HOSTNAME: ${BRIEVIE_HOSTNAME:-localhost}
+      BRIEVIE_HTTPS_PORT: "443"
+      BRIEVIE_COMPOSE_REVISION: "3"
+      BRIEVIE_VPN_HOSTNAME: ${BRIEVIE_VPN_HOSTNAME:-}
+      BRIEVIE_PUBLIC_HOSTNAME: ${BRIEVIE_PUBLIC_HOSTNAME:-}
+      BRIEVIE_PUBLIC_WEB: ${BRIEVIE_PUBLIC_WEB:-false}
+      # Empty: the start's default (127.0.0.1/32). one-stack sets another to prove a process
+      # inside stays public when the user trusts a proxy of their own.
+      BRIEVIE_TRUSTED_PROXIES: ${BRIEVIE_TRUSTED_PROXIES:-}
+      # Planted by one-stack only (empty elsewhere): one-check.sh asserts each reaches only
+      # its own process.
+      BRIEVIE_SETUP_TOKEN: ${PLANTED_TOKEN:-}
+      BRIEVIE_BACKUP_REST_PASSWORD: ${PLANTED_REST_PASSWORD:-}
+    ports: ["443:8443"]
+    volumes: ["secrets:/vault", "pgdata:/var/lib/postgresql", "documents:/data/documents",
+      "backup-config:/data/backup-config", "caddy-data:/caddy-data",
+      "caddy-authority:/data/authority", "update-backup:/update-backup"]
+    read_only: true
+    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
+    cap_drop: [ALL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, SETPCAP]
+    security_opt: ["no-new-privileges:true"]
+    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
+volumes: { secrets: {}, pgdata: {}, documents: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {} }
