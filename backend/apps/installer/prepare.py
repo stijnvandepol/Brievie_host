@@ -22,7 +22,9 @@ from typing import Literal
 from uuid import UUID
 
 import psycopg
+from django.utils.functional import Promise
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from apps.common.layout import ONE, supervised
 from apps.installer import admin_flags, freeze
@@ -329,6 +331,23 @@ def way_back(
     ) % {"commands": commands}
 
 
+# The check's own refusals that have no sentence elsewhere, by code (the gate's are in
+# `apps.updates.release.REASONS`, the key step's and the volume's in `init_secrets.REASONS`).
+# One place, so `one-gate` (CI) compares the container log with exactly this text.
+SENTENCES: dict[str, Promise] = {
+    # A placeholder host name (the user's file as pasted); an invalid one says its own.
+    "hostname": gettext_lazy(
+        "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server "
+        "bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
+    ),
+    "locale_missing": gettext_lazy(
+        "De database gebruikt een taalinstelling die deze versie van Brievie niet "
+        "heeft, dus kan PostgreSQL de database niet openen. Zet het vorige "
+        "compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
+    ),
+}
+
+
 @dataclass(frozen=True)
 class Judged:
     """What the check found: the database's state and the gate's outcome."""
@@ -343,12 +362,7 @@ def judge(deps: Deps) -> Judged | str:
     failure (`failed:check`), after saying why; a refusal changes nothing."""
     hostname = check_hostname(deps.hostname)
     if hostname.verdict == "placeholder":
-        deps.complain(
-            _(
-                "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server "
-                "bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
-            )
-        )
+        deps.complain(str(SENTENCES["hostname"]))
         return f"{REFUSED}hostname"
     if hostname.verdict == "invalid":
         deps.complain(
@@ -373,13 +387,7 @@ def judge(deps: Deps) -> Judged | str:
         state = read_state(deps)
     except psycopg.Error as error:
         if locale_missing(str(error)):
-            deps.complain(
-                _(
-                    "De database gebruikt een taalinstelling die deze versie van Brievie niet "
-                    "heeft, dus kan PostgreSQL de database niet openen. Zet het vorige "
-                    "compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
-                )
-            )
+            deps.complain(str(SENTENCES["locale_missing"]))
             return f"{REFUSED}locale_missing"
         deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
         return f"{FAILED}check"

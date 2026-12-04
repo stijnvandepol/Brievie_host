@@ -208,7 +208,7 @@ Gebruik: ./brievie <opdracht>
   ./brievie sweep [--delete]      Zoek losse bestanden zonder document (en verwijder ze).
   ./brievie recovery-sheet        Maak een nieuw herstelblad om af te drukken.
   ./brievie stop                  Stop Brievie; je gegevens blijven bewaard.
-  ./brievie move                  Zet de overstap naar twee containers klaar (verandert niets).
+  ./brievie move                  Zet de overstap naar één container klaar (verandert niets).
   ./brievie help                  Laat deze uitleg zien.
 EOF
 }
@@ -1390,7 +1390,7 @@ cmd_recovery_sheet() {
 # The one line start and update print: the wrapper and its compose file go with the next
 # release; ./brievie move prepares the two-container file.
 say_legacy() {
-	echo "Let op: deze manier van installeren (./brievie) verdwijnt in de volgende versie van Brievie. Typ ./brievie move om over te stappen op twee containers." >&2
+	echo "Let op: deze manier van installeren (./brievie) verdwijnt in de volgende versie van Brievie. Typ ./brievie move om over te stappen op één container." >&2
 }
 
 # Stops the containers and removes them and their networks, never a volume: the data, the
@@ -1427,67 +1427,58 @@ move_path() {
 	esac
 }
 
-# The ready two-container file on stdout: deploy/brievie/docker-compose.yml with this
-# installation's name, host name, ports and folders in the marked lines (# <--), and the
-# version that is taken over. Every value was checked before (cmd_move); none is a pattern.
-# Returns non-zero when a line it fills is not in the file exactly once, in its place.
+# The ready one-container file on stdout: deploy/brievie/docker-compose.yml (one container
+# S 12.1, no comments) with this installation's name, host name, HTTPS port and folders, and
+# the version that is taken over. Every value was checked before (cmd_move); none is a
+# pattern. The HTTP port is not published any more (S 12.1); a scan group other than the
+# start's default 100 gets its own line. Returns non-zero when a line it fills is not in the
+# file exactly once, in its place.
 move_file() {
 	m_seen=""
 	while IFS= read -r line || [ -n "$line" ]; do
-		note=${line#*# <-- }
 		case $line in
 		"name: "*)
 			# Quoted: a valid project of digits only (2024) is a number in YAML.
 			printf 'name: "%s"\n' "$project"
 			m_seen="${m_seen}n"
 			;;
-		"    image: ghcr.io/stijnvandepol/brievie:$m_version # <-- "*)
+		"    image: ghcr.io/stijnvandepol/brievie:$m_version")
 			printf '%s\n' "$line"
 			m_seen="${m_seen}i"
 			;;
-		"      BRIEVIE_HOSTNAME: "*"# <-- "*)
-			printf '      BRIEVIE_HOSTNAME: "%s" # <-- %s\n' "$m_host" "$note"
+		"      BRIEVIE_HOSTNAME: "*)
+			printf '      BRIEVIE_HOSTNAME: "%s"\n' "$m_host"
 			m_seen="${m_seen}h"
 			;;
-		"      BRIEVIE_HTTPS_PORT: "*"# <-- "*)
-			printf '      BRIEVIE_HTTPS_PORT: "%s" # <-- %s\n' "$m_https" "$note"
+		"      BRIEVIE_HTTPS_PORT: "*)
+			printf '      BRIEVIE_HTTPS_PORT: "%s"\n' "$m_https"
+			if [ "$m_gid" != 100 ]; then
+				printf '      BRIEVIE_SCAN_GID: "%s"\n' "$m_gid"
+			fi
 			m_seen="${m_seen}s"
 			;;
-		"      BRIEVIE_SCAN_GID: "*"# <-- "*)
-			printf '      BRIEVIE_SCAN_GID: "%s" # <-- %s\n' "$m_gid" "$note"
-			m_seen="${m_seen}g"
-			;;
-		'      BRIEVIE_COMPOSE_REVISION: "2"')
+		'      BRIEVIE_COMPOSE_REVISION: "3"')
 			printf '%s\n' "$line"
 			# The data has no recorded version yet: the start takes this one over after its
 			# back-up (pre-adopt-X.Y.Z). Once recorded, the gate no longer reads it.
-			printf '      BRIEVIE_ADOPT_VERSION: "%s" # <-- taken over from ./brievie; may go after the first good start\n' "$m_version"
+			printf '      BRIEVIE_ADOPT_VERSION: "%s"\n' "$m_version"
 			m_seen="${m_seen}r"
 			;;
-		"    ports: "*"# <-- "*)
-			printf '    ports: ["%s:8080", "%s:8443"] # <-- %s\n' "$m_http" "$m_https" "$note"
+		'    ports: ["8443:8443"]')
+			printf '    ports: ["%s:8443"]\n' "$m_https"
 			m_seen="${m_seen}p"
 			;;
-		"      # - "*":/backup # <-- "*)
-			if [ -n "$m_backup" ]; then
-				printf '      - "%s:/backup" # <-- %s\n' "$m_backup" "$note"
-			else
-				printf '%s\n' "$line"
-			fi
+		*'"update-backup:/update-backup"]')
+			m_folders=""
+			[ -z "$m_backup" ] || m_folders="$m_folders, \"$m_backup:/backup\""
+			[ -z "$m_scan" ] || m_folders="$m_folders, \"$m_scan:/scan\""
+			printf '%s%s]\n' "${line%]}" "$m_folders"
 			m_seen="${m_seen}b"
-			;;
-		"      # - "*":/scan # <-- "*)
-			if [ -n "$m_scan" ]; then
-				printf '      - "%s:/scan" # <-- %s\n' "$m_scan" "$note"
-			else
-				printf '%s\n' "$line"
-			fi
-			m_seen="${m_seen}c"
 			;;
 		*) printf '%s\n' "$line" ;;
 		esac
 	done
-	[ "$m_seen" = nihsgrpbc ]
+	[ "$m_seen" = nihsrpb ]
 }
 
 # The names (never the values) of the settings in deploy/.env the ready file does not
@@ -1519,7 +1510,7 @@ move_skipped() {
 }
 
 # ./brievie move (spec S 7.4): with a back-up of the last 24 hours, writes the ready
-# two-container file to deploy/.move/docker-compose.yml and prints the steps. It holds no
+# one-container file to deploy/.move/docker-compose.yml and prints the steps. It holds no
 # secret of deploy/.env (the keys go into the vault by import-keys, from the file) and
 # nothing else is changed: no container, volume or setting.
 cmd_move() {
@@ -1568,7 +1559,7 @@ cmd_move() {
 	done
 
 	# The same version on both sides: the new form takes over exactly the data of this one.
-	m_version=$(sed -n 's|^    image: ghcr\.io/stijnvandepol/brievie:\([0-9][0-9.]*\) .*|\1|p' "$template" | head -n 1)
+	m_version=$(sed -n 's|^    image: ghcr\.io/stijnvandepol/brievie:\([0-9][0-9.]*\)$|\1|p' "$template" | head -n 1)
 	valid_version "$m_version" ||
 		fail "In deploy/brievie/docker-compose.yml staat geen versie. Er is niets veranderd."
 	m_installed=${pinned:-$(checkout_version)}
@@ -1598,7 +1589,7 @@ cmd_move() {
 	if [ -n "$skipped" ]; then
 		echo "Deze instellingen uit deploy/.env staan niet in het nieuwe bestand: $skipped. Heb je ze nodig, zet ze er dan zelf in onder environment:."
 	fi
-	echo "Er is nog niets veranderd. Zo stap je over op twee containers:"
+	echo "Er is nog niets veranderd. Zo stap je over op één container:"
 	echo "  1. Back-up: er is een geslaagde back-up van de afgelopen 24 uur."
 	echo "  2. Stop Brievie: ./brievie stop"
 	echo "  3. Zet de sleutels uit deploy/.env in de kluis van het nieuwe bestand:"
@@ -2740,7 +2731,7 @@ cmd_update() {
 	# The release after the wrapper's end has no deploy/docker-compose.yml: that version runs
 	# only as two containers (spec S 9). Refused before anything changes.
 	if ! git -C "${here:?}" cat-file -e "v$update_to:deploy/docker-compose.yml" 2>/dev/null; then
-		fail "Versie $update_to werkt niet meer met ./brievie: die versie draait alleen als twee containers. Stap eerst over met ./brievie move. Er is niets veranderd."
+		fail "Versie $update_to werkt niet meer met ./brievie: die versie draait alleen in één container. Stap eerst over met ./brievie move. Er is niets veranderd."
 	fi
 	compose run --rm --no-deps -T --user 10001 -e BRIEVIE_WRAPPER=1 -e "BRIEVIE_LOG_LEVEL=$log_level" admin python manage.py update_preflight ||
 		{

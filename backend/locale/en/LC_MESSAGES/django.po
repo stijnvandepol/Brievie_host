@@ -2266,6 +2266,10 @@ msgid "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze se
 msgstr "Set BRIEVIE_HOSTNAME to the name or IP address your iPhone uses to reach this server, for example mynas.local. Nothing has changed."
 
 #: apps/installer/prepare.py
+msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
+msgstr "The database uses a language setting that this version of Brievie does not have, so PostgreSQL cannot open the database. Put the previous compose file back and report this to Brievie. Nothing has changed."
+
+#: apps/installer/prepare.py
 msgid "BRIEVIE_HOSTNAME mag alleen letters, cijfers, punten en streepjes hebben. Er is niets veranderd."
 msgstr "BRIEVIE_HOSTNAME may only contain letters, digits, dots and dashes. Nothing has changed."
 
@@ -2273,10 +2277,6 @@ msgstr "BRIEVIE_HOSTNAME may only contain letters, digits, dots and dashes. Noth
 #, python-format
 msgid "Let op: met de naam %(name)s kan een iPhone deze server niet bereiken. Zet BRIEVIE_HOSTNAME op de naam of het IP-adres van deze server."
 msgstr "Note: with the name %(name)s an iPhone cannot reach this server. Set BRIEVIE_HOSTNAME to the name or IP address of this server."
-
-#: apps/installer/prepare.py
-msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
-msgstr "The database uses a language setting that this version of Brievie does not have, so PostgreSQL cannot open the database. Put the previous compose file back and report this to Brievie. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De database is niet bereikbaar. Er is niets veranderd."

@@ -61,7 +61,6 @@ def source(tmp_path: Path) -> Path:
         "backend/uv.lock",
         "deploy/release.json",
         "deploy/brievie/docker-compose.yml",
-        "deploy/brievie/docker-compose.move.yml",
         "CHANGELOG.md",
         "backend/apps/updates/migrations/__init__.py",
         "backend/apps/updates/migrations/0001_initial.py",
@@ -118,19 +117,15 @@ def test_two_releases_on_top_of_the_installed_one(source: Path) -> None:
             version_at(source, f"v{good}", name)
 
 
-def test_each_release_names_its_own_two_container_image(source: Path) -> None:
-    """`./brievie move` refuses a two-container file of another version than the one that
-    runs; job two-adopt moves an install after `./brievie update` (review of PR #74)."""
+def test_each_release_names_its_own_image_in_the_users_file(source: Path) -> None:
+    """`./brievie move` refuses a file of another version than the one that runs; the jobs
+    that move to the one-container file start each release from it (Task 9)."""
     done = make(source)
     assert done.returncode == 0, done.stderr
     lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
     for name in ("installed", "good", "bad"):
-        for path in ("deploy/brievie/docker-compose.yml", "deploy/brievie/docker-compose.move.yml"):
-            text = version_at(source, f"v{lines[name]}", path)
-            assert f"    image: ghcr.io/stijnvandepol/brievie:{lines[name]} # <--" in text, (
-                name,
-                path,
-            )
+        text = version_at(source, f"v{lines[name]}", "deploy/brievie/docker-compose.yml")
+        assert f"    image: ghcr.io/stijnvandepol/brievie:{lines[name]}\n" in text, name
 
 
 def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(

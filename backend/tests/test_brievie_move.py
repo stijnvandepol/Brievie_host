@@ -30,7 +30,7 @@ from tests.wrapper_support import UpdateInstall
 
 REPO = Path(__file__).resolve().parents[2]
 TEMPLATE = REPO / "deploy" / "brievie" / "docker-compose.yml"
-VERSION = re.search(r"brievie:(\d+\.\d+\.\d+) ", TEMPLATE.read_text())
+VERSION = re.search(r"brievie:(\d+\.\d+\.\d+)$", TEMPLATE.read_text(), re.M)
 assert VERSION
 FILE_VERSION = VERSION.group(1)
 # Made-up values the gitleaks allowlist knows (.gitleaks.toml).
@@ -227,9 +227,14 @@ def test_move_takes_no_extra_words(mover: Install) -> None:
 # --- the ready file ------------------------------------------------------------------------
 
 
-def test_the_written_file_differs_from_the_users_file_only_in_marked_lines(
+FILLED = ("name: ", "      BRIEVIE_HOSTNAME: ", "      BRIEVIE_HTTPS_PORT: ", "    ports: ")
+
+
+def test_the_written_file_differs_from_the_users_file_only_in_its_own_lines(
     mover: Install,
 ) -> None:
+    """Task 9: the template is the one-container file of S 12.1 (no comments, so no marks):
+    only the name, the host name, the HTTPS port, the ports and the folders differ."""
     result = mover.run("move")
 
     assert result.returncode == 0, result.stderr
@@ -238,16 +243,18 @@ def test_the_written_file_differs_from_the_users_file_only_in_marked_lines(
     for line in difflib.ndiff(template, written):
         if line.startswith(("- ", "+ ")):
             # The project's name is always written, quoted (review of PR #74, lifecycle L6).
-            assert "# <--" in line or line[2:].startswith("name: "), line
+            assert (
+                line[2:].startswith(FILLED)
+                or "update-backup:/update-backup" in line
+                or ("BRIEVIE_ADOPT_VERSION" in line)
+            ), line
     # Exactly one line more than the user's file: the version that is taken over.
     assert len(written) == len(template) + 1
     adopt = [line for line in written if "BRIEVIE_ADOPT_VERSION" in line]
-    assert adopt == [
-        f'      BRIEVIE_ADOPT_VERSION: "{FILE_VERSION}" '
-        "# <-- taken over from ./brievie; may go after the first good start"
-    ]
+    assert adopt == [f'      BRIEVIE_ADOPT_VERSION: "{FILE_VERSION}"']
     # Right after the revision, inside the environment of brievie.
-    assert written.index(adopt[0]) == written.index('      BRIEVIE_COMPOSE_REVISION: "2"') + 1
+    assert written.index(adopt[0]) == written.index('      BRIEVIE_COMPOSE_REVISION: "3"') + 1
+    assert not [line for line in written if "#" in line]
 
 
 def test_the_written_file_holds_this_installations_values(mover: Install) -> None:
@@ -263,27 +270,31 @@ def test_the_written_file_holds_this_installations_values(mover: Install) -> Non
     assert result.returncode == 0, result.stderr
     text = moved(mover).read_text()
     assert 'name: "brievie"\n' in text
-    assert f"    image: ghcr.io/stijnvandepol/brievie:{FILE_VERSION} # <--" in text
-    assert '      BRIEVIE_HOSTNAME: "nas.local" # <--' in text
-    assert '      BRIEVIE_HTTPS_PORT: "8443" # <--' in text
-    assert '      BRIEVIE_SCAN_GID: "101" # <--' in text
-    assert '    ports: ["8080:8080", "8443:8443"] # <--' in text
-    assert '      - "/Volumes/Backup/brievie:/backup" # <--' in text
-    assert '      - "/volume1/scans/brievie:/scan" # <--' in text
-    assert '      BRIEVIE_COMPOSE_REVISION: "2"\n' in text
+    assert f"    image: ghcr.io/stijnvandepol/brievie:{FILE_VERSION}\n" in text
+    assert '      BRIEVIE_HOSTNAME: "nas.local"\n' in text
+    assert '      BRIEVIE_HTTPS_PORT: "8443"\n' in text
+    assert '      BRIEVIE_SCAN_GID: "101"\n' in text
+    # One container S 12.1: HTTPS only; the HTTP port is no longer published.
+    assert '    ports: ["8443:8443"]\n' in text
+    assert '"update-backup:/update-backup", "/Volumes/Backup/brievie:/backup", ' in text
+    assert '"/volume1/scans/brievie:/scan"]\n' in text
+    assert '      BRIEVIE_COMPOSE_REVISION: "3"\n' in text
 
 
-def test_without_folders_the_folder_lines_stay_comments(mover: Install) -> None:
+def test_without_folders_the_volumes_line_stays_as_it_was(mover: Install) -> None:
     mover.write_env(env().replace("BRIEVIE_BACKUP_DIR=/Volumes/Backup/brievie\n", ""))
 
     result = mover.run("move")
 
     assert result.returncode == 0, result.stderr
     text = moved(mover).read_text()
-    assert "      # - /volume1/brievie-backup:/backup # <--" in text
-    assert "      # - /volume1/scans/brievie:/scan # <--" in text
-    assert '    ports: ["80:8080", "443:8443"] # <--' in text
-    assert '      BRIEVIE_HTTPS_PORT: "443" # <--' in text
+    assert '"caddy-authority:/data/authority", "update-backup:/update-backup"]\n' in text
+    assert ":/backup" not in text
+    assert ":/scan" not in text
+    assert '    ports: ["443:8443"]\n' in text
+    assert '      BRIEVIE_HTTPS_PORT: "443"\n' in text
+    # The start's default scan group (100): no line of its own.
+    assert "BRIEVIE_SCAN_GID" not in text
 
 
 def test_another_installation_keeps_its_own_name_and_so_its_volumes(tmp_path: Path) -> None:

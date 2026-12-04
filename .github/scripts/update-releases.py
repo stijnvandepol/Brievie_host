@@ -86,16 +86,20 @@ def set_version(source: Path, old: str, new: str, *, minimum: str) -> None:
             f'name = "brievie"\nversion = "{old}"', f'name = "brievie"\nversion = "{new}"', 1
         )
     )
-    # The two-container files name the image's version; `./brievie move` refuses another
-    # than the one that runs (job two-adopt moves an install after `./brievie update`).
-    for name in ("docker-compose.yml", "docker-compose.move.yml"):
-        compose = source / "deploy" / "brievie" / name
-        if compose.is_file():
-            compose.write_text(
-                compose.read_text().replace(
-                    f"ghcr.io/stijnvandepol/brievie:{old} ", f"ghcr.io/stijnvandepol/brievie:{new} "
-                )
+    # The user's file names the image's version (the one-container file of Task 9 ends the
+    # line there; 0.6.0's two-container file had a comment after it). `./brievie move`
+    # refuses another than the one that runs.
+    compose = source / "deploy" / "brievie" / "docker-compose.yml"
+    if compose.is_file():
+        image = re.escape(f"ghcr.io/stijnvandepol/brievie:{old}")
+        compose.write_text(
+            re.sub(
+                rf"{image}(?= |$)",
+                f"ghcr.io/stijnvandepol/brievie:{new}",
+                compose.read_text(),
+                flags=re.M,
             )
+        )
     release = source / "deploy" / "release.json"
     data = json.loads(release.read_text())
     data.update(version=new, min_upgrade_from=minimum)

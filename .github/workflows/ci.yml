@@ -632,8 +632,8 @@ jobs:
           docker network rm two-owners || true
 
   # The one-container form as a user starts it (one-container plan, Task 6; was two-stack):
-  # the file of spec S 12.1 (deploy/brievie/ci.one.yml until Task 11 replaces the user's
-  # file) with the image of this commit, nothing else beside it. The same assertions as
+  # the user's file of spec S 12.1 (deploy/brievie/docker-compose.yml, Task 9) under
+  # ci.override.yml (the image of this commit, the names served, port 443 beside 8443), nothing else beside it. The same assertions as
   # compose-stack about the routes and the recovery sheet, plus the process table (postgres
   # included), the keys and environments per process, the database (no TCP, the socket for
   # group db, peer per uid, modes), the api's socket for Caddy alone and a restart that
@@ -646,7 +646,7 @@ jobs:
       run:
         shell: bash
     env:
-      COMPOSE: docker compose -f deploy/brievie/ci.one.yml
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
       BRIEVIE_HOSTNAME: localhost
       BRIEVIE_VPN_HOSTNAME: vpn.example.test
       BRIEVIE_PUBLIC_HOSTNAME: brievie.example.test
@@ -657,8 +657,8 @@ jobs:
       # routes-check.sh in this form: Caddy on 8443 inside, commands as Caddy and as the api
       # through run-as (each with that process's own environment).
       CADDY_LISTEN: ":8443"
-      CADDY_EXEC: docker compose -f deploy/brievie/ci.one.yml exec -T brievie /app/deploy/brievie/run-as caddy
-      API_EXEC: docker compose -f deploy/brievie/ci.one.yml exec -T brievie /app/deploy/brievie/run-as api
+      CADDY_EXEC: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml exec -T brievie /app/deploy/brievie/run-as caddy
+      API_EXEC: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml exec -T brievie /app/deploy/brievie/run-as api
       # Two planted values (the setup token, a back-up password; ci.override.yml passes them):
       # one-check.sh asserts each reaches only its own process (the api, the keeper).
       PLANTED_TOKEN: one-stack-planted-setup-token-0123
@@ -781,7 +781,7 @@ jobs:
       run:
         shell: bash
     env:
-      COMPOSE: docker compose -f deploy/brievie/ci.one.yml
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
       BRIEVIE_HOSTNAME: localhost
       # Raise this (and DECISIONS.md) when a feature of the file needs a newer Compose.
       OLDEST_COMPOSE: v2.20.2
@@ -812,7 +812,9 @@ jobs:
       - name: The file is valid and the old Compose has no warning about it
         run: |
           set -euo pipefail
-          $COMPOSE config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          # The user's file alone, as a person pastes it (S 12.1), then with the CI override.
+          docker compose -f deploy/brievie/docker-compose.yml config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          $COMPOSE config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
           cat "$RUNNER_TEMP/warnings.txt"
           test ! -s "$RUNNER_TEMP/warnings.txt"
       - name: Start and answer
@@ -840,6 +842,65 @@ jobs:
       - name: Stop
         if: always()
         run: $COMPOSE down --volumes || true
+
+  # One container S 13.1 (plan Task 9): every refusal of a start, each on a prepared volume
+  # (.github/scripts/one-gate.py; tests/test_one_gate_codes.py keeps its table equal to the
+  # codes in the source). After each: the state, the Dutch sentence in the log (and an
+  # English one in the catalogue), "Er is niets veranderd.", brievie-manage refused, no
+  # process of uid 999, and nothing changed (every volume's files, the database as
+  # pg_dump/pg_dumpall print it). The locale image is the image under test plus nl_NL, only
+  # to prepare and read a database whose locale the image lacks (locale_missing).
+  one-gate:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [files, keys, check]
+    defaults:
+      run:
+        shell: bash
+    env:
+      GROUP: ${{ matrix.group }}
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the backend image, the brievie image on it, and the locale image
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+          printf '%s\n' \
+            'FROM postgres:18 AS loc' \
+            'RUN localedef -i nl_NL -c -f UTF-8 nl_NL.UTF-8' \
+            'FROM brievie/brievie:ci' \
+            'COPY --from=loc /usr/lib/locale/locale-archive /usr/lib/locale/locale-archive' |
+            docker build --tag brievie/locale:ci -
+      # Carry-forward of Task 5 (review item 5) and Task 6: never a key over existing data,
+      # in the one-container form, and no process of uid 999 after either refusal.
+      - name: The key step's guards, in form one
+        if: matrix.group == 'keys'
+        run: .github/scripts/one-check.sh refusals brievie/brievie:ci
+      - name: Every refusal of the group, on a prepared volume
+        run: python3 .github/scripts/one-gate.py "$GROUP" brievie/brievie:ci brievie/locale:ci
+      - name: Container state on failure
+        if: failure()
+        run: |
+          docker ps --all || true
+          for name in $(docker ps --all --format '{{.Names}}' | grep -E '^(gate|one)-'); do
+            echo "== $name"
+            docker logs "$name" 2>&1 | grep -v Installatiecode | tail -n 80 || true
+          done
+      - name: Stop
+        if: always()
+        run: |
+          docker ps --all --format '{{.Names}}' | grep -E '^(gate|one)-' | xargs -r docker rm --force || true
+          docker volume ls --format '{{.Name}}' | grep -E '^(gate|one)-' | xargs -r docker volume rm --force || true
 
   # The scan folder in the two-container form (plan T6): the share is mounted into brievie,
   # and only the intake process gets its group. The same share as scan-folder-proof: owned
@@ -1793,7 +1854,9 @@ jobs:
       - name: The file is valid and the old Compose has no warning about it
         run: |
           set -euo pipefail
-          $COMPOSE config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          # The user's file alone, as a person pastes it (S 12.1), then with the CI override.
+          docker compose -f deploy/brievie/docker-compose.yml config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          $COMPOSE config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
           cat "$RUNNER_TEMP/warnings.txt"
           test ! -s "$RUNNER_TEMP/warnings.txt"
       - name: Start and answer
@@ -2503,7 +2566,7 @@ jobs:
           if [ "$MADE_BY" = nine-service ]; then
             docker build --file "$source/deploy/Dockerfile" --tag brievie/backend:0.6.0 "$source"
             docker build --file "$source/deploy/Dockerfile.proxy" --tag brievie/proxy:0.6.0 "$source"
-            # The tag only for this file: ci.one.yml reads the same variable.
+            # The tag only for this file: ci.override.yml reads the same variable.
             echo "OLD=env BRIEVIE_CI_TAG=0.6.0 docker compose -f $source/deploy/compose/docker-compose.yml -f $source/deploy/compose/ci.override.yml" >> "$GITHUB_ENV"
           else
             # The published image and the user's file of 0.6.0, as a person pasted it, with the
@@ -2523,7 +2586,7 @@ jobs:
           printf 'services:\n  brievie:\n    volumes:\n      - %s:/backup\n' "$RUNNER_TEMP/backup" \
             > "$RUNNER_TEMP/backup.override.yml"
           # The one-container form's files for every later `docker compose`.
-          echo "COMPOSE_FILE=deploy/brievie/ci.one.yml:$RUNNER_TEMP/backup.override.yml" >> "$GITHUB_ENV"
+          echo "COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml:$RUNNER_TEMP/backup.override.yml" >> "$GITHUB_ENV"
       - name: The 0.6.0 form starts, is seeded and makes a back-up
         run: |
           set -euo pipefail
@@ -2654,7 +2717,7 @@ jobs:
         # The emergency back-up of an update is there (plan T7); no folder at /backup here.
         run: |
           set -euo pipefail
-          export COMPOSE_FILE=deploy/brievie/ci.one.yml
+          export COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml
           docker run --rm --user 0 --network none -v "$RUNNER_TEMP/backup:/from:ro" \
             -v brievie_update-backup:/to --entrypoint cp brievie/backend:ci -a /from/. /to/
           docker compose stop brievie

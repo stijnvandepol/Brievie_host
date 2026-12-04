@@ -92,12 +92,13 @@ def test_the_two_container_jobs_start_from_the_two_container_file(name: str) -> 
 
 
 @pytest.mark.parametrize("name", ONE_JOBS)
-def test_the_one_container_jobs_start_from_the_one_container_file(name: str) -> None:
-    """Task 6: the file of S 12.1 as `deploy/brievie/ci.one.yml` (Task 11 swaps in the user's
-    file); one service, the job waits for brievie's own health check."""
+def test_the_one_container_jobs_start_from_the_users_file(name: str) -> None:
+    """Task 9: the user's file of S 12.1 under ci.override.yml (the image of this commit, the
+    names served); one service, the job waits for brievie's own health check."""
     block = job(name)
-    assert "-f deploy/brievie/ci.one.yml" in block
-    assert "docker-compose.yml" not in block
+    assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
+    assert "ci.one.yml" not in block
+    assert "deploy/compose/" not in block
     assert ".github/scripts/one-check.sh healthy" in block
     assert "--wait" not in block
     assert "two-check.sh" not in block
@@ -112,6 +113,8 @@ def test_the_oldest_compose_runs_the_one_container_file_and_its_stop() -> None:
     assert 'ps -q brievie)")" = 100' in block
     # Unplanted here: the user reads the installation code from the log, once.
     assert 'grep -c Installatiecode)" = 1' in block
+    # The user's file alone, as pasted, before the CI override is put over it.
+    assert "docker compose -f deploy/brievie/docker-compose.yml config --quiet" in block
 
 
 def test_the_adopt_job_imports_from_a_file_never_from_the_environment() -> None:
@@ -230,7 +233,7 @@ def test_the_one_restore_job_restores_both_forms_of_0_6_0_with_the_printed_lines
     assert "run-as keeper python manage.py backup_init --allow-same-disk" in block
     # The one-container form, from its own file; the sheet's key is imported first, and no
     # PostgreSQL is started by hand: the restore runs its own server (initdb on a new volume).
-    assert "COMPOSE_FILE=deploy/brievie/ci.one.yml" in block
+    assert "COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml" in block
     assert "brievie import-keys /import/env" in block
     assert block.index("import-keys") < block.index("restore_install")
     assert "up -d postgres" not in block
