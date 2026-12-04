@@ -23,9 +23,21 @@ LINES = TEXT.splitlines()
 OVERRIDE = (ROOT / "deploy" / "brievie" / "ci.override.yml").read_text()
 SPEC = (ROOT / "docs" / "superpowers" / "specs" / "2026-12-03-een-container-design.md").read_text()
 VERSION = re.compile(r"brievie:\d+\.\d+\.\d+$", re.M)
-# Docker stops a container after this; the services get S6_SERVICES_GRACETIME (60 s), the
-# database its own fast shutdown, and s6 then waits S6_KILL_GRACETIME: the file gives more.
-S6_STOP_SECONDS = 63
+S6_RC = ROOT / "deploy" / "brievie" / "s6-rc.d"
+DOCKERFILE = (ROOT / "deploy" / "Dockerfile.brievie").read_text()
+
+
+def _stop_seconds() -> int:
+    """The longest stop s6 can take (S 7): the services stop in parallel, `postgres` last, each
+    bounded by its own `timeout-kill`; s6 then waits S6_KILL_GRACETIME. 60 + 25 + 3 = 88 s."""
+    kill = {path.parent.name: int(path.read_text()) for path in S6_RC.glob("*/timeout-kill")}
+    grace = re.search(r"S6_KILL_GRACETIME=(\d+)", DOCKERFILE)
+    assert grace
+    services = max(ms for name, ms in kill.items() if name != "postgres")
+    return (services + kill["postgres"] + int(grace.group(1))) // 1000
+
+
+S6_STOP_SECONDS = _stop_seconds()
 
 
 @pytest.fixture(autouse=True)
@@ -76,6 +88,14 @@ def test_only_8443_is_published() -> None:
     assert '      BRIEVIE_HTTPS_PORT: "8443"\n' in TEXT
 
 
+def test_a_file_without_the_port_line_still_matches() -> None:
+    """S 12.1: entry's init default and the api's default are the file's 8443."""
+    assert entry.DEFAULTS["init"]["BRIEVIE_HTTPS_PORT"] == "8443"
+    assert "BRIEVIE_HTTP_PORT" not in entry.DEFAULTS["init"]
+    settings_text = (ROOT / "backend" / "brievie" / "settings.py").read_text()
+    assert 'env.int("BRIEVIE_HTTPS_PORT", default=8443)' in settings_text
+
+
 def test_the_security_options_and_seven_capabilities() -> None:
     assert "    read_only: true\n" in TEXT
     assert "    cap_drop: [ALL]\n" in TEXT
@@ -94,6 +114,7 @@ def test_the_stop_grace_outlasts_the_supervisor() -> None:
     grace = re.search(r"^    stop_grace_period: (\d+)s$", TEXT, re.M)
     assert grace
     assert int(grace.group(1)) == 100
+    assert S6_STOP_SECONDS == 88
     assert int(grace.group(1)) > S6_STOP_SECONDS
 
 

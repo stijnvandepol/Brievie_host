@@ -290,7 +290,9 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "BRIEVIE_MAX_UPLOAD_BYTES": "33554432",
         "BRIEVIE_TRUSTED_PROXIES": "127.0.0.1/32",
     },
-    "init": {"BRIEVIE_HTTP_PORT": "80", "BRIEVIE_HTTPS_PORT": "443"},
+    # S 12.1: the file publishes 8443 only, so a file without the line still matches; no HTTP
+    # port is published (Caddy's 8080 stays inside).
+    "init": {"BRIEVIE_HTTPS_PORT": "8443"},
 }
 PUBLIC_NAME_UNSET = "public-hostname-not-set.invalid"
 SCAN_GID = "BRIEVIE_SCAN_GID"

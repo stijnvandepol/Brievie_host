@@ -1338,9 +1338,9 @@ def test_the_settings_copy_is_the_keepers_and_holds_no_secret(tmp_path: Path) ->
     text = copy.read_text()
     assert "BRIEVIE_HOSTNAME=mijnnas.local" in text
     assert "BRIEVIE_REQUIRE_SECOND_FACTOR=everyone" in text
-    # The nine-service file's defaults of init, as it wrote them.
-    assert "BRIEVIE_HTTPS_PORT=443" in text
-    assert "BRIEVIE_HTTP_PORT=80" in text
+    # The one-container file's default (S 12.1): 8443, and no published HTTP port.
+    assert "BRIEVIE_HTTPS_PORT=8443" in text
+    assert "BRIEVIE_HTTP_PORT" not in text
     for secret in (
         "ab" * 32,
         ENVIRON["BRIEVIE_SETUP_TOKEN"],
