@@ -315,7 +315,11 @@ def test_one_stack_runs_brievie_manage_after_the_steps_with_the_cookie_jar() -> 
     assert block.index('routes-check.sh session "$RUNNER_TEMP/jar"') < block.index(call)
     assert block.index("one-check.sh proof") < block.index(call)
     check = (ROOT / ".github" / "scripts" / "one-check.sh").read_text()
-    function = check.split("\nbrievie_manage() {\n", 1)[1].split("\n}\n", 1)[0]
+    # Up to the next function: the Python inside it closes a dict with `}` at a line's start.
+    function = check.split("\nbrievie_manage() {\n", 1)[1].split("\n}\n\nscan() {\n", 1)[0]
+    assert function.rstrip().endswith(
+        'passed "brievie-manage reset_password works as the api\'s uid with no capability"'
+    )
     for needle in (
         "brievie_not_ready",
         "command_not_listed",
