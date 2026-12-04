@@ -22,6 +22,7 @@
 #   one-check.sh facts <container> <jar>  plan T8: flags/postgres-version and the status page's
 #                                    postgres_version
 #   one-check.sh scan <container>    plan T6: only intake reads the scan share (SCAN_GID)
+#   one-check.sh manage <container>  plan T7: brievie-manage on the running server (S 10.1)
 #   one-check.sh proof <container>   runs on the real services since T6 (job two-stack): the
 #                                    probes of T1 are gone
 #   one-check.sh idle <container> <state>  plan T7: a refused or failed start stays up, idle,
@@ -1629,6 +1630,118 @@ print("the documents tree: shared by its writers and the keeper, closed to the o
 PY
 }
 
+# --- brievie-manage (plan Task 7; one container S 10.1, owner decision E2) ---------------------
+# Management commands on the running server, by `docker exec <container> brievie-manage ...`:
+# refused before the start is `ready` and for a command that is not on the list; each listed
+# command works and runs as its process. While `reset_password` waits at its prompt, its
+# process is read from /proc: the borrowed uid, gid and groups, no capability in any set (the
+# bounding set too) and no_new_privs. The `docker exec` side (at most the container's seven
+# capabilities, NoNewPrivs 1) is `database` step (5). It uses the account recovery-sheet-check.sh
+# made and resets its password, which ends every session of it: the job runs this after every
+# step that uses its cookie jar. Prints names, ids and exit codes only; the password is masked
+# and asserted absent from the output.
+MANAGE_EMAIL="ci@example.invalid"
+
+brievie_manage() {
+  local container=$1 image out rc command workspace password pid
+  wait_healthy "$container"
+  image=$(docker inspect --format '{{.Config.Image}}' "$container")
+
+  # Before `ready`: a container of the image that never started has no state at all.
+  rc=0
+  out=$(docker run --rm --network none --read-only --cap-drop ALL \
+    --entrypoint /usr/local/bin/brievie-manage "$image" backup_status 2>&1) || rc=$?
+  [ "$rc" = 1 ] || fail "brievie-manage before ready ended with $rc, expected 1"
+  grep -q brievie_not_ready <<<"$out" || fail "brievie-manage before ready did not say brievie_not_ready"
+  passed "brievie-manage refuses before ready"
+
+  for command in migrate shell dbshell restore_install createsuperuser; do
+    rc=0
+    out=$(docker exec "$container" brievie-manage "$command" 2>&1) || rc=$?
+    [ "$rc" = 2 ] || fail "brievie-manage $command ended with $rc, expected 2"
+    grep -q command_not_listed <<<"$out" || fail "brievie-manage $command was not refused"
+  done
+  passed "brievie-manage refuses commands that are not listed"
+
+  # Every listed command on the running server, with arguments that change nothing lasting.
+  workspace=$(docker exec -u 999 "$container" /usr/lib/postgresql/18/bin/psql -h /run/postgresql \
+    -U postgres -d brievie -Atqc 'select id from workspaces_workspace order by created_at limit 1')
+  [ -n "$workspace" ] || fail "no workspace to configure"
+  docker exec "$container" brievie-manage backup_status >/dev/null || fail "backup_status (keeper)"
+  docker exec "$container" brievie-manage backup_init --help >/dev/null || fail "backup_init (keeper)"
+  docker exec "$container" brievie-manage sweep_storage >/dev/null || fail "sweep_storage (keeper)"
+  docker exec "$container" brievie-manage set_server_admin --email "$MANAGE_EMAIL" >/dev/null ||
+    fail "set_server_admin (api)"
+  docker exec "$container" brievie-manage configure_ai --workspace "$workspace" --mode off >/dev/null ||
+    fail "configure_ai (api)"
+  passed "brievie-manage runs backup_status, backup_init, sweep_storage, set_server_admin, configure_ai"
+
+  # reset_password: getpass reads stdin without a terminal (exec -i, no -t). The password comes
+  # after a pause, so the process can be read while it waits.
+  password=$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')
+  echo "::add-mask::$password"
+  out=$(mktemp)
+  { sleep 8; printf '%s\n%s\n' "$password" "$password"; } |
+    docker exec -i "$container" brievie-manage reset_password --email "$MANAGE_EMAIL" >"$out" 2>&1 &
+  pid=$!
+  docker exec -i "$container" /opt/venv/bin/python -I - <<'PY' || { wait "$pid" || true; fail "the borrowed process is not the api's, or holds a capability"; }
+import os
+import sys
+import time
+
+sys.path.insert(0, "/app")
+from apps.common import ids  # noqa: E402
+
+row = ids.PROCESSES["api"]
+want = {
+    "Uid": " ".join([str(row.uid)] * 4),
+    "Gid": " ".join([str(row.gid)] * 4),
+    "Groups": " ".join(str(g) for g in sorted({row.gid, *row.groups})),
+    "CapInh": "0" * 16, "CapPrm": "0" * 16, "CapEff": "0" * 16,
+    "CapBnd": "0" * 16, "CapAmb": "0" * 16,
+    "NoNewPrivs": "1",
+}
+deadline = time.monotonic() + 30
+while time.monotonic() < deadline:
+    for entry in os.listdir("/proc"):
+        if not entry.isdigit() or int(entry) == os.getpid():
+            continue
+        try:
+            with open(f"/proc/{entry}/cmdline", "rb") as handle:
+                argv = handle.read().split(b"\0")
+            with open(f"/proc/{entry}/status") as handle:
+                status = dict(line.rstrip("\n").split(":\t", 1) for line in handle if ":\t" in line)
+        except OSError:
+            continue
+        if b"/app/manage.py" not in argv or b"reset_password" not in argv:
+            continue
+        if status["Uid"].split()[0] == "0":
+            continue  # brievie-manage itself, waiting for its child as root
+        got = {name: " ".join(sorted(status[name].split(), key=int)) if name == "Groups" else status[name].replace("\t", " ") for name in want}
+        for name, value in want.items():
+            print(("ok   " if got[name] == value else "FAIL ") + f"reset_password {name}: {got[name]}")
+        sys.exit(0 if got == want else 1)
+    time.sleep(0.2)
+print("FAIL no reset_password process seen", file=sys.stderr)
+sys.exit(1)
+PY
+  rc=0
+  wait "$pid" || rc=$?
+  [ "$rc" = 0 ] || { cat "$out" >&2; fail "brievie-manage reset_password ended with $rc"; }
+  grep -q "Het wachtwoord is ingesteld" "$out" || { cat "$out" >&2; fail "reset_password did not say it was set"; }
+  if grep -qF "$password" "$out"; then
+    fail "the new password is in the output of reset_password"
+  fi
+  rm -f "$out"
+  # The container log names the command and its exit code, never an argument.
+  docker logs "$container" 2>&1 | grep -q "brievie-manage: reset_password as api, exit 0" ||
+    fail "the container log does not name brievie-manage's command and exit code"
+  if docker logs "$container" 2>&1 | grep -qF "$MANAGE_EMAIL"; then
+    fail "an e-mail address of a brievie-manage command is in the container log"
+  fi
+  passed "brievie-manage reset_password works as the api's uid with no capability"
+}
+
 scan() {
   local container=$1
   # Only intake has the share's group (spec S 8): the api, the worker, Caddy and the parser
@@ -1987,6 +2100,7 @@ case "${1:-}" in
   quiet) quiet_logs "${2:?container name}" "${3:?cookie jar}" ;;
   facts) facts "${2:?container name}" "${3:?cookie jar}" ;;
   scan) scan "${2:?container name}" ;;
+  manage) brievie_manage "${2:?container name}" ;;
   keys) keys "${2:?container name}" ;;
   parser) parser "${2:?container name}" ;;
   refusals) refusals "${2:?image}" ;;

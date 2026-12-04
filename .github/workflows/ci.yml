@@ -735,6 +735,10 @@ jobs:
           .github/scripts/one-check.sh facts "$($COMPOSE ps -q brievie)" "$RUNNER_TEMP/jar"
       - name: The process table, the keys and environments per process, the parser, a stop and a second start (postgres last)
         run: .github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"
+      # Plan Task 7: reset_password ends every session of the job's account, so this comes
+      # after every step that uses the cookie jar.
+      - name: brievie-manage on the running server (closed list, before ready, the borrowed process)
+        run: .github/scripts/one-check.sh manage "$($COMPOSE ps -q brievie)"
       - name: A restart makes no new secret and the server still answers
         run: |
           set -euo pipefail
@@ -948,7 +952,7 @@ jobs:
   # check and the log say why, never a restart loop); the emergency back-up goes to the
   # volume update-backup; too little space is refused before the freeze; an update stopped
   # while it migrates resumes on its first back-up; a failing migration stays frozen with
-  # the way back printed (taking it is T8's job two-restore).
+  # the way back printed (taking it is T8's job two-restore, now one-restore).
   two-update:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
@@ -2461,48 +2465,55 @@ jobs:
   # this commit, and of the release 0.5.0) onto an empty two-container machine, the sheet's key
   # imported first; then over the running data. The three lines are run as SELFHOST prints
   # them: COMPOSE_FILE names the two files and the job's back-up folder.
-  two-restore:
+  # One container S 10 (plan Task 7): a back-up of 0.6.0 restores onto the one-container form,
+  # from both forms 0.6.0 had: the two-container file (the published image) and the
+  # nine-service file (built from the tag). The restore is the one-off with its own start-step
+  # server (the empty pgdata of a new machine gets its cluster from it, not `database_missing`),
+  # and a restore while Brievie runs is refused by the volume's lock.
+  one-restore:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 50
     strategy:
       fail-fast: false
       matrix:
-        made-by: [this-commit, v0.5.0]
+        made-by: [nine-service, two-0.6.0]
     defaults:
       run:
         shell: bash
     env:
       BRIEVIE_HOSTNAME: localhost
+      MADE_BY: ${{ matrix.made-by }}
     steps:
       - name: Only on a GitHub-hosted runner
         run: test "$RUNNER_ENVIRONMENT" = github-hosted
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Build the brievie image, and the nine-service images the back-up is made with
-        env:
-          MADE_BY: ${{ matrix.made-by }}
+      - name: Build the brievie image, and get the 0.6.0 form the back-up is made with
         run: |
           set -euo pipefail
           docker build --file deploy/Dockerfile --tag brievie/backend:ci .
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
             --tag brievie/brievie:ci .
-          if [ "$MADE_BY" = this-commit ]; then
-            source=$GITHUB_WORKSPACE tag=ci
-            docker build --file deploy/Dockerfile.proxy --tag brievie/proxy:ci .
+          source=$RUNNER_TEMP/release
+          git fetch -q --depth 1 origin tag v0.6.0
+          git worktree add -q "$source" v0.6.0
+          echo "SOURCE=$source" >> "$GITHUB_ENV"
+          if [ "$MADE_BY" = nine-service ]; then
+            docker build --file "$source/deploy/Dockerfile" --tag brievie/backend:0.6.0 "$source"
+            docker build --file "$source/deploy/Dockerfile.proxy" --tag brievie/proxy:0.6.0 "$source"
+            # The tag only for this file: ci.one.yml reads the same variable.
+            echo "OLD=env BRIEVIE_CI_TAG=0.6.0 docker compose -f $source/deploy/compose/docker-compose.yml -f $source/deploy/compose/ci.override.yml" >> "$GITHUB_ENV"
           else
-            source=$RUNNER_TEMP/release tag=${MADE_BY#v}
-            git fetch -q --depth 1 origin tag "$MADE_BY"
-            git worktree add -q "$source" "$MADE_BY"
-            docker build --file "$source/deploy/Dockerfile" --tag "brievie/backend:$tag" "$source"
-            docker build --file "$source/deploy/Dockerfile.proxy" --tag "brievie/proxy:$tag" "$source"
+            # The published image and the user's file of 0.6.0, as a person pasted it, with the
+            # name this job serves.
+            docker pull ghcr.io/stijnvandepol/brievie:0.6.0
+            git show v0.6.0:deploy/brievie/docker-compose.yml > "$RUNNER_TEMP/two.yml"
+            printf 'services:\n  brievie:\n    environment:\n      BRIEVIE_HOSTNAME: localhost\n' \
+              > "$RUNNER_TEMP/two.override.yml"
+            echo "OLD=docker compose -f $RUNNER_TEMP/two.yml -f $RUNNER_TEMP/two.override.yml -f $RUNNER_TEMP/backup.override.yml" >> "$GITHUB_ENV"
           fi
-          {
-            echo "SOURCE=$source"
-            echo "NINE_TAG=$tag"
-            echo "NINE=docker compose -f $source/deploy/compose/docker-compose.yml -f $source/deploy/compose/ci.override.yml"
-          } >> "$GITHUB_ENV"
       - name: A back-up folder outside the stack (uid 10001), mounted at /backup in both forms
         run: |
           set -euo pipefail
@@ -2511,21 +2522,33 @@ jobs:
           echo "BRIEVIE_BACKUP_DIR=$RUNNER_TEMP/backup" >> "$GITHUB_ENV"
           printf 'services:\n  brievie:\n    volumes:\n      - %s:/backup\n' "$RUNNER_TEMP/backup" \
             > "$RUNNER_TEMP/backup.override.yml"
-          # The two-container form's files for every later `docker compose`.
-          echo "COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml:$RUNNER_TEMP/backup.override.yml" >> "$GITHUB_ENV"
-      - name: The nine-service form starts, is seeded and makes a back-up
+          # The one-container form's files for every later `docker compose`.
+          echo "COMPOSE_FILE=deploy/brievie/ci.one.yml:$RUNNER_TEMP/backup.override.yml" >> "$GITHUB_ENV"
+      - name: The 0.6.0 form starts, is seeded and makes a back-up
         run: |
           set -euo pipefail
           umask 077
-          BRIEVIE_CI_TAG=$NINE_TAG $NINE up -d --wait --wait-timeout 600
+          if [ "$MADE_BY" = nine-service ]; then
+            $OLD up -d --wait --wait-timeout 600
+            in_api() { $OLD exec -T api python manage.py "$@"; }
+          else
+            $OLD up -d
+            .github/scripts/one-check.sh healthy "$($OLD ps -q brievie)"
+            in_api() { $OLD exec -T brievie /app/deploy/brievie/run-as api python manage.py "$@"; }
+          fi
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
             https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/old-root.pem"
-          BRIEVIE_CI_TAG=$NINE_TAG $NINE exec -T api python manage.py shell -c "$(cat "$SOURCE/.github/scripts/restore-seed.py")" |
+          in_api shell -c "$(cat "$SOURCE/.github/scripts/restore-seed.py")" |
             grep '^{"token"' > "$RUNNER_TEMP/seed.json"
           echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
           test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
-          BRIEVIE_CI_TAG=$NINE_TAG $NINE --profile admin run --rm admin python manage.py backup_init --allow-same-disk
-          BRIEVIE_CI_TAG=$NINE_TAG $NINE --profile admin run --rm admin python manage.py backup
+          if [ "$MADE_BY" = nine-service ]; then
+            $OLD --profile admin run --rm admin python manage.py backup_init --allow-same-disk
+            $OLD --profile admin run --rm admin python manage.py backup
+          else
+            $OLD exec -T brievie /app/deploy/brievie/run-as keeper python manage.py backup_init --allow-same-disk
+            $OLD exec -T brievie /app/deploy/brievie/run-as keeper python manage.py backup
+          fi
       - name: Keep the master key, as a person keeps the recovery sheet
         run: |
           set -euo pipefail
@@ -2536,30 +2559,30 @@ jobs:
       - name: Destroy the machine (only the back-up folder is left)
         run: |
           set -euo pipefail
-          BRIEVIE_CI_TAG=$NINE_TAG $NINE down --volumes
+          $OLD down --volumes
           if docker volume ls -q | grep -q '^brievie_'; then
             echo "A volume of the project is left after down --volumes." >&2
             exit 1
           fi
           test -f "$RUNNER_TEMP/backup/brievie-backup.json"
-      - name: A new two-container machine, the sheet's key into the vault first, then restore
+      - name: A new one-container machine, the sheet's key into the vault first, then restore
         run: |
           set -euo pipefail
           docker compose run --rm --no-deps -v "$RUNNER_TEMP/sheet-key.env:/import/env:ro" \
             brievie import-keys /import/env
           test "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key | sha256sum)" = \
             "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' "$RUNNER_TEMP/sheet-key.env" | sha256sum)"
-          docker compose up -d postgres
-          for _ in $(seq 60); do
-            docker compose exec -T postgres pg_isready -U postgres -q && break
-            sleep 2
-          done
           # The three lines of SELFHOST, as printed (stop finds no container on a new machine).
+          # No PostgreSQL to start first: the restore runs its own server on the empty volume.
           docker compose stop brievie
-          docker compose run --rm brievie restore_install --replace | tee "$RUNNER_TEMP/restore.log"
+          docker compose run --rm brievie restore_install --replace 2>&1 | tee "$RUNNER_TEMP/restore.log"
           docker compose up -d
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/restore.log"
-          .github/scripts/two-check.sh healthy "$(docker compose ps -q brievie)"
+          grep -q 'a new database cluster is made' "$RUNNER_TEMP/restore.log"
+          .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
+          # The cluster's marker is there again (the restore emptied the back-up config).
+          docker run --rm --user 0 --network none -v brievie_backup-config:/c:ro --entrypoint test \
+            brievie/backend:ci -f /c/database-initialised
       - name: The restored server has the same pages, devices and authority
         run: .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
       - name: The owners are those of ownership.PLAN, inside every tree
@@ -2577,6 +2600,7 @@ jobs:
             wrong caddy-authority \( ! -user 10005 -o ! -group 10013 \)
             wrong backup-config ! -user 10001
             wrong secrets \( ! -user 0 -o -perm /077 \)
+            wrong pgdata -maxdepth 2 ! -user 999
           )
           if [ -n "$bad" ]; then
             echo "Entries with another owner or mode than ownership.PLAN:" >&2
@@ -2587,8 +2611,8 @@ jobs:
         run: |
           set -euo pipefail
           docker compose exec -T brievie /app/deploy/brievie/run-as keeper python manage.py backup
-          docker compose exec -T brievie /app/deploy/brievie/run-as keeper python manage.py backup_status
-      - name: A restore while brievie runs is refused and changes nothing
+          docker compose exec -T brievie brievie-manage backup_status
+      - name: A restore while brievie runs is refused by the lock and changes nothing
         run: |
           set -euo pipefail
           digest() { docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci sh -c 'cd /v && sha256sum *' | sha256sum; }
@@ -2607,22 +2631,37 @@ jobs:
           set -euo pipefail
           docker compose stop brievie
           docker compose run --rm brievie restore_install --replace | tee "$RUNNER_TEMP/replace.log"
+          # The `manage` one-off with its own server while Brievie is stopped (SELFHOST).
+          docker compose run --rm brievie manage backup_status
           docker compose up -d
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/replace.log"
-          .github/scripts/two-check.sh healthy "$(docker compose ps -q brievie)"
+          .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: The way back after a migration releases the claim, matched exactly
+        run: |
+          set -euo pipefail
+          conf() { docker run --rm --user 0 --network none -v brievie_pgdata:/p:ro --entrypoint cat brievie/backend:ci /p/18/docker/postgresql.conf; }
+          claim="include '/etc/brievie/postgres/claimed'  # brievie: one container"
+          test "$(conf | grep -cxF "$claim")" = 1
+          docker compose stop brievie
+          docker compose run --rm brievie database --release
+          test "$(conf | grep -cxF "$claim")" = 0
+          # A start claims the volume again.
+          docker compose up -d
+          .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
+          test "$(conf | grep -cxF "$claim")" = 1
       - name: Without a folder of its own the restore reads the volume update-backup
         # The emergency back-up of an update is there (plan T7); no folder at /backup here.
         run: |
           set -euo pipefail
-          export COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml
+          export COMPOSE_FILE=deploy/brievie/ci.one.yml
           docker run --rm --user 0 --network none -v "$RUNNER_TEMP/backup:/from:ro" \
             -v brievie_update-backup:/to --entrypoint cp brievie/backend:ci -a /from/. /to/
           docker compose stop brievie
           docker compose run --rm brievie restore_install --replace | tee "$RUNNER_TEMP/way-back.log"
           docker compose up -d
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/way-back.log"
-          .github/scripts/two-check.sh healthy "$(docker compose ps -q brievie)"
+          .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
       - name: Container state on failure
         if: failure()
@@ -2633,7 +2672,7 @@ jobs:
         if: always()
         run: |
           docker compose down --volumes || true
-          BRIEVIE_CI_TAG=${NINE_TAG:-ci} ${NINE:-docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/ci.override.yml} down --volumes || true
+          ${OLD:-docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/ci.override.yml} down --volumes || true
 
   # OWASP ZAP against the running stack, started as in `stack`: a passive baseline scan
   # of the web interface and an active scan of every operation in the OpenAPI contract,

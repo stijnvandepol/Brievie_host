@@ -181,6 +181,9 @@ class Recorder:
             if self.claim_error is not None:
                 raise self.claim_error
 
+        def mark_cluster() -> None:
+            self.calls.append("mark_cluster")
+
         def ownership() -> bool:
             self.calls.append("ownership")
             return self.ownership_result
@@ -235,6 +238,7 @@ class Recorder:
             start_server=start_server,
             stop_server=stop_server,
             claim=claim,
+            mark_cluster=mark_cluster,
         )
 
 
@@ -353,7 +357,7 @@ def test_a_failed_key_step_is_a_failure_not_a_refusal() -> None:
 
 
 def test_a_one_off_command_never_becomes_the_supervisor() -> None:
-    # The one-off list itself is tested in test_two_oneoff.py.
+    # The one-off list itself is tested in test_one_oneoff.py.
     recorder = Recorder()
     steps = dataclasses.replace(
         recorder.steps(), run_command=lambda argv, environment: 0, ownership=lambda: True
@@ -1869,14 +1873,18 @@ def test_sigterm_after_the_start_step_exits_without_the_supervisor() -> None:
     assert not [c for c in recorder.calls if c.startswith("exec:")]
 
 
-def test_a_one_off_keeps_the_default_signals() -> None:
-    before = signal.getsignal(signal.SIGTERM)
+def test_a_one_off_stops_its_server_on_a_stop_signal() -> None:
+    """Plan Task 7: a one-off's start-step server comes with entry's own stop handler (the
+    paths are in test_one_oneoff.py); a stop ends it with a non-zero code."""
     recorder = Recorder()
-    steps = dataclasses.replace(
-        recorder.steps(), run_command=lambda argv, environment: 0, ownership=lambda: True
-    )
-    entry.main(["manage", "check"], ENVIRON, steps)
-    assert signal.getsignal(signal.SIGTERM) is before
+
+    def run_command(argv: list[str], environment: dict[str, str]) -> int:
+        _raise_sigterm()
+        return 0
+
+    steps = dataclasses.replace(recorder.steps(), run_command=run_command, ownership=lambda: True)
+    assert entry.main(["manage", "check"], ENVIRON, steps) == 130
+    assert recorder.calls.count("stop_server") == 1
 
 
 def _real_phase(monkeypatch: pytest.MonkeyPatch, argv: list[str]) -> None:

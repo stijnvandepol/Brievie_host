@@ -1,0 +1,14 @@
+#!/opt/venv/bin/python -I
+"""`docker compose exec brievie brievie-manage <command> ...` (one container S 10.1): a
+management command of a closed list on the running server, as the process it belongs to
+(apps.installer.manage_exec). Installed as /usr/local/bin/brievie-manage, root's, 0755. `-I`
+ignores PYTHON* variables and the script's directory, so the app is put on the path here.
+"""
+
+import sys
+
+sys.path.insert(0, "/app")
+
+from apps.installer.manage_exec import main  # noqa: E402
+
+sys.exit(main(sys.argv[1:]))

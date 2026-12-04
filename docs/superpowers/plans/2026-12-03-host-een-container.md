@@ -274,7 +274,7 @@ The judgements are pure functions over paths and file text, so the review-focus 
   - `manage_exec.COMMANDS: dict[str, str]`, exactly the S 10.1 table:
     - `reset_password`, `set_server_admin`, `configure_ai` → `api`;
     - `backup_init`, `backup_status` → `keeper`;
-    - `sweep_storage` → `worker`.
+    - `sweep_storage` → `keeper` (it reads as the back-up role; Task 7 found the worker has none).
   - `manage_exec.main(argv: Sequence[str], state: Path = STATE) -> int`.
 
 - [ ] **Step 1: Write the failing tests:**
