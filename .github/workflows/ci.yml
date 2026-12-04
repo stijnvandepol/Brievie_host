@@ -765,7 +765,7 @@ jobs:
       - name: No peer authentication failure for root in the whole log
         run: |
           set -euo pipefail
-          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/one-stack.log" 2>&1
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode > "$RUNNER_TEMP/one-stack.log"
           test -s "$RUNNER_TEMP/one-stack.log"
           if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/one-stack.log"; then exit 1; fi
       # S 12.1 (review I3): the file's own port end to end, on a new install: the start told

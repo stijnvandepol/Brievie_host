@@ -570,10 +570,10 @@ def test_the_moving_jobs_compare_contents_and_loosen_only_the_vault() -> None:
 
 def test_one_gate_digests_every_volume_and_proves_it_sees_a_change() -> None:
     """Review C1: no unquoted glob, no pipe hiding `find`'s failure, a digest that hashed no
-    vault file fails, and a self-test sees an added document and a changed mode."""
+    file outside PGDATA fails, and a self-test sees an added document and a changed mode."""
     gate = (ROOT / ".github" / "scripts" / "one-gate.py").read_text()
     assert "-path ./pgdata/18/docker/* " not in gate
     assert "-path './pgdata/18/docker/*'" in gate
     assert "| sort\n" not in gate.split("def files_digest", 1)[1].split("\ndef ", 1)[0]
-    assert "the digest hashed no file of the vault" in gate
+    assert "the digest hashed no file outside PGDATA" in gate
     assert "digest_self_test(image)" in gate

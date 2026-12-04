@@ -151,7 +151,7 @@ def files_digest(image: str, prefix: str, *, cluster: bool, filled: bool = True)
     False: the cluster's own files are left out (a server ran on them), but its root, the
     claim's file and every owner and mode on the way to it still count. The lock file is the
     one write S 6.2 allows before the gate. `filled`: the volumes hold an install, so a listing
-    without a vault file means the digest read nothing (review C1), and fails."""
+    without a hashed file outside PGDATA means the digest read nothing (review C1), and fails."""
     prune = "-path ./pgdata/brievie.lock"
     if not cluster:
         prune += " -o -path './pgdata/18/docker/*'"
@@ -171,8 +171,10 @@ if [ -f pgdata/18/docker/PG_VERSION ]; then sha256sum pgdata/18/docker/PG_VERSIO
         if f" ./{name} -> " not in listing:
             fail(f"the digest did not list the volume {name}")
     hashed = [line for line in listing.splitlines() if re.fullmatch(r"[0-9a-f]{64}  \./.+", line)]
-    if filled and not any(line[66:].startswith("./secrets/") for line in hashed):
-        fail("the digest hashed no file of the vault")
+    # Some legs empty the vault on purpose (data_without_keys): an install still has files
+    # outside PGDATA (backup-config's settings copy and marker at least).
+    if filled and not any(not line[66:].startswith("./pgdata/") for line in hashed):
+        fail("the digest hashed no file outside PGDATA")
     return subprocess.run(  # noqa: S603
         ["sha256sum"], input=listing, capture_output=True, text=True, check=True
     ).stdout.split()[0]
@@ -194,10 +196,13 @@ def digest_self_test(image: str) -> None:
             'set -- $(find /v/secrets -type f); test -n "$1"; chmod 0644 "$1"',
         )  # fmt: skip
         mode = files_digest(image, "gate-self", cluster=False)
+        vault = as_root(image, "gate-self", "find /v/secrets -type f | wc -l").strip()
     finally:
         remove_volumes("gate-self")
     if added == before or mode == before:
         fail("the digest does not see a changed file or mode")
+    if vault == "0":
+        fail("the good install has no vault file to digest")
     say("digest self-test: a new document and a vault mode are seen")
 
 
