@@ -39,6 +39,12 @@ AUTHORITY = safepaths.AUTHORITY_COPY
 BACKUP_CONFIG = safepaths.BACKUP_CONFIG
 UPDATE_BACKUP = Path("/update-backup")
 DOCUMENTS = safepaths.DOCUMENTS
+# PostgreSQL's volume (one container S 8.2 step 4): its root only, never the cluster below it,
+# whose owner and mode `database_server.judge_volume` judges and refuses rather than changes.
+# A volume of the 0.6.0 `postgres` container keeps the official image's root (`1777`), which
+# would let any uid make files next to the cluster. Mounted read-only (the two-container
+# form) it is skipped like any read-only root.
+PGDATA_ROOT = Path("/var/lib/postgresql")
 LAYOUT_TWO = "two"
 
 
@@ -66,6 +72,7 @@ PLAN: tuple[Rule, ...] = (
     Rule(BACKUP_CONFIG, ids.KEEPER, ids.KEEPER, 0o700, None, True),
     Rule(UPDATE_BACKUP, ids.KEEPER, ids.KEEPER, 0o700, None, True),
     Rule(DOCUMENTS, ids.API, ids.DATA_GID, 0o2770, 0o660, True),
+    Rule(PGDATA_ROOT, ids.POSTGRES, ids.POSTGRES, 0o700, None, False),
 )
 FIXED_ROOTS = tuple(rule.root for rule in PLAN)
 

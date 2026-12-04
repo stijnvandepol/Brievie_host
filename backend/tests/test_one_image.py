@@ -431,7 +431,7 @@ def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> No
 
 def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
     block = job("one-stack")
-    assert "-f deploy/brievie/ci.one.yml" in block
+    assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
     assert "two-stack" not in block
     for needle in (
         '.github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"',
@@ -644,19 +644,6 @@ def test_isolation_two_tries_the_socket_as_a_peer_that_is_not_caddy() -> None:
         'forged(name) for name in ("api", "root")',
     ):
         assert needle in block, needle
-
-
-def test_the_ci_file_of_one_container_is_the_file_of_s_12_1() -> None:
-    """Until Task 11 swaps in the user's file: one service, 100 s, the seven capabilities,
-    a writable pgdata, no postgres service and no network."""
-    text = (ROOT / "deploy" / "brievie" / "ci.one.yml").read_text()
-    assert "stop_grace_period: 100s" in text
-    assert "cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, SETPCAP]" in text
-    assert '"pgdata:/var/lib/postgresql"' in text
-    assert 'BRIEVIE_COMPOSE_REVISION: "3"' in text
-    assert "read_only: true" in text
-    assert "postgres:" not in text.replace("pgdata:/var/lib/postgresql", "")
-    assert "networks" not in text
 
 
 def test_the_stack_checks_stop_lock_and_refusal_guard_of_the_review() -> None:

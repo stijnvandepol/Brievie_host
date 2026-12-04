@@ -476,10 +476,15 @@ def test_way_back_after_migration_starts_with_release() -> None:
     from apps.updates.release import Version
 
     assert RELEASE_COMMAND == "docker compose run --rm brievie database --release"
-    printed = way_back(Version.parse("0.7.0"), layout="one", installed=Version.parse("0.6.0"))
+    full = way_back(Version.parse("0.7.0"), layout="one", installed=Version.parse("0.6.0"))
+    # The two-container way back first; the nine-service one follows, labelled (Task 9).
+    printed, nine = full.split("negen diensten", 1)
+    assert nine
     stop, restore, start = restore_commands("pre-update-0.7.0", layout="one")
-    positions = [printed.index(f"  {line}\n") for line in (stop, RELEASE_COMMAND, restore)]
-    positions.append(printed.index(f"  {start}"))
+    # A 0.6.0 file's restore needs its PostgreSQL first (Task 9, job one-switch).
+    up = "docker compose up -d postgres"
+    positions = [printed.index(f"  {line}\n") for line in (stop, RELEASE_COMMAND, up, restore)]
+    positions.append(printed.index(f"  {start}\n"))
     assert positions == sorted(positions)
     # The first one-off is the release; the restore comes after the old file is back.
     assert printed.index("docker compose run --rm brievie") == printed.index(RELEASE_COMMAND)
@@ -495,3 +500,36 @@ def test_the_restore_says_how_to_reach_the_database_in_each_form() -> None:
     assert "docker compose up -d postgres" in unreachable_sentence("two")
     assert "postgres" not in unreachable_sentence("one").replace("PostgreSQL", "")
     assert "Er is niets veranderd." in unreachable_sentence("one")
+
+
+def test_the_way_back_of_data_from_the_nine_service_file_is_printed_after_it() -> None:
+    """Task 9 (Task 7 review): data of 0.6.x in one container may have come from the
+    nine-service file, which has no `brievie` service. Its way back is printed too: with this
+    file the stop and the release, then `ownership --legacy` (the old owners back); then with
+    that file its own restore of the same back-up and its start. Data of a one-container
+    version gets only the one-container lines."""
+    from apps.installer.prepare import way_back
+    from apps.installer.restore_install import RELEASE_COMMAND, restore_commands
+    from apps.updates.release import Version
+
+    full = way_back(Version.parse("0.7.0"), layout="one", installed=Version.parse("0.6.0"))
+    _, nine = full.split("negen diensten", 1)
+    legacy = "  docker compose run --rm brievie ownership --legacy\n"
+    restore = restore_commands("pre-update-0.7.0", layout="services")[1]
+    assert restore == (
+        "BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin "
+        "python manage.py restore_install pre-update-0.7.0 --replace"
+    )
+    up = "  docker compose up -d postgres\n"
+    lines = [legacy, up, f"  {restore}\n", "  docker compose up -d --remove-orphans\n"]
+    positions = [nine.index(line) for line in lines]
+    assert positions == sorted(positions)
+    # The stop and the release come first, once, for both files.
+    assert full.index(RELEASE_COMMAND) < full.index("negen diensten")
+    assert full.count(RELEASE_COMMAND) == 1
+    assert "brievie restore_install" not in nine
+
+    later = way_back(Version.parse("0.7.1"), layout="one", installed=Version.parse("0.7.0"))
+    assert "negen diensten" not in later
+    assert "--profile admin" not in later
+    assert "up -d postgres" not in later  # an earlier one-container file has no such service

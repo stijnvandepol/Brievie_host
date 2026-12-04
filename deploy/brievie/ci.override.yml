@@ -1,18 +1,23 @@
 # For CI only: the image of a pull request is not on ghcr, so the jobs build it to this local
 # tag and put this file over deploy/brievie/docker-compose.yml. The user's file holds literal
-# values, so the names a job serves come through here too; nothing else changes.
+# values, so the names a job serves come through here too. The route checks speak to
+# https://localhost (port 443, the 0.6.0 default a moved install keeps): the port is
+# published next to the file's 8443 and named to the start; nothing else changes. one-stack
+# also runs the file's own 8443 end to end (BRIEVIE_HTTPS_PORT=8443, https://localhost:8443).
 services:
   brievie:
     image: brievie/brievie:${BRIEVIE_CI_TAG:-ci}
     environment:
       BRIEVIE_HOSTNAME: ${BRIEVIE_HOSTNAME:-localhost}
+      BRIEVIE_HTTPS_PORT: ${BRIEVIE_HTTPS_PORT:-443}
       BRIEVIE_VPN_HOSTNAME: ${BRIEVIE_VPN_HOSTNAME:-}
       BRIEVIE_PUBLIC_HOSTNAME: ${BRIEVIE_PUBLIC_HOSTNAME:-}
       BRIEVIE_PUBLIC_WEB: ${BRIEVIE_PUBLIC_WEB:-false}
-      # Empty: the start's default (127.0.0.1/32). two-stack sets another to prove a process
+      # Empty: the start's default (127.0.0.1/32). one-stack sets another to prove a process
       # inside stays public when the user trusts a proxy of their own.
       BRIEVIE_TRUSTED_PROXIES: ${BRIEVIE_TRUSTED_PROXIES:-}
-      # Planted by two-stack only (empty elsewhere): two-check.sh asserts each reaches only
+      # Planted by one-stack only (empty elsewhere): one-check.sh asserts each reaches only
       # its own process.
       BRIEVIE_SETUP_TOKEN: ${PLANTED_TOKEN:-}
       BRIEVIE_BACKUP_REST_PASSWORD: ${PLANTED_REST_PASSWORD:-}
+    ports: ["443:8443"]

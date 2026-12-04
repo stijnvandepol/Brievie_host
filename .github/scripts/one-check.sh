@@ -8,7 +8,13 @@
 #                                    a second start, nothing of a key in any output
 #   one-check.sh keys <container>    plan T3 only: the keys and environments of a running start
 #   one-check.sh refusals <image>    plan T3: never a key over existing data (a database with
-#                                    no vault and no back-up settings; no pgdata mount)
+#                                    no vault and no back-up settings; no pgdata mount), in
+#                                    the one-container form (Task 9, job one-gate); no
+#                                    process of uid 999 after either
+#   one-check.sh sql <container> <image> <volume> <role> <statement>  Task 9: a query through
+#                                    the container's server, or offline when none answers
+#   one-check.sh offline-sql <image> <volume> <statement>  Task 9: a query on a stopped
+#                                    install's database, by a throwaway server of the image
 #   one-check.sh owners <image>      plan T4: volumes of the old form (uid 10001) re-owned per
 #                                    process; a pass stopped halfway (EPERM on the documents
 #                                    root) starts no service and is finished by the next start
@@ -929,19 +935,18 @@ vault_digest() {
   docker exec "$1" sh -c 'cd /vault && sha256sum secret_key installation_id backup_password master_key' | sha256sum | cut -d' ' -f1
 }
 
-# One start of <image> as the user's file starts it, with fresh volumes named <prefix>-*;
-# "$@" are extra docker run options (the pgdata mount or not).
+# One start of <image> as the user's file (one container S 12.1) starts it, with fresh
+# volumes named <prefix>-*; "$@" are extra docker run options (the pgdata mount or not).
 start_like_the_file() {
   local name=$1 image=$2
   shift 2
   docker run --detach --name "$name" --read-only \
     --tmpfs /run:exec,mode=0755 --tmpfs /tmp:mode=1777 \
     --cap-drop ALL --cap-add CHOWN --cap-add DAC_OVERRIDE --cap-add FOWNER \
-    --cap-add SETUID --cap-add SETGID --cap-add KILL \
+    --cap-add SETUID --cap-add SETGID --cap-add KILL --cap-add SETPCAP \
     --security-opt no-new-privileges:true \
-    --env BRIEVIE_COMPOSE_REVISION=2 \
+    --env BRIEVIE_COMPOSE_REVISION=3 --env BRIEVIE_HOSTNAME=localhost \
     --volume "$name-secrets:/vault" \
-    --volume "$name-secrets-postgres:/out/postgres" \
     --volume "$name-documents:/data/documents" \
     --volume "$name-backup-config:/data/backup-config" \
     "$@" "$image" >/dev/null
@@ -978,17 +983,78 @@ expect_refusal() {
 }
 
 refusals() {
-  local image=$1
-  # A database exists (PG_VERSION where postgres:18 keeps it), the vault and the back-up's
+  local image=$1 name
+  # A database exists (PG_VERSION where Brievie keeps it, uid 999), the vault and the back-up's
   # settings are empty: a lost `secrets` volume. Never a new master key over it.
   docker run --rm --user 0 --network none --entrypoint sh \
-    --volume two-refuse-pgdata:/p "$image" \
-    -c 'mkdir -p /p/18/docker && echo 18 > /p/18/docker/PG_VERSION'
-  start_like_the_file two-refuse "$image" --volume two-refuse-pgdata:/var/lib/postgresql:ro
-  expect_refusal two-refuse data_without_keys "Er zijn al gegevens, maar de sleutels ontbreken."
+    --volume one-refuse-pgdata:/p "$image" \
+    -c 'mkdir -p /p/18/docker && echo 18 > /p/18/docker/PG_VERSION && chown -R 999:999 /p && chmod 0700 /p/18/docker'
+  start_like_the_file one-refuse "$image" --volume one-refuse-pgdata:/var/lib/postgresql
+  expect_refusal one-refuse data_without_keys "Er zijn al gegevens, maar de sleutels ontbreken."
+  no_database_process one-refuse
   # A file without the pgdata line: the start cannot see a database, so it makes nothing.
-  start_like_the_file two-nopg "$image"
-  expect_refusal two-nopg pgdata_not_mounted "'pgdata:/var/lib/postgresql' terug in de regel volumes"
+  start_like_the_file one-nopg "$image"
+  expect_refusal one-nopg pgdata_not_mounted "Zet 'pgdata:/var/lib/postgresql' terug in de regel volumes"
+  no_database_process one-nopg
+  for name in one-refuse one-nopg; do
+    docker rm --force "$name" >/dev/null
+    docker volume rm --force "$name-secrets" "$name-documents" "$name-backup-config" >/dev/null
+  done
+  docker volume rm --force one-refuse-pgdata >/dev/null
+}
+
+# A statement as the superuser on a stopped install's database (<project>_pgdata), by a
+# throwaway server of <image> with the image's own configuration (uid 999, peer, the socket
+# in a tmpfs). For a job whose container is refused or stopped: no server runs then, and
+# none may (the lock). Prints the result rows, `-tA`.
+offline_sql() {
+  local image=$1 volume=$2 statement=$3
+  docker run --rm --user 999:999 --network none \
+    --tmpfs /run/postgresql:uid=999,gid=999,mode=0700 \
+    --volume "$volume:/var/lib/postgresql" -e "STATEMENT=$statement" \
+    --entrypoint sh "$image" -euc '
+bin=/usr/lib/postgresql/18/bin
+$bin/postgres -D /var/lib/postgresql/18/docker -c listen_addresses= \
+  -c config_file=/etc/brievie/postgres/postgresql.conf \
+  -c hba_file=/etc/brievie/postgres/pg_hba.conf -c ident_file=/etc/brievie/postgres/pg_ident.conf \
+  -c unix_socket_directories=/run/postgresql -c lc_messages=C >/tmp/server.log 2>&1 &
+server=$!
+for _ in $(seq 1 120); do
+  $bin/pg_isready -q -h /run/postgresql -U postgres -d postgres && break
+  sleep 1
+done
+$bin/psql -h /run/postgresql -U postgres -d brievie -v ON_ERROR_STOP=1 -tAq -c "$STATEMENT"
+kill -INT "$server"
+wait "$server" || true
+'
+}
+
+# A statement on an install's database as <role> (root is mapped to each by pg_ident): through
+# the running container's server when it answers, else (a refused, idle or stopped container:
+# no server runs, and none may beside it) by a throwaway server of <image> on <volume> after
+# the container is stopped. Prints the rows, `-tA`.
+db_sql() {
+  local container=$1 image=$2 volume=$3 role=$4 statement=$5
+  local bin=/usr/lib/postgresql/18/bin
+  if [ "$(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null)" = true ] &&
+    docker exec "$container" $bin/pg_isready -q -h /run/postgresql -U postgres -d postgres; then
+    docker exec "$container" $bin/psql -h /run/postgresql -U "$role" -d brievie \
+      -v ON_ERROR_STOP=1 -tAq -c "$statement"
+    return
+  fi
+  docker stop "$container" >/dev/null 2>&1 || true
+  if [ "$role" != postgres ]; then
+    statement="set role $role; $statement"
+  fi
+  offline_sql "$image" "$volume" "$statement"
+}
+
+# Carry-forward of Task 6 (plan Task 9, job one-restart): how many `s6-notifyoncheck` pollers
+# run in <container> (each readiness check starts one; none may be left after a start).
+pollers() {
+  local container=$1
+  docker exec "$container" sh -c 'for p in /proc/[0-9]*; do tr "\000" " " < "$p/cmdline" 2>/dev/null; echo; done' |
+    awk '$1 ~ /(^|\/)s6-notifyoncheck$/' | wc -l | tr -d ' '
 }
 
 # --- plan T4: the owners of the volumes ---------------------------------------------------
@@ -1196,7 +1262,7 @@ owners() {
   owners_start "$image"
   wait_state two-owners ready
   last=$(docker logs two-owners 2>&1 | grep -F "brievie entry: ownership:" | tail -n 1 || true)
-  [ "$last" = "brievie entry: ownership: 0 changed, 6 volumes already right, 0 left alone" ] ||
+  [ "$last" = "brievie entry: ownership: 0 changed, 7 volumes already right, 0 left alone" ] ||
     fail "two-owners: a third start changed something: $last"
   owners_expect "$image" done
   echo "two-owners: re-owned, a stopped pass finished by the next start, the third a no-op"
@@ -2104,6 +2170,9 @@ case "${1:-}" in
   keys) keys "${2:?container name}" ;;
   parser) parser "${2:?container name}" ;;
   refusals) refusals "${2:?image}" ;;
+  offline-sql) offline_sql "${2:?image}" "${3:?volume}" "${4:?statement}" ;;
+  pollers) pollers "${2:?container}" ;;
+  sql) db_sql "${2:?container}" "${3:?image}" "${4:?volume}" "${5:?role}" "${6:?statement}" ;;
   owners) owners "${2:?image}" ;;
   idle) idle "${2:?container name}" "${3:?state}" ;;
   no-database-process) no_database_process "${2:?container name}" ;;

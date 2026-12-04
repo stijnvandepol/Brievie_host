@@ -262,7 +262,10 @@ def test_each_list_is_its_service_in_the_nine_service_file() -> None:
 SETTINGS = (ROOT / "backend" / "brievie" / "settings.py").read_text()
 NINE = COMPOSE.read_text()
 # Named exception: the version is the image's own; the user's file names no other.
-NOT_DEFAULTED = frozenset({"BRIEVIE_VERSION"})
+# Changed on purpose by the one-container file (S 12.1, Task 9 fix round 1): the https port
+# defaults to the file's 8443 and no http port is published. A moving install keeps its own
+# port: the move writes the line (S 8.2).
+NOT_DEFAULTED = frozenset({"BRIEVIE_VERSION", "BRIEVIE_HTTPS_PORT", "BRIEVIE_HTTP_PORT"})
 
 
 def nine_service_defaults(process: str) -> dict[str, str]:

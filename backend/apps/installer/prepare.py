@@ -22,7 +22,9 @@ from typing import Literal
 from uuid import UUID
 
 import psycopg
+from django.utils.functional import Promise
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
 from apps.common.layout import ONE, supervised
 from apps.installer import admin_flags, freeze
@@ -238,22 +240,89 @@ def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
     return [STOP_COMMAND_TWO, legacy], [restore, f"{START_COMMAND} --remove-orphans"]
 
 
-def one_way_back(label: str) -> str:
+POSTGRES_UP_COMMAND = "docker compose up -d postgres"
+
+
+def one_way_back(label: str, installed: Version | None = None) -> str:
     """Form one after a migration (one container S 8.3): with this file, stop and release
     the database (the claim line would stop the official image's PostgreSQL of a 0.6.0 file;
     for an earlier one-container version it is harmless, its start claims again); then with
     the previous file, the restore of the update's back-up and the start. The previous file is
-    the 0.6.0 two-container one or an earlier one-container one: the same three lines."""
+    the 0.6.0 two-container one or an earlier one-container one: the same three lines.
+
+    Data of a version before one container (`installed` 0.6.x) may also have come from the
+    nine-service file, and nothing on the volume says which (the ownership pass made both
+    alike). Its way back is printed too, labelled (Task 9): the old owners back
+    (`ownership --legacy`, as `old_form_way_back`), then that file's own restore and start."""
     stop, restore, start = restore_commands(label, layout=ONE)
-    return _(
+    first_one = Version.parse(gate.FIRST_ONE_CONTAINER_VERSION)
+    before_one = installed is not None and installed < first_one
+    # A 0.6.0 file's restore needs its own PostgreSQL running first (its `postgres` service);
+    # an earlier one-container file's restore brings its own server (Task 9, job one-switch).
+    then = (POSTGRES_UP_COMMAND, restore, start) if before_one else (restore, start)
+    text = _(
         "De database blijft alleen-lezen. Typ eerst, met dit compose-bestand, een voor een:\n"
         "%(now)s\n"
         "Zet dan het vorige compose-bestand terug (met de vorige versie) en typ, een voor een:\n"
         "%(then)s"
     ) % {
         "now": "\n".join(f"  {line}" for line in (stop, RELEASE_COMMAND)),
-        "then": "\n".join(f"  {line}" for line in (restore, start)),
+        "then": "\n".join(f"  {line}" for line in then),
     }
+    if not before_one:
+        return text
+    nine_restore = restore_commands(label, layout="services")[1]
+    return (
+        text
+        + "\n"
+        + _(
+            "Was je vorige bestand het bestand met negen diensten (een container per dienst)? "
+            "Typ dan na de eerste twee regels, nog met dit compose-bestand:\n"
+            "%(legacy)s\n"
+            "Zet daarna dat bestand terug (met de vorige versie) en typ, een voor een, in plaats "
+            "van de laatste drie regels:\n"
+            "%(then)s\n"
+            "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats "
+            "van update-backup."
+        )
+        % {
+            "legacy": f"  {COMMAND_TWO} brievie ownership --legacy",
+            "then": "\n".join(
+                f"  {line}"
+                for line in (POSTGRES_UP_COMMAND, nine_restore, f"{START_COMMAND} --remove-orphans")
+            ),
+        }
+    )
+
+
+def not_migrated_way_back(installed: Version | None) -> str:
+    """Form one, a migration failed before any was applied: the data is unchanged, but the
+    claim and the owners are this form's. The previous file starts after the release; data of
+    a version before one container may have come from the nine-service file, whose services
+    need their old owners back first (`ownership --legacy`, as `one_way_back`)."""
+    text = _(
+        "De database kon niet worden bijgewerkt; je gegevens zijn niet veranderd. "
+        "Start opnieuw, of ga terug naar het vorige compose-bestand: typ eerst, met "
+        "dit compose-bestand, een voor een:\n%(now)s\n"
+        "Zet dan het vorige compose-bestand terug en start het."
+    ) % {
+        "now": "\n".join(
+            f"  {line}" for line in (restore_commands("", layout=ONE)[0], RELEASE_COMMAND)
+        )
+    }
+    first_one = Version.parse(gate.FIRST_ONE_CONTAINER_VERSION)
+    if installed is None or installed >= first_one:
+        return text
+    return (
+        text
+        + "\n"
+        + _(
+            "Was je vorige bestand het bestand met negen diensten (een container per dienst)? "
+            "Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\n"
+            "Zet daarna dat bestand terug en start het."
+        )
+        % {"legacy": f"  {COMMAND_TWO} brievie ownership --legacy"}
+    )
 
 
 def way_back(
@@ -267,11 +336,7 @@ def way_back(
     no image of that version in two containers: its way back is the old file."""
     label = label or f"pre-update-{image}"
     if layout == ONE:
-        # `installed` is not used here yet: data moved from the nine-service form (0.6.x)
-        # needs that form's restore (`--profile admin run --rm admin ...`), not the two-container
-        # lines `one_way_back` prints. Carried forward to Task 9 (the nine-service leg of
-        # `one-switch`): print both, or record the previous form at the move (Task 7 review).
-        return one_way_back(label)
+        return one_way_back(label, installed)
     first = Version.parse(gate.FIRST_TWO_CONTAINER_VERSION)
     if layout == LAYOUT_TWO and installed is not None and installed < first:
         now, then = old_form_way_back(label)
@@ -304,6 +369,23 @@ def way_back(
     ) % {"commands": commands}
 
 
+# The check's own refusals that have no sentence elsewhere, by code (the gate's are in
+# `apps.updates.release.REASONS`, the key step's and the volume's in `init_secrets.REASONS`).
+# One place, so `one-gate` (CI) compares the container log with exactly this text.
+SENTENCES: dict[str, Promise] = {
+    # A placeholder host name (the user's file as pasted); an invalid one says its own.
+    "hostname": gettext_lazy(
+        "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server "
+        "bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
+    ),
+    "locale_missing": gettext_lazy(
+        "De database gebruikt een taalinstelling die deze versie van Brievie niet "
+        "heeft, dus kan PostgreSQL de database niet openen. Zet het vorige "
+        "compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
+    ),
+}
+
+
 @dataclass(frozen=True)
 class Judged:
     """What the check found: the database's state and the gate's outcome."""
@@ -318,12 +400,7 @@ def judge(deps: Deps) -> Judged | str:
     failure (`failed:check`), after saying why; a refusal changes nothing."""
     hostname = check_hostname(deps.hostname)
     if hostname.verdict == "placeholder":
-        deps.complain(
-            _(
-                "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server "
-                "bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
-            )
-        )
+        deps.complain(str(SENTENCES["hostname"]))
         return f"{REFUSED}hostname"
     if hostname.verdict == "invalid":
         deps.complain(
@@ -348,13 +425,7 @@ def judge(deps: Deps) -> Judged | str:
         state = read_state(deps)
     except psycopg.Error as error:
         if locale_missing(str(error)):
-            deps.complain(
-                _(
-                    "De database gebruikt een taalinstelling die deze versie van Brievie niet "
-                    "heeft, dus kan PostgreSQL de database niet openen. Zet het vorige "
-                    "compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
-                )
-            )
+            deps.complain(str(SENTENCES["locale_missing"]))
             return f"{REFUSED}locale_missing"
         deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
         return f"{FAILED}check"
@@ -530,6 +601,11 @@ def _finish(
                 + " "
                 + way_back(deps.image, label, deps.layout, installed)
             )
+        elif deps.layout == ONE:
+            # Form one claimed the volume and set its owners before migrating: the data is
+            # as it was, but the previous file starts only after the release (S 8.3; Task 9).
+            freeze.thaw(deps.connect, deps.names)
+            deps.complain(not_migrated_way_back(installed))
         else:
             freeze.thaw(deps.connect, deps.names)
             deps.complain(_("De database kon niet worden bijgewerkt. Er is niets veranderd."))

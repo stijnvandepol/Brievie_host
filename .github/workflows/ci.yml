@@ -632,8 +632,8 @@ jobs:
           docker network rm two-owners || true
 
   # The one-container form as a user starts it (one-container plan, Task 6; was two-stack):
-  # the file of spec S 12.1 (deploy/brievie/ci.one.yml until Task 11 replaces the user's
-  # file) with the image of this commit, nothing else beside it. The same assertions as
+  # the user's file of spec S 12.1 (deploy/brievie/docker-compose.yml, Task 9) under
+  # ci.override.yml (the image of this commit, the names served, port 443 beside 8443), nothing else beside it. The same assertions as
   # compose-stack about the routes and the recovery sheet, plus the process table (postgres
   # included), the keys and environments per process, the database (no TCP, the socket for
   # group db, peer per uid, modes), the api's socket for Caddy alone and a restart that
@@ -646,7 +646,7 @@ jobs:
       run:
         shell: bash
     env:
-      COMPOSE: docker compose -f deploy/brievie/ci.one.yml
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
       BRIEVIE_HOSTNAME: localhost
       BRIEVIE_VPN_HOSTNAME: vpn.example.test
       BRIEVIE_PUBLIC_HOSTNAME: brievie.example.test
@@ -657,8 +657,8 @@ jobs:
       # routes-check.sh in this form: Caddy on 8443 inside, commands as Caddy and as the api
       # through run-as (each with that process's own environment).
       CADDY_LISTEN: ":8443"
-      CADDY_EXEC: docker compose -f deploy/brievie/ci.one.yml exec -T brievie /app/deploy/brievie/run-as caddy
-      API_EXEC: docker compose -f deploy/brievie/ci.one.yml exec -T brievie /app/deploy/brievie/run-as api
+      CADDY_EXEC: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml exec -T brievie /app/deploy/brievie/run-as caddy
+      API_EXEC: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml exec -T brievie /app/deploy/brievie/run-as api
       # Two planted values (the setup token, a back-up password; ci.override.yml passes them):
       # one-check.sh asserts each reaches only its own process (the api, the keeper).
       PLANTED_TOKEN: one-stack-planted-setup-token-0123
@@ -761,6 +761,50 @@ jobs:
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as caddy sh -c 'echo "$BRIEVIE_TRUSTED_PROXIES"')" = 192.0.2.10/32
           .github/scripts/routes-check.sh isolation-one
+      # Constraint 8 (review M1): the readiness probe asks as a role root is mapped to.
+      - name: No peer authentication failure for root in the whole log
+        run: |
+          set -euo pipefail
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode > "$RUNNER_TEMP/one-stack.log"
+          test -s "$RUNNER_TEMP/one-stack.log"
+          if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/one-stack.log"; then exit 1; fi
+      # S 12.1 (review I3): the file's own port end to end, on a new install: the start told
+      # 8443, requests to https://localhost:8443 with that origin. The sign-in (setup) and the
+      # recovery sheet pass CSRF with the port in the origin and an origin without it is
+      # refused; the QR code names https://localhost:8443; the routes hold on 8443.
+      - name: The file's own port 8443 end to end (sign-in origin, recovery sheet, QR code, routes)
+        env:
+          BRIEVIE_HTTPS_PORT: "8443"
+          WEB_PORT: "8443"
+        run: |
+          set -euo pipefail
+          $COMPOSE down --volumes
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as api sh -c 'echo "$BRIEVIE_HTTPS_PORT"')" = 8443
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost:8443/api/v1/health >/dev/null
+          key=$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key)
+          echo "::add-mask::$key"
+          groups=$(printf '%s' "$key" | fold -w 4 | paste -sd' ' -)
+          echo "::add-mask::$groups"
+          jar=$RUNNER_TEMP/jar8443
+          SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$jar" .github/scripts/recovery-sheet-check.sh 200
+          token=$(awk '$6 == "csrftoken" { print $7 }' "$jar" | tail -n 1)
+          test -n "$token"
+          pair() {
+            curl --silent --show-error --insecure --cookie "$jar" --header 'Content-Type: application/json' \
+              --header "X-CSRFToken: $token" --header "Origin: $1" --header "Referer: $1/" \
+              --request POST --data '{}' --output "$RUNNER_TEMP/pair.json" --write-out '%{http_code}' \
+              https://localhost:8443/api/v1/devices/pairing-codes
+          }
+          # An origin without the port is another site: refused before anything is made.
+          test "$(pair https://localhost)" = 403
+          test "$(pair https://localhost:8443)" = 201
+          jq -e '.qr_payload | fromjson | .urls | index("https://localhost:8443")' "$RUNNER_TEMP/pair.json" >/dev/null
+          echo "QR code: https://localhost:8443"
+          .github/scripts/routes-check.sh listeners
+          .github/scripts/routes-check.sh session "$jar"
       - name: Container state on failure
         if: failure()
         # The log without the line of the installation code (none is printed here: the token
@@ -781,7 +825,7 @@ jobs:
       run:
         shell: bash
     env:
-      COMPOSE: docker compose -f deploy/brievie/ci.one.yml
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
       BRIEVIE_HOSTNAME: localhost
       # Raise this (and DECISIONS.md) when a feature of the file needs a newer Compose.
       OLDEST_COMPOSE: v2.20.2
@@ -812,7 +856,9 @@ jobs:
       - name: The file is valid and the old Compose has no warning about it
         run: |
           set -euo pipefail
-          $COMPOSE config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          # The user's file alone, as a person pastes it (S 12.1), then with the CI override.
+          docker compose -f deploy/brievie/docker-compose.yml config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          $COMPOSE config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
           cat "$RUNNER_TEMP/warnings.txt"
           test ! -s "$RUNNER_TEMP/warnings.txt"
       - name: Start and answer
@@ -840,6 +886,65 @@ jobs:
       - name: Stop
         if: always()
         run: $COMPOSE down --volumes || true
+
+  # One container S 13.1 (plan Task 9): every refusal of a start, each on a prepared volume
+  # (.github/scripts/one-gate.py; tests/test_one_gate_codes.py keeps its table equal to the
+  # codes in the source). After each: the state, the Dutch sentence in the log (and an
+  # English one in the catalogue), "Er is niets veranderd.", brievie-manage refused, no
+  # process of uid 999, and nothing changed (every volume's files, the database as
+  # pg_dump/pg_dumpall print it). The locale image is the image under test plus nl_NL, only
+  # to prepare and read a database whose locale the image lacks (locale_missing).
+  one-gate:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    strategy:
+      fail-fast: false
+      matrix:
+        group: [files, keys, check]
+    defaults:
+      run:
+        shell: bash
+    env:
+      GROUP: ${{ matrix.group }}
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the backend image, the brievie image on it, and the locale image
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+          printf '%s\n' \
+            'FROM postgres:18 AS loc' \
+            'RUN localedef -i nl_NL -c -f UTF-8 nl_NL.UTF-8' \
+            'FROM brievie/brievie:ci' \
+            'COPY --from=loc /usr/lib/locale/locale-archive /usr/lib/locale/locale-archive' |
+            docker build --tag brievie/locale:ci -
+      # Carry-forward of Task 5 (review item 5) and Task 6: never a key over existing data,
+      # in the one-container form, and no process of uid 999 after either refusal.
+      - name: The key step's guards, in form one
+        if: matrix.group == 'keys'
+        run: .github/scripts/one-check.sh refusals brievie/brievie:ci
+      - name: Every refusal of the group, on a prepared volume
+        run: python3 .github/scripts/one-gate.py "$GROUP" brievie/brievie:ci brievie/locale:ci
+      - name: Container state on failure
+        if: failure()
+        run: |
+          docker ps --all || true
+          for name in $(docker ps --all --format '{{.Names}}' | grep -E '^(gate|one)-'); do
+            echo "== $name"
+            docker logs "$name" 2>&1 | grep -v Installatiecode | tail -n 80 || true
+          done
+      - name: Stop
+        if: always()
+        run: |
+          docker ps --all --format '{{.Names}}' | grep -E '^(gate|one)-' | xargs -r docker rm --force || true
+          docker volume ls --format '{{.Name}}' | grep -E '^(gate|one)-' | xargs -r docker volume rm --force || true
 
   # The scan folder in the two-container form (plan T6): the share is mounted into brievie,
   # and only the intake process gets its group. The same share as scan-folder-proof: owned
@@ -1245,6 +1350,1168 @@ jobs:
           $COMPOSE down --volumes || true
           docker volume rm brievie_documents || true
           sudo umount "$DOCUMENTS_DISK" || true
+
+  # One container S 13.1 (plan Task 9; port of two-update): the update from a 0.7.x-like
+  # release by changing the version in the user's file. A refusal leaves the old data and a
+  # Dutch sentence and the container idles (no server runs: the database is read by a
+  # throwaway server of the image); the emergency back-up goes to the volume update-backup;
+  # too little space (a small disk for the documents) is refused before the freeze; an update
+  # killed while it migrates resumes on its first back-up; a failing migration stays frozen
+  # with the one-container way back printed, which the job then types.
+  one-update:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      BRIEVIE_HOSTNAME: localhost
+      DOCUMENTS_DISK: /mnt/brievie-documents
+      GIT_AUTHOR_NAME: CI
+      GIT_AUTHOR_EMAIL: ci@example.invalid
+      GIT_COMMITTER_NAME: CI
+      GIT_COMMITTER_EMAIL: ci@example.invalid
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      # Never `compose logs | grep -q`: grep stops at the first match and compose, writing on,
+      # exits 255 on the closed pipe (pipefail).
+      - name: Make throwaway releases and build their images
+        id: releases
+        run: |
+          set -euo pipefail
+          git -C "$GITHUB_WORKSPACE" branch -f ci-update HEAD
+          git clone -q --no-hardlinks --branch ci-update "$GITHUB_WORKSPACE" "$RUNNER_TEMP/source"
+          # Above FIRST_ONE_CONTAINER_VERSION, whatever the repository's version: an install
+          # that is one container already, whose way back is the one-container lines. (The
+          # layout `two` adds the slow release; the image is built the same way.)
+          python3 .github/scripts/update-releases.py --layout two --base 0.7.90 "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
+          for version in $(sed -n -E 's/^(installed|good|slow|bad)=//p' "$GITHUB_OUTPUT"); do
+            git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$version" "v$version"
+            docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile" \
+              --tag "brievie/backend:$version" "$RUNNER_TEMP/tree-$version"
+            docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile.brievie" \
+              --build-arg "BACKEND=brievie/backend:$version" \
+              --tag "brievie/brievie:$version" "$RUNNER_TEMP/tree-$version"
+          done
+      # The documents on a disk of their own (6 GiB), so a step can leave less free space
+      # than an update's back-up needs (4 GiB for the build plus the data).
+      - name: A small disk for the documents volume
+        run: |
+          set -euo pipefail
+          truncate -s 6G "$RUNNER_TEMP/documents.img"
+          mkfs.ext4 -q -F -m 0 "$RUNNER_TEMP/documents.img"
+          sudo mkdir -p "$DOCUMENTS_DISK"
+          sudo mount -o loop "$RUNNER_TEMP/documents.img" "$DOCUMENTS_DISK"
+          sudo mkdir "$DOCUMENTS_DISK/documents"
+          docker volume create --driver local --opt type=none --opt o=bind \
+            --opt "device=$DOCUMENTS_DISK/documents" \
+            --label com.docker.compose.project=brievie --label com.docker.compose.volume=documents \
+            brievie_documents
+      - name: Start the oldest release from the one-container file, seed it, keep its authority
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          umask 077
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/old-root.pem"
+          $COMPOSE exec -T brievie /app/deploy/brievie/run-as api \
+            python manage.py shell -c "$(cat .github/scripts/restore-seed.py)" |
+            grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+          test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
+      - name: A jump that is too large is refused, changes nothing, and the container idles
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.bad }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh idle "$container" refused:jump_too_large
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/jump.log"
+          grep -q 'niet in één keer' "$RUNNER_TEMP/jump.log"
+          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/jump.log"
+          # Docker's own verdict, from the image's HEALTHCHECK: never healthy (one-check.sh
+          # idle asserts the health command fails; Docker may still say `starting`).
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$container")" != healthy
+          test "$(docker inspect --format '{{.RestartCount}}' "$container")" = 0
+          # Nothing holds the supervisor up: a stop of the idle container is quick.
+          start=$(date +%s)
+          docker stop "$container" >/dev/null
+          took=$(( $(date +%s) - start ))
+          echo "stop of an idle container: ${took} s, exit code $(docker inspect --format '{{.State.ExitCode}}' "$container")"
+          test "$took" -lt 30
+          # The database, read by a throwaway server of the image (none runs in a refusal).
+          sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          test "$(sql "select version from updates_installedversion")" = "$INSTALLED"
+      - name: With the old number back, the same server answers again
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$INSTALLED" '.server_version == $want'
+      - name: The same pages, devices and authority after the refusal
+        run: .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: Update to the next release by changing the version
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.good }}
+          INSTALLED: ${{ steps.releases.outputs.installed }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$GOOD" '.server_version == $want'
+          test "$($COMPOSE exec -T brievie cat /run/brievie/state)" = ready
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q "Brievie $GOOD is klaar om te starten" "$RUNNER_TEMP/brievie.log"
+          sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
+          test "$(sql "select version from updates_installedversion")" = "$GOOD"
+          test "$(sql "select from_version || '>' || to_version from updates_serverupdate")" = "$INSTALLED>$GOOD"
+          test "$(sql "select status from backup_backuprun where label = 'pre-update-$GOOD'")" = succeeded
+          test "$(sql "select backup_run_id is not null from updates_serverupdate")" = t
+          # No back-up folder is mounted: the back-up went to the volume update-backup.
+          test "$(sql "select destination_kind from backup_backuprun where label = 'pre-update-$GOOD'")" = update
+          $COMPOSE exec -T brievie test -f /update-backup/brievie-backup.json
+          # The freeze is lifted again.
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+      - name: The updated server has the same pages, devices and authority
+        run: .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: A step back is refused and the data stay
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/one-check.sh idle "$($COMPOSE ps -q brievie)" refused:downgrade
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q 'oudere versie' "$RUNNER_TEMP/brievie.log"
+          sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
+          test "$(sql 'select version from updates_installedversion')" = "$GOOD"
+      - name: With the newer number back, the server answers again
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.good }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e --arg want "$GOOD" '.server_version == $want'
+      - name: Too little space for the back-up is refused before the freeze
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}
+          GOOD: ${{ steps.releases.outputs.good }}
+        run: |
+          set -euo pipefail
+          # 3 GiB left on the documents' disk: less than the 4 GiB an update keeps free.
+          free=$(df --output=avail -B1 "$DOCUMENTS_DISK" | tail -n 1)
+          sudo fallocate -l $(( free - 3 * 1024 * 1024 * 1024 )) "$DOCUMENTS_DISK/filler"
+          $COMPOSE up -d
+          .github/scripts/one-check.sh idle "$($COMPOSE ps -q brievie)" refused:no_space
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/brievie.log"
+          sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          test "$(sql "select count(*) from backup_backuprun where label like 'pre-update-%' and label <> 'pre-update-$GOOD'")" = 0
+          test "$(sql "select version from updates_installedversion")" = "$GOOD"
+          sudo rm "$DOCUMENTS_DISK/filler"
+      - name: An update stopped twice (during its back-up, then while it migrates) resumes once
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}
+          SLOW: ${{ steps.releases.outputs.slow }}
+        run: |
+          set -euo pipefail
+          sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
+          settings="from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase, unnest(s.setconfig) c where d.datname = 'brievie'"
+          # What a power cut during the back-up leaves: the database frozen, no migrating mark.
+          sql "alter database brievie set default_transaction_read_only = on"
+          # The same version as the refused step before: a new start of the container.
+          $COMPOSE up -d --force-recreate brievie
+          # The release's migration sleeps for minutes; the mark says it has begun.
+          marked=0
+          for _ in $(seq 1 600); do
+            # Only through the running server: a fallback would stop the container.
+            marked=$($COMPOSE exec -T brievie /usr/lib/postgresql/18/bin/psql -h /run/postgresql -U postgres \
+              -d brievie -tAq -c "select count(*) $settings and c like 'brievie.migrating=%'" 2>/dev/null || echo 0)
+            [ "$marked" = 1 ] && break
+            sleep 1
+          done
+          test "$marked" = 1
+          docker kill "$($COMPOSE ps -q brievie)"
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q 'opnieuw gemaakt' "$RUNNER_TEMP/brievie.log"
+          test "$(sql "select count(*) $settings and c like 'default_transaction_read_only=%'")" = 1
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$SLOW' and status = 'succeeded'")" = 1
+          # The next start finishes the update on that back-up and makes no second one.
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
+          grep -q 'afgemaakt' "$RUNNER_TEMP/brievie.log"
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$SLOW'")" = 1
+          test "$(sql "select version from updates_installedversion")" = "$SLOW"
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+      - name: The server after the interrupted update has the same pages, devices and authority
+        run: .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: Update to a release whose migration fails (frozen, the way back printed)
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.bad }}
+          BAD: ${{ steps.releases.outputs.bad }}
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/one-check.sh idle "$($COMPOSE ps -q brievie)" failed:migrate
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/failed.log"
+          grep -q 'halverwege mislukt' "$RUNNER_TEMP/failed.log"
+          grep -q "pre-update-$BAD" "$RUNNER_TEMP/failed.log"
+          # The one-container lines (the data is of the one-container form): stop and release
+          # with this file, then restore and start with the previous one (S 8.3); never the
+          # nine-service variant. The next step types them as printed.
+          for line in \
+            "  docker compose stop brievie" \
+            "  docker compose run --rm brievie database --release" \
+            "  docker compose run --rm brievie restore_install pre-update-$BAD --replace" \
+            "  docker compose up -d"; do
+            grep -qF -- "$line" "$RUNNER_TEMP/failed.log" || { echo "not printed: $line" >&2; exit 1; }
+          done
+          if grep -qF -e 'ownership --legacy' -e '--profile admin' -e 'negen diensten' "$RUNNER_TEMP/failed.log"; then
+            echo "The old form's way back was printed for a one-container install." >&2
+            exit 1
+          fi
+          # The database stays read-only, with the mark.
+          sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 1
+      - name: The frozen database refuses a write of any other session
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.bad }}
+        run: |
+          set -euo pipefail
+          rc=0
+          # As the app's role (root is mapped to it), through the server if one answers.
+          .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" \
+            brievie_pgdata brievie_app "insert into django_migrations (app, name, applied) values ('ci', 'frozen', now())" \
+            > "$RUNNER_TEMP/frozen.log" 2>&1 || rc=$?
+          cat "$RUNNER_TEMP/frozen.log"
+          test "$rc" != 0
+          grep -q 'read-only transaction' "$RUNNER_TEMP/frozen.log"
+      - name: A second start of the failing release stays frozen and makes no second back-up
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.bad }}
+          BAD: ${{ steps.releases.outputs.bad }}
+        run: |
+          set -euo pipefail
+          docker restart "$($COMPOSE ps -q brievie)" > /dev/null
+          .github/scripts/one-check.sh idle "$($COMPOSE ps -q brievie)" failed:migrate
+          sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$BAD'")" = 1
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 1
+      # Plan T8: the three printed lines, with the old number back. No back-up folder in this
+      # job, so the restore reads the emergency back-up in /update-backup by itself.
+      # The printed lines, typed as printed: stop and release with this file, then the
+      # previous number back, restore and start. No back-up folder in this job, so the
+      # restore reads the emergency back-up in /update-backup by itself.
+      - name: Take the printed way back with the old number back, as printed
+        env:
+          BAD: ${{ steps.releases.outputs.bad }}
+          SLOW: ${{ steps.releases.outputs.slow }}
+        run: |
+          set -euo pipefail
+          export BRIEVIE_CI_TAG="$BAD"
+          $COMPOSE stop brievie
+          $COMPOSE run --rm brievie database --release
+          export BRIEVIE_CI_TAG="$SLOW"
+          $COMPOSE run --rm brievie restore_install "pre-update-$BAD" --replace | tee "$RUNNER_TEMP/way-back.log"
+          grep -q 'Herstel gelukt' "$RUNNER_TEMP/way-back.log"
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          test "$(sql "select version from updates_installedversion")" = "$SLOW"
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+          # Carry-forward 8: no failed peer sign-in of root in any log of this job's starts.
+          if $COMPOSE logs --no-color brievie | grep -F 'Peer authentication failed for user "root"'; then
+            echo "root signed in under its own name" >&2
+            exit 1
+          fi
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 200 || true
+      - name: Stop
+        if: always()
+        env:
+          BRIEVIE_CI_TAG: ${{ steps.releases.outputs.installed }}
+        run: |
+          $COMPOSE down --volumes || true
+          docker volume rm brievie_documents || true
+          sudo umount "$DOCUMENTS_DISK" || true
+
+  # One container S 13.1 (plan Task 9; port of two-scan): the share is mounted into brievie,
+  # and only the intake process gets its group. Owned by another uid, with links outside it.
+  one-scan:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The third file is the scan folder's line of the user's file, written by the job.
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml -f one-scan.override.yml
+      BRIEVIE_HOSTNAME: localhost
+      # The default group of the start (BRIEVIE_SCAN_GID 100, not in the file), which owns the share.
+      SCAN_GID: "100"
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A share owned by another uid, with links that point outside it
+        run: |
+          set -euo pipefail
+          share="$RUNNER_TEMP/scan"
+          outside="$RUNNER_TEMP/outside"
+          mkdir -p "$share/hr" "$outside/map"
+          python3 .github/scripts/make-test-pdf.py "$outside/keep.pdf" "Blijft buiten de scanmap"
+          python3 .github/scripts/make-test-pdf.py "$outside/map/ook.pdf" "Ook buiten de scanmap"
+          python3 .github/scripts/make-test-pdf.py "$share/hr/salaris.pdf" "Niet voor Brievie"
+          sudo chown -R 20000:100 "$share"
+          sudo chmod -R 2770 "$share"
+          sudo find "$outside" "$share/hr" -type f -exec sha256sum {} + | sort > "$RUNNER_TEMP/outside-before.txt"
+          # The item a user adds to the volumes list (S 12.1), as one more override.
+          printf 'services:\n  brievie:\n    volumes:\n      - %s:/scan\n' "$share" > one-scan.override.yml
+      - name: Build the backend image, then the brievie image on it
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      - name: Start
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+      - name: Only the intake process reads the share
+        run: .github/scripts/one-check.sh scan "$($COMPOSE ps -q brievie)"
+      - name: A workspace switches the scan folder on
+        run: |
+          set -euo pipefail
+          $COMPOSE exec -T brievie /app/deploy/brievie/run-as api /opt/venv/bin/python manage.py shell \
+            < .github/scripts/scan_folder_setup.py | grep '^{"workspace"' > "$RUNNER_TEMP/scan-setup.json"
+          jq -r .workspace "$RUNNER_TEMP/scan-setup.json"
+      - name: The intake process makes and claims the workspace's folder
+        run: |
+          set -euo pipefail
+          for _ in $(seq 1 30); do
+            if sudo test -f "$RUNNER_TEMP/scan/kantoor/.brievie-werkruimte"; then break; fi
+            sleep 5
+          done
+          sudo test -f "$RUNNER_TEMP/scan/kantoor/.brievie-werkruimte"
+          sudo ln -s "$RUNNER_TEMP/outside/keep.pdf" "$RUNNER_TEMP/scan/kantoor/link.pdf"
+          sudo ln -s "$RUNNER_TEMP/outside/map" "$RUNNER_TEMP/scan/kantoor/map"
+      - name: A dropped PDF becomes a letter and leaves the share
+        run: |
+          set -euo pipefail
+          workspace=$(jq -r .workspace "$RUNNER_TEMP/scan-setup.json")
+          python3 .github/scripts/make-test-pdf.py "$RUNNER_TEMP/brief.pdf" "Een proefbrief"
+          sudo install -o 20000 -g 100 -m 0660 "$RUNNER_TEMP/brief.pdf" "$RUNNER_TEMP/scan/kantoor/brief.pdf"
+          # run-as gives the api only its own environment: the workspace goes in the program.
+          printf 'import os\nos.environ["SCAN_WORKSPACE"] = "%s"\n' "$workspace" > "$RUNNER_TEMP/check.py"
+          cat .github/scripts/scan-folder-check.py >> "$RUNNER_TEMP/check.py"
+          for _ in $(seq 1 48); do
+            state=$($COMPOSE exec -T brievie /app/deploy/brievie/run-as api /opt/venv/bin/python manage.py shell \
+              < "$RUNNER_TEMP/check.py" | grep '^{"letters"')
+            echo "$state"
+            if [ "$(echo "$state" | jq .letters)" = 1 ] && ! sudo test -e "$RUNNER_TEMP/scan/kantoor/brief.pdf"; then
+              break
+            fi
+            sleep 5
+          done
+          test "$(echo "$state" | jq .letters)" = 1
+          ! sudo test -e "$RUNNER_TEMP/scan/kantoor/brief.pdf"
+          test "$(echo "$state" | jq -r .check)" = ok
+      - name: Nothing outside the share changed and both links are still there
+        run: |
+          set -euo pipefail
+          sudo find "$RUNNER_TEMP/outside" "$RUNNER_TEMP/scan/hr" -type f -exec sha256sum {} + |
+            sort > "$RUNNER_TEMP/outside-after.txt"
+          diff "$RUNNER_TEMP/outside-before.txt" "$RUNNER_TEMP/outside-after.txt"
+          sudo test -L "$RUNNER_TEMP/scan/kantoor/link.pdf"
+          sudo test -L "$RUNNER_TEMP/scan/kantoor/map"
+          ! sudo test -e "$RUNNER_TEMP/scan/kantoor/mislukt/link.pdf"
+          ! sudo test -e "$RUNNER_TEMP/scan/hr/.brievie-werkruimte"
+          ! sudo test -e "$RUNNER_TEMP/scan/hr/mislukt"
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+      - name: Stop
+        if: always()
+        run: $COMPOSE down --volumes || true
+
+  # One container S 8.2, 8.3, 13.1 (plan Task 9): a 0.6.0 install moves to the one-container
+  # file, from both forms 0.6.0 had: the two-container file with the published image, and the
+  # nine-service file (built from the tag). The person edits the same project (same volumes),
+  # carries the port over (443, 0.6.0's default) and starts it. First with a release the gate
+  # refuses (nothing changed: the 0.6.0 file starts again), then with a release whose
+  # migration fails after the claim: the printed way back is typed as printed (`database
+  # --release` first, then the old file restores pre-update-0.7.0 with the 0.6.0 image), then
+  # the real move. The branch's image is built as 0.7.0 (as-version.py). Never `-v` until Stop.
+  one-switch:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    strategy:
+      fail-fast: false
+      matrix:
+        from: [two-0.6.0, nine-service]
+    defaults:
+      run:
+        shell: bash
+    env:
+      FROM: ${{ matrix.from }}
+      BRIEVIE_HOSTNAME: localhost
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The 0.6.0 form, the image of this commit as 0.7.0, a refused and a broken release
+        run: |
+          set -euo pipefail
+          source=$RUNNER_TEMP/release
+          git fetch -q --depth 1 origin tag v0.6.0
+          git worktree add -q "$source" v0.6.0
+          echo "SOURCE=$source" >> "$GITHUB_ENV"
+          mkdir "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP/derived"
+          if [ "$FROM" = nine-service ]; then
+            # The published 0.6.0 images and file (S 13.1, S 8.3), never a rebuild of the tag.
+            docker pull ghcr.io/stijnvandepol/brievie-backend:0.6.0
+            docker pull ghcr.io/stijnvandepol/brievie-proxy:0.6.0
+            echo "OLD=env BRIEVIE_VERSION=0.6.0 docker compose -f $source/deploy/compose/docker-compose.yml" >> "$GITHUB_ENV"
+          else
+            docker pull ghcr.io/stijnvandepol/brievie:0.6.0
+            git show v0.6.0:deploy/brievie/docker-compose.yml > "$RUNNER_TEMP/old/docker-compose.yml"
+            printf 'services:\n  brievie:\n    environment:\n      BRIEVIE_HOSTNAME: localhost\n' \
+              > "$RUNNER_TEMP/old/override.yml"
+            echo "OLD=docker compose -f $RUNNER_TEMP/old/docker-compose.yml -f $RUNNER_TEMP/old/override.yml" >> "$GITHUB_ENV"
+          fi
+          echo "NEW=docker compose -f $RUNNER_TEMP/new/docker-compose.yml" >> "$GITHUB_ENV"
+          python3 .github/scripts/as-version.py 0.7.0
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+          # Refused by the gate: the same image whose release asks for at least 0.6.1.
+          jq '.min_upgrade_from = "0.6.1"' deploy/release.json > "$RUNNER_TEMP/derived/release.json"
+          # Broken: the same image with two more migrations, one applied, then one that
+          # fails (half migrated: the way back of S 8.3 is printed, as update-releases.py).
+          printf '%s\n' \
+            'from django.db import migrations' '' '' \
+            'class Migration(migrations.Migration):' \
+            '    dependencies = [("updates", "0002_installedversion")]' \
+            '    operations = [migrations.RunPython(migrations.RunPython.noop, migrations.RunPython.noop)]' \
+            > "$RUNNER_TEMP/derived/0003_ci_ok.py"
+          printf '%s\n' \
+            'from django.db import migrations' '' '' \
+            'def fail(apps, schema_editor):' \
+            '    raise RuntimeError("This release fails its migration on purpose.")' '' '' \
+            'class Migration(migrations.Migration):' \
+            '    dependencies = [("updates", "0003_ci_ok")]' \
+            '    operations = [migrations.RunPython(fail, migrations.RunPython.noop)]' \
+            > "$RUNNER_TEMP/derived/0004_ci_fails.py"
+          printf 'FROM brievie/brievie:ci\nCOPY release.json /app/release.json\n' |
+            docker build --tag brievie/brievie:refuse --file - "$RUNNER_TEMP/derived"
+          printf 'FROM brievie/brievie:ci\nCOPY 0003_ci_ok.py 0004_ci_fails.py /app/apps/updates/migrations/\n' |
+            docker build --tag brievie/brievie:broken --file - "$RUNNER_TEMP/derived"
+      - name: The 0.6.0 form starts and is seeded
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          umask 077
+          old_up
+          if [ "$FROM" = nine-service ]; then
+            in_api() { $OLD exec -T api python manage.py "$@"; }
+          else
+            in_api() { $OLD exec -T brievie /app/deploy/brievie/run-as api python manage.py "$@"; }
+          fi
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/old-root.pem"
+          in_api shell -c "$(cat "$SOURCE/.github/scripts/restore-seed.py")" |
+            grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+          test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
+      # S 8.2: stop (never -v), the same project, the file of S 12.1 with the values carried.
+      - name: A release the gate refuses changes nothing, and the 0.6.0 file starts again
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          $OLD down
+          volumes_list > "$RUNNER_TEMP/volumes-before.txt"
+          new_file brievie/brievie:refuse
+          $NEW up -d --remove-orphans
+          container=$($NEW ps -q brievie)
+          .github/scripts/one-check.sh idle "$container" refused:jump_too_large
+          .github/scripts/one-check.sh no-database-process "$container"
+          $NEW logs --no-color brievie > "$RUNNER_TEMP/refused.log"
+          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/refused.log"
+          $NEW down
+          volumes_list > "$RUNNER_TEMP/volumes-after.txt"
+          diff "$RUNNER_TEMP/volumes-before.txt" "$RUNNER_TEMP/volumes-after.txt"
+          test "$(conf | grep -c 'brievie: one container' || true)" = 0
+          # S 8.3: put the 0.6.0 file back and start it.
+          old_up
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: A migration that fails after the claim prints the way back for this form
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          $OLD down
+          new_file brievie/brievie:broken
+          $NEW up -d --remove-orphans
+          .github/scripts/one-check.sh idle "$($NEW ps -q brievie)" failed:migrate
+          $NEW logs --no-color brievie > "$RUNNER_TEMP/failed.log"
+          grep -q 'halverwege mislukt' "$RUNNER_TEMP/failed.log"
+          # Data of 0.6.0: the lines of a 0.6.0 two-container file, then the nine-service
+          # file's, labelled (Task 9 carry-forward 7).
+          for line in \
+            "  docker compose stop brievie" \
+            "  docker compose run --rm brievie database --release" \
+            "  docker compose up -d postgres" \
+            "  docker compose run --rm brievie restore_install pre-update-0.7.0 --replace" \
+            "  docker compose up -d" \
+            "Was je vorige bestand het bestand met negen diensten" \
+            "  docker compose run --rm brievie ownership --legacy" \
+            "  BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin python manage.py restore_install pre-update-0.7.0 --replace" \
+            "  docker compose up -d --remove-orphans"; do
+            grep -qF -- "$line" "$RUNNER_TEMP/failed.log" || { echo "not printed: $line" >&2; exit 1; }
+          done
+      - name: Take that way back, as printed, with the published 0.6.0 form
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          $NEW stop brievie
+          $NEW run --rm brievie database --release
+          test "$(conf | grep -c 'brievie: one container' || true)" = 0
+          if [ "$FROM" = nine-service ]; then
+            $NEW run --rm brievie ownership --legacy
+            $OLD up -d postgres
+            BRIEVIE_BACKUP_DIR=update-backup $OLD --profile admin run --rm admin python manage.py \
+              restore_install pre-update-0.7.0 --replace | tee "$RUNNER_TEMP/way-back.log"
+          else
+            $OLD up -d postgres
+            $OLD run --rm brievie restore_install pre-update-0.7.0 --replace | tee "$RUNNER_TEMP/way-back.log"
+          fi
+          grep -q 'Herstel gelukt' "$RUNNER_TEMP/way-back.log"
+          old_up
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e '.server_version == "0.6.0"'
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: The move, with the port carried over
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          $OLD down
+          new_file brievie/brievie:ci
+          $NEW up -d --remove-orphans
+          container=$($NEW ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e '.server_version == "0.7.0"'
+          # The paired device signs in at its old address and port, the same authority.
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+          sql() { .github/scripts/one-check.sh sql "$container" brievie/brievie:ci brievie_pgdata postgres "$1"; }
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-0.7.0' and status = 'succeeded'")" -ge 1
+          test "$(sql "select version from updates_installedversion")" = 0.7.0
+          test "$(conf | grep -cxF "include '/etc/brievie/postgres/claimed'  # brievie: one container")" = 1
+          # secrets-postgres (two-container) is no longer mounted; nor any old role volume.
+          mounts=$(docker inspect --format '{{range .Mounts}}{{.Name}} {{end}}' "$container")
+          echo "$mounts"
+          if grep -qE 'secrets-(postgres|api|keeper|init|intake)' <<<"$mounts"; then exit 1; fi
+          # Carry-forward 5: the pgdata root of 0.6.0 (1777 in the official image) is 999 0700.
+          test "$(docker run --rm --user 0 --network none -v brievie_pgdata:/p:ro --entrypoint stat \
+            brievie/backend:ci -c '%u:%g %a' /p)" = "999:999 700"
+          # Carry-forward 8: root never signs in under its own name.
+          if $NEW logs --no-color brievie | grep -F 'Peer authentication failed for user "root"'; then exit 1; fi
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $NEW ps --all || true
+          $NEW logs --no-color 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $OLD ps --all || true
+          $OLD logs --no-color 2>&1 | grep -v Installatiecode | tail -n 120 || true
+      - name: Stop
+        if: always()
+        run: |
+          $NEW down --volumes || true
+          $OLD down --volumes || true
+
+  # One container S 6.3, 13.1 (plan Task 9): the 0.6.0 two-container file's PostgreSQL left
+  # running beside the new file. The start refuses (old_database_running), runs no process of
+  # uid 999 and changes nothing; then with the old container stopped the new one starts and
+  # claims; the old container started by hand (it has a restart policy) stops on the claim's
+  # include with FATAL, and the database is intact.
+  one-orphan:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      FROM: two-0.6.0
+      BRIEVIE_HOSTNAME: localhost
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The published 0.6.0 form and the image of this commit as 0.7.0
+        run: |
+          set -euo pipefail
+          git fetch -q --depth 1 origin tag v0.6.0
+          mkdir "$RUNNER_TEMP/old" "$RUNNER_TEMP/new"
+          docker pull ghcr.io/stijnvandepol/brievie:0.6.0
+          git show v0.6.0:deploy/brievie/docker-compose.yml > "$RUNNER_TEMP/old/docker-compose.yml"
+          printf 'services:\n  brievie:\n    environment:\n      BRIEVIE_HOSTNAME: localhost\n' \
+            > "$RUNNER_TEMP/old/override.yml"
+          echo "OLD=docker compose -f $RUNNER_TEMP/old/docker-compose.yml -f $RUNNER_TEMP/old/override.yml" >> "$GITHUB_ENV"
+          echo "NEW=docker compose -f $RUNNER_TEMP/new/docker-compose.yml" >> "$GITHUB_ENV"
+          python3 .github/scripts/as-version.py 0.7.0
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      - name: The 0.6.0 form starts and is seeded
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          umask 077
+          old_up
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/old-root.pem"
+          $OLD exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(git show v0.6.0:.github/scripts/restore-seed.py)" |
+            grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+      - name: With the old PostgreSQL still running the start refuses and changes nothing
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          # Only brievie stopped: the old file's postgres container keeps running.
+          $OLD stop brievie
+          oldpg=$($OLD ps -q postgres)
+          test "$(docker inspect --format '{{.State.Running}}' "$oldpg")" = true
+          echo "OLDPG=$oldpg" >> "$GITHUB_ENV"
+          volumes_list > "$RUNNER_TEMP/volumes-before.txt"
+          new_file brievie/brievie:ci
+          # No --remove-orphans: the person forgot the old container.
+          $NEW up -d
+          container=$($NEW ps -q brievie)
+          .github/scripts/one-check.sh idle "$container" refused:old_database_running
+          .github/scripts/one-check.sh no-database-process "$container"
+          $NEW logs --no-color brievie > "$RUNNER_TEMP/refused.log"
+          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/refused.log"
+          $NEW rm --stop --force brievie
+          volumes_list > "$RUNNER_TEMP/volumes-after.txt"
+          diff "$RUNNER_TEMP/volumes-before.txt" "$RUNNER_TEMP/volumes-after.txt"
+          test "$(conf | grep -c 'brievie: one container' || true)" = 0
+          test "$(docker inspect --format '{{.State.Running}}' "$oldpg")" = true
+          old_sql() { docker exec "$oldpg" psql -U postgres -d brievie -tA -c "$1"; }
+          test "$(old_sql 'select version from updates_installedversion')" = 0.6.0
+          test "$(old_sql "select count(*) from backup_backuprun where label like 'pre-update-%'")" = 0
+      - name: With the old container stopped the new file starts and claims
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          $OLD stop postgres
+          $NEW up -d
+          .github/scripts/one-check.sh healthy "$($NEW ps -q brievie)"
+          test "$(conf | grep -cxF "include '/etc/brievie/postgres/claimed'  # brievie: one container")" = 1
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: The old container started by hand stops on the claim, and the data is intact
+        run: |
+          set -euo pipefail
+          docker start "$OLDPG" > /dev/null
+          found=""
+          for _ in $(seq 1 30); do
+            if docker logs "$OLDPG" 2>&1 | grep -qF 'could not open configuration file "/etc/brievie/postgres/claimed"' &&
+              docker logs "$OLDPG" 2>&1 | grep -qF 'FATAL:  configuration file'; then
+              found=yes
+              break
+            fi
+            sleep 2
+          done
+          docker logs "$OLDPG" 2>&1 | grep -E 'FATAL|claimed' | tail -n 3
+          test "$found" = yes
+          docker stop "$OLDPG" > /dev/null
+          container=$($NEW ps -q brievie)
+          test "$(docker exec "$container" cat /run/brievie/state)" = ready
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+          if $NEW logs --no-color brievie | grep -F 'Peer authentication failed for user "root"'; then exit 1; fi
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $NEW ps --all || true
+          $NEW logs --no-color 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $OLD logs --no-color postgres 2>&1 | tail -n 60 || true
+      - name: Stop
+        if: always()
+        run: |
+          $NEW down --volumes || true
+          $OLD down --volumes || true
+
+  # One container S 8.4, 13.1 (plan Task 9; was two-adopt): a 0.6.0 ./brievie install (the
+  # tag's wrapper, keys in deploy/.env, no vault) moves to the one-container file: the start
+  # first refuses data_without_keys and makes no key; `import-keys` brings the keys from the
+  # file; without BRIEVIE_ADOPT_VERSION the start refuses adopt_needed; with it the data is
+  # taken over after pre-adopt-0.7.0, with the same pages, device and authority.
+  one-adopt:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 70
+    defaults:
+      run:
+        shell: bash
+    env:
+      WRAPPER: docker compose -p brievie --project-directory deploy -f deploy/docker-compose.yml
+      BRIEVIE_HOSTNAME: localhost
+    steps:
+      # This job ends with `down --volumes` of the fixed project brievie: only on a fresh
+      # GitHub-hosted machine, never on a self-hosted runner that may run Brievie itself.
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: A 0.6.0 ./brievie install with data and a back-up folder outside the stack
+        run: |
+          set -euo pipefail
+          git fetch -q --depth 1 origin tag v0.6.0
+          git clone -q --no-hardlinks --branch v0.6.0 "$GITHUB_WORKSPACE" "$RUNNER_TEMP/install"
+          cd "$RUNNER_TEMP/install"
+          umask 077
+          sh deploy/init-env.sh
+          mkdir "$RUNNER_TEMP/backup"
+          sudo chown 10001:10001 "$RUNNER_TEMP/backup"
+          printf 'BRIEVIE_BACKUP_DIR=%s\n' "$RUNNER_TEMP/backup" >> deploy/.env
+          ./brievie start
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/old-root.pem"
+          $WRAPPER exec -T api python manage.py shell -c "$(cat .github/scripts/restore-seed.py)" |
+            grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+          test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
+          # S 8.2 step 1: a back-up of today to the person's folder (the adoption's own
+          # back-up goes there too).
+          ./brievie backup --init --allow-same-disk
+          ./brievie backup
+          ./brievie stop
+          test -z "$($WRAPPER ps -aq)"
+      - name: The image of this commit as 0.7.0, and the person's file with the back-up folder
+        run: |
+          set -euo pipefail
+          source .github/scripts/one-move-lib.sh
+          python3 .github/scripts/as-version.py 0.7.0
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+          mkdir "$RUNNER_TEMP/new"
+          new_file brievie/brievie:ci
+          # The optional back-up folder: a quoted item added to the volumes list (S 12.1).
+          sed -i "s|\"update-backup:/update-backup\"\]|\"update-backup:/update-backup\", \"$RUNNER_TEMP/backup:/backup\"]|" \
+            "$RUNNER_TEMP/new/docker-compose.yml"
+          grep -qF "\"$RUNNER_TEMP/backup:/backup\"]" "$RUNNER_TEMP/new/docker-compose.yml"
+          echo "NEW=docker compose -f $RUNNER_TEMP/new/docker-compose.yml" >> "$GITHUB_ENV"
+      - name: Without the keys the new file refuses next to the data and makes no key
+        run: |
+          set -euo pipefail
+          $NEW up -d
+          .github/scripts/one-check.sh idle "$($NEW ps -q brievie)" refused:data_without_keys
+          .github/scripts/one-check.sh no-database-process "$($NEW ps -q brievie)"
+          $NEW logs --no-color brievie 2>&1 | grep -qF 'Er zijn al gegevens, maar de sleutels ontbreken.'
+          test -z "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro --entrypoint ls brievie/backend:ci -A /v)"
+          $NEW rm --stop --force brievie
+      - name: The keys of deploy/.env into the vault, from the file
+        run: |
+          set -euo pipefail
+          env_file=$RUNNER_TEMP/install/deploy/.env
+          $NEW run --rm --no-deps -v "$env_file:/import/env:ro" brievie import-keys /import/env
+          test "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro --entrypoint cat brievie/backend:ci /v/master_key | sha256sum)" = \
+            "$(sed -n 's/^BRIEVIE_MASTER_KEY=//p' "$env_file" | tail -n 1 | sha256sum)"
+      - name: Without BRIEVIE_ADOPT_VERSION the start refuses adopt_needed
+        run: |
+          set -euo pipefail
+          $NEW up -d
+          .github/scripts/one-check.sh idle "$($NEW ps -q brievie)" refused:adopt_needed
+          $NEW rm --stop --force brievie
+      - name: With it, the data is taken over after pre-adopt-0.7.0
+        run: |
+          set -euo pipefail
+          sed -i 's|^      BRIEVIE_COMPOSE_REVISION: "3"$|&\n      BRIEVIE_ADOPT_VERSION: "0.7.0"|' "$RUNNER_TEMP/new/docker-compose.yml"
+          grep -qxF '      BRIEVIE_ADOPT_VERSION: "0.7.0"' "$RUNNER_TEMP/new/docker-compose.yml"
+          $NEW up -d --remove-orphans
+          container=$($NEW ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          sql() { .github/scripts/one-check.sh sql "$container" brievie/brievie:ci brievie_pgdata postgres "$1"; }
+          test "$(sql "select status from backup_backuprun where label = 'pre-adopt-0.7.0'")" = succeeded
+          # To the person's own folder, not the emergency volume.
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-adopt-0.7.0' and destination_kind <> 'update'")" = 1
+          test "$(sql "select version from updates_installedversion")" = 0.7.0
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          curl --fail --silent --show-error --retry 10 --retry-delay 3 --retry-all-errors \
+            --cacert "$RUNNER_TEMP/old-root.pem" https://localhost/api/v1/health |
+            jq -e '.server_version == "0.7.0"'
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+          bad=$(docker run --rm --user 0 --network none -v brievie_documents:/v:ro --entrypoint find \
+            brievie/backend:ci /v \( ! -user 10002 -o ! -group 10010 \) -print | head -n 5)
+          test -z "$bad"
+          if $NEW logs --no-color brievie | grep -F 'Peer authentication failed for user "root"'; then exit 1; fi
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $NEW ps --all || true
+          $NEW logs --no-color 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          cat "$RUNNER_TEMP/install/deploy/.brievie-last.log" || true
+      - name: Stop
+        if: always()
+        run: |
+          $NEW down --volumes || true
+          cd "$RUNNER_TEMP/install" && $WRAPPER down --volumes || true
+
+  # One container S 7, 13.1 (plan Task 9): restarts. A fresh install started twice; data
+  # kept over restart, stop and up; `docker kill` during a write (the database recovers, the
+  # stale lock is judged ours); `kill -9` of the postmaster alone (s6 restarts it and the
+  # services recover); no `s6-notifyoncheck` poller left after any start.
+  one-restart:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 50
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      BRIEVIE_HOSTNAME: localhost
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the backend image, then the brievie image on it
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      - name: A fresh install, started twice, keeps its key and leaves no poller
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          key() { docker run --rm --user 0 --network none -v brievie_secrets:/v:ro --entrypoint cat brievie/backend:ci /v/master_key | sha256sum; }
+          first=$(key)
+          test "$(.github/scripts/one-check.sh pollers "$container")" = 0
+          $COMPOSE stop brievie
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          test "$(key)" = "$first"
+          test "$(.github/scripts/one-check.sh pollers "$container")" = 0
+          test "$($COMPOSE logs brievie | grep -c Installatiecode)" = 1
+      - name: Data written stays over restart, stop and up
+        run: |
+          set -euo pipefail
+          umask 077
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/root.pem"
+          $COMPOSE exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-seed.py)" | grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+          $COMPOSE restart brievie
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
+          test "$(.github/scripts/one-check.sh pollers "$($COMPOSE ps -q brievie)")" = 0
+          $COMPOSE stop brievie
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
+          test "$(.github/scripts/one-check.sh pollers "$($COMPOSE ps -q brievie)")" = 0
+      # A write that takes seconds stands in for an upload: the kill lands inside a
+      # transaction of the database, which is what an upload's half must not leave behind.
+      - name: docker kill during a write; the next start recovers and judges the stale lock its own
+        run: |
+          set -euo pipefail
+          container=$($COMPOSE ps -q brievie)
+          psql=/usr/lib/postgresql/18/bin/psql
+          docker exec -d "$container" $psql -h /run/postgresql -U postgres -d brievie \
+            -c "create table ci_killed as select g from generate_series(1, 200000000) g"
+          sleep 4
+          docker exec "$container" $psql -h /run/postgresql -U postgres -d brievie -tAc \
+            "select count(*) from pg_stat_activity where query like 'create table ci_killed%'" | grep -qx 1
+          docker kill "$container" > /dev/null
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          test "$(docker exec "$container" cat /run/brievie/state)" = ready
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/after-kill.log"
+          grep -qE 'database system was (interrupted|not properly shut down)|automatic recovery in progress' "$RUNNER_TEMP/after-kill.log"
+          test "$(docker exec "$container" $psql -h /run/postgresql -U postgres -d brievie -tAc \
+            "select count(*) from pg_class where relname = 'ci_killed'")" = 0
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
+      - name: kill -9 of the postmaster alone; s6 restarts it and the services recover
+        run: |
+          set -euo pipefail
+          container=$($COMPOSE ps -q brievie)
+          pidfile=/var/lib/postgresql/18/docker/postmaster.pid
+          before=$(docker exec "$container" head -n 1 "$pidfile")
+          docker exec "$container" kill -9 "$before"
+          after=""
+          for _ in $(seq 1 60); do
+            after=$(docker exec "$container" head -n 1 "$pidfile" 2>/dev/null || true)
+            if [ -n "$after" ] && [ "$after" != "$before" ] &&
+              docker exec "$container" /usr/lib/postgresql/18/bin/pg_isready -q -h /run/postgresql -U postgres -d postgres; then
+              break
+            fi
+            sleep 2
+          done
+          echo "postmaster $before -> $after"
+          test -n "$after"
+          test "$after" != "$before"
+          test "$(docker inspect --format '{{.RestartCount}}' "$container")" = 0
+          .github/scripts/one-check.sh healthy "$container"
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
+          test "$(.github/scripts/one-check.sh pollers "$container")" = 0
+          if $COMPOSE logs --no-color brievie | grep -F 'Peer authentication failed for user "root"'; then exit 1; fi
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 200 || true
+      - name: Stop
+        if: always()
+        run: $COMPOSE down --volumes || true
+
+  # One container S 7, 10, 13.1 (plan Task 9): stops. During a worker job (PostgreSQL's fast
+  # shutdown is logged before the exit, exit code 0, never 137); during the emergency back-up
+  # of an update and during initdb (seconds, no server left, thawed, the next start clean:
+  # the initdb-* directory gone, the back-up made again); and a restore stopped during its
+  # command (restore_interrupted: it says to run again, and the second run restores).
+  one-shutdown:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
+      BRIEVIE_HOSTNAME: localhost
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Build the image of this commit as 0.7.0 (an update from 0.6.0 data below)
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/as-version.py 0.7.0
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      - name: A stop during a worker job is PostgreSQL's fast shutdown and exit code 0
+        run: |
+          set -euo pipefail
+          umask 077
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost/api/v1/server/ca-certificate | jq -j .pem > "$RUNNER_TEMP/root.pem"
+          $COMPOSE exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-seed.py)" | grep '^{"token"' > "$RUNNER_TEMP/seed.json"
+          echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
+          # S 13.1 (review I4): the stop comes while the worker runs a job, seen as `doing`. A
+          # session holds the documents table, so the job waits inside its run; the hold ends
+          # once the stop has begun, and the job finishes (or is retried after the next start).
+          psql=/usr/lib/postgresql/18/bin/psql
+          sql() { docker exec "$container" $psql -h /run/postgresql -U postgres -d brievie -tAc "$1"; }
+          docker exec "$container" $psql -h /run/postgresql -U postgres -d brievie -c \
+            "begin; lock table documents_document in access exclusive mode; select pg_sleep(600) /* ci-hold */; commit;" \
+            > /dev/null 2>&1 &
+          for _ in $(seq 1 60); do
+            [ "$(sql "select count(*) from pg_locks l join pg_class c on c.oid = l.relation where c.relname = 'documents_document' and l.mode = 'AccessExclusiveLock' and l.granted")" = 1 ] && break
+            sleep 0.5
+          done
+          job=$($COMPOSE exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c 'import time; from apps.documents.jobs import verify_visibility_job as j; print("job", j.defer(timestamp=int(time.time())))' |
+            awk '$1 == "job" { print $2 }')
+          test -n "$job"
+          status=""
+          for _ in $(seq 1 120); do
+            status=$(sql "select status from procrastinate_jobs where id = $job")
+            [ "$status" = doing ] && break
+            sleep 0.5
+          done
+          echo "job $job at the stop: $status"
+          test "$status" = doing
+          docker stop "$container" > /dev/null &
+          stopper=$!
+          sleep 3
+          sql "select pg_terminate_backend(pid) from pg_stat_activity where query like '%ci-hold%' and pid <> pg_backend_pid()" > /dev/null || true
+          wait "$stopper"
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
+          docker logs "$container" > "$RUNNER_TEMP/stop.log" 2>&1
+          fast=$(grep -n 'received fast shutdown request' "$RUNNER_TEMP/stop.log" | tail -n 1 | cut -d: -f1)
+          down=$(grep -n 'database system is shut down' "$RUNNER_TEMP/stop.log" | tail -n 1 | cut -d: -f1)
+          test -n "$fast"
+          test -n "$down"
+          test "$fast" -lt "$down"
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          for _ in $(seq 1 120); do
+            status=$(sql "select status from procrastinate_jobs where id = $job")
+            [ "$status" = succeeded ] && break
+            sleep 0.5
+          done
+          echo "job $job after the next start: $status"
+          test "$status" = succeeded
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
+      - name: A stop during the emergency back-up takes seconds; the next start thaws and backs up again
+        run: |
+          set -euo pipefail
+          container=$($COMPOSE ps -q brievie)
+          psql=/usr/lib/postgresql/18/bin/psql
+          sql() { docker exec "$container" $psql -h /run/postgresql -U postgres -d brievie -tAc "$1"; }
+          # Data of 0.6.0, so the next start is an update with its back-up; a gigabyte of
+          # documents makes the back-up last long enough to stop it.
+          sql "update updates_installedversion set version = '0.6.0'"
+          $COMPOSE stop brievie
+          docker run --rm --user 0 --network none -v brievie_documents:/d --entrypoint sh brievie/backend:ci \
+            -c 'head -c 1073741824 /dev/urandom > /d/ci-filler && chown 10002:10010 /d/ci-filler'
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          state=""
+          for _ in $(seq 1 300); do
+            state=$(sql "select status from backup_backuprun where label = 'pre-update-0.7.0'" 2>/dev/null || true)
+            [ -n "$state" ] && break
+            sleep 0.5
+          done
+          echo "back-up: $state"
+          test "$state" = running
+          start=$(date +%s)
+          docker stop "$container" > /dev/null
+          took=$(( $(date +%s) - start ))
+          echo "stop during the back-up: ${took} s"
+          test "$took" -lt 20
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
+          # Thawed by the stop itself (S 6.1's handler), read before any next start can thaw.
+          frozen=$(.github/scripts/one-check.sh offline-sql brievie/brievie:ci brievie_pgdata \
+            "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")
+          echo "frozen settings after the stop: $frozen"
+          test "$frozen" = 0
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-0.7.0' and status = 'succeeded'")" = 1
+          test "$(sql "select version from updates_installedversion")" = 0.7.0
+          test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/after-backup-stop.log"
+          if grep -q 'database system was not properly shut down' "$RUNNER_TEMP/after-backup-stop.log"; then exit 1; fi
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
+      - name: A restore stopped during its command says to run again; the second run restores
+        run: |
+          set -euo pipefail
+          # The code restore_interrupted: its sentence in the one-off's output, exit code not 0.
+          docker run --rm --user 0 --network none -v brievie_documents:/d --entrypoint rm brievie/backend:ci -f /d/ci-filler
+          $COMPOSE stop brievie
+          rc=0
+          ( $COMPOSE run --name ci-restore --rm brievie restore_install pre-update-0.7.0 --replace \
+              > "$RUNNER_TEMP/restore-1.log" 2>&1 ) & runner=$!
+          for _ in $(seq 1 120); do
+            docker exec ci-restore test -S /run/postgresql/.s.PGSQL.5432 2>/dev/null && break
+            sleep 0.5
+          done
+          sleep 2
+          docker stop ci-restore > /dev/null || true
+          wait "$runner" || rc=$?
+          cat "$RUNNER_TEMP/restore-1.log" | grep -v Installatiecode | tail -n 20
+          test "$rc" != 0
+          grep -qF 'Het herstel is onderbroken en is niet af.' "$RUNNER_TEMP/restore-1.log"
+          $COMPOSE run --rm brievie restore_install pre-update-0.7.0 --replace | tee "$RUNNER_TEMP/restore-2.log"
+          grep -q 'Herstel gelukt' "$RUNNER_TEMP/restore-2.log"
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
+      - name: A stop during initdb takes seconds; the next start is clean and leaves no initdb-* directory
+        run: |
+          set -euo pipefail
+          entries() { docker run --rm --user 0 --network none -v brievie_pgdata:/p:ro --entrypoint sh brievie/backend:ci -c 'ls -A /p/18 2>/dev/null || true'; }
+          caught=""
+          for attempt in 1 2 3 4 5; do
+            $COMPOSE down --volumes
+            $COMPOSE up -d
+            container=$($COMPOSE ps -q brievie)
+            for _ in $(seq 1 200); do
+              if docker exec "$container" sh -c 'ls -d /var/lib/postgresql/18/docker.initdb-* >/dev/null 2>&1'; then
+                caught=yes
+                break
+              fi
+              sleep 0.2
+            done
+            [ -n "$caught" ] && break
+            echo "attempt $attempt: initdb not caught"
+          done
+          test "$caught" = yes
+          start=$(date +%s)
+          docker stop "$container" > /dev/null
+          took=$(( $(date +%s) - start ))
+          echo "stop during initdb: ${took} s; left: $(entries | tr '\n' ' ')"
+          test "$took" -lt 30
+          test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
+          $COMPOSE up -d
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          test "$(entries | grep -c '^docker\.initdb-' || true)" = 0
+          if $COMPOSE logs --no-color brievie | grep -F 'Peer authentication failed for user "root"'; then exit 1; fi
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 200 || true
+      - name: Stop
+        if: always()
+        run: |
+          docker rm --force ci-restore || true
+          $COMPOSE down --volumes || true
 
   # Plan T9 (spec S 7.1, 7.2, 7.5): a compose-only install moves from the nine-service file to
   # the two-container file. The oldest throwaway release runs in the nine-service form; then
@@ -1793,7 +3060,9 @@ jobs:
       - name: The file is valid and the old Compose has no warning about it
         run: |
           set -euo pipefail
-          $COMPOSE config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          # The user's file alone, as a person pastes it (S 12.1), then with the CI override.
+          docker compose -f deploy/brievie/docker-compose.yml config --quiet 2> "$RUNNER_TEMP/warnings.txt"
+          $COMPOSE config --quiet 2>> "$RUNNER_TEMP/warnings.txt"
           cat "$RUNNER_TEMP/warnings.txt"
           test ! -s "$RUNNER_TEMP/warnings.txt"
       - name: Start and answer
@@ -2503,7 +3772,7 @@ jobs:
           if [ "$MADE_BY" = nine-service ]; then
             docker build --file "$source/deploy/Dockerfile" --tag brievie/backend:0.6.0 "$source"
             docker build --file "$source/deploy/Dockerfile.proxy" --tag brievie/proxy:0.6.0 "$source"
-            # The tag only for this file: ci.one.yml reads the same variable.
+            # The tag only for this file: ci.override.yml reads the same variable.
             echo "OLD=env BRIEVIE_CI_TAG=0.6.0 docker compose -f $source/deploy/compose/docker-compose.yml -f $source/deploy/compose/ci.override.yml" >> "$GITHUB_ENV"
           else
             # The published image and the user's file of 0.6.0, as a person pasted it, with the
@@ -2523,7 +3792,7 @@ jobs:
           printf 'services:\n  brievie:\n    volumes:\n      - %s:/backup\n' "$RUNNER_TEMP/backup" \
             > "$RUNNER_TEMP/backup.override.yml"
           # The one-container form's files for every later `docker compose`.
-          echo "COMPOSE_FILE=deploy/brievie/ci.one.yml:$RUNNER_TEMP/backup.override.yml" >> "$GITHUB_ENV"
+          echo "COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml:$RUNNER_TEMP/backup.override.yml" >> "$GITHUB_ENV"
       - name: The 0.6.0 form starts, is seeded and makes a back-up
         run: |
           set -euo pipefail
@@ -2632,7 +3901,10 @@ jobs:
           docker compose stop brievie
           docker compose run --rm brievie restore_install --replace | tee "$RUNNER_TEMP/replace.log"
           # The `manage` one-off with its own server while Brievie is stopped (SELFHOST).
-          docker compose run --rm brievie manage backup_status
+          docker compose run --rm brievie manage backup_status > "$RUNNER_TEMP/backup-status.log" 2>&1
+          # Constraint 8 (review M1): the one-off's own server and probe, no peer failure for root.
+          test -s "$RUNNER_TEMP/backup-status.log"
+          if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/backup-status.log"; then exit 1; fi
           docker compose up -d
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/replace.log"
           .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
@@ -2654,7 +3926,7 @@ jobs:
         # The emergency back-up of an update is there (plan T7); no folder at /backup here.
         run: |
           set -euo pipefail
-          export COMPOSE_FILE=deploy/brievie/ci.one.yml
+          export COMPOSE_FILE=deploy/brievie/docker-compose.yml:deploy/brievie/ci.override.yml
           docker run --rm --user 0 --network none -v "$RUNNER_TEMP/backup:/from:ro" \
             -v brievie_update-backup:/to --entrypoint cp brievie/backend:ci -a /from/. /to/
           docker compose stop brievie
@@ -2674,7 +3946,7 @@ jobs:
           docker compose down --volumes || true
           ${OLD:-docker compose -f deploy/compose/docker-compose.yml -f deploy/compose/ci.override.yml} down --volumes || true
 
-  # OWASP ZAP against the running stack, started as in `stack`: a passive baseline scan
+  # OWASP ZAP against the running one-container stack (Task 9; was the ./brievie stack): a passive baseline scan
   # of the web interface and an active scan of every operation in the OpenAPI contract,
   # both unauthenticated. .zap/rules.tsv says which alerts fail the job (FAIL) and which
   # are ignored and why; -I keeps the other warnings from failing. ZAP does not validate
@@ -2688,24 +3960,30 @@ jobs:
   dast:
     runs-on: ubuntu-latest
     timeout-minutes: 45
+    defaults:
+      run:
+        shell: bash
     env:
-      COMPOSE: docker compose --project-directory deploy -f deploy/docker-compose.yml
+      # One container S 13.1 (plan Task 9): the stack is the user's file of S 12.1 with the
+      # image of this commit, served as brievie.test on port 443 (ci.override.yml).
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml
       ZAP_HOST: brievie.test
+      BRIEVIE_HOSTNAME: brievie.test
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Create deploy/.env with fresh secrets, served as brievie.test
-        run: |
-          set -eu
-          sh deploy/init-env.sh
-          # Only the host name changes; nothing of deploy/.env is printed.
-          sed -i "s/^BRIEVIE_HOSTNAME=.*/BRIEVIE_HOSTNAME=$ZAP_HOST/" deploy/.env
-          test "$(grep -c "^BRIEVIE_HOSTNAME=$ZAP_HOST\$" deploy/.env)" = 1
-          echo "127.0.0.1 $ZAP_HOST" | sudo tee -a /etc/hosts
+      - name: Serve brievie.test on this runner
+        run: echo "127.0.0.1 $ZAP_HOST" | sudo tee -a /etc/hosts
       - name: Build and start the stack
         id: up
-        run: $COMPOSE up -d --build --wait --wait-timeout 600
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
       - name: The API answers through Caddy
         run: |
           # Caddy signs with its own CA, which this runner does not trust.
@@ -2776,7 +4054,7 @@ jobs:
           test "$API" = success
       - name: Container state on failure
         if: failure()
-        # No logs here: the api log holds the installation code.
+        # No logs here: the log holds the installation code.
         run: $COMPOSE ps --all
       - name: Stop
         if: always()

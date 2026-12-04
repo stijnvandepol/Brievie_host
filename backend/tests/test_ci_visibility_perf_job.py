@@ -106,19 +106,28 @@ def test_it_sets_brievie_perf_and_runs_only_tests_perf() -> None:
     assert "working-directory: backend" in text
 
 
-def test_it_uses_the_postgres_18_service_and_never_docker_compose() -> None:
+def test_it_measures_on_the_images_server_with_the_images_configuration() -> None:
+    """One container S 13.1 (plan Task 9): the server of the brievie image, its configuration
+    and its initdb arguments; only TCP on loopback and a superuser password differ."""
     text = code(job())
-    images = re.findall(r"image: (postgres:\S+)", text)
-    assert images == ["postgres:18"]
-    # The same major as the backend job (and so as the image's client, test_deploy_files).
-    assert "image: postgres:18\n" in CI
+    assert "services:" not in text
+    assert "image: postgres" not in text
+    assert "--tag brievie/brievie:ci" in text
+    assert "--user 999:999" in text
+    assert "config_file=/etc/brievie/postgres/postgresql.conf" in text
+    assert "--publish 127.0.0.1:5432:5432" in text
+    # The data directory is on the runner's disk, never in RAM (review M4).
+    assert '--volume "$RUNNER_TEMP/pgdata:/var/lib/postgresql/18"' in text
+    assert "--tmpfs /var/lib/postgresql" not in text
+    for argument in ("--locale-provider=builtin", "--builtin-locale=C.UTF-8", "--data-checksums"):
+        assert argument in text, argument
     assert "bash ../deploy/postgres-init/01-roles.sh" in text
     # No literal secret in the file: the role passwords are generated per job and masked.
     assert "openssl rand -hex 24" in text
     assert "::add-mask::" in text
     assert "DATABASE_OWNER_URL=postgres://brievie_owner:$owner@localhost:5432/brievie" in text
     assert "uv sync --frozen" in text
-    for forbidden in ("docker compose", "./brievie", "docker run", "make dev"):
+    for forbidden in ("docker compose", "./brievie", "make dev"):
         assert forbidden not in text, forbidden
 
 

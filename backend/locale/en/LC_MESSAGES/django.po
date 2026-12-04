@@ -2243,6 +2243,21 @@ msgstr "The database stays read-only. First type, with this compose file, one at
 
 #: apps/installer/prepare.py
 #, python-format
+msgid "Was je vorige bestand het bestand met negen diensten (een container per dienst)? Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\nZet daarna dat bestand terug (met de vorige versie) en typ, een voor een, in plaats van de laatste drie regels:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
+msgstr "Was your previous file the nine-service file (one container per service)? Then, after the first two lines and still with this compose file, type:\n%(legacy)s\nThen put that file back (with the previous version) and type, one by one, instead of the last three lines:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "De database kon niet worden bijgewerkt; je gegevens zijn niet veranderd. Start opnieuw, of ga terug naar het vorige compose-bestand: typ eerst, met dit compose-bestand, een voor een:\n%(now)s\nZet dan het vorige compose-bestand terug en start het."
+msgstr "The database could not be updated; your data has not changed. Start again, or go back to the previous compose file: first type, with this compose file, one at a time:\n%(now)s\nThen put the previous compose file back and start it."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "Was je vorige bestand het bestand met negen diensten (een container per dienst)? Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\nZet daarna dat bestand terug en start het."
+msgstr "Was your previous file the file with nine services (one container per service)? Then after the first two lines type, still with this compose file:\n%(legacy)s\nThen put that file back and start it."
+
+#: apps/installer/prepare.py
+#, python-format
 msgid "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, van vóór Brievie in twee containers; die versie bestaat niet in twee containers. Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way back). Typ eerst, met het nieuwe bestand:\n%(now)s\nZet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
 msgstr "The database stays read-only. These data come from version %(installed)s, from before Brievie in two containers; that version does not exist in two containers. Go back with the old compose file (docs/SELFHOST.md, section 24a, The way back). First type, with the new file:\n%(now)s\nThen put the old file with version %(installed)s back and type, one by one:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
 
@@ -2261,6 +2276,10 @@ msgid "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze se
 msgstr "Set BRIEVIE_HOSTNAME to the name or IP address your iPhone uses to reach this server, for example mynas.local. Nothing has changed."
 
 #: apps/installer/prepare.py
+msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
+msgstr "The database uses a language setting that this version of Brievie does not have, so PostgreSQL cannot open the database. Put the previous compose file back and report this to Brievie. Nothing has changed."
+
+#: apps/installer/prepare.py
 msgid "BRIEVIE_HOSTNAME mag alleen letters, cijfers, punten en streepjes hebben. Er is niets veranderd."
 msgstr "BRIEVIE_HOSTNAME may only contain letters, digits, dots and dashes. Nothing has changed."
 
@@ -2268,10 +2287,6 @@ msgstr "BRIEVIE_HOSTNAME may only contain letters, digits, dots and dashes. Noth
 #, python-format
 msgid "Let op: met de naam %(name)s kan een iPhone deze server niet bereiken. Zet BRIEVIE_HOSTNAME op de naam of het IP-adres van deze server."
 msgstr "Note: with the name %(name)s an iPhone cannot reach this server. Set BRIEVIE_HOSTNAME to the name or IP address of this server."
-
-#: apps/installer/prepare.py
-msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
-msgstr "The database uses a language setting that this version of Brievie does not have, so PostgreSQL cannot open the database. Put the previous compose file back and report this to Brievie. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De database is niet bereikbaar. Er is niets veranderd."

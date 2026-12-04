@@ -46,7 +46,9 @@ import contextlib
 import ctypes
 import errno
 import ipaddress
+import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -288,7 +290,9 @@ DEFAULTS: dict[str, dict[str, str]] = {
         "BRIEVIE_MAX_UPLOAD_BYTES": "33554432",
         "BRIEVIE_TRUSTED_PROXIES": "127.0.0.1/32",
     },
-    "init": {"BRIEVIE_HTTP_PORT": "80", "BRIEVIE_HTTPS_PORT": "443"},
+    # S 12.1: the file publishes 8443 only, so a file without the line still matches; no HTTP
+    # port is published (Caddy's 8080 stays inside).
+    "init": {"BRIEVIE_HTTPS_PORT": "8443"},
 }
 PUBLIC_NAME_UNSET = "public-hostname-not-set.invalid"
 SCAN_GID = "BRIEVIE_SCAN_GID"
@@ -1179,6 +1183,23 @@ def key_step(
 # --- the start ---------------------------------------------------------------------------
 
 
+# The image's own release data (deploy/Dockerfile copies deploy/release.json here).
+IMAGE_RELEASE = Path("/app/release.json")
+
+
+def image_version(path: Path | None = None) -> str:
+    """The image's version for a sentence (`{target}`): the brievie image sets no
+    BRIEVIE_VERSION (the wrapper's deploy/.env did), so a sentence of a refused file read
+    "versie ?" (Task 9, job one-gate). `""` when the file is missing or not a version."""
+    try:
+        version = json.loads((path or IMAGE_RELEASE).read_text("utf-8")).get("version", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    if isinstance(version, str) and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", version):
+        return version
+    return ""
+
+
 def say(code: str, environ: Mapping[str, str]) -> None:
     """The Dutch sentence of a refusal of the compose file or of the database volume, for the
     container log."""
@@ -1191,7 +1212,7 @@ def say(code: str, environ: Mapping[str, str]) -> None:
         shown = init_secrets.CONTAINER_LAYOUT_ONE.sentences.get(code, code)
         print(str(init_secrets.REASONS[shown]), file=sys.stderr)
         return
-    version = environ.get("BRIEVIE_VERSION", "").strip() or "?"
+    version = environ.get("BRIEVIE_VERSION", "").strip() or image_version() or "?"
     shown = gate.reason_code(code, LAYOUT)
     if shown not in REASONS:
         print(code, file=sys.stderr)
@@ -1614,9 +1635,9 @@ class _Server(Protocol):
 
 class StartStepDatabase:
     """The start-step server of `entry` (one container S 6.1): `lock` takes the volume's lock,
-    `start` removes an interrupted `initdb`, makes the cluster on an empty volume, writes the
-    marker of a cluster (`database_server.write_marker`; also for a cluster it finds, so a
-    volume of before the marker gets it on its first good start) and starts the server with
+    `start` removes an interrupted `initdb`, makes the cluster on an empty volume and writes its
+    marker (`database_server.write_marker`; a cluster it finds gets the marker in
+    `claim_step`, after the gate, so a refusal writes nothing) and starts the server with
     that lock; `stop` undoes whatever of it there is (a fast shutdown, or only the lock), and
     a second call does nothing. The paths, `initdb`, the marker's owner and the server are
     arguments for the tests; the defaults are the image's."""
@@ -1661,13 +1682,15 @@ class StartStepDatabase:
                 database_server.initdb(self._pgroot, run_as_postgres)
             else:
                 self._initdb(self._pgroot)
-        owner = self._marker_owner or database_server.MARKER_OWNER
-        try:
-            database_server.write_marker(self._config, owner=owner)
-        except (BackupError, OSError):
-            # Without it, a later empty volume would look like a fresh install.
-            print(marker_sentence(), file=sys.stderr)
-            raise database_server.DatabaseStartError("database") from None
+            # A cluster it found gets its marker after the gate (`claim_step`): the only
+            # write before the gate is the lock file (S 6.2; Task 9, job one-orphan).
+            owner = self._marker_owner or database_server.MARKER_OWNER
+            try:
+                database_server.write_marker(self._config, owner=owner)
+            except (BackupError, OSError):
+                # Without it, a later empty volume would look like a fresh install.
+                print(marker_sentence(), file=sys.stderr)
+                raise database_server.DatabaseStartError("database") from None
         descriptor, self._lock = self._lock, None
         # Known before it starts, so a stop signal while it waits stops it.
         if self._server_factory is None:
@@ -1689,9 +1712,13 @@ START_STEP_DATABASE = StartStepDatabase()
 
 
 def claim_step() -> None:
+    """After the gate, the back-up and the ownership pass: the claim line, then the marker of
+    a cluster that had none (a volume of 0.6.0, or of before the marker). An `OSError` is
+    `failed:claim`."""
     from apps.installer import database_server
 
     database_server.write_claim(database_server.PGDATA)
+    mark_cluster()
 
 
 def mark_cluster(

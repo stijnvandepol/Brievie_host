@@ -51,7 +51,8 @@ if _secret_key_problem:
 BRIEVIE_HOSTNAME: str = env.str("BRIEVIE_HOSTNAME", default="")
 BRIEVIE_VPN_HOSTNAME: str = env.str("BRIEVIE_VPN_HOSTNAME", default="")
 BRIEVIE_PUBLIC_HOSTNAME: str = env.str("BRIEVIE_PUBLIC_HOSTNAME", default="")
-BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=443)
+# S 12.1: the one-container file publishes 8443; the two-container files pass their own value.
+BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=8443)
 # Nothing is derived without a home name (a developer's test run): today's defaults.
 _addresses = (
     _derive_addresses(

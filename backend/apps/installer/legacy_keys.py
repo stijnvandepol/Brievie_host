@@ -2,8 +2,9 @@
 
 The nine-service form copies keys into four role volumes (`secrets-api`, `-keeper`, `-init`,
 `-intake`). Docker never removes a named volume by itself, so after a move those copies of
-the master key and the passwords would stay on disk. The moving variant of the compose file
-(`deploy/brievie/docker-compose.move.yml`) mounts them at `/legacy-keys/<role>`; `entry`
+the master key and the passwords would stay on disk. The moving variant of 0.6.0's compose
+file (`deploy/brievie/docker-compose.move.yml`, gone in 0.7.0) mounted them at
+`/legacy-keys/<role>`; `entry`
 calls `wipe` at the end of a start that passed the gate, the back-up and the ownership pass,
 and only with a vault that is complete (`vault_is_complete`, all eight files there), so a
 copy is never the last one of a key.

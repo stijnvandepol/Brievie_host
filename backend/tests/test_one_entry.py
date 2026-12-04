@@ -1338,9 +1338,9 @@ def test_the_settings_copy_is_the_keepers_and_holds_no_secret(tmp_path: Path) ->
     text = copy.read_text()
     assert "BRIEVIE_HOSTNAME=mijnnas.local" in text
     assert "BRIEVIE_REQUIRE_SECOND_FACTOR=everyone" in text
-    # The nine-service file's defaults of init, as it wrote them.
-    assert "BRIEVIE_HTTPS_PORT=443" in text
-    assert "BRIEVIE_HTTP_PORT=80" in text
+    # The one-container file's default (S 12.1): 8443, and no published HTTP port.
+    assert "BRIEVIE_HTTPS_PORT=8443" in text
+    assert "BRIEVIE_HTTP_PORT" not in text
     for secret in (
         "ab" * 32,
         ENVIRON["BRIEVIE_SETUP_TOKEN"],
@@ -2284,11 +2284,24 @@ def test_a_cluster_of_before_the_marker_gets_it_on_its_first_good_start(tmp_path
 
     _run_start(_start_step(tmp_path, no_initdb))
     marker = tmp_path / "config" / database_server.MARKER
+    # Not before the gate: a refused start leaves the volume as it was (S 6.2, one-orphan).
+    assert not marker.exists()
+    entry.mark_cluster(pgroot=tmp_path / "pg", config=tmp_path / "config", owner=OWNER)
     assert marker.read_text() == "18\n"
     assert stat.S_IMODE(marker.lstat().st_mode) == 0o400
     assert [p.name for p in (tmp_path / "config").iterdir() if p.name.startswith(".")] == []
-    _run_start(_start_step(tmp_path, no_initdb))  # there already: left as it is
-    assert marker.read_text() == "18\n"
+    entry.mark_cluster(pgroot=tmp_path / "pg", config=tmp_path / "config", owner=OWNER)
+    assert marker.read_text() == "18\n"  # there already: left as it is
+
+
+def test_the_claim_step_writes_the_claim_then_the_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(database_server, "write_claim", lambda _path: calls.append("claim"))
+    monkeypatch.setattr(entry, "mark_cluster", lambda: calls.append("marker"))
+    entry.claim_step()
+    assert calls == ["claim", "marker"]
 
 
 def test_a_marker_that_cannot_be_written_stops_the_start(
@@ -2476,3 +2489,20 @@ def test_postgres_that_cannot_open_its_lock_exits_1() -> None:
     with pytest.raises(SystemExit) as caught:
         exec_database([], lock=lock, clear=lambda path: None)
     assert caught.value.code == 1
+
+
+def test_a_refusal_of_the_file_names_the_images_version_without_brievie_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Task 9 (one-gate): the brievie image sets no BRIEVIE_VERSION, so `compose_too_new`
+    said "versie ?". The version now comes from the image's release.json."""
+    release = tmp_path / "release.json"
+    release.write_text('{"format": 1, "version": "0.7.3", "min_upgrade_from": "0.6.0"}')
+    monkeypatch.setattr(entry, "IMAGE_RELEASE", release)
+    entry.say("compose_too_new", {})
+    sentence = capsys.readouterr().err
+    assert "versie 0.7.3" in sentence
+    assert "?" not in sentence
+    assert entry.image_version(tmp_path / "missing.json") == ""
+    release.write_text('{"version": "../x"}')
+    assert entry.image_version(release) == ""

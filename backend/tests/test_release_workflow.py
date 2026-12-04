@@ -23,7 +23,6 @@ FILES = (
     "CHANGELOG.md",
     "deploy/compose/docker-compose.yml",
     "deploy/brievie/docker-compose.yml",
-    "deploy/brievie/docker-compose.move.yml",
     "backend/apps/updates/gate.py",
 )
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
@@ -479,26 +478,23 @@ def test_a_revision_in_the_set_of_its_layout_passes(release: Path) -> None:
 TWO_FILE = "deploy/brievie/docker-compose.yml"
 
 
-MOVE_FILE = "deploy/brievie/docker-compose.move.yml"
-
-
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
-@pytest.mark.parametrize(("revision", "returncode"), [("2", 0), ("1", 1), ("3", 1)])
+@pytest.mark.parametrize("name", [TWO_FILE])
+@pytest.mark.parametrize(("revision", "returncode"), [("3", 0), ("1", 1), ("2", 1)])
 def test_the_two_container_files_are_checked_against_their_own_set(
     release: Path, name: str, revision: str, returncode: int
 ) -> None:
     two = release / name
     text = two.read_text()
-    assert 'BRIEVIE_COMPOSE_REVISION: "2"' in text
-    two.write_text(text.replace('REVISION: "2"', f'REVISION: "{revision}"'))
+    assert 'BRIEVIE_COMPOSE_REVISION: "3"' in text
+    two.write_text(text.replace('REVISION: "3"', f'REVISION: "{revision}"'))
     done = check(release)
     assert done.returncode == returncode, done.stderr
     if returncode:
         assert name in done.stderr
-        assert "'two'" in done.stderr
+        assert "'one'" in done.stderr
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+@pytest.mark.parametrize("name", [TWO_FILE])
 def test_the_two_container_files_must_name_their_revision(release: Path, name: str) -> None:
     two = release / name
     two.write_text(re.sub(r"^.*BRIEVIE_COMPOSE_REVISION.*\n", "", two.read_text(), flags=re.M))
@@ -507,20 +503,20 @@ def test_the_two_container_files_must_name_their_revision(release: Path, name: s
     assert name in done.stderr
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+@pytest.mark.parametrize("name", [TWO_FILE])
 def test_both_two_container_files_name_the_release_version(release: Path, name: str) -> None:
-    """`./brievie move` refuses a moving variant on another version, and a user's file names
-    the image it starts: both follow pyproject.toml."""
-    assert f"ghcr.io/stijnvandepol/brievie:{version()} " in (ROOT / name).read_text()
+    """`./brievie move` refuses a file of another version, and a user's file names the image
+    it starts: it follows pyproject.toml (one container S 12.1: no comment after it)."""
+    assert f"ghcr.io/stijnvandepol/brievie:{version()}\n" in (ROOT / name).read_text()
     two = release / name
-    two.write_text(two.read_text().replace(f"/brievie:{version()} ", "/brievie:9.9.9 ", 1))
+    two.write_text(two.read_text().replace(f"/brievie:{version()}\n", "/brievie:9.9.9\n", 1))
     done = check(release)
     assert done.returncode == 1
     assert name in done.stderr
     assert "9.9.9" in done.stderr
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+@pytest.mark.parametrize("name", [TWO_FILE])
 def test_a_two_container_file_names_the_brievie_image_once(release: Path, name: str) -> None:
     two = release / name
     text = two.read_text()
@@ -534,7 +530,7 @@ def test_a_two_container_file_names_the_brievie_image_once(release: Path, name: 
     assert name in done.stderr
 
 
-@pytest.mark.parametrize("name", [TWO_FILE, MOVE_FILE])
+@pytest.mark.parametrize("name", [TWO_FILE])
 def test_a_missing_two_container_file_fails_the_check(release: Path, name: str) -> None:
     (release / name).unlink()
     done = check(release)
