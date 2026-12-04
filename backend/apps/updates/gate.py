@@ -27,6 +27,9 @@ DEFAULT_LAYOUT = "services"
 # The first release with the two-container image: data of an older version came from the
 # nine-service form or `./brievie`, and no two-container image of its version exists.
 FIRST_TWO_CONTAINER_VERSION = "0.6.0"
+# The first release in one container: data of an older version came from the two-container
+# file or from the nine-service file (both 0.6.x), and nothing on the volume says which.
+FIRST_ONE_CONTAINER_VERSION = "0.7.0"
 
 
 def layout_of(text: str) -> str:

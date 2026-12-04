@@ -2243,6 +2243,11 @@ msgstr "The database stays read-only. First type, with this compose file, one at
 
 #: apps/installer/prepare.py
 #, python-format
+msgid "Was je vorige bestand het bestand met negen diensten (een container per dienst)? Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\nZet daarna dat bestand terug (met de vorige versie) en typ, een voor een, in plaats van de laatste twee regels:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
+msgstr "Was your previous file the nine-service file (one container per service)? Then, after the first two lines and still with this compose file, type:\n%(legacy)s\nThen put that file back (with the previous version) and type, one by one, instead of the last two lines:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
+
+#: apps/installer/prepare.py
+#, python-format
 msgid "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, van vóór Brievie in twee containers; die versie bestaat niet in twee containers. Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way back). Typ eerst, met het nieuwe bestand:\n%(now)s\nZet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
 msgstr "The database stays read-only. These data come from version %(installed)s, from before Brievie in two containers; that version does not exist in two containers. Go back with the old compose file (docs/SELFHOST.md, section 24a, The way back). First type, with the new file:\n%(now)s\nThen put the old file with version %(installed)s back and type, one by one:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
 
