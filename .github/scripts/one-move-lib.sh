@@ -13,21 +13,36 @@ new_file() {
   grep -qF 'ports: ["443:8443"]' "$RUNNER_TEMP/new/docker-compose.yml"
 }
 
-# Every file of the project's volumes with owner, mode and size (PGDATA's cluster aside: a
-# refusal of the check phase runs the server, S 6.2), to compare before and after. The lock
-# file is left out: it is the one write before the gate (S 6.2, made when missing). From the
-# nine-service form the key step (2C S 7.3, before the gate) gives the vault to root and
-# makes update-backup its own: there only names and sizes are compared (Task 9 report).
+# Every file of the project's volumes with owner, mode, size and the sha256 of its contents
+# (PGDATA's cluster aside: a refusal of the check phase runs the server, S 6.2), to compare
+# before and after. The lock file is left out: it is the one write before the gate (S 6.2,
+# made when missing). Contents never change in any leg. From the nine-service form two owner
+# and mode changes are allowed, and only there (docs/DECISIONS.md, Task 9 fix round 1): the
+# key step gives the vault (the secrets volume's root and its files) to root before the gate,
+# and Docker gives the empty update-backup volume the image's owner of its root on the first
+# mount. Every other owner and mode is compared.
 volumes_list() {
-  local v format
+  local v loose
   for v in $(docker volume ls -q --filter label=com.docker.compose.project=brievie | sort); do
     echo "== $v"
-    format='%P %u:%g %m %s\n'
-    if [ "${FROM:-}" = nine-service ] && { [ "$v" = brievie_secrets ] || [ "$v" = brievie_update-backup ]; }; then
-      format='%P %s\n'
+    loose=none
+    if [ "${FROM:-}" = nine-service ]; then
+      case $v in
+        brievie_secrets) loose=vault ;;
+        brievie_update-backup) loose=root ;;
+      esac
     fi
-    docker run --rm --user 0 --network none -v "$v:/v:ro" --entrypoint find brievie/backend:ci \
-      /v -path /v/18/docker -prune -o ! -path /v/brievie.lock -printf "$format" | sort
+    docker run --rm --user 0 --network none -v "$v:/v:ro" --entrypoint sh brievie/backend:ci -euc '
+cd /v
+find . -path ./18/docker -prune -o ! -path ./brievie.lock -printf "%P|%u:%g|%m|%s\n" > /tmp/listing
+find . -path ./18/docker -prune -o ! -path ./brievie.lock -type f -print0 > /tmp/files
+sort /tmp/listing
+sort -z /tmp/files > /tmp/sorted
+xargs -0 -r sha256sum < /tmp/sorted
+' | awk -F'|' -v loose="$loose" '
+      NF == 4 && loose == "vault" && $1 !~ /\// { print $1 "|" $4; next }
+      NF == 4 && loose == "root" && $1 == "" { print $1 "|" $4; next }
+      { print }'
   done
 }
 

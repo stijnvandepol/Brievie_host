@@ -111,6 +111,24 @@ def test_the_one_container_jobs_start_from_the_users_file(name: str) -> None:
     assert "two-check.sh" not in block
 
 
+def test_one_stack_runs_the_files_own_port_end_to_end() -> None:
+    """S 12.1 (review I3): a new install told 8443, asked at https://localhost:8443: the
+    sign-in and the sheet with that origin, an origin without the port refused, the QR code,
+    the routes. Constraint 8 (review M1): no peer failure for root in the log."""
+    block = job("one-stack")
+    step = block[block.index("- name: The file's own port 8443") :]
+    assert 'BRIEVIE_HTTPS_PORT: "8443"' in step
+    assert 'WEB_PORT: "8443"' in step
+    assert "down --volumes" in step.split("recovery-sheet-check.sh", 1)[0]
+    assert "https://localhost:8443/api/v1/health" in step
+    assert "recovery-sheet-check.sh 200" in step
+    assert 'test "$(pair https://localhost)" = 403' in step
+    assert 'index("https://localhost:8443")' in step
+    assert "routes-check.sh listeners" in step
+    assert 'routes-check.sh session "$jar"' in step
+    assert 'Peer authentication failed for user "root"' in block
+
+
 def test_the_oldest_compose_runs_the_one_container_file_and_its_stop() -> None:
     block = job("one-oldest")
     assert "OLDEST_COMPOSE: v2.20.2" in block
@@ -232,6 +250,9 @@ def test_the_one_restore_job_restores_both_forms_of_0_6_0_with_the_printed_lines
 
     block = job("one-restore")
     assert "made-by: [nine-service, two-0.6.0]" in block
+    # Constraint 8 (review M1): the `manage backup_status` one-off's output is read.
+    assert 'manage backup_status > "$RUNNER_TEMP/backup-status.log" 2>&1' in block
+    assert 'Peer authentication failed for user "root"' in block
     assert 'git worktree add -q "$source" v0.6.0' in block
     assert "/deploy/compose/docker-compose.yml" in block
     assert "--profile admin run --rm admin python manage.py backup" in block
@@ -458,6 +479,12 @@ def test_the_switch_job_moves_both_0_6_0_forms_and_takes_the_printed_way_back() 
     block = job("one-switch")
     assert "from: [two-0.6.0, nine-service]" in block
     assert "docker pull ghcr.io/stijnvandepol/brievie:0.6.0" in block
+    # Both legs start from the published 0.6.0 images, never a rebuild of the tag (review I1).
+    assert "docker pull ghcr.io/stijnvandepol/brievie-backend:0.6.0" in block
+    assert "docker pull ghcr.io/stijnvandepol/brievie-proxy:0.6.0" in block
+    assert "Dockerfile.proxy" not in block
+    setup = block.split("- name: The 0.6.0 form", 1)[1].split("- name:", 1)[0]
+    assert "ci.override.yml" not in setup
     assert "as-version.py 0.7.0" in block
     assert "refused:jump_too_large" in block
     assert "failed:migrate" in block
@@ -510,6 +537,13 @@ def test_the_restart_and_shutdown_jobs_cover_their_rows() -> None:
         "docker.initdb-",
         "Het herstel is onderbroken",
         "{{.State.ExitCode}}",
+        # Review I4: the job is seen `doing` at the stop and `succeeded` after; the thaw is
+        # read offline between the stop and the next start.
+        'test "$status" = doing',
+        'test "$status" = succeeded',
+        "one-check.sh offline-sql brievie/brievie:ci brievie_pgdata",
+        'test "$frozen" = 0',
+        'test "$took" -lt 20',
     ):
         assert needle in shutdown, needle
 
@@ -519,3 +553,27 @@ def test_dast_runs_on_the_one_container_stack() -> None:
     assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
     assert "init-env.sh" not in block
     assert "deploy/docker-compose.yml" not in block.replace("deploy/brievie/docker-compose.yml", "")
+
+
+def test_the_moving_jobs_compare_contents_and_loosen_only_the_vault() -> None:
+    """Review M2: every file's sha256 is compared in every leg; from the nine-service form only
+    the vault's owner and mode (the key step, DECISIONS) and update-backup's root may change."""
+    lib = (ROOT / ".github" / "scripts" / "one-move-lib.sh").read_text()
+    body = lib[lib.index("volumes_list() {") :].split("\n}\n", 1)[0]
+    assert "xargs -0 -r sha256sum" in body
+    assert "brievie_secrets) loose=vault" in body
+    assert "brievie_update-backup) loose=root" in body
+    assert "%P %s" not in body
+    decisions = (ROOT / "docs" / "DECISIONS.md").read_text()
+    assert "The key step re-owns a nine-service vault before the gate" in decisions
+
+
+def test_one_gate_digests_every_volume_and_proves_it_sees_a_change() -> None:
+    """Review C1: no unquoted glob, no pipe hiding `find`'s failure, a digest that hashed no
+    vault file fails, and a self-test sees an added document and a changed mode."""
+    gate = (ROOT / ".github" / "scripts" / "one-gate.py").read_text()
+    assert "-path ./pgdata/18/docker/* " not in gate
+    assert "-path './pgdata/18/docker/*'" in gate
+    assert "| sort\n" not in gate.split("def files_digest", 1)[1].split("\ndef ", 1)[0]
+    assert "the digest hashed no file of the vault" in gate
+    assert "digest_self_test(image)" in gate

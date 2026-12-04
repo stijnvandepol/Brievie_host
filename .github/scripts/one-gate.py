@@ -29,6 +29,7 @@ codes, states and verdicts.
 """
 
 import json
+import re
 import subprocess
 import sys
 import tempfile
@@ -144,22 +145,60 @@ def remove_volumes(prefix: str) -> None:
         run(["docker", "volume", "rm", "--force", volume(prefix, name)], check=False)
 
 
-def files_digest(image: str, prefix: str, *, cluster: bool) -> str:
-    """Owners, modes, sizes, link targets and contents of every volume. `cluster` False: the
-    cluster's own files are left out (a server ran on them), but its root, the claim's file
-    and every owner and mode on the way to it still count."""
-    skip = "" if cluster else "-path ./pgdata/18/docker/* -prune -o"
+def files_digest(image: str, prefix: str, *, cluster: bool, filled: bool = True) -> str:
+    """Owners, modes, sizes, link targets and contents of every volume: the vault, the
+    documents, backup-config, Caddy's data, the authority, update-backup and pgdata. `cluster`
+    False: the cluster's own files are left out (a server ran on them), but its root, the
+    claim's file and every owner and mode on the way to it still count. The lock file is the
+    one write S 6.2 allows before the gate. `filled`: the volumes hold an install, so a listing
+    without a vault file means the digest read nothing (review C1), and fails."""
+    prune = "-path ./pgdata/brievie.lock"
+    if not cluster:
+        prune += " -o -path './pgdata/18/docker/*'"
+    # No pipe around `find`: under `sh -eu` its failure stops the script (no pipefail in dash).
     script = f"""
 cd /v
-find . {skip} -printf '%U:%G %m %y %s %p -> %l\\n' | sort
-find . {skip} -type f -print0 | sort -z | xargs -0 -r sha256sum
+find . \\( {prune} \\) -prune -o -printf '%U:%G %m %y %s %p -> %l\\n' > /tmp/listing
+find . \\( {prune} \\) -prune -o -type f -print0 > /tmp/files
+sort /tmp/listing
+sort -z /tmp/files > /tmp/sorted
+xargs -0 -r sha256sum < /tmp/sorted
 if [ -f pgdata/18/docker/postgresql.conf ]; then sha256sum pgdata/18/docker/postgresql.conf; fi
 if [ -f pgdata/18/docker/PG_VERSION ]; then sha256sum pgdata/18/docker/PG_VERSION; fi
 """
     listing = as_root(image, prefix, script)
+    for name in VOLUMES:
+        if f" ./{name} -> " not in listing:
+            fail(f"the digest did not list the volume {name}")
+    hashed = [line for line in listing.splitlines() if re.fullmatch(r"[0-9a-f]{64}  \./.+", line)]
+    if filled and not any(line[66:].startswith("./secrets/") for line in hashed):
+        fail("the digest hashed no file of the vault")
     return subprocess.run(  # noqa: S603
         ["sha256sum"], input=listing, capture_output=True, text=True, check=True
     ).stdout.split()[0]
+
+
+def digest_self_test(image: str) -> None:
+    """The digest sees a change it must see: a file added to documents, a vault file's mode
+    (review C1). Run once per group on a copy of the good install."""
+    copy_volumes(image, "gate-golden", "gate-self")
+    try:
+        before = files_digest(image, "gate-self", cluster=False)
+        as_root(image, "gate-self", "touch /v/documents/ci-self-test")
+        added = files_digest(image, "gate-self", cluster=False)
+        as_root(image, "gate-self", "rm /v/documents/ci-self-test")
+        if files_digest(image, "gate-self", cluster=False) != before:
+            fail("the digest is not stable")
+        as_root(
+            image, "gate-self",
+            'set -- $(find /v/secrets -type f); test -n "$1"; chmod 0644 "$1"',
+        )  # fmt: skip
+        mode = files_digest(image, "gate-self", cluster=False)
+    finally:
+        remove_volumes("gate-self")
+    if added == before or mode == before:
+        fail("the digest does not see a changed file or mode")
+    say("digest self-test: a new document and a vault mode are seen")
 
 
 # A throwaway server of the image on the volume (as uid 999, the image's configuration, the
@@ -660,12 +699,12 @@ def run_leg(leg: Leg, image: str, locale_image: str, sentences: dict[str, dict[s
     if leg.plant:
         as_root(image, prefix, leg.plant)
     whole = not leg.server_ran
-    before = files_digest(image, prefix, cluster=whole)
+    before = files_digest(image, prefix, cluster=whole, filled=not leg.fresh)
     if leg.kind == "one-off":
         run_one_off(leg, image, prefix, sentences)
     else:
         run_start(leg, image, prefix, sentences)
-    if files_digest(image, prefix, cluster=whole) != before:
+    if files_digest(image, prefix, cluster=whole, filled=not leg.fresh) != before:
         fail(f"{leg.code}: a file, an owner or a mode changed")
     if leg.unplant:
         as_root(image, prefix, leg.unplant)
@@ -684,6 +723,7 @@ def main(argv: Sequence[str]) -> int:
     legs = [leg for leg in LEGS if leg.group == group]
     sentences = golden(image, LEGS)
     try:
+        digest_self_test(image)
         for leg in legs:
             say(f"{leg.code}: start")
             run_leg(leg, image, locale_image, sentences)

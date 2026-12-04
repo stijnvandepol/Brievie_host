@@ -2,7 +2,8 @@
 # tag and put this file over deploy/brievie/docker-compose.yml. The user's file holds literal
 # values, so the names a job serves come through here too. The route checks speak to
 # https://localhost (port 443, the 0.6.0 default a moved install keeps): the port is
-# published next to the file's 8443 and named to the start; nothing else changes.
+# published next to the file's 8443 and named to the start; nothing else changes. one-stack
+# also runs the file's own 8443 end to end (BRIEVIE_HTTPS_PORT=8443, https://localhost:8443).
 services:
   brievie:
     image: brievie/brievie:${BRIEVIE_CI_TAG:-ci}

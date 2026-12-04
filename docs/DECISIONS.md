@@ -4656,3 +4656,25 @@ adds `postgresql-18` and `locales` only to itself.
 - **E1 is a member fact too.** `getMe` (`UserOut`) carries `reading_available` (default true)
   and `reading_unavailable_reason`; the web shows a calm banner in the inbox and the letter
   view. The iOS app follows separately.
+
+## Task 9 fix round 1 (one container, the file and the moving jobs)
+
+- **The key step re-owns a nine-service vault before the gate (reconciled exception to S 6.2
+  and S 8.3).** On 0.6.x data from the nine-service file, `placement.secure_vault` gives the
+  vault to root (and the update-backup root its owner) before the gate's verdict: the 2C
+  design, "the only change entry makes before the gate". S 6.2 says the only write before the
+  gate is the lock file and S 8.3 says no owner or key changes; this one owner change stays
+  (orchestrator ruling) because the 0.6.0 nine-service file starts again after it (one-switch
+  proves it). No content changes: one-switch compares every file's sha256 in every leg and
+  loosens owner and mode only for exactly that path in the nine-service leg.
+- **The marker of a found cluster is written after the gate.** `database-initialised` was
+  written on every start that found a cluster, also before a refusal, so a refused 0.6.0
+  volume carried it. Now `claim_step` writes it after the claim (after the gate, the back-up
+  and the ownership pass); an `initdb` of this start still writes it at once. Task 12 updates
+  S 6.1 and SELFHOST ("on every start that finds a cluster" becomes "on the first start that
+  claims it"). A 0.6.0 volume that is refused and then lost has no marker yet (E5).
+- **The default HTTPS port is 8443 (S 12.1)**, in `entry.DEFAULTS["init"]` and the api's
+  settings, so a file without the line still matches the published 8443. No default HTTP port:
+  the one-container file publishes none, so the settings copy no longer records `80`.
+- **visibility-perf keeps PGDATA on the runner's disk** (a bind mount owned by 999), never a
+  tmpfs, so the measured plans pay the same I/O as before the image's server was used.

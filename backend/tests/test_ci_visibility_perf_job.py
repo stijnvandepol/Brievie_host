@@ -116,6 +116,9 @@ def test_it_measures_on_the_images_server_with_the_images_configuration() -> Non
     assert "--user 999:999" in text
     assert "config_file=/etc/brievie/postgres/postgresql.conf" in text
     assert "--publish 127.0.0.1:5432:5432" in text
+    # The data directory is on the runner's disk, never in RAM (review M4).
+    assert '--volume "$RUNNER_TEMP/pgdata:/var/lib/postgresql/18"' in text
+    assert "--tmpfs /var/lib/postgresql" not in text
     for argument in ("--locale-provider=builtin", "--builtin-locale=C.UTF-8", "--data-checksums"):
         assert argument in text, argument
     assert "bash ../deploy/postgres-init/01-roles.sh" in text

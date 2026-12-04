@@ -761,6 +761,50 @@ jobs:
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as caddy sh -c 'echo "$BRIEVIE_TRUSTED_PROXIES"')" = 192.0.2.10/32
           .github/scripts/routes-check.sh isolation-one
+      # Constraint 8 (review M1): the readiness probe asks as a role root is mapped to.
+      - name: No peer authentication failure for root in the whole log
+        run: |
+          set -euo pipefail
+          $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/one-stack.log" 2>&1
+          test -s "$RUNNER_TEMP/one-stack.log"
+          if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/one-stack.log"; then exit 1; fi
+      # S 12.1 (review I3): the file's own port end to end, on a new install: the start told
+      # 8443, requests to https://localhost:8443 with that origin. The sign-in (setup) and the
+      # recovery sheet pass CSRF with the port in the origin and an origin without it is
+      # refused; the QR code names https://localhost:8443; the routes hold on 8443.
+      - name: The file's own port 8443 end to end (sign-in origin, recovery sheet, QR code, routes)
+        env:
+          BRIEVIE_HTTPS_PORT: "8443"
+          WEB_PORT: "8443"
+        run: |
+          set -euo pipefail
+          $COMPOSE down --volumes
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as api sh -c 'echo "$BRIEVIE_HTTPS_PORT"')" = 8443
+          curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
+            https://localhost:8443/api/v1/health >/dev/null
+          key=$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro brievie/backend:ci cat /v/master_key)
+          echo "::add-mask::$key"
+          groups=$(printf '%s' "$key" | fold -w 4 | paste -sd' ' -)
+          echo "::add-mask::$groups"
+          jar=$RUNNER_TEMP/jar8443
+          SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$jar" .github/scripts/recovery-sheet-check.sh 200
+          token=$(awk '$6 == "csrftoken" { print $7 }' "$jar" | tail -n 1)
+          test -n "$token"
+          pair() {
+            curl --silent --show-error --insecure --cookie "$jar" --header 'Content-Type: application/json' \
+              --header "X-CSRFToken: $token" --header "Origin: $1" --header "Referer: $1/" \
+              --request POST --data '{}' --output "$RUNNER_TEMP/pair.json" --write-out '%{http_code}' \
+              https://localhost:8443/api/v1/devices/pairing-codes
+          }
+          # An origin without the port is another site: refused before anything is made.
+          test "$(pair https://localhost)" = 403
+          test "$(pair https://localhost:8443)" = 201
+          jq -e '.qr_payload | fromjson | .urls | index("https://localhost:8443")' "$RUNNER_TEMP/pair.json" >/dev/null
+          echo "QR code: https://localhost:8443"
+          .github/scripts/routes-check.sh listeners
+          .github/scripts/routes-check.sh session "$jar"
       - name: Container state on failure
         if: failure()
         # The log without the line of the installation code (none is printed here: the token
@@ -1764,9 +1808,10 @@ jobs:
           echo "SOURCE=$source" >> "$GITHUB_ENV"
           mkdir "$RUNNER_TEMP/old" "$RUNNER_TEMP/new" "$RUNNER_TEMP/derived"
           if [ "$FROM" = nine-service ]; then
-            docker build --file "$source/deploy/Dockerfile" --tag brievie/backend:0.6.0 "$source"
-            docker build --file "$source/deploy/Dockerfile.proxy" --tag brievie/proxy:0.6.0 "$source"
-            echo "OLD=env BRIEVIE_CI_TAG=0.6.0 docker compose -f $source/deploy/compose/docker-compose.yml -f $source/deploy/compose/ci.override.yml" >> "$GITHUB_ENV"
+            # The published 0.6.0 images and file (S 13.1, S 8.3), never a rebuild of the tag.
+            docker pull ghcr.io/stijnvandepol/brievie-backend:0.6.0
+            docker pull ghcr.io/stijnvandepol/brievie-proxy:0.6.0
+            echo "OLD=env BRIEVIE_VERSION=0.6.0 docker compose -f $source/deploy/compose/docker-compose.yml" >> "$GITHUB_ENV"
           else
             docker pull ghcr.io/stijnvandepol/brievie:0.6.0
             git show v0.6.0:deploy/brievie/docker-compose.yml > "$RUNNER_TEMP/old/docker-compose.yml"
@@ -2313,11 +2358,35 @@ jobs:
           $COMPOSE exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
             -c "$(cat .github/scripts/restore-seed.py)" | grep '^{"token"' > "$RUNNER_TEMP/seed.json"
           echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
-          # A job for the worker, then the stop at once.
-          $COMPOSE exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
-            -c 'import time; from apps.documents.jobs import verify_visibility_job as j; j.defer(timestamp=int(time.time())); print("deferred")' |
-            grep -qx deferred
-          docker stop "$container" > /dev/null
+          # S 13.1 (review I4): the stop comes while the worker runs a job, seen as `doing`. A
+          # session holds the documents table, so the job waits inside its run; the hold ends
+          # once the stop has begun, and the job finishes (or is retried after the next start).
+          psql=/usr/lib/postgresql/18/bin/psql
+          sql() { docker exec "$container" $psql -h /run/postgresql -U postgres -d brievie -tAc "$1"; }
+          docker exec "$container" $psql -h /run/postgresql -U postgres -d brievie -c \
+            "begin; lock table documents_document in access exclusive mode; select pg_sleep(600) /* ci-hold */; commit;" \
+            > /dev/null 2>&1 &
+          for _ in $(seq 1 60); do
+            [ "$(sql "select count(*) from pg_locks l join pg_class c on c.oid = l.relation where c.relname = 'documents_document' and l.mode = 'AccessExclusiveLock' and l.granted")" = 1 ] && break
+            sleep 0.5
+          done
+          job=$($COMPOSE exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c 'import time; from apps.documents.jobs import verify_visibility_job as j; print("job", j.defer(timestamp=int(time.time())))' |
+            awk '$1 == "job" { print $2 }')
+          test -n "$job"
+          status=""
+          for _ in $(seq 1 120); do
+            status=$(sql "select status from procrastinate_jobs where id = $job")
+            [ "$status" = doing ] && break
+            sleep 0.5
+          done
+          echo "job $job at the stop: $status"
+          test "$status" = doing
+          docker stop "$container" > /dev/null &
+          stopper=$!
+          sleep 3
+          sql "select pg_terminate_backend(pid) from pg_stat_activity where query like '%ci-hold%' and pid <> pg_backend_pid()" > /dev/null || true
+          wait "$stopper"
           test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
           docker logs "$container" > "$RUNNER_TEMP/stop.log" 2>&1
           fast=$(grep -n 'received fast shutdown request' "$RUNNER_TEMP/stop.log" | tail -n 1 | cut -d: -f1)
@@ -2326,7 +2395,15 @@ jobs:
           test -n "$down"
           test "$fast" -lt "$down"
           $COMPOSE up -d
-          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          container=$($COMPOSE ps -q brievie)
+          .github/scripts/one-check.sh healthy "$container"
+          for _ in $(seq 1 120); do
+            status=$(sql "select status from procrastinate_jobs where id = $job")
+            [ "$status" = succeeded ] && break
+            sleep 0.5
+          done
+          echo "job $job after the next start: $status"
+          test "$status" = succeeded
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
       - name: A stop during the emergency back-up takes seconds; the next start thaws and backs up again
         run: |
@@ -2354,8 +2431,13 @@ jobs:
           docker stop "$container" > /dev/null
           took=$(( $(date +%s) - start ))
           echo "stop during the back-up: ${took} s"
-          test "$took" -lt 60
+          test "$took" -lt 20
           test "$(docker inspect --format '{{.State.ExitCode}}' "$container")" = 0
+          # Thawed by the stop itself (S 6.1's handler), read before any next start can thaw.
+          frozen=$(.github/scripts/one-check.sh offline-sql brievie/brievie:ci brievie_pgdata \
+            "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")
+          echo "frozen settings after the stop: $frozen"
+          test "$frozen" = 0
           $COMPOSE up -d
           container=$($COMPOSE ps -q brievie)
           .github/scripts/one-check.sh healthy "$container"
@@ -3819,7 +3901,10 @@ jobs:
           docker compose stop brievie
           docker compose run --rm brievie restore_install --replace | tee "$RUNNER_TEMP/replace.log"
           # The `manage` one-off with its own server while Brievie is stopped (SELFHOST).
-          docker compose run --rm brievie manage backup_status
+          docker compose run --rm brievie manage backup_status > "$RUNNER_TEMP/backup-status.log" 2>&1
+          # Constraint 8 (review M1): the one-off's own server and probe, no peer failure for root.
+          test -s "$RUNNER_TEMP/backup-status.log"
+          if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/backup-status.log"; then exit 1; fi
           docker compose up -d
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/replace.log"
           .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"

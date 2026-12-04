@@ -98,7 +98,9 @@ jobs:
       # configuration (S 5.4: parallel query off, the NAS tuning), its initdb arguments, as
       # uid 999. Only what a measurement from the runner needs differs, and is named here:
       # TCP on this runner's loopback (the image listens on no TCP) and a password for the
-      # superuser (the image's hba is peer only). The limits are never raised for it.
+      # superuser (the image's hba is peer only). The data directory is on the runner's disk
+      # (a bind mount owned by 999, 0700), as the old `services: postgres` had it: never a
+      # tmpfs, which would make I/O-bound plans faster. The limits are never raised for it.
       - name: The image's PostgreSQL with the image's configuration
         working-directory: .
         run: |
@@ -110,9 +112,12 @@ jobs:
           printf '%s' "$PGPASSWORD" > "$RUNNER_TEMP/pg/password"
           printf 'local all all peer\nhost all all 0.0.0.0/0 scram-sha-256\n' > "$RUNNER_TEMP/pg/pg_hba.conf"
           chmod 0644 "$RUNNER_TEMP/pg/password" "$RUNNER_TEMP/pg/pg_hba.conf"
+          mkdir "$RUNNER_TEMP/pgdata"
+          sudo chown 999:999 "$RUNNER_TEMP/pgdata"
+          sudo chmod 0700 "$RUNNER_TEMP/pgdata"
           docker run --detach --name perf-pg --user 999:999 --publish 127.0.0.1:5432:5432 \
-            --tmpfs /run/postgresql:uid=999,gid=999,mode=0700 --tmpfs /var/lib/postgresql/18:uid=999,gid=999,mode=0700 \
-            --volume "$RUNNER_TEMP/pg:/ci:ro" --entrypoint sh brievie/brievie:ci -euc '
+            --tmpfs /run/postgresql:uid=999,gid=999,mode=0700 \
+            --volume "$RUNNER_TEMP/pgdata:/var/lib/postgresql/18" --volume "$RUNNER_TEMP/pg:/ci:ro" --entrypoint sh brievie/brievie:ci -euc '
           bin=/usr/lib/postgresql/18/bin
           data=/var/lib/postgresql/18/docker
           $bin/initdb --pgdata="$data" --username=postgres --pwfile=/ci/password \
