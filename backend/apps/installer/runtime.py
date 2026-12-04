@@ -21,9 +21,9 @@ from apps.backup.envcopy import store_env_copy
 from apps.backup.errors import BackupError
 from apps.backup.models import BackupRun
 from apps.common import secrets as secret_files
-from apps.common.layout import supervised
+from apps.common.layout import ONE, supervised
 from apps.common.version import server_version
-from apps.installer import freeze
+from apps.installer import admin_flags, freeze
 from apps.installer.autoinit import should_auto_init
 from apps.installer.database import Connect, Connection, Names, Passwords
 from apps.installer.prepare import BackupResult, Deps, MigrateError, Phase
@@ -277,6 +277,7 @@ def build_deps(
         layout=layout,
         migrating_mark=_session_migrating if keeper else None,
         database_wait=DATABASE_WAIT if phase == "check" else 0.0,
+        facts_path=admin_flags.FACTS_PATH if phase == "check" and layout == ONE else None,
     )
 
 

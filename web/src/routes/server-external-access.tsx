@@ -21,18 +21,20 @@ const DOCS_URL = {
 
 const LEVEL_INTENT: Record<string, Intent> = {
   ok: "success",
+  info: "info",
   warning: "warning",
   problem: "error",
 };
 
 function levelLabel(level: string): string {
   if (level === "ok") return t`In orde`;
+  if (level === "info") return t`Ter info`;
   if (level === "warning") return t`Let op`;
   return t`Probleem`;
 }
 
 /** The sentence of a check code (the server sends codes of a closed list, never text). */
-function checkText(code: string): string {
+function checkText(code: string, value: string): string {
   switch (code) {
     case "hostname_loopback":
       return t`BRIEVIE_HOSTNAME is localhost of 127.0.0.1. Een iPhone kan deze server zo niet bereiken. Zet het IP-adres of de naam van de server in je thuisnetwerk.`;
@@ -70,6 +72,18 @@ function checkText(code: string): string {
       return t`Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen.`;
     case "old_key_copies":
       return t`Er kunnen nog oude kopieën van je sleutels in Docker-volumes staan. Lees in de handleiding hoe je ze verwijdert.`;
+    case "https_port_changed":
+      return t`De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug.`;
+    case "backup_folder_gone":
+      return t`De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van Brievie zelf. Zet de regel voor /backup terug in het compose-bestand als dat niet de bedoeling is.`;
+    case "collation_differs":
+      return t`Een database sorteert tekst met een andere versie van de sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op tekst kan onbetrouwbaar zijn. Een latere versie van Brievie laat je dat herstellen met manage reindex_text.`;
+    case "postgres_version":
+      return t`PostgreSQL ${value} draait in deze container.`;
+    case "secrets_postgres_may_exist":
+      return t`Het oude volume secrets-postgres uit versie 0.6 kan nog bestaan. Brievie gebruikt het niet meer; het bevat alleen een oud wachtwoord dat nergens meer opent. Je kunt het verwijderen.`;
+    case "reading_unavailable":
+      return t`Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen.`;
     default:
       return code;
   }
@@ -122,7 +136,7 @@ function Checks({ checks }: { checks: Check[] }) {
       {checks.map((check) => (
         <li key={check.code}>
           <Badge intent={LEVEL_INTENT[check.level] ?? "warning"}>{levelLabel(check.level)}</Badge>{" "}
-          {checkText(check.code)}
+          {checkText(check.code, check.value)}
         </li>
       ))}
     </ul>

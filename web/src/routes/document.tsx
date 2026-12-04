@@ -33,6 +33,7 @@ import { LabelPicker, useSetLabels } from "../components/label-picker";
 import { ErrorAlert, focusPageHeading, PageHeader, Shell, usePageTitle } from "../components/page";
 import { PersonPicker, useSetAddressees } from "../components/person-picker";
 import { PrivateLock } from "../components/private-lock";
+import { ReadingNotice } from "../components/reading-notice";
 import { ShareDialog, useSetVisibility } from "../components/share-dialog";
 import { NewPersonList, SuggestionList } from "../components/suggestion-list";
 import { TaskList } from "../components/task-list";
@@ -600,6 +601,7 @@ function DocumentPage() {
           ) : undefined
         }
       />
+      <ReadingNotice />
       <ErrorAlert error={reading.error} />
       {isPending ? <Loading /> : null}
       {error instanceof ApiFailure && error.code === "document_in_trash" ? (

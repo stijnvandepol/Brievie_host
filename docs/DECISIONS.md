@@ -4641,3 +4641,18 @@ adds `postgresql-18` and `locales` only to itself.
   lost database only next to that marker or a document; the keys and the installation id never
   count, since a first start writes them before its `initdb` and a refused or failed first start
   must be able to start again (review of Task 5, Important 1).
+
+## Task 8 fix round 1 (one container, logs and admin checks)
+
+- **E6 on the first move from 0.6.0 is not detected.** The settings copy of 0.6.0 has no
+  `BRIEVIE_BACKUP_DIR_SET`, so a first 0.7.0 start without the `/backup` line says nothing; the
+  warning comes from the second start on, and only when the first 0.7.0 start had it mounted.
+  The upgrade notes (CHANGELOG, "Voor je bijwerkt") tell 0.6.0 users to keep that line. A better
+  signal (the back-up destination recorded in the database) is a follow-up: `BackupRun.destination_kind`
+  also records `folder` for the emergency back-up to the `update-backup` volume, so it needs a rule.
+- **`secrets_postgres_may_exist` is severity `info`** (a quiet line, not a warning) and has no
+  "hide" action yet. It shows while the update history holds a 0.6.x version; the hide action
+  (storage and an endpoint) is a follow-up.
+- **E1 is a member fact too.** `getMe` (`UserOut`) carries `reading_available` (default true)
+  and `reading_unavailable_reason`; the web shows a calm banner in the inbox and the letter
+  view. The iOS app follows separately.
