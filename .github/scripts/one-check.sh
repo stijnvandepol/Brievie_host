@@ -1482,7 +1482,7 @@ term, address = os.environ["TERM_VALUE"], os.environ["ADDRESS_VALUE"]
 
 def run(script: str, role: str) -> tuple[int, str]:
     done = subprocess.run(
-        [PSQL, "-h", "/run/postgresql", "-U", role, "-d", "brievie", "-Atq", "-f", "-"],
+        [PSQL, "-h", "/run/postgresql", "-U", role, "-d", "brievie", "-Atq", "-v", "ON_ERROR_STOP=1", "-f", "-"],
         input=script, env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True,
         timeout=60, check=False,
     )
