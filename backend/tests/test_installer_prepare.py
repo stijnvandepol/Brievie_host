@@ -460,7 +460,7 @@ def test_in_one_container_a_migration_failing_before_any_applied_names_the_relea
 ) -> None:
     """Form one claimed the volume before migrating: "nothing changed" would send the person
     back to a file whose PostgreSQL stops on the claim (Task 9, job one-switch)."""
-    from apps.installer.restore_install import RELEASE_COMMAND
+    from apps.installer.restore_install import COMMAND_TWO, RELEASE_COMMAND
 
     prepared(connect, scratch)
     seed(connect, scratch, installed="0.4.0")
@@ -470,7 +470,18 @@ def test_in_one_container_a_migration_failing_before_any_applied_names_the_relea
     assert "Er is niets veranderd" not in fakes.complained[0]
     assert f"  {RELEASE_COMMAND}" in fakes.complained[0]
     assert "  docker compose stop brievie" in fakes.complained[0]
+    # 0.4.0 data may have come from the nine-service file: its old owners first (review I5).
+    legacy = f"  {COMMAND_TWO} brievie ownership --legacy"
+    assert legacy in fakes.complained[0]
+    assert fakes.complained[0].index(RELEASE_COMMAND) < fakes.complained[0].index(legacy)
     assert not fakes.is_frozen()
+
+
+def test_the_not_migrated_way_back_names_the_old_owners_only_before_one_container() -> None:
+    legacy = "ownership --legacy"
+    assert legacy in prepare.not_migrated_way_back(v("0.6.0"))
+    assert legacy not in prepare.not_migrated_way_back(v("0.7.0"))
+    assert legacy not in prepare.not_migrated_way_back(None)
 
 
 def test_a_migration_failing_after_one_applied_stays_frozen_with_the_way_back(

@@ -295,6 +295,36 @@ def one_way_back(label: str, installed: Version | None = None) -> str:
     )
 
 
+def not_migrated_way_back(installed: Version | None) -> str:
+    """Form one, a migration failed before any was applied: the data is unchanged, but the
+    claim and the owners are this form's. The previous file starts after the release; data of
+    a version before one container may have come from the nine-service file, whose services
+    need their old owners back first (`ownership --legacy`, as `one_way_back`)."""
+    text = _(
+        "De database kon niet worden bijgewerkt; je gegevens zijn niet veranderd. "
+        "Start opnieuw, of ga terug naar het vorige compose-bestand: typ eerst, met "
+        "dit compose-bestand, een voor een:\n%(now)s\n"
+        "Zet dan het vorige compose-bestand terug en start het."
+    ) % {
+        "now": "\n".join(
+            f"  {line}" for line in (restore_commands("", layout=ONE)[0], RELEASE_COMMAND)
+        )
+    }
+    first_one = Version.parse(gate.FIRST_ONE_CONTAINER_VERSION)
+    if installed is None or installed >= first_one:
+        return text
+    return (
+        text
+        + "\n"
+        + _(
+            "Was je vorige bestand het bestand met negen diensten (een container per dienst)? "
+            "Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\n"
+            "Zet daarna dat bestand terug en start het."
+        )
+        % {"legacy": f"  {COMMAND_TWO} brievie ownership --legacy"}
+    )
+
+
 def way_back(
     image: Version,
     label: str = "",
@@ -575,20 +605,7 @@ def _finish(
             # Form one claimed the volume and set its owners before migrating: the data is
             # as it was, but the previous file starts only after the release (S 8.3; Task 9).
             freeze.thaw(deps.connect, deps.names)
-            deps.complain(
-                _(
-                    "De database kon niet worden bijgewerkt; je gegevens zijn niet veranderd. "
-                    "Start opnieuw, of ga terug naar het vorige compose-bestand: typ eerst, met "
-                    "dit compose-bestand, een voor een:\n%(now)s\n"
-                    "Zet dan het vorige compose-bestand terug en start het."
-                )
-                % {
-                    "now": "\n".join(
-                        f"  {line}"
-                        for line in (restore_commands("", layout=ONE)[0], RELEASE_COMMAND)
-                    )
-                }
-            )
+            deps.complain(not_migrated_way_back(installed))
         else:
             freeze.thaw(deps.connect, deps.names)
             deps.complain(_("De database kon niet worden bijgewerkt. Er is niets veranderd."))
