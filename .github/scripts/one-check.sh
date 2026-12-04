@@ -11,6 +11,8 @@
 #                                    no vault and no back-up settings; no pgdata mount), in
 #                                    the one-container form (Task 9, job one-gate); no
 #                                    process of uid 999 after either
+#   one-check.sh sql <container> <image> <volume> <role> <statement>  Task 9: a query through
+#                                    the container's server, or offline when none answers
 #   one-check.sh offline-sql <image> <volume> <statement>  Task 9: a query on a stopped
 #                                    install's database, by a throwaway server of the image
 #   one-check.sh owners <image>      plan T4: volumes of the old form (uid 10001) re-owned per
@@ -1025,6 +1027,34 @@ $bin/psql -h /run/postgresql -U postgres -d brievie -v ON_ERROR_STOP=1 -tAq -c "
 kill -INT "$server"
 wait "$server" || true
 '
+}
+
+# A statement on an install's database as <role> (root is mapped to each by pg_ident): through
+# the running container's server when it answers, else (a refused, idle or stopped container:
+# no server runs, and none may beside it) by a throwaway server of <image> on <volume> after
+# the container is stopped. Prints the rows, `-tA`.
+db_sql() {
+  local container=$1 image=$2 volume=$3 role=$4 statement=$5
+  local bin=/usr/lib/postgresql/18/bin
+  if [ "$(docker inspect --format '{{.State.Running}}' "$container" 2>/dev/null)" = true ] &&
+    docker exec "$container" $bin/pg_isready -q -h /run/postgresql -U postgres -d postgres; then
+    docker exec "$container" $bin/psql -h /run/postgresql -U "$role" -d brievie \
+      -v ON_ERROR_STOP=1 -tAq -c "$statement"
+    return
+  fi
+  docker stop "$container" >/dev/null 2>&1 || true
+  if [ "$role" != postgres ]; then
+    statement="set role $role; $statement"
+  fi
+  offline_sql "$image" "$volume" "$statement"
+}
+
+# Carry-forward of Task 6 (plan Task 9, job one-restart): how many `s6-notifyoncheck` pollers
+# run in <container> (each readiness check starts one; none may be left after a start).
+pollers() {
+  local container=$1
+  docker exec "$container" sh -c 'for p in /proc/[0-9]*; do tr "\000" " " < "$p/cmdline" 2>/dev/null; echo; done' |
+    awk '$1 ~ /(^|\/)s6-notifyoncheck$/' | wc -l | tr -d ' '
 }
 
 # --- plan T4: the owners of the volumes ---------------------------------------------------
@@ -2141,6 +2171,8 @@ case "${1:-}" in
   parser) parser "${2:?container name}" ;;
   refusals) refusals "${2:?image}" ;;
   offline-sql) offline_sql "${2:?image}" "${3:?volume}" "${4:?statement}" ;;
+  pollers) pollers "${2:?container}" ;;
+  sql) db_sql "${2:?container}" "${3:?image}" "${4:?volume}" "${5:?role}" "${6:?statement}" ;;
   owners) owners "${2:?image}" ;;
   idle) idle "${2:?container name}" "${3:?state}" ;;
   no-database-process) no_database_process "${2:?container name}" ;;

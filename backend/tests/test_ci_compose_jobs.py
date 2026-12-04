@@ -21,9 +21,16 @@ JOBS = (
     "two-update",
     "two-adopt",
     "two-switch",
+    "one-update",
+    "one-scan",
+    "one-switch",
+    "one-orphan",
+    "one-adopt",
+    "one-restart",
+    "one-shutdown",
 )
 TWO_JOBS = ("two-scan", "two-update")
-ONE_JOBS = ("one-stack", "one-oldest")
+ONE_JOBS = ("one-stack", "one-oldest", "one-update", "one-scan", "one-restart", "one-shutdown")
 
 
 @pytest.fixture(autouse=True)
@@ -442,3 +449,72 @@ def test_the_ci_override_names_a_local_image_for_every_service_of_brievie() -> N
     assert ours == set(override)
     for name in ours:
         assert re.search(r"image: brievie/(backend|proxy):\$\{BRIEVIE_CI_TAG:-ci\}", override[name])
+
+
+# --- one container S 13.1 (plan Task 9) ---
+
+
+def test_the_switch_job_moves_both_0_6_0_forms_and_takes_the_printed_way_back() -> None:
+    block = job("one-switch")
+    assert "from: [two-0.6.0, nine-service]" in block
+    assert "docker pull ghcr.io/stijnvandepol/brievie:0.6.0" in block
+    assert "as-version.py 0.7.0" in block
+    assert "refused:jump_too_large" in block
+    assert "failed:migrate" in block
+    moving = block.rsplit("- name: Stop", 1)[0]
+    assert "--volumes" not in moving
+    back = block[block.index("Take that way back") :]
+    assert back.index("database --release") < back.index("restore_install pre-update-0.7.0")
+    assert "ownership --legacy" in back
+    assert "BRIEVIE_BACKUP_DIR=update-backup $OLD --profile admin run --rm admin" in back
+    for needle in (
+        "no-database-process",
+        "brievie: one container",
+        "secrets-(postgres|api|keeper|init|intake)",
+        '"999:999 700"',
+        'Peer authentication failed for user "root"',
+        ".github/scripts/restore-check.sh",
+        "Was je vorige bestand het bestand met negen diensten",
+    ):
+        assert needle in block, needle
+
+
+def test_the_orphan_job_refuses_beside_the_old_postgres_which_then_stops_on_the_claim() -> None:
+    block = job("one-orphan")
+    assert "refused:old_database_running" in block
+    assert "no-database-process" in block
+    assert block.index("refused:old_database_running") < block.index("$OLD stop postgres")
+    assert 'docker start "$OLDPG"' in block
+    assert "FATAL" in block
+    assert "/etc/brievie/postgres/claimed" in block
+
+
+def test_the_adopt_job_refuses_without_keys_and_without_the_version() -> None:
+    block = job("one-adopt")
+    assert block.index("refused:data_without_keys") < block.index("import-keys /import/env")
+    assert block.index("import-keys /import/env") < block.index("refused:adopt_needed")
+    assert 'BRIEVIE_ADOPT_VERSION: "0.7.0"' in block
+    assert "pre-adopt-0.7.0" in block
+    assert "--branch v0.6.0" in block
+
+
+def test_the_restart_and_shutdown_jobs_cover_their_rows() -> None:
+    restart = job("one-restart")
+    for needle in ("docker kill", "kill -9", "one-check.sh pollers", "RestartCount", "ci_killed"):
+        assert needle in restart, needle
+    shutdown = job("one-shutdown")
+    for needle in (
+        "received fast shutdown request",
+        "pre-update-0.7.0",
+        "docker.initdb-",
+        "Het herstel is onderbroken",
+        "{{.State.ExitCode}}",
+    ):
+        assert needle in shutdown, needle
+
+
+def test_dast_runs_on_the_one_container_stack() -> None:
+    block = CI.split("\n  dast:\n", 1)[1].split("\n  # ", 1)[0]
+    assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
+    assert "init-env.sh" not in block
+    assert "deploy/docker-compose.yml" not in block.replace("deploy/brievie/docker-compose.yml", "")
