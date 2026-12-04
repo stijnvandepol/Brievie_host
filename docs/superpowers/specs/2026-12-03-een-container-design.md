@@ -774,7 +774,9 @@ docker compose exec brievie brievie-manage reset_password --email <adres>
   can, through peer authentication as that process's role, and no more.
 - `restore_install`, `import-keys`, `ownership` and `database --release` stay one-offs with
   Brievie stopped (S 10): they replace data or keys under a running server's feet.
-- Output goes to the terminal; nothing is logged but the command name and the exit code.
+- Output goes to the terminal; the container's log gets one line per call with the command
+  name, the process whose identity it borrowed and the exit code (128 + the signal for a
+  command killed by one), never an argument or a value.
 - Tested in `one-stack`: each listed command works on a running server, an unlisted one and a
   call before `ready` are refused, and the process table during the call shows the borrowed
   uid with no capability.
@@ -1275,6 +1277,11 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - **D8**: `log_error_verbosity = terse`, and the CLAUDE.md exception for PostgreSQL's own log
   stays (S 11).
 - **D6**: `apt-archive.postgresql.org` as a second source for the exact PostgreSQL pin (S 4.1).
+- **Task 7, `sweep_storage` runs as `keeper`, not `worker`** (S 10.1): the sweep reads every
+  page path as the back-up role (BYPASSRLS, `row_security = off`), which only the keeper's
+  uid maps to (`pg_ident`); the keeper is in group `data` and can list and remove in the
+  documents tree. Giving the worker, which handles every letter, a role that bypasses RLS
+  would widen the riskiest process. one-stack showed `backup_role_missing` as the worker.
 
 ### 18.3 Builder-check questions answered in the text
 

@@ -2631,6 +2631,8 @@ jobs:
           set -euo pipefail
           docker compose stop brievie
           docker compose run --rm brievie restore_install --replace | tee "$RUNNER_TEMP/replace.log"
+          # The `manage` one-off with its own server while Brievie is stopped (SELFHOST).
+          docker compose run --rm brievie manage backup_status
           docker compose up -d
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/replace.log"
           .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"

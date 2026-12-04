@@ -267,6 +267,10 @@ def way_back(
     no image of that version in two containers: its way back is the old file."""
     label = label or f"pre-update-{image}"
     if layout == ONE:
+        # `installed` is not used here yet: data moved from the nine-service form (0.6.x)
+        # needs that form's restore (`--profile admin run --rm admin ...`), not the two-container
+        # lines `one_way_back` prints. Carried forward to Task 9 (the nine-service leg of
+        # `one-switch`): print both, or record the previous form at the move (Task 7 review).
         return one_way_back(label)
     first = Version.parse(gate.FIRST_TWO_CONTAINER_VERSION)
     if layout == LAYOUT_TWO and installed is not None and installed < first:

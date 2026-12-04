@@ -2191,6 +2191,10 @@ msgid "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is ni
 msgstr "Brievie is still running. Stop it first: docker compose stop brievie. Nothing has changed."
 
 #: apps/installer/init_secrets.py
+msgid "Het herstel is onderbroken en is niet af. Start Brievie nog niet. Typ hetzelfde herstelcommando opnieuw en wacht tot het herstel gelukt is. Start Brievie pas daarna weer: docker compose up -d."
+msgstr "The restore was interrupted and is not complete. Do not start Brievie yet. Type the same restore command again and wait until the restore has succeeded. Only then start Brievie again: docker compose up -d."
+
+#: apps/installer/init_secrets.py
 msgid "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele project en verwijder de container 'postgres' (docker compose up -d --remove-orphans, of verwijder hem in Container Manager). Is hij geforceerd gestopt, start dan het oude bestand eenmaal en stop het weer. Er is niets veranderd."
 msgstr "An old PostgreSQL container is still running or was not stopped cleanly. Stop the whole project and remove the container 'postgres' (docker compose up -d --remove-orphans, or delete it in Container Manager). If it was stopped by force, start the old file once and stop it again. Nothing has changed."
 

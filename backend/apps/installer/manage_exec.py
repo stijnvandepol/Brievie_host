@@ -54,6 +54,8 @@ NOT_READY = "brievie_not_ready"
 NOT_LISTED = "command_not_listed"
 # A child that could not become the process: it never execs the command.
 NOT_BECOME = entry.NOT_PREPARED
+# The exit code of a command killed by a signal is this plus the signal's number.
+SIGNALLED = 128
 # Where the container's log is: what PID 1 (the supervisor) writes goes to `docker logs`.
 CONTAINER_LOG = Path("/proc/1/fd/2")
 
@@ -175,5 +177,9 @@ def main(argv: Sequence[str], state: Path = STATE, steps: Steps | None = None) -
         steps.drop_capabilities(frozenset())
 
     code = steps.spawn([oneoff.PYTHON, oneoff.MANAGE, *argv], dict(environment), become)
+    if code < 0:
+        # Killed by a signal (`waitstatus_to_exitcode` gives -<signal>): as a shell says it,
+        # 130 for a Ctrl-C, never `sys.exit(-2)` (254).
+        code = SIGNALLED + -code
     steps.log(f"brievie-manage: {name} as {process}, exit {code}")
     return code

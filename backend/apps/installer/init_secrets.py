@@ -168,6 +168,13 @@ REASONS = {
     "database_in_use_oneoff": gettext_lazy(
         "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
     ),
+    # A restore stopped during its command (a Ctrl-C or `docker stop`): the data is half
+    # restored, so it must run again before Brievie starts (one container S 10).
+    "restore_interrupted": gettext_lazy(
+        "Het herstel is onderbroken en is niet af. Start Brievie nog niet. Typ hetzelfde "
+        "herstelcommando opnieuw en wacht tot het herstel gelukt is. Start Brievie pas daarna "
+        "weer: docker compose up -d."
+    ),
     "old_database_running": gettext_lazy(
         "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele "
         "project en verwijder de container 'postgres' (docker compose up -d "

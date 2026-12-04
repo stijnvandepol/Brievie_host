@@ -1399,6 +1399,11 @@ class StartProgress:
     server: bool = False
     # The check froze the database for the back-up, and the back-up has not ended yet.
     frozen: bool = False
+    # A one-off: its word (`restore_install`, `manage`, ...), for what a stop says; empty for
+    # the start of the container.
+    one_off: str = ""
+    # The one-off's command was started (a stop before it changed nothing of the data).
+    ran: bool = False
 
 
 def after_keys(
@@ -1808,7 +1813,16 @@ def undo_start_step(environ: Mapping[str, str], steps: "Steps", progress: StartP
         except Exception as error:  # noqa: BLE001 - reported by type
             name = type(error).__name__
             print(f"brievie entry: the database not stopped ({name})", file=sys.stderr)
-    print("brievie entry: stopped during the start; no PostgreSQL left running", file=sys.stderr)
+    if progress.one_off:
+        print(
+            f"brievie entry: the one-off {progress.one_off} was stopped; "
+            "no PostgreSQL left running",
+            file=sys.stderr,
+        )
+    else:
+        print(
+            "brievie entry: stopped during the start; no PostgreSQL left running", file=sys.stderr
+        )
 
 
 def _database_errors() -> tuple[type["DatabaseServerError"], type[OSError]]:
@@ -1970,6 +1984,7 @@ def _with_database(
                 print(f"brievie entry: the database did not start ({name})", file=sys.stderr)
             _stop_server(steps, progress)
             return None
+        progress.ran = True
         result = steps.run_command(command.argv, oneoff.environment(environ))
     except BaseException:
         # An error of entry, or a stop signal (whose handler stopped the server already).
@@ -2010,7 +2025,13 @@ def one_off(
     if command.database == oneoff.DATABASE_NONE:
         code = steps.run_command(command.argv, oneoff.environment(environ))
     else:
-        found = _with_database(command, environ, steps, progress or StartProgress())
+        progress = progress or StartProgress()
+        try:
+            found = _with_database(command, environ, steps, progress)
+        except StopRequested:
+            if command.settle == oneoff.SETTLE_ALL and progress.ran:
+                _after_a_stopped_restore(environ, steps)
+            raise
         if found is None:
             return 1
         code = found
@@ -2020,6 +2041,18 @@ def one_off(
     if not settle() and code == 0:
         return 1
     return code
+
+
+def _after_a_stopped_restore(environ: Mapping[str, str], steps: Steps) -> None:
+    """A restore stopped during its command, with its server already down (a later signal is
+    ignored): every tree gets its owners (the restore sets them per step; a stop between a
+    write and that step would leave the next start a root it skips), then the sentence that
+    the restore must run again before `up -d`. The marker waits for that run or a start."""
+    try:
+        steps.ownership_all()
+    except Exception as error:  # noqa: BLE001 - reported by type; the sentence still follows
+        print(f"brievie entry: the owners not set ({type(error).__name__})", file=sys.stderr)
+    steps.say("restore_interrupted", environ)
 
 
 # The exit code of a one-off stopped by a signal (as a shell reports a SIGINT): never 0, an
@@ -2067,7 +2100,8 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
         except oneoff.OneOffError as error:
             print(str(error), file=sys.stderr)
             return 2
-    progress = StartProgress()
+    # A one-off's word only (from the closed list), never an argument.
+    progress = StartProgress(one_off=argv[0] if command is not None else "")
     # A start and a one-off alike: a SIGTERM (`docker stop`) or a SIGINT (Ctrl-C) ends the
     # running child and stops the start-step server (plan Task 7).
     steps.stop_signals(lambda: undo_start_step(environ, steps, progress))
