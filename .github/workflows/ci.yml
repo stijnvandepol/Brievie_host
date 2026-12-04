@@ -731,7 +731,7 @@ jobs:
       - name: The log holds no planted search term or address and no control-socket error; the facts are on the status page
         run: |
           set -euo pipefail
-          .github/scripts/one-check.sh quiet "$($COMPOSE ps -q brievie)"
+          .github/scripts/one-check.sh quiet "$($COMPOSE ps -q brievie)" "$RUNNER_TEMP/jar"
           .github/scripts/one-check.sh facts "$($COMPOSE ps -q brievie)" "$RUNNER_TEMP/jar"
       - name: The process table, the keys and environments per process, the parser, a stop and a second start (postgres last)
         run: .github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"
