@@ -1196,7 +1196,7 @@ owners() {
   owners_start "$image"
   wait_state two-owners ready
   last=$(docker logs two-owners 2>&1 | grep -F "brievie entry: ownership:" | tail -n 1 || true)
-  [ "$last" = "brievie entry: ownership: 0 changed, 6 volumes already right, 0 left alone" ] ||
+  [ "$last" = "brievie entry: ownership: 0 changed, 7 volumes already right, 0 left alone" ] ||
     fail "two-owners: a third start changed something: $last"
   owners_expect "$image" done
   echo "two-owners: re-owned, a stopped pass finished by the next start, the third a no-op"
