@@ -1781,18 +1781,25 @@ jobs:
             --tag brievie/brievie:ci .
           # Refused by the gate: the same image whose release asks for at least 0.6.1.
           jq '.min_upgrade_from = "0.6.1"' deploy/release.json > "$RUNNER_TEMP/derived/release.json"
-          # Broken: the same image with one more migration, which fails.
+          # Broken: the same image with two more migrations, one applied, then one that
+          # fails (half migrated: the way back of S 8.3 is printed, as update-releases.py).
+          printf '%s\n' \
+            'from django.db import migrations' '' '' \
+            'class Migration(migrations.Migration):' \
+            '    dependencies = [("updates", "0002_installedversion")]' \
+            '    operations = [migrations.RunPython(migrations.RunPython.noop, migrations.RunPython.noop)]' \
+            > "$RUNNER_TEMP/derived/0003_ci_ok.py"
           printf '%s\n' \
             'from django.db import migrations' '' '' \
             'def fail(apps, schema_editor):' \
             '    raise RuntimeError("This release fails its migration on purpose.")' '' '' \
             'class Migration(migrations.Migration):' \
-            '    dependencies = [("updates", "0002_installedversion")]' \
+            '    dependencies = [("updates", "0003_ci_ok")]' \
             '    operations = [migrations.RunPython(fail, migrations.RunPython.noop)]' \
-            > "$RUNNER_TEMP/derived/0003_ci_fails.py"
+            > "$RUNNER_TEMP/derived/0004_ci_fails.py"
           printf 'FROM brievie/brievie:ci\nCOPY release.json /app/release.json\n' |
             docker build --tag brievie/brievie:refuse --file - "$RUNNER_TEMP/derived"
-          printf 'FROM brievie/brievie:ci\nCOPY 0003_ci_fails.py /app/apps/updates/migrations/0003_ci_fails.py\n' |
+          printf 'FROM brievie/brievie:ci\nCOPY 0003_ci_ok.py 0004_ci_fails.py /app/apps/updates/migrations/\n' |
             docker build --tag brievie/brievie:broken --file - "$RUNNER_TEMP/derived"
       - name: The 0.6.0 form starts and is seeded
         run: |
@@ -2004,13 +2011,14 @@ jobs:
           docker start "$OLDPG" > /dev/null
           found=""
           for _ in $(seq 1 30); do
-            if docker logs "$OLDPG" 2>&1 | grep -F FATAL | grep -qF '/etc/brievie/postgres/claimed'; then
+            if docker logs "$OLDPG" 2>&1 | grep -qF 'could not open configuration file "/etc/brievie/postgres/claimed"' &&
+              docker logs "$OLDPG" 2>&1 | grep -qF 'FATAL:  configuration file'; then
               found=yes
               break
             fi
             sleep 2
           done
-          docker logs "$OLDPG" 2>&1 | grep -F FATAL | tail -n 3
+          docker logs "$OLDPG" 2>&1 | grep -E 'FATAL|claimed' | tail -n 3
           test "$found" = yes
           docker stop "$OLDPG" > /dev/null
           container=$($NEW ps -q brievie)
