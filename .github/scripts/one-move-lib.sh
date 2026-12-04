@@ -14,13 +14,20 @@ new_file() {
 }
 
 # Every file of the project's volumes with owner, mode and size (PGDATA's cluster aside: a
-# refusal of the check phase runs the server, S 6.2), to compare before and after.
+# refusal of the check phase runs the server, S 6.2), to compare before and after. The lock
+# file is left out: it is the one write before the gate (S 6.2, made when missing). From the
+# nine-service form the key step (2C S 7.3, before the gate) gives the vault to root and
+# makes update-backup its own: there only names and sizes are compared (Task 9 report).
 volumes_list() {
-  local v
+  local v format
   for v in $(docker volume ls -q --filter label=com.docker.compose.project=brievie | sort); do
     echo "== $v"
+    format='%P %u:%g %m %s\n'
+    if [ "${FROM:-}" = nine-service ] && { [ "$v" = brievie_secrets ] || [ "$v" = brievie_update-backup ]; }; then
+      format='%P %s\n'
+    fi
     docker run --rm --user 0 --network none -v "$v:/v:ro" --entrypoint find brievie/backend:ci \
-      /v -path /v/18/docker -prune -o -printf '%P %u:%g %m %s\n' | sort
+      /v -path /v/18/docker -prune -o ! -path /v/brievie.lock -printf "$format" | sort
   done
 }
 

@@ -1633,9 +1633,9 @@ class _Server(Protocol):
 
 class StartStepDatabase:
     """The start-step server of `entry` (one container S 6.1): `lock` takes the volume's lock,
-    `start` removes an interrupted `initdb`, makes the cluster on an empty volume, writes the
-    marker of a cluster (`database_server.write_marker`; also for a cluster it finds, so a
-    volume of before the marker gets it on its first good start) and starts the server with
+    `start` removes an interrupted `initdb`, makes the cluster on an empty volume and writes its
+    marker (`database_server.write_marker`; a cluster it finds gets the marker in
+    `claim_step`, after the gate, so a refusal writes nothing) and starts the server with
     that lock; `stop` undoes whatever of it there is (a fast shutdown, or only the lock), and
     a second call does nothing. The paths, `initdb`, the marker's owner and the server are
     arguments for the tests; the defaults are the image's."""
@@ -1680,13 +1680,15 @@ class StartStepDatabase:
                 database_server.initdb(self._pgroot, run_as_postgres)
             else:
                 self._initdb(self._pgroot)
-        owner = self._marker_owner or database_server.MARKER_OWNER
-        try:
-            database_server.write_marker(self._config, owner=owner)
-        except (BackupError, OSError):
-            # Without it, a later empty volume would look like a fresh install.
-            print(marker_sentence(), file=sys.stderr)
-            raise database_server.DatabaseStartError("database") from None
+            # A cluster it found gets its marker after the gate (`claim_step`): the only
+            # write before the gate is the lock file (S 6.2; Task 9, job one-orphan).
+            owner = self._marker_owner or database_server.MARKER_OWNER
+            try:
+                database_server.write_marker(self._config, owner=owner)
+            except (BackupError, OSError):
+                # Without it, a later empty volume would look like a fresh install.
+                print(marker_sentence(), file=sys.stderr)
+                raise database_server.DatabaseStartError("database") from None
         descriptor, self._lock = self._lock, None
         # Known before it starts, so a stop signal while it waits stops it.
         if self._server_factory is None:
@@ -1708,9 +1710,13 @@ START_STEP_DATABASE = StartStepDatabase()
 
 
 def claim_step() -> None:
+    """After the gate, the back-up and the ownership pass: the claim line, then the marker of
+    a cluster that had none (a volume of 0.6.0, or of before the marker). An `OSError` is
+    `failed:claim`."""
     from apps.installer import database_server
 
     database_server.write_claim(database_server.PGDATA)
+    mark_cluster()
 
 
 def mark_cluster(

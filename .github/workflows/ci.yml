@@ -1396,14 +1396,9 @@ jobs:
           $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/jump.log"
           grep -q 'niet in één keer' "$RUNNER_TEMP/jump.log"
           grep -q 'Er is niets veranderd' "$RUNNER_TEMP/jump.log"
-          # Docker's own verdict, from the image's HEALTHCHECK (20 tries after 30 s).
-          health=""
-          for _ in $(seq 1 60); do
-            health=$(docker inspect --format '{{.State.Health.Status}}' "$container")
-            [ "$health" = unhealthy ] && break
-            sleep 5
-          done
-          test "$health" = unhealthy
+          # Docker's own verdict, from the image's HEALTHCHECK: never healthy (one-check.sh
+          # idle asserts the health command fails; Docker may still say `starting`).
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$container")" != healthy
           test "$(docker inspect --format '{{.RestartCount}}' "$container")" = 0
           # Nothing holds the supervisor up: a stop of the idle container is quick.
           start=$(date +%s)
@@ -2075,6 +2070,10 @@ jobs:
             grep '^{"token"' > "$RUNNER_TEMP/seed.json"
           echo "::add-mask::$(jq -r .token "$RUNNER_TEMP/seed.json")"
           test "$(jq '.workspaces | length' "$RUNNER_TEMP/seed.json")" = 2
+          # S 8.2 step 1: a back-up of today to the person's folder (the adoption's own
+          # back-up goes there too).
+          ./brievie backup --init --allow-same-disk
+          ./brievie backup
           ./brievie stop
           test -z "$($WRAPPER ps -aq)"
       - name: The image of this commit as 0.7.0, and the person's file with the back-up folder

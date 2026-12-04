@@ -2284,11 +2284,24 @@ def test_a_cluster_of_before_the_marker_gets_it_on_its_first_good_start(tmp_path
 
     _run_start(_start_step(tmp_path, no_initdb))
     marker = tmp_path / "config" / database_server.MARKER
+    # Not before the gate: a refused start leaves the volume as it was (S 6.2, one-orphan).
+    assert not marker.exists()
+    entry.mark_cluster(pgroot=tmp_path / "pg", config=tmp_path / "config", owner=OWNER)
     assert marker.read_text() == "18\n"
     assert stat.S_IMODE(marker.lstat().st_mode) == 0o400
     assert [p.name for p in (tmp_path / "config").iterdir() if p.name.startswith(".")] == []
-    _run_start(_start_step(tmp_path, no_initdb))  # there already: left as it is
-    assert marker.read_text() == "18\n"
+    entry.mark_cluster(pgroot=tmp_path / "pg", config=tmp_path / "config", owner=OWNER)
+    assert marker.read_text() == "18\n"  # there already: left as it is
+
+
+def test_the_claim_step_writes_the_claim_then_the_marker(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    calls: list[str] = []
+    monkeypatch.setattr(database_server, "write_claim", lambda _path: calls.append("claim"))
+    monkeypatch.setattr(entry, "mark_cluster", lambda: calls.append("marker"))
+    entry.claim_step()
+    assert calls == ["claim", "marker"]
 
 
 def test_a_marker_that_cannot_be_written_stops_the_start(
