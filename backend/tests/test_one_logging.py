@@ -46,3 +46,12 @@ def test_privacy_says_which_messages_may_still_quote_a_value() -> None:
         "PostgreSQL's own log can hold a failing statement"
         in (REPOSITORY / "CLAUDE.md").read_text()
     )
+
+
+def test_the_one_line_that_stays_is_named_in_privacy() -> None:
+    text = (REPOSITORY / "docs" / "PRIVACY.md").read_text()
+    assert "procrastinate_jobs_queueing_lock_idx_v1" in text
+    # The check lets exactly that constraint's ERROR through, and the log check exists.
+    script = (REPOSITORY / ".github" / "scripts" / "one-check.sh").read_text()
+    assert "procrastinate_jobs_queueing_lock_idx_v1" in script
+    assert "Control server error" in script

@@ -17,6 +17,10 @@
 #   one-check.sh stack <container>   the database (S 5, S 16.2: no TCP, the socket for group db,
 #                                    peer per uid, capabilities, modes) and the documents tree
 #                                    shared by its writers and the keeper, closed to Caddy/parser
+#   one-check.sh quiet <container>   plan T8: the log holds no planted search term or address, no
+#                                    control-socket error, no ERROR but the queueing lock's
+#   one-check.sh facts <container> <jar>  plan T8: flags/postgres-version and the status page's
+#                                    postgres_version
 #   one-check.sh scan <container>    plan T6: only intake reads the scan share (SCAN_GID)
 #   one-check.sh proof <container>   runs on the real services since T6 (job two-stack): the
 #                                    probes of T1 are gone
@@ -1430,6 +1434,88 @@ print("the database: no TCP, the socket for group db only, peer per uid, no capa
 PY
 }
 
+# Task 8 (one container S 11, S 9.3): the container's one log is quiet. After a failing search
+# and a unique violation made on the database (planted term and e-mail address), neither value
+# is in any line of `docker logs`; gunicorn has no control-socket error; and the only ERROR
+# line PostgreSQL may write is the unique index of a queueing lock (Procrastinate, ruling of
+# the Task 8 review: the locks stay, the line is named in docs/PRIVACY.md). Also: the check
+# phase's facts reached the flags (`postgres-version`).
+PLANTED_TERM="planted-search-term-7f3a91"
+PLANTED_ADDRESS="planted-7f3a91@example.test"
+QUEUEING_LOCK_CONSTRAINT="procrastinate_jobs_queueing_lock_idx_v1"
+
+quiet_logs() {
+  local container=$1 log
+  # A search that fails (the statement is cancelled by a timeout, the term only in its text)
+  # and a unique violation (the address would be in its DETAIL line). psql's own answer is
+  # read here and thrown away: the point is what the SERVER writes to its log.
+  docker exec -i -e "TERM_VALUE=$PLANTED_TERM" -e "ADDRESS_VALUE=$PLANTED_ADDRESS" "$container" \
+    /opt/venv/bin/python -I - <<'PY' || fail "the planted failures could not be made"
+import os
+import subprocess
+
+PSQL = "/usr/lib/postgresql/18/bin/psql"
+
+
+def run(sql: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(
+        [PSQL, "-h", "/run/postgresql", "-U", "brievie_app", "-d", "brievie", "-Atq", "-c", sql],
+        env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True, timeout=60, check=False,
+    )
+
+
+term, address = os.environ["TERM_VALUE"], os.environ["ADDRESS_VALUE"]
+slow = run(
+    "set statement_timeout = 200; "
+    f"select pg_sleep(5) from generate_series(1, 1) where '{term}' = '{term}'"
+)
+assert slow.returncode != 0, "the search did not fail"
+unique = run(
+    "create temp table planted (email text unique); "
+    f"insert into planted values ('{address}'); insert into planted values ('{address}')"
+)
+assert unique.returncode != 0, "the unique violation did not happen"
+PY
+  sleep 2
+  log=$(docker logs "$container" 2>&1)
+  if printf '%s\n' "$log" | grep -F -e "$PLANTED_TERM" -e "$PLANTED_ADDRESS" >/dev/null; then
+    fail "a planted search term or e-mail address is in the container log"
+  fi
+  if printf '%s\n' "$log" | grep -F "Control server error" >/dev/null; then
+    fail "the container log holds a gunicorn \"Control server error\" line"
+  fi
+  # Every ERROR of PostgreSQL: the two made above (cancelled statement, the temporary table's
+  # key) and the queueing lock's index are the only ones allowed.
+  local others
+  others=$(printf '%s\n' "$log" | grep -E '^postgres .*ERROR:' |
+    grep -v -e "canceling statement due to statement timeout" \
+      -e 'violates unique constraint "planted_email_key"' \
+      -e "violates unique constraint \"$QUEUEING_LOCK_CONSTRAINT\"" || true)
+  if [ -n "$others" ]; then
+    echo "$others" | head -n 20 >&2
+    fail "PostgreSQL logged an ERROR line that is not allowed"
+  fi
+  echo "the log: no planted value, no control-socket error, no ERROR but the queueing lock's"
+}
+
+# The check phase's facts reach the status page (S 9.3): the flag entry publishes, and the
+# server admin's answer (the cookie jar of the recovery-sheet step) lists the code.
+facts() {
+  local container=$1 jar=${2:?cookie jar} version answer
+  version=$(docker exec "$container" cat /run/brievie/flags/postgres-version) ||
+    fail "flags/postgres-version is not there"
+  case "$version" in 18.[0-9]*) ;; *) fail "flags/postgres-version is not 18.N" ;; esac
+  answer=$(curl --fail --silent --show-error --insecure --cookie "$jar" \
+    https://localhost/api/v1/server/external-access)
+  printf '%s' "$answer" | python3 -c '
+import json, sys
+checks = json.load(sys.stdin)["checks"]
+found = [c for c in checks if c["code"] == "postgres_version"]
+assert found and found[0]["value"].startswith("18."), checks
+print("the status page lists postgres_version", found[0]["value"])
+' || fail "the status endpoint does not list postgres_version"
+}
+
 stack() {
   local container=$1
   database "$container"
@@ -1862,6 +1948,8 @@ case "${1:-}" in
   healthy) wait_healthy "${2:?container name}" ;;
   proof) proof "${2:?container name}" ;;
   stack) stack "${2:?container name}" ;;
+  quiet) quiet_logs "${2:?container name}" ;;
+  facts) facts "${2:?container name}" "${3:?cookie jar}" ;;
   scan) scan "${2:?container name}" ;;
   keys) keys "${2:?container name}" ;;
   parser) parser "${2:?container name}" ;;
@@ -1871,5 +1959,5 @@ case "${1:-}" in
   no-database-process) no_database_process "${2:?container name}" ;;
   image-postgres) image_postgres "${2:?image}" ;;
   image-size) image_size "${2:?label}" "${3:?base image}" "${4:?image}" ;;
-  *) fail "usage: one-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image> | idle <container> <state> | image-postgres <image> | image-size <label> <base> <image>" ;;
+  *) fail "usage: one-check.sh proof|keys|parser|stack|quiet|facts|scan <container> | refusals|owners <image> | idle <container> <state> | image-postgres <image> | image-size <label> <base> <image>" ;;
 esac

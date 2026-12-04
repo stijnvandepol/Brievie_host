@@ -318,7 +318,10 @@ for it; see the table above.
   example `invalid input syntax for type uuid: "..."` or `syntax error in tsquery: "..."`.
   Brievie itself never puts a search term in a message it writes, and the `one-stack` check
   plants a term and an address and looks for them in the log, but nothing promises that every
-  message of PostgreSQL is free of a value. Treat this log like the
+  message of PostgreSQL is free of a value. One line is expected and quiet: when a periodic
+  job is queued while the same job still waits, PostgreSQL logs `duplicate key value violates
+  unique constraint "procrastinate_jobs_queueing_lock_idx_v1"` (the job queue's own lock, which
+  keeps jobs from piling up; the line holds a constraint name and no value). Treat this log like the
   database itself: it is the server owner's, it is not sent anywhere, and Container Manager's
   Log tab shows the same lines.
 - **A BSN is taken out.** A BSN in the term, also written with other separators (a slash,
