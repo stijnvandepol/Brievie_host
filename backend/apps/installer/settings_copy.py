@@ -38,6 +38,8 @@ def settings_copy_text(environ: Mapping[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
+# Entry writes "1" or "0"; a copy of the nine-service form may say "true" (compose's own word).
+_ON = frozenset({"1", "true"})
 _LINE = re.compile(r"([A-Z][A-Z0-9_]{0,63})=([^\s#]{0,256})")
 
 
@@ -70,5 +72,5 @@ def changes_since(
     after = now.get("BRIEVIE_HTTPS_PORT", "")
     return Changes(
         https_port=bool(before) and bool(after) and before != after,
-        backup_folder=old.get("BRIEVIE_BACKUP_DIR_SET", "") == "1" and not backup_mounted,
+        backup_folder=old.get("BRIEVIE_BACKUP_DIR_SET", "").lower() in _ON and not backup_mounted,
     )

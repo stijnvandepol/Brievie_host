@@ -1,0 +1,32 @@
+"""Whether this server reads letters at all (owner decision E1).
+
+In the one-container form the parser refuses to run where the kernel has no filter for it (a
+Synology): the server starts, letters are kept, and none is read. Every member is told, not
+only the server admin, so a letter that stays "being read" has a reason. Reads the parser's
+own word (`apps.parser.client.state`); other forms say nothing."""
+
+import os
+
+from django.utils.translation import gettext as _
+
+from apps.common.layout import ONE
+
+
+def reading_unavailable() -> bool:
+    if os.environ.get("BRIEVIE_LAYOUT", "") != ONE:
+        return False
+    from apps import parser
+    from apps.parser import client
+
+    return client.state() == parser.UNAVAILABLE
+
+
+def reading_unavailable_reason() -> str:
+    """The Dutch sentence (or English, by the caller's language) for the banner; "" when
+    reading works."""
+    if not reading_unavailable():
+        return ""
+    return _(
+        "Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, "
+        "zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
+    )

@@ -1338,6 +1338,10 @@ msgstr "Brieven in de prullenbak worden na {days} dagen voorgoed gewist. Tot die
 msgid "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser."
 msgstr "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser."
 
+#: src/components/reading-notice.tsx
+msgid "Brieven lezen is op deze server niet beschikbaar."
+msgstr "Brieven lezen is op deze server niet beschikbaar."
+
 #: src/routes/server-external-access.tsx
 msgid "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
 msgstr "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
@@ -4695,6 +4699,10 @@ msgstr "Tekst van het document"
 #: src/components/sign-in-code.tsx
 msgid "Telefoon kwijt? Gebruik een herstelcode."
 msgstr "Telefoon kwijt? Gebruik een herstelcode."
+
+#: src/routes/server-external-access.tsx
+msgid "Ter info"
+msgstr "Ter info"
 
 #: src/components/task-wait.tsx
 msgid "termijn was {term}"

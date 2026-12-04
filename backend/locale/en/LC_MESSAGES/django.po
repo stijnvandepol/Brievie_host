@@ -17,6 +17,10 @@ msgstr "Only the app"
 msgid "Koppel de app thuis of via VPN. Daarna werkt hij ook via dit adres."
 msgstr "Pair the app at home or through a VPN. After that it also works at this address."
 
+#: apps/access/reading.py
+msgid "Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
+msgstr "This server does not allow the shield around reading (the kernel lacks the filter, as on a Synology). New mail is kept, but not read."
+
 #: apps/accounts/account_state.py
 msgid "Er is altijd minstens één serverbeheerder nodig. Dit account kan daarom niet weg."
 msgstr "There must always be at least one server admin. That is why this account cannot be removed."

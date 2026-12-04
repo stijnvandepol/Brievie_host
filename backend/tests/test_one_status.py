@@ -253,7 +253,7 @@ def test_the_old_postgres_secret_volume_may_exist_after_a_move_from_0_6(flags: P
     assert "secrets_postgres_may_exist" in codes(history=["0.6.2"])
     assert "secrets_postgres_may_exist" not in codes(history=[])
     assert "secrets_postgres_may_exist" not in codes(history=["0.7.0", "0.7.1"])
-    assert status.CHECK_LEVELS["secrets_postgres_may_exist"] == "warning"
+    assert status.CHECK_LEVELS["secrets_postgres_may_exist"] == "info"
 
 
 # --- reading is unavailable (owner decision E1) --------------------------------------------
@@ -283,3 +283,13 @@ def test_every_new_code_is_in_the_closed_list() -> None:
         "reading_unavailable",
     ):
         assert code in status.CHECK_CODES
+
+
+def test_nothing_changed_says_nothing_and_loads_no_translation() -> None:
+    assert entry.changes_sentences(settings_copy.Changes()) == []
+
+
+def test_the_nine_service_word_for_a_mounted_folder_counts_too() -> None:
+    old = settings_copy.parse_settings_copy("BRIEVIE_BACKUP_DIR_SET=true\n")
+    assert settings_copy.changes_since(old, {}, backup_mounted=False).backup_folder is True
+    assert settings_copy.changes_since(old, {}, backup_mounted=True).backup_folder is False

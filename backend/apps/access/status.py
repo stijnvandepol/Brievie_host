@@ -45,7 +45,7 @@ FIRST_ONE_CONTAINER_VERSION = "0.7.0"
 # Where `entry` publishes its flags (`apps.installer.admin_flags`); a test points it elsewhere.
 FLAGS_DIR = legacy_keys.FLAGS
 
-Level = Literal["ok", "warning", "problem"]
+Level = Literal["ok", "info", "warning", "problem"]
 Kind = Literal["home", "vpn", "public"]
 Certificate = Literal["private_ca", "public"]
 
@@ -85,7 +85,7 @@ CHECK_LEVELS: dict[str, Level] = {
     "backup_folder_gone": "warning",
     "collation_differs": "warning",
     "postgres_version": "ok",
-    "secrets_postgres_may_exist": "warning",
+    "secrets_postgres_may_exist": "info",
     "reading_unavailable": "problem",
 }
 CHECK_CODES: tuple[str, ...] = tuple(CHECK_LEVELS)

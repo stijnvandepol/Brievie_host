@@ -21,12 +21,14 @@ const DOCS_URL = {
 
 const LEVEL_INTENT: Record<string, Intent> = {
   ok: "success",
+  info: "info",
   warning: "warning",
   problem: "error",
 };
 
 function levelLabel(level: string): string {
   if (level === "ok") return t`In orde`;
+  if (level === "info") return t`Ter info`;
   if (level === "warning") return t`Let op`;
   return t`Probleem`;
 }

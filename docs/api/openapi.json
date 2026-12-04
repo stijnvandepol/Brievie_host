@@ -6178,6 +6178,16 @@
           "name": {
             "title": "Name",
             "type": "string"
+          },
+          "reading_available": {
+            "default": true,
+            "title": "Reading Available",
+            "type": "boolean"
+          },
+          "reading_unavailable_reason": {
+            "default": "",
+            "title": "Reading Unavailable Reason",
+            "type": "string"
           }
         },
         "required": [

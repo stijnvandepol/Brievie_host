@@ -697,6 +697,8 @@ def _read_old_copy(directory: Path) -> dict[str, str]:
 def changes_sentences(changes: settings_copy.Changes) -> list[str]:
     """The Dutch sentences a start says once for what differs from the last (owner decision
     E6); the status page says it too, with the paired devices counted."""
+    if not (changes.https_port or changes.backup_folder):
+        return []
     from django.utils.translation import gettext
 
     from apps.installer import init_secrets  # Django, only to print these sentences
