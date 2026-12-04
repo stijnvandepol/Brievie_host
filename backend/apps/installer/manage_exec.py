@@ -37,14 +37,17 @@ from apps.installer.state import READY
 
 STATE = entry.STATE
 
-# One container S 10.1: the command and the process whose identity it borrows.
+# One container S 10.1: the command and the process whose identity it borrows. The sweep is the
+# keeper's: it reads every page path as the back-up role (BYPASSRLS, `apps.backup.sweep`),
+# which only the keeper's uid maps to, and the keeper is in group `data` (the documents tree).
+# Giving the worker, which handles every letter, a role that bypasses RLS would be worse.
 COMMANDS: dict[str, str] = {
     "reset_password": "api",
     "set_server_admin": "api",
     "configure_ai": "api",
     "backup_init": "keeper",
     "backup_status": "keeper",
-    "sweep_storage": "worker",
+    "sweep_storage": "keeper",
 }
 
 NOT_READY = "brievie_not_ready"

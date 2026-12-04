@@ -102,13 +102,15 @@ class Fake:
 
 
 def test_the_commands_are_exactly_the_table_of_s_10_1() -> None:
+    # `sweep_storage` reads every page path as the back-up role (BYPASSRLS, sweep.py): only
+    # the keeper's uid maps to it, and the keeper is in group `data` (the documents tree).
     assert manage_exec.COMMANDS == {
         "reset_password": "api",
         "set_server_admin": "api",
         "configure_ai": "api",
         "backup_init": "keeper",
         "backup_status": "keeper",
-        "sweep_storage": "worker",
+        "sweep_storage": "keeper",
     }
 
 

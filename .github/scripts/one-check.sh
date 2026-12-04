@@ -1547,7 +1547,7 @@ brievie_manage() {
   [ -n "$workspace" ] || fail "no workspace to configure"
   docker exec "$container" brievie-manage backup_status >/dev/null || fail "backup_status (keeper)"
   docker exec "$container" brievie-manage backup_init --help >/dev/null || fail "backup_init (keeper)"
-  docker exec "$container" brievie-manage sweep_storage >/dev/null || fail "sweep_storage (worker)"
+  docker exec "$container" brievie-manage sweep_storage >/dev/null || fail "sweep_storage (keeper)"
   docker exec "$container" brievie-manage set_server_admin --email "$MANAGE_EMAIL" >/dev/null ||
     fail "set_server_admin (api)"
   docker exec "$container" brievie-manage configure_ai --workspace "$workspace" --mode off >/dev/null ||

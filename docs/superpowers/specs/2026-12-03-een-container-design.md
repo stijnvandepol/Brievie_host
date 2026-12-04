@@ -765,7 +765,7 @@ docker compose exec brievie brievie-manage reset_password --email <adres>
 |---|---|---|
 | `reset_password`, `set_server_admin`, `configure_ai` | `api` | account and workspace rows, app role |
 | `backup_init`, `backup_status` | `keeper` | the back-up folder and its keys |
-| `sweep_storage` | `worker` | the documents tree (group `data`) |
+| `sweep_storage` | `keeper` | the documents tree (group `data`) and every page path as the back-up role (BYPASSRLS); the worker has no such role |
 
 - It then does what `run-as` does for a service: the process's environment from
   `/run/brievie/env/<process>` (root reads it), the process's uid, gid and groups, its key
