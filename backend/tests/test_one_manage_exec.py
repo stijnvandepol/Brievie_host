@@ -335,3 +335,11 @@ def test_one_stack_runs_brievie_manage_after_the_steps_with_the_cookie_jar() -> 
         'grep -qF "$password"',
     ):
         assert needle in function, needle
+
+
+def test_a_command_killed_by_a_signal_exits_as_a_shell_says_it() -> None:
+    """`run_child` gives -<signal> for a child killed by a signal; brievie-manage exits
+    128 + signal (130 for a Ctrl-C), never `sys.exit(-2)` (254), and logs that code."""
+    fake = Fake(code=-2)
+    assert manage_exec.main(["backup_status"], steps=fake.steps()) == 130
+    assert fake.logged == ["brievie-manage: backup_status as keeper, exit 130"]

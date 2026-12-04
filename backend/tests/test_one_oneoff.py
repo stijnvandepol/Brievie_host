@@ -416,9 +416,67 @@ def test_oneoff_takes_lock_and_stops_server_on_every_path(path: str, code: int) 
     assert calls.index("run") < calls.index("stop_server")
     if path in ("normal", "error"):
         assert calls[-3:] == ["stop_server", "mark_cluster", "ownership_all"]
-    else:
-        # An error or a stop: nothing more after the server is down.
+    elif path == "exception":
+        # An error of entry: nothing more after the server is down.
         assert calls[-1] == "stop_server"
+    else:
+        # A stop of the restore: with the server down, every tree gets its owners (a stop
+        # between restic's write and the restore's own owner step leaves none to the next
+        # start), and the user is told to run the restore again before `up -d`.
+        assert calls[-3:] == ["stop_server", "ownership_all", "say:restore_interrupted"]
+        assert "mark_cluster" not in calls
+
+
+@pytest.mark.parametrize("signal_name", ["SIGTERM", "SIGINT"])
+def test_a_stopped_one_off_says_it_was_stopped_not_the_start(
+    signal_name: str, capsys: pytest.CaptureFixture[str]
+) -> None:
+    recorder = OneOffRecorder()
+
+    def run_command(argv: list[str], environment: dict[str, str]) -> int:
+        recorder.calls.append("run")
+        _raise(getattr(signal, signal_name))
+        return 0
+
+    steps = dataclasses.replace(recorder.steps(), run_command=run_command)
+    assert entry.main(["manage", "check"], ENVIRON, steps) == entry.STOPPED
+    err = capsys.readouterr().err
+    assert "during the start" not in err
+    assert "brievie entry: the one-off manage was stopped; no PostgreSQL left running" in err
+    # Only the restore is told to run again; a stopped manage command settles nothing.
+    assert "say:restore_interrupted" not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("ownership")]
+
+
+def test_a_restore_stopped_before_its_command_changes_no_owner() -> None:
+    """A stop before the command ran (here while the server starts) restored nothing: no
+    owner pass over data the restore never touched, and no sentence about running it again."""
+    recorder = OneOffRecorder()
+    base = recorder.steps()
+
+    def start_server() -> None:
+        recorder.calls.append("start_server")
+        _raise(signal.SIGTERM)
+
+    steps = dataclasses.replace(base, start_server=start_server)
+    assert entry.main(["restore_install", "--replace"], ENVIRON, steps) == entry.STOPPED
+    assert "run" not in recorder.calls
+    assert not [c for c in recorder.calls if c.startswith("ownership")]
+    assert "say:restore_interrupted" not in recorder.calls
+
+
+def test_the_interrupted_restore_has_a_dutch_sentence_with_its_english() -> None:
+    from django.utils import translation
+
+    from apps.installer import init_secrets
+
+    dutch = str(init_secrets.REASONS["restore_interrupted"])
+    assert "docker compose up -d" in dutch
+    assert "opnieuw" in dutch
+    with translation.override("en"):
+        english = str(init_secrets.REASONS["restore_interrupted"])
+    assert english != dutch
+    assert "again" in english
 
 
 def test_a_one_off_installs_the_stop_handler_of_the_start() -> None:

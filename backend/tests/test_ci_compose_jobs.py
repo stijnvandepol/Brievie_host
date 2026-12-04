@@ -248,6 +248,10 @@ def test_the_one_restore_job_restores_both_forms_of_0_6_0_with_the_printed_lines
     # The keeper backs up again by itself; a restore over a running brievie is refused.
     assert "run-as keeper python manage.py backup" in block
     assert "brievie-manage backup_status" in block
+    # The `manage` one-off with its own server, Brievie stopped (SELFHOST's way for it).
+    stopped = block[block.index("Restore over the data with the three lines") :]
+    manage = stopped.index("docker compose run --rm brievie manage backup_status")
+    assert stopped.index("docker compose stop brievie") < manage < stopped.index("up -d")
     assert "draait nog" in block
     assert ".github/scripts/one-check.sh healthy" in block
     assert "two-check.sh" not in block
