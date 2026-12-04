@@ -17,6 +17,10 @@
 #   one-check.sh stack <container>   the database (S 5, S 16.2: no TCP, the socket for group db,
 #                                    peer per uid, capabilities, modes) and the documents tree
 #                                    shared by its writers and the keeper, closed to Caddy/parser
+#   one-check.sh quiet <container> <jar>  plan T8: the log holds no planted search term or address, no
+#                                    control-socket error, no ERROR but the queueing lock's
+#   one-check.sh facts <container> <jar>  plan T8: flags/postgres-version and the status page's
+#                                    postgres_version
 #   one-check.sh scan <container>    plan T6: only intake reads the scan share (SCAN_GID)
 #   one-check.sh manage <container>  plan T7: brievie-manage on the running server (S 10.1)
 #   one-check.sh proof <container>   runs on the real services since T6 (job two-stack): the
@@ -1431,6 +1435,124 @@ print("the database: no TCP, the socket for group db only, peer per uid, no capa
 PY
 }
 
+# Task 8 (one container S 11, S 9.3): the container's one log is quiet. After a failing search
+# and a unique violation made on the database (planted term and e-mail address), neither value
+# is in any line of `docker logs`; gunicorn has no control-socket error; and the only ERROR
+# line PostgreSQL may write is the unique index of a queueing lock (Procrastinate, ruling of
+# the Task 8 review: the locks stay, the line is named in docs/PRIVACY.md). Also: the check
+# phase's facts reached the flags (`postgres-version`).
+PLANTED_TERM="planted-search-term-7f3a91"
+PLANTED_ADDRESS="planted-7f3a91@example.test"
+QUEUEING_LOCK_CONSTRAINT="procrastinate_jobs_queueing_lock_idx_v1"
+
+quiet_logs() {
+  local container=$1 jar=${2:?cookie jar} log pids cancel_pid unique_pid work workspace token status
+  work=$(mktemp -d)
+  # (1) The real app path (review of Task 8, N1): the server admin's session searches for the
+  # planted term through the web API, which is what a member does; the term must then be in no
+  # line of the container's log (Django, gunicorn, PostgreSQL). A copy of the jar, read only.
+  cp "$jar" "$work/jar"
+  workspace=$(curl --fail --silent --show-error --insecure --cookie "$work/jar" \
+    https://localhost/api/v1/workspaces |
+    python3 -c 'import json, sys; print(json.load(sys.stdin)[0]["id"])') ||
+    fail "the workspaces of the admin session could not be listed"
+  token=$(awk '$6 == "csrftoken" { print $7 }' "$work/jar" | tail -n 1)
+  test -n "$token" || fail "no CSRF cookie in the admin session's jar"
+  status=$(curl --silent --show-error --insecure --cookie "$work/jar" --output /dev/null \
+    --write-out '%{http_code}' --request POST --header "X-CSRFToken: $token" \
+    --header 'Content-Type: application/json' --header "Referer: https://localhost/" \
+    --data "{\"q\": \"$PLANTED_TERM\"}" \
+    "https://localhost/api/v1/workspaces/$workspace/documents/search")
+  test "$status" = 200 || fail "the planted search through the app answered $status, not 200"
+  rm -rf "$work"
+  # (2) Two failures made on the database itself, each in a session whose process id is
+  # printed: a cancelled statement that mentions the term, and a unique violation whose DETAIL
+  # would hold the address. psql's own answer is thrown away: the point is what the SERVER
+  # logs. The line of each is looked for by that process id (the positive control: the check
+  # cannot pass because the connection failed).
+  pids=$(docker exec -i -e "TERM_VALUE=$PLANTED_TERM" -e "ADDRESS_VALUE=$PLANTED_ADDRESS" "$container" \
+    /opt/venv/bin/python -I - <<'PY'
+import os
+import re
+import subprocess
+import sys
+
+PSQL = "/usr/lib/postgresql/18/bin/psql"
+term, address = os.environ["TERM_VALUE"], os.environ["ADDRESS_VALUE"]
+
+
+def run(script: str, role: str) -> tuple[int, str]:
+    done = subprocess.run(
+        [PSQL, "-h", "/run/postgresql", "-U", role, "-d", "brievie", "-Atq", "-v", "ON_ERROR_STOP=1", "-f", "-"],
+        input=script, env={"PATH": "/usr/bin:/bin"}, capture_output=True, text=True,
+        timeout=60, check=False,
+    )
+    match = re.match(r"(\d+)\n", done.stdout)
+    if done.returncode == 0 or match is None:
+        sys.exit("a planted failure did not happen as planned")
+    return int(match.group(1)), done.stderr
+
+
+cancel_pid, _ = run(
+    "select pg_backend_pid();\nset statement_timeout = 200;\n"
+    f"select pg_sleep(5) from generate_series(1, 1) where '{term}' = '{term}';\n",
+    "brievie_app",
+)
+# One transaction: the table is made, the second row fails, nothing is kept.
+unique_pid, _ = run(
+    "begin;\nselect pg_backend_pid();\ncreate table planted (email text unique);\n"
+    f"insert into planted values ('{address}');\ninsert into planted values ('{address}');\n",
+    "brievie_owner",
+)
+print(cancel_pid, unique_pid)
+PY
+  ) || fail "the planted failures could not be made"
+  read -r cancel_pid unique_pid <<<"$pids"
+  sleep 2
+  log=$(docker logs "$container" 2>&1)
+  if printf '%s\n' "$log" | grep -F -e "$PLANTED_TERM" -e "$PLANTED_ADDRESS" >/dev/null; then
+    fail "a planted search term or e-mail address is in the container log"
+  fi
+  if printf '%s\n' "$log" | grep -F "Control server error" >/dev/null; then
+    fail "the container log holds a gunicorn \"Control server error\" line"
+  fi
+  # The positive control: the two planted ERROR lines ARE in the log.
+  printf '%s\n' "$log" | grep -E "^postgres .*\[$cancel_pid\] ERROR: +canceling statement due to statement timeout" >/dev/null ||
+    fail "the planted cancelled statement left no ERROR line (is the log read at all?)"
+  printf '%s\n' "$log" | grep -E "^postgres .*\[$unique_pid\] ERROR: +duplicate key value violates unique constraint \"planted_email_key\"" >/dev/null ||
+    fail "the planted unique violation left no ERROR line (is the log read at all?)"
+  # Every other ERROR of PostgreSQL: only the queueing lock's index is allowed. The two
+  # planted ones are told by their process id, not by a bare substring.
+  local others
+  others=$(printf '%s\n' "$log" | grep -E '^postgres .*ERROR:' |
+    grep -v -e "\[$cancel_pid\] ERROR: *canceling statement" \
+      -e "\[$unique_pid\] ERROR: *duplicate key value violates unique constraint \"planted_email_key\"" \
+      -e "violates unique constraint \"$QUEUEING_LOCK_CONSTRAINT\"" || true)
+  if [ -n "$others" ]; then
+    echo "$others" | head -n 20 >&2
+    fail "PostgreSQL logged an ERROR line that is not allowed"
+  fi
+  echo "the log: a search through the app and two planted failures left no value; no control-socket error; no ERROR but the planted two and the queueing lock's"
+}
+
+# The check phase's facts reach the status page (S 9.3): the flag entry publishes, and the
+# server admin's answer (the cookie jar of the recovery-sheet step) lists the code.
+facts() {
+  local container=$1 jar=${2:?cookie jar} version answer
+  version=$(docker exec "$container" cat /run/brievie/flags/postgres-version) ||
+    fail "flags/postgres-version is not there"
+  case "$version" in 18.[0-9]*) ;; *) fail "flags/postgres-version is not 18.N" ;; esac
+  answer=$(curl --fail --silent --show-error --insecure --cookie "$jar" \
+    https://localhost/api/v1/server/external-access)
+  printf '%s' "$answer" | python3 -c '
+import json, sys
+checks = json.load(sys.stdin)["checks"]
+found = [c for c in checks if c["code"] == "postgres_version"]
+assert found and found[0]["value"].startswith("18."), checks
+print("the status page lists postgres_version", found[0]["value"])
+' || fail "the status endpoint does not list postgres_version"
+}
+
 stack() {
   local container=$1
   database "$container"
@@ -1975,6 +2097,8 @@ case "${1:-}" in
   healthy) wait_healthy "${2:?container name}" ;;
   proof) proof "${2:?container name}" ;;
   stack) stack "${2:?container name}" ;;
+  quiet) quiet_logs "${2:?container name}" "${3:?cookie jar}" ;;
+  facts) facts "${2:?container name}" "${3:?cookie jar}" ;;
   scan) scan "${2:?container name}" ;;
   manage) brievie_manage "${2:?container name}" ;;
   keys) keys "${2:?container name}" ;;
@@ -1985,5 +2109,5 @@ case "${1:-}" in
   no-database-process) no_database_process "${2:?container name}" ;;
   image-postgres) image_postgres "${2:?image}" ;;
   image-size) image_size "${2:?label}" "${3:?base image}" "${4:?image}" ;;
-  *) fail "usage: one-check.sh proof|keys|parser|stack|scan <container> | refusals|owners <image> | idle <container> <state> | image-postgres <image> | image-size <label> <base> <image>" ;;
+  *) fail "usage: one-check.sh proof|keys|parser|stack|quiet|facts|scan <container> | refusals|owners <image> | idle <container> <state> | image-postgres <image> | image-size <label> <base> <image>" ;;
 esac

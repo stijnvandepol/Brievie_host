@@ -288,13 +288,17 @@ def publish(vault: Path = VAULT, flags: Path = FLAGS) -> bool:
     return marked
 
 
-def set_flag(name: str, on: bool, flags: Path = FLAGS) -> None:
-    """An empty file `flags/<name>` (`0644`) that the api may read, or no such file. Made
-    and removed through the directory's descriptor, never through a link."""
+def set_flag(name: str, on: bool, flags: Path = FLAGS, *, text: bytes = b"") -> None:
+    """A file `flags/<name>` (`0644`, empty unless `text` is given: a word for the api) that
+    the api may read, or no such file. Made and removed through the directory's descriptor,
+    never through a link; a flag with text is made again, so it never keeps an old word."""
     directory = _flags_directory(flags)
     try:
         if on:
-            _write_new(directory, name, b"", FLAG_MODE)
+            if text:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(name, dir_fd=directory)
+            _write_new(directory, name, text, FLAG_MODE)
         else:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(name, dir_fd=directory)

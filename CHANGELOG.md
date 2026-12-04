@@ -7,6 +7,12 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Voor je bijwerkt
+
+- **Houd bij het overstappen van 0.6.0 naar 0.7.0 je `/backup`-regel in het compose-bestand.**
+  Laat je hem weg, dan gaan back-ups naar de schijf van Brievie zelf. Brievie waarschuwt daar
+  pas bij de start erna voor, omdat 0.6.0 niet bewaarde of de map gekoppeld was.
+
 ### Opgelost
 
 - De proxy-image neemt de BusyBox-beveiligingsfix van Alpine over (CVE-2026-140044), zodat de

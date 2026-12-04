@@ -308,12 +308,22 @@ for it; see the table above.
   not store it, does not write it to its log or the audit log, and does not repeat it in an
   answer or an error. A search leaves no row. The web app keeps it in memory only (not in the
   address or the browser's storage) and forgets it on signing out or switching workspace.
-- **PostgreSQL's own log.** PostgreSQL logs a statement that fails (its default,
-  `log_min_error_statement = error`), for example one cancelled or cut off. The database
-  driver puts the values into the statement text before sending it (client-side binding), so
-  such a log line holds the search term. The same already holds for any failing statement
-  that carries letter text. That log stays inside the database container; treat it like the
-  database itself.
+- **PostgreSQL's own log.** Since 0.7.0 PostgreSQL runs inside the Brievie container and
+  writes to the same log as Brievie (`docker compose logs brievie`; its lines start with
+  `postgres`). It is set not to log a failing statement (`log_min_error_statement = panic`,
+  `log_statement = none`) and to drop the `DETAIL`, `CONTEXT` and `QUERY` lines
+  (`log_error_verbosity = terse`), so a search term, a letter's text or the key of a unique
+  violation (an e-mail address) is not logged as part of a statement. That is less than "no
+  value ever": an error's own message can still quote a value the server could not use, for
+  example `invalid input syntax for type uuid: "..."` or `syntax error in tsquery: "..."`.
+  Brievie itself never puts a search term in a message it writes, and the `one-stack` check
+  plants a term and an address and looks for them in the log, but nothing promises that every
+  message of PostgreSQL is free of a value. One line is expected and quiet: when a periodic
+  job is queued while the same job still waits, PostgreSQL logs `duplicate key value violates
+  unique constraint "procrastinate_jobs_queueing_lock_idx_v1"` (the job queue's own lock, which
+  keeps jobs from piling up; the line holds a constraint name and no value). Treat this log like the
+  database itself: it is the server owner's, it is not sent anywhere, and Container Manager's
+  Log tab shows the same lines.
 - **A BSN is taken out.** A BSN in the term, also written with other separators (a slash,
   a comma, a dash, an invisible character), the literal `[BSN]` and the words "bsn" and
   "burgerservicenummer" are removed before anything else; the answer says so. Stored text

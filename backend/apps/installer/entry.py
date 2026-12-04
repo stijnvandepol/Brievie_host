@@ -61,7 +61,7 @@ from typing import TYPE_CHECKING, Protocol
 from apps.common import ids, nosocket
 from apps.common.mountpoint import is_mount_point
 from apps.common.nosocket import deny_sockets
-from apps.installer import legacy_keys, oneoff, placement
+from apps.installer import admin_flags, legacy_keys, oneoff, placement, settings_copy
 from apps.installer import state as start_state
 from apps.installer.state import OUTCOME, READY, StateFile
 
@@ -424,6 +424,26 @@ def addresses_flag_step(
         print(f"brievie entry: the address flag not written ({name})", file=sys.stderr)
 
 
+def facts_flag_step(
+    *, facts: Path = admin_flags.FACTS_PATH, flags: Path = legacy_keys.FLAGS
+) -> None:
+    """What the check phase saw (`admin_flags`: the PostgreSQL version, a collation version
+    that differs) as flags for the status page, at every start. Never stops the start: a flag
+    that cannot be written is said by its errno name."""
+    try:
+        admin_flags.publish_facts(admin_flags.read_facts(facts), flags)
+    except OSError as error:
+        name = errno.errorcode.get(error.errno or 0, type(error).__name__)
+        print(f"brievie entry: the server facts not written ({name})", file=sys.stderr)
+
+
+def flags_step() -> None:
+    """The flags of every start that went on: the container's own addresses, then the facts
+    of the check (the settings copy's own flags come with `settings_copy_step`)."""
+    addresses_flag_step()
+    facts_flag_step()
+
+
 def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
     """What the nine-service file derived from another setting: the public name Caddy
     matches (a name that resolves nowhere while unset), and intake's scan group; and for
@@ -661,6 +681,87 @@ def write_settings_copy(
         os.fsync(handle)
     finally:
         os.close(handle)
+
+
+BACKUP_MOUNT = "/backup"
+_OLD_COPY_MAX = 65536
+
+
+def _read_old_copy(directory: Path) -> dict[str, str]:
+    """The settings copy of the last start (no link followed); nothing when there is none."""
+    from apps.backup.envcopy import ENV_COPY_NAME
+
+    try:
+        handle = os.open(directory / ENV_COPY_NAME, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return {}
+    try:
+        if not stat.S_ISREG(os.fstat(handle).st_mode):
+            return {}
+        return settings_copy.parse_settings_copy(
+            os.read(handle, _OLD_COPY_MAX).decode("utf-8", "replace")
+        )
+    except OSError:
+        return {}
+    finally:
+        os.close(handle)
+
+
+def changes_sentences(changes: settings_copy.Changes) -> list[str]:
+    """The Dutch sentences a start says once for what differs from the last (owner decision
+    E6); the status page says it too, with the paired devices counted."""
+    if not (changes.https_port or changes.backup_folder):
+        return []
+    from django.utils.translation import gettext
+
+    from apps.installer import init_secrets  # Django, only to print these sentences
+
+    init_secrets._bootstrap_translation()
+    found: list[str] = []
+    if changes.https_port:
+        found.append(
+            gettext(
+                "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt "
+                "de server op het adres en de poort van de koppeling; koppel hem opnieuw als "
+                "hij Brievie niet meer vindt."
+            )
+        )
+    if changes.backup_folder:
+        found.append(
+            gettext(
+                "De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van "
+                "Brievie zelf."
+            )
+        )
+    return found
+
+
+def settings_copy_step(
+    environ: Mapping[str, str],
+    *,
+    directory: Path = BACKUP_CONFIG,
+    flags: Path = legacy_keys.FLAGS,
+    is_mount: Callable[[str], bool] = is_mount_point,
+    chown: Callable[[int, int, int], None] = os.fchown,
+) -> None:
+    """The settings copy of this start, after the comparison with the last one (owner
+    decision E6): a changed HTTPS port and a back-up folder that is gone become flags for
+    the status page and one sentence each in the log. Nothing is refused: a deliberate change
+    is allowed. `BRIEVIE_BACKUP_DIR_SET` is what `entry` sees, never what the environment
+    says. Raises `OSError` as `write_settings_copy` does; a flag that fails is only said."""
+    mounted = is_mount(BACKUP_MOUNT)
+    merged = {**DEFAULTS["init"], **{k: v for k, v in environ.items() if v}}
+    merged["BRIEVIE_BACKUP_DIR_SET"] = "1" if mounted else "0"
+    changes = settings_copy.changes_since(_read_old_copy(directory), merged, backup_mounted=mounted)
+    try:
+        legacy_keys.set_flag(admin_flags.HTTPS_PORT_CHANGED, changes.https_port, flags)
+        legacy_keys.set_flag(admin_flags.BACKUP_FOLDER_GONE, changes.backup_folder, flags)
+    except OSError as error:
+        name = errno.errorcode.get(error.errno or 0, type(error).__name__)
+        print(f"brievie entry: the settings flags not written ({name})", file=sys.stderr)
+    for sentence in changes_sentences(changes):
+        print(sentence, file=sys.stderr)
+    write_settings_copy(merged, directory=directory, chown=chown)
 
 
 def write_state(text: str, path: Path = STATE) -> None:
@@ -1136,6 +1237,8 @@ class RunAs(Protocol):
 
 def _prepare_state_for(uid: int) -> None:
     start_state.prepare(STATE, uid)
+    # The facts the check writes for `facts_flag_step`; the same file for every phase's uid.
+    start_state.prepare(admin_flags.FACTS_PATH, uid)
 
 
 def check(
@@ -1788,8 +1891,8 @@ class Steps:
     key_step: Callable[[Mapping[str, str]], str] = key_step
     write_environments: Callable[[Mapping[str, str]], int] = write_environments
     socket_directories: Callable[[], None] = make_socket_directories
-    addresses_flag: Callable[[], None] = addresses_flag_step
-    settings_copy: Callable[[Mapping[str, str]], None] = write_settings_copy
+    addresses_flag: Callable[[], None] = flags_step
+    settings_copy: Callable[[Mapping[str, str]], None] = settings_copy_step
     write_state: Callable[[str], None] = write_state
     say: Callable[[str, Mapping[str, str]], None] = say
     check: Callable[[Mapping[str, str]], str] = check

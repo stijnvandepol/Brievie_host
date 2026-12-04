@@ -727,6 +727,12 @@ jobs:
           .github/scripts/routes-check.sh isolation-one
       - name: The documents tree, and the database (no TCP, the socket for group db only, peer per uid, modes)
         run: .github/scripts/one-check.sh stack "$($COMPOSE ps -q brievie)"
+      # Task 8 (spec S 11, S 9.3): a quiet log, and the check phase's facts on the status page.
+      - name: The log holds no planted search term or address and no control-socket error; the facts are on the status page
+        run: |
+          set -euo pipefail
+          .github/scripts/one-check.sh quiet "$($COMPOSE ps -q brievie)" "$RUNNER_TEMP/jar"
+          .github/scripts/one-check.sh facts "$($COMPOSE ps -q brievie)" "$RUNNER_TEMP/jar"
       - name: The process table, the keys and environments per process, the parser, a stop and a second start (postgres last)
         run: .github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"
       # Plan Task 7: reset_password ends every session of the job's account, so this comes
