@@ -89,9 +89,14 @@ def test_compose_revision_both_directions() -> None:
 
 
 def test_the_accepted_revisions_per_layout() -> None:
-    assert {"services": frozenset({1}), "two": frozenset({2})} == ACCEPTED_REVISIONS
+    assert {
+        "services": frozenset({1}),
+        "two": frozenset({2}),
+        "one": frozenset({3}),
+    } == ACCEPTED_REVISIONS
     assert accepted_for("services") == frozenset({1})
     assert accepted_for("two") == frozenset({2})
+    assert accepted_for("one") == frozenset({3})
     # An image that names no layout, or one this code does not know, is the nine services.
     assert accepted_for("") == frozenset({1})
     assert accepted_for("three") == frozenset({1})
@@ -118,6 +123,26 @@ def test_the_two_container_image_accepts_two_and_refuses_one_and_nothing() -> No
     assert decide(compose_revision=3, accepted_revisions=two).code == "compose_too_new"
     # The nine-service image refuses the two-container file.
     assert decide(compose_revision=2).code == "compose_too_new"
+
+
+def test_one_accepts_only_3() -> None:
+    one = accepted_for("one")
+    assert one == frozenset({3})
+    assert decide(compose_revision=3, accepted_revisions=one) == GateDecision("update")
+    for revision, code in ((2, "compose_too_old"), (1, "compose_too_old"), (0, "compose_too_old")):
+        assert decide(compose_revision=revision, accepted_revisions=one).code == code
+    assert decide(compose_revision=4, accepted_revisions=one).code == "compose_too_new"
+    # The two-container file (revision 2) on the one-container image names the new file.
+    assert reason_code("compose_too_old", "one") == "compose_too_old_one"
+    assert reason_code("compose_too_new", "one") == "compose_too_new"
+    text = refusal_message(
+        Decision("refused", reason_code("compose_too_old", "one")),
+        installed=v("0.6.0"),
+        target=v("0.7.0"),
+        postgres_major=18,
+    )
+    assert "brievie.com/nl/install" in text
+    assert text.endswith("Er is niets veranderd.")
 
 
 def test_a_downgrade_still_wins_over_a_revision() -> None:
@@ -203,6 +228,7 @@ def test_every_refusal_has_a_dutch_sentence_that_ends_in_nothing_changed() -> No
         "postgres_major_differs",
         "compose_too_old",
         "compose_too_old_two",
+        "compose_too_old_one",
         "compose_too_new",
         "no_space",
         "adopt_needed",

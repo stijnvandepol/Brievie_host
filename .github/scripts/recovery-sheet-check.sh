@@ -12,7 +12,11 @@ set -euo pipefail
 umask 077
 
 expected=${1:?usage: recovery-sheet-check.sh STATUS}
-base=https://localhost/api/v1
+# WEB_PORT: the published https port (one-stack also runs the file's own 8443); the origin
+# a browser sends then carries it.
+origin=https://localhost
+if [ "${WEB_PORT:-443}" != 443 ]; then origin="https://localhost:$WEB_PORT"; fi
+base=$origin/api/v1
 work=$(mktemp -d "${RUNNER_TEMP:?}/sheet-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 CI_PASSWORD=$(openssl rand -hex 16)
@@ -23,8 +27,8 @@ export SETUP_TOKEN
 
 curl_web() {
 	curl --silent --show-error --insecure --cookie "$work/jar" --cookie-jar "$work/jar" \
-		--header 'Content-Type: application/json' --header 'Referer: https://localhost/' \
-		--header 'Origin: https://localhost' "$@"
+		--header 'Content-Type: application/json' --header "Referer: $origin/" \
+		--header "Origin: $origin" "$@"
 }
 
 jq -n '{setup_token: $ENV.SETUP_TOKEN, email: "ci@example.invalid", password: $ENV.CI_PASSWORD,

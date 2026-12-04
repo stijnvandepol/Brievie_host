@@ -115,6 +115,50 @@ describe("the external access page", () => {
     );
   });
 
+  it("says that reading is unavailable here, with the reason", async () => {
+    asServerAdmin({ ...ownTunnel, checks: [{ code: "reading_unavailable", level: "problem" }] });
+    renderApp("/server/van-buiten");
+    const list = await screen.findByRole("list", { name: "Controles" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Probleem");
+    expect(items[0]).toHaveTextContent("Brieven lezen is op deze server niet beschikbaar.");
+    expect(items[0]).toHaveTextContent("de kernel mist het filter");
+  });
+
+  it("warns, without refusing, when the port or the back-up folder is not last start's", async () => {
+    asServerAdmin({
+      ...ownTunnel,
+      checks: [
+        { code: "https_port_changed", level: "warning" },
+        { code: "backup_folder_gone", level: "warning" },
+      ],
+    });
+    renderApp("/server/van-buiten");
+    const list = await screen.findByRole("list", { name: "Controles" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Let op");
+    expect(items[0]).toHaveTextContent("De HTTPS-poort is anders dan bij de vorige start");
+    expect(items[1]).toHaveTextContent("De back-upmap is niet meer gekoppeld");
+  });
+
+  it("shows the PostgreSQL version, the collation advice and the old volume", async () => {
+    asServerAdmin({
+      ...ownTunnel,
+      checks: [
+        { code: "postgres_version", level: "ok", value: "18.4" },
+        { code: "collation_differs", level: "warning" },
+        { code: "secrets_postgres_may_exist", level: "warning" },
+      ],
+    });
+    renderApp("/server/van-buiten");
+    const list = await screen.findByRole("list", { name: "Controles" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("In orde");
+    expect(items[0]).toHaveTextContent("PostgreSQL 18.4 draait in deze container.");
+    expect(items[1]).toHaveTextContent("andere versie van de sorteerregels");
+    expect(items[2]).toHaveTextContent("secrets-postgres");
+  });
+
   it("shows the address Brievie sees", async () => {
     asServerAdmin(ownTunnel);
     renderApp("/server/van-buiten");

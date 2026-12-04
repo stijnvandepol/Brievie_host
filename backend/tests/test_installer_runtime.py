@@ -152,7 +152,10 @@ def test_the_keepers_phase_is_built_without_a_superuser_or_owner_password(
         deps.connect("postgres")
 
 
-@pytest.mark.parametrize(("layout", "mount"), [("two", "/update-backup"), ("services", "/backup")])
+@pytest.mark.parametrize(
+    ("layout", "mount"),
+    [("two", "/update-backup"), ("one", "/update-backup"), ("services", "/backup")],
+)
 def test_the_fallback_of_an_update_goes_to_the_volume_of_its_layout(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, layout: str, mount: str
 ) -> None:

@@ -1,0 +1,5 @@
+# The variables postgres gets from the container's environment (spec S 5.7): exactly these
+# two, as the parser's. No Brievie setting, and no PG* variable from the container (a pasted
+# PGPASSWORD or PGOPTIONS never reaches the server). PGDATA is a fixed value of the start.
+PATH
+LANG

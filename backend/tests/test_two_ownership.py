@@ -78,6 +78,10 @@ def test_the_plan_is_the_spec() -> None:
         Path("/data/documents"): Rule(
             Path("/data/documents"), ids.API, ids.DATA_GID, 0o2770, 0o660, True
         ),
+        # Task 9 (one container S 8.2): the root of PostgreSQL's volume only, not the tree.
+        Path("/var/lib/postgresql"): Rule(
+            Path("/var/lib/postgresql"), ids.POSTGRES, ids.POSTGRES, 0o700, None, False
+        ),
     }
 
 
@@ -493,6 +497,16 @@ class Spies:
             drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
             execve=record("execve"),  # type: ignore[arg-type]
             execvpe=record("execvpe"),  # type: ignore[arg-type]
+            # PostgreSQL's start step (test_one_entry.py); none changes an owner.
+            brievie_data=lambda: False,
+            judge_volume=lambda _: "",
+            postgres_directory=lambda: None,
+            lock=lambda: None,
+            start_server=lambda: None,
+            stop_server=lambda: None,
+            claim=lambda: None,
+            thaw=lambda _: None,
+            stop_signals=lambda _: None,
         )
 
 
@@ -679,3 +693,27 @@ def test_the_count_line_reaches_the_log_before_the_supervisor_is_execd(
     assert entry.ownership_step() is True
     assert flushed == [True]
     assert "3 changed, 5 volumes already right, 1 left alone" in capsys.readouterr().out
+
+
+def test_a_moved_0_6_0_pgdata_root_becomes_999_0700_and_the_cluster_is_not_walked(
+    tmp_path: Path,
+) -> None:
+    """Task 9 (Task 6 review, Minor 5): the official image leaves `/var/lib/postgresql` at
+    `1777`. The pass gives the root to uid 999 with `0700` and never enters the cluster below
+    it (the volume judge refuses a cluster with another owner rather than re-owning it)."""
+    root = tmp_path / "postgresql"
+    cluster = root / "18" / "docker"
+    cluster.mkdir(parents=True)
+    (cluster / "PG_VERSION").write_text("18\n")
+    os.chmod(root, 0o1777)  # noqa: S103 - the official image's root, as found
+    rule = dataclasses.replace(
+        {rule.root: rule for rule in ownership.PLAN}[Path("/var/lib/postgresql")], root=root
+    )
+    chowns = Chowns()
+
+    report = ownership.apply([rule], chown=chowns)
+
+    assert mode(root) == 0o700
+    assert report.changed == 1
+    # Only the root was given an owner: nothing below it.
+    assert [call[1:] for call in chowns.calls] == [(ids.POSTGRES, ids.POSTGRES)]

@@ -56,6 +56,16 @@ REMOVED_FROM = {"init": BACKUP_DESTINATION_SECRETS}
 # Named exception: init keeps no back-up password (S 3.4). It keeps the back-up role's
 # database password: it sets that role's password, as the superuser it already is (T6).
 KEY_FILES_REMOVED_FROM = {"init": {"BRIEVIE_BACKUP_PASSWORD_FILE"}}
+# Named exception (form `one`, S 5.6): the nine-service file still names the database password
+# files; the one-container start places and names none of them. They go with that file (T11).
+DATABASE_PASSWORD_VARIABLES = frozenset(
+    {
+        "DATABASE_PASSWORD_FILE",
+        "DATABASE_OWNER_PASSWORD_FILE",
+        "DATABASE_BACKUP_PASSWORD_FILE",
+        "DATABASE_SUPERUSER_PASSWORD_FILE",
+    }
+)
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +105,7 @@ def key_file_names(process: str, service_environment: Mapping[str, str]) -> set[
         for name, value in service_environment.items()
         if name.endswith("_FILE") and value.startswith("/run/brievie/")
     }
-    return named - KEY_FILES_REMOVED_FROM.get(process, set())
+    return named - KEY_FILES_REMOVED_FROM.get(process, set()) - DATABASE_PASSWORD_VARIABLES
 
 
 def listed(process: str) -> set[str]:
@@ -107,8 +117,20 @@ def listed(process: str) -> set[str]:
 
 def test_every_process_has_a_key_list_and_an_env_list() -> None:
     processes = set(ids.PROCESSES) - {"entry"}
-    assert set(placement.PROCESS_FILES) == processes
+    assert set(placement.PROCESS_FILES) == processes - {"postgres"}  # S 5.2: no key
     assert {p.name for p in LISTS.iterdir()} == processes
+
+
+def test_postgres_gets_path_and_lang_and_nothing_else() -> None:
+    """S 5.7: no Brievie setting and no `PG*` variable from the container reaches the server."""
+    assert entry.load_list("postgres", LISTS) == ("PATH", "LANG")
+    container = {"PATH": "/bin", "LANG": "C", "PGPASSWORD": "x", "PGOPTIONS": "-c fsync=off"}
+    assert entry.fixed_environment("postgres", container) == {}
+    assert entry.allowed_names("postgres", lists=LISTS) == {"PATH", "LANG"}
+    assert entry.environment_for("postgres", container, lists=LISTS) == {
+        "PATH": "/bin",
+        "LANG": "C",
+    }
 
 
 def test_each_list_is_one_name_per_line() -> None:
@@ -240,7 +262,10 @@ def test_each_list_is_its_service_in_the_nine_service_file() -> None:
 SETTINGS = (ROOT / "backend" / "brievie" / "settings.py").read_text()
 NINE = COMPOSE.read_text()
 # Named exception: the version is the image's own; the user's file names no other.
-NOT_DEFAULTED = frozenset({"BRIEVIE_VERSION"})
+# Changed on purpose by the one-container file (S 12.1, Task 9 fix round 1): the https port
+# defaults to the file's 8443 and no http port is published. A moving install keeps its own
+# port: the move writes the line (S 8.2).
+NOT_DEFAULTED = frozenset({"BRIEVIE_VERSION", "BRIEVIE_HTTPS_PORT", "BRIEVIE_HTTP_PORT"})
 
 
 def nine_service_defaults(process: str) -> dict[str, str]:

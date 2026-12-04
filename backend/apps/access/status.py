@@ -8,9 +8,11 @@ the way in. The api makes no outgoing call.
 """
 
 import ipaddress
+import os
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
 from datetime import datetime
+from pathlib import Path
 from typing import Literal
 from urllib.parse import urlsplit
 
@@ -21,9 +23,10 @@ from django.http import HttpRequest
 from apps.access import observed
 from apps.access.route import is_public_route, peer_ip
 from apps.accounts.models import SecondFactor, User
+from apps.common.layout import ONE
 from apps.common.net import client_ip
 from apps.devices.models import Device
-from apps.installer import legacy_keys
+from apps.installer import admin_flags, legacy_keys
 from apps.intake import sandbox
 from apps.updates import gate
 from apps.updates.models import ServerUpdate
@@ -36,8 +39,13 @@ FIRST_APP_WITH_PUBLIC_ADDRESSES: tuple[int, ...] | None = None
 # The first release of the two-container form: an install whose update history holds an
 # older version may come from the nine-service form, whose role volumes held key copies.
 FIRST_TWO_CONTAINER_VERSION = gate.FIRST_TWO_CONTAINER_VERSION
+# The first release of the one-container form: an update from a version of the two-container
+# form (0.6.x) may leave the volume `secrets-postgres`, which Brievie no longer mounts.
+FIRST_ONE_CONTAINER_VERSION = "0.7.0"
+# Where `entry` publishes its flags (`apps.installer.admin_flags`); a test points it elsewhere.
+FLAGS_DIR = legacy_keys.FLAGS
 
-Level = Literal["ok", "warning", "problem"]
+Level = Literal["ok", "info", "warning", "problem"]
 Kind = Literal["home", "vpn", "public"]
 Certificate = Literal["private_ca", "public"]
 
@@ -68,6 +76,17 @@ CHECK_LEVELS: dict[str, Level] = {
     # Two-container form: the start could not read the container's own addresses, so every
     # source is public (re-review of PR #74, N6; of PR #88, N9): home devices cannot pair.
     "own_addresses_unknown": "problem",
+    # One-container form (spec S 8.2, S 9.3; owner decisions E1, E6). The port or the back-up
+    # folder is not the last start's (a warning, never a refusal); a database sorts by
+    # another collation version than the image's; the PostgreSQL version that runs (shown,
+    # nothing wrong); the volume `secrets-postgres` of 0.6.x may still exist; and the parser
+    # refuses to run where the kernel has no filter (Synology): no letter is read.
+    "https_port_changed": "warning",
+    "backup_folder_gone": "warning",
+    "collation_differs": "warning",
+    "postgres_version": "ok",
+    "secrets_postgres_may_exist": "info",
+    "reading_unavailable": "problem",
 }
 CHECK_CODES: tuple[str, ...] = tuple(CHECK_LEVELS)
 
@@ -83,6 +102,8 @@ class Address:
 class Check:
     code: str
     level: Level
+    # A word the sentence shows (the PostgreSQL version of `postgres_version`); else "".
+    value: str = ""
 
 
 @dataclass(frozen=True)
@@ -182,6 +203,54 @@ def _addresses() -> list[Address]:
     return found
 
 
+def _is_one_container() -> bool:
+    return os.environ.get("BRIEVIE_LAYOUT", "") == ONE
+
+
+def _flag(name: str) -> bool:
+    return legacy_keys.flag_is_set(Path(FLAGS_DIR) / name)
+
+
+def _one_container_codes(
+    update_history: Callable[[], list[str]] | None, *, paired_devices: bool
+) -> list[Check]:
+    """Facts of the one-container form that `entry` published (`admin_flags`) or that the
+    update history says; the port only counts while a device is paired (its pairing holds the
+    old port)."""
+    if not _is_one_container():
+        return []
+    found: list[Check] = []
+    if paired_devices and _flag(admin_flags.HTTPS_PORT_CHANGED):
+        found.append(Check("https_port_changed", CHECK_LEVELS["https_port_changed"]))
+    if _flag(admin_flags.BACKUP_FOLDER_GONE):
+        found.append(Check("backup_folder_gone", CHECK_LEVELS["backup_folder_gone"]))
+    if _flag(admin_flags.COLLATION_DIFFERS):
+        found.append(Check("collation_differs", CHECK_LEVELS["collation_differs"]))
+    version = admin_flags.read_text_flag(Path(FLAGS_DIR) / admin_flags.POSTGRES_VERSION)
+    if version:
+        found.append(Check("postgres_version", CHECK_LEVELS["postgres_version"], version))
+    if came_from_two_containers((update_history or _update_history)()):
+        found.append(
+            Check("secrets_postgres_may_exist", CHECK_LEVELS["secrets_postgres_may_exist"])
+        )
+    return found
+
+
+def came_from_two_containers(versions: Iterable[str]) -> bool:
+    """Whether the update history holds a version of the two-container form (0.6.x): its
+    volume `secrets-postgres` may still be there. An install that began with this form says
+    nothing; neither does a value that is no version."""
+    first = Version.parse(FIRST_TWO_CONTAINER_VERSION)
+    last = Version.parse(FIRST_ONE_CONTAINER_VERSION)
+    for value in versions:
+        try:
+            if first <= Version.parse(value) < last:
+                return True
+        except ReleaseError:
+            continue
+    return False
+
+
 def _parser_codes(parser_state: Callable[[], str] | None) -> list[str]:
     """What the parser process wrote about itself (`apps.parser.STATE`); nothing in the
     nine-service form, which has no parser process."""
@@ -192,7 +261,9 @@ def _parser_codes(parser_state: Callable[[], str] | None) -> list[str]:
 
     state = (parser_state or client.state)()
     if state == parser.UNAVAILABLE:
-        return ["parser_unavailable"]
+        # Owner decision E1: where the kernel has no filter (a Synology) the one-container
+        # form still starts, and says plainly that no letter is read.
+        return ["reading_unavailable" if _is_one_container() else "parser_unavailable"]
     if state == parser.UNFILTERED:
         return ["parser_unfiltered"]
     return []
@@ -327,6 +398,7 @@ def external_access_status(
     codes.extend(_parser_codes(parser_state))
     codes.extend(_legacy_codes(legacy_wiped, update_history))
     codes.extend(_address_codes(addresses_unknown))
+    one_container = _one_container_codes(update_history, paired_devices=bool(app_versions()))
 
     return ExternalAccess(
         hostname=hostname,
@@ -337,7 +409,7 @@ def external_access_status(
         trusted_proxies=proxies,
         second_factor_available=second_factor,
         seen_as=seen_as,
-        checks=[Check(code=code, level=CHECK_LEVELS[code]) for code in codes],
+        checks=[Check(code=code, level=CHECK_LEVELS[code]) for code in codes] + one_container,
         docs_url=EXTERNAL_ACCESS_DOCS_URL,
         untrusted_public_name_peer=(
             (observed.last_peer("unknown_proxy") if "unknown_proxy" in codes else "")

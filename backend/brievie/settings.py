@@ -7,6 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 
 from apps.access.addresses import derive as _derive_addresses
 from apps.common import secrets as _secrets
+from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -50,7 +51,8 @@ if _secret_key_problem:
 BRIEVIE_HOSTNAME: str = env.str("BRIEVIE_HOSTNAME", default="")
 BRIEVIE_VPN_HOSTNAME: str = env.str("BRIEVIE_VPN_HOSTNAME", default="")
 BRIEVIE_PUBLIC_HOSTNAME: str = env.str("BRIEVIE_PUBLIC_HOSTNAME", default="")
-BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=443)
+# S 12.1: the one-container file publishes 8443; the two-container files pass their own value.
+BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=8443)
 # Nothing is derived without a home name (a developer's test run): today's defaults.
 _addresses = (
     _derive_addresses(
@@ -423,7 +425,7 @@ BRIEVIE_SCAN_ROOT: str = env.str("BRIEVIE_SCAN_ROOT", default="/scan")
 # The two-container form has no variable for it: the share is there when /scan is a mount.
 BRIEVIE_SCAN_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_SCAN_ROOT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_SCAN_DIR_SET", default=False)
 )
 BRIEVIE_SCAN_STABLE_SECONDS: int = env.int("BRIEVIE_SCAN_STABLE_SECONDS", default=60)
@@ -438,7 +440,7 @@ BRIEVIE_BACKUP_MOUNT: str = env.str("BRIEVIE_BACKUP_MOUNT", default="/backup")
 # The two-container form, likewise: a back-up folder is there when /backup is a mount.
 BRIEVIE_BACKUP_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_BACKUP_MOUNT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_BACKUP_DIR_SET", default=False)
 )
 # The back-up folder as the host knows it (for the recovery sheet only).

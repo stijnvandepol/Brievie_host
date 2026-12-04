@@ -1338,6 +1338,14 @@ msgstr "Letters in the trash are erased for good after {days} days. Until then y
 msgid "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser."
 msgstr "Letters arrive here once you have checked them. You cannot add an own document in the browser."
 
+#: src/components/reading-notice.tsx
+msgid "Brieven lezen is op deze server niet beschikbaar."
+msgstr "Reading letters is not available on this server."
+
+#: src/routes/server-external-access.tsx
+msgid "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
+msgstr "Reading letters is not available on this server. This server does not allow the shield around reading (the kernel lacks the filter, as on a Synology). New mail is kept, but not read."
+
 #. placeholder {0}: person.document_count
 #: src/routes/people-detail.tsx
 msgid "Brieven van {name} ({0})"
@@ -1607,6 +1615,10 @@ msgstr "the sender"
 msgid "De afzender"
 msgstr "The sender"
 
+#: src/routes/server-external-access.tsx
+msgid "De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van Brievie zelf. Zet de regel voor /backup terug in het compose-bestand als dat niet de bedoeling is."
+msgstr "The backup folder is no longer mounted; backups now go to Brievie's own disk. Put the /backup line back in the compose file if that is not what you want."
+
 #: src/components/autopilot-panel.tsx
 msgid "De beheerder van de server heeft automatisch verwerken uitgezet. Hier kun je het niet aanzetten."
 msgstr "The server admin has switched off the autopilot. You can't switch it on here."
@@ -1686,6 +1698,10 @@ msgstr "The export grew larger than this server allows. Ask your server admin."
 #: src/routes/labels.tsx
 msgid "de groep"
 msgstr "the group"
+
+#: src/routes/server-external-access.tsx
+msgid "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug."
+msgstr "The HTTPS port differs from the last start, and iPhones are paired. A paired iPhone looks for the server at the address and port of its pairing. Pair it again if it no longer finds Brievie, or put the old port back."
 
 #: src/routes/backup.tsx
 msgid "De instellingen voor de back-up spreken elkaar tegen: je kunt een map óf een adres instellen, niet allebei."
@@ -2050,6 +2066,10 @@ msgstr "A letter with the label Healthcare then becomes private on its own. Lett
 #: src/routes/scan-folder.tsx
 msgid "Een brief uit de map van een persoon of afdeling komt direct bij die persoon of afdeling. Wie hem verder ziet, volgt 'Wie ziet wat' van deze werkruimte."
 msgstr "A letter from a person's or department's folder goes straight to that person or department. Who else sees it follows 'Who sees what' of this workspace."
+
+#: src/routes/server-external-access.tsx
+msgid "Een database sorteert tekst met een andere versie van de sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op tekst kan onbetrouwbaar zijn. Een latere versie van Brievie laat je dat herstellen met manage reindex_text."
+msgstr "A database sorts text with another version of the sorting rules than this image. The data is readable, but an index on text may be unreliable. A later version of Brievie lets you repair that with manage reindex_text."
 
 #: src/routes/security.tsx
 msgid "Een gekoppelde telefoon blijft werken als je tweestapsverificatie aanzet. Wil je opnieuw beginnen? Ontkoppel hem bij Apparaten."
@@ -2571,6 +2591,10 @@ msgstr "The recovery sheet has been downloaded."
 #: src/routes/duplicate.tsx
 msgid "Het is dezelfde brief"
 msgstr "It is the same letter"
+
+#: src/routes/server-external-access.tsx
+msgid "Het oude volume secrets-postgres uit versie 0.6 kan nog bestaan. Brievie gebruikt het niet meer; het bevat alleen een oud wachtwoord dat nergens meer opent. Je kunt het verwijderen."
+msgstr "The old secrets-postgres volume from version 0.6 may still exist. Brievie no longer uses it; it holds only an old password that opens nothing any more. You can remove it."
 
 #: src/components/rule-sentence.ts
 msgid "Het soort post"
@@ -4269,6 +4293,10 @@ msgstr "Post in your name shows up here once it has been scanned and sorted."
 msgid "Post zonder naam"
 msgstr "Unnamed post"
 
+#: src/routes/server-external-access.tsx
+msgid "PostgreSQL {value} draait in deze container."
+msgstr "PostgreSQL {value} is running in this container."
+
 #: src/components/privacy-settings.tsx
 #: src/components/private-lock.tsx
 #: src/routes/visibility.tsx
@@ -4671,6 +4699,10 @@ msgstr "Text of the document"
 #: src/components/sign-in-code.tsx
 msgid "Telefoon kwijt? Gebruik een herstelcode."
 msgstr "Lost your phone? Use a recovery code."
+
+#: src/routes/server-external-access.tsx
+msgid "Ter info"
+msgstr "For your information"
 
 #: src/components/task-wait.tsx
 msgid "termijn was {term}"

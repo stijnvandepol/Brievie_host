@@ -1,7 +1,9 @@
-"""The image of the two-container form (S 3.1-3.3, 3.6), read as text.
+"""The brievie image, read as text: the two-container form's tests (S 3.1-3.3, 3.6, kept until
+the form goes) and, since plan T2 of the one-container work, PostgreSQL in the image (S 4, 5).
 
-What it does when it runs (capabilities, uids, the read-only root, the stop) is proven by the
-CI job `two-proof` (.github/scripts/two-check.sh); these tests pin what that job relies on.
+What the image does when it runs is proven by CI: the jobs `two-proof` (.github/scripts/
+two-check.sh) and `image` and `one-proof` (.github/scripts/one-check.sh). These tests pin what
+those jobs rely on.
 """
 
 import re
@@ -19,7 +21,10 @@ BACKEND_DOCKERFILE = (ROOT / "deploy" / "Dockerfile").read_text()
 BRIEVIE = ROOT / "deploy" / "brievie"
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 CHECK = (ROOT / ".github" / "scripts" / "two-check.sh").read_text()
+ONE_CHECK = (ROOT / ".github" / "scripts" / "one-check.sh").read_text()
 S6_TARBALLS = ("noarch", "x86_64", "aarch64")
+PG_PIN = r"^ARG POSTGRES_PACKAGE_VERSION=(\d+\.\d+-\d+\.pgdg\d+\+\d+)$"
+LIBPQ_PIN = r"^ARG POSTGRES_LIBPQ_VERSION=(\d+\.\d+-\d+\.pgdg\d+\+\d+)$"
 
 
 @pytest.fixture(autouse=True)
@@ -85,16 +90,19 @@ def test_it_is_the_backend_image_of_the_same_commit_and_starts_as_root() -> None
     assert 'ENTRYPOINT ["/app/deploy/brievie/entry"]' in final
 
 
-def test_it_sets_the_layout_and_the_supervisor_settings() -> None:
+def test_layout_one() -> None:
     env = " ".join(line for line in instructions(DOCKERFILE) if line.startswith("ENV "))
     for setting in (
-        "BRIEVIE_LAYOUT=two",
+        "BRIEVIE_LAYOUT=one",
         "S6_READ_ONLY_ROOT=1",
         "S6_BEHAVIOUR_IF_STAGE2_FAILS=0",
-        "S6_SERVICES_GRACETIME=60000",
         "S6_KILL_GRACETIME=3000",
     ):
         assert setting in env.split(), setting
+    # Measured in plan T1 (DECISIONS 2026-12): s6-overlay 3.2.3.2 reads this only for the
+    # legacy /etc/services.d bundle, which Brievie has none of; the variable does nothing.
+    assert "S6_SERVICES_GRACETIME" not in " ".join(instructions(DOCKERFILE))
+    assert "BRIEVIE_LAYOUT=two" not in DOCKERFILE
 
 
 def test_the_backend_image_knows_nothing_of_the_layout() -> None:
@@ -124,6 +132,9 @@ def test_every_service_drops_to_its_own_uid_groups_and_environment() -> None:
         # init-migrate (T7) is the process `init`; every other service is its own process.
         process = "init" if service.name == "init-migrate" else service.name
         assert run.read_text().startswith("#!/bin/sh -e\n"), service.name
+        if service.name == "postgres":  # wrapped by s6-notifyoncheck (test_one_services)
+            assert " /app/deploy/brievie/run-as postgres " in lines[-1]
+            continue
         assert lines[-1].startswith(f"exec /app/deploy/brievie/run-as {process} "), service.name
 
 
@@ -139,12 +150,12 @@ def test_run_as_is_the_entry_module_under_python_minus_i() -> None:
 # --- the numbers ---
 
 
-def test_the_ids_file_is_the_table_of_apps_common_ids() -> None:
+def test_ids_equal() -> None:
     values = read_ids()
     expected: dict[str, str] = {}
     for name in (
         "KEEPER", "API", "WORKER", "INTAKE", "CADDY", "PARSER", "INIT",
-        "DATA_GID", "WEB_GID", "PARSE_GID", "AUTHORITY_GID", "POSTGRES",
+        "DATA_GID", "WEB_GID", "PARSE_GID", "AUTHORITY_GID", "DB_GID", "POSTGRES",
     ):  # fmt: skip
         expected[name] = str(getattr(ids, name))
     for process, row in ids.PROCESSES.items():
@@ -158,18 +169,204 @@ def test_the_processes_are_the_rows_of_the_spec() -> None:
     rows = {name: (p.uid, p.gid, p.groups) for name, p in ids.PROCESSES.items()}
     assert rows == {
         "entry": (0, 0, ()),
-        "keeper": (10001, 10001, (10010, 10013)),
-        "api": (10002, 10002, (10010, 10012)),
-        "worker": (10003, 10003, (10010, 10012)),
-        "intake": (10004, 10004, (10010, 10012)),
+        "keeper": (10001, 10001, (10010, 10013, 10014)),
+        "api": (10002, 10002, (10010, 10012, 10014)),
+        "worker": (10003, 10003, (10010, 10012, 10014)),
+        "intake": (10004, 10004, (10010, 10012, 10014)),
         "caddy": (10005, 10005, (10011,)),
         "parser": (10006, 10006, ()),
-        "init": (10007, 10007, ()),
+        "init": (10007, 10007, (10014,)),
         "publish": (10005, 10005, (10013,)),
+        "postgres": (999, 999, ()),
     }
     assert ids.POSTGRES == 999
+    assert ids.DB_GID == 10014
     # The keeper keeps the number of today's single uid (S 3.3).
     assert ids.KEEPER == 10001
+    # S 5.1: exactly these may open the socket; postgres itself, caddy, publish and the
+    # parser are not in `db`.
+    members = {name for name, row in ids.PROCESSES.items() if ids.DB_GID in row.groups}
+    assert members == {"keeper", "api", "worker", "intake", "init"}
+
+
+# --- PostgreSQL in the image (plan T2, S 4) ---
+
+
+def last_stage(text: str) -> str:
+    return text[text.rindex("\nFROM ") :]
+
+
+def test_postgres_pinned_in_both_dockerfiles() -> None:
+    versions = []
+    for name, text in (
+        ("deploy/Dockerfile", BACKEND_DOCKERFILE),
+        ("Dockerfile.brievie", DOCKERFILE),
+    ):
+        found = re.findall(PG_PIN, text, re.M)
+        assert len(found) == 1, name
+        versions.append(found[0])
+        # The ARG sits in the stage that installs: one before the first FROM is not visible.
+        assert f"ARG POSTGRES_PACKAGE_VERSION={found[0]}" in last_stage(text), name
+    assert versions[0] == versions[1], versions
+    # Server and pg_dump are the same build: the pin names both packages.
+    assert '"postgresql-18=${POSTGRES_PACKAGE_VERSION}"' in "\n".join(instructions(DOCKERFILE))
+    backend = "\n".join(instructions(BACKEND_DOCKERFILE))
+    assert '"postgresql-client-18=${POSTGRES_PACKAGE_VERSION}"' in backend
+    assert not re.search(r"postgresql-client-18(?!=)", backend)
+    # The client library too: libpq5 has build numbers of its own (the unpinned one is
+    # PostgreSQL 19's), so it has its own ARG, equal in both files and used in both installs.
+    libpq = []
+    for name, text in (
+        ("deploy/Dockerfile", BACKEND_DOCKERFILE),
+        ("Dockerfile.brievie", DOCKERFILE),
+    ):
+        found = re.findall(LIBPQ_PIN, text, re.M)
+        assert len(found) == 1, name
+        libpq.append(found[0])
+        assert f"ARG POSTGRES_LIBPQ_VERSION={found[0]}" in last_stage(text), name
+        assert '"libpq5=${POSTGRES_LIBPQ_VERSION}"' in "\n".join(instructions(text)), name
+        assert not re.search(r"libpq5(?!=)", "\n".join(instructions(text))), name
+    assert libpq[0] == libpq[1], libpq
+    assert libpq[0].startswith(versions[0].split("-")[0] + "-"), (
+        "libpq5 is of the same 18.N sources"
+    )
+
+
+def test_apt_archive_is_a_second_source() -> None:
+    # apt.postgresql.org lists only the newest build of a package: without the archive an
+    # exact pin stops resolving the day PGDG publishes the next minor (orchestrator ruling D6).
+    lines = [line for line in instructions(BACKEND_DOCKERFILE) if "pgdg" in line and "echo" in line]
+    text = "\n".join(lines)
+    assert "https://apt.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg main" in text
+    assert (
+        "https://apt-archive.postgresql.org/pub/repos/apt ${VERSION_CODENAME}-pgdg-archive main"
+        in text
+    )
+    assert text.count("[signed-by=/usr/share/keyrings/pgdg.asc]") == 2
+    key = next(line for line in instructions(BACKEND_DOCKERFILE) if line.startswith("ADD "))
+    assert re.search(r"--checksum=sha256:[0-9a-f]{64} ", key)
+    assert "ACCC4CF8.asc /usr/share/keyrings/pgdg.asc" in key
+    # The pin is a Debian 13 build and the sources follow the base's codename, so a base that
+    # moves to another release fails loudly instead of installing another release's package.
+    assert "pgdg13+" in re.findall(PG_PIN, BACKEND_DOCKERFILE, re.M)[0]
+
+
+def test_postgres_uid_is_999_before_install() -> None:
+    lines = instructions(DOCKERFILE)
+    users = next(i for i, line in enumerate(lines) if 'groupadd --gid "$POSTGRES" postgres' in line)
+    first_install = next(i for i, line in enumerate(lines) if "apt-get install" in line)
+    assert users < first_install
+    block = lines[users]
+    assert block.index('groupadd --gid "$POSTGRES" postgres') < block.index(
+        'useradd --uid "$POSTGRES"'
+    )
+    assert '--gid "$POSTGRES"' in block
+    # Task 1, measured: the keeper's group is gid 999 in the backend image; it moves to the
+    # keeper's own number first, and the build refuses when anything still holds 999.
+    assert block.index('groupmod --gid "$KEEPER" keeper') < block.index("groupadd --gid")
+    assert block.index('usermod --gid "$KEEPER" keeper') < block.index("groupadd --gid")
+    assert 'test "$(id -g keeper)" = "$KEEPER"' in block
+    assert 'getent passwd "$POSTGRES"' in block
+    assert 'getent group "$POSTGRES"' in block
+    assert 'groupadd --system --gid "$DB_GID" db' in block
+    assert "for user in keeper api worker intake init; do usermod --append --groups db" in block
+    # No package makes a cluster: the server's own configuration is the image's.
+    install = "\n".join(lines)
+    assert (
+        'echo "create_main_cluster = false" > /etc/postgresql-common/createcluster.conf' in install
+    )
+    assert install.index("create_main_cluster = false") < install.index('"postgresql-18=')
+    # After the install, nothing else holds 999 (the maintainer scripts reused the account).
+    assert 'test "$(id -u postgres)" = "$POSTGRES"' in install
+    assert "--no-install-recommends" in next(line for line in lines if "postgresql-18=" in line)
+
+
+def test_the_package_side_effects_are_undone() -> None:
+    """postgresql-common puts postgres in group ssl-cert and ssl-cert makes a key (S 5.2)."""
+    text = "\n".join(instructions(DOCKERFILE))
+    install = next(line for line in instructions(DOCKERFILE) if '"postgresql-18=' in line)
+    assert "gpasswd -d postgres ssl-cert" in install
+    assert "rm -f /etc/ssl/private/ssl-cert-snakeoil.key" in install
+    assert 'test "$(id -nG postgres)" = postgres' in text
+    assert "test ! -e /etc/ssl/private/ssl-cert-snakeoil.key" in text
+
+
+def test_only_en_us_locale() -> None:
+    text = "\n".join(instructions(DOCKERFILE))
+    assert "locales-all" not in text
+    assert 'echo "en_US.UTF-8 UTF-8" > /etc/locale.gen' in text
+    assert text.count("> /etc/locale.gen") == 1
+    assert ">> /etc/locale.gen" not in text
+    assert text.index("locale-gen") > text.index(
+        "apt-get install -y --no-install-recommends locales"
+    )
+    assert "locale-gen" in text
+    # Generated once: the tables behind it are not carried in the layer (6.4 MiB, measured).
+    assert "rm -rf /usr/share/i18n/locales /usr/share/i18n/charmaps" in text
+
+
+def test_no_setuid_left() -> None:
+    lines = instructions(DOCKERFILE)
+    strip = next(i for i, line in enumerate(lines) if "chmod ug-s" in line)
+    block = lines[strip]
+    assert "find / -xdev -type f -perm /6000 -exec chmod ug-s {} +" in block
+    # The build fails when one is left. Files only: the documents and authority directories
+    # carry set-group-id on purpose (S 5.3, S 12.1's owners).
+    assert 'test -z "$(find / -xdev -type f -perm /6000)"' in block
+    assert block.index("chmod ug-s") < block.index("test -z")
+    # It runs after every step that puts files in the image.
+    assert not [line for line in lines[strip + 1 :] if line.startswith(("RUN ", "COPY ", "ADD "))]
+
+
+def test_node_stage_pinned_by_digest() -> None:
+    assert re.search(
+        r"^FROM node:\d+\.\d+-slim@sha256:[0-9a-f]{64} AS web$", BACKEND_DOCKERFILE, re.M
+    )
+    for line in BACKEND_DOCKERFILE.splitlines():
+        if line.startswith("FROM "):
+            assert "@sha256:" in line, line
+
+
+def test_the_configuration_is_the_images() -> None:
+    assert "COPY deploy/brievie/postgres/ /etc/brievie/postgres/" in DOCKERFILE
+    for name in ("postgresql.conf", "pg_hba.conf", "pg_ident.conf", "claimed"):
+        assert (BRIEVIE / "postgres" / name).is_file(), name
+    assert (BRIEVIE / "env" / "postgres").read_text().splitlines()[-2:] == ["PATH", "LANG"]
+
+
+def test_the_image_job_judges_the_postgres_layer() -> None:
+    block = job("image")
+    for needle in (
+        ".github/scripts/one-check.sh image-postgres brievie/brievie:scan",
+        ".github/scripts/one-check.sh image-size amd64 "
+        "ghcr.io/stijnvandepol/brievie:0.6.0 brievie/brievie:scan",
+    ):
+        assert needle in block, needle
+    check = (ROOT / ".github" / "scripts" / "one-check.sh").read_text()
+    body = check.split("\nimage_postgres() {", 1)[1].split("\nimage_size() {", 1)[0]
+    for needle in (
+        "pw_uid == 999",
+        'os.getgrouplist("postgres", 999) == [999]',
+        "ssl-cert-snakeoil.key",
+        "10001",
+        "no other account or group has 999",
+        "en_US.utf8",
+        "/6000",
+        "initdb",
+        'CONF = "/etc/brievie/postgres"',
+        "config_file={CONF}/postgresql.conf",
+        "unix_socket_permissions=0770",
+        "0o2750",
+        "psql",
+        "brievie_backup",
+        "require_backup_role",
+        "require_client_for",
+        "libpq_env",
+        "pg_dump",
+    ):
+        assert needle in body, needle
+    size = check.split("\nimage_size() {", 1)[1].split("\nproof_one() {", 1)[0]
+    assert "100 * 1024 * 1024" in size
 
 
 # --- the CI job ---
@@ -194,7 +391,7 @@ def test_the_proof_job_runs_only_on_code_and_on_a_github_runner() -> None:
 
 def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> None:
     """two-proof keeps the starts that must refuse (T3); since T6 the running process model
-    is proven on the compose stack (two-stack), whose options are the user's file."""
+    is proven on the compose stack (one-stack), whose options are the user's file."""
     block = job("two-proof")
     assert ".github/scripts/two-check.sh refusals brievie/brievie:ci" in block
     assert "two-check.sh proof" not in block
@@ -233,17 +430,18 @@ def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> No
 
 
 def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
-    block = job("two-stack")
+    block = job("one-stack")
     assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
+    assert "two-stack" not in block
     for needle in (
-        '.github/scripts/two-check.sh proof "$($COMPOSE ps -q brievie)"',
-        '.github/scripts/two-check.sh stack "$($COMPOSE ps -q brievie)"',
+        '.github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"',
+        '.github/scripts/one-check.sh stack "$($COMPOSE ps -q brievie)"',
         '.github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"',
         ".github/scripts/recovery-sheet-check.sh 200",
         ".github/scripts/routes-check.sh caddy",
         ".github/scripts/routes-check.sh listeners",
         '.github/scripts/routes-check.sh session "$RUNNER_TEMP/jar"',
-        ".github/scripts/routes-check.sh isolation-two",
+        ".github/scripts/routes-check.sh isolation-one",
         'CADDY_LISTEN: ":8443"',
         "/app/deploy/brievie/run-as caddy",
         "/app/deploy/brievie/run-as api",
@@ -256,6 +454,38 @@ def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
     for step in block.split("- name: ")[1:]:
         if "logs" in step:
             assert "grep -v Installatiecode" in step, step[:60]
+
+
+def test_the_stack_check_asks_the_running_database_what_s_13_1_lists() -> None:
+    """S 13.1, one-stack: no TCP but 8080 and 8443, SHOW listen_addresses empty, EACCES for
+    parser, caddy and publish, the peer matrix of S 5.5, the capability masks, the modes of
+    S 16.2 and the durability settings."""
+    stack = ONE_CHECK.split("\ndatabase() {", 1)[1].split("\nstack() {", 1)[0]
+    for needle in (
+        "[8080, 8443]",
+        '("listen_addresses", "")',
+        '("fsync", "on")',
+        '("full_page_writes", "on")',
+        '("data_checksums", "on")',
+        '("allow_alter_system", "off")',
+        '("parser", "caddy", "publish")',
+        '"EACCES"',
+        '"keeper": {"brievie_app", "brievie_backup"}',
+        '"init": {"brievie_owner", "brievie_backup", "postgres"}',
+        "00000000000000e0",
+        "00000000000001eb",
+        "0o2750",
+        "brievie.lock",
+    ):
+        assert needle in stack, needle
+    assert 'database "$container"' in ONE_CHECK.split("\nstack() {", 1)[1]
+
+
+def test_the_proof_tree_and_its_job_are_gone() -> None:
+    assert not (ROOT / "deploy" / "brievie" / "proof").exists()
+    assert not re.search(r"^  one-proof:", CI, re.M)
+    assert "proof-one" not in ONE_CHECK
+    assert "S6_SERVICES_GRACETIME=" not in DOCKERFILE
 
 
 def test_the_scan_job_proves_the_share_is_intakes_alone() -> None:
@@ -414,3 +644,14 @@ def test_isolation_two_tries_the_socket_as_a_peer_that_is_not_caddy() -> None:
         'forged(name) for name in ("api", "root")',
     ):
         assert needle in block, needle
+
+
+def test_the_stack_checks_stop_lock_and_refusal_guard_of_the_review() -> None:
+    assert "received fast shutdown request" in ONE_CHECK
+    assert 'if [ "$elapsed" -le 30 ]' in ONE_CHECK or '[ "$elapsed" -le 30 ]' in ONE_CHECK
+    assert 'flock", "-n"' in ONE_CHECK
+    assert "/proc/locks" in ONE_CHECK
+    assert "no_database_process() {" in ONE_CHECK
+    assert "no-database-process)" in ONE_CHECK
+    secrets = (ROOT / ".github" / "scripts" / "compose-secrets-check.sh").read_text()
+    assert "The vault has no $need." in secrets

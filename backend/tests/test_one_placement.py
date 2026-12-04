@@ -13,6 +13,7 @@ from apps.common import ids
 from apps.installer import placement
 from apps.installer.placement import PROCESS_FILES, PlacementError, place, secure_vault
 
+DATABASE_PASSWORDS = ("postgres_password", "owner_password", "app_password", "backup_db_password")
 VALUES = {name: f"value-of-{name}-0123456789abcdef" for name in placement.VAULT_NAMES}
 
 
@@ -59,31 +60,17 @@ def readable(path: Path) -> str:
 
 
 def test_the_table_is_the_spec() -> None:
-    assert set(PROCESS_FILES) == set(ids.PROCESSES) - {"entry"}
-    assert PROCESS_FILES["caddy"] == PROCESS_FILES["parser"] == PROCESS_FILES["publish"] == ()
-    assert set(PROCESS_FILES["api"]) == {
-        "secret_key",
-        "app_password",
-        "master_key",
-        "backup_password",
-    }
-    assert set(PROCESS_FILES["worker"]) == {"secret_key", "app_password", "master_key"}
-    assert set(PROCESS_FILES["intake"]) == {"secret_key", "app_password", "master_key"}
-    assert set(PROCESS_FILES["keeper"]) == {
-        "secret_key",
-        "app_password",
-        "backup_db_password",
-        "backup_password",
-    }
-    # backup_db_password: init sets the back-up role's password (T6, DECISIONS); it is
-    # the superuser already, so it gains no right by it.
-    assert set(PROCESS_FILES["init"]) == {
-        "secret_key",
-        "postgres_password",
-        "owner_password",
-        "app_password",
-        "backup_db_password",
-    }
+    # S 16.1's key column: no process holds a database password in form `one`.
+    # S 5.2: postgres gets no entry in placement (no key, no environment file beyond its list).
+    assert set(PROCESS_FILES) == set(ids.PROCESSES) - {"entry", "postgres"}
+    assert PROCESS_FILES["api"] == ("secret_key", "master_key", "backup_password")
+    assert PROCESS_FILES["worker"] == ("secret_key", "master_key")
+    assert PROCESS_FILES["intake"] == ("secret_key", "master_key")
+    assert PROCESS_FILES["keeper"] == ("secret_key", "backup_password")
+    assert PROCESS_FILES["init"] == ("secret_key",)
+    for process in ("caddy", "parser", "publish"):
+        assert PROCESS_FILES[process] == ()
+    assert "postgres" not in PROCESS_FILES
 
 
 def test_the_vault_names_are_those_of_init_secrets() -> None:
@@ -94,7 +81,6 @@ def test_the_vault_names_are_those_of_init_secrets() -> None:
 
 def test_who_holds_what_never_crosses_the_lines_of_the_spec() -> None:
     assert "master_key" not in PROCESS_FILES["keeper"]
-    assert not {"owner_password", "postgres_password"} & set(PROCESS_FILES["api"])
     assert not {"master_key", "backup_password"} & set(PROCESS_FILES["init"])
     holders = {p for p, names in PROCESS_FILES.items() if "master_key" in names}
     assert holders == {"api", "worker", "intake"}
@@ -130,8 +116,9 @@ def test_the_keeper_init_and_api_miss_what_they_must_miss(tmp_path: Path) -> Non
     keys = tmp_path / "keys"
     place(make_vault(tmp_path), keys, chown=lambda *_: None)
     assert not (keys / "keeper" / "master_key").exists()
-    assert not (keys / "api" / "owner_password").exists()
-    assert not (keys / "api" / "postgres_password").exists()
+    for process in PROCESS_FILES:
+        for name in DATABASE_PASSWORDS:
+            assert not (keys / process / name).exists()
     assert not (keys / "init" / "master_key").exists()
     assert not (keys / "init" / "backup_password").exists()
     assert all(list((keys / p).iterdir()) == [] for p in ("caddy", "parser", "publish"))
@@ -181,8 +168,8 @@ def test_a_link_in_the_vault_refuses_and_writes_nothing(tmp_path: Path) -> None:
     outside = tmp_path / "outside"
     outside.write_text("planted\n")
     outside.chmod(0o400)
-    (vault / "app_password").unlink()
-    os.symlink(outside, vault / "app_password")
+    (vault / "backup_password").unlink()
+    os.symlink(outside, vault / "backup_password")
     keys = tmp_path / "keys"
     with pytest.raises(PlacementError) as caught:
         place(vault, keys, chown=lambda *_: None)
@@ -204,7 +191,7 @@ def test_an_empty_vault_file_refuses(tmp_path: Path, content: str) -> None:
 
 def test_a_missing_vault_file_refuses(tmp_path: Path) -> None:
     vault = make_vault(tmp_path)
-    (vault / "backup_db_password").unlink()
+    (vault / "backup_password").unlink()
     with pytest.raises(PlacementError) as caught:
         place(vault, tmp_path / "keys", chown=lambda *_: None)
     assert caught.value.code == "vault_unsafe"
@@ -268,9 +255,15 @@ def test_file_variables_name_each_key_path() -> None:
     root = Path("/run/brievie/keys")
     assert placement.file_variables("keeper") == {
         "SECRET_KEY_FILE": "/run/brievie/keys/keeper/secret_key",
-        "DATABASE_PASSWORD_FILE": "/run/brievie/keys/keeper/app_password",
-        "DATABASE_BACKUP_PASSWORD_FILE": "/run/brievie/keys/keeper/backup_db_password",
         "BRIEVIE_BACKUP_PASSWORD_FILE": "/run/brievie/keys/keeper/backup_password",
     }
     assert placement.file_variables("parser", root) == {}
-    assert set(placement.FILE_VARIABLES) == set(placement.VAULT_NAMES) - {"installation_id"}
+    assert set(placement.FILE_VARIABLES) == {"secret_key", "master_key", "backup_password"}
+    assert not any("DATABASE" in variable for variable in placement.FILE_VARIABLES.values())
+
+
+def test_a_dormant_password_in_the_vault_is_never_placed(tmp_path: Path) -> None:
+    keys = tmp_path / "keys"
+    place(make_vault(tmp_path), keys, chown=lambda *_: None)
+    placed = {path.name for path in keys.rglob("*") if path.is_file()}
+    assert not placed & set(DATABASE_PASSWORDS)

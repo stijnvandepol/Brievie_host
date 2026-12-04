@@ -21,8 +21,9 @@ from apps.backup.envcopy import store_env_copy
 from apps.backup.errors import BackupError
 from apps.backup.models import BackupRun
 from apps.common import secrets as secret_files
+from apps.common.layout import ONE, supervised
 from apps.common.version import server_version
-from apps.installer import freeze
+from apps.installer import admin_flags, freeze
 from apps.installer.autoinit import should_auto_init
 from apps.installer.database import Connect, Connection, Names, Passwords
 from apps.installer.prepare import BackupResult, Deps, MigrateError, Phase
@@ -44,7 +45,7 @@ def settings_copy_store(layout: str, environ: Mapping[str, str]) -> Callable[[],
     """How `prepare_server` stores the settings copy. In the two-container form `entry`
     wrote it as root for the keeper before any service started; `init`'s uid may not write
     the keeper's back-up config."""
-    if layout == "two":
+    if supervised(layout):
         return lambda: None
     return lambda: store_env_copy(settings_copy_text(environ))
 
@@ -77,7 +78,10 @@ def _superuser_connect() -> Connect:
     return connect
 
 
-def _passwords(environ: Mapping[str, str]) -> Passwords:
+def _passwords(environ: Mapping[str, str]) -> Passwords | None:
+    """The roles' passwords; None in form `one`, where the roles have none (S 5.6)."""
+    if gate.layout_of(environ.get("BRIEVIE_LAYOUT", "")) == "one":
+        return None
     try:
         found = {
             name: secret_files.read_secret(name, environ)
@@ -124,7 +128,7 @@ def backup_for(layout: str) -> Callable[[str], BackupResult]:
         try:
             if destination_kind() == "":
                 settings.BRIEVIE_BACKUP_DIR_SET = True
-                if layout == "two":
+                if supervised(layout):
                     settings.BRIEVIE_BACKUP_MOUNT = str(safepaths.UPDATE_BACKUP_MOUNT)
                 try:
                     backup_services.initialise_destination(allow_same_disk=True, fallback=True)
@@ -273,6 +277,7 @@ def build_deps(
         layout=layout,
         migrating_mark=_session_migrating if keeper else None,
         database_wait=DATABASE_WAIT if phase == "check" else 0.0,
+        facts_path=admin_flags.FACTS_PATH if phase == "check" and layout == ONE else None,
     )
 
 

@@ -20,6 +20,8 @@
 #                                the two-container form (spec S 4): no TCP listener but 8080 and
 #                                8443; only Caddy's uid opens the api's socket; a request from
 #                                inside through Caddy is public; PostgreSQL publishes nothing
+#   routes-check.sh isolation-one
+#                                the same for the one-container form: one service, 8443 only
 #
 # Needs COMPOSE, PUBLIC_HOST (the public name the stack serves), VPN_HOST and RUNNER_TEMP.
 # The two-container form sets CADDY_EXEC and API_EXEC (how to run a command as Caddy and as
@@ -33,6 +35,11 @@ CADDY_EXEC=${CADDY_EXEC:-$COMPOSE exec -T caddy}
 API_EXEC=${API_EXEC:-$COMPOSE exec -T api}
 CADDY_LISTEN=${CADDY_LISTEN:-:443}
 export CADDY_LISTEN
+# The published https port the requests go to (one-stack runs the file's own 8443 too). The
+# public and unknown names are sent as a tunnel sends them: Host without a port.
+WEB_PORT=${WEB_PORT:-443}
+at=""
+if [ "$WEB_PORT" != 443 ]; then at=":$WEB_PORT"; fi
 work=$(mktemp -d "${RUNNER_TEMP:?}/routes-check.XXXXXX")
 trap 'rm -rf "${work:?}"' EXIT
 # Which check failed: the line, never a value.
@@ -55,7 +62,7 @@ PY
 
 # A request as a user's own cloudflared sends it: the https port, Host = the public name.
 outside() {
-	curl --silent --insecure --resolve "$PUBLIC_HOST:443:127.0.0.1" "$@"
+	curl --silent --insecure --connect-to "$PUBLIC_HOST:443:127.0.0.1:$WEB_PORT" "$@"
 }
 
 header_of() { sed -n 2p "$1" | python3 -c "import json,sys; print(json.load(sys.stdin).get('$2', ''))"; }
@@ -108,7 +115,7 @@ PY
 check_listeners() {
 	# The home name: HSTS 0 (the private CA), as before.
 	curl --silent --show-error --insecure --dump-header "$work/home.h" --output /dev/null \
-		https://localhost/api/v1/health
+		https://localhost$at/api/v1/health
 	grep -qi '^strict-transport-security: max-age=0' "$work/home.h"
 	# A user's own cloudflared: the https port, Host = the public name, X-Forwarded-For from an
 	# address that is not in BRIEVIE_TRUSTED_PROXIES. It is the public route and the app's own
@@ -118,7 +125,7 @@ check_listeners() {
 	test "$code" = 200
 	head -c 3000000 /dev/zero | tr '\0' x >"$work/big"
 	code=$(curl --silent --insecure --dump-header "$work/big.h" --output /dev/null --write-out '%{http_code}' \
-		--header 'Content-Type: application/json' --data-binary @"$work/big" https://localhost/api/v1/auth/login)
+		--header 'Content-Type: application/json' --data-binary @"$work/big" https://localhost$at/api/v1/auth/login)
 	test "$code" = 413
 	grep -qi '^strict-transport-security: max-age=0' "$work/big.h"
 	# A forged route header changes nothing: for the public name "private" is overwritten to
@@ -139,15 +146,15 @@ check_listeners() {
 		test "$code" = 403
 	fi
 	body=$(curl --silent --insecure --header 'X-Brievie-Route: public' \
-		https://localhost/api/v1/server/audit-events)
+		https://localhost$at/api/v1/server/audit-events)
 	test "$(jq -r .code <<<"$body")" = not_authenticated
 	# The route is decided by name first (security review of PR #53): the public name from an
 	# untrusted source, and Cloudflare's headers on :443, are public whatever the source.
-	pub=$(curl --silent --insecure --resolve "$PUBLIC_HOST:443:127.0.0.1" \
+	pub=$(curl --silent --insecure --connect-to "$PUBLIC_HOST:443:127.0.0.1:$WEB_PORT" \
 		--header 'X-Brievie-Route: private' --header 'X-Forwarded-For: 198.51.100.1' \
 		"https://$PUBLIC_HOST/api/v1/server/audit-events")
 	cf=$(curl --silent --insecure --header 'Cf-Ray: 0123456789abcdef-AMS' \
-		https://localhost/api/v1/server/audit-events)
+		https://localhost$at/api/v1/server/audit-events)
 	if [ "${PUBLIC_WEB:-false}" = true ]; then
 		test "$(jq -r .code <<<"$pub")" = not_authenticated
 		test "$(jq -r .code <<<"$cf")" = not_authenticated
@@ -155,7 +162,7 @@ check_listeners() {
 		test "$(jq -r .code <<<"$pub")" = public_web_off
 		test "$(jq -r .code <<<"$cf")" = public_web_off
 		code=$(curl --silent --insecure --output /dev/null --write-out '%{http_code}' \
-			--resolve "$PUBLIC_HOST:443:127.0.0.1" "https://$PUBLIC_HOST/")
+			--connect-to "$PUBLIC_HOST:443:127.0.0.1:$WEB_PORT" "https://$PUBLIC_HOST/")
 		test "$code" = 403
 	fi
 	# A proxy that is not trusted yet (re-review of PR #53): each of its headers on :443 from an
@@ -165,7 +172,7 @@ check_listeners() {
 		'X-Forwarded-Proto: https' 'X-Real-IP: 198.51.100.1' 'Forwarded: for=198.51.100.1' \
 		'Via: 1.1 proxy'; do
 		answer=$(curl --silent --insecure --request POST --header 'Content-Type: application/json' \
-			--header "$header" https://localhost/api/v1/devices/pairing-challenges)
+			--header "$header" https://localhost$at/api/v1/devices/pairing-challenges)
 		test "$(jq -r .code <<<"$answer")" = pair_at_home || {
 			echo "Not public with: ${header%%:*}" >&2
 			exit 1
@@ -186,17 +193,17 @@ check_listeners() {
 	done
 	test "$code" = 200
 	# An unknown Host is served by no site: it never reaches the api.
-	other=$(curl --silent --insecure --resolve "unknown.example.test:443:127.0.0.1" \
+	other=$(curl --silent --insecure --connect-to "unknown.example.test:443:127.0.0.1:$WEB_PORT" \
 		https://unknown.example.test/api/v1/health || true)
 	if grep -q server_version <<<"$other"; then
 		echo "An unknown Host reached the api." >&2
 		exit 1
 	fi
 	# The VPN name is served by the private CA, and a call without SNI gets a certificate.
-	curl --fail --silent --show-error --insecure --resolve "$VPN_HOST:443:127.0.0.1" \
-		"https://$VPN_HOST/api/v1/health" >/dev/null
+	curl --fail --silent --show-error --insecure --resolve "$VPN_HOST:$WEB_PORT:127.0.0.1" \
+		"https://$VPN_HOST$at/api/v1/health" >/dev/null
 	curl --fail --silent --show-error --insecure --header 'Host: localhost' \
-		https://127.0.0.1/api/v1/health >/dev/null
+		https://127.0.0.1$at/api/v1/health >/dev/null
 	echo "Listeners: HSTS per route, a user's own cloudflared, 413s, forged routes, VPN name and no SNI."
 }
 
@@ -211,7 +218,7 @@ check_session() {
 	curl --silent --show-error --insecure --cookie "sessionid=$session" \
 		--header 'X-Brievie-Client-IP: 198.51.100.3' --header 'X-Brievie-Route: public' \
 		--header 'X-Brievie-Peer-IP: 198.51.100.4' --header 'X-Brievie-Via: proxy' \
-		https://localhost/api/v1/server/external-access >"$work/home.json"
+		https://localhost$at/api/v1/server/external-access >"$work/home.json"
 	python3 - "$work/home.json" <<'PY'
 import json, sys
 seen = json.load(open(sys.argv[1]))["seen_as"]
@@ -232,7 +239,7 @@ PY
 	code=$(curl --silent --insecure --cookie "sessionid=$session" --output "$work/cf.json" \
 		--write-out '%{http_code}' --header 'CF-Connecting-IP: 198.51.100.2' \
 		--header 'X-Forwarded-For: 198.51.100.1' \
-		https://localhost/api/v1/server/external-access)
+		https://localhost$at/api/v1/server/external-access)
 	if [ "${PUBLIC_WEB:-false}" = true ]; then
 		# The session began at home without the second step: on the public route it does not
 		# count (two-step plan Task 13), so this is the public route.
@@ -463,6 +470,21 @@ for target, source in tries:
 print("From inside through Caddy, with a forged route:", seen)
 assert seen and set(seen.values()) == {"pair_at_home"}, seen
 PY
+	if [ "${FORM:-two}" = one ]; then
+		# 4. One container: no other service, and only Caddy's HTTPS port is published.
+		$COMPOSE config --format json >"$work/config.json"
+		python3 - "$work/config.json" <<'PY'
+import json, sys
+config = json.load(open(sys.argv[1]))
+assert list(config["services"]) == ["brievie"], list(config["services"])
+published = [p for s in config["services"].values() for p in s.get("ports") or []]
+# The file publishes 8443; the CI override adds 443 to the same port inside.
+assert published and {int(p["target"]) for p in published} == {8443}, published
+print("One container: no postgres service; published: 8443 only.")
+PY
+		echo "Isolation (one container): only 8080/8443, the socket for Caddy only, inside is public."
+		return
+	fi
 	# 4. PostgreSQL publishes nothing and is only on the internal network; only Caddy's two
 	#    ports are published.
 	$COMPOSE config --format json >"$work/config.json"
@@ -484,11 +506,12 @@ case ${1:-} in
 caddy) check_caddy ;;
 isolation) check_isolation ;;
 isolation-two) check_isolation_two ;;
+isolation-one) FORM=one check_isolation_two ;;
 oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
 *)
-	echo "usage: routes-check.sh caddy|listeners|isolation|isolation-two|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
 	exit 2
 	;;
 esac
