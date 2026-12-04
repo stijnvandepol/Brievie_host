@@ -824,3 +824,28 @@ def test_a_filled_or_linked_18_docker_is_never_replaced(tmp_path: Path) -> None:
     with pytest.raises(DatabaseStartError):
         server.initdb(linked, lambda _argv: 0, chown=_Chown())
     assert (linked / "18" / "docker").is_symlink()
+
+
+def test_the_readiness_probe_names_a_role_root_is_mapped_to(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Task 9: `pg_isready` as root without `-U` asked for the role "root" and the server
+    logged "Peer authentication failed for user "root"" once per start. The probe names
+    `postgres`, which pg_ident.conf maps root to; no new mapping is needed."""
+    seen: list[list[str]] = []
+
+    def run(argv: list[str], **_: object) -> subprocess.CompletedProcess[str]:
+        seen.append(argv)
+        return subprocess.CompletedProcess(argv, 0)
+
+    monkeypatch.setattr(subprocess, "run", run)
+    assert server._pg_isready()
+    argv = seen[0]
+    assert argv[argv.index("-U") + 1] == "postgres"
+    assert argv[argv.index("-d") + 1] == "postgres"
+    ident = (
+        Path(__file__).resolve().parents[2] / "deploy/brievie/postgres/pg_ident.conf"
+    ).read_text()
+    mapped = {tuple(line.split()[1:]) for line in ident.splitlines() if line.startswith("brievie")}
+    assert ("root", "postgres") in mapped
+    assert not any(system == "root" and role == "root" for system, role in mapped)

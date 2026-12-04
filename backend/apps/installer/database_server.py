@@ -556,9 +556,16 @@ WAIT_SECONDS = 570.0
 STOP_SECONDS = 120.0
 
 
+# The readiness probe runs as root (entry, a one-off). Without a role name libpq asks for
+# the role "root", which pg_ident.conf does not map: the server would log "Peer
+# authentication failed for user "root"" on every start. Root is mapped to `postgres`
+# (S 5.5), so the probe names that role and its database; nothing is widened.
+PROBE_ARGV = ("-q", "-h", str(SOCKET_DIR), "-U", "postgres", "-d", "postgres")
+
+
 def _pg_isready() -> bool:
     result = subprocess.run(  # noqa: S603 - fixed argv, no shell
-        [str(PG_BIN / "pg_isready"), "-q", "-h", str(SOCKET_DIR)],
+        [str(PG_BIN / "pg_isready"), *PROBE_ARGV],
         check=False,
         timeout=10,
     )
