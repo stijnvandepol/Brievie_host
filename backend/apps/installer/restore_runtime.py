@@ -13,7 +13,7 @@ from apps.backup import restore, safepaths, verify
 from apps.backup.errors import BackupError
 from apps.backup.manifest import MANIFEST_NAME
 from apps.common import crypto
-from apps.common.layout import supervised
+from apps.common.layout import ONE, supervised
 from apps.installer import init_secrets, ownership, restore_install
 from apps.installer.database import (
     Connect,
@@ -61,6 +61,17 @@ def use_update_backup_without_destination() -> None:
     settings.BRIEVIE_BACKUP_MOUNT = str(safepaths.UPDATE_BACKUP_MOUNT)
 
 
+def unreachable_sentence(layout: str) -> str:
+    """The database does not answer. Form two names its own PostgreSQL container; in form one
+    the restore runs its own server (`entry`), so it failed to start or stopped."""
+    if layout == ONE:
+        return _(
+            "De database van Brievie is niet bereikbaar. Kijk in de log van de container wat "
+            "er misging en probeer het opnieuw. Er is niets veranderd."
+        )
+    return _("De database is niet bereikbaar. Start eerst: docker compose up -d postgres.")
+
+
 def session_roles(superuser: str) -> list[str]:
     """Whose sessions on Brievie's database mean that Brievie still runs: the three roles,
     and the superuser (the check phase, a migration that is still running)."""
@@ -87,9 +98,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
                     [names.database, session_roles(superuser)],
                 ).fetchone()
         except psycopg.Error:
-            raise StepError(
-                _("De database is niet bereikbaar. Start eerst: docker compose up -d postgres.")
-            ) from None
+            raise StepError(unreachable_sentence(layout)) from None
         return int(row[0]) if row else 0
 
     def has_data() -> bool:

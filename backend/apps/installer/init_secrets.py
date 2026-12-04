@@ -163,6 +163,11 @@ REASONS = {
         "Brievie draait al op deze gegevens. Stop dat eerst en start daarna opnieuw. "
         "Er is niets veranderd."
     ),
+    # The same lock, for a one-off (`docker compose run --rm brievie ...`): Brievie runs, and
+    # the sentence names the line that stops it (one container S 10).
+    "database_in_use_oneoff": gettext_lazy(
+        "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
+    ),
     "old_database_running": gettext_lazy(
         "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele "
         "project en verwijder de container 'postgres' (docker compose up -d "

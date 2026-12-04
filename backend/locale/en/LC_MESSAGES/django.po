@@ -2102,6 +2102,14 @@ msgstr "Note: the database is on a network disk (NFS or SMB). PostgreSQL does no
 msgid "Brievie kan in /data/backup-config niet opschrijven dat er een database is. Zonder die aantekening start Brievie niet. Controleer de rechten van die map en start opnieuw."
 msgstr "Brievie cannot note in /data/backup-config that there is a database. Without that note Brievie does not start. Check the permissions of that folder and start again."
 
+#: apps/installer/entry.py
+msgid "De database is vrijgegeven: de regel van Brievie in postgresql.conf is weg. Zet nu het vorige compose-bestand terug en ga verder met de volgende stap."
+msgstr "The database is released: Brievie's line in postgresql.conf is gone. Now put the previous compose file back and go on with the next step."
+
+#: apps/installer/entry.py
+msgid "De database was al vrij: er stond geen regel van Brievie in. Er is niets veranderd."
+msgstr "The database was already released: it held no line of Brievie's. Nothing has changed."
+
 #: apps/installer/init_secrets.py
 msgid "Er zijn al gegevens, maar de sleutels ontbreken. Zet het volume 'secrets' terug, of zet de sleutels van je herstelblad terug met 'init_secrets --import'. Er is niets veranderd."
 msgstr "There is already data, but the keys are missing. Put the 'secrets' volume back, or restore the keys of your recovery sheet with 'init_secrets --import'. Nothing has changed."
@@ -2166,6 +2174,10 @@ msgstr "There are letters and keys already, but the database is empty or gone. T
 msgid "Brievie draait al op deze gegevens. Stop dat eerst en start daarna opnieuw. Er is niets veranderd."
 msgstr "Brievie is already running on this data. Stop that first, then start again. Nothing has changed."
 
+#: apps/installer/init_secrets.py apps/installer/restore_install.py
+msgid "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
+msgstr "Brievie is still running. Stop it first: docker compose stop brievie. Nothing has changed."
+
 #: apps/installer/init_secrets.py
 msgid "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele project en verwijder de container 'postgres' (docker compose up -d --remove-orphans, of verwijder hem in Container Manager). Is hij geforceerd gestopt, start dan het oude bestand eenmaal en stop het weer. Er is niets veranderd."
 msgstr "An old PostgreSQL container is still running or was not stopped cleanly. Stop the whole project and remove the container 'postgres' (docker compose up -d --remove-orphans, or delete it in Container Manager). If it was stopped by force, start the old file once and stop it again. Nothing has changed."
@@ -2191,6 +2203,15 @@ msgstr "The keys are ready: %(made)d new in the vault, %(placed)d files placed."
 msgid "Gebruik: init_secrets [--import <bestand>]"
 msgstr "Usage: init_secrets [--import <file>]"
 
+#: apps/installer/manage_exec.py
+msgid "Brievie is nog niet klaar met starten, of de start is geweigerd. Wacht tot Brievie draait (de container is 'healthy') en probeer het dan opnieuw. Er is niets veranderd."
+msgstr "Brievie has not finished starting, or the start was refused. Wait until Brievie runs (the container is 'healthy') and try again. Nothing has changed."
+
+#: apps/installer/manage_exec.py
+#, python-format
+msgid "Dit commando kan niet met brievie-manage. Je kunt kiezen uit: %(commands)s. Er is niets veranderd."
+msgstr "This command is not available through brievie-manage. You can choose from: %(commands)s. Nothing has changed."
+
 #: apps/installer/management/commands/prepare_server.py
 msgid "--thaw hoort bij --phase check."
 msgstr "--thaw goes with --phase check."
@@ -2198,6 +2219,11 @@ msgstr "--thaw goes with --phase check."
 #: apps/installer/management/commands/prepare_server.py
 msgid "prepare_server draait als schema-eigenaar (BRIEVIE_DB_ROLE=owner)."
 msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "De database blijft alleen-lezen. Typ eerst, met dit compose-bestand, een voor een:\n%(now)s\nZet dan het vorige compose-bestand terug (met de vorige versie) en typ, een voor een:\n%(then)s"
+msgstr "The database stays read-only. First type, with this compose file, one at a time:\n%(now)s\nThen put the previous compose file back (with the previous version) and type, one at a time:\n%(then)s"
 
 #: apps/installer/prepare.py
 #, python-format
@@ -2324,10 +2350,6 @@ msgid "Er is geen back-up %(label)s, dus er wordt niets bijgewerkt. Er is niets 
 msgstr "There is no back-up %(label)s, so nothing is updated. Nothing was changed."
 
 #: apps/installer/restore_install.py
-msgid "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
-msgstr "Brievie is still running. Stop it first: docker compose stop brievie. Nothing has changed."
-
-#: apps/installer/restore_install.py
 msgid "Brievie draait nog. Stop eerst de services die de database gebruiken: docker compose stop api worker intake keeper caddy. Er is niets veranderd."
 msgstr "Brievie is still running. First stop the services that use the database: docker compose stop api worker intake keeper caddy. Nothing has changed."
 
@@ -2354,6 +2376,10 @@ msgstr "The restore is being checked…"
 #: apps/installer/restore_install.py
 msgid "Herstel gelukt. Start Brievie nu weer: docker compose up -d. Een telefoon die al gekoppeld was, blijft werken."
 msgstr "Restore succeeded. Start Brievie again now: docker compose up -d. A phone that was already paired keeps working."
+
+#: apps/installer/restore_runtime.py
+msgid "De database van Brievie is niet bereikbaar. Kijk in de log van de container wat er misging en probeer het opnieuw. Er is niets veranderd."
+msgstr "Brievie's database cannot be reached. Look in the container's log for what went wrong and try again. Nothing has changed."
 
 #: apps/installer/restore_runtime.py
 msgid "De database is niet bereikbaar. Start eerst: docker compose up -d postgres."

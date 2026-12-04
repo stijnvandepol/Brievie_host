@@ -40,6 +40,9 @@ STOP_COMMAND_TWO = "docker compose stop brievie"
 COMMAND_TWO = "docker compose run --rm"
 START_COMMAND_TWO = "docker compose up -d"
 UPDATE_BACKUP = "update-backup"
+# One container S 6.3, S 8.3: the claim line out of the volume's postgresql.conf, so the
+# official image of an older file starts on it again (a one-off with the lock held).
+RELEASE_COMMAND = f"{COMMAND_TWO} brievie database --release"
 
 
 def staging(layout: str) -> Path:
@@ -59,8 +62,9 @@ def restore_commands(
     volume `update-backup` for the emergency back-up of an update without a back-up folder.
     `label` empty: the newest run. The two-container form needs no `backup_dir`: without a
     destination of the user's the restore reads the volume `update-backup` (mounted at
-    /update-backup) itself, where the update made its back-up (plan T7)."""
-    if layout == LAYOUT_TWO:
+    /update-backup) itself, where the update made its back-up (plan T7). The one-container
+    form has the same three lines (one container S 10): the one-off runs its own server."""
+    if supervised(layout):
         run = " ".join(part for part in ("restore_install", label, "--replace") if part)
         return [STOP_COMMAND_TWO, f"{COMMAND_TWO} brievie {run}", START_COMMAND_TWO]
     return [
@@ -104,7 +108,9 @@ def run(
     """0: restored and checked; 1: refused or failed (the sentence says what; before the
     database is reset nothing has changed). `layout` picks the commands the sentences name."""
     if steps.open_sessions():
-        if layout == LAYOUT_TWO:
+        # In form one the volume's lock refuses a restore while Brievie runs before this
+        # (`entry`, `database_in_use_oneoff`, the same sentence); kept as a second wall.
+        if supervised(layout):
             complain(
                 _(
                     "Brievie draait nog. Stop het eerst: docker compose stop brievie. "

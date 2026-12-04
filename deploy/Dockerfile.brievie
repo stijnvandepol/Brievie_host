@@ -144,6 +144,10 @@ RUN set -eu \
 # .github/scripts/two-check.sh parser.
 RUN chmod 0711 /usr/bin/tesseract
 
+# Management commands on a running server (one container S 10.1): `docker compose exec brievie
+# brievie-manage <command>`, root's and 0755 on the PATH.
+RUN install -o root -g root -m 0755 /app/deploy/brievie/brievie-manage /usr/local/bin/brievie-manage
+
 # S6_KILL_GRACETIME is the wait after the services' own timeouts (`timeout-kill` in each
 # service directory), before what is left is killed; s6 waits it out in full on every stop
 # (measured in plan T1), so it stays short. The user's file gives Docker's stop more than

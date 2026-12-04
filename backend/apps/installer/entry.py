@@ -24,7 +24,9 @@ It runs as root with the container's six capabilities, before any other process 
 
 With arguments (`docker compose run --rm brievie <command>`): the same revision check and key
 step, then one command of a closed list as root and the owners of the volumes; never the
-supervisor (`apps.installer.oneoff`; `import-keys` is the key step itself).
+supervisor (`apps.installer.oneoff`; `import-keys` is the key step itself). A command that
+needs the database holds the volume's lock, and runs its own start-step server when it needs
+one (`restore_install`, `manage`), stopped on every way out as at a start (one container S 10).
 
 The state (`apps.installer.state`): the check writes `outcome:<...>`, and the one-shot
 `init-migrate` (s6) migrates on it and writes `ready`, after which the services start. A
@@ -131,6 +133,18 @@ def set_no_new_privs() -> None:
     _prctl(_libc(), _PR_SET_NO_NEW_PRIVS, 1, "no_new_privs")
 
 
+def shrink_bounding_set(keep: frozenset[int], libc: ctypes.CDLL | None = None) -> None:
+    """Drops every capability outside `keep` from the bounding set, `CAP_SETPCAP` last (it is
+    what allows the others). Needs `CAP_SETPCAP` in the effective set; the effective and
+    permitted sets are left as they are (`drop_capabilities` sets those)."""
+    libc = libc or _libc()
+    for cap in range(_last_capability() + 1):
+        if cap not in keep and cap != CAP_SETPCAP:
+            _prctl(libc, _PR_CAPBSET_DROP, cap, f"bounding set, capability {cap}")
+    if CAP_SETPCAP not in keep:
+        _prctl(libc, _PR_CAPBSET_DROP, CAP_SETPCAP, "bounding set, CAP_SETPCAP")
+
+
 def drop_capabilities(keep: frozenset[int]) -> None:
     """Gives up every capability outside `keep`, for this process and everything it execs.
 
@@ -150,11 +164,7 @@ def drop_capabilities(keep: frozenset[int]) -> None:
     _prctl(libc, _PR_SET_NO_NEW_PRIVS, 1, "no_new_privs")
     held = int(_status()["CapPrm"], 16)
     if int(_status()["CapEff"], 16) >> CAP_SETPCAP & 1:
-        for cap in range(_last_capability() + 1):
-            if cap not in keep and cap != CAP_SETPCAP:
-                _prctl(libc, _PR_CAPBSET_DROP, cap, f"bounding set, capability {cap}")
-        if CAP_SETPCAP not in keep:
-            _prctl(libc, _PR_CAPBSET_DROP, CAP_SETPCAP, "bounding set, CAP_SETPCAP")
+        shrink_bounding_set(keep, libc)
     _prctl(libc, _PR_CAP_AMBIENT, _PR_CAP_AMBIENT_CLEAR_ALL, "ambient set")
 
     wanted = mask(keep) & held
@@ -844,6 +854,23 @@ def run_as(
     full, environment = phase_command(
         process, argv, environ, lists=lists, extra_groups=extra_groups, extra_env=extra_env
     )
+    return run_child(full, environment)
+
+
+# A child that could not become what it should (`prepare` failed): it never execs.
+NOT_PREPARED = 126
+
+
+def run_child(
+    argv: Sequence[str],
+    environment: Mapping[str, str],
+    *,
+    cwd: str | None = None,
+    prepare: Callable[[], None] | None = None,
+) -> int:
+    """Forks, runs `prepare` in the child (an id or capability change), execs `argv` there
+    and waits for it; its exit code. The phases of a start, the one-off commands and
+    `brievie-manage` run this way."""
     # Flushed first: a buffered line would otherwise be written by the child as well.
     sys.stdout.flush()
     sys.stderr.flush()
@@ -854,15 +881,26 @@ def run_as(
     try:
         child = os.fork()
         if child == 0:  # pragma: no cover (the child execs or exits)
+            code = 127
             try:
                 # Default handlers first: a stop held back during the fork then ends this child
                 # (never PID 1's handler here) and survives `execve`.
                 for number in STOP_SIGNALS:
                     signal.signal(number, signal.SIG_DFL)
                 signal.pthread_sigmask(signal.SIG_SETMASK, before)
-                os.execve(full[0], full, environment)  # noqa: S606 (a fixed path)
+                if cwd is not None:
+                    os.chdir(cwd)
+                if prepare is not None:
+                    code = NOT_PREPARED
+                    try:
+                        prepare()
+                    except Exception as error:  # said by type, raised again: it never execs
+                        print(f"brievie: not started ({type(error).__name__})", file=sys.stderr)
+                        raise
+                    code = 127
+                os.execve(argv[0], list(argv), dict(environment))  # noqa: S606 (a fixed path)
             finally:
-                os._exit(127)
+                os._exit(code)
         PHASE_CHILDREN.add(child)
     finally:
         signal.pthread_sigmask(signal.SIG_SETMASK, before)
@@ -1300,13 +1338,10 @@ def import_keys_step(environ: Mapping[str, str], path: str) -> str:
 
 def run_command(argv: list[str], environment: dict[str, str]) -> int:
     """A one-off command as a child of this root process; its exit code. The parent waits,
-    so the owners can be set afterwards (`one_off`)."""
-    try:
-        # argv comes from the closed list of apps.installer.oneoff.
-        done = subprocess.run(argv, env=environment, cwd=oneoff.WORKDIR, check=False)  # noqa: S603
-        return done.returncode
-    except KeyboardInterrupt:
-        return 130
+    so the server can be stopped and the owners set afterwards (`one_off`). A child entry
+    knows (`PHASE_CHILDREN`): a stop signal ends it before the server stops."""
+    # argv comes from the closed list of apps.installer.oneoff.
+    return run_child(argv, environment, cwd=oneoff.WORKDIR)
 
 
 def ownership_of_every_tree() -> bool:
@@ -1550,6 +1585,62 @@ def claim_step() -> None:
     database_server.write_claim(database_server.PGDATA)
 
 
+def mark_cluster(
+    *,
+    pgroot: Path = PGROOT,
+    config: Path = BACKUP_CONFIG,
+    owner: tuple[int, int] | None = None,
+) -> None:
+    """The marker of a cluster (one container S 6.1), after a one-off with a server: a
+    restore with `--replace` empties the back-up config, the marker with it, and a back-up
+    of an older form has none. Nothing when the volume holds no cluster."""
+    from apps.backup.errors import BackupError
+    from apps.installer import database_server
+
+    pgdata = pgroot / database_server.PGDATA.relative_to(database_server.PGROOT)
+    if not os.path.lexists(pgdata / "PG_VERSION"):
+        return
+    try:
+        database_server.write_marker(config, owner=owner or database_server.MARKER_OWNER)
+    except BackupError as error:  # a link or a folder outside the fixed list
+        raise OSError(f"the marker was refused ({error.code})") from None
+
+
+def _release_sentence(released: bool) -> str:
+    from django.utils.translation import gettext
+
+    from apps.installer import init_secrets  # Django, only to print this sentence
+
+    init_secrets._bootstrap_translation()
+    if released:
+        return gettext(
+            "De database is vrijgegeven: de regel van Brievie in postgresql.conf is weg. Zet nu "
+            "het vorige compose-bestand terug en ga verder met de volgende stap."
+        )
+    return gettext(
+        "De database was al vrij: er stond geen regel van Brievie in. Er is niets veranderd."
+    )
+
+
+def release_main(pgdata: Path | None = None) -> int:
+    """`database --release` (one container S 6.3, S 8.3): removes exactly the claim line from
+    the volume's `postgresql.conf`, so the official image's PostgreSQL starts on it again.
+    Runs as root while `entry` holds the volume's lock. 0 also when there is nothing to
+    release (no cluster, no line); 1 when the file may not be changed (a link, unreadable)."""
+    from apps.installer import database_server
+
+    pgdata = pgdata or database_server.PGDATA
+    try:
+        released = database_server.release_claim(pgdata)
+    except FileNotFoundError:
+        released = False
+    except OSError as error:
+        print(f"brievie: the claim not released ({type(error).__name__})", file=sys.stderr)
+        return 1
+    print(_release_sentence(released), flush=True)
+    return 0
+
+
 def thaw_step(environ: Mapping[str, str]) -> None:
     """`init` lifts the freeze of the check (as `backup` does when the back-up failed)."""
     run_as("init", [*PHASE_ARGV, "check", "--thaw"], environ)
@@ -1722,26 +1813,114 @@ class Steps:
     start_server: Callable[[], None] = START_STEP_DATABASE.start
     stop_server: Callable[[], None] = START_STEP_DATABASE.stop
     claim: Callable[[], None] = claim_step
+    mark_cluster: Callable[[], None] = mark_cluster
     thaw: Callable[[Mapping[str, str]], None] = thaw_step
     stop_signals: Callable[[Callable[[], None]], None] = handle_stop_signals
 
 
-def one_off(argv: Sequence[str], environ: Mapping[str, str], state: str, steps: Steps) -> int:
+# A one-off refused because Brievie runs (the lock is taken): the sentence names the stop.
+ONE_OFF_IN_USE = "database_in_use_oneoff"
+
+
+def _one_off_word(code: str) -> str:
+    return ONE_OFF_IN_USE if code == "database_in_use" else code
+
+
+def _with_database(
+    command: oneoff.OneOff,
+    environ: Mapping[str, str],
+    steps: Steps,
+    progress: StartProgress,
+) -> int | None:
+    """A one-off's command with the volume's lock held, and with its own start-step server
+    when it needs one (one container S 6.1, S 10): judge the volume, make the socket
+    directory, take the lock, start the server, run the command, stop the server fast (also
+    on an error or a stop signal), write the marker of the cluster. None: refused or failed
+    before the command, nothing changed; else the command's code (1 when the server did not
+    stop)."""
+    server = command.database == oneoff.DATABASE_SERVER
+    # Only the restore may make a cluster next to letters (S 10): the marker is not counted.
+    code = steps.judge_volume(False if command.new_cluster else progress.has_data)
+    if code:
+        steps.say(code, environ)
+        return None
+    if server:
+        try:
+            steps.postgres_directory()
+        except OSError as error:
+            name = type(error).__name__
+            print(f"brievie entry: /run/postgresql not made ({name})", file=sys.stderr)
+            return None
+    progress.server = True
+    try:
+        try:
+            steps.lock()
+            if server:
+                steps.start_server()
+        except _database_errors() as error:
+            word = getattr(error, "code", "")
+            if word in DATABASE_REFUSALS:
+                steps.say(_one_off_word(word), environ)
+            else:
+                name = type(error).__name__
+                print(f"brievie entry: the database did not start ({name})", file=sys.stderr)
+            _stop_server(steps, progress)
+            return None
+        result = steps.run_command(command.argv, oneoff.environment(environ))
+    except BaseException:
+        # An error of entry, or a stop signal (whose handler stopped the server already).
+        if not _STOP.requested:
+            _stop_server(steps, progress)
+        raise
+    if not _stop_server(steps, progress) and result == 0:
+        result = 1
+    if server:
+        try:
+            steps.mark_cluster()
+        except OSError as error:
+            print(marker_sentence(), file=sys.stderr)
+            print(
+                f"brievie entry: the marker not written ({type(error).__name__})", file=sys.stderr
+            )
+            if result == 0:
+                result = 1
+    return result
+
+
+def one_off(
+    argv: Sequence[str],
+    environ: Mapping[str, str],
+    state: str,
+    steps: Steps,
+    progress: StartProgress | None = None,
+) -> int:
     """After the revision and the key step: the command as root (never the supervisor),
-    then the owners of the volumes. Its exit code; 1 when the owners could not be set."""
+    with the database it needs, then the owners of the volumes. Its exit code; 1 when it was
+    refused or the owners could not be set."""
     if state != STATE_OK:
         print(f"brievie entry: {state}", file=sys.stderr)
         return 1
     command = oneoff.resolve(argv)
     if command.import_file:
         return 0  # the key step was the import
-    code = steps.run_command(command.argv, oneoff.environment(environ))
+    if command.database == oneoff.DATABASE_NONE:
+        code = steps.run_command(command.argv, oneoff.environment(environ))
+    else:
+        found = _with_database(command, environ, steps, progress or StartProgress())
+        if found is None:
+            return 1
+        code = found
     if command.settle == oneoff.SETTLE_NONE:
         return code
     settle = steps.ownership_all if command.settle == oneoff.SETTLE_ALL else steps.ownership
     if not settle() and code == 0:
         return 1
     return code
+
+
+# The exit code of a one-off stopped by a signal (as a shell reports a SIGINT): never 0, an
+# interrupted restore did not happen.
+STOPPED = 130
 
 
 def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = None) -> int:
@@ -1756,7 +1935,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
         return _start(argv, environ, steps)
     except StopRequested:
         # Docker's stop during the start: the start step was undone; no supervisor, no idle.
-        return 0
+        # A one-off that was stopped did not finish its command.
+        return STOPPED if argv else 0
     except Exception as error:  # noqa: BLE001 - reported by type; never a value
         print(f"brievie entry: stopped by {type(error).__name__}", file=sys.stderr)
         if argv:
@@ -1784,10 +1964,9 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
             print(str(error), file=sys.stderr)
             return 2
     progress = StartProgress()
-    if not argv:
-        # One-offs keep their own handling of a Ctrl-C (`run_command`); their start-step
-        # server comes with them (plan Task 7).
-        steps.stop_signals(lambda: undo_start_step(environ, steps, progress))
+    # A start and a one-off alike: a SIGTERM (`docker stop`) or a SIGINT (Ctrl-C) ends the
+    # running child and stops the start-step server (plan Task 7).
+    steps.stop_signals(lambda: undo_start_step(environ, steps, progress))
     try:
         steps.no_new_privs()
     except OSError as error:
@@ -1806,7 +1985,7 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
         steps.say(EXTERNAL_DATABASE_REFUSAL, environ)
         state = f"refused:{EXTERNAL_DATABASE_REFUSAL}"
     else:
-        if not argv:
+        if command is None or command.database != oneoff.DATABASE_NONE:
             progress.has_data = steps.brievie_data()
         try:
             steps.forget_wiped()
@@ -1827,7 +2006,7 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
             state = "failed:keys"
 
     if argv:
-        return one_off(argv, environ, state, steps)
+        return one_off(argv, environ, state, steps, progress)
 
     if state == STATE_OK:
         state = database_start(environ, steps, progress)

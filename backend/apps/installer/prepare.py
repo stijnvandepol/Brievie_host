@@ -35,6 +35,7 @@ from apps.installer.database import (
 from apps.installer.restore_install import (
     COMMAND_TWO,
     LAYOUT_TWO,
+    RELEASE_COMMAND,
     START_COMMAND,
     START_COMMAND_TWO,
     STOP_COMMAND_TWO,
@@ -232,6 +233,24 @@ def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
     return [STOP_COMMAND_TWO, legacy], [restore, f"{START_COMMAND} --remove-orphans"]
 
 
+def one_way_back(label: str) -> str:
+    """Form one after a migration (one container S 8.3): with this file, stop and release
+    the database (the claim line would stop the official image's PostgreSQL of a 0.6.0 file;
+    for an earlier one-container version it is harmless, its start claims again); then with
+    the previous file, the restore of the update's back-up and the start. The previous file is
+    the 0.6.0 two-container one or an earlier one-container one: the same three lines."""
+    stop, restore, start = restore_commands(label, layout=ONE)
+    return _(
+        "De database blijft alleen-lezen. Typ eerst, met dit compose-bestand, een voor een:\n"
+        "%(now)s\n"
+        "Zet dan het vorige compose-bestand terug (met de vorige versie) en typ, een voor een:\n"
+        "%(then)s"
+    ) % {
+        "now": "\n".join(f"  {line}" for line in (stop, RELEASE_COMMAND)),
+        "then": "\n".join(f"  {line}" for line in (restore, start)),
+    }
+
+
 def way_back(
     image: Version,
     label: str = "",
@@ -242,6 +261,8 @@ def way_back(
     the running layout. Data of a version before the two-container form (`installed`) has
     no image of that version in two containers: its way back is the old file."""
     label = label or f"pre-update-{image}"
+    if layout == ONE:
+        return one_way_back(label)
     first = Version.parse(gate.FIRST_TWO_CONTAINER_VERSION)
     if layout == LAYOUT_TWO and installed is not None and installed < first:
         now, then = old_form_way_back(label)
