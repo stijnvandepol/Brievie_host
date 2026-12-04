@@ -2476,3 +2476,20 @@ def test_postgres_that_cannot_open_its_lock_exits_1() -> None:
     with pytest.raises(SystemExit) as caught:
         exec_database([], lock=lock, clear=lambda path: None)
     assert caught.value.code == 1
+
+
+def test_a_refusal_of_the_file_names_the_images_version_without_brievie_version(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """Task 9 (one-gate): the brievie image sets no BRIEVIE_VERSION, so `compose_too_new`
+    said "versie ?". The version now comes from the image's release.json."""
+    release = tmp_path / "release.json"
+    release.write_text('{"format": 1, "version": "0.7.3", "min_upgrade_from": "0.6.0"}')
+    monkeypatch.setattr(entry, "IMAGE_RELEASE", release)
+    entry.say("compose_too_new", {})
+    sentence = capsys.readouterr().err
+    assert "versie 0.7.3" in sentence
+    assert "?" not in sentence
+    assert entry.image_version(tmp_path / "missing.json") == ""
+    release.write_text('{"version": "../x"}')
+    assert entry.image_version(release) == ""

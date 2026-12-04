@@ -46,7 +46,9 @@ import contextlib
 import ctypes
 import errno
 import ipaddress
+import json
 import os
+import re
 import signal
 import stat
 import subprocess
@@ -1179,6 +1181,23 @@ def key_step(
 # --- the start ---------------------------------------------------------------------------
 
 
+# The image's own release data (deploy/Dockerfile copies deploy/release.json here).
+IMAGE_RELEASE = Path("/app/release.json")
+
+
+def image_version(path: Path | None = None) -> str:
+    """The image's version for a sentence (`{target}`): the brievie image sets no
+    BRIEVIE_VERSION (the wrapper's deploy/.env did), so a sentence of a refused file read
+    "versie ?" (Task 9, job one-gate). `""` when the file is missing or not a version."""
+    try:
+        version = json.loads((path or IMAGE_RELEASE).read_text("utf-8")).get("version", "")
+    except (OSError, ValueError, AttributeError):
+        return ""
+    if isinstance(version, str) and re.fullmatch(r"\d{1,4}\.\d{1,4}\.\d{1,4}", version):
+        return version
+    return ""
+
+
 def say(code: str, environ: Mapping[str, str]) -> None:
     """The Dutch sentence of a refusal of the compose file or of the database volume, for the
     container log."""
@@ -1191,7 +1210,7 @@ def say(code: str, environ: Mapping[str, str]) -> None:
         shown = init_secrets.CONTAINER_LAYOUT_ONE.sentences.get(code, code)
         print(str(init_secrets.REASONS[shown]), file=sys.stderr)
         return
-    version = environ.get("BRIEVIE_VERSION", "").strip() or "?"
+    version = environ.get("BRIEVIE_VERSION", "").strip() or image_version() or "?"
     shown = gate.reason_code(code, LAYOUT)
     if shown not in REASONS:
         print(code, file=sys.stderr)
