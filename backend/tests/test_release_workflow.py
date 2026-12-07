@@ -26,18 +26,10 @@ FILES = (
     "backend/apps/updates/gate.py",
 )
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-JOBS = (
-    "check",
-    "scan",
-    "scan-brievie",
-    "publish",
-    "publish-proxy",
-    "publish-brievie",
-    "publish-tags",
-    "release",
-)
-PUBLISHERS = ("publish", "publish-proxy", "publish-brievie")
-# Review of PR #74 (lifecycle L2): the version tags and the attestations, after all three.
+JOBS = ("check", "scan-brievie", "build-proof", "publish", "publish-tags", "release")
+PUBLISHERS = ("publish",)
+# Review of PR #74 (lifecycle L2): the version tag and the attestations, after the push and
+# the scan of the pushed digest.
 TAGS = "publish-tags"
 
 
@@ -174,16 +166,12 @@ def test_only_publish_may_write_packages_and_only_release_may_write_contents() -
 def test_publishing_happens_only_on_a_tag() -> None:
     for name in (*PUBLISHERS, TAGS, "release"):
         assert "if: ${{ github.event_name == 'push' }}" in job(name), name
-    assert "push: false" in job("scan")
-    assert "push: true" not in job("scan")
-    for name in ("scan", "scan-brievie"):
+    for name in ("check", "scan-brievie", "build-proof"):
         assert "if:" not in job(name).split("steps:", 1)[0], name
-    # Nothing is pushed until all three images were built and scanned.
-    assert "needs: [check, scan, scan-brievie]" in job("publish")
-    assert "needs: [check, scan, scan-brievie]" in job("publish-proxy")
-    assert "needs: [check, scan, scan-brievie, publish]" in job("publish-brievie")
-    assert "needs: [check, publish, publish-proxy, publish-brievie]" in job(TAGS)
-    assert "needs: [check, publish, publish-proxy, publish-brievie, publish-tags]" in job("release")
+    # Nothing is pushed until the image was built and scanned on both architectures.
+    assert "needs: [check, scan-brievie, build-proof]" in job("publish")
+    assert "needs: [check, publish]" in job(TAGS)
+    assert "needs: [check, publish, publish-tags]" in job("release")
 
 
 def test_no_checkout_keeps_credentials() -> None:
@@ -195,7 +183,7 @@ def test_no_checkout_keeps_credentials() -> None:
 def test_a_version_is_a_fixed_tag_never_latest() -> None:
     assert ":latest" not in WORKFLOW
     publish = job("publish")
-    assert 'imagetools create --tag "$image:$VERSION" "$image@$digest"' in job(TAGS)
+    assert 'imagetools create --tag "$BRIEVIE_IMAGE:$VERSION" "$BRIEVIE_IMAGE@$DIGEST"' in job(TAGS)
     assert "linux/amd64,linux/arm64" in publish
     assert "push-by-digest=true" in publish
 
@@ -204,27 +192,19 @@ def test_what_gets_the_version_is_what_was_scanned() -> None:
     publish = job("publish")
     for platform in ("linux/amd64", "linux/arm64"):
         assert f"TRIVY_PLATFORM: {platform}" in publish, platform
-    assert publish.count("image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}") == 2
-    # No publish job tags or attests: that waits until all three were pushed and scanned
-    # (review of PR #74, lifecycle L2), then each digest the job scanned gets the version.
-    for name in PUBLISHERS:
-        assert "imagetools create" not in job(name), name
-        assert "attest-build-provenance" not in job(name), name
+    assert (
+        publish.count("image-ref: ${{ env.BRIEVIE_IMAGE }}@${{ steps.build.outputs.digest }}") == 2
+    )
+    # The publish job tags and attests nothing: that waits until the pushed digest was
+    # scanned (review of PR #74, lifecycle L2), then the digest the job scanned gets the version.
+    assert "imagetools create" not in publish
+    assert "attest-" not in publish
     tags = job(TAGS)
-    for image, needed in (
-        ("IMAGE", "publish"),
-        ("PROXY_IMAGE", "publish-proxy"),
-        ("BRIEVIE_IMAGE", "publish-brievie"),
-    ):
-        digest = f"${{{{ needs.{needed}.outputs.digest }}}}"
-        assert f"subject-name: ${{{{ env.{image} }}}}\n          subject-digest: {digest}" in tags
-        assert digest in tags.split("run: |", 1)[0], needed
-    assert 'tag "$IMAGE" "$BACKEND_DIGEST"' in tags
-    assert 'tag "$PROXY_IMAGE" "$PROXY_DIGEST"' in tags
-    assert 'tag "$BRIEVIE_IMAGE" "$BRIEVIE_DIGEST"' in tags
+    digest = "${{ needs.publish.outputs.digest }}"
+    assert f"subject-name: ${{{{ env.BRIEVIE_IMAGE }}}}\n          subject-digest: {digest}" in tags
     # What :VERSION points at is checked against the digest that gets the attestation.
-    assert 'imagetools inspect "$image:$VERSION"' in tags
-    assert tags.index('test "$tagged" = "$digest"') < tags.index("attest-build-provenance")
+    assert 'imagetools inspect "$BRIEVIE_IMAGE:$VERSION"' in tags
+    assert tags.index('test "$tagged" = "$DIGEST"') < tags.index("attest-build-provenance")
 
 
 def test_no_expression_reaches_a_shell_directly() -> None:
@@ -294,31 +274,10 @@ def test_what_the_check_accepts_an_updater_reads(release: Path) -> None:
     assert str(parse_release(text).version) == version()
 
 
-# --- the proxy image and the compose file --------------------------------------------
+# --- the compose file ---------------------------------------------------------------------
 
 
-def test_the_proxy_is_built_scanned_tagged_and_attested_like_the_backend() -> None:
-    proxy = job("publish-proxy")
-    assert "file: deploy/Dockerfile.proxy" in proxy
-    assert "linux/amd64,linux/arm64" in proxy
-    assert "push-by-digest=true" in proxy
-    assert proxy.count("image-ref: ${{ env.PROXY_IMAGE }}@${{ steps.build.outputs.digest }}") == 2
-    assert 'tag "$PROXY_IMAGE" "$PROXY_DIGEST"' in job(TAGS)
-    assert "subject-name: ${{ env.PROXY_IMAGE }}" in job(TAGS)
-    assert "file: deploy/Dockerfile.proxy" in job("scan")
-
-
-def test_the_release_attaches_the_compose_file_and_its_pinned_copy() -> None:
-    release = job("release")
-    assert "needs.publish.outputs.digest" in release
-    assert "needs.publish-proxy.outputs.digest" in release
-    assert "pin-compose.py" in release
-    assert '"$RUNNER_TEMP/docker-compose.yml" "$RUNNER_TEMP/docker-compose.pinned.yml"' in release
-    assert "outputs:\n      digest: ${{ steps.build.outputs.digest }}" in job("publish")
-    assert "outputs:\n      digest: ${{ steps.build.outputs.digest }}" in job("publish-proxy")
-
-
-def test_the_release_attaches_the_two_container_file_as_brievie_compose() -> None:
+def test_the_release_attaches_the_user_file_as_brievie_compose() -> None:
     """The owner's ruling of 2026-12-02: a NAS user downloads the one file of the release
     without a checkout. It is the file of the tag, copied after release-check.py has
     confirmed that its image line names exactly this version."""
@@ -327,8 +286,8 @@ def test_the_release_attaches_the_two_container_file_as_brievie_compose() -> Non
     assert copy in release
     assert release.index('release-check.py --tag "$REF_NAME"') < release.index(copy)
     create = release[release.index("gh release create") :]
-    assert '"$RUNNER_TEMP/docker-compose.pinned.yml" "$RUNNER_TEMP/brievie-compose.yml"' in create
-    # The two-container file holds every setting itself: no .env.example goes with it.
+    assert '"$RUNNER_TEMP/brievie-compose.yml"' in create
+    # The file holds every setting itself: no .env.example goes with it.
     assert ".env" not in create
 
 
@@ -338,13 +297,11 @@ def test_selfhost_names_the_release_asset_of_the_two_container_file() -> None:
     assert "`brievie-compose.yml`" in install
 
 
-# --- the brievie image (the two-container form) -------------------------------------
+# --- the brievie image ----------------------------------------------------------------
 
 
-def test_the_brievie_job_has_the_rights_of_publish_and_nothing_wider() -> None:
+def test_the_publish_job_has_the_rights_of_publish_and_nothing_wider() -> None:
     assert permissions("publish") == {"contents: read", "packages: write"}
-    assert permissions("publish-proxy") == permissions("publish")
-    assert permissions("publish-brievie") == permissions("publish")
     assert permissions(TAGS) == {
         "contents: read",
         "packages: write",
@@ -352,16 +309,17 @@ def test_the_brievie_job_has_the_rights_of_publish_and_nothing_wider() -> None:
         "attestations: write",
     }
     assert permissions("scan-brievie") == {"contents: read"}
+    assert permissions("build-proof") == {"contents: read"}
     for name in JOBS:
         if name != "release":
             assert permissions(name) <= permissions(TAGS), name
     assert permissions("release") == {"contents: write"}
 
 
-def test_the_brievie_image_is_built_from_the_pushed_backend_digest() -> None:
-    brievie = job("publish-brievie")
+def test_the_brievie_image_is_built_from_the_backend_digest_of_the_runner() -> None:
+    brievie = job("publish")
     assert "file: deploy/Dockerfile.brievie" in brievie
-    assert "BACKEND=${{ env.IMAGE }}@${{ needs.publish.outputs.digest }}" in brievie
+    assert "BACKEND=${{ env.BACKEND_LOCAL }}@${{ steps.backend.outputs.digest }}" in brievie
     assert "VERSION=${{ env.VERSION }}" in brievie
     assert "linux/amd64,linux/arm64" in brievie
     assert "push-by-digest=true" in brievie
@@ -395,32 +353,15 @@ def test_the_brievie_image_is_scanned_on_both_architectures_before_a_push() -> N
     assert "image-ref: brievie/brievie:release-scan" in scan
     assert "trivyignores: .trivyignore.yaml" in scan
     assert "docker push" not in scan
-    brievie = job("publish-brievie")
+    brievie = job("publish")
     for platform in ("linux/amd64", "linux/arm64"):
         assert f"TRIVY_PLATFORM: {platform}" in brievie, platform
-    pushed = "image-ref: ${{ env.BRIEVIE_IMAGE }}@${{ steps.build.outputs.digest }}"
-    assert brievie.count(pushed) == 2
+    assert brievie.count('exit-code: "1"') == 2
+    assert brievie.count("trivyignores: .trivyignore.yaml") == 2
+    assert "imagetools create" not in brievie
     tags = job(TAGS)
-    assert 'tag "$BRIEVIE_IMAGE" "$BRIEVIE_DIGEST"' in tags
     assert "subject-name: ${{ env.BRIEVIE_IMAGE }}" in tags
-    assert tags.count("push-to-registry: true") == 3
-
-
-def test_the_three_images_are_scanned_before_they_are_pushed() -> None:
-    scans = {
-        "brievie/backend:release-scan": job("scan"),
-        "brievie/proxy:release-scan": job("scan"),
-        "brievie/brievie:release-scan": job("scan-brievie"),
-    }
-    for image, block in scans.items():
-        assert f"image-ref: {image}" in block, image
-    for name in PUBLISHERS:
-        block = job(name)
-        assert block.count('exit-code: "1"') == 2, name
-        assert block.count("trivyignores: .trivyignore.yaml") == 2, name
-        assert "imagetools create" not in block, name
-        assert "provenance: false" in block, name
-    assert job(TAGS).count("actions/attest-build-provenance@") == 3
+    assert tags.count("push-to-registry: true") == 2
 
 
 def test_the_ci_image_job_lints_builds_and_scans_the_brievie_image() -> None:
@@ -547,54 +488,37 @@ def test_the_accepted_revisions_must_stay_a_literal(release: Path) -> None:
     assert "ACCEPTED_REVISIONS" in done.stderr
 
 
-def test_pin_compose_names_both_images_by_digest(tmp_path: Path) -> None:
-    script = ROOT / ".github" / "scripts" / "pin-compose.py"
-    out = tmp_path / "pinned.yml"
-    backend, proxy = "sha256:" + "a" * 64, "sha256:" + "b" * 64
-    done = subprocess.run(  # noqa: S603
+def _pin(tmp_path: Path, digest: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
         [
             sys.executable,
             "-I",
-            str(script),
-            str(ROOT / "deploy/compose/docker-compose.yml"),
-            str(out),
-            "--backend",
-            backend,
-            "--proxy",
-            proxy,
+            str(ROOT / ".github" / "scripts" / "pin-compose.py"),
+            str(ROOT / "deploy/brievie/docker-compose.yml"),
+            str(tmp_path / "pinned.yml"),
+            "--brievie",
+            digest,
         ],
         capture_output=True,
         text=True,
         check=False,
         timeout=30,
     )
+
+
+def test_pin_compose_names_the_image_by_digest(tmp_path: Path) -> None:
+    digest = "sha256:" + "a" * 64
+    done = _pin(tmp_path, digest)
     assert done.returncode == 0, done.stderr
-    pinned = out.read_text()
-    assert f"brievie-backend@{backend}" in pinned
-    assert f"brievie-proxy@{proxy}" in pinned
-    assert "brievie-backend:" not in pinned
-    assert "brievie-proxy:" not in pinned
-    assert "image: postgres:18" in pinned
+    pinned = (tmp_path / "pinned.yml").read_text()
+    assert f"    image: ghcr.io/stijnvandepol/brievie@{digest}\n" in pinned
+    assert "/brievie:" not in pinned
+    original = (ROOT / "deploy/brievie/docker-compose.yml").read_text().splitlines()
+    assert len(pinned.splitlines()) == len(original)
+    assert sum(a != b for a, b in zip(pinned.splitlines(), original, strict=True)) == 1
 
 
 def test_pin_compose_refuses_a_bad_digest(tmp_path: Path) -> None:
-    script = ROOT / ".github" / "scripts" / "pin-compose.py"
-    done = subprocess.run(  # noqa: S603
-        [
-            sys.executable,
-            "-I",
-            str(script),
-            str(ROOT / "deploy/compose/docker-compose.yml"),
-            str(tmp_path / "out.yml"),
-            "--backend",
-            "sha256:short",
-            "--proxy",
-            "sha256:" + "b" * 64,
-        ],
-        capture_output=True,
-        text=True,
-        check=False,
-        timeout=30,
-    )
+    done = _pin(tmp_path, "sha256:short")
     assert done.returncode == 1
-    assert not (tmp_path / "out.yml").exists()
+    assert not (tmp_path / "pinned.yml").exists()

@@ -4678,3 +4678,46 @@ adds `postgresql-18` and `locales` only to itself.
   the one-container file publishes none, so the settings copy no longer records `80`.
 - **visibility-perf keeps PGDATA on the runner's disk** (a bind mount owned by 999), never a
   tmpfs, so the measured plans pay the same I/O as before the image's server was used.
+
+## Task 10 (one container, release, supply chain and the PostgreSQL patch trigger)
+
+- **The release publishes one image, `ghcr.io/<owner>/brievie`.** `brievie-backend` and
+  `brievie-proxy` are no longer published (S 12.2; the nine-service form goes with Task 11).
+  brievie is built on the backend layer, which lives in a registry service on the runner
+  (`registry:3.0.0` by digest, a Docker Hub image, only a build aid; buildx with
+  `network=host`) and is never pushed to GHCR. Job `build-proof` builds that way for amd64 on
+  every run, so a run by hand proves the build without a credential. Assets: `brievie-compose.yml`,
+  `brievie-compose.digest.yml` (`pin-compose.py`, now for the one file) and
+  `brievie-X.Y.Z.spdx.json`.
+- **SBOM and attestations.** Trivy (already pinned, `format: spdx-json`) lists the packages of the
+  scanned digest, `actions/attest-sbom` (v4.1.0, pinned by commit; a new action of the same
+  GitHub organisation as `attest-build-provenance`) attests it, `gh attestation verify` checks
+  the provenance and the SBOM predicate after the tag. The SBOM is of the amd64 image: Trivy
+  lists one platform of an index, and the two architectures carry the same Debian and Python
+  packages (the files differ in compiled wheels only). Not proven before the first tag: the
+  predicate type `https://spdx.dev/Document/v2.3` of the verify step.
+- **A new action: `actions/create-github-app-token`** (v3.4.0, pinned by commit; GitHub's own
+  organisation). The PostgreSQL patch bot's pull request must start the normal checks, which a
+  `GITHUB_TOKEN` pull request does not; the App's short-lived token (one hour, only the
+  repository, only Contents and Pull requests) does. The App, its variables and the ruleset
+  exception are the owner's one-time setup (SELFHOST S 26, owner decision O1).
+- **The guard accepts the five paths of the plan and the files that repeat the version number.**
+  `diff_is_patch_only(paths)` is exactly deploy/Dockerfile, deploy/Dockerfile.brievie,
+  backend/pyproject.toml, deploy/release.json and CHANGELOG.md. But a version is one number in
+  more places (the 0.6.0 release commit changed eight files): `backend/uv.lock`
+  (`test_version.py`), `deploy/brievie/docker-compose.yml` (`test_one_compose_file.py`,
+  `release-check.py`) and, until Task 11, `deploy/compose/docker-compose.yml` and `.env.example`.
+  Without them a bump is a red tree. The guard job therefore reads the diff itself
+  (`diff_is_release_patch`): the five places must all change, in the shape of a pin or version
+  line, and the follower files only by the version number; anything else, a new, renamed or
+  deleted file included, refuses it.
+- **The release check compares the pin with PGDG's signed index** (`release-check.py --packages`,
+  fed by `postgres-minor.py fetch`: key by the checksum `deploy/Dockerfile` already pins,
+  `InRelease` by `gpgv`, `Packages.gz` by the hash that file lists). A tag whose pin is older
+  than the newest minor both architectures have is refused, also on a run by hand. Cost: a
+  release waits for the bot's pull request when PGDG published in between (about a day at most
+  with the schedule, or run `ci.yml` by hand).
+- **The bot never tags without a merge.** The tag job runs on the closed, merged pull request
+  of `release/postgres-patch` by the App's login, checks the merge commit (on main, one parent,
+  guard on its diff with the parent's code, release-check on its tree) and creates the tag with
+  the API, which refuses to create one that exists.

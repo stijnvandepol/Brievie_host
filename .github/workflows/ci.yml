@@ -4185,12 +4185,91 @@ jobs:
         if: always()
         run: cd "$RUNNER_TEMP/install" && $COMPOSE down --volumes || true
 
+  # The PostgreSQL patch trigger (one container S 13.2, owner decision O1). A newer
+  # postgresql-18 in PGDG's signed index than the pin of the Dockerfiles opens (or keeps) the
+  # pull request `release/postgres-patch`: it changes the pin, the version and a CHANGELOG
+  # entry, nothing else (.github/scripts/postgres-minor.py bump). The pull request is made
+  # with a GitHub App's token, because one made with GITHUB_TOKEN starts no workflow, so no
+  # check would run on it. .github/workflows/postgres-patch.yml guards, merges and tags it.
+  # Not set up yet (no `PATCH_BOT_CLIENT_ID` variable) and a newer minor exists: the job
+  # fails, and so the run opens an issue (audit-failed): a newer minor wants a release.
+  postgres-minor:
+    if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    permissions:
+      contents: read
+    env:
+      CLIENT_ID: ${{ vars.PATCH_BOT_CLIENT_ID }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: PGDG's package index, checked against the pinned key
+        run: python3 .github/scripts/postgres-minor.py fetch "$RUNNER_TEMP/pgdg"
+      - name: Is there a newer PostgreSQL 18 than the pin?
+        id: minor
+        run: |
+          python3 .github/scripts/postgres-minor.py check \
+            --packages "$RUNNER_TEMP/pgdg/Packages-amd64" --packages "$RUNNER_TEMP/pgdg/Packages-arm64" |
+            tee -a "$GITHUB_OUTPUT"
+      - name: The pin is not behind and not ahead of what PGDG offers
+        if: ${{ steps.minor.outputs.newer == 'false' }}
+        env:
+          CURRENT: ${{ steps.minor.outputs.current }}
+        run: test "$CURRENT" = true
+      - name: A newer minor needs the patch bot to be set up
+        if: ${{ steps.minor.outputs.newer == 'true' && env.CLIENT_ID == '' }}
+        run: |
+          echo "::error::A newer PostgreSQL 18 exists but the patch bot is not set up (docs/SELFHOST.md, maintainer section)."
+          exit 1
+      - name: The bot's token
+        id: app
+        if: ${{ steps.minor.outputs.newer == 'true' && env.CLIENT_ID != '' }}
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ env.CLIENT_ID }}
+          private-key: ${{ secrets.PATCH_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Open or keep the pull request that raises the pin
+        if: ${{ steps.minor.outputs.newer == 'true' && env.CLIENT_ID != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          SERVER: ${{ steps.minor.outputs.server }}
+          LIBPQ: ${{ steps.minor.outputs.libpq }}
+          REPO: ${{ github.repository }}
+        run: |
+          set -euo pipefail
+          branch=release/postgres-patch
+          upstream=${SERVER%%-*}
+          open=$(gh pr list --repo "$REPO" --head "$branch" --state open --json title --jq '.[0].title // ""')
+          if [[ "$open" == *"PostgreSQL $upstream"* ]]; then
+            echo "The pull request for PostgreSQL $upstream is open already."
+            exit 0
+          fi
+          version=$(python3 .github/scripts/postgres-minor.py bump --server "$SERVER" --libpq "$LIBPQ" | sed 's/^version=//')
+          title="chore(release): $version, PostgreSQL $upstream"
+          git config user.name "brievie-patch-bot"
+          git config user.email "brievie-patch-bot@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -a -m "$title"
+          auth=$(printf 'x-access-token:%s' "$GH_TOKEN" | base64 -w0)
+          git -c "http.https://github.com/.extraheader=AUTHORIZATION: basic $auth" \
+            push --force origin "$branch"
+          body="PostgreSQL $upstream: the pin in both Dockerfiles, the next patch version and a CHANGELOG entry, nothing else. The guard (postgres-patch.yml) merges it when the checks pass and its diff is exactly that; the bot then tags v$version."
+          if [ -n "$open" ]; then
+            gh pr edit "$branch" --repo "$REPO" --title "$title" --body "$body"
+          else
+            gh pr create --repo "$REPO" --base main --head "$branch" --title "$title" --body "$body"
+          fi
+
   # Nobody watches a scheduled run: when one fails, open an issue (or comment on the open
   # one). Only the schedule, never a pull request or a push; the job ids and the run URL
   # go in the issue, no log lines (workflow audit-failed.yml). Only `issues: write` here.
   audit-failed:
     if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
-    needs: [audit-python, audit-node, secrets, workflows, image, dast]
+    needs: [audit-python, audit-node, secrets, workflows, image, dast, postgres-minor]
     permissions:
       issues: write
     # actionlint (1.7.12) does not know the `$/` self-repository syntax yet.

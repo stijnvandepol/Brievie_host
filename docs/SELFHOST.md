@@ -1796,3 +1796,67 @@ the VPN name is served by the private CA and a request without SNI gets a certif
 **Not tried: a real Cloudflare tunnel, a real reverse proxy, Tailscale and a real VPN.** The
 website page (`/nl/install/#publieke-toegang`, `/en/install/#public-access`) follows this
 section.
+
+## 26. Maintainer: the PostgreSQL patch bot (the owner's one-time setup)
+
+Brievie's image holds PostgreSQL. A new PostgreSQL 18 minor reaches users only through a
+Brievie release (spec S 13.2), so a bot cuts that release itself (owner decision O1). The tag
+is pushed only for a merged pull request whose diff is exactly that bump: the pin in both
+Dockerfiles, the next patch version and one CHANGELOG entry, plus the files that repeat the
+version number (the lock file, the compose files), changed in the version alone. Everything
+else about a release stays the owner's, and the workflows create no tag anywhere else.
+
+How it runs: the scheduled `postgres-minor` job of `ci.yml` (Monday, Wednesday, Friday)
+compares PGDG's signed package index with the pin. On a newer minor it opens the pull request
+`release/postgres-patch` as the App. `postgres-patch.yml` guards it (job `guard`) and switches
+on auto-merge; the normal required checks decide the merge. After the merge the job `tag`
+checks the merge commit again and the App creates the tag `vX.Y.(Z+1)`; `release.yml` builds,
+scans, pushes and attests as for every release, and refuses a tag whose PostgreSQL pin is not
+the newest minor. You get GitHub's release notification.
+
+This is NOT set up by the repository. Do it once, in this order; until then a newer minor makes
+the scheduled run fail and open an issue (`audit-failed`), which is the reminder.
+
+1. **Create a GitHub App** (Settings > Developer settings > GitHub Apps > New), owned by your
+   account, name for example `brievie-patch-bot`, no webhook (untick Active), "Only on this
+   account". Repository permissions, and nothing else:
+   - Contents: Read and write
+   - Pull requests: Read and write
+   - Metadata: Read-only (always on)
+
+   Subscribe to no events. Generate one private key (a `.pem`), and install the App on this
+   repository only (Only select repositories > `Brievie_host`).
+2. **Repository settings** (Settings > General > Pull Requests): tick *Allow auto-merge* and
+   *Allow squash merging* (the bot merges with a squash; one parent, one commit, is what the
+   tag job checks). Leave the other merge kinds as you have them.
+3. **Variables and secret** (Settings > Secrets and variables > Actions):
+   - variable `PATCH_BOT_CLIENT_ID`: the App's Client ID (App settings > General);
+   - variable `PATCH_BOT_LOGIN`: the App's pull-request author name, `<app-slug>[bot]`
+     (for the name above `brievie-patch-bot[bot]`);
+   - secret `PATCH_BOT_PRIVATE_KEY`: the whole `.pem`, then delete the file.
+4. **Ruleset: tags** (Settings > Rules > Rulesets). The ruleset that protects `v*` tags
+   (target: Tags, pattern `refs/tags/v*`) restricts creation, update and deletion. Put the App
+   on its **Bypass list** (Bypass mode: Always) and nothing else of the ruleset changes: the App
+   may create a `v*` tag, nobody else but you may, and nobody may move or delete one. The App
+   gets no bypass on the ruleset of `main`: its pull request needs the same checks as yours.
+5. **Ruleset: main**. Add the check `guard` (job of `postgres-patch.yml`) to the required status
+   checks next to the others. It is skipped for every pull request that is not the bot's,
+   which counts as passed; for the bot's it fails when the diff is more than a patch release,
+   and a failed guard also switches auto-merge off again.
+6. **Try it** without waiting for PGDG: run `ci.yml` by hand (Actions > CI > Run workflow).
+   With the pin at the newest minor the job `postgres-minor` ends green and does nothing.
+
+What the App can and cannot do: it can push the branch `release/postgres-patch`, open and
+merge that pull request when the checks pass, and create a new `v*` tag. It cannot move or
+delete a tag, push to `main`, change a workflow's rights or read a secret. Its private key is
+the one secret: if it leaks, delete the key in the App's settings and generate a new one.
+
+Check a release's supply chain after it is out (any machine with the `gh` CLI):
+
+```text
+gh attestation verify oci://ghcr.io/stijnvandepol/brievie:X.Y.Z --owner stijnvandepol
+gh attestation verify oci://ghcr.io/stijnvandepol/brievie:X.Y.Z --owner stijnvandepol \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+The SPDX SBOM (`brievie-X.Y.Z.spdx.json`, of the amd64 image) is also an asset of the release.

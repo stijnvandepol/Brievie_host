@@ -1,6 +1,7 @@
 """Checks that a release is one version everywhere, for the release workflow.
 
     python3 .github/scripts/release-check.py [--tag vX.Y.Z] [--notes FILE] [--root DIR]
+        [--packages FILE ...]
 
 The version lives in backend/pyproject.toml; deploy/release.json, the newest released
 entry of CHANGELOG.md, the default version in deploy/compose/docker-compose.yml (both
@@ -9,7 +10,10 @@ file's BRIEVIE_COMPOSE_REVISION must be one its layout accepts in ACCEPTED_REVIS
 backend/apps/updates/gate.py: the nine-service file "services", the user's file
 (deploy/brievie/docker-compose.yml, one container since 0.7.0 Task 9) "one". The user's
 file names the brievie image once, on exactly this version (`./brievie move` copies it and
-refuses another version). On success it
+refuses another version). With `--packages` (PGDG's `Packages` index of each architecture,
+fetched and verified by postgres-minor.py) the PostgreSQL pin of both Dockerfiles must be the
+newest minor those indexes offer (one container S 4.1: a release carries the newest build, so
+a volume never meets an older minor than it had). On success it
 prints `version=X.Y.Z` (for $GITHUB_OUTPUT) and, with --notes, writes that version's
 CHANGELOG section to FILE as the release notes. Anything else: one line on stderr and
 exit 1. Standard library only; it reads files and writes nothing but FILE.
@@ -17,6 +21,7 @@ exit 1. Standard library only; it reads files and writes nothing but FILE.
 
 import argparse
 import ast
+import importlib.util
 import json
 import re
 import sys
@@ -198,13 +203,39 @@ def changelog_notes(root: Path, version: str) -> str:
     return notes + "\n"
 
 
-def check(root: Path, tag: str | None) -> tuple[str, str]:
+def check_pin_is_newest(root: Path, packages: list[Path]) -> None:
+    """The pin of both Dockerfiles is the newest PostgreSQL minor of the given indexes."""
+    path = Path(__file__).resolve().with_name("postgres-minor.py")
+    spec = importlib.util.spec_from_file_location("postgres_minor", path)
+    if spec is None or spec.loader is None:
+        raise ReleaseCheckError("postgres-minor.py cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    try:
+        texts = [file.read_text(encoding="utf-8") for file in packages]
+        if module.pin_is_newest(root, texts):
+            return
+        pins = module.read_pins(root)
+        newest = module.newest_common(texts)
+    except module.MinorError as error:
+        raise ReleaseCheckError(f"the PostgreSQL pin: {error}") from None
+    raise ReleaseCheckError(
+        f"the PostgreSQL pin is {pins['POSTGRES_PACKAGE_VERSION']} (libpq5 "
+        f"{pins['POSTGRES_LIBPQ_VERSION']}), the newest build is {newest}: "
+        "the patch trigger (postgres-minor.py bump) has to land first"
+    )
+
+
+def check(root: Path, tag: str | None, packages: list[Path] | None = None) -> tuple[str, str]:
     version = project_version(root)
     check_release_json(root, version)
     check_compose(root, version)
     notes = changelog_notes(root, version)
     if tag is not None and tag != f"v{version}":
         raise ReleaseCheckError(f"the tag {tag!r} is not v{version}")
+    if packages:
+        check_pin_is_newest(root, packages)
     return version, notes
 
 
@@ -212,10 +243,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tag")
     parser.add_argument("--notes", type=Path)
+    parser.add_argument("--packages", type=Path, action="append")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args(argv)
     try:
-        version, notes = check(args.root, args.tag)
+        version, notes = check(args.root, args.tag, args.packages)
     except (ReleaseCheckError, OSError, ValueError) as error:
         print(f"release-check: {error}", file=sys.stderr)
         return 1

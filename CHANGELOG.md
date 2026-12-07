@@ -15,6 +15,9 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ### Opgelost
 
+- Een release geeft alleen nog de image `brievie` uit, met een SBOM (`brievie-X.Y.Z.spdx.json`)
+  en een bestand `brievie-compose.digest.yml` dat die image op digest vastlegt. Een nieuwe
+  PostgreSQL 18-minor krijgt voortaan automatisch een patchrelease.
 - De proxy-image neemt de BusyBox-beveiligingsfix van Alpine over (CVE-2026-140044), zodat de
   imagescan weer groen is.
 

@@ -1,0 +1,131 @@
+name: PostgreSQL patch release
+
+# The second half of the PostgreSQL patch trigger (one container S 13.2, owner decision O1).
+# The `postgres-minor` job of ci.yml opens the pull request `release/postgres-patch` with a
+# GitHub App's token (a pull request made with GITHUB_TOKEN starts no workflow). Here:
+#
+#   guard  the pull request is the bot's (this repository, that branch, the App's login) and
+#          its diff is exactly a PostgreSQL patch release: both Dockerfiles change their pins,
+#          pyproject.toml and release.json their version, the follower files nothing but the
+#          version number, CHANGELOG.md gains one entry
+#          (.github/scripts/postgres-minor.py guard). Only then auto-merge is switched on, so
+#          the normal required checks decide the merge. When the guard fails (a push added
+#          something) auto-merge is switched off again.
+#   tag    after the merge of that pull request, the App pushes the tag vX.Y.(Z+1) of the
+#          merge commit, once its diff is checked again. release.yml does the rest
+#          (it refuses a tag whose version, notes or PostgreSQL pin is not right).
+#
+# Both jobs run the guard's code from the commit BEFORE the change, never from the pull
+# request. The tag is the one tag that is not the owner's (release.yml's header). The App,
+# its repository variable and secret and the ruleset exception are the owner's setup step:
+# docs/SELFHOST.md, maintainer section.
+on:
+  pull_request:
+    types: [opened, synchronize, reopened, closed]
+    branches: [main]
+
+permissions: {}
+
+concurrency:
+  group: postgres-patch-${{ github.event.pull_request.number }}
+  cancel-in-progress: false
+
+jobs:
+  guard:
+    if: >-
+      ${{ github.event.action != 'closed'
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'release/postgres-patch'
+      && vars.PATCH_BOT_LOGIN != ''
+      && github.event.pull_request.user.login == vars.PATCH_BOT_LOGIN }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      PR: ${{ github.event.pull_request.number }}
+      BASE_SHA: ${{ github.event.pull_request.base.sha }}
+      HEAD_SHA: ${{ github.event.pull_request.head.sha }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ github.event.pull_request.base.sha }}
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The diff of the pull request, and nothing else
+        run: |
+          set -euo pipefail
+          git fetch --no-tags origin "refs/pull/$PR/head"
+          test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
+          git diff --no-renames "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/patch.diff"
+          python3 .github/scripts/postgres-minor.py guard "$RUNNER_TEMP/patch.diff"
+      - name: The bot's token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PATCH_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PATCH_BOT_PRIVATE_KEY }}
+          permission-contents: write
+          permission-pull-requests: write
+      - name: Merge when the required checks pass
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh pr merge "$PR" --repo "$REPO" --auto --squash --match-head-commit "$HEAD_SHA"
+      - name: Not a patch release any more, so no auto-merge
+        if: ${{ failure() && steps.app.outputs.token != '' }}
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+        run: gh pr merge "$PR" --repo "$REPO" --disable-auto
+
+  tag:
+    if: >-
+      ${{ github.event.action == 'closed'
+      && github.event.pull_request.merged == true
+      && github.event.pull_request.head.repo.full_name == github.repository
+      && github.event.pull_request.head.ref == 'release/postgres-patch'
+      && vars.PATCH_BOT_LOGIN != ''
+      && github.event.pull_request.user.login == vars.PATCH_BOT_LOGIN }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    env:
+      MERGE_SHA: ${{ github.event.pull_request.merge_commit_sha }}
+      REPO: ${{ github.repository }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: The merge commit is on main, one commit on its parent, and only a patch release
+        run: |
+          set -euo pipefail
+          git merge-base --is-ancestor "$MERGE_SHA" origin/main
+          test "$(git rev-list --parents -n 1 "$MERGE_SHA" | wc -w)" = 2
+          # The guard's code is the parent's (already on main), never the merged change's own.
+          git show "$MERGE_SHA^:.github/scripts/postgres-minor.py" > "$RUNNER_TEMP/postgres-minor.py"
+          git diff --no-renames "$MERGE_SHA^" "$MERGE_SHA" > "$RUNNER_TEMP/merged.diff"
+          python3 "$RUNNER_TEMP/postgres-minor.py" guard "$RUNNER_TEMP/merged.diff"
+          git worktree add --detach "$RUNNER_TEMP/merged" "$MERGE_SHA"
+      - name: The merged commit is one version everywhere
+        id: version
+        run: |
+          set -euo pipefail
+          # The guard above held that no script changed, so these are the parent's too.
+          python3 "$RUNNER_TEMP/merged/.github/scripts/release-check.py" --root "$RUNNER_TEMP/merged" | tee -a "$GITHUB_OUTPUT"
+      - name: The bot's token
+        id: app
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
+        with:
+          client-id: ${{ vars.PATCH_BOT_CLIENT_ID }}
+          private-key: ${{ secrets.PATCH_BOT_PRIVATE_KEY }}
+          permission-contents: write
+      - name: Push the tag (an existing tag is never moved)
+        env:
+          GH_TOKEN: ${{ steps.app.outputs.token }}
+          VERSION: ${{ steps.version.outputs.version }}
+        run: |
+          set -euo pipefail
+          gh api --method POST "repos/$REPO/git/refs" -f "ref=refs/tags/v$VERSION" -f "sha=$MERGE_SHA"
