@@ -411,8 +411,9 @@ BRIEVIE_MASTER_KEY: str = _secret("BRIEVIE_MASTER_KEY", default="")
 # The restic binary for back-ups (apps.backup.restic).
 BRIEVIE_RESTIC_BINARY: str = env.str("BRIEVIE_RESTIC_BINARY", default="restic")
 
-# Which form runs this process: "one" (the image sets it); the default "services" is the
-# unset layout of a host and of the tests (the child form of the sandbox, refused inside the image). Who owns the volumes follows it (apps.installer.ownership).
+# Which form runs this process: "one" (the image sets it). The default "services" is the
+# unset layout of a host and of the tests: the sandbox's child form, refused inside the image.
+# Who owns the volumes follows it (apps.installer.ownership).
 BRIEVIE_LAYOUT: str = env.str("BRIEVIE_LAYOUT", default="services")
 
 # Encrypted document files. A volume in Compose; never a path elsewhere in the code.
