@@ -68,7 +68,7 @@ def check_hostname(name: str) -> HostnameCheck:
     """The name or address the iPhone uses for this server.
 
     The example name and anything but letters, digits, dots and dashes are refused (as
-    deploy/init-env.sh refuses them); a name that only reaches this computer is allowed
+    the 0.6.0 init-env.sh refused them); a name that only reaches this computer is allowed
     with a warning, as ./brievie start does.
     """
     if name.strip().lower() == PLACEHOLDER_HOSTNAME:

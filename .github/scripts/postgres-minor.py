@@ -54,8 +54,6 @@ FOLLOWER_PATHS = frozenset(
     {
         "backend/uv.lock",
         "deploy/brievie/docker-compose.yml",
-        "deploy/compose/docker-compose.yml",
-        "deploy/compose/.env.example",
     }
 )
 DOCKERFILES = ("deploy/Dockerfile", "deploy/Dockerfile.brievie")
@@ -212,16 +210,26 @@ def bump(root: Path, server: str, libpq: str, date: str) -> str:
     for name in DOCKERFILES:
         path = root / name
         text = path.read_text(encoding="utf-8")
-        text = _sub_once(text, r"^ARG POSTGRES_PACKAGE_VERSION=\S+$", f"ARG POSTGRES_PACKAGE_VERSION={server}", name)
-        text = _sub_once(text, r"^ARG POSTGRES_LIBPQ_VERSION=\S+$", f"ARG POSTGRES_LIBPQ_VERSION={libpq}", name)
+        text = _sub_once(
+            text,
+            r"^ARG POSTGRES_PACKAGE_VERSION=\S+$",
+            f"ARG POSTGRES_PACKAGE_VERSION={server}",
+            name,
+        )
+        text = _sub_once(
+            text, r"^ARG POSTGRES_LIBPQ_VERSION=\S+$", f"ARG POSTGRES_LIBPQ_VERSION={libpq}", name
+        )
         path.write_text(text, encoding="utf-8")
     old_version = re.escape(old.group(1))
     places = (
         ("backend/pyproject.toml", rf'^version = "{old_version}"$', f'version = "{new}"'),
         ("deploy/release.json", rf'"version": "{old_version}"', f'"version": "{new}"'),
-        ("backend/uv.lock", rf'(?<=^name = "brievie"\n)version = "{old_version}"', f'version = "{new}"'),
+        (
+            "backend/uv.lock",
+            rf'(?<=^name = "brievie"\n)version = "{old_version}"',
+            f'version = "{new}"',
+        ),
         ("deploy/brievie/docker-compose.yml", rf"/brievie:{old_version}$", f"/brievie:{new}"),
-        ("deploy/compose/.env.example", rf"^#BRIEVIE_VERSION={old_version}$", f"#BRIEVIE_VERSION={new}"),
     )
     for name, pattern, replacement in places:
         path = root / name
@@ -229,13 +237,6 @@ def bump(root: Path, server: str, libpq: str, date: str) -> str:
             _sub_once(path.read_text(encoding="utf-8"), pattern, replacement, name),
             encoding="utf-8",
         )
-    compose = root / "deploy" / "compose" / "docker-compose.yml"
-    if compose.exists():  # the nine-service file goes with plan Task 11
-        text = compose.read_text(encoding="utf-8")
-        marker = f":-{old.group(1)}}}"
-        if text.count(marker) < 1:
-            raise MinorError("deploy/compose/docker-compose.yml: no version default found")
-        compose.write_text(text.replace(marker, f":-{new}}}"), encoding="utf-8")
     upstream = server.split("-", 1)[0]
     changelog = root / "CHANGELOG.md"
     entry = changelog_entry(new, upstream, date)
@@ -243,7 +244,9 @@ def bump(root: Path, server: str, libpq: str, date: str) -> str:
     heading = re.search(r"^## \[(?!Onuitgebracht\])[^\]]+\]", text, re.MULTILINE)
     if heading is None:
         raise MinorError("CHANGELOG.md has no released version")
-    changelog.write_text(text[: heading.start()] + entry + text[heading.start() :], encoding="utf-8")
+    changelog.write_text(
+        text[: heading.start()] + entry + text[heading.start() :], encoding="utf-8"
+    )
     return new
 
 
@@ -430,7 +433,9 @@ def author_names(login: str) -> set[str]:
     return names
 
 
-def bot_pr(prs: object, login: str, branch: str = "release/postgres-patch") -> dict[str, object] | None:
+def bot_pr(
+    prs: object, login: str, branch: str = "release/postgres-patch"
+) -> dict[str, object] | None:
     """The open pull request that is the bot's: from a branch of this repository (never a
     fork's), of that name, opened by the App (a bot account, named as `author_names` says).
     `prs` is `gh pr list --json number,title,headRefName,isCrossRepository,author`."""
@@ -509,7 +514,14 @@ def verified_release(root: Path, work: Path) -> str:
     )
     (work / "InRelease").write_bytes(_get(f"{BASE_URL}/dists/{CODENAME}/InRelease"))
     verified = subprocess.run(  # noqa: S603
-        ["gpgv", "--keyring", str(keyring), "--output", str(work / "Release"), str(work / "InRelease")],  # noqa: S607
+        [
+            "gpgv",
+            "--keyring",
+            str(keyring),
+            "--output",
+            str(work / "Release"),
+            str(work / "InRelease"),
+        ],  # noqa: S607
         check=False,
         capture_output=True,
         timeout=60,
@@ -584,7 +596,9 @@ def main(argv: list[str] | None = None) -> int:
             found = bot_pr(json.load(sys.stdin), args.login)
             if found is not None:
                 print(f"number={found['number']}")
-                print(f"current={'true' if f'PostgreSQL {args.upstream}' in str(found.get('title')) else 'false'}")
+                print(
+                    f"current={'true' if f'PostgreSQL {args.upstream}' in str(found.get('title')) else 'false'}"
+                )
         else:
             versions = release_patch(args.diff.read_text(encoding="utf-8"))
             if versions is None:

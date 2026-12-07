@@ -153,7 +153,7 @@ TEMPLATES = [
     },
 ]
 
-# Two PostgreSQL roles (see deploy/postgres-init/01-roles.sh). Requests use the
+# Two PostgreSQL roles (see tools/dev/create-roles.sh). Requests use the
 # app role, which can only read and write rows. The owner role owns the schema;
 # only the one-shot migrate container (BRIEVIE_DB_ROLE=owner) and the test run
 # (tests/conftest.py) get its credentials, never the serving process.
@@ -463,8 +463,8 @@ if not 0 <= BRIEVIE_BACKUP_HOUR <= 23:
 BRIEVIE_BACKUP_AUTO_INIT: bool = env.bool("BRIEVIE_BACKUP_AUTO_INIT", default=False)
 BRIEVIE_BACKUP_CONFIG_DIR: str = env.str("BRIEVIE_BACKUP_CONFIG_DIR", default="/data/backup-config")
 BRIEVIE_AUTHORITY_COPY_DIR: str = env.str("BRIEVIE_AUTHORITY_COPY_DIR", default="/data/authority")
-# True only where the standalone compose file (deploy/compose/docker-compose.yml) says so;
-# never set by the image or by `deploy/docker-compose.yml`. The web interface offers the
+# True only where the compose file of an install (deploy/brievie/docker-compose.yml) says so;
+# never set by the image or by `deploy/docker-compose.dev.yml`. The web interface offers the
 # recovery sheet only there: the api of a `./brievie` install lacks what the sheet needs.
 BRIEVIE_COMPOSE_INSTALL: bool = env.bool("BRIEVIE_COMPOSE_INSTALL", default=False)
 

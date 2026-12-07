@@ -135,7 +135,7 @@ jobs:
           docker exec perf-pg /usr/lib/postgresql/18/bin/psql -h /run/postgresql -U postgres -tAc \
             "select name || '=' || setting from pg_settings where name in ('max_parallel_workers_per_gather', 'shared_buffers', 'work_mem', 'jit', 'random_page_cost')"
       - name: Create database roles
-        run: bash ../deploy/postgres-init/01-roles.sh
+        run: bash ../tools/dev/create-roles.sh
       - run: uv sync --frozen
       # The test run migrates its own database as brievie_owner (not a superuser, no
       # BYPASSRLS, so the forced policies bind it), as in the backend job.

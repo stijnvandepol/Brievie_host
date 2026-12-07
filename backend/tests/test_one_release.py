@@ -261,8 +261,6 @@ def _release_tree(tmp_path: Path) -> Path:
         "CHANGELOG.md",
         "deploy/Dockerfile",
         "deploy/Dockerfile.brievie",
-        "deploy/compose/docker-compose.yml",
-        "deploy/compose/.env.example",
         "deploy/brievie/docker-compose.yml",
         "backend/apps/updates/gate.py",
     ):
@@ -413,8 +411,6 @@ BUMP_FILES = (
     "deploy/release.json",
     "CHANGELOG.md",
     "backend/uv.lock",
-    "deploy/compose/docker-compose.yml",
-    "deploy/compose/.env.example",
     "deploy/brievie/docker-compose.yml",
 )
 
@@ -1142,8 +1138,6 @@ def test_review_n2_codeowners_guard_the_machinery_and_not_the_bots_pull_request(
         "backend/uv.lock",
         "deploy/release.json",
         "deploy/brievie/docker-compose.yml",
-        "deploy/compose/docker-compose.yml",
-        "deploy/compose/.env.example",
         "CHANGELOG.md",
     ):
         assert _owners(path) == [], path

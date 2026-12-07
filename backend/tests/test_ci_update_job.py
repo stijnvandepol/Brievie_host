@@ -1,7 +1,7 @@
-"""The CI job `update` and the throwaway releases it makes (update-releases.py).
+"""The throwaway releases the CI jobs `one-update` and `one-switch` use (update-releases.py).
 
-The job runs only on a GitHub runner. These tests read it as text and run the release
-maker against a git repository in tmp_path; nothing here starts docker.
+The jobs run only on a GitHub runner. These tests run the release maker against a git
+repository in tmp_path; nothing here starts docker.
 """
 
 import json
@@ -14,11 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 MAKER = ROOT / ".github" / "scripts" / "update-releases.py"
-JOB = re.search(r"^  update:\n(.*?)(?=^  [\w-]+:\n|\Z)", CI, re.M | re.S)
-assert JOB
-UPDATE = JOB.group(0)
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "Test",
     "GIT_AUTHOR_EMAIL": "test@example.invalid",
@@ -221,40 +217,3 @@ def test_a_clone_of_a_remote_repository_is_refused(source: Path) -> None:
     done = make(source)
     assert done.returncode == 1
     assert git(source, "tag", "-l") == ""
-
-
-# --- the job ----------------------------------------------------------------------------
-
-
-def test_the_job_is_code_only_github_hosted_and_bounded() -> None:
-    header = UPDATE.split("steps:", 1)[0]
-    assert "!= 'schedule'" in header
-    assert "timeout-minutes:" in header
-    assert "permissions:" not in header  # the workflow's contents: read
-    assert UPDATE.index('test "$RUNNER_ENVIRONMENT" = github-hosted') < UPDATE.index("./brievie")
-    assert "persist-credentials: false" in UPDATE
-
-
-def test_the_way_back_is_typed_as_printed() -> None:
-    assert 'grep -qx "  git checkout v$GOOD"' in UPDATE
-    printed = '"  ./brievie restore pre-update-$BAD --replace --skip-safety-backup"'
-    assert f"grep -qx {printed}" in UPDATE
-    assert 'checkout -q "v$GOOD"' in UPDATE
-    assert './brievie restore "pre-update-$BAD" --replace --skip-safety-backup' in UPDATE
-    assert 'test "$rc" = 3' in UPDATE
-    # The runner runs bash with -e: a failing command ends the step unless it is caught.
-    failing = next(line for line in UPDATE.splitlines() if './brievie update "$BAD"' in line)
-    assert failing.rstrip().endswith("|| rc=$?"), failing
-
-
-def test_the_master_key_never_is_an_argument() -> None:
-    assert '< "$RUNNER_TEMP/master-key"' in UPDATE
-    assert "BRIEVIE_RESTORE_MASTER_KEY" not in UPDATE
-    assert 'echo "::add-mask::$key"' in UPDATE
-
-
-def test_nothing_is_pushed_and_the_stack_goes_at_the_end() -> None:
-    code = "\n".join(line for line in UPDATE.splitlines() if not line.lstrip().startswith("#"))
-    assert "git push" not in code
-    assert code.count("down --volumes") == 1
-    assert code.index("down --volumes") > code.index("Take the way back")

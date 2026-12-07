@@ -1,10 +1,10 @@
 """The roles and the database of a compose install, made as the PostgreSQL superuser.
 
-The effect of `deploy/postgres-init/01-roles.sh`, `database.psql` and `backup-role.psql`
-together (the wrapper and the dev stack still use those files), but idempotent: a role is
+The effect of `tools/dev/create-roles.sh` (the dev stack and the CI jobs use that script),
+but idempotent: a role is
 made when it is missing and its attributes and password are set every time, so a changed
-vault value reaches the database and an existing wrapper database passes through without
-a statement that changes data. A test compares the statements here with those files.
+vault value reaches the database and an existing database passes through without
+a statement that changes data. A test compares the statements here with that script.
 
 PostgreSQL cannot bind a parameter in `ALTER ROLE ... PASSWORD`, so the password is a
 quoted literal in the statement. The session therefore first switches off every server

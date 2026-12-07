@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # The checks of the brievie image on a CI runner, against a running `brievie` container
-# (jobs one-stack, one-oldest, two-*): one-container plan Task 6 made them the one-container
+# (jobs one-stack, one-oldest and the other one-* jobs): one-container plan Task 6 made them the one-container
 # form's (postgres in the process table, four vault files, `stack` also asks the database).
 #
 #   one-check.sh proof <container>   plan T1: the process model (spec S 3.3, 3.6); plan T3:
@@ -15,9 +15,6 @@
 #                                    the container's server, or offline when none answers
 #   one-check.sh offline-sql <image> <volume> <statement>  Task 9: a query on a stopped
 #                                    install's database, by a throwaway server of the image
-#   one-check.sh owners <image>      plan T4: volumes of the old form (uid 10001) re-owned per
-#                                    process; a pass stopped halfway (EPERM on the documents
-#                                    root) starts no service and is finished by the next start
 #   one-check.sh parser <container>  plan T5: the parser runs with no key and no socket, the
 #                                    filter works in the image, the api's uid gets answers
 #   one-check.sh stack <container>   the database (S 5, S 16.2: no TCP, the socket for group db,
@@ -29,10 +26,10 @@
 #                                    postgres_version
 #   one-check.sh scan <container>    plan T6: only intake reads the scan share (SCAN_GID)
 #   one-check.sh manage <container>  plan T7: brievie-manage on the running server (S 10.1)
-#   one-check.sh proof <container>   runs on the real services since T6 (job two-stack): the
+#   one-check.sh proof <container>   runs on the real services since T6 (job one-stack): the
 #                                    probes of T1 are gone
 #   one-check.sh idle <container> <state>  plan T7: a refused or failed start stays up, idle,
-#                                    unhealthy, without a restart (job two-update)
+#                                    unhealthy, without a restart (job one-update)
 #
 # What a process may do is read from /proc inside the container (`docker exec` as root, with
 # the container's capabilities), or tried as that process's uid in a forked child, never
@@ -1057,217 +1054,6 @@ pollers() {
     awk '$1 ~ /(^|\/)s6-notifyoncheck$/' | wc -l | tr -d ' '
 }
 
-# --- plan T4: the owners of the volumes ---------------------------------------------------
-
-OWNER_VOLUMES="documents authority backup-config caddy-data update-backup backup secrets"
-
-# Plan T7: the check runs as `init` before the ownership pass and needs PostgreSQL, so the
-# proof starts one beside the image, as the user's file does (it restarts until the first
-# start wrote its password).
-owners_postgres() {
-  docker network inspect two-owners >/dev/null 2>&1 || docker network create two-owners >/dev/null
-  if ! docker inspect two-owners-pg >/dev/null 2>&1; then
-    docker run --detach --name two-owners-pg --network two-owners --network-alias postgres \
-      --restart unless-stopped \
-      --env POSTGRES_PASSWORD_FILE=/run/brievie/postgres_password \
-      --volume two-owners-pgdata:/var/lib/postgresql \
-      --volume two-owners-secrets-postgres:/run/brievie:ro \
-      postgres:18 >/dev/null
-  fi
-}
-
-owners_start() {
-  owners_postgres
-  start_like_the_file two-owners "$1" \
-    --network two-owners --env BRIEVIE_HOSTNAME=localhost \
-    --volume two-owners-pgdata:/var/lib/postgresql:ro \
-    --volume two-owners-authority:/data/authority \
-    --volume two-owners-caddy-data:/caddy-data \
-    --volume two-owners-update-backup:/update-backup \
-    --volume two-owners-backup:/backup
-}
-
-# Up to five minutes: a first start migrates an empty database before it says `ready`.
-wait_state() {
-  local name=$1 want=$2 state=""
-  for _ in $(seq 1 300); do
-    state=$(docker exec "$name" cat /run/brievie/state 2>/dev/null || true)
-    [ "$state" = "$want" ] && return 0
-    sleep 1
-  done
-  fail "$name: state '$state', expected $want"
-}
-
-# Every entry of the volumes as `uid:gid mode type links path -> target`, read by root in a
-# helper container (read-only mounts, no network).
-owners_listing() {
-  local image=$1 mounts=() volume
-  for volume in $OWNER_VOLUMES; do
-    mounts+=(--volume "two-owners-$volume:/v/$volume:ro")
-  done
-  docker run --rm --user 0 --network none --entrypoint find "${mounts[@]}" "$image" /v \
-    -mindepth 1 -printf '%U:%G %m %y %n %p -> %l\n'
-}
-
-# The volumes as the old form leaves them: everything 10001 (Caddy's data root's), owner-only
-# modes, plus what the pass must leave alone: links out of the volume, a hard link, a fifo.
-owners_fill_old_form() {
-  local image=$1 mounts=() volume
-  for volume in $OWNER_VOLUMES; do
-    mounts+=(--volume "two-owners-$volume:/v/$volume")
-  done
-  docker run --rm --user 0 --network none --entrypoint sh "${mounts[@]}" "$image" -euc '
-    D=/v/documents A=/v/authority B=/v/backup-config C=/v/caddy-data U=/v/update-backup K=/v/backup
-    for w in 1 2 3; do for d in $(seq 1 50); do
-      mkdir -p "$D/ws$w/doc$d"
-      for p in 1 2 3 4; do printf sealed > "$D/ws$w/doc$d/$p.page"; done
-    done; done
-    mkdir -p "$D/exports/x" && printf sealed > "$D/exports/x/e.sealed"
-    printf twice > "$D/ws1/twice" && ln "$D/ws1/twice" "$D/ws2/twice"
-    mkfifo "$D/ws1/pipe"
-    printf marked > "$D/ws1/marked"
-    ln -s /backup/keep "$D/ws1/to-backup-file"
-    ln -s /backup "$D/to-backup-dir"
-    printf crt > "$A/root.crt" && printf key > "$A/root.key"
-    printf manifest > "$B/manifest"
-    mkdir -p "$C/caddy/pki/authorities/local"
-    printf key > "$C/caddy/pki/authorities/local/root.key" && printf tool > "$C/caddy/tool"
-    mkdir -p "$U/restic/data" && printf config > "$U/restic/config"
-    printf keep > "$K/keep"
-    chown -R 10001:10001 "$D" "$A" "$B" "$U" "$K"
-    chown -R 0:0 "$C"
-    # Five digits: GNU chmod keeps the setgid bit of a directory for a four-digit mode.
-    find "$D" -type d -exec chmod 00755 {} +
-    find "$D" -type f -exec chmod 0600 {} +
-    chmod 4755 "$D/ws1/marked"
-    chmod 00700 "$A" && chmod 0600 "$A/root.crt" "$A/root.key"
-    chmod 00755 "$C" && chmod 6755 "$C/caddy/tool" && chmod 0600 "$C/caddy/pki/authorities/local/root.key"
-    chmod 00755 "$U" "$U/restic" "$U/restic/data"
-    chmod 00750 "$K" && chmod 0600 "$K/keep"
-  '
-}
-
-# Compares the listing with the rules of spec S 7.3. `stopped`: the documents root is still
-# the old form's, everything below it already the new one's.
-owners_expect() {
-  local image=$1 phase=$2
-  owners_listing "$image" | PHASE=$phase python3 -c '
-import os
-import sys
-
-PHASE = os.environ["PHASE"]
-API, CADDY, KEEPER, DATA, AUTHORITY = 10002, 10005, 10001, 10010, 10013
-problems = []
-
-
-def want(path, owner, mode=None):
-    got_owner, got_mode = entries[path][0], entries[path][1]
-    if got_owner != owner or (mode is not None and got_mode != mode):
-        problems.append(f"{path}: {got_owner} {got_mode}, expected {owner} {mode or ...}")
-
-
-entries = {}
-for line in sys.stdin:
-    left, _, target = line.rstrip("\n").partition(" -> ")
-    owner, mode, kind, links, path = left.split(" ", 4)
-    entries[path] = (owner, mode, kind, int(links), target)
-
-for path, (owner, mode, kind, links, target) in sorted(entries.items()):
-    volume = path.split("/")[2]
-    top = path.count("/") == 2
-    if volume == "documents":
-        if top and PHASE == "stopped":
-            want(path, f"{KEEPER}:{KEEPER}", "755")
-        elif kind == "d":
-            want(path, f"{API}:{DATA}", "2770")
-        elif kind == "f" and links == 1:
-            want(path, f"{API}:{DATA}", "660")
-        elif kind == "f":
-            want(path, f"{KEEPER}:{KEEPER}", "600")  # a hard link: left alone
-        elif kind == "l":
-            if target not in ("/backup/keep", "/backup"):
-                problems.append(f"{path}: a link now points to {target}")
-        elif kind == "p":
-            want(path, f"{KEEPER}:{KEEPER}")
-        else:
-            problems.append(f"{path}: unexpected type {kind}")
-    elif volume == "authority":
-        want(path, f"{CADDY}:{AUTHORITY}", "2750" if kind == "d" else "640")
-    elif volume in ("backup-config", "update-backup"):
-        want(path, f"{KEEPER}:{KEEPER}", "700" if kind == "d" else None)
-    elif volume == "caddy-data":
-        modes = {"/v/caddy-data/caddy/tool": "755", "/v/caddy-data/caddy/pki/authorities/local/root.key": "600"}
-        want(path, f"{CADDY}:{CADDY}", "700" if kind == "d" else modes.get(path))
-    elif volume == "backup":
-        want(path, f"{KEEPER}:{KEEPER}", "750" if kind == "d" else "600")
-    elif volume == "secrets":
-        want(path, "0:0", "700" if kind == "d" else "400")
-
-for needed in ("/v/documents/ws1/to-backup-file", "/v/documents/ws1/pipe", "/v/backup/keep"):
-    if needed not in entries:
-        problems.append(f"{needed} is gone")
-if len([p for p in entries if p.endswith(".page")]) != 600:
-    problems.append("a page file is gone")
-if problems:
-    print("\n".join(problems[:40]), file=sys.stderr)
-    sys.exit(1)
-print(f"owners ({PHASE}): {len(entries)} entries as the rules say")
-' || fail "the owners do not hold ($phase)"
-}
-
-# The volumes and the root as the docker host sees them: `chattr` needs the host's root.
-documents_root() {
-  docker volume inspect --format '{{.Mountpoint}}' two-owners-documents
-}
-
-# How many processes of a service run (the first may be init-migrate's prepare_server).
-owners_running_services() {
-  docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
-    grep -cE "$SERVICE_PATTERN" || true
-}
-
-owners() {
-  local image=$1 last
-  # 1. A first start makes the keys (the volumes are empty: a fresh install).
-  owners_start "$image"
-  wait_state two-owners ready
-  docker rm --force two-owners >/dev/null
-  # 2. The volumes as the old form leaves them, and a documents root the kernel refuses to
-  #    re-own: the pass changes everything below it (bottom-up) and stops at the root, as a
-  #    power cut just before the last step would. EPERM stands in for the power cut.
-  owners_fill_old_form "$image"
-  sudo chattr +i "$(documents_root)"
-  owners_start "$image"
-  wait_state two-owners failed:ownership
-  grep -qF "ownership stopped (EPERM)" <<<"$(docker logs two-owners 2>&1)" ||
-    fail "two-owners: the log does not say the pass stopped"
-  sleep 5
-  [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' two-owners)" = "running 0" ] ||
-    fail "two-owners: not up, or restarted"
-  [ "$(owners_running_services two-owners)" = "0" ] || fail "two-owners: a service started"
-  docker rm --force two-owners >/dev/null
-  owners_expect "$image" stopped
-  # 3. The next start finishes the pass, root last, and starts the services.
-  sudo chattr -i "$(documents_root)"
-  owners_start "$image"
-  wait_state two-owners ready
-  owners_expect "$image" done
-  for _ in $(seq 1 60); do
-    [ "$(owners_running_services two-owners)" != "0" ] && break
-    sleep 1
-  done
-  [ "$(owners_running_services two-owners)" != "0" ] || fail "two-owners: no service started"
-  docker rm --force two-owners >/dev/null
-  # 4. Every root right: the next start walks nothing.
-  owners_start "$image"
-  wait_state two-owners ready
-  last=$(docker logs two-owners 2>&1 | grep -F "brievie entry: ownership:" | tail -n 1 || true)
-  [ "$last" = "brievie entry: ownership: 0 changed, 7 volumes already right, 0 left alone" ] ||
-    fail "two-owners: a third start changed something: $last"
-  owners_expect "$image" done
-  echo "two-owners: re-owned, a stopped pass finished by the next start, the third a no-op"
-}
-
 # --- plan T7: a start that stays up, idle ------------------------------------------------------
 
 # A start refused or failed after its keys (the gate in the check, a failed back-up or
@@ -2173,7 +1959,6 @@ case "${1:-}" in
   offline-sql) offline_sql "${2:?image}" "${3:?volume}" "${4:?statement}" ;;
   pollers) pollers "${2:?container}" ;;
   sql) db_sql "${2:?container}" "${3:?image}" "${4:?volume}" "${5:?role}" "${6:?statement}" ;;
-  owners) owners "${2:?image}" ;;
   idle) idle "${2:?container name}" "${3:?state}" ;;
   no-database-process) no_database_process "${2:?container name}" ;;
   image-postgres) image_postgres "${2:?image}" ;;

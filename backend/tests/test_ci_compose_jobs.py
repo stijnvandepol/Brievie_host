@@ -1,4 +1,4 @@
-"""The CI jobs of the compose-only install, read as text (they run only on a runner)."""
+"""The CI jobs of the one-container install, read as text (they run only on a runner)."""
 
 import re
 from pathlib import Path
@@ -9,18 +9,9 @@ ROOT = Path(__file__).resolve().parents[2]
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 SCRIPT = (ROOT / ".github" / "scripts" / "compose-secrets-check.sh").read_text()
 JOBS = (
-    "compose-stack",
-    "compose-oldest",
-    "compose-update",
-    "compose-restore",
-    "adopt",
     "one-stack",
     "one-oldest",
-    "two-scan",
     "one-restore",
-    "two-update",
-    "two-adopt",
-    "two-switch",
     "one-update",
     "one-scan",
     "one-switch",
@@ -29,7 +20,6 @@ JOBS = (
     "one-restart",
     "one-shutdown",
 )
-TWO_JOBS = ("two-scan", "two-update")
 ONE_JOBS = ("one-stack", "one-oldest", "one-update", "one-scan", "one-restart", "one-shutdown")
 
 
@@ -47,11 +37,6 @@ def job(name: str) -> str:
     match = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [\w-]+:\n|^  # |\Z)", CI, re.M | re.S)
     assert match, name
     return match.group(0)
-
-
-def test_the_jobs_exist_and_the_old_ones_are_still_there() -> None:
-    for name in (*JOBS, "stack", "update", "restore", "image", "backend"):
-        assert re.search(rf"^  {re.escape(name)}:\n", CI, re.M), name
 
 
 @pytest.mark.parametrize("name", JOBS)
@@ -73,29 +58,6 @@ def test_a_compose_job_always_removes_its_volumes_at_the_end(name: str) -> None:
     stop = block.rsplit("- name: Stop", 1)[1]
     assert "if: always()" in stop
     assert "down --volumes" in stop
-
-
-@pytest.mark.parametrize(
-    "name", ["compose-stack", "compose-oldest", "compose-update", "compose-restore"]
-)
-def test_the_compose_jobs_start_from_the_compose_file_without_deploy_env(name: str) -> None:
-    block = job(name)
-    assert "-f deploy/compose/docker-compose.yml -f deploy/compose/ci.override.yml" in block
-    assert "init-env.sh" not in block
-    assert "./brievie" not in block
-
-
-@pytest.mark.parametrize("name", TWO_JOBS)
-def test_the_two_container_jobs_start_from_the_two_container_file(name: str) -> None:
-    block = job(name)
-    assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
-    assert "deploy/compose/" not in block
-    assert "./brievie" not in block
-    assert "init-env.sh" not in block
-    # PostgreSQL restarts until brievie wrote its password: the job waits for brievie's own
-    # health check, never `up --wait`.
-    assert ".github/scripts/two-check.sh healthy" in block
-    assert "--wait" not in block
 
 
 @pytest.mark.parametrize("name", ONE_JOBS)
@@ -140,95 +102,6 @@ def test_the_oldest_compose_runs_the_one_container_file_and_its_stop() -> None:
     assert 'grep -c Installatiecode)" = 1' in block
     # The user's file alone, as pasted, before the CI override is put over it.
     assert "docker compose -f deploy/brievie/docker-compose.yml config --quiet" in block
-
-
-def test_the_adopt_job_imports_from_a_file_never_from_the_environment() -> None:
-    block = job("adopt")
-    assert '-v "$PWD/deploy/.env:/import/env:ro"' in block
-    assert "python -m apps.installer.init_secrets --import /import/env" in block
-    assert "--env-file deploy/.env" in block
-    assert "BRIEVIE_MASTER_KEY=" not in block.replace("grep '^BRIEVIE_MASTER_KEY='", "")
-
-
-def test_the_adopt_job_asserts_the_back_up_of_the_adoption() -> None:
-    block = job("adopt")
-    assert "label = 'pre-adopt-$version'\")\" = succeeded" in block
-    assert "select version from updates_installedversion" in block
-
-
-def test_the_two_adopt_job_moves_with_the_wrappers_own_file_and_imports_from_a_file() -> None:
-    """Plan T10: a ./brievie install moves by the file `./brievie move` wrote; the keys come
-    in only by `import-keys` from deploy/.env as a file, never from the environment."""
-    block = job("two-adopt")
-    # The wrapper's own steps: a back-up of today, then move, then stop.
-    assert "./brievie backup --init" in block
-    assert block.index("./brievie backup\n") < block.index("./brievie move |")
-    assert block.index("./brievie move |") < block.index("./brievie stop")
-    # Without a back-up move refuses and writes nothing; with one it changes nothing else.
-    assert "geen geslaagde back-up" in block
-    assert "test ! -e deploy/.move" in block
-    assert "sha256sum deploy/.env" in block
-    # The new form starts from that file (the CI override only names the image built here).
-    assert "-f deploy/.move/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
-    assert "config -q" in block
-    # Without the keys it refuses next to the data, stays idle and makes no key.
-    assert ".github/scripts/two-check.sh idle" in block
-    assert "refused:data_without_keys" in block
-    assert "ls -A /v" in block
-    # The keys: from the file, by the line move printed; never from the environment.
-    assert '-v "$PWD/deploy/.env:/import/env:ro" brievie import-keys /import/env' in block
-    assert block.index("import-keys") > block.index("refused:data_without_keys")
-    assert "--env-file" not in block
-    assert "init_secrets --import" not in block
-    for name in ("BRIEVIE_MASTER_KEY", "POSTGRES_PASSWORD", "SECRET_KEY"):
-        assert f"-e {name}" not in block, name
-        assert f"{name}: " not in block, name
-    assert "BRIEVIE_MASTER_KEY=" not in block.replace("s/^BRIEVIE_MASTER_KEY=//p", "")
-    # The adoption's back-up, the same server, the imported key, the owners, no leak.
-    assert "--remove-orphans" in block
-    assert "label = 'pre-adopt-$version'\")\" = succeeded" in block
-    assert "select version from updates_installedversion" in block
-    assert ".github/scripts/restore-check.sh" in block
-    assert "cat /v/master_key | sha256sum" in block
-    assert "! -user 10002" in block
-    assert ".github/scripts/compose-secrets-check.sh two" in block
-
-
-def test_the_two_adopt_job_moves_an_install_that_ran_brievie_update() -> None:
-    """Review of PR #74 (lifecycle M1): SELFHOST has every wrapper user run `./brievie
-    update` before `move`; that leaves an update history and no recorded version. The move
-    must still be an adoption: `pre-adopt-X.Y.Z` and the old key copies' warning gone."""
-    block = job("two-adopt")
-    assert "update-releases.py" in block
-    assert 'BRIEVIE_UPDATE_CONFIRM=BIJWERKEN ./brievie update "$GOOD"' in block
-    assert block.index('./brievie update "$GOOD"') < block.index("./brievie move |")
-    assert "from_version || '>' || to_version from updates_serverupdate" in block
-    assert "_legacy_codes(None, None)" in block
-    assert '= "checks: []"' in block
-
-
-def test_the_switch_job_takes_the_old_forms_way_back_after_a_failed_first_move() -> None:
-    """Review of PR #74 (lifecycle M2): a move from the nine-service form whose migration
-    fails halfway prints the old file's way back (no two-container image of the old
-    version exists), and the job types exactly those lines."""
-    from apps.installer.prepare import old_form_way_back
-
-    block = job("two-switch")
-    failed = block[block.index("A first move that fails halfway") :]
-    assert "steps.releases.outputs.broken" in failed
-    assert "failed:migrate" in failed
-    now, then = old_form_way_back("pre-update-$BROKEN")
-    for line in (*now, *then):
-        assert f'"  {line}"' in failed, line
-    back = failed[failed.index("Take that way back") :]
-    assert "$MOVE stop brievie" in back
-    assert "$MOVE run --rm brievie ownership --legacy" in back
-    assert (
-        "BRIEVIE_BACKUP_DIR=update-backup $OLD --profile admin run --rm admin python manage.py"
-        ' restore_install "pre-update-$BROKEN" --replace'
-    ) in back
-    assert "$OLD up -d --remove-orphans" in back
-    assert ".github/scripts/restore-check.sh" in back
 
 
 def test_no_job_writes_a_literal_secret() -> None:
@@ -288,36 +161,6 @@ def test_the_one_restore_job_restores_both_forms_of_0_6_0_with_the_printed_lines
     assert "two-check.sh" not in block
 
 
-def test_the_two_update_job_takes_the_printed_way_back_from_the_update_backup_volume() -> None:
-    # The failing migration's way back, as brievie prints it, with the old number back: the
-    # restore finds the emergency back-up in /update-backup by itself (no folder in this job).
-    block = job("two-update")
-    way_back = block[block.index("Take the printed way back") :]
-    assert "$COMPOSE stop brievie" in way_back
-    assert '$COMPOSE run --rm brievie restore_install "pre-update-$BAD" --replace' in way_back
-    assert "BRIEVIE_CI_TAG: ${{ steps.releases.outputs.slow }}" in way_back
-    assert ".github/scripts/restore-check.sh" in way_back
-    assert "pg_db_role_setting" in way_back  # the freeze is gone with the old database
-
-
-def test_the_compose_update_job_proves_the_refusals_and_the_freeze() -> None:
-    block = job("compose-update")
-    # A refusal: init exits 1, nothing is changed, and the old number brings the server back.
-    assert block.count('test "$rc" != 0') >= 4
-    assert "niet in één keer" in block
-    assert "oudere versie" in block
-    # The freeze: another session's write fails with the server's own sentence.
-    assert "read-only transaction" in block
-    assert "pg_db_role_setting" in block
-
-
-def test_the_oldest_compose_is_installed_by_its_checksum() -> None:
-    block = job("compose-oldest")
-    assert "OLDEST_COMPOSE: v2.20.2" in block
-    assert re.search(r"OLDEST_COMPOSE_SHA256: [0-9a-f]{64}", block)
-    assert "sha256sum --check" in block
-
-
 # --- the secrets check ---
 
 
@@ -336,140 +179,6 @@ def test_the_secrets_check_looks_where_a_secret_could_leak() -> None:
     for command in ("$COMPOSE config", "docker inspect", "docker top", "$COMPOSE logs"):
         assert command in SCRIPT
     assert "'{{.Internal}}'" in SCRIPT
-
-
-def test_the_two_container_update_job_proves_refusals_an_interruption_and_the_freeze() -> None:
-    """Plan T7: compose-update's steps on the two-container file, asserted on the state
-    file, the health check and the log instead of `init`'s exit code."""
-    block = job("two-update")
-    assert "update-releases.py --layout two" in block
-    assert "deploy/Dockerfile.brievie" in block
-    for state in (
-        "refused:jump_too_large",
-        "refused:downgrade",
-        "refused:no_space",
-        "failed:migrate",
-    ):
-        assert state in block, state
-    # The container stays up and idle on a refusal: no restart loop, unhealthy, a quick stop.
-    assert ".github/scripts/two-check.sh idle" in block
-    # The update's back-up, in the volume update-backup when no folder is mounted.
-    assert "label = 'pre-update-$GOOD'" in block
-    assert "/update-backup/brievie-backup.json" in block
-    # No space for the back-up: refused before the freeze (a small disk for the documents).
-    assert "fallocate" in block
-    assert "mkfs.ext4" in block
-    # An update interrupted while it migrates resumes on its first back-up, never a second.
-    assert "docker kill" in block
-    assert "opnieuw gemaakt" in block
-    assert "afgemaakt" in block
-    # The freeze, and the way back printed.
-    assert "read-only transaction" in block
-    assert "halverwege mislukt" in block
-    assert block.count(".github/scripts/restore-check.sh") >= 3
-    stop = block.rsplit("- name: Stop", 1)[1]
-    assert "sudo umount" in stop
-
-
-def _base(block: str) -> tuple[int, ...]:
-    found = re.search(r"update-releases\.py --layout two --base (\d+\.\d+\.\d+) ", block)
-    assert found, "the job sets the installed version explicitly"
-    return tuple(int(part) for part in found.group(1).split("."))
-
-
-def test_the_update_and_switch_jobs_sit_on_either_side_of_the_border() -> None:
-    """Re-review of PR #74, N3: which way back is printed depends on the data's version
-    against FIRST_TWO_CONTAINER_VERSION, so each job sets it, whatever the repository's
-    version is: two-switch below (a first move: the old file's way back), two-update at or
-    above (two containers already: the two-container lines, typed as printed)."""
-    from apps.updates import gate
-
-    first = tuple(int(part) for part in gate.FIRST_TWO_CONTAINER_VERSION.split("."))
-    switch, update = job("two-switch"), job("two-update")
-    # The releases count up from the base by at most four: all stay on their side.
-    assert (*_base(switch)[:2], _base(switch)[2] + 4) < first
-    assert _base(update) >= first
-    for line in (
-        '"  docker compose stop brievie"',
-        '"  docker compose run --rm brievie restore_install pre-update-$BAD --replace"',
-        '"  docker compose up -d"',
-        "'ownership --legacy'",
-    ):
-        assert line in update, line
-
-
-def test_the_owners_proof_runs_with_a_postgresql_since_the_check_needs_one() -> None:
-    """Plan T7: the check (as `init`) runs before the ownership pass and waits for
-    PostgreSQL; the owners proof therefore starts one beside the image."""
-    check = (ROOT / ".github" / "scripts" / "two-check.sh").read_text()
-    owners = check.split("\nowners_start() {", 1)[1].split("\n}", 1)[0]
-    assert "--network two-owners" in owners
-    assert "two-owners-pg" in check
-    assert "--network-alias postgres" in check
-    stop = job("two-proof").rsplit("- name: Stop", 1)[1]
-    assert "two-owners-pg" in stop
-    assert "docker network rm two-owners" in stop
-
-
-def test_the_switch_job_moves_a_nine_service_install_in_three_scenarios() -> None:
-    """Plan T9 (spec S 7.1, 7.5): the nine-service form of this commit, then the moving
-    variant: refused by the gate and back, stopped after the re-own and back, and through."""
-    block = job("two-switch")
-    old = "-f deploy/compose/docker-compose.yml -f deploy/compose/ci.override.yml"
-    move = "-f deploy/brievie/docker-compose.move.yml -f deploy/brievie/ci.override.yml"
-    plain = "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml"
-    for files in (old, move, plain):
-        assert files in block
-    assert "update-releases.py --layout two" in block
-    assert "Dockerfile.proxy" in block
-    assert "Dockerfile.brievie" in block
-    # Never `-v` while moving: only the last step removes volumes.
-    moving = block.rsplit("- name: Stop", 1)[0]
-    assert "--volumes" not in moving
-    assert not re.search(r"\bdown -v\b", moving)
-    assert "--remove-orphans" in moving
-    # The three scenarios and the way back of each.
-    assert "refused:jump_too_large" in block
-    assert "brievie.migrating" in block
-    assert "docker kill" in block
-    assert "run --rm brievie ownership --legacy" in block
-    assert block.count(".github/scripts/restore-check.sh") >= 4
-    # What must hold: no key made, the back-up first, the copies gone, the admin told.
-    assert "vault_digest" in block
-    assert "pre-update-$GOOD" in block
-    assert "kind = 'check'" in block
-    assert "key_copies" in block
-    assert "old_key_copies" in block
-    # The Stop step removes the volumes of both forms, the old role volumes included.
-    stop = block.rsplit("- name: Stop", 1)[1]
-    assert "$MOVE down --volumes" in stop
-    assert "$OLD down --volumes" in stop
-
-
-def _services(text: str) -> dict[str, str]:
-    """The services of a compose file, each with its block (two-space keys under services:)."""
-    body = text.split("\nservices:\n", 1)[1]
-    body = re.split(r"\n(?=\S)", body, maxsplit=1)[0]
-    parts = re.split(r"^  ([\w-]+):\n", body, flags=re.M)
-    return dict(zip(parts[1::2], parts[2::2], strict=True))
-
-
-def test_the_ci_override_names_a_local_image_for_every_service_of_brievie() -> None:
-    """On the release commit the version's images are not on ghcr yet: a service the CI
-    override forgets pulls `brievie-backend:<version>` and fails (or, on any other commit,
-    silently runs the released image instead of this commit's). The scan service `intake`
-    was missing until 0.6.0."""
-    compose = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
-    override = _services((ROOT / "deploy" / "compose" / "ci.override.yml").read_text())
-    ours = {
-        name
-        for name, block in _services(compose).items()
-        if "<<: *backend" in block or "ghcr.io/" in block
-    }
-    assert "intake" in ours
-    assert ours == set(override)
-    for name in ours:
-        assert re.search(r"image: brievie/(backend|proxy):\$\{BRIEVIE_CI_TAG:-ci\}", override[name])
 
 
 # --- one container S 13.1 (plan Task 9) ---

@@ -49,9 +49,11 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   or log line holds it. It is sealed with its workspace and address in the AAD
   (`_key_aad`) and opens nowhere else.
 - No new dependency without a line in `docs/DECISIONS.md`.
-- The install is the two-container file `deploy/brievie/docker-compose.yml` (`brievie` and
-  stock `postgres:18`; image `deploy/Dockerfile.brievie`, `BRIEVIE_LAYOUT=two`; spec
-  `docs/superpowers/specs/2026-12-01-twee-containers-design.md`). Every secret is a file: a
+- The install is the one-container file `deploy/brievie/docker-compose.yml` (one `brievie`
+  service with PostgreSQL 18 inside; image `deploy/Dockerfile.brievie`, `BRIEVIE_LAYOUT=one`,
+  `BRIEVIE_COMPOSE_REVISION` 3; spec S 12.1). It is the only form: the nine-service stack, the
+  two-container file and the `./brievie` wrapper are gone (`tests/test_one_release.py`,
+  `test_no_legacy_form_left`). Every secret is a file: a
   secret setting `X` also reads `X_FILE` (`apps.common.secrets`; `X` wins). The keys live in
   one vault (volume `secrets` at `/vault`, root only) and each process gets only its own files
   in memory under `/run/brievie/keys/<process>` (the keeper no master key, the api no
@@ -78,11 +80,10 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   form that is the `parser` process (no key, no group, `apps.common.nosocket` filter, fails
   closed). There the api binds no TCP port: a unix socket only Caddy's uid opens, and it
   believes Caddy's headers only from that uid (`SO_PEERCRED`).
-- Legacy until the next release (plan T14): `./brievie` (`deploy/docker-compose.yml`) and the
-  nine-service file (`deploy/compose/docker-compose.yml`). They stay equal
-  (`tests/test_compose_parity.py`) until they are removed, and get no new feature.
-  `./brievie move` prepares the move to two containers and changes nothing; `./brievie stop`
-  stops without removing a volume.
+- The move FROM 0.6.0 stays (`data_without_keys`, `import-keys`, `BRIEVIE_ADOPT_VERSION`,
+  `ownership --legacy`, placement for nine-service vaults): `deploy/release.json` says
+  `min_upgrade_from` 0.6.0, so an older install gets `jump_too_large` and goes to 0.6.0 first.
+  Development (`make dev`) uses `deploy/docker-compose.dev.yml` and `tools/dev/`, not an install.
 - Apps of phase 1c: `people` (persons, name matching), `labels`, `rules` (engine, executor,
   presets) and `tasks`; `documents.organise` and `documents.suggestions` order post.
 - Only `apps.documents.organise` adds or removes a document's labels and addressees (it
