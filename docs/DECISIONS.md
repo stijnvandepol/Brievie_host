@@ -4784,3 +4784,22 @@ adds `postgresql-18` and `locales` only to itself.
   the nine-service file. `deploy/docker-compose.dev.yml` is now standalone (PostgreSQL 18 only),
   `tools/dev/dev-env.py` writes `deploy/.env` (never overwrites) and `tools/dev/create-roles.sh`
   makes the three roles for it and for the CI jobs that start a bare PostgreSQL.
+
+## 0.7.0 Task 11 fix round 1
+
+- **The sandbox child form fails closed; its removal is scheduled.** `sandbox._run` and
+  `TesseractOcr.read` refuse (`ParserUnavailableError`, `ocr_failed`; nothing is parsed) when
+  `BRIEVIE_IN_CONTAINER=1` and `BRIEVIE_LAYOUT` is not `one` (`sandbox.child_refused`). Every
+  process of the image gets `one`; only a raw `exec` with an overridden layout reached the
+  child (root, network, no `nosocket` filter). The child branch, `in_two_layout()` and the
+  `services` default stay for the tests (they parse real files with the layout unset). Their
+  full removal, with a parser harness in conftest, is on the final-cleanup list, with the
+  nine-service `CONTAINER_LAYOUT`, the wrapper-only commands and `compose_too_old_two`.
+- **The `owners` proof is back, in the image.** `one-check.sh owners` runs in `one-gate`
+  (group `check`): the 0.6.0 tree re-owned, a pass stopped halfway by `chattr +i`, links out of
+  the volume, hard links, fifos and setgid, and a third start that is a no-op.
+- **Branch protection names (spec S 13.1 amended).** The `one-*` jobs keep their names; the
+  owner replaces the required checks `stack` and `restore` by the `one-*` ones in the ruleset
+  "Protect main" before the release pull request (list in PR #104).
+- **The environment lists are frozen as test data** (`test_one_env_lists_frozen.py`): the
+  content proven equal to the nine-service file at f51d344.

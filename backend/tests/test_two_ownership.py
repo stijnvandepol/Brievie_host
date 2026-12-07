@@ -685,3 +685,25 @@ def test_a_moved_0_6_0_pgdata_root_becomes_999_0700_and_the_cluster_is_not_walke
     assert report.changed == 1
     # Only the root was given an owner: nothing below it.
     assert [call[1:] for call in chowns.calls] == [(ids.POSTGRES, ids.POSTGRES)]
+
+
+def test_the_gate_job_proves_the_re_owning_of_a_0_6_0_tree_in_the_image() -> None:
+    """The in-image proof of the pass (it ran as `two-check.sh owners` before 0.7.0): wired
+    into one-gate, with the halves that matter asserted in the script's text."""
+    root = Path(__file__).resolve().parents[2]
+    ci = (root / ".github" / "workflows" / "ci.yml").read_text()
+    gate = ci.split("\n  one-gate:\n", 1)[1].split("\n  # ", 1)[0]
+    assert ".github/scripts/one-check.sh owners brievie/brievie:ci" in gate
+    script = (root / ".github" / "scripts" / "one-check.sh").read_text()
+    owners = script.split("\nowners() {", 1)[1].split("\n}\n", 1)[0]
+    for needle in (
+        "sudo chattr +i",
+        "ownership stopped (EPERM)",
+        "failed:ownership",
+        "a service started",
+        "0 changed, 7 volumes already right, 0 left alone",
+    ):
+        assert needle in owners, needle
+    listing = script.split("\nowners_fill_old_form() {", 1)[1]
+    for needle in ("ln -s /backup/keep", "ln -s /backup ", "mkfifo", "chmod 4755", "chmod 6755"):
+        assert needle in listing, needle

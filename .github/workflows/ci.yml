@@ -850,6 +850,13 @@ jobs:
         run: .github/scripts/one-check.sh refusals brievie/brievie:ci
       - name: Every refusal of the group, on a prepared volume
         run: python3 .github/scripts/one-gate.py "$GROUP" brievie/brievie:ci brievie/locale:ci
+      # The re-owning of a 0.6.0 tree by the real image as root with the real capabilities
+      # (spec S 7.3): a pass stopped halfway (EPERM from `chattr +i` on the documents root)
+      # starts no service and the next start finishes it; links out of the volume, hard links
+      # and fifos are left alone; setgid survives without CAP_FSETID; the third start is a no-op.
+      - name: The 0.6.0 owners are re-owned, an interrupted pass is finished
+        if: matrix.group == 'check'
+        run: .github/scripts/one-check.sh owners brievie/brievie:ci
       - name: Container state on failure
         if: failure()
         run: |

@@ -37,6 +37,8 @@ class TesseractOcr:
                 return sandbox.read_text(jpeg, timeout=min(self.timeout, timeout))
             except sandbox.IsolationError:
                 raise OcrFailedError("ocr_failed") from None
+        if sandbox.child_refused():
+            raise OcrFailedError("ocr_failed")
         try:
             result = subprocess.run(  # noqa: S603 - fixed arguments, no shell
                 ["tesseract", "stdin", "stdout", "-l", LANGUAGES],  # noqa: S607

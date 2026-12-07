@@ -901,8 +901,10 @@ What changed and why:
 
 ### 13.1 Jobs
 
-Named `one-*`; at the release they take the `two-*` names that branch protection lists (as 2C
-S 10 did).
+Named `one-*`. They keep those names at the release (amended in Task 11 fix round 1; the first
+text said they would take the old names): the owner sets the `one-*` checks as required in the
+ruleset "Protect main" before the release pull request, in place of `stack` and `restore`,
+which no longer exist.
 
 | Job | Proves |
 |---|---|
@@ -949,7 +951,7 @@ used when the repository has one (`ubuntu-24.04-arm`), for `one-proof` only.
   GitHub App under a narrow ruleset exception (owner decision O1, S 18.1).
 - **Amendment (Task 10 fix round 1, pending the owner's confirmation; DECISIONS):** the guard also
   accepts the files that only repeat the version number (`backend/uv.lock`, the user's compose
-  file; until plan Task 11 the nine-service compose and `.env.example`), changed in the version
+  file), changed in the version
   alone, line for line, because a version bump without them is a red tree. The bot only
   releases when `main` is the last release (the tree of the newest tag, nothing under
   "Onuitgebracht"): its tag must not carry other work.

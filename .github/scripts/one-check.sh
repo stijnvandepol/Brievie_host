@@ -1917,6 +1917,204 @@ PY
   passed "the image: uids and gids, en_US.utf8, no setuid, the server runs on its configuration, peer authentication, pg_dump as keeper"
 }
 
+# --- the owners of the volumes (one container S 7.3, S 8.4): a 0.6.0 tree re-owned by the image ---------------------------------------------------
+
+OWNER_VOLUMES="documents authority backup-config caddy-data update-backup backup secrets"
+
+# One start as the user's file starts it: PostgreSQL is inside the image, so nothing runs
+# beside it. /backup is mounted too, only so that the links planted below have a target the
+# pass could wrongly follow.
+owners_start() {
+  start_like_the_file one-owners "$1" \
+    --env BRIEVIE_HTTPS_PORT=8443 \
+    --volume one-owners-pgdata:/var/lib/postgresql \
+    --volume one-owners-authority:/data/authority \
+    --volume one-owners-caddy-data:/caddy-data \
+    --volume one-owners-update-backup:/update-backup \
+    --volume one-owners-backup:/backup
+}
+
+# Up to five minutes: a first start migrates an empty database before it says `ready`.
+wait_state() {
+  local name=$1 want=$2 state=""
+  for _ in $(seq 1 300); do
+    state=$(docker exec "$name" cat /run/brievie/state 2>/dev/null || true)
+    [ "$state" = "$want" ] && return 0
+    sleep 1
+  done
+  fail "$name: state '$state', expected $want"
+}
+
+# Every entry of the volumes as `uid:gid mode type links path -> target`, read by root in a
+# helper container (read-only mounts, no network).
+owners_listing() {
+  local image=$1 mounts=() volume
+  for volume in $OWNER_VOLUMES; do
+    mounts+=(--volume "one-owners-$volume:/v/$volume:ro")
+  done
+  docker run --rm --user 0 --network none --entrypoint find "${mounts[@]}" "$image" /v \
+    -mindepth 1 -printf '%U:%G %m %y %n %p -> %l\n'
+}
+
+# The volumes as the old form leaves them: everything 10001 (Caddy's data root's), owner-only
+# modes, plus what the pass must leave alone: links out of the volume, a hard link, a fifo.
+owners_fill_old_form() {
+  local image=$1 mounts=() volume
+  for volume in $OWNER_VOLUMES; do
+    mounts+=(--volume "one-owners-$volume:/v/$volume")
+  done
+  docker run --rm --user 0 --network none --entrypoint sh "${mounts[@]}" "$image" -euc '
+    D=/v/documents A=/v/authority B=/v/backup-config C=/v/caddy-data U=/v/update-backup K=/v/backup
+    for w in 1 2 3; do for d in $(seq 1 50); do
+      mkdir -p "$D/ws$w/doc$d"
+      for p in 1 2 3 4; do printf sealed > "$D/ws$w/doc$d/$p.page"; done
+    done; done
+    mkdir -p "$D/exports/x" && printf sealed > "$D/exports/x/e.sealed"
+    printf twice > "$D/ws1/twice" && ln "$D/ws1/twice" "$D/ws2/twice"
+    mkfifo "$D/ws1/pipe"
+    printf marked > "$D/ws1/marked"
+    ln -s /backup/keep "$D/ws1/to-backup-file"
+    ln -s /backup "$D/to-backup-dir"
+    printf crt > "$A/root.crt" && printf key > "$A/root.key"
+    printf manifest > "$B/manifest"
+    mkdir -p "$C/caddy/pki/authorities/local"
+    printf key > "$C/caddy/pki/authorities/local/root.key" && printf tool > "$C/caddy/tool"
+    mkdir -p "$U/restic/data" && printf config > "$U/restic/config"
+    printf keep > "$K/keep"
+    chown -R 10001:10001 "$D" "$A" "$B" "$U" "$K"
+    chown -R 0:0 "$C"
+    # Five digits: GNU chmod keeps the setgid bit of a directory for a four-digit mode.
+    find "$D" -type d -exec chmod 00755 {} +
+    find "$D" -type f -exec chmod 0600 {} +
+    chmod 4755 "$D/ws1/marked"
+    chmod 00700 "$A" && chmod 0600 "$A/root.crt" "$A/root.key"
+    chmod 00755 "$C" && chmod 6755 "$C/caddy/tool" && chmod 0600 "$C/caddy/pki/authorities/local/root.key"
+    chmod 00755 "$U" "$U/restic" "$U/restic/data"
+    chmod 00750 "$K" && chmod 0600 "$K/keep"
+  '
+}
+
+# Compares the listing with the rules of spec S 7.3. `stopped`: the documents root is still
+# the old form's, everything below it already the new one's.
+owners_expect() {
+  local image=$1 phase=$2
+  owners_listing "$image" | PHASE=$phase python3 -c '
+import os
+import sys
+
+PHASE = os.environ["PHASE"]
+API, CADDY, KEEPER, DATA, AUTHORITY = 10002, 10005, 10001, 10010, 10013
+problems = []
+
+
+def want(path, owner, mode=None):
+    got_owner, got_mode = entries[path][0], entries[path][1]
+    if got_owner != owner or (mode is not None and got_mode != mode):
+        problems.append(f"{path}: {got_owner} {got_mode}, expected {owner} {mode or ...}")
+
+
+entries = {}
+for line in sys.stdin:
+    left, _, target = line.rstrip("\n").partition(" -> ")
+    owner, mode, kind, links, path = left.split(" ", 4)
+    entries[path] = (owner, mode, kind, int(links), target)
+
+for path, (owner, mode, kind, links, target) in sorted(entries.items()):
+    volume = path.split("/")[2]
+    top = path.count("/") == 2
+    if volume == "documents":
+        if top and PHASE == "stopped":
+            want(path, f"{KEEPER}:{KEEPER}", "755")
+        elif kind == "d":
+            want(path, f"{API}:{DATA}", "2770")
+        elif kind == "f" and links == 1:
+            want(path, f"{API}:{DATA}", "660")
+        elif kind == "f":
+            want(path, f"{KEEPER}:{KEEPER}", "600")  # a hard link: left alone
+        elif kind == "l":
+            if target not in ("/backup/keep", "/backup"):
+                problems.append(f"{path}: a link now points to {target}")
+        elif kind == "p":
+            want(path, f"{KEEPER}:{KEEPER}")
+        else:
+            problems.append(f"{path}: unexpected type {kind}")
+    elif volume == "authority":
+        want(path, f"{CADDY}:{AUTHORITY}", "2750" if kind == "d" else "640")
+    elif volume in ("backup-config", "update-backup"):
+        want(path, f"{KEEPER}:{KEEPER}", "700" if kind == "d" else None)
+    elif volume == "caddy-data":
+        modes = {"/v/caddy-data/caddy/tool": "755", "/v/caddy-data/caddy/pki/authorities/local/root.key": "600"}
+        want(path, f"{CADDY}:{CADDY}", "700" if kind == "d" else modes.get(path))
+    elif volume == "backup":
+        want(path, f"{KEEPER}:{KEEPER}", "750" if kind == "d" else "600")
+    elif volume == "secrets":
+        want(path, "0:0", "700" if kind == "d" else "400")
+
+for needed in ("/v/documents/ws1/to-backup-file", "/v/documents/ws1/pipe", "/v/backup/keep"):
+    if needed not in entries:
+        problems.append(f"{needed} is gone")
+if len([p for p in entries if p.endswith(".page")]) != 600:
+    problems.append("a page file is gone")
+if problems:
+    print("\n".join(problems[:40]), file=sys.stderr)
+    sys.exit(1)
+print(f"owners ({PHASE}): {len(entries)} entries as the rules say")
+' || fail "the owners do not hold ($phase)"
+}
+
+# The volumes and the root as the docker host sees them: `chattr` needs the host's root.
+documents_root() {
+  docker volume inspect --format '{{.Mountpoint}}' one-owners-documents
+}
+
+# How many processes of a service run (the first may be init-migrate's prepare_server).
+owners_running_services() {
+  docker exec "$1" sh -c 'for f in /proc/[0-9]*/cmdline; do tr "\0" " " <"$f" 2>/dev/null; echo; done' |
+    grep -cE "$SERVICE_PATTERN" || true
+}
+
+owners() {
+  local image=$1 last
+  # 1. A first start makes the keys (the volumes are empty: a fresh install).
+  owners_start "$image"
+  wait_state one-owners ready
+  docker rm --force one-owners >/dev/null
+  # 2. The volumes as the old form leaves them, and a documents root the kernel refuses to
+  #    re-own: the pass changes everything below it (bottom-up) and stops at the root, as a
+  #    power cut just before the last step would. EPERM stands in for the power cut.
+  owners_fill_old_form "$image"
+  sudo chattr +i "$(documents_root)"
+  owners_start "$image"
+  wait_state one-owners failed:ownership
+  grep -qF "ownership stopped (EPERM)" <<<"$(docker logs one-owners 2>&1)" ||
+    fail "one-owners: the log does not say the pass stopped"
+  sleep 5
+  [ "$(docker inspect --format '{{.State.Status}} {{.RestartCount}}' one-owners)" = "running 0" ] ||
+    fail "one-owners: not up, or restarted"
+  [ "$(owners_running_services one-owners)" = "0" ] || fail "one-owners: a service started"
+  docker rm --force one-owners >/dev/null
+  owners_expect "$image" stopped
+  # 3. The next start finishes the pass, root last, and starts the services.
+  sudo chattr -i "$(documents_root)"
+  owners_start "$image"
+  wait_state one-owners ready
+  owners_expect "$image" done
+  for _ in $(seq 1 60); do
+    [ "$(owners_running_services one-owners)" != "0" ] && break
+    sleep 1
+  done
+  [ "$(owners_running_services one-owners)" != "0" ] || fail "one-owners: no service started"
+  docker rm --force one-owners >/dev/null
+  # 4. Every root right: the next start walks nothing.
+  owners_start "$image"
+  wait_state one-owners ready
+  last=$(docker logs one-owners 2>&1 | grep -F "brievie entry: ownership:" | tail -n 1 || true)
+  [ "$last" = "brievie entry: ownership: 0 changed, 7 volumes already right, 0 left alone" ] ||
+    fail "one-owners: a third start changed something: $last"
+  owners_expect "$image" done
+  echo "one-owners: re-owned, a stopped pass finished by the next start, the third a no-op"
+}
+
 # The compressed size of the image against the published 0.6.0 image (plan T2, S 4.2): both
 # are pushed to a throwaway registry (the daemon's own gzip) and the layer sizes read from
 # the manifests. The base layers differ (the backend image changed: pinned client, archive
@@ -1962,6 +2160,7 @@ case "${1:-}" in
   idle) idle "${2:?container name}" "${3:?state}" ;;
   no-database-process) no_database_process "${2:?container name}" ;;
   image-postgres) image_postgres "${2:?image}" ;;
+  owners) owners "${2:?image}" ;;
   image-size) image_size "${2:?label}" "${3:?base image}" "${4:?image}" ;;
   *) fail "usage: one-check.sh proof|keys|parser|stack|quiet|facts|scan <container> | refusals|owners <image> | idle <container> <state> | image-postgres <image> | image-size <label> <base> <image>" ;;
 esac

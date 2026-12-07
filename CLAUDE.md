@@ -66,9 +66,9 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   container up and idle with the reason in its log, never restarting (`entry.idle_forever`
   when s6 cannot start). `init` (`manage.py prepare_server`) runs the version gate
   (`apps.updates.gate`) before the database, the volumes' owners or the old key copies change;
-  in the two-container form the key step runs before it and may only give the vault to root
+  in the image the key step runs before it and may only give the vault to root
   and write PostgreSQL's password file.
-- In the two-container form only `apps.installer.placement` writes the key copies under
+- In the image only `apps.installer.placement` writes the key copies under
   `/run/brievie/keys`; only `apps.installer.ownership` re-owns the volumes' trees (`PLAN`, at
   every start and after a one-off; never `/backup`, `/scan` or `/run/backup-secrets`), apart
   from the restore, which hands what it restored to `ownership.owner_of` (`backup.restore`),
@@ -76,8 +76,8 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   `apps.installer.legacy_keys` removes the old key copies of the nine-service form (last in a
   start, from a complete vault). One-off commands are the closed list of
   `apps.installer.oneoff` (`restore_install`, `import-keys`, `manage`, `ownership`).
-- Every parse of a stranger's file goes through `apps.intake.sandbox`; in the two-container
-  form that is the `parser` process (no key, no group, `apps.common.nosocket` filter, fails
+- Every parse of a stranger's file goes through `apps.intake.sandbox`; in the image
+  that is the `parser` process (no key, no group, `apps.common.nosocket` filter, fails
   closed). There the api binds no TCP port: a unix socket only Caddy's uid opens, and it
   believes Caddy's headers only from that uid (`SO_PEERCRED`).
 - The move FROM 0.6.0 stays (`data_without_keys`, `import-keys`, `BRIEVIE_ADOPT_VERSION`,
