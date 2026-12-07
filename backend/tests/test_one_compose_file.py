@@ -128,7 +128,7 @@ def test_no_variable_and_no_secret() -> None:
 def test_the_revision_is_the_one_of_form_one() -> None:
     assert '      BRIEVIE_COMPOSE_REVISION: "3"\n' in TEXT
     assert ACCEPTED_REVISIONS["one"] == frozenset({3})
-    assert 3 not in ACCEPTED_REVISIONS["two"] | ACCEPTED_REVISIONS["services"]
+    assert set(ACCEPTED_REVISIONS) == {"one"}
 
 
 def test_the_version_is_the_one_of_the_backend() -> None:

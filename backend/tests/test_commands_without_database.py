@@ -1,19 +1,34 @@
-"""The commands ./brievie runs outside the running stack need no database for their checks.
+"""The commands that run outside the running server need no database for their checks.
 
-`./brievie` starts them with `compose run --no-deps` or a bare `docker run`, sometimes
-while PostgreSQL is down on purpose (restore). Django's system checks read database
-features for some fields (`GeneratedField` asks the server version), so a command that
-runs them would stop with a connection error before doing its work.
+The `./brievie` wrapper started them in a new container (0.6.0); the one-container image
+runs some of them in a one-off while PostgreSQL is down on purpose (restore). Django's
+system checks read database features for some fields (`GeneratedField` asks the server
+version), so a command that runs them would stop with a connection error before doing its
+work.
 """
 
 import os
-import re
 import subprocess
 import sys
 from pathlib import Path
 
 BACKEND = Path(__file__).resolve().parent.parent
-WRAPPER = BACKEND.parent / "brievie"
+# The commands the wrapper started in a new container, kept as a list now it is gone.
+OFFLINE = (
+    "backup_init",
+    "backup_status",
+    "derive_backup_password",
+    "recovery_sheet",
+    "restore_check",
+    "restore_database",
+    "restore_fetch",
+    "restore_files",
+    "sweep_storage",
+    "update_backup",
+    "update_plan",
+    "update_preflight",
+    "verify_restore",
+)
 # A port nobody listens on: any connection attempt is refused at once.
 CLOSED_DATABASE = "postgres://nobody:nothing@127.0.0.1:1/nothing"
 
@@ -32,26 +47,15 @@ for name in sys.argv[1:]:
 """
 
 
-def offline_commands() -> list[str]:
-    """Every manage.py command the wrapper starts in a new container (not `exec`)."""
-    names: set[str] = set()
-    for line in WRAPPER.read_text().splitlines():
-        found = re.search(r"python manage\.py (\w+)", line)
-        if found and not re.search(r"\bexec\b", line):
-            names.add(found.group(1))
-    return sorted(names)
-
-
-def test_the_wrapper_starts_commands_in_new_containers() -> None:
-    names = offline_commands()
-    assert "restore_check" in names
-    assert "restore_fetch" in names
-    assert "update_preflight" in names
-    assert "backup" not in names  # runs with exec in the keeper
+def test_the_list_names_real_commands() -> None:
+    for name in ("restore_check", "restore_fetch", "update_preflight"):
+        assert name in OFFLINE
+        assert list(BACKEND.glob(f"apps/*/management/commands/{name}.py")), name
+    assert "backup" not in OFFLINE  # runs with exec in the keeper
 
 
 def test_their_checks_need_no_database() -> None:
-    names = offline_commands()
+    names = sorted(OFFLINE)
     env = {
         **os.environ,
         "DJANGO_SETTINGS_MODULE": "brievie.settings",

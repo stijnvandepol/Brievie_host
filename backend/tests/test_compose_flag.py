@@ -1,4 +1,4 @@
-"""Only the standalone compose file makes a server a "compose install" (the web recovery sheet).
+"""Only the one-container start makes a server a "compose install" (the web recovery sheet).
 
 Review of PR #45, point 1: the image once carried the variable, so a ./brievie install could
 fetch its master key through the web. These tests read every place that could set the flag.
@@ -14,8 +14,6 @@ import pytest
 ROOT = Path(__file__).resolve().parents[2]
 BACKEND = ROOT / "backend"
 DOCKERFILE = (ROOT / "deploy" / "Dockerfile").read_text()
-WRAPPER = (ROOT / "deploy" / "docker-compose.yml").read_text()
-STANDALONE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 DEV = (ROOT / "deploy" / "docker-compose.dev.yml").read_text()
 
 
@@ -29,20 +27,10 @@ def _test_role_is_subject_to_rls() -> None:
     """Overrides the suite's session check: no database is used here."""
 
 
-def test_the_image_and_the_wrapper_files_never_set_the_flag() -> None:
-    for name, text in (("Dockerfile", DOCKERFILE), ("wrapper", WRAPPER), ("dev", DEV)):
+def test_the_image_and_the_dev_file_never_set_the_flag() -> None:
+    for name, text in (("Dockerfile", DOCKERFILE), ("dev", DEV)):
         assert "BRIEVIE_COMPOSE_INSTALL" not in text, name
         assert "BRIEVIE_COMPOSE_REVISION" not in text, name
-    wrapper_script = (ROOT / "brievie").read_text()
-    assert "BRIEVIE_COMPOSE_INSTALL" not in wrapper_script
-
-
-def test_only_the_standalone_file_sets_it_for_every_service_that_needs_it() -> None:
-    assert 'BRIEVIE_COMPOSE_INSTALL: "true"' in STANDALONE
-    # In the shared settings anchor, so api, worker, keeper, init and admin all have it.
-    anchor = STANDALONE.split("x-settings: &settings", 1)[1].split("\nx-backup:", 1)[0]
-    assert 'BRIEVIE_COMPOSE_INSTALL: "true"' in anchor
-    assert STANDALONE.count("<<: [*settings") + STANDALONE.count("<<: *settings") >= 5
 
 
 def _setting(environ: dict[str, str]) -> str:
@@ -74,15 +62,15 @@ def test_the_flag_is_off_unless_the_variable_says_true() -> None:
     assert _setting({"BRIEVIE_COMPOSE_INSTALL": "true"}) == "True"
 
 
-def test_the_two_container_form_sets_it_for_the_api_only() -> None:
-    """Plan T6: neither the brievie image nor the user's two-container file carries the flag;
+def test_the_one_container_form_sets_it_for_the_api_only() -> None:
+    """Neither the brievie image nor the user's one-container file carries the flag;
     the start writes it into the api's own environment (apps.installer.entry), nobody
     else's, and the container's own value cannot reach any process."""
     from apps.installer import entry, placement
 
     brievie = (ROOT / "deploy" / "Dockerfile.brievie").read_text()
     two = (ROOT / "deploy" / "brievie" / "docker-compose.yml").read_text()
-    for name, text in (("Dockerfile.brievie", brievie), ("two-container file", two)):
+    for name, text in (("Dockerfile.brievie", brievie), ("one-container file", two)):
         assert "BRIEVIE_COMPOSE_INSTALL" not in text, name
     holders = {p for p, values in entry.FIXED_VALUES.items() if "BRIEVIE_COMPOSE_INSTALL" in values}
     assert holders == {"api"}

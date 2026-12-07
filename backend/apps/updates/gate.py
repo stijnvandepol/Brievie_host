@@ -9,21 +9,24 @@ the sentences of `apps.updates.release` (`refusal_message`).
 from dataclasses import dataclass
 from typing import Literal
 
+from apps.common.layout import ONE, SERVICES, TWO
 from apps.updates.release import Release, Version
 
-# The compose file revisions each layout of the image accepts (spec two containers S 6.1,
-# one container S 8.1). The layout comes from the image (`BRIEVIE_LAYOUT`, set in
-# deploy/Dockerfile.brievie, never in a compose file): the nine-service file says "1", the
-# two-container file "2", the one-container file "3". The image is `one`, so it accepts 3
-# only; `services` and `two` stay until their files leave the repository (plan Task 11), as
-# release-check.py still compares those files with them. Add a number (and the same one in
-# the compose file) when a release needs a new service or volume.
+# The compose file revisions the image accepts (spec one container S 8.1). Every image of this
+# release is the one-container image, and its file says "3" (BRIEVIE_COMPOSE_REVISION in
+# deploy/brievie/docker-compose.yml). The files of 0.6.0 (the nine-service file "1", the
+# two-container file "2") are not accepted any more: such a start is refused as too old, and
+# `compose_too_old_one` says where the new file is. Add a number (and the same one in the
+# compose file) when a release needs a new service or volume.
 ACCEPTED_REVISIONS: dict[str, frozenset[int]] = {
-    "services": frozenset({1}),
-    "two": frozenset({2}),
     "one": frozenset({3}),
 }
-DEFAULT_LAYOUT = "services"
+# The names of the forms an image of 0.6.0 or older could be (`BRIEVIE_LAYOUT`, set in
+# deploy/Dockerfile.brievie, never in a compose file). A branch about the data of such a form
+# (the move from it, the way back to it) still asks for them; what is accepted does not
+# depend on them.
+LAYOUTS = (SERVICES, TWO, ONE)
+DEFAULT_LAYOUT = SERVICES
 # The first release with the two-container image: data of an older version came from the
 # nine-service form or `./brievie`, and no two-container image of its version exists.
 FIRST_TWO_CONTAINER_VERSION = "0.6.0"
@@ -33,12 +36,15 @@ FIRST_ONE_CONTAINER_VERSION = "0.7.0"
 
 
 def layout_of(text: str) -> str:
-    """The layout an image says it is; anything unknown (or nothing) is the nine services."""
-    return text if text in ACCEPTED_REVISIONS else DEFAULT_LAYOUT
+    """The layout an image says it is; anything unknown (or nothing) is the nine services
+    (the unit tests of the backend run so: no image, no variable)."""
+    return text if text in LAYOUTS else DEFAULT_LAYOUT
 
 
 def accepted_for(layout: str) -> frozenset[int]:
-    return ACCEPTED_REVISIONS[layout_of(layout)]
+    """The compose file revisions this image accepts: only the one-container file's, whatever
+    older form the layout names (`layout` is kept for the callers that ask per form)."""
+    return ACCEPTED_REVISIONS[ONE]
 
 
 def revision_refusal(compose_revision: int, accepted: frozenset[int]) -> str:

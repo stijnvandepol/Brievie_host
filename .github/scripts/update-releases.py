@@ -1,5 +1,4 @@
-"""Makes throwaway releases for the CI jobs `update`, `compose-update`, `two-update`,
-`two-switch` and `two-adopt`.
+"""Makes throwaway releases for the CI jobs `one-update`, `one-switch` and `one-adopt`.
 
     python3 .github/scripts/update-releases.py [--layout two] [--base X.Y.Z] SOURCE
 

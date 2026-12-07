@@ -607,25 +607,6 @@ CONTAINER_LAYOUT_ONE = Layout(
     sentences={"pgdata_not_mounted": "pgdata_not_mounted_one"},
 )
 
-# The two-container form (spec S 3.4, 3.7): the vault belongs to root, only PostgreSQL's
-# password is written to a volume (the stock image reads it from a file); every process's
-# own keys are placed in memory by `placement.place`. The installation id in the back-up's
-# settings stays the keeper's (it reads it on every back-up). PostgreSQL's data is mounted
-# read-only, only so a database is seen (DECISIONS 2026-12, "pgdata in brievie").
-CONTAINER_LAYOUT_TWO = Layout(
-    vault=Path("/vault"),
-    out={"postgres": Path("/out/postgres")},
-    backup_config=Path("/data/backup-config"),
-    documents=Path("/data/documents"),
-    pgdata=Path("/var/lib/postgresql"),
-    pgdata_must_be_mounted=True,
-    owners={
-        "vault": (0, 0),
-        "backup_config": (ids.KEEPER, ids.KEEPER),
-        "postgres": (ids.POSTGRES, ids.POSTGRES),
-    },
-)
-
 
 MAX_IMPORT_BYTES = 256 * 1024
 

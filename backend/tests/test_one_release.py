@@ -261,13 +261,18 @@ def _release_tree(tmp_path: Path) -> Path:
         "CHANGELOG.md",
         "deploy/Dockerfile",
         "deploy/Dockerfile.brievie",
-        "deploy/compose/docker-compose.yml",
-        "deploy/compose/.env.example",
         "deploy/brievie/docker-compose.yml",
         "backend/apps/updates/gate.py",
     ):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / name, tmp_path / name)
+    # release.json is one line: while the version still equals min_upgrade_from (the tree
+    # before the 0.7.0 release), a bump of the version would be told apart from the
+    # unchanged floor only by the line's text. The copy has a floor of its own.
+    path = tmp_path / "deploy" / "release.json"
+    path.write_text(
+        re.sub(r'"min_upgrade_from": "[^"]+"', '"min_upgrade_from": "0.0.1"', path.read_text())
+    )
     return tmp_path
 
 
@@ -413,8 +418,6 @@ BUMP_FILES = (
     "deploy/release.json",
     "CHANGELOG.md",
     "backend/uv.lock",
-    "deploy/compose/docker-compose.yml",
-    "deploy/compose/.env.example",
     "deploy/brievie/docker-compose.yml",
 )
 
@@ -1142,8 +1145,6 @@ def test_review_n2_codeowners_guard_the_machinery_and_not_the_bots_pull_request(
         "backend/uv.lock",
         "deploy/release.json",
         "deploy/brievie/docker-compose.yml",
-        "deploy/compose/docker-compose.yml",
-        "deploy/compose/.env.example",
         "CHANGELOG.md",
     ):
         assert _owners(path) == [], path

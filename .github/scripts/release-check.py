@@ -4,13 +4,10 @@
         [--packages FILE ...]
 
 The version lives in backend/pyproject.toml; deploy/release.json, the newest released
-entry of CHANGELOG.md, the default version in deploy/compose/docker-compose.yml (both
-Brievie image lines) and (when given) the git tag must all say the same; each compose
-file's BRIEVIE_COMPOSE_REVISION must be one its layout accepts in ACCEPTED_REVISIONS of
-backend/apps/updates/gate.py: the nine-service file "services", the user's file
-(deploy/brievie/docker-compose.yml, one container since 0.7.0 Task 9) "one". The user's
-file names the brievie image once, on exactly this version (`./brievie move` copies it and
-refuses another version). With `--packages` (PGDG's `Packages` index of each architecture,
+entry of CHANGELOG.md, the image line of the user's compose file and (when given) the git
+tag must all say the same; the file's BRIEVIE_COMPOSE_REVISION must be one the layout "one"
+accepts in ACCEPTED_REVISIONS of backend/apps/updates/gate.py. The user's file
+(deploy/brievie/docker-compose.yml) names the brievie image once, on exactly this version. With `--packages` (PGDG's `Packages` index of each architecture,
 fetched and verified by postgres-minor.py) the PostgreSQL pin of both Dockerfiles must be the
 newest minor those indexes offer (one container S 4.1: a release carries the newest build, so
 a volume never meets an older minor than it had). On success it
@@ -84,13 +81,10 @@ def check_release_json(root: Path, version: str) -> None:
         )
 
 
-COMPOSE_FILE = Path("deploy") / "compose" / "docker-compose.yml"
-TWO_FILE = Path("deploy") / "brievie" / "docker-compose.yml"
+USER_FILE = Path("deploy") / "brievie" / "docker-compose.yml"
 GATE_FILE = Path("backend") / "apps" / "updates" / "gate.py"
-_VERSION_DEFAULT = re.compile(r"\$\{BRIEVIE_VERSION:-([^}]*)\}")
-_BRIEVIE_IMAGE = re.compile(r"^\s*image:\s*(ghcr\.io/\S+/brievie-(?:backend|proxy):\S+)", re.MULTILINE)
-# `/brievie:` and no other name: brievie-backend and brievie-proxy do not match.
-_TWO_IMAGE = re.compile(r"^\s*image:\s*ghcr\.io/[^/\s]+/brievie:(\S+)", re.MULTILINE)
+# `/brievie:` and no other name.
+_USER_IMAGE = re.compile(r"^\s*image:\s*ghcr\.io/[^/\s]+/brievie:(\S+)", re.MULTILINE)
 # The layout the user's file belongs to (one container S 8.1).
 USER_FILE_LAYOUT = "one"
 _FILE_REVISION = re.compile(r"^\s*BRIEVIE_COMPOSE_REVISION:\s*\"?(\d+)\"?\s*$", re.MULTILINE)
@@ -142,8 +136,8 @@ def check_revision(text: str, name: Path, layout: str, accepted: dict[str, set[i
         )
 
 
-def check_two_image(text: str, name: Path, version: str) -> None:
-    tags = _TWO_IMAGE.findall(text)
+def check_image(text: str, name: Path, version: str) -> None:
+    tags = _USER_IMAGE.findall(text)
     if len(tags) != 1:
         raise ReleaseCheckError(f"{name}: expected one line `image: ghcr.io/<owner>/brievie:X.Y.Z`")
     if tags[0] != version:
@@ -158,30 +152,16 @@ def _read(root: Path, name: Path) -> str:
 
 
 def check_compose(root: Path, version: str) -> None:
-    """The compose file of the release names this version, in both Brievie image lines,
-    and its structure revision is one its layout accepts (apps.updates.gate); both
-    user's file names the brievie image on this version, with a revision of "one"."""
-    text = _read(root, COMPOSE_FILE)
+    """The user's compose file names the brievie image on this version, with a structure
+    revision that the layout "one" accepts (apps.updates.gate)."""
+    text = _read(root, USER_FILE)
     gate = _read(root, GATE_FILE)
-    twos = {TWO_FILE: _read(root, TWO_FILE)}
-    lines = _BRIEVIE_IMAGE.findall(text)
-    if len(lines) != 2:
-        raise ReleaseCheckError(f"{COMPOSE_FILE}: expected the two Brievie image lines")
-    defaults = {m for line in lines for m in _VERSION_DEFAULT.findall(line)}
-    if len(defaults) != 1 or any("${BRIEVIE_VERSION:-" not in line for line in lines):
-        raise ReleaseCheckError(f"{COMPOSE_FILE}: the two images must share one version default")
-    if defaults != {version}:
-        raise ReleaseCheckError(
-            f"{COMPOSE_FILE} defaults to {sorted(defaults)[0]!r}, pyproject says {version!r}"
-        )
     try:
         accepted = accepted_revisions(gate)
     except (SyntaxError, ValueError):
         raise ReleaseCheckError(f"{GATE_FILE} cannot be parsed") from None
-    check_revision(text, COMPOSE_FILE, "services", accepted)
-    for name, two in twos.items():
-        check_two_image(two, name, version)
-        check_revision(two, name, USER_FILE_LAYOUT, accepted)
+    check_image(text, USER_FILE, version)
+    check_revision(text, USER_FILE, USER_FILE_LAYOUT, accepted)
 
 
 def changelog_notes(root: Path, version: str) -> str:

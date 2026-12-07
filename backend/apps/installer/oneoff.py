@@ -61,7 +61,7 @@ USAGE = (
     "import-keys <file>, manage <command>, database --release or ownership [--legacy]."
 )
 
-# What the old `admin` service had as literal values (deploy/compose/docker-compose.yml),
+# What the old `admin` service had as literal values (the 0.6.0 deploy/compose/docker-compose.yml),
 # with every key file read from the vault (root's) instead of a role volume, and the
 # database reached over its socket without a password (form `one`).
 FIXED: dict[str, str] = {

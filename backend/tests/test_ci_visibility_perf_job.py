@@ -121,7 +121,7 @@ def test_it_measures_on_the_images_server_with_the_images_configuration() -> Non
     assert "--tmpfs /var/lib/postgresql" not in text
     for argument in ("--locale-provider=builtin", "--builtin-locale=C.UTF-8", "--data-checksums"):
         assert argument in text, argument
-    assert "bash ../deploy/postgres-init/01-roles.sh" in text
+    assert "bash ../tools/dev/create-roles.sh" in text
     # No literal secret in the file: the role passwords are generated per job and masked.
     assert "openssl rand -hex 24" in text
     assert "::add-mask::" in text

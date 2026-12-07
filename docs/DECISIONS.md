@@ -4706,7 +4706,7 @@ adds `postgresql-18` and `locales` only to itself.
   backend/pyproject.toml, deploy/release.json and CHANGELOG.md. But a version is one number in
   more places (the 0.6.0 release commit changed eight files): `backend/uv.lock`
   (`test_version.py`), `deploy/brievie/docker-compose.yml` (`test_one_compose_file.py`,
-  `release-check.py`) and, until Task 11, `deploy/compose/docker-compose.yml` and `.env.example`.
+  `release-check.py`).
   Without them a bump is a red tree. The guard job therefore reads the diff itself
   (`diff_is_release_patch`): the five places must all change, in the shape of a pin or version
   line, and the follower files only by the version number; anything else, a new, renamed or
@@ -4730,10 +4730,9 @@ adds `postgresql-18` and `locales` only to itself.
   those four places". A version number lives in more files, and without them the bump is a red
   tree (`test_version.py`, `test_one_compose_file.py`, `release-check.py`). Ruling of the
   orchestrator: the guard also accepts `backend/uv.lock`, `deploy/brievie/docker-compose.yml`
-  and, until Task 11 removes them, `deploy/compose/docker-compose.yml` and
-  `deploy/compose/.env.example`, **changed in the version number alone, line for line**. Task
-  11 drops the two nine-service paths from `FOLLOWER_PATHS` and the `compose.exists()` branch
-  of `bump`. The owner is asked to confirm in the PR.
+  **changed in the version number alone, line for line**. (Task 11 removed the two
+  nine-service paths from `FOLLOWER_PATHS` and the `compose.exists()` branch of `bump`.)
+  The owner is asked to confirm in the PR.
 - **The bot only releases when main is the last release (C1; a condition O1 implies).** A tag
   of "only PostgreSQL" must not carry other work. The scheduled job and the tag job both
   require that the tree of main equals the tree of the tag of the version being replaced and
@@ -4771,3 +4770,36 @@ adds `postgresql-18` and `locales` only to itself.
 - **The environment `patch-bot` is used only by the job that needs the key** (`postgres-pr`,
   after `postgres-minor` found a newer minor, from main), so no deployment is recorded on the
   runs that find nothing to do.
+
+## 0.7.0 Task 11: the older deployment forms are removed
+
+- **One form left.** `deploy/docker-compose.yml`, `deploy/compose/`, `deploy/Dockerfile.proxy`,
+  `deploy/init-env.sh`, `deploy/postgres-init/`, the `./brievie` wrapper (all commands, not
+  only `start`, `update` and `restore`: the rest of it only drove the removed files) and the
+  `services` and `two` compose revisions are gone. `ACCEPTED_REVISIONS` is `{"one": {3}}`.
+  `deploy/release.json` says `min_upgrade_from: "0.6.0"`: a 0.5.x install gets `jump_too_large`
+  with `go_first` 0.6.0. The move FROM 0.6.0 (`data_without_keys`, `import-keys`,
+  `BRIEVIE_ADOPT_VERSION`, ownership `--legacy`, the way-back sentences) stays.
+- **Development stack in `tools/dev/` (no new dependency).** `make dev` used `init-env.sh` and
+  the nine-service file. `deploy/docker-compose.dev.yml` is now standalone (PostgreSQL 18 only),
+  `tools/dev/dev-env.py` writes `deploy/.env` (never overwrites) and `tools/dev/create-roles.sh`
+  makes the three roles for it and for the CI jobs that start a bare PostgreSQL.
+
+## 0.7.0 Task 11 fix round 1
+
+- **The sandbox child form fails closed; its removal is scheduled.** `sandbox._run` and
+  `TesseractOcr.read` refuse (`ParserUnavailableError`, `ocr_failed`; nothing is parsed) when
+  `BRIEVIE_IN_CONTAINER=1` and `BRIEVIE_LAYOUT` is not `one` (`sandbox.child_refused`). Every
+  process of the image gets `one`; only a raw `exec` with an overridden layout reached the
+  child (root, network, no `nosocket` filter). The child branch, `in_two_layout()` and the
+  `services` default stay for the tests (they parse real files with the layout unset). Their
+  full removal, with a parser harness in conftest, is on the final-cleanup list, with the
+  nine-service `CONTAINER_LAYOUT`, the wrapper-only commands and `compose_too_old_two`.
+- **The `owners` proof is back, in the image.** `one-check.sh owners` runs in `one-gate`
+  (group `check`): the 0.6.0 tree re-owned, a pass stopped halfway by `chattr +i`, links out of
+  the volume, hard links, fifos and setgid, and a third start that is a no-op.
+- **Branch protection names (spec S 13.1 amended).** The `one-*` jobs keep their names; the
+  owner replaces the required checks `stack` and `restore` by the `one-*` ones in the ruleset
+  "Protect main" before the release pull request (list in PR #104).
+- **The environment lists are frozen as test data** (`test_one_env_lists_frozen.py`): the
+  content proven equal to the nine-service file at f51d344.

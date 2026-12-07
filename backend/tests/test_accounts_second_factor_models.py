@@ -116,10 +116,8 @@ def test_env_example_documents_both_variables_commented_out() -> None:
     assert "# BRIEVIE_SECOND_FACTOR_GRACE_DAYS=7" in text
 
 
-def test_compose_passes_both_variables_to_api_and_worker() -> None:
-    from tests.test_deploy_files import service
-
+def test_the_environment_lists_pass_both_variables_to_api_and_worker() -> None:
     for name in ("api", "worker"):
-        text = service(name)
-        assert "BRIEVIE_REQUIRE_SECOND_FACTOR: ${BRIEVIE_REQUIRE_SECOND_FACTOR:-none}" in text
-        assert "BRIEVIE_SECOND_FACTOR_GRACE_DAYS: ${BRIEVIE_SECOND_FACTOR_GRACE_DAYS:-7}" in text
+        names = (ROOT / "deploy" / "brievie" / "env" / name).read_text().split()
+        assert "BRIEVIE_REQUIRE_SECOND_FACTOR" in names, name
+        assert "BRIEVIE_SECOND_FACTOR_GRACE_DAYS" in names, name

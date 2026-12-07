@@ -31,7 +31,7 @@ def decide(
     database_major: int | None = 18,
     unknown_migrations: bool = False,
     compose_revision: int = 1,
-    accepted_revisions: frozenset[int] = ACCEPTED_REVISIONS["services"],
+    accepted_revisions: frozenset[int] = frozenset({1}),
     adopt_version: Version | None = None,
     has_data: bool = True,
     free_bytes: int = 10,
@@ -88,18 +88,13 @@ def test_compose_revision_both_directions() -> None:
     assert new == GateDecision("refused", "compose_too_new")
 
 
-def test_the_accepted_revisions_per_layout() -> None:
-    assert {
-        "services": frozenset({1}),
-        "two": frozenset({2}),
-        "one": frozenset({3}),
-    } == ACCEPTED_REVISIONS
-    assert accepted_for("services") == frozenset({1})
-    assert accepted_for("two") == frozenset({2})
+def test_the_accepted_revisions() -> None:
+    # Task 11: the files of 0.6.0 ("1" the nine services, "2" the two containers) are gone.
+    assert {"one": frozenset({3})} == ACCEPTED_REVISIONS
     assert accepted_for("one") == frozenset({3})
-    # An image that names no layout, or one this code does not know, is the nine services.
-    assert accepted_for("") == frozenset({1})
-    assert accepted_for("three") == frozenset({1})
+    # Whatever older form the layout names (or nothing), this image accepts the same file.
+    for layout in ("services", "two", "", "three"):
+        assert accepted_for(layout) == frozenset({3}), layout
 
 
 def test_a_revision_against_a_set() -> None:
@@ -115,16 +110,6 @@ def test_a_revision_against_a_set() -> None:
     assert revision_refusal(3, frozenset({1, 3})) == ""
 
 
-def test_the_two_container_image_accepts_two_and_refuses_one_and_nothing() -> None:
-    two = accepted_for("two")
-    assert decide(compose_revision=2, accepted_revisions=two) == GateDecision("update")
-    assert decide(compose_revision=1, accepted_revisions=two).code == "compose_too_old"
-    assert decide(compose_revision=0, accepted_revisions=two).code == "compose_too_old"
-    assert decide(compose_revision=3, accepted_revisions=two).code == "compose_too_new"
-    # The nine-service image refuses the two-container file.
-    assert decide(compose_revision=2).code == "compose_too_new"
-
-
 def test_one_accepts_only_3() -> None:
     one = accepted_for("one")
     assert one == frozenset({3})
@@ -132,7 +117,8 @@ def test_one_accepts_only_3() -> None:
     for revision, code in ((2, "compose_too_old"), (1, "compose_too_old"), (0, "compose_too_old")):
         assert decide(compose_revision=revision, accepted_revisions=one).code == code
     assert decide(compose_revision=4, accepted_revisions=one).code == "compose_too_new"
-    # The two-container file (revision 2) on the one-container image names the new file.
+    # The two-container file (revision 2) and the nine-service file (1) on the one-container
+    # image: too old, and the sentence names the new file.
     assert reason_code("compose_too_old", "one") == "compose_too_old_one"
     assert reason_code("compose_too_new", "one") == "compose_too_new"
     text = refusal_message(
@@ -259,7 +245,7 @@ def test_dockerfile_carries_the_release_and_the_revision() -> None:
     # (gate.ACCEPTED_REVISIONS), and only the standalone compose file says "compose install".
     assert "BRIEVIE_COMPOSE" not in text
     assert "BRIEVIE_LAYOUT" not in text
-    assert gate.accepted_for("") == gate.ACCEPTED_REVISIONS["services"]
+    assert gate.accepted_for("") == gate.ACCEPTED_REVISIONS["one"]
 
 
 def test_the_old_single_revision_is_gone() -> None:

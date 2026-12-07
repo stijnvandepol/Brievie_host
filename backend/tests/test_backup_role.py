@@ -73,13 +73,11 @@ def test_backup_role_attributes(backup_conninfo: str) -> None:
     assert row == (True, False, False, False, True, True, True)
 
 
-def test_ensure_backup_role_is_idempotent() -> None:
-    sql = (DEPLOY / "postgres-init" / "backup-role.psql").read_text()
-    roles = (DEPLOY / "postgres-init" / "01-roles.sh").read_text()
+def test_the_development_script_creates_the_backup_role_idempotently() -> None:
+    script = (DEPLOY.parent / "tools" / "dev" / "create-roles.sh").read_text()
 
     # Creating the role is guarded, so the script can run again on an existing server;
     # ALTER ROLE then sets the attributes and the password every time.
-    assert "WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'brievie_backup')\\gexec" in sql
-    assert "ALTER ROLE brievie_backup LOGIN BYPASSRLS NOSUPERUSER" in sql
-    assert "${BASH_SOURCE[0]}" in roles
-    assert "backup-role.psql" in roles
+    guard = "WHERE NOT EXISTS (SELECT FROM pg_roles WHERE rolname = 'brievie_backup')\\gexec"
+    assert guard in script
+    assert "ALTER ROLE brievie_backup LOGIN BYPASSRLS NOSUPERUSER" in script

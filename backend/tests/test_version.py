@@ -63,10 +63,11 @@ def test_release_json_matches_the_version() -> None:
     assert release["version"] == server_version()
 
 
-def test_release_json_postgres_major_matches_compose() -> None:
-    compose = (ROOT / "deploy" / "docker-compose.yml").read_text()
-    majors = set(re.findall(r"(?<!@)\bpostgres:(\d+)", compose))
-    assert majors == {str(json.loads(RELEASE.read_text())["postgres_major"])}
+def test_release_json_postgres_major_matches_the_image_and_the_dev_stack() -> None:
+    major = str(json.loads(RELEASE.read_text())["postgres_major"])
+    dev = (ROOT / "deploy" / "docker-compose.dev.yml").read_text()
+    assert set(re.findall(r"(?<!@)\bpostgres:(\d+)", dev)) == {major}
+    assert f"postgresql-{major}=" in (ROOT / "deploy" / "Dockerfile.brievie").read_text()
 
 
 def test_web_package_is_not_a_version_source() -> None:

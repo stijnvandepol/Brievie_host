@@ -88,8 +88,8 @@ def test_the_layout_of_form_one() -> None:
     assert CONTAINER_LAYOUT_ONE.pgdata == Path("/var/lib/postgresql")
     assert CONTAINER_LAYOUT_ONE.pgdata_must_be_mounted
     assert CONTAINER_LAYOUT_ONE.required_names == REQUIRED
-    # The older forms keep requiring every name.
-    assert init_secrets.CONTAINER_LAYOUT_TWO.required_names == VAULT_NAMES
+    # The nine-service layout (the default of `main`) still requires every name.
+    assert init_secrets.CONTAINER_LAYOUT.required_names == VAULT_NAMES
 
 
 def test_fresh_one_vault_starts_twice(tmp_path: Path) -> None:
