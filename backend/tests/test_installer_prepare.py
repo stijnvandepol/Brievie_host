@@ -98,7 +98,7 @@ def make_deps(
     fakes: Fakes,
     *,
     hostname: str = "mijnnas.local",
-    compose_revision: int = 1,
+    compose_revision: int = 3,
     layout: str = "services",
     adopt: Version | None = None,
     free: int = 10**12,
@@ -299,10 +299,10 @@ def test_a_wrapper_install_that_was_updated_is_adopted_in_the_two_container_form
     prepared(connect, scratch)
     seed(connect, scratch, installed=None, updated_to="0.5.0")
     refused = Fakes()
-    assert prepare.run(make_deps(connect, scratch, refused, layout="two", compose_revision=2)) == 1
+    assert prepare.run(make_deps(connect, scratch, refused, layout="two", compose_revision=3)) == 1
     assert "BRIEVIE_ADOPT_VERSION=0.5.0" in refused.complained[0]
     adopted = Fakes()
-    deps = make_deps(connect, scratch, adopted, layout="two", compose_revision=2, adopt=IMAGE)
+    deps = make_deps(connect, scratch, adopted, layout="two", compose_revision=3, adopt=IMAGE)
     assert prepare.run(deps) == 0
     assert adopted.calls[:2] == ["auto_init", "backup:pre-adopt-0.5.0"]
     # Taken over at its own version: recorded, no update in the history.
@@ -375,7 +375,7 @@ def test_the_old_file_on_the_two_container_image_names_the_new_file(
     [
         ("0.6.0", {}, "oudere versie"),
         ("0.2.0", {}, "niet in één keer"),
-        ("0.4.0", {"compose_revision": 2}, "nieuwer dan versie"),
+        ("0.4.0", {"compose_revision": 4}, "nieuwer dan versie"),
         ("0.4.0", {"free": 0, "needed": 10}, "te weinig vrije ruimte"),
     ],
 )
@@ -506,7 +506,7 @@ def test_the_way_back_of_the_two_container_form_names_its_own_commands(
     prepared(connect, scratch)
     seed(connect, scratch, installed="0.4.0")
     fakes = Fakes(migrate_error=MigrateError(applied_any=True))
-    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=2)) == 1
+    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=3)) == 1
     assert "docker compose stop brievie" in fakes.complained[0]
     assert "--profile admin" not in fakes.complained[0]
     assert fakes.is_frozen()
@@ -546,7 +546,7 @@ def test_an_unreadable_documents_root_names_the_way_out_in_two_containers(
         raise PermissionError(13, "Permission denied")
 
     deps = replace(
-        make_deps(connect, scratch, fakes, layout="two", compose_revision=2), preflight=unreadable
+        make_deps(connect, scratch, fakes, layout="two", compose_revision=3), preflight=unreadable
     )
     assert prepare.run(deps) == 1
     assert prepare.OWNERSHIP_COMMAND_TWO == "docker compose run --rm brievie ownership"
@@ -567,7 +567,7 @@ def test_a_first_move_that_fails_halfway_prints_the_old_forms_way_back(
     prepared(connect, scratch)
     seed(connect, scratch, installed="0.4.0")
     fakes = Fakes(migrate_error=MigrateError(applied_any=True))
-    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=2)) == 1
+    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=3)) == 1
     said = fakes.complained[0]
     assert "halverwege mislukt" in said
     assert "  docker compose stop brievie\n" in said
@@ -711,7 +711,7 @@ def test_a_refusal_does_not_touch_the_roles(connect: Connect, scratch: Names) ->
 
 def test_a_refusal_on_a_new_server_creates_nothing(connect: Connect, scratch: Names) -> None:
     fakes = Fakes()
-    assert prepare.run(make_deps(connect, scratch, fakes, compose_revision=2)) == 1
+    assert prepare.run(make_deps(connect, scratch, fakes, compose_revision=4)) == 1
     assert "nieuwer dan versie" in fakes.complained[0]
     assert not database_exists(connect, scratch)
     with connect("postgres") as server:

@@ -21,7 +21,6 @@ FILES = (
     "backend/pyproject.toml",
     "deploy/release.json",
     "CHANGELOG.md",
-    "deploy/compose/docker-compose.yml",
     "deploy/brievie/docker-compose.yml",
     "backend/apps/updates/gate.py",
 )
@@ -216,17 +215,9 @@ def test_no_expression_reaches_a_shell_directly() -> None:
 def test_local_builds_have_no_default_attestation_but_releases_keep_theirs() -> None:
     # A local build's provenance holds its build time, which changes the image id of
     # unchanged code under the containerd image store (every start recreated every
-    # service). The wrapper turns the default off for its own builds through the
-    # environment; compose gets no `provenance:` key, which older Compose refuses.
-    wrapper = (ROOT / "brievie").read_text()
-    assert re.search(
-        r"^BUILDX_NO_DEFAULT_ATTESTATIONS=\$\{BUILDX_NO_DEFAULT_ATTESTATIONS:-1\}\n"
-        r"export BUILDX_NO_DEFAULT_ATTESTATIONS$",
-        wrapper,
-        re.M,
-    )
-    compose = (ROOT / "deploy" / "docker-compose.yml").read_text()
-    assert "provenance:" not in compose
+    # service). Compose gets no `provenance:` key, which older Compose refuses.
+    for name in ("brievie/docker-compose.yml", "docker-compose.dev.yml"):
+        assert "provenance:" not in (ROOT / "deploy" / name).read_text()
     assert "BUILDX_NO_DEFAULT_ATTESTATIONS" not in WORKFLOW
     assert "actions/attest-build-provenance@" in job(TAGS)
 
@@ -237,7 +228,7 @@ def _above(text: str) -> str:
     return f"{major}.{int(minor) + 1}.0"
 
 
-GOOD = {"format": 1, "version": version(), "min_upgrade_from": "0.2.0", "postgres_major": 18}
+GOOD = {"format": 1, "version": version(), "min_upgrade_from": "0.6.0", "postgres_major": 18}
 BAD_RELEASES = [
     {**GOOD, "format": 2},
     {**GOOD, "format": True},
@@ -379,40 +370,21 @@ def test_the_compose_file_of_the_repository_is_checked_with_the_release(release:
     assert check(release, "--tag", f"v{version()}").returncode == 0
 
 
-def test_a_compose_file_on_another_version_fails_the_check(release: Path) -> None:
-    path = release / "deploy/compose/docker-compose.yml"
-    path.write_text(path.read_text().replace(f":-{version()}}}", ":-9.9.9}"))
-    done = check(release)
-    assert done.returncode == 1
-    assert "docker-compose.yml" in done.stderr
-    assert "9.9.9" in done.stderr
-
-
-def test_two_images_on_different_versions_fail_the_check(release: Path) -> None:
-    path = release / "deploy/compose/docker-compose.yml"
-    text = path.read_text()
-    first = text.index(f"brievie-proxy:${{BRIEVIE_VERSION:-{version()}}}")
-    path.write_text(text[:first] + text[first:].replace(f":-{version()}}}", ":-9.9.9}", 1))
-    done = check(release)
-    assert done.returncode == 1
-    assert "share one version" in done.stderr
-
-
 def test_a_revision_that_differs_from_the_image_fails_the_check(release: Path) -> None:
     path = release / "backend/apps/updates/gate.py"
     text = path.read_text()
-    assert '"services": frozenset({1})' in text
-    path.write_text(text.replace('"services": frozenset({1})', '"services": frozenset({7})'))
+    assert '"one": frozenset({3})' in text
+    path.write_text(text.replace('"one": frozenset({3})', '"one": frozenset({7})'))
     done = check(release)
     assert done.returncode == 1
     assert "BRIEVIE_COMPOSE_REVISION" in done.stderr
-    assert "'services'" in done.stderr
+    assert "'one'" in done.stderr
 
 
 def test_a_revision_in_the_set_of_its_layout_passes(release: Path) -> None:
     path = release / "backend/apps/updates/gate.py"
     text = path.read_text()
-    path.write_text(text.replace('"services": frozenset({1})', '"services": frozenset({1, 3})'))
+    path.write_text(text.replace('"one": frozenset({3})', '"one": frozenset({3, 4})'))
     assert check(release).returncode == 0
 
 
@@ -482,7 +454,7 @@ def test_a_missing_two_container_file_fails_the_check(release: Path, name: str) 
 def test_the_accepted_revisions_must_stay_a_literal(release: Path) -> None:
     path = release / "backend/apps/updates/gate.py"
     text = path.read_text()
-    path.write_text(text.replace('"two": frozenset({2})', '"two": frozenset(range(2, 3))'))
+    path.write_text(text.replace('"one": frozenset({3})', '"one": frozenset(range(3, 4))'))
     done = check(release)
     assert done.returncode == 1
     assert "ACCEPTED_REVISIONS" in done.stderr
