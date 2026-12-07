@@ -947,6 +947,12 @@ used when the repository has one (`ubuntu-24.04-arm`), for `one-proof` only.
   allowed. After the merge a job creates the tag `vX.Y.(Z+1)` on that commit, and the existing
   `release.yml` builds, scans, pushes and attests as for any release. The tag is pushed by the
   GitHub App under a narrow ruleset exception (owner decision O1, S 18.1).
+- **Amendment (Task 10 fix round 1, pending the owner's confirmation; DECISIONS):** the guard also
+  accepts the files that only repeat the version number (`backend/uv.lock`, the user's compose
+  file; until plan Task 11 the nine-service compose and `.env.example`), changed in the version
+  alone, line for line, because a version bump without them is a red tree. The bot only
+  releases when `main` is the last release (the tree of the newest tag, nothing under
+  "Onuitgebracht"): its tag must not carry other work.
 - Always a **new patch version**, never the same tag pushed again: users and the attestation
   refer to one digest per version, and the gate's version logic (`update`, the emergency
   back-up) then works unchanged.

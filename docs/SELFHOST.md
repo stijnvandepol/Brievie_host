@@ -1796,3 +1796,105 @@ the VPN name is served by the private CA and a request without SNI gets a certif
 **Not tried: a real Cloudflare tunnel, a real reverse proxy, Tailscale and a real VPN.** The
 website page (`/nl/install/#publieke-toegang`, `/en/install/#public-access`) follows this
 section.
+
+## 26. Maintainer: the PostgreSQL patch bot (the owner's one-time setup)
+
+Brievie's image holds PostgreSQL. A new PostgreSQL 18 minor reaches users only through a
+Brievie release (spec S 13.2), so a bot cuts that release itself (owner decision O1). The tag
+is pushed only for a merged pull request whose diff is exactly that bump: the pin in both
+Dockerfiles (to a newer build of the same major), the next patch version and the bot's own
+CHANGELOG entry, plus the files that repeat the version number (the lock file, the compose
+files), changed in the version alone (a pending amendment of O1, see DECISIONS, Task 10 fix
+round 1). And only when `main` IS the last release: the tree of `main` equals the tree of the
+newest tag and the CHANGELOG has nothing under "Onuitgebracht". When other work is waiting, the
+bot does not open the pull request and the scheduled run fails (an issue opens): release that
+work first, which also brings the pin (`release-check` refuses a tag whose pin is not PGDG's
+newest, so move the pin by hand in that release). The workflows create no tag anywhere else.
+
+How it runs: the scheduled `postgres-minor` job of `ci.yml` (Monday, Wednesday, Friday, from
+`main`) compares PGDG's signed package index with the pin. On a newer minor it opens the pull
+request `release/postgres-patch` as the App, runs the guard on its diff, and switches on
+auto-merge when `guard` is a required check of `main` (otherwise it leaves the merge to you
+and says so). `postgres-patch.yml` has the `guard` job on the pull request (no token, no
+secret) and, on every push to `main`, a `detect` job that recognises the squash of the App's
+merged pull request; only then the `tag` job runs in the environment `patch-bot`, checks the
+commit again (guard with the parent's code, `main` was the last release, one version
+everywhere, PGDG's newest pin) and the App creates the tag `vX.Y.(Z+1)`. `release.yml` builds,
+scans, pushes and attests as for every release. You get GitHub's release notification.
+A hotfix of your own waits for the bot's pull request (or a pin moved by hand) when PGDG
+published a newer minor; "Re-run all jobs" of a half-failed release after PGDG published fails
+at `check` (re-run the failed jobs only); the run by hand of `release.yml` needs PGDG to be
+reachable.
+
+This is NOT set up by the repository. Do it once, in this order; until then a newer minor makes
+the scheduled run fail and open an issue (`audit-failed`), which is the reminder.
+
+1. **Create a GitHub App** (Settings > Developer settings > GitHub Apps > New), owned by your
+   account, name for example `brievie-patch-bot`, no webhook (untick Active), "Only on this
+   account". Repository permissions, and nothing else:
+   - Contents: Read and write
+   - Pull requests: Read and write
+   - Metadata: Read-only (always on)
+
+   Subscribe to no events. Generate one private key (a `.pem`), and install the App on this
+   repository only (Only select repositories > `Brievie_host`).
+2. **Repository settings** (Settings > General > Pull Requests): tick *Allow auto-merge* and
+   *Allow squash merging* (the bot merges with a squash; one parent, one commit, is what the
+   tag job checks).
+3. **Environment** (Settings > Environments > New environment): name `patch-bot`.
+   - Deployment branches and tags: *Selected branches and tags*, one rule: `main`.
+   - Environment secret `PATCH_BOT_PRIVATE_KEY`: the whole `.pem`, then delete the file. It is
+     **not** a repository secret: that would let any workflow run of this repository (a push
+     to any branch, a pull request's own workflow file) read it. Only the two jobs that run
+     from `main` in this environment can.
+   - No required reviewers (the bot must run unattended).
+
+   Repository variables (Settings > Secrets and variables > Actions > Variables):
+   `PATCH_BOT_CLIENT_ID` (the App's Client ID, App settings > General) and `PATCH_BOT_LOGIN`
+   (the App's pull-request author name, `<app-slug>[bot]`, for the name above
+   `brievie-patch-bot[bot]`).
+4. **Ruleset: tags** (Settings > Rules > Rulesets > New tag ruleset). There is none today, so
+   any writer can create or move a `v*` tag. Create one: name `Protect release tags`,
+   Enforcement *Active*, target *Tags*, include `refs/tags/v*`, rules *Restrict creations*,
+   *Restrict updates*, *Restrict deletions* (this also blocks force pushes). **Bypass list**
+   (Bypass mode: Always): the *Repository admin* role and the App `brievie-patch-bot`. Then the
+   App may create a `v*` tag, you may, and nobody may move or delete one.
+5. **Ruleset: main** ("Protect main"). Add the status check `guard` (job of
+   `postgres-patch.yml`) to the required checks next to the others. It is skipped for every
+   pull request that is not the bot's, which counts as passed; for the bot's it fails when the
+   diff is more than a patch release. The scheduled job switches auto-merge on only when this
+   is set, and switches it off again when the open pull request fails the guard.
+   Then tick *Require review from Code Owners*, and add the *Repository admin* role to the
+   **Bypass list** of this ruleset (Bypass mode: *For pull requests only*). Why both:
+   - `.github/CODEOWNERS` names you only for `/.github/` (the workflows and the scripts they
+     run, the bot's included) and `/.trivyignore.yaml`. So a change to a workflow, a script
+     or a scan exception cannot merge without your review, and that is the boundary around the
+     App's key.
+   - The bot's own pull request changes none of those paths (the pins, the version, the
+     CHANGELOG, the lock file, the compose files), so it needs no review and merges by itself.
+   - You cannot approve your own pull request, so your own changes to those paths merge
+     through the bypass (you choose "bypass rules and merge" on that pull request).
+   Without the code-owner review the boundary does not exist: whoever can merge a workflow
+   change into `main` can use the key.
+6. **Try it** without waiting for PGDG: run `ci.yml` by hand on `main` (Actions > CI > Run
+   workflow). With the pin at the newest minor the job `postgres-minor` ends green and does
+   nothing. (On another branch the environment refuses the run, on purpose.)
+
+What the setup gives and what it does not. The App can push the branch `release/postgres-patch`,
+open that pull request, merge it when the checks pass and create a new `v*` tag; it cannot move
+or delete a tag, push to `main` or change a workflow's rights. Its private key is the one
+secret, readable only by runs on `main` in the environment `patch-bot`. Whoever can push to
+`main` (you, and anyone you give write access and let bypass the ruleset) can change those
+workflows and so use the key: the boundary is the review of `main`, which is why code-owner
+review of `/.github/` matters. If the key leaks, delete it in the App's settings and generate a
+new one.
+
+Check a release's supply chain after it is out (any machine with the `gh` CLI):
+
+```text
+gh attestation verify oci://ghcr.io/stijnvandepol/brievie:X.Y.Z --owner stijnvandepol
+gh attestation verify oci://ghcr.io/stijnvandepol/brievie:X.Y.Z --owner stijnvandepol \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+The SPDX SBOM (`brievie-X.Y.Z.spdx.json`, of the amd64 image) is also an asset of the release.

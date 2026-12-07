@@ -1,23 +1,32 @@
 name: Release
 
 # A release is a tag vX.Y.Z on a commit whose backend/pyproject.toml, deploy/release.json
-# and newest CHANGELOG.md entry all say X.Y.Z (.github/scripts/release-check.py). The
-# tag is the owner's step; nothing here creates one. On such a tag this workflow builds
-# the backend image, the proxy image (Caddy with Brievie's Caddyfile) and the brievie
-# image of the two-container form (built on the backend image it just pushed, by digest)
-# for amd64 and arm64, pushes each by digest and scans both architectures; only when all
-# three are pushed and scanned (job publish-tags) does each digest get the version tag and
-# its attestation; then the GitHub release from the CHANGELOG section, with the compose files
-# as assets: the nine-service file (docker-compose.yml, and a copy with both images pinned by
-# digest) and the two-container file (brievie-compose.yml, on this version). Nothing is
-# pushed before all three images were built and scanned (jobs scan and scan-brievie), and no
-# version tag is set before all three were pushed and scanned again. A run by hand (workflow_dispatch) checks, builds and
-# scans without publishing anything: the proof before the first tag.
+# and newest CHANGELOG.md entry all say X.Y.Z (.github/scripts/release-check.py), and whose
+# PostgreSQL pin is the newest minor PGDG offers (a patch release of PostgreSQL is cut by the
+# bot, below). Nothing in this workflow creates a tag. The tag is the owner's step, with ONE
+# exception (owner decision O1, 2026-12-03): the pull request that only raises the PostgreSQL
+# pin (.github/workflows/postgres-patch.yml, opened by the `postgres-minor` job of ci.yml) is
+# merged only when its diff is exactly that bump (and main is the last release), and the GitHub App of the patch trigger then
+# pushes the tag vX.Y.(Z+1) of the merge commit, under a ruleset exception that allows
+# nothing else. The owner gets the release notification. Every other tag is the owner's.
+#
+# On such a tag this workflow publishes ONE image, ghcr.io/<owner>/brievie (PostgreSQL, the
+# proxy and the application in one container). It builds the backend layer it is made on in
+# a throw-away registry on the runner (never pushed to GHCR: only brievie is published), builds
+# brievie for amd64 and arm64, pushes it by digest and scans both architectures from the
+# registry; only when that passed (job publish-tags) does the digest get the version tag, its
+# provenance attestation, and an SPDX SBOM (Trivy) with its attestation; then the GitHub release
+# from the CHANGELOG section, with the assets brievie-compose.yml (the user's file on this
+# version), brievie-compose.digest.yml (the same with the image pinned by digest) and
+# brievie-X.Y.Z.spdx.json. Nothing is pushed before the image was built and scanned on both
+# architectures (job scan-brievie), and no version tag is set before the pushed digest was
+# scanned again. A run by hand (workflow_dispatch) checks, builds and scans without
+# publishing anything: no job that logs in to GHCR, pushes, tags, attests or releases runs
+# then (each has an explicit `if` on the event). That run is the proof before the first tag.
 #
 # Only a tag pushed to this repository starts the publishing jobs: there is no
 # pull_request trigger, so a fork never reaches a token that can write. Every job gets
-# only the rights it needs; checkouts keep no credentials. The installation still builds
-# its image locally until compose moves to these images (U2).
+# only the rights it needs; checkouts keep no credentials.
 on:
   push:
     tags: ["v[0-9]+.[0-9]+.[0-9]+"]
@@ -31,15 +40,16 @@ concurrency:
   cancel-in-progress: false
 
 env:
-  IMAGE: ghcr.io/${{ github.repository_owner }}/brievie-backend
-  PROXY_IMAGE: ghcr.io/${{ github.repository_owner }}/brievie-proxy
   BRIEVIE_IMAGE: ghcr.io/${{ github.repository_owner }}/brievie
+  # The backend layer brievie is built on lives only in a registry on the runner.
+  BACKEND_LOCAL: localhost:5000/brievie-backend
 
 jobs:
-  # The version everywhere agrees, and the tag (when there is one) names it.
+  # The version everywhere agrees, the tag (when there is one) names it, and the PostgreSQL
+  # pin is the newest minor of PGDG's signed index (also on a run by hand: that is the proof).
   check:
     runs-on: ubuntu-latest
-    timeout-minutes: 5
+    timeout-minutes: 10
     permissions:
       contents: read
     outputs:
@@ -48,7 +58,9 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - name: Tag, pyproject, release.json and CHANGELOG say one version
+      - name: PGDG's package index, checked against the pinned key
+        run: python3 .github/scripts/postgres-minor.py fetch "$RUNNER_TEMP/pgdg"
+      - name: Tag, pyproject, release.json and CHANGELOG say one version, on the newest PostgreSQL minor
         id: check
         env:
           EVENT: ${{ github.event_name }}
@@ -57,97 +69,16 @@ jobs:
           if [ "$EVENT" = push ]; then
             set -- --tag "$REF_NAME"
           fi
-          python3 .github/scripts/release-check.py "$@" --notes "$RUNNER_TEMP/notes.md" >>"$GITHUB_OUTPUT"
+          python3 .github/scripts/release-check.py "$@" --notes "$RUNNER_TEMP/notes.md" \
+            --packages "$RUNNER_TEMP/pgdg/Packages-amd64" --packages "$RUNNER_TEMP/pgdg/Packages-arm64" \
+            >>"$GITHUB_OUTPUT"
           cat "$RUNNER_TEMP/notes.md"
 
-  # Read-only: both architectures build, the image knows its version, and the scan
-  # finds nothing fixable. On every run, before anything is published.
-  scan:
-    needs: check
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Build for arm64 (not kept)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile
-          platforms: linux/arm64
-          push: false
-      - name: Build for amd64
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile
-          platforms: linux/amd64
-          load: true
-          push: false
-          tags: brievie/backend:release-scan
-      - name: The image reports the release's version
-        run: |
-          got=$(docker run --rm --network none brievie/backend:release-scan \
-            python -c 'import tomllib; print(tomllib.load(open("/app/pyproject.toml", "rb"))["project"]["version"])')
-          echo "$got"
-          test "$got" = "$VERSION"
-      - name: Scan the image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.76.2
-          image-ref: brievie/backend:release-scan
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
-      - name: Build the proxy for arm64 (not kept)
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile.proxy
-          platforms: linux/arm64
-          build-args: VERSION=${{ env.VERSION }}
-          push: false
-      - name: Build the proxy for amd64
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile.proxy
-          platforms: linux/amd64
-          build-args: VERSION=${{ env.VERSION }}
-          load: true
-          push: false
-          tags: brievie/proxy:release-scan
-      - name: The proxy accepts its own Caddyfile
-        run: |
-          docker run --rm --network none \
-            -e BRIEVIE_HOSTNAME=brievie.test -e BRIEVIE_HSTS_SECONDS=0 \
-            -e BRIEVIE_MAX_BODY_BYTES=2621440 -e BRIEVIE_MAX_UPLOAD_BYTES=33554432 \
-            brievie/proxy:release-scan caddy validate --config /etc/caddy/Caddyfile
-      - name: Scan the proxy image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        with:
-          version: v0.76.2
-          image-ref: brievie/proxy:release-scan
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
-
-  # The brievie image (two-container form) on each architecture, on a runner of that
-  # architecture: plain `docker build` (no buildx builder of its own, so FROM finds the
-  # backend image built just before it in this job; BACKEND names that local tag, never
-  # the Dockerfile's default, which would be looked up on Docker Hub), then scanned with
-  # the same rules. Read-only, on every run; no image is pushed before this passed.
+  # The brievie image on each architecture, on a runner of that architecture: plain
+  # `docker build` (no buildx builder of its own, so FROM finds the backend image built just
+  # before it in this job; BACKEND names that local tag, never the Dockerfile's default,
+  # which would be looked up on Docker Hub), then scanned: HIGH and CRITICAL findings that
+  # have a fix fail it. Read-only, on every run; no image is pushed before this passed.
   scan-brievie:
     needs: check
     strategy:
@@ -194,18 +125,70 @@ jobs:
           exit-code: "1"
           trivyignores: .trivyignore.yaml
 
-  # Only on a tag: build both architectures and push them by digest only (no tag yet),
-  # scan exactly those two images from the registry, and only then give that digest the
-  # version tag (a fixed tag, never `latest`) and a provenance attestation. What carries
-  # the version is what was scanned.
-  publish:
-    if: ${{ github.event_name == 'push' }}
-    needs: [check, scan, scan-brievie]
+  # What `publish` does on a tag, without any credential and without leaving the runner:
+  # the backend layer into the registry on the runner, brievie built on it from there (the
+  # way `publish` builds it), amd64 only. It is the proof, on a run by hand, that the build
+  # of the release works; it pushes nowhere but to that throw-away registry.
+  build-proof:
+    needs: [check, scan-brievie]
     runs-on: ubuntu-latest
     timeout-minutes: 60
     permissions:
       contents: read
+    services:
+      registry:
+        image: registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+        ports:
+          - 5000:5000
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: network=host
+      - name: Build the backend layer into the registry of the runner
+        id: backend
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: ${{ env.BACKEND_LOCAL }}:release
+      - name: Build brievie on it and keep it in that registry
+        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          file: deploy/Dockerfile.brievie
+          build-args: |
+            BACKEND=${{ env.BACKEND_LOCAL }}@${{ steps.backend.outputs.digest }}
+            VERSION=${{ env.VERSION }}
+          platforms: linux/amd64
+          provenance: false
+          push: true
+          tags: localhost:5000/brievie:release
+
+  # Only on a tag: the backend layer into the registry on the runner (never to GHCR), brievie
+  # built on exactly that digest for both architectures and pushed by digest only (no tag
+  # yet), the pushed digest scanned on each architecture from the registry. What gets the
+  # version tag afterwards is what was scanned.
+  publish:
+    if: ${{ github.event_name == 'push' }}
+    needs: [check, scan-brievie, build-proof]
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    permissions:
+      contents: read
       packages: write
+    services:
+      registry:
+        image: registry:3.0.0@sha256:6c5666b861f3505b116bb9aa9b25175e71210414bd010d92035ff64018f9457e
+        ports:
+          - 5000:5000
     outputs:
       digest: ${{ steps.build.outputs.digest }}
     env:
@@ -216,143 +199,32 @@ jobs:
           persist-credentials: false
       - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
       - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        with:
+          driver-opts: network=host
       - name: Log in to the GitHub Container Registry
         uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
         with:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build both architectures and push them by digest
-        id: build
+      - name: Build the backend layer for both architectures into the registry of the runner
+        id: backend
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile
           platforms: linux/amd64,linux/arm64
           provenance: false
-          outputs: type=image,name=${{ env.IMAGE }},push-by-digest=true,name-canonical=true,push=true
-      - name: Scan the pushed amd64 image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_PLATFORM: linux/amd64
-        with:
-          version: v0.76.2
-          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
-      - name: Scan the pushed arm64 image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_PLATFORM: linux/arm64
-        with:
-          version: v0.76.2
-          image-ref: ${{ env.IMAGE }}@${{ steps.build.outputs.digest }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
-
-  # The same for the proxy image (Caddy with Brievie's Caddyfile): what the compose file
-  # names next to the backend image. Parallel to `publish`, scanned and attested the same.
-  publish-proxy:
-    if: ${{ github.event_name == 'push' }}
-    needs: [check, scan, scan-brievie]
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      digest: ${{ steps.build.outputs.digest }}
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Log in to the GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build both architectures and push them by digest
-        id: build
-        uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
-        with:
-          context: .
-          file: deploy/Dockerfile.proxy
-          build-args: VERSION=${{ env.VERSION }}
-          platforms: linux/amd64,linux/arm64
-          provenance: false
-          outputs: type=image,name=${{ env.PROXY_IMAGE }},push-by-digest=true,name-canonical=true,push=true
-      - name: Scan the pushed proxy amd64 image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_PLATFORM: linux/amd64
-        with:
-          version: v0.76.2
-          image-ref: ${{ env.PROXY_IMAGE }}@${{ steps.build.outputs.digest }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
-      - name: Scan the pushed proxy arm64 image
-        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
-        env:
-          TRIVY_PLATFORM: linux/arm64
-        with:
-          version: v0.76.2
-          image-ref: ${{ env.PROXY_IMAGE }}@${{ steps.build.outputs.digest }}
-          scanners: vuln
-          severity: HIGH,CRITICAL
-          ignore-unfixed: true
-          exit-code: "1"
-          trivyignores: .trivyignore.yaml
-
-  # The brievie image of the two-container form, built FROM exactly the backend digest
-  # `publish` pushed and scanned (both architectures; the digest is an index), then
-  # pushed by digest, scanned, tagged and attested like the other two. The rights of
-  # `publish`, nothing more.
-  publish-brievie:
-    if: ${{ github.event_name == 'push' }}
-    needs: [check, scan, scan-brievie, publish]
-    runs-on: ubuntu-latest
-    timeout-minutes: 60
-    permissions:
-      contents: read
-      packages: write
-    outputs:
-      digest: ${{ steps.build.outputs.digest }}
-    env:
-      VERSION: ${{ needs.check.outputs.version }}
-    steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-        with:
-          persist-credentials: false
-      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
-      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
-      - name: Log in to the GitHub Container Registry
-        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
-        with:
-          registry: ghcr.io
-          username: ${{ github.actor }}
-          password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Build both architectures on the pushed backend digest and push them by digest
+          push: true
+          tags: ${{ env.BACKEND_LOCAL }}:release
+      - name: Build brievie on that digest and push it by digest
         id: build
         uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
         with:
           context: .
           file: deploy/Dockerfile.brievie
           build-args: |
-            BACKEND=${{ env.IMAGE }}@${{ needs.publish.outputs.digest }}
+            BACKEND=${{ env.BACKEND_LOCAL }}@${{ steps.backend.outputs.digest }}
             VERSION=${{ env.VERSION }}
           platforms: linux/amd64,linux/arm64
           provenance: false
@@ -382,12 +254,15 @@ jobs:
           exit-code: "1"
           trivyignores: .trivyignore.yaml
 
-  # Review of PR #74 (lifecycle L2): the version goes on no image before all three were
-  # pushed by digest and scanned. A failed publish job leaves only untagged digests; a re-run
-  # builds new ones and tags those. Each tag is read back against the digest it attests.
+  # The version goes on the digest only after it was pushed and scanned (review of PR #74,
+  # lifecycle L2). A failed publish leaves an untagged digest; a re-run builds a new one
+  # and tags that. The tag is read back against the digest it attests. Then the provenance
+  # attestation, the SPDX SBOM of exactly that digest (Trivy, already pinned; the amd64 image
+  # is listed) with its attestation, and a check that both verify against this repository's
+  # owner (`gh attestation verify`, spec S 16.8).
   publish-tags:
     if: ${{ github.event_name == 'push' }}
-    needs: [check, publish, publish-proxy, publish-brievie]
+    needs: [check, publish]
     runs-on: ubuntu-latest
     timeout-minutes: 15
     permissions:
@@ -397,6 +272,7 @@ jobs:
       attestations: write
     env:
       VERSION: ${{ needs.check.outputs.version }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -408,48 +284,58 @@ jobs:
           registry: ghcr.io
           username: ${{ github.actor }}
           password: ${{ secrets.GITHUB_TOKEN }}
-      - name: Tag the three scanned digests with the version
-        env:
-          BACKEND_DIGEST: ${{ needs.publish.outputs.digest }}
-          PROXY_DIGEST: ${{ needs.publish-proxy.outputs.digest }}
-          BRIEVIE_DIGEST: ${{ needs.publish-brievie.outputs.digest }}
+      - name: Tag the scanned digest with the version
         run: |
           set -euo pipefail
-          tag() {
-            local image=$1 digest=$2 tagged
-            docker buildx imagetools create --tag "$image:$VERSION" "$image@$digest"
-            # The attestation below names this digest: :VERSION must point at exactly it.
-            tagged=$(docker buildx imagetools inspect "$image:$VERSION" --format '{{json .Manifest}}' |
-              python3 -c 'import json, sys; print(json.load(sys.stdin)["digest"])')
-            echo "$image:$VERSION -> $tagged"
-            test "$tagged" = "$digest"
-          }
-          tag "$IMAGE" "$BACKEND_DIGEST"
-          tag "$PROXY_IMAGE" "$PROXY_DIGEST"
-          tag "$BRIEVIE_IMAGE" "$BRIEVIE_DIGEST"
-      - name: Attest the build provenance of the backend
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ env.IMAGE }}
-          subject-digest: ${{ needs.publish.outputs.digest }}
-          push-to-registry: true
-      - name: Attest the build provenance of the proxy
-        uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
-        with:
-          subject-name: ${{ env.PROXY_IMAGE }}
-          subject-digest: ${{ needs.publish-proxy.outputs.digest }}
-          push-to-registry: true
+          docker buildx imagetools create --tag "$BRIEVIE_IMAGE:$VERSION" "$BRIEVIE_IMAGE@$DIGEST"
+          # The attestations below name this digest: :VERSION must point at exactly it.
+          tagged=$(docker buildx imagetools inspect "$BRIEVIE_IMAGE:$VERSION" --format '{{json .Manifest}}' |
+            python3 -c 'import json, sys; print(json.load(sys.stdin)["digest"])')
+          echo "$BRIEVIE_IMAGE:$VERSION -> $tagged"
+          test "$tagged" = "$DIGEST"
       - name: Attest the build provenance of the brievie image
         uses: actions/attest-build-provenance@4d101475d8b20a2381f78447822ac1eab6504dd8 # v4.2.2
         with:
           subject-name: ${{ env.BRIEVIE_IMAGE }}
-          subject-digest: ${{ needs.publish-brievie.outputs.digest }}
+          subject-digest: ${{ needs.publish.outputs.digest }}
           push-to-registry: true
+      - name: Make the SPDX SBOM of the scanned digest
+        uses: aquasecurity/trivy-action@ed142fd0673e97e23eac54620cfb913e5ce36c25 # v0.36.0
+        env:
+          TRIVY_PLATFORM: linux/amd64
+        with:
+          version: v0.76.2
+          image-ref: ${{ env.BRIEVIE_IMAGE }}@${{ needs.publish.outputs.digest }}
+          scanners: vuln
+          format: spdx-json
+          output: brievie-${{ env.VERSION }}.spdx.json
+      - name: Attest the SBOM
+        uses: actions/attest-sbom@c604332985a26aa8cf1bdc465b92731239ec6b9e # v4.1.0
+        with:
+          subject-name: ${{ env.BRIEVIE_IMAGE }}
+          subject-digest: ${{ needs.publish.outputs.digest }}
+          sbom-path: brievie-${{ env.VERSION }}.spdx.json
+          push-to-registry: true
+      - name: Both attestations verify for this owner
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          gh attestation verify "oci://$BRIEVIE_IMAGE@$DIGEST" --owner "$OWNER"
+          gh attestation verify "oci://$BRIEVIE_IMAGE@$DIGEST" --owner "$OWNER" \
+            --predicate-type https://spdx.dev/Document/v2.3
+      - name: Keep the SBOM for the release
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: sbom
+          path: brievie-${{ env.VERSION }}.spdx.json
+          if-no-files-found: error
 
-  # The GitHub release, with the CHANGELOG section as its text, after the images are out.
+  # The GitHub release, with the CHANGELOG section as its text, after the image is out.
   release:
     if: ${{ github.event_name == 'push' }}
-    needs: [check, publish, publish-proxy, publish-brievie, publish-tags]
+    needs: [check, publish, publish-tags]
     runs-on: ubuntu-latest
     timeout-minutes: 5
     permissions:
@@ -458,22 +344,25 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: sbom
+          path: ${{ runner.temp }}/sbom
       - name: Make the GitHub release
         env:
           GH_TOKEN: ${{ github.token }}
           REF_NAME: ${{ github.ref_name }}
           VERSION: ${{ needs.check.outputs.version }}
-          BACKEND_DIGEST: ${{ needs.publish.outputs.digest }}
-          PROXY_DIGEST: ${{ needs.publish-proxy.outputs.digest }}
+          DIGEST: ${{ needs.publish.outputs.digest }}
         run: |
           python3 .github/scripts/release-check.py --tag "$REF_NAME" --notes "$RUNNER_TEMP/notes.md"
-          # The compose file as the release has it, and a copy that names exactly the two
-          # images this release published, by digest.
-          cp deploy/compose/docker-compose.yml "$RUNNER_TEMP/docker-compose.yml"
-          python3 .github/scripts/pin-compose.py deploy/compose/docker-compose.yml \
-            "$RUNNER_TEMP/docker-compose.pinned.yml" --backend "$BACKEND_DIGEST" --proxy "$PROXY_DIGEST"
-          # The two-container file of the tag, one download without a checkout (owner,
-          # 2026-12-02). release-check.py above refused it unless it names brievie:$VERSION.
+          # The user's file of the tag, one download without a checkout (owner, 2026-12-02);
+          # release-check.py above refused it unless it names brievie:$VERSION. And a copy
+          # that names exactly the image this release published, by digest.
           cp deploy/brievie/docker-compose.yml "$RUNNER_TEMP/brievie-compose.yml"
+          python3 .github/scripts/pin-compose.py deploy/brievie/docker-compose.yml \
+            "$RUNNER_TEMP/brievie-compose.digest.yml" --brievie "$DIGEST"
+          test -s "$RUNNER_TEMP/sbom/brievie-$VERSION.spdx.json"
           gh release create "$REF_NAME" --verify-tag --title "Brievie $VERSION" --notes-file "$RUNNER_TEMP/notes.md" \
-            "$RUNNER_TEMP/docker-compose.yml" "$RUNNER_TEMP/docker-compose.pinned.yml" "$RUNNER_TEMP/brievie-compose.yml"
+            "$RUNNER_TEMP/brievie-compose.yml" "$RUNNER_TEMP/brievie-compose.digest.yml" \
+            "$RUNNER_TEMP/sbom/brievie-$VERSION.spdx.json"
