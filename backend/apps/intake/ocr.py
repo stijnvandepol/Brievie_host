@@ -32,13 +32,13 @@ class TesseractOcr:
         self.timeout = timeout
 
     def read(self, jpeg: bytes, *, timeout: float) -> str:
+        if sandbox.child_refused():  # inside the image without layout `one`: fail closed
+            raise OcrFailedError("ocr_failed")
         if sandbox.in_two_layout():
             try:
                 return sandbox.read_text(jpeg, timeout=min(self.timeout, timeout))
             except sandbox.IsolationError:
                 raise OcrFailedError("ocr_failed") from None
-        if sandbox.child_refused():
-            raise OcrFailedError("ocr_failed")
         try:
             result = subprocess.run(  # noqa: S603 - fixed arguments, no shell
                 ["tesseract", "stdin", "stdout", "-l", LANGUAGES],  # noqa: S607
