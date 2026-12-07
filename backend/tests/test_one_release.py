@@ -266,6 +266,13 @@ def _release_tree(tmp_path: Path) -> Path:
     ):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
         shutil.copy(ROOT / name, tmp_path / name)
+    # release.json is one line: while the version still equals min_upgrade_from (the tree
+    # before the 0.7.0 release), a bump of the version would be told apart from the
+    # unchanged floor only by the line's text. The copy has a floor of its own.
+    path = tmp_path / "deploy" / "release.json"
+    path.write_text(
+        re.sub(r'"min_upgrade_from": "[^"]+"', '"min_upgrade_from": "0.0.1"', path.read_text())
+    )
     return tmp_path
 
 
