@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -478,7 +479,7 @@ def test_inside_the_image_tesseract_does_not_run_directly_either(
     def never(*args: object, **kwargs: object) -> object:
         raise AssertionError("tesseract was started")
 
-    monkeypatch.setattr(ocr.subprocess, "run", never)
+    monkeypatch.setattr(subprocess, "run", never)
     with pytest.raises(ocr.OcrFailedError):
         TesseractOcr(timeout=5).read(make_jpeg(40, 40), timeout=5)
 
