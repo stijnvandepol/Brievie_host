@@ -90,7 +90,11 @@ def test_the_issue_job_runs_only_on_the_schedule_and_asks_for_issues_write_only(
     assert needs
     # The PostgreSQL patch trigger (one container Task 10) is audited too: a newer minor that
     # no bot can open a pull request for is a failure somebody has to read.
-    assert [n.strip() for n in needs.group(1).split(",")] == [*AUDITED, "postgres-minor"]
+    assert [n.strip() for n in needs.group(1).split(",")] == [
+        *AUDITED,
+        "postgres-minor",
+        "postgres-pr",
+    ]
     assert "needs: [analyze]" in job(CODEQL, "audit-failed")
 
 

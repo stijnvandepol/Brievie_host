@@ -1863,12 +1863,19 @@ the scheduled run fail and open an issue (`audit-failed`), which is the reminder
    `postgres-patch.yml`) to the required checks next to the others. It is skipped for every
    pull request that is not the bot's, which counts as passed; for the bot's it fails when the
    diff is more than a patch release. The scheduled job switches auto-merge on only when this
-   is set, and switches it off again when the open pull request fails the guard. Also tick
-   *Require review from Code Owners* (a review from the owner of the changed paths):
-   `.github/CODEOWNERS` names you for `/.github/`, so no change to a workflow or to the
-   scripts of the bot can merge without you. The bot's own pull request changes none of
-   those paths, so it needs no review. Required code-owner review is your setting, made here:
-   the repository cannot make it.
+   is set, and switches it off again when the open pull request fails the guard.
+   Then tick *Require review from Code Owners*, and add the *Repository admin* role to the
+   **Bypass list** of this ruleset (Bypass mode: *For pull requests only*). Why both:
+   - `.github/CODEOWNERS` names you only for `/.github/` (the workflows and the scripts they
+     run, the bot's included) and `/.trivyignore.yaml`. So a change to a workflow, a script
+     or a scan exception cannot merge without your review, and that is the boundary around the
+     App's key.
+   - The bot's own pull request changes none of those paths (the pins, the version, the
+     CHANGELOG, the lock file, the compose files), so it needs no review and merges by itself.
+   - You cannot approve your own pull request, so your own changes to those paths merge
+     through the bypass (you choose "bypass rules and merge" on that pull request).
+   Without the code-owner review the boundary does not exist: whoever can merge a workflow
+   change into `main` can use the key.
 6. **Try it** without waiting for PGDG: run `ci.yml` by hand on `main` (Actions > CI > Run
    workflow). With the pin at the newest minor the job `postgres-minor` ends green and does
    nothing. (On another branch the environment refuses the run, on purpose.)

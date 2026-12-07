@@ -4753,3 +4753,21 @@ adds `postgresql-18` and `locales` only to itself.
 - **The scheduled watch fails closed (I5).** `defaults.run.shell: bash` (pipefail) on the job;
   the open-pull-request lookup counts only a pull request of this repository's branch by the
   App's login, addressed by number.
+
+## Task 10 fix round 2 (one container, the bot's lookup and CODEOWNERS)
+
+- **CODEOWNERS names the maintainer for the release machinery only (orchestrator ruling,
+  replaces the catch-all `* @stijnvandepol` of before Task 10).** Paths: `/.github/`,
+  `/.github/CODEOWNERS` and `/.trivyignore.yaml`. With "Require review from Code Owners" on
+  main, a change to a workflow, to a script a workflow runs or to a scan exception needs the
+  maintainer, while the bot's pull request (Dockerfiles, `pyproject.toml`, `release.json`,
+  `uv.lock`, compose files, CHANGELOG) matches no pattern and merges on its own. A single
+  maintainer cannot approve their own pull request, so the Repository admin role is on the
+  bypass list of "Protect main" (SELFHOST section 26, step 5). The ordinary review rules of
+  main are the owner's, unchanged.
+- **The bot's pull request is found by `app/<slug>`.** `gh pr list --json author` names an
+  App `app/<slug>`, the REST API `<slug>[bot]`; `PATCH_BOT_LOGIN` stays the REST name (the
+  guard job and `detect` use it) and `bot_pr` derives the other.
+- **The environment `patch-bot` is used only by the job that needs the key** (`postgres-pr`,
+  after `postgres-minor` found a newer minor, from main), so no deployment is recorded on the
+  runs that find nothing to do.

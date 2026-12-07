@@ -1,7 +1,9 @@
-# Every change is reviewed by the maintainer.
-* @stijnvandepol
-
-# Workflows and the scripts they run (the PostgreSQL patch bot included): a change here can
-# reach the secrets of a release, so it needs the maintainer's review even when the ruleset
-# of main asks for a code-owner review (docs/SELFHOST.md, section 26).
+# Code owners guard the release machinery only. Required code-owner review (docs/SELFHOST.md,
+# section 26, step 5) then means: no change to a workflow, to the scripts the workflows run
+# or to the scan exceptions merges without the maintainer, while the PostgreSQL patch bot's
+# own pull request (the pins in the Dockerfiles, the version in pyproject.toml, release.json,
+# uv.lock and the compose files, and the CHANGELOG) merges on its own. Every other change is
+# still reviewed through the ordinary pull request rules of main.
 /.github/ @stijnvandepol
+/.github/CODEOWNERS @stijnvandepol
+/.trivyignore.yaml @stijnvandepol

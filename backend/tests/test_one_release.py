@@ -833,10 +833,10 @@ def _run_pr_step(
         "SERVER": "18.99-1.pgdg13+1",
         "LIBPQ": "18.99-1.pgdg13+3",
         "REPO": "owner/repo",
-        "BOT_LOGIN": "bot[bot]",
+        "BOT_LOGIN": "brievie-patch-bot[bot]",
     }
     done = subprocess.run(  # noqa: S603
-        ["/bin/bash", "-eo", "pipefail", "-c", _step_script(CI, "postgres-minor", PR_STEP)],
+        ["/bin/bash", "-eo", "pipefail", "-c", _step_script(CI, "postgres-pr", PR_STEP)],
         cwd=work,
         env=env,
         capture_output=True,
@@ -855,10 +855,14 @@ def _good_diff(tmp_path: Path) -> str:
 
 BOT_PR = (
     '[{"number": 7, "title": "chore(release): 0.6.1, PostgreSQL 18.99", "headRefName": '
-    '"release/postgres-patch", "isCrossRepository": false, "author": {"login": "bot[bot]"}}]'
+    '"release/postgres-patch", "isCrossRepository": false, '
+    '"author": {"id": "BOT_kgDOA", "is_bot": true, "login": "app/brievie-patch-bot", "name": ""}}]'
 )
 FORK_PR = BOT_PR.replace('"isCrossRepository": false', '"isCrossRepository": true')
-STRANGER_PR = BOT_PR.replace('"login": "bot[bot]"', '"login": "mallory"')
+STRANGER_PR = BOT_PR.replace(
+    '"is_bot": true, "login": "app/brievie-patch-bot"', '"is_bot": false, "login": "mallory"'
+)
+IMPOSTOR_PR = BOT_PR.replace('"login": "app/brievie-patch-bot"', '"login": "app/other-app"')
 
 
 def test_review_i1_a_failed_guard_really_switches_auto_merge_off(tmp_path: Path) -> None:
@@ -894,7 +898,12 @@ def test_review_i1_auto_merge_is_armed_only_when_guard_is_required_and_passes(
 
 def test_review_i5_a_fork_pull_request_or_a_strangers_does_not_count(tmp_path: Path) -> None:
     good = _good_diff(tmp_path / "d")
-    for name, prs in (("fork", FORK_PR), ("stranger", STRANGER_PR), ("none", "[]")):
+    for name, prs in (
+        ("fork", FORK_PR),
+        ("stranger", STRANGER_PR),
+        ("impostor", IMPOSTOR_PR),
+        ("none", "[]"),
+    ):
         done, calls = _run_pr_step(tmp_path / name, diff=good, prs=prs, required="true")
         assert done.returncode == 0, (name, done.stderr)
         # The bot does its own work: pushes its branch and opens its own pull request.
@@ -907,16 +916,24 @@ def test_review_i5_a_fork_pull_request_or_a_strangers_does_not_count(tmp_path: P
 
 
 def test_bot_pr_matches_only_the_apps_own_pull_request() -> None:
+    """`gh pr list` names an App `app/<slug>`, the REST API `<slug>[bot]` (review N1): the
+    login of the variable is the REST one and the lookup must still find the bot's PR."""
     import json
 
+    login = "brievie-patch-bot[bot]"
     own = json.loads(BOT_PR)
-    assert MINOR.bot_pr(own, "bot[bot]") == own[0]
-    assert MINOR.bot_pr(json.loads(FORK_PR), "bot[bot]") is None
-    assert MINOR.bot_pr(json.loads(STRANGER_PR), "bot[bot]") is None
+    assert own[0]["author"]["login"] == "app/brievie-patch-bot"  # the shape gh really prints
+    assert MINOR.bot_pr(own, login) == own[0]
+    assert MINOR.author_names(login) == {login, "app/brievie-patch-bot"}
+    rest_shape = json.loads(BOT_PR.replace("app/brievie-patch-bot", login))
+    assert MINOR.bot_pr(rest_shape, login) == rest_shape[0]
+    for bad in (FORK_PR, STRANGER_PR, IMPOSTOR_PR):
+        assert MINOR.bot_pr(json.loads(bad), login) is None
     assert MINOR.bot_pr(own, "") is None
-    assert MINOR.bot_pr({"not": "a list"}, "bot[bot]") is None
+    assert MINOR.bot_pr(own, "[bot]") is None
+    assert MINOR.bot_pr({"not": "a list"}, login) is None
     other = json.loads(BOT_PR.replace("release/postgres-patch", "something-else"))
-    assert MINOR.bot_pr(other, "bot[bot]") is None
+    assert MINOR.bot_pr(other, login) is None
 
 
 def test_review_i5_a_failing_check_makes_the_step_red(tmp_path: Path) -> None:
@@ -956,11 +973,12 @@ def test_review_i5_a_failing_check_makes_the_step_red(tmp_path: Path) -> None:
     )
     assert green.returncode == 0
     assert "defaults:\n      run:\n        shell: bash" in job("postgres-minor", CI)
+    assert "defaults:\n      run:\n        shell: bash" in job("postgres-pr", CI)
 
 
 def test_the_scheduled_job_stops_when_main_is_ahead_of_the_last_release(tmp_path: Path) -> None:
     script = _step_script(
-        CI, "postgres-minor", "Main is the last release, so the bot may release alone"
+        CI, "postgres-pr", "Main is the last release, so the bot may release alone"
     )
     (tmp_path / "bin").mkdir()
     (tmp_path / "bin" / "python3").symlink_to(sys.executable)
@@ -1070,23 +1088,81 @@ def test_review_i4_the_key_is_an_environment_secret_that_only_main_jobs_use() ->
 
 def test_the_scheduled_run_opens_the_pull_request_with_the_apps_token() -> None:
     minor = job("postgres-minor", CI)
-    head = minor.split("    steps:", 1)[0]
-    assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in head
-    assert "environment: patch-bot" in head
-    assert "actions/create-github-app-token@" in minor
-    assert "client-id: ${{ env.CLIENT_ID }}" in minor
-    assert "GH_TOKEN: ${{ steps.app.outputs.token }}" in minor
-    assert "github.ref == 'refs/heads/main'" in minor
-    assert "persist-credentials: false" in minor
-    assert "fetch-tags: true" in minor
-    assert "permissions:\n      contents: read\n" in head
-    # The check that main is the last release comes before the token and the pull request.
-    assert minor.index("postgres-minor.py clean") < minor.index("create-github-app-token@")
+    first = minor.split("    steps:", 1)[0]
+    assert "github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'" in first
+    # The first job only looks (no environment, no key, no deployment recorded per run).
+    assert "environment:" not in minor
+    assert "create-github-app-token" not in minor
+    assert "PATCH_BOT_PRIVATE_KEY" not in minor
     # A newer minor with no bot set up fails the job, and a failed scheduled job opens an issue.
     assert "the patch bot is not set up" in minor
+    pr = job("postgres-pr", CI)
+    head = pr.split("    steps:", 1)[0]
+    assert "needs: postgres-minor" in head
+    assert "needs.postgres-minor.outputs.newer == 'true'" in head
+    assert "github.ref == 'refs/heads/main'" in head
+    assert "environment: patch-bot" in head
+    assert "permissions:\n      contents: read\n" in head
+    assert "actions/create-github-app-token@" in pr
+    assert "client-id: ${{ env.CLIENT_ID }}" in pr
+    assert "GH_TOKEN: ${{ steps.app.outputs.token }}" in pr
+    assert "persist-credentials: false" in pr
+    assert "fetch-tags: true" in pr
+    assert "GITHUB_TOKEN" not in pr
+    # The check that main is the last release comes before the token and the pull request.
+    assert pr.index("postgres-minor.py clean") < pr.index("create-github-app-token@")
     audit = job("audit-failed", CI)
-    assert "postgres-minor" in audit.split("needs:", 1)[1].split("\n", 1)[0]
-    assert "GITHUB_TOKEN" not in minor
+    needs = audit.split("needs:", 1)[1].split("\n", 1)[0]
+    assert "postgres-minor" in needs
+    assert "postgres-pr" in needs
+
+
+def _owners(path: str) -> list[str]:
+    """The CODEOWNERS patterns that match a path (the simple forms this file uses)."""
+    matched = []
+    for raw in (ROOT / ".github" / "CODEOWNERS").read_text().splitlines():
+        line = raw.strip()
+        if not line or line.startswith("#"):
+            continue
+        pattern = line.split()[0]
+        if (
+            pattern == "*"
+            or (pattern.endswith("/") and path.startswith(pattern.lstrip("/")))
+            or pattern.lstrip("/") == path
+        ):
+            matched.append(pattern)
+    return matched
+
+
+def test_review_n2_codeowners_guard_the_machinery_and_not_the_bots_pull_request() -> None:
+    for path in (
+        "deploy/Dockerfile",
+        "deploy/Dockerfile.brievie",
+        "backend/pyproject.toml",
+        "backend/uv.lock",
+        "deploy/release.json",
+        "deploy/brievie/docker-compose.yml",
+        "deploy/compose/docker-compose.yml",
+        "deploy/compose/.env.example",
+        "CHANGELOG.md",
+    ):
+        assert _owners(path) == [], path
+    for path in (
+        ".github/workflows/release.yml",
+        ".github/workflows/postgres-patch.yml",
+        ".github/workflows/ci.yml",
+        ".github/scripts/postgres-minor.py",
+        ".github/scripts/release-check.py",
+        ".github/CODEOWNERS",
+        ".trivyignore.yaml",
+    ):
+        assert _owners(path), path
+    # Every file the bot may change (the guard's own list) is outside the owners' paths.
+    for path in sorted(MINOR.ALLOWED_PATHS | MINOR.FOLLOWER_PATHS):
+        assert _owners(path) == [], path
+    assert "Require review from Code Owners" in SELFHOST
+    assert "Bypass list" in SELFHOST.split("\n## 26. ", 1)[1]
+    assert "CODEOWNERS" in DECISIONS.split("Task 10 fix round 2", 1)[1]
 
 
 # --- the header and the maintainer's setup ----------------------------------------------

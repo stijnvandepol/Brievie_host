@@ -4193,7 +4193,7 @@ jobs:
   # not carry other work. The pull request is made with a GitHub App's token, because one made
   # with GITHUB_TOKEN starts no workflow. The App's key is a secret of the environment
   # `patch-bot`, which only main may use, so this job is the only place that holds it before
-  # the merge (a manual run on another branch is refused by the environment). The guard
+  # the merge (a manual run on another branch skips the second job). The guard
   # (postgres-patch.yml, no token at all) is a required check; auto-merge is switched on only
   # when the ruleset of main requires it, and switched off when the open PR's diff fails the
   # guard. postgres-patch.yml tags after the merge.
@@ -4203,20 +4203,21 @@ jobs:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}
     runs-on: ubuntu-latest
     timeout-minutes: 15
-    environment: patch-bot
     permissions:
       contents: read
     defaults:
       run:
         shell: bash
+    outputs:
+      newer: ${{ steps.minor.outputs.newer }}
+      server: ${{ steps.minor.outputs.server }}
+      libpq: ${{ steps.minor.outputs.libpq }}
     env:
       CLIENT_ID: ${{ vars.PATCH_BOT_CLIENT_ID }}
       BOT_LOGIN: ${{ vars.PATCH_BOT_LOGIN }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
-          fetch-depth: 0
-          fetch-tags: true
           persist-credentials: false
       - name: PGDG's package index, checked against the pinned key
         run: python3 .github/scripts/postgres-minor.py fetch "$RUNNER_TEMP/pgdg"
@@ -4237,16 +4238,38 @@ jobs:
         run: |
           echo "::error::A newer PostgreSQL 18 exists but the patch bot is not set up (docs/SELFHOST.md, maintainer section)."
           exit 1
+
+  # The second half: only where the App's key is needed (a newer minor, from main), so the
+  # environment `patch-bot` records a deployment only then, and the key is read by this job
+  # alone. See postgres-minor above.
+  postgres-pr:
+    needs: postgres-minor
+    if: ${{ needs.postgres-minor.outputs.newer == 'true' && github.ref == 'refs/heads/main' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: patch-bot
+    permissions:
+      contents: read
+    defaults:
+      run:
+        shell: bash
+    env:
+      CLIENT_ID: ${{ vars.PATCH_BOT_CLIENT_ID }}
+      BOT_LOGIN: ${{ vars.PATCH_BOT_LOGIN }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+          fetch-tags: true
+          persist-credentials: false
       - name: Main is the last release, so the bot may release alone
         id: release
-        if: ${{ steps.minor.outputs.newer == 'true' }}
         run: |
           set -euo pipefail
           version=$(sed -n 's/^version = "\(.*\)"$/\1/p' backend/pyproject.toml | head -n 1)
           python3 .github/scripts/postgres-minor.py clean --version "$version" --ref HEAD
       - name: The bot's token
         id: app
-        if: ${{ steps.minor.outputs.newer == 'true' }}
         uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc # v3.4.0
         with:
           client-id: ${{ env.CLIENT_ID }}
@@ -4254,11 +4277,10 @@ jobs:
           permission-contents: write
           permission-pull-requests: write
       - name: Open or keep the pull request that raises the pin
-        if: ${{ steps.minor.outputs.newer == 'true' && github.ref == 'refs/heads/main' }}
         env:
           GH_TOKEN: ${{ steps.app.outputs.token }}
-          SERVER: ${{ steps.minor.outputs.server }}
-          LIBPQ: ${{ steps.minor.outputs.libpq }}
+          SERVER: ${{ needs.postgres-minor.outputs.server }}
+          LIBPQ: ${{ needs.postgres-minor.outputs.libpq }}
           REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
@@ -4321,7 +4343,7 @@ jobs:
   # go in the issue, no log lines (workflow audit-failed.yml). Only `issues: write` here.
   audit-failed:
     if: ${{ always() && github.event_name == 'schedule' && contains(needs.*.result, 'failure') }}
-    needs: [audit-python, audit-node, secrets, workflows, image, dast, postgres-minor]
+    needs: [audit-python, audit-node, secrets, workflows, image, dast, postgres-minor, postgres-pr]
     permissions:
       issues: write
     # actionlint (1.7.12) does not know the `$/` self-repository syntax yet.

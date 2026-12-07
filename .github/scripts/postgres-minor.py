@@ -421,12 +421,22 @@ def main_is_the_release(root: Path, version: str, ref: str) -> None:
         raise MinorError("the CHANGELOG still has unreleased text: release first")
 
 
+def author_names(login: str) -> set[str]:
+    """How the App `<slug>[bot]` is named where the pull request is read: the REST API says
+    `<slug>[bot]`, `gh pr list --json author` says `app/<slug>`."""
+    names = {login}
+    if login.endswith("[bot]") and len(login) > len("[bot]"):
+        names.add(f"app/{login[: -len('[bot]')]}")
+    return names
+
+
 def bot_pr(prs: object, login: str, branch: str = "release/postgres-patch") -> dict[str, object] | None:
     """The open pull request that is the bot's: from a branch of this repository (never a
-    fork's), of that name, opened by the App. `prs` is `gh pr list --json
-    number,title,headRefName,isCrossRepository,author`."""
+    fork's), of that name, opened by the App (a bot account, named as `author_names` says).
+    `prs` is `gh pr list --json number,title,headRefName,isCrossRepository,author`."""
     if not login or not isinstance(prs, list):
         return None
+    names = author_names(login)
     for pr in prs:
         author = pr.get("author") if isinstance(pr, dict) else None
         if (
@@ -434,7 +444,8 @@ def bot_pr(prs: object, login: str, branch: str = "release/postgres-patch") -> d
             and pr.get("isCrossRepository") is False
             and pr.get("headRefName") == branch
             and isinstance(author, dict)
-            and author.get("login") == login
+            and author.get("login") in names
+            and author.get("is_bot") is not False
             and isinstance(pr.get("number"), int)
         ):
             return pr
