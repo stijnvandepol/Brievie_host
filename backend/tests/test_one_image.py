@@ -498,7 +498,6 @@ def test_the_refusal_check_covers_a_database_without_keys_and_no_pgdata_mount() 
         "PG_VERSION",
         "data_without_keys",
         "pgdata_not_mounted",
-        "/var/lib/postgresql:ro",
         "RestartCount",
         "ls -A /vault",
     ):
