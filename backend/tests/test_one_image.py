@@ -1,9 +1,8 @@
-"""The brievie image, read as text: the two-container form's tests (S 3.1-3.3, 3.6, kept until
-the form goes) and, since plan T2 of the one-container work, PostgreSQL in the image (S 4, 5).
+"""The brievie image, read as text: the process model (two-container spec S 3.1-3.3, 3.6) and
+PostgreSQL in the image (one-container spec S 4, 5).
 
-What the image does when it runs is proven by CI: the jobs `two-proof` (.github/scripts/
-two-check.sh) and `image` and `one-proof` (.github/scripts/one-check.sh). These tests pin what
-those jobs rely on.
+What the image does when it runs is proven by CI: the jobs `image`, `one-stack`, `one-gate`
+and `one-scan` (.github/scripts/one-check.sh). These tests pin what those jobs rely on.
 """
 
 import re
@@ -16,11 +15,9 @@ from apps.common import ids
 
 ROOT = Path(__file__).resolve().parents[2]
 DOCKERFILE = (ROOT / "deploy" / "Dockerfile.brievie").read_text()
-PROXY = (ROOT / "deploy" / "Dockerfile.proxy").read_text()
 BACKEND_DOCKERFILE = (ROOT / "deploy" / "Dockerfile").read_text()
 BRIEVIE = ROOT / "deploy" / "brievie"
 CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
-CHECK = (ROOT / ".github" / "scripts" / "two-check.sh").read_text()
 ONE_CHECK = (ROOT / ".github" / "scripts" / "one-check.sh").read_text()
 S6_TARBALLS = ("noarch", "x86_64", "aarch64")
 PG_PIN = r"^ARG POSTGRES_PACKAGE_VERSION=(\d+\.\d+-\d+\.pgdg\d+\+\d+)$"
@@ -73,10 +70,13 @@ def test_s6_overlay_is_pinned_by_version_and_checksum() -> None:
     assert "chmod u-s" in DOCKERFILE
 
 
-def test_caddy_comes_from_the_base_of_the_proxy_image() -> None:
-    base = re.search(r"^FROM (caddy:[\d.]+@sha256:[0-9a-f]{64})$", PROXY, re.M)
-    assert base
-    assert f"COPY --from={base.group(1)} /usr/bin/caddy /usr/bin/caddy" in DOCKERFILE
+def test_caddy_is_the_binary_of_a_caddy_image_pinned_by_digest() -> None:
+    copy = re.search(
+        r"^COPY --from=(caddy:2\.11\.\d+@sha256:[0-9a-f]{64}) /usr/bin/caddy /usr/bin/caddy$",
+        DOCKERFILE,
+        re.M,
+    )
+    assert copy
 
 
 def test_it_is_the_backend_image_of_the_same_commit_and_starts_as_root() -> None:
@@ -378,26 +378,19 @@ def job(name: str) -> str:
     return match.group(0)
 
 
-def test_the_proof_job_runs_only_on_code_and_on_a_github_runner() -> None:
-    block = job("two-proof")
+def test_the_gate_job_runs_the_refusals_of_the_key_step_on_a_github_runner() -> None:
+    block = job("one-gate")
     header, steps = block.split("steps:", 1)
     assert "!= 'schedule'" in header
     assert "timeout-minutes:" in header
     assert "permissions:" not in header
     assert steps.index('test "$RUNNER_ENVIRONMENT" = github-hosted') < steps.index("docker")
-    stop = block.rsplit("- name: Stop", 1)[1]
-    assert "if: always()" in stop
+    assert ".github/scripts/one-check.sh refusals brievie/brievie:ci" in block
 
 
 def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> None:
-    """two-proof keeps the starts that must refuse (T3); since T6 the running process model
-    is proven on the compose stack (one-stack), whose options are the user's file."""
-    block = job("two-proof")
-    assert ".github/scripts/two-check.sh refusals brievie/brievie:ci" in block
-    assert "two-check.sh proof" not in block
-    stop = block.rsplit("- name: Stop", 1)[1]
-    assert "two-refuse-pgdata" in stop
-    start = CHECK.split("start_like_the_file() {", 1)[1].split("\n}\n", 1)[0]
+    """The starts that must refuse (one-gate) use the options of the user's file."""
+    start = ONE_CHECK.split("start_like_the_file() {", 1)[1].split("\n}\n", 1)[0]
     run = re.search(r"docker run --detach (.*?) \"\$@\"", start, re.S)
     assert run
     options = shlex.split(run.group(1).replace("\\\n", " "))
@@ -413,14 +406,16 @@ def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> No
             "--cap-drop",
             "ALL",
             *[x for cap in ids.CONTAINER_CAPABILITIES for x in ("--cap-add", cap)],
+            "--cap-add",
+            "SETPCAP",  # the seventh: the start step drops it once the services run
             "--security-opt",
             "no-new-privileges:true",
             "--env",
-            "BRIEVIE_COMPOSE_REVISION=2",
+            "BRIEVIE_COMPOSE_REVISION=3",
+            "--env",
+            "BRIEVIE_HOSTNAME=localhost",
             "--volume",
             "$name-secrets:/vault",
-            "--volume",
-            "$name-secrets-postgres:/out/postgres",
             "--volume",
             "$name-documents:/data/documents",
             "--volume",
@@ -432,7 +427,6 @@ def test_a_refusal_starts_the_image_with_the_options_of_the_compose_file() -> No
 def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
     block = job("one-stack")
     assert "-f deploy/brievie/docker-compose.yml -f deploy/brievie/ci.override.yml" in block
-    assert "two-stack" not in block
     for needle in (
         '.github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"',
         '.github/scripts/one-check.sh stack "$($COMPOSE ps -q brievie)"',
@@ -489,11 +483,11 @@ def test_the_proof_tree_and_its_job_are_gone() -> None:
 
 
 def test_the_scan_job_proves_the_share_is_intakes_alone() -> None:
-    block = job("two-scan")
-    assert '.github/scripts/two-check.sh scan "$($COMPOSE ps -q brievie)"' in block
+    block = job("one-scan")
+    assert '.github/scripts/one-check.sh scan "$($COMPOSE ps -q brievie)"' in block
     assert 'SCAN_GID: "100"' in block
     assert "sudo chown -R 20000:100" in block
-    scan = CHECK.split("\nscan() {", 1)[1].split("\n}\n", 1)[0]
+    scan = ONE_CHECK.split("\nscan() {", 1)[1].split("\n}\n", 1)[0]
     for name in ("intake", "api", "worker", "caddy", "parser"):
         assert f'"{name}"' in scan, name
     assert "EACCES" in scan
@@ -508,7 +502,7 @@ def test_the_refusal_check_covers_a_database_without_keys_and_no_pgdata_mount() 
         "RestartCount",
         "ls -A /vault",
     ):
-        assert needle in CHECK, needle
+        assert needle in ONE_CHECK, needle
 
 
 def test_the_check_asserts_what_task_3_promises() -> None:
@@ -524,7 +518,7 @@ def test_the_check_asserts_what_task_3_promises() -> None:
         "docker start",
         "compose-secrets-check.sh two",
     ):
-        assert needle in CHECK, needle
+        assert needle in ONE_CHECK, needle
     for needle in ("docker inspect", "docker logs", "/cmdline", "/run/brievie/env"):
         assert needle in secrets_check.split("two_check()", 1)[1], needle
 
@@ -541,7 +535,7 @@ def test_the_check_asserts_what_task_1_promises() -> None:
         "docker stop",
         "ExitCode",
     ):
-        assert needle in CHECK, needle
+        assert needle in ONE_CHECK, needle
 
 
 # --- plan T5: the parser and the socket filter --------------------------------------------
@@ -598,7 +592,7 @@ def test_the_image_job_runs_the_filter_selftest_on_both_machines() -> None:
     image = job("image")
     assert selftest in image
     assert "--user 10006:10006 --security-opt no-new-privileges:true" in image
-    arm = job("two-filter-arm64")
+    arm = job("one-filter-arm64")
     assert "runs-on: ubuntu-24.04-arm" in arm
     assert selftest in arm
     assert "!= 'schedule'" in arm.split("steps:", 1)[0]
@@ -606,7 +600,7 @@ def test_the_image_job_runs_the_filter_selftest_on_both_machines() -> None:
 
 
 def test_the_check_asserts_what_task_5_promises() -> None:
-    parser_check = CHECK.split("\nparser() {", 1)[1].split("\nkeys() {", 1)[0]
+    parser_check = ONE_CHECK.split("\nparser() {", 1)[1].split("\nkeys() {", 1)[0]
     for needle in (
         "nosocket.py --selftest",
         'st["Seccomp"]',
@@ -622,15 +616,15 @@ def test_the_check_asserts_what_task_5_promises() -> None:
         "read_text",
     ):
         assert needle in parser_check, needle
-    assert '  parser "$container"' in CHECK.split("\nproof() {", 1)[1].split("\nparser() {")[0]
+    assert '  parser "$container"' in ONE_CHECK.split("\nproof() {", 1)[1].split("\nparser() {")[0]
 
 
 def test_the_check_reads_the_real_services_no_probe() -> None:
-    proof = CHECK.split("\nproof() {", 1)[1].split("\nparser() {")[0]
+    proof = ONE_CHECK.split("\nproof() {", 1)[1].split("\nparser() {")[0]
     for needle in ("service_of", "in_supervisors_tree", "/run/brievie/keys/keeper/", "SCAN_GID"):
         assert needle in proof, needle
-    assert "/app/deploy/brievie/probe" not in CHECK
-    assert "probe_pids" not in CHECK
+    assert "/app/deploy/brievie/probe" not in ONE_CHECK
+    assert "probe_pids" not in ONE_CHECK
 
 
 def test_isolation_two_tries_the_socket_as_a_peer_that_is_not_caddy() -> None:

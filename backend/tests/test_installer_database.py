@@ -23,7 +23,7 @@ from apps.installer.database import (
     ensure_roles_and_database,
 )
 
-POSTGRES_INIT = Path(__file__).resolve().parents[2] / "deploy" / "postgres-init"
+CREATE_ROLES = Path(__file__).resolve().parents[2] / "tools" / "dev" / "create-roles.sh"
 PASSWORDS = Passwords(owner="o'w\"n\\er pw", app="app-pw-0123", backup="backup-pw-0123")
 
 
@@ -39,12 +39,13 @@ def _statements(text: str) -> list[str]:
 # --- the statements agree with the SQL files (no server needed) ---
 
 
+def _script_sql() -> list[str]:
+    """The SQL blocks of tools/dev/create-roles.sh (its `<<'SQL'` documents)."""
+    return re.findall(r"<<'SQL'\n(.*?)\nSQL\n", CREATE_ROLES.read_text(), flags=re.S)
+
+
 def _wrapper_statements() -> list[str]:
-    files = [
-        (POSTGRES_INIT / "database.psql").read_text(),
-        (POSTGRES_INIT / "backup-role.psql").read_text(),
-    ]
-    return [statement for text in files for statement in _statements(text)]
+    return [statement for text in _script_sql() for statement in _statements(text)]
 
 
 def _python_statements(names: Names) -> list[str]:
@@ -65,10 +66,8 @@ def test_every_grant_of_the_sql_files_is_made_here() -> None:
 
 def test_role_attributes_equal_those_of_the_sql_files() -> None:
     attributes = {_normal(v) for v in database.role_attributes(Names()).values()}
-    script = (POSTGRES_INIT / "01-roles.sh").read_text()
-    backup = (POSTGRES_INIT / "backup-role.psql").read_text()
     found = set()
-    for text in (script, backup):
+    for text in _script_sql():
         for match in re.finditer(
             r"(?:CREATE|ALTER) ROLE (brievie_\w+)\s+([A-Z ]+?)\s+PASSWORD", text
         ):

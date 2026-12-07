@@ -7,7 +7,6 @@ never opened.
 
 import dataclasses
 import os
-import re
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -604,38 +603,6 @@ def test_the_ownership_step_reports_a_refused_root_as_false(
     assert entry.ownership_step() is False
 
 
-# --- the CI proof (job two-proof, `two-check.sh owners`) ------------------------------------
-
-REPO = Path(__file__).resolve().parents[2]
-
-
-def test_the_job_proves_a_stopped_pass_and_cleans_up_after_itself() -> None:
-    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
-    check = (REPO / ".github" / "scripts" / "two-check.sh").read_text()
-    # The job up to the next one (plan T6 put two-stack, two-oldest and two-scan after it).
-    block = re.split(r"\n  [\w-]+:\n", ci.split("\n  two-proof:\n", 1)[1], maxsplit=1)[0]
-
-    assert 'test "$RUNNER_ENVIRONMENT" = github-hosted' in block
-    assert ".github/scripts/two-check.sh owners brievie/brievie:ci" in block
-    stop = block.rsplit("- name: Stop", 1)[1]
-    assert 'sudo chattr -i "$root"' in stop
-    for volume in ("documents", "authority", "caddy-data", "update-backup", "backup", "secrets"):
-        assert volume in stop
-        assert volume in check.split("OWNER_VOLUMES=", 1)[1].split("\n", 1)[0]
-    for needle in (
-        "chown -R 10001:10001",
-        'sudo chattr +i "$(documents_root)"',
-        "wait_state two-owners failed:ownership",
-        "ownership stopped (EPERM)",
-        'owners_expect "$image" stopped',
-        'sudo chattr -i "$(documents_root)"',
-        'owners_expect "$image" done',
-        "0 changed, 6 volumes already right, 0 left alone",
-        "/backup/keep",
-    ):
-        assert needle in check, needle
-
-
 def test_a_root_on_a_read_only_file_system_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -662,8 +629,9 @@ def test_a_root_on_a_read_only_file_system_is_skipped(
 def test_a_mode_the_kernel_did_not_keep_stops_the_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Measured in two-proof: without CAP_FSETID a setgid bit is dropped silently when root is
-    # not in the directory's group. The pass must then stop, not mark the root done.
+    # Measured on the real image (the former job two-proof): without CAP_FSETID a setgid
+    # bit is dropped silently when root is not in the directory's group. The pass must then
+    # stop, not mark the root done.
     root = tmp_path / "documents"
     root.mkdir()
     old_tree(root)
