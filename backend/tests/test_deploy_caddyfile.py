@@ -17,7 +17,8 @@ def error_bodies() -> dict[str, dict[str, str]]:
     return bodies
 
 
-COMPOSE = (Path(__file__).resolve().parents[2] / "deploy" / "docker-compose.yml").read_text()
+ONE = Path(__file__).resolve().parents[2] / "deploy" / "brievie"
+COMPOSE = (ONE / "docker-compose.yml").read_text()
 
 
 def handle_block(opening: str) -> str:
@@ -52,9 +53,10 @@ def test_document_upload_has_its_own_body_limit() -> None:
     assert "import to_api {args[0]}" in general
 
 
-def test_compose_passes_the_upload_limit_to_caddy_and_api() -> None:
-    # Caddy, the api, and the scan folder's intake service (which checks files too).
-    assert COMPOSE.count("BRIEVIE_MAX_UPLOAD_BYTES: ${BRIEVIE_MAX_UPLOAD_BYTES:-33554432}") == 3
+def test_the_environment_lists_pass_the_upload_limit_to_caddy_api_and_intake() -> None:
+    for process in ("caddy", "api", "intake"):
+        names = (ONE / "env" / process).read_text().split()
+        assert "BRIEVIE_MAX_UPLOAD_BYTES" in names, process
 
 
 def test_proxy_errors_use_the_error_shape() -> None:
@@ -79,13 +81,6 @@ def test_content_security_policy_allows_no_inline_script_or_eval() -> None:
     assert policy["frame-ancestors"] == ["'none'"]
     assert "'unsafe-inline'" not in match.group(1)
     assert "'unsafe-eval'" not in match.group(1)
-
-
-def service_block(name: str) -> str:
-    """The compose service `name` up to the next top-level service."""
-    start = COMPOSE.index(f"\n  {name}:\n")
-    following = re.search(r"\n  [a-z][a-z0-9_-]*:\n", COMPOSE[start + 1 :])
-    return COMPOSE[start : start + 1 + following.start()] if following else COMPOSE[start:]
 
 
 def block(opening: str) -> str:
@@ -242,33 +237,13 @@ def test_default_sni_is_the_home_name() -> None:
     assert re.search(r"^\tdefault_sni \{\$BRIEVIE_HOSTNAME\}$", CADDYFILE, re.MULTILINE)
 
 
-def test_only_80_and_443_are_published() -> None:
-    # Every published port targets 80 or 443 only; no listener exists for anything else.
-    root = Path(__file__).resolve().parents[2]
-    for path in (
-        root / "deploy" / "docker-compose.yml",
-        root / "deploy" / "compose" / "docker-compose.yml",
-    ):
-        lines = path.read_text().splitlines()
-        targets = []
-        for index, line in enumerate(lines):
-            if line.strip() != "ports:":
-                continue
-            for entry in lines[index + 1 :]:
-                if entry.strip().startswith("#"):
-                    continue
-                if not entry.strip().startswith("- "):
-                    break
-                targets.append(entry.strip().strip('-" ').rsplit(":", 1)[1])
-        assert targets == ["80", "443"], (path, targets)
-        assert "expose:" not in path.read_text()
-
-
-def test_only_caddy_publishes_the_api() -> None:
-    # Reached directly, the api would believe any X-Forwarded-For.
-    for service in ("api", "worker", "keeper", "admin", "migrate"):
-        assert "ports:" not in service_block(service), service
-    assert "ports:" in service_block("caddy")
+def test_only_the_https_port_is_published() -> None:
+    # The one container publishes one port, the https listener (no http listener exists
+    # and nothing else, such as the api or PostgreSQL, is published).
+    lines = COMPOSE.splitlines()
+    ports = [line.strip() for line in lines if line.strip().startswith("ports:")]
+    assert ports == ['ports: ["8443:8443"]']
+    assert "expose:" not in COMPOSE
 
 
 @pytest.mark.parametrize(
