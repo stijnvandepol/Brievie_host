@@ -4721,3 +4721,35 @@ adds `postgresql-18` and `locales` only to itself.
   of `release/postgres-patch` by the App's login, checks the merge commit (on main, one parent,
   guard on its diff with the parent's code, release-check on its tree) and creates the tag with
   the API, which refuses to create one that exists.
+
+## Task 10 fix round 1 (one container, the patch bot's limits)
+
+- **Amendment of O1 and spec S 13.2, pending the owner's confirmation (review finding I3).**
+  O1 says the bot's tag needs "a merged commit whose diff is exactly the PostgreSQL pin,
+  `backend/pyproject.toml`, `deploy/release.json` and one CHANGELOG entry"; S 13.2 says "exactly
+  those four places". A version number lives in more files, and without them the bump is a red
+  tree (`test_version.py`, `test_one_compose_file.py`, `release-check.py`). Ruling of the
+  orchestrator: the guard also accepts `backend/uv.lock`, `deploy/brievie/docker-compose.yml`
+  and, until Task 11 removes them, `deploy/compose/docker-compose.yml` and
+  `deploy/compose/.env.example`, **changed in the version number alone, line for line**. Task
+  11 drops the two nine-service paths from `FOLLOWER_PATHS` and the `compose.exists()` branch
+  of `bump`. The owner is asked to confirm in the PR.
+- **The bot only releases when main is the last release (C1; a condition O1 implies).** A tag
+  of "only PostgreSQL" must not carry other work. The scheduled job and the tag job both
+  require that the tree of main equals the tree of the tag of the version being replaced and
+  that the CHANGELOG has nothing under Onuitgebracht (`postgres-minor.py clean`). Otherwise the
+  scheduled job fails (an issue opens) and the owner's next release moves the pin by hand.
+- **The guard is exact (I2).** Both Dockerfiles: the same two pin lines each replaced by a
+  strictly newer build of the same major, libpq5 of the same sources; the CHANGELOG gains the
+  bot's own entry (`changelog_entry`, the text `bump` writes) and nothing else; every other
+  file changes only the version number, line for line.
+- **The App's key is an environment secret of `patch-bot` (main only), not a repository
+  secret (I4).** The `guard` job has no token; the scheduled job (from main) opens the pull
+  request and arms auto-merge only when `guard` is a required check of main; the tag job runs
+  on `push` to main in that environment after `detect` found the merge of the App's pull
+  request, and checks the commit again with the parent's scripts, including PGDG's newest pin.
+  CODEOWNERS names the maintainer for `/.github/`; required code-owner review is the owner's
+  ruleset step.
+- **The scheduled watch fails closed (I5).** `defaults.run.shell: bash` (pipefail) on the job;
+  the open-pull-request lookup counts only a pull request of this repository's branch by the
+  App's login, addressed by number.

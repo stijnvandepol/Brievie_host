@@ -20,6 +20,7 @@ import argparse
 import datetime
 import gzip
 import hashlib
+import json
 import re
 import subprocess
 import sys
@@ -183,6 +184,17 @@ def _sub_once(text: str, pattern: str, replacement: str, name: str) -> str:
     return result
 
 
+def changelog_entry(version: str, upstream: str, date: str) -> str:
+    """The one CHANGELOG entry of a bot release. bump() writes it and the guard accepts
+    nothing else, so the notes that users read are the bot's own words."""
+    return (
+        f"## [{version}] - {date}\n\n"
+        "### Opgelost\n\n"
+        f"- PostgreSQL {upstream}: beveiligings- en foutoplossingen. De server en `pg_dump` in de\n"
+        f"  image zijn nu {upstream}. Verder verandert er niets.\n\n"
+    )
+
+
 def bump(root: Path, server: str, libpq: str, date: str) -> str:
     """Writes the new pin and the next patch version everywhere the release check looks.
     Returns the new version. Refuses a pin that is not newer than the present one."""
@@ -226,12 +238,7 @@ def bump(root: Path, server: str, libpq: str, date: str) -> str:
         compose.write_text(text.replace(marker, f":-{new}}}"), encoding="utf-8")
     upstream = server.split("-", 1)[0]
     changelog = root / "CHANGELOG.md"
-    entry = (
-        f"## [{new}] - {date}\n\n"
-        "### Opgelost\n\n"
-        f"- PostgreSQL {upstream}: beveiligings- en foutoplossingen. De server en `pg_dump` in de\n"
-        f"  image zijn nu {upstream}. Verder verandert er niets.\n\n"
-    )
+    entry = changelog_entry(new, upstream, date)
     text = changelog.read_text(encoding="utf-8")
     heading = re.search(r"^## \[(?!Onuitgebracht\])[^\]]+\]", text, re.MULTILINE)
     if heading is None:
@@ -257,7 +264,8 @@ def _changed(lines: Sequence[str]) -> tuple[list[str], list[str]]:
 
 
 def split_diff(diff_text: str) -> dict[str, list[str]]:
-    """The changed lines (with their + or -) of each file of a `git diff --no-renames`."""
+    """The changed lines (with their + or -) of each file of a `git diff --no-renames`;
+    every hunk adds one `@@` entry, so a change in two places can be told from one."""
     files: dict[str, list[str]] = {}
     current: list[str] | None = None
     in_hunk = False
@@ -274,55 +282,163 @@ def split_diff(diff_text: str) -> dict[str, list[str]]:
             continue
         elif line.startswith("@@"):
             in_hunk = True
+            current.append("@@")
         elif in_hunk and line[:1] in ("+", "-"):
             current.append(line)
-        elif not in_hunk and line.startswith(("new file", "deleted file", "old mode", "new mode", "Binary")):
+        elif not in_hunk and line.startswith(
+            ("new file", "deleted file", "old mode", "new mode", "Binary")
+        ):
             raise MinorError("a new, deleted or binary file is not part of a bump")
     return files
 
 
-def diff_is_release_patch(diff_text: str) -> bool:
-    """True when `git diff --no-renames` of a pull request is exactly a PostgreSQL patch
-    release: both Dockerfiles change only their pins, pyproject.toml and release.json only
-    the version, the follower files only the version in the same places, and the CHANGELOG
-    only gains the entry of the new version."""
+PIN_LINE = re.compile(r"ARG (POSTGRES_PACKAGE_VERSION|POSTGRES_LIBPQ_VERSION)=(\S+)")
+CHANGELOG_DATE = re.compile(r"## \[([^\]]+)\] - (\d{4}-\d{2}-\d{2})")
+
+
+def _pin_pairs(lines: Sequence[str]) -> dict[str, tuple[str, str]] | None:
+    """name -> (old, new) of the pin lines of one Dockerfile diff, or None when the diff
+    is anything but each pin line replaced by itself with a newer build of the same major."""
+    removed, added = _changed(lines)
+    if len(removed) != 2 or len(added) != 2 or lines.count("@@") > 2:
+        return None
+    pairs: dict[str, tuple[str, str]] = {}
+    for old_line, new_line in zip(removed, added, strict=True):
+        old, new = PIN_LINE.fullmatch(old_line), PIN_LINE.fullmatch(new_line)
+        if old is None or new is None or old[1] != new[1] or old[1] in pairs:
+            return None
+        try:
+            if version_key(new[2]) <= version_key(old[2]):
+                return None
+        except MinorError:
+            return None
+        pairs[old[1]] = (old[2], new[2])
+    if set(pairs) != {"POSTGRES_PACKAGE_VERSION", "POSTGRES_LIBPQ_VERSION"}:
+        return None
+    return pairs
+
+
+def _follows(lines: Sequence[str], old: str, new: str) -> bool:
+    """The version number and nothing else changed: every removed line holds the old
+    version and its added line (in the same order) is that line with the new one."""
+    removed, added = _changed(lines)
+    return (
+        bool(removed)
+        and len(removed) == len(added)
+        and all(old in r and r.replace(old, new) == a for r, a in zip(removed, added, strict=True))
+    )
+
+
+def release_patch(diff_text: str) -> tuple[str, str] | None:
+    """(old, new) version when `git diff --no-renames` of a pull request is exactly a
+    PostgreSQL patch release, else None: both Dockerfiles change only their two pins, to
+    the same newer build of the same major; pyproject.toml, release.json and the follower
+    files only the version number, line for line; the CHANGELOG gains the bot's own entry
+    (changelog_entry) in one hunk and loses nothing."""
     try:
         files = split_diff(diff_text)
     except MinorError:
-        return False
+        return None
     if not diff_is_patch_only(list(files), followers=True):
-        return False
-    project = files.get("backend/pyproject.toml", [])
+        return None
+    if set(files) - FOLLOWER_PATHS != ALLOWED_PATHS:
+        return None  # every one of the five places changes, followers may be missing
+    project = files["backend/pyproject.toml"]
     removed, added = _changed(project)
     old = re.fullmatch(r'version = "([^"]+)"', removed[0]) if len(removed) == 1 else None
     new = re.fullmatch(r'version = "([^"]+)"', added[0]) if len(added) == 1 else None
-    if old is None or new is None or len(project) != 2:
-        return False
+    if old is None or new is None or project.count("@@") != 1:
+        return None
     if PLAIN_VERSION.fullmatch(old[1]) is None or next_patch(old[1]) != new[1]:
-        return False
-    if set(files) - FOLLOWER_PATHS != ALLOWED_PATHS:
-        return False  # every one of the five places changes, followers may be missing
+        return None
+    pins = [_pin_pairs(files[name]) for name in DOCKERFILES]
+    if pins[0] is None or pins[0] != pins[1]:
+        return None
+    server_new = pins[0]["POSTGRES_PACKAGE_VERSION"][1]
+    libpq_new = pins[0]["POSTGRES_LIBPQ_VERSION"][1]
+    if server_new.split("-", 1)[0] != libpq_new.split("-", 1)[0]:
+        return None  # libpq5 of other sources than the server
     for name, lines in files.items():
         removed, added = _changed(lines)
-        if name in DOCKERFILES:
-            pins = re.compile(r"ARG POSTGRES_(PACKAGE|LIBPQ)_VERSION=\S+")
-            if not (
-                len(removed) == len(added) and len(lines) in (2, 4)
-                and all(pins.fullmatch(x) for x in removed + added)
-            ):
-                return False
-        elif name == "CHANGELOG.md":
-            if removed or len(added) > 20:
-                return False
-            if not any(x.startswith(f"## [{new[1]}] - ") for x in added):
-                return False
-        elif name != "backend/pyproject.toml":
-            masked = [x.replace(old[1], "VERSION") for x in removed]
-            if masked != [x.replace(new[1], "VERSION") for x in added] or not removed:
-                return False
-            if name == "deploy/release.json" and len(lines) != 2:
-                return False
-    return True
+        if name == "CHANGELOG.md":
+            # A diff may slide the blank line around the inserted block: compare the text.
+            core = "\n".join(added).strip("\n").split("\n")
+            heading = CHANGELOG_DATE.fullmatch(core[0])
+            if removed or lines.count("@@") != 1 or heading is None or heading[1] != new[1]:
+                return None
+            entry = changelog_entry(new[1], server_new.split("-", 1)[0], heading[2])
+            if core != entry.strip("\n").split("\n") or len(added) - len(core) > 2:
+                return None
+        elif name not in DOCKERFILES and name != "backend/pyproject.toml":
+            if not _follows(lines, old[1], new[1]):
+                return None
+            if name == "deploy/release.json" and len(removed) != 1:
+                return None
+    return old[1], new[1]
+
+
+def diff_is_release_patch(diff_text: str) -> bool:
+    return release_patch(diff_text) is not None
+
+
+# --- the release must be nothing but the bump --------------------------------------
+
+
+def unreleased_empty(changelog: str) -> bool:
+    """True when the `## [Onuitgebracht]` section has no text (or there is none)."""
+    match = re.search(r"^## \[Onuitgebracht\][^\n]*\n(.*?)(?=^## \[|\Z)", changelog, re.M | re.S)
+    return match is None or not match.group(1).strip()
+
+
+def _git(root: Path, *args: str) -> subprocess.CompletedProcess[str]:
+    return subprocess.run(  # noqa: S603
+        ["git", "-C", str(root), *args],  # noqa: S607
+        check=False,
+        capture_output=True,
+        text=True,
+        timeout=120,
+    )
+
+
+def main_is_the_release(root: Path, version: str, ref: str) -> None:
+    """The bot only releases when nothing else is waiting (owner decision O1: a tag of
+    "only PostgreSQL" must not carry other work): `ref` has exactly the tree of the tag
+    v<version> and its CHANGELOG has nothing under Onuitgebracht. Raises MinorError."""
+    if PLAIN_VERSION.fullmatch(version) is None:
+        raise MinorError(f"{version!r} is not a version X.Y.Z")
+    tag = f"v{version}"
+    if _git(root, "rev-parse", "--verify", "--quiet", f"refs/tags/{tag}^{{commit}}").returncode:
+        raise MinorError(f"the tag {tag} does not exist here: nothing to compare with")
+    if _git(root, "diff", "--quiet", tag, ref).returncode:
+        raise MinorError(
+            f"{ref} is not the tree of {tag}: other work is waiting for a release, "
+            "release first or move the pin by hand"
+        )
+    shown = _git(root, "show", f"{ref}:CHANGELOG.md")
+    if shown.returncode:
+        raise MinorError(f"{ref} has no CHANGELOG.md")
+    if not unreleased_empty(shown.stdout):
+        raise MinorError("the CHANGELOG still has unreleased text: release first")
+
+
+def bot_pr(prs: object, login: str, branch: str = "release/postgres-patch") -> dict[str, object] | None:
+    """The open pull request that is the bot's: from a branch of this repository (never a
+    fork's), of that name, opened by the App. `prs` is `gh pr list --json
+    number,title,headRefName,isCrossRepository,author`."""
+    if not login or not isinstance(prs, list):
+        return None
+    for pr in prs:
+        author = pr.get("author") if isinstance(pr, dict) else None
+        if (
+            isinstance(pr, dict)
+            and pr.get("isCrossRepository") is False
+            and pr.get("headRefName") == branch
+            and isinstance(author, dict)
+            and author.get("login") == login
+            and isinstance(pr.get("number"), int)
+        ):
+            return pr
+    return None
 
 
 # --- fetching -------------------------------------------------------------------------
@@ -436,6 +552,12 @@ def main(argv: list[str] | None = None) -> int:
     make.add_argument("--libpq", required=True)
     make.add_argument("--date", default=datetime.date.today().isoformat())
     commands.add_parser("guard").add_argument("diff", type=Path)
+    clean = commands.add_parser("clean")
+    clean.add_argument("--version", required=True)
+    clean.add_argument("--ref", default="HEAD")
+    pr = commands.add_parser("bot-pr")
+    pr.add_argument("--login", required=True)
+    pr.add_argument("--upstream", required=True)
     args = parser.parse_args(argv)
     try:
         if args.command == "fetch":
@@ -445,8 +567,19 @@ def main(argv: list[str] | None = None) -> int:
                 print(f"{key}={value}")
         elif args.command == "bump":
             print(f"version={bump(args.root, args.server, args.libpq, args.date)}")
-        elif not diff_is_release_patch(args.diff.read_text(encoding="utf-8")):
-            raise MinorError("the diff is not a PostgreSQL patch release and nothing else")
+        elif args.command == "clean":
+            main_is_the_release(args.root, args.version, args.ref)
+        elif args.command == "bot-pr":
+            found = bot_pr(json.load(sys.stdin), args.login)
+            if found is not None:
+                print(f"number={found['number']}")
+                print(f"current={'true' if f'PostgreSQL {args.upstream}' in str(found.get('title')) else 'false'}")
+        else:
+            versions = release_patch(args.diff.read_text(encoding="utf-8"))
+            if versions is None:
+                raise MinorError("the diff is not a PostgreSQL patch release and nothing else")
+            print(f"old={versions[0]}")
+            print(f"new={versions[1]}")
     except (MinorError, OSError, ValueError, subprocess.SubprocessError) as error:
         print(f"postgres-minor: {error}", file=sys.stderr)
         return 1

@@ -1,2 +1,7 @@
 # Every change is reviewed by the maintainer.
 * @stijnvandepol
+
+# Workflows and the scripts they run (the PostgreSQL patch bot included): a change here can
+# reach the secrets of a release, so it needs the maintainer's review even when the ruleset
+# of main asks for a code-owner review (docs/SELFHOST.md, section 26).
+/.github/ @stijnvandepol

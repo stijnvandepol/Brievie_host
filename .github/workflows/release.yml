@@ -6,7 +6,7 @@ name: Release
 # bot, below). Nothing in this workflow creates a tag. The tag is the owner's step, with ONE
 # exception (owner decision O1, 2026-12-03): the pull request that only raises the PostgreSQL
 # pin (.github/workflows/postgres-patch.yml, opened by the `postgres-minor` job of ci.yml) is
-# merged only when its diff is exactly that bump, and the GitHub App of the patch trigger then
+# merged only when its diff is exactly that bump (and main is the last release), and the GitHub App of the patch trigger then
 # pushes the tag vX.Y.(Z+1) of the merge commit, under a ruleset exception that allows
 # nothing else. The owner gets the release notification. Every other tag is the owner's.
 #
