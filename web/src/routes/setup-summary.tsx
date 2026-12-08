@@ -10,7 +10,8 @@ import { workspaceRoute } from "./workspace";
 function BackupStep() {
   return (
     <li>
-      {t`Back-up instellen: typ op de server`} <code>./brievie backup --init</code>
+      {t`Back-up instellen: typ op de server`}{" "}
+      <code>docker compose exec brievie brievie-manage backup_init</code>
     </li>
   );
 }
