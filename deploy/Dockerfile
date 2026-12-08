@@ -1,7 +1,7 @@
 # syntax=docker/dockerfile:1
 
 # Build stage only: Node never ends up in the image that runs.
-FROM node:26.13-slim AS web
+FROM node:26.14-slim AS web
 # Node 25+ no longer ships corepack; the pnpm version is the one in web/package.json.
 RUN npm install --global pnpm@10.30.3
 WORKDIR /web
