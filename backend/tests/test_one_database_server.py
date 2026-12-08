@@ -262,6 +262,16 @@ def test_an_early_or_empty_pid_file_on_a_claimed_cluster_is_stale(
     assert not (pgdata / "postmaster.pid").exists()
 
 
+def test_the_official_pid_file_on_a_claimed_cluster_stays_refused(tmp_path: Path) -> None:
+    # A file that names another socket directory is never taken for Brievie's (one-gate's
+    # leg `old_database_running` plants it on a prepared volume).
+    pgdata = _claimed_volume(tmp_path)
+    (pgdata / "postmaster.pid").write_text(_pid_text("/var/run/postgresql", "*"))
+    with pytest.raises(OldDatabaseRunningError):
+        server.clear_stale_pid_file(pgdata)
+    assert (pgdata / "postmaster.pid").exists()
+
+
 def test_an_early_pid_file_without_the_claim_stays_refused(tmp_path: Path) -> None:
     # A moved 0.6.0 volume before the claim: the official image's early file looks the same.
     pgdata = _claimed_volume(tmp_path, claimed=False)

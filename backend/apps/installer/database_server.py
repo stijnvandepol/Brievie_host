@@ -228,8 +228,8 @@ class PidFile:
 # What a link, a directory or an unreadable file reads as: never Brievie's, never removed.
 _UNKNOWN = PidFile("?", "?", regular=False)
 # A plain file that is too short (PostgreSQL made it and was stopped before it was written):
-# not Brievie's by its lines, but on a claimed cluster it is (`judge_pid_file`).
-_SHORT = PidFile("?", "?")
+# it names no socket directory yet, as the early file does (`judge_pid_file`).
+_SHORT = PidFile("", "")
 
 
 def read_pid_file(path: Path) -> PidFile | None:
@@ -262,16 +262,17 @@ def judge_pid_file(
     """With the lock taken: no file starts, Brievie's own file is stale (no Brievie server
     lives, or it would hold the lock), anything else is another server's.
 
-    On a claimed cluster (`claimed`: the claim line is in its `postgresql.conf`) every plain
-    pid file is Brievie's: the official image reads the configuration before it makes the
-    file and stops (FATAL) on the claim, so only Brievie's server can have made it. That
-    covers the file of a server stopped in its first moments, before it wrote its socket
-    directory (review M1: PostgreSQL writes that line later, after it made the socket)."""
+    A server stopped in its first moments leaves a file without its socket directory and
+    listen line (PostgreSQL writes those later, after it made the socket; review M1), or an
+    empty one. On a claimed cluster (`claimed`: the claim line is in its `postgresql.conf`)
+    such a plain file is Brievie's: the official image reads the configuration before it
+    makes the file and stops (FATAL) on the claim. A file that names another socket
+    directory stays another server's, claimed or not."""
     if pid is None:
         return "start"
     if pid.socket_dir == BRIEVIE_SOCKET_DIR and pid.listen == BRIEVIE_LISTEN:
         return "remove_then_start"
-    if claimed and pid.regular:
+    if claimed and pid.regular and pid.socket_dir == "" and pid.listen == "":
         return "remove_then_start"
     return "old_database_running"
 
