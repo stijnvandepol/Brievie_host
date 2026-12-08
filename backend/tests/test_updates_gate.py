@@ -12,7 +12,7 @@ from apps.updates.gate import (
     reason_code,
     revision_refusal,
 )
-from apps.updates.release import Decision, Release, Version, refusal_message
+from apps.updates.release import REASONS, Decision, Release, Version, refusal_message
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -136,20 +136,12 @@ def test_a_downgrade_still_wins_over_a_revision() -> None:
     assert result == GateDecision("refused", "downgrade")
 
 
-def test_the_old_form_on_the_new_image_names_the_new_file() -> None:
-    assert reason_code("compose_too_old", "two") == "compose_too_old_two"
+def test_only_the_one_container_image_names_the_new_file() -> None:
+    # The two-container image's own code went with that form (final review I4 cut 1).
+    assert reason_code("compose_too_old", "two") == "compose_too_old"
     assert reason_code("compose_too_old", "services") == "compose_too_old"
-    assert reason_code("compose_too_new", "two") == "compose_too_new"
-    text = refusal_message(
-        Decision("refused", reason_code("compose_too_old", "two")),
-        installed=v("0.5.0"),
-        target=v("0.5.0"),
-        postgres_major=18,
-    )
-    assert text == (
-        "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van "
-        "brievie.com/nl/install. Er is niets veranderd."
-    )
+    assert reason_code("compose_too_new", "one") == "compose_too_new"
+    assert "compose_too_old_two" not in REASONS
 
 
 def test_space_one_below_the_need_refuses_only_for_an_update() -> None:
@@ -213,7 +205,6 @@ def test_every_refusal_has_a_dutch_sentence_that_ends_in_nothing_changed() -> No
         "jump_too_large",
         "postgres_major_differs",
         "compose_too_old",
-        "compose_too_old_two",
         "compose_too_old_one",
         "compose_too_new",
         "no_space",

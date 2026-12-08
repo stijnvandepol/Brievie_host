@@ -38,11 +38,9 @@ from apps.installer.database import (
 )
 from apps.installer.restore_install import (
     COMMAND_TWO,
-    LAYOUT_TWO,
     RELEASE_COMMAND,
     START_COMMAND,
     START_COMMAND_TWO,
-    STOP_COMMAND_TWO,
     restore_commands,
 )
 from apps.installer.state import FAILED, OUTCOME, READY, REFUSED, StateFile
@@ -230,16 +228,6 @@ def _installed_version(conn: Connection) -> tuple[Version | None, bool]:
 OWNERSHIP_COMMAND_TWO = f"{COMMAND_TWO} brievie ownership"
 
 
-def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
-    """The way back of a first move whose migration failed (docs/SELFHOST.md 24a): what to
-    type with the new file in place (stop, and give the trees back to the old form's
-    owners), then with the old file back (its restore, and the start without the new
-    container)."""
-    restore = restore_commands(label, layout="services")[1]
-    legacy = f"{COMMAND_TWO} brievie ownership --legacy"
-    return [STOP_COMMAND_TWO, legacy], [restore, f"{START_COMMAND} --remove-orphans"]
-
-
 POSTGRES_UP_COMMAND = "docker compose up -d postgres"
 
 
@@ -253,7 +241,7 @@ def one_way_back(label: str, installed: Version | None = None) -> str:
     Data of a version before one container (`installed` 0.6.x) may also have come from the
     nine-service file, and nothing on the volume says which (the ownership pass made both
     alike). Its way back is printed too, labelled (Task 9): the old owners back
-    (`ownership --legacy`, as `old_form_way_back`), then that file's own restore and start."""
+    (`ownership --legacy`), then that file's own restore and start."""
     stop, restore, start = restore_commands(label, layout=ONE)
     first_one = Version.parse(gate.FIRST_ONE_CONTAINER_VERSION)
     before_one = installed is not None and installed < first_one
@@ -332,35 +320,14 @@ def way_back(
     installed: Version | None = None,
 ) -> str:
     """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md, of
-    the running layout. Data of a version before the two-container form (`installed`) has
-    no image of that version in two containers: its way back is the old file."""
+    the running layout. The image is always `one` (`one_way_back`); the nine-service lines
+    are what the unit tests run without the image's `BRIEVIE_LAYOUT` (final review I4 cut 2
+    removes them with the `services` default)."""
     label = label or f"pre-update-{image}"
     if layout == ONE:
         return one_way_back(label, installed)
-    first = Version.parse(gate.FIRST_TWO_CONTAINER_VERSION)
-    if layout == LAYOUT_TWO and installed is not None and installed < first:
-        now, then = old_form_way_back(label)
-        return _(
-            "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, "
-            "van vóór Brievie in twee containers; die versie bestaat niet in twee containers. "
-            "Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way "
-            "back). Typ eerst, met het nieuwe bestand:\n%(now)s\n"
-            "Zet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n"
-            "%(then)s\n"
-            "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats "
-            "van update-backup."
-        ) % {
-            "installed": installed,
-            "now": "\n".join(f"  {line}" for line in now),
-            "then": "\n".join(f"  {line}" for line in then),
-        }
     lines = restore_commands(label, layout=layout)
     commands = "\n".join(f"  {line}" for line in lines)
-    if layout == LAYOUT_TWO:
-        return _(
-            "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
-            "vorige versie en typ dan, een voor een:\n%(commands)s"
-        ) % {"commands": commands}
     return _(
         "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
         "vorige versie en typ dan, een voor een:\n%(commands)s\n"

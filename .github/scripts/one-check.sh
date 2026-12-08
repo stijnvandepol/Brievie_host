@@ -270,7 +270,7 @@ PY
   keys "$container"
   # (h) plan T5: no key and no socket for the parser.
   parser "$container"
-  .github/scripts/compose-secrets-check.sh two "$container"
+  .github/scripts/compose-secrets-check.sh one "$container"
   local before
   before=$(vault_digest "$container")
 
@@ -301,7 +301,7 @@ PY
   wait_healthy "$container"
   keys "$container"
   [ "$(vault_digest "$container")" = "$before" ] || fail "the second start changed the vault"
-  .github/scripts/compose-secrets-check.sh two "$container"
+  .github/scripts/compose-secrets-check.sh one "$container"
   echo "the second start made no new key"
 }
 

@@ -430,7 +430,7 @@ def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
     for needle in (
         '.github/scripts/one-check.sh proof "$($COMPOSE ps -q brievie)"',
         '.github/scripts/one-check.sh stack "$($COMPOSE ps -q brievie)"',
-        '.github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"',
+        '.github/scripts/compose-secrets-check.sh one "$($COMPOSE ps -q brievie)"',
         ".github/scripts/recovery-sheet-check.sh 200",
         ".github/scripts/routes-check.sh caddy",
         ".github/scripts/routes-check.sh listeners",
@@ -515,11 +515,11 @@ def test_the_check_asserts_what_task_3_promises() -> None:
         "PLANTED_TOKEN",
         "vault_digest",
         "docker start",
-        "compose-secrets-check.sh two",
+        "compose-secrets-check.sh one",
     ):
         assert needle in ONE_CHECK, needle
     for needle in ("docker inspect", "docker logs", "/cmdline", "/run/brievie/env"):
-        assert needle in secrets_check.split("two_check()", 1)[1], needle
+        assert needle in secrets_check.split("vault_check()", 1)[1], needle
 
 
 def test_the_check_asserts_what_task_1_promises() -> None:

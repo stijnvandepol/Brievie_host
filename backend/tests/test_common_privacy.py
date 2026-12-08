@@ -281,3 +281,53 @@ def test_masking_is_linear_in_labels_and_numbers() -> None:
     assert masked.count("123456789") == 4000
     assert masked.endswith("bsn [BSN]")
     assert elapsed < 0.5, elapsed
+
+
+# The id of CI run 47823232097: its last group holds 157844791, which passes the elfproef.
+UUID_WITH_A_VALID_RUN = "a06eec56-b971-492a-86a8-6df157844791"
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        f"Unexpected ValueError while confirming document {UUID_WITH_A_VALID_RUN}",
+        UUID_WITH_A_VALID_RUN.upper(),
+        f"({UUID_WITH_A_VALID_RUN})",
+        f"BSN {UUID_WITH_A_VALID_RUN}",
+    ],
+)
+def test_a_uuid_is_never_masked(text: str) -> None:
+    """Final review M11: a document id in a log line lost its tail to the mask."""
+    assert passes_elfproef("157844791")
+    assert mask_bsns(text) == text
+    assert not holds_bsn(text)
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        # Not a UUID: a letter glued to the BSN, or a group of the wrong length.
+        ("NL157844791B01", "NL[BSN]B01"),
+        ("f157844791", "f[BSN]"),
+        ("a06eec56-b971-492a-86a8-6df157844791a", "a06eec56-b971-492a-86a8-6df[BSN]a"),
+        # Not a version or variant a UUID has.
+        ("a06eec56-b971-092a-86a8-6df157844791", "a06eec56-b971-092a-86a8-6df[BSN]"),
+        # A number that starts in a UUID-like tail and runs past it.
+        ("a06eec56-b971-492a-86a8-6df157 844 791", "a06eec56-b971-492a-86a8-6df[BSN]"),
+        # A BSN next to a UUID is still masked.
+        (f"{UUID_WITH_A_VALID_RUN} 157844791", f"{UUID_WITH_A_VALID_RUN} [BSN]"),
+        (f"{UUID_WITH_A_VALID_RUN}\n157 844 791", f"{UUID_WITH_A_VALID_RUN}\n[BSN]"),
+    ],
+)
+def test_a_bsn_near_or_in_something_like_a_uuid_is_still_masked(text: str, masked: str) -> None:
+    assert mask_bsns(text) == masked
+
+
+def test_masking_is_linear_with_many_uuids() -> None:
+    text = f"{UUID_WITH_A_VALID_RUN} 157844791 " * 20_000
+    started = time.perf_counter()
+    masked = mask_bsns(text)
+    elapsed = time.perf_counter() - started
+    assert masked.count("[BSN]") == 20_000
+    assert UUID_WITH_A_VALID_RUN in masked
+    assert elapsed < 2.0

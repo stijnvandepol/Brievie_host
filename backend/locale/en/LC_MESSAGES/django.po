@@ -2258,16 +2258,6 @@ msgstr "Was your previous file the file with nine services (one container per se
 
 #: apps/installer/prepare.py
 #, python-format
-msgid "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, van vóór Brievie in twee containers; die versie bestaat niet in twee containers. Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way back). Typ eerst, met het nieuwe bestand:\n%(now)s\nZet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
-msgstr "The database stays read-only. These data come from version %(installed)s, from before Brievie in two containers; that version does not exist in two containers. Go back with the old compose file (docs/SELFHOST.md, section 24a, The way back). First type, with the new file:\n%(now)s\nThen put the old file with version %(installed)s back and type, one by one:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
-
-#: apps/installer/prepare.py
-#, python-format
-msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s"
-msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s"
-
-#: apps/installer/prepare.py
-#, python-format
 msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
 msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
 
@@ -3235,77 +3225,33 @@ msgstr "This task is already done."
 msgid "De server antwoordt niet goed na het bijwerken."
 msgstr "The server does not answer properly after the update."
 
-#: apps/updates/management/commands/record_update.py apps/updates/release.py
-msgid "Een versie ziet eruit als 0.3.0."
-msgstr "A version looks like 0.3.0."
-
-#: apps/updates/management/commands/record_update.py
-#, python-format
-msgid "Vastgelegd: %(from)s → %(to)s"
-msgstr "Recorded: %(from)s → %(to)s"
-
-#: apps/updates/management/commands/update_plan.py
-#, python-format
-msgid "Versie %(version)s is overgeslagen: de gegevens van die versie (deploy/release.json) kloppen niet. Typ ./brievie update met een versie als je die toch wilt proberen."
-msgstr "Version %(version)s was skipped: the details of that version (deploy/release.json) are not correct. Type ./brievie update with a version if you want to try it anyway."
-
-#: apps/updates/management/commands/update_preflight.py
-#, python-format
-msgid "Er is te weinig vrije ruimte om bij te werken: nodig %(needed)s, vrij %(free)s. Er is niets veranderd."
-msgstr "There is too little free space to update: %(needed)s needed, %(free)s free. Nothing has changed."
-
-#: apps/updates/management/commands/update_status.py
-msgid "Nog nooit bijgewerkt met ./brievie update"
-msgstr "Never updated with ./brievie update"
-
-#: apps/updates/management/commands/update_status.py
-#, python-format
-msgid "Laatst bijgewerkt: %(from)s → %(to)s op %(when)s"
-msgstr "Last updated: %(from)s → %(to)s on %(when)s"
-
 #: apps/updates/release.py
 msgid "Er is niets veranderd."
 msgstr "Nothing has changed."
 
 #: apps/updates/release.py
-msgid "Deze installatie is van vóór de versienummers. Werk één keer met de hand bij: git fetch --tags, git checkout v{target}, ./brievie start. Daarna werkt ./brievie update."
-msgstr "This installation is from before the version numbers. Update by hand once: git fetch --tags, git checkout v{target}, ./brievie start. After that ./brievie update works."
+msgid "Een versie ziet eruit als 0.3.0."
+msgstr "A version looks like 0.3.0."
 
 #: apps/updates/release.py
 msgid "Een oudere versie installeren kan niet. Terug ga je met een herstel van de back-up van vóór het bijwerken."
 msgstr "Installing an older version is not possible. You go back by restoring the backup from before the update."
 
 #: apps/updates/release.py
-msgid "Versie {target} bestaat niet: er is geen tag v{target} met een release.json."
-msgstr "Version {target} does not exist: there is no tag v{target} with a release.json."
-
-#: apps/updates/release.py
 msgid "De gegevens van versie {target} (deploy/release.json) kloppen niet."
 msgstr "The details of version {target} (deploy/release.json) are not correct."
-
-#: apps/updates/release.py
-msgid "De tag v{target} hoort niet bij versie {target}: zijn release.json noemt een andere versie."
-msgstr "The tag v{target} does not belong to version {target}: its release.json names another version."
 
 #: apps/updates/release.py
 msgid "Versie {target} moet op een nieuwere manier worden bijgewerkt dan deze versie kent. Lees \"Voor je bijwerkt\" in CHANGELOG.md."
 msgstr "Version {target} must be updated in a newer way than this version knows. Read \"Before you update\" in CHANGELOG.md."
 
 #: apps/updates/release.py
-msgid "Versie {target} gebruikt een andere hoofdversie van PostgreSQL dan deze server ({postgres_major}). Die overstap kan ./brievie update nog niet maken. Lees \"Voor je bijwerkt\" in CHANGELOG.md."
-msgstr "Version {target} uses a different major version of PostgreSQL than this server ({postgres_major}). ./brievie update cannot make that switch yet. Read \"Before you update\" in CHANGELOG.md."
-
-#: apps/updates/release.py
-msgid "Van versie {installed} kun je niet in één keer naar {target}. Werk eerst bij naar {go_first}: ./brievie update {go_first}"
-msgstr "From version {installed} you cannot go to {target} in one step. First update to {go_first}: ./brievie update {go_first}"
-
-#: apps/updates/release.py
 msgid "Je zet een oudere versie op nieuwere gegevens: de database heeft stappen die versie {target} niet kent. Zet de nieuwere versie terug, of herstel de back-up van vóór het bijwerken (pre-update-<versie>)."
 msgstr "You are putting an older version on newer data: the database has steps that version {target} does not know. Put the newer version back, or restore the back-up from before the update (pre-update-<version>)."
 
 #: apps/updates/release.py
-msgid "Van versie {installed} kun je niet in één keer naar {target}. Zet eerst versie {go_first} in het compose-bestand en start; daarna versie {target}."
-msgstr "From version {installed} you cannot go to {target} in one step. First put version {go_first} in the compose file and start; then version {target}."
+msgid "Van versie {installed} kun je niet in één keer naar {target}. Werk eerst bij naar versie {go_first}, met het compose-bestand en de uitleg van versie {go_first}. Start daarna versie {target}."
+msgstr "From version {installed} you cannot go to {target} in one step. First update to version {go_first}, with the compose file and the instructions of version {go_first}. Then start version {target}."
 
 #: apps/updates/release.py
 msgid "Versie {target} hoort bij PostgreSQL {postgres_major}, maar de database draait op een andere hoofdversie. Die overstap maakt het bijwerken niet. Lees \"Voor je bijwerkt\" in CHANGELOG.md."
@@ -3314,10 +3260,6 @@ msgstr "Version {target} goes with PostgreSQL {postgres_major}, but the database
 #: apps/updates/release.py
 msgid "Dit compose-bestand is te oud voor versie {target}. Haal het nieuwe bestand op (bij de release) en plak het in de plaats van dit bestand."
 msgstr "This compose file is too old for version {target}. Get the new file (with the release) and paste it in place of this file."
-
-#: apps/updates/release.py
-msgid "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van brievie.com/nl/install."
-msgstr "This file belongs to the old form of Brievie. Use the new file from brievie.com/en/install."
 
 #: apps/updates/release.py
 msgid "Dit bestand hoort bij Brievie in twee containers. Brievie draait nu in één container. Gebruik het nieuwe bestand van brievie.com/nl/install en neem je eigen instellingen over. De oude container postgres draait tot dan gewoon door."
@@ -3338,10 +3280,6 @@ msgstr "There is data, but it is not recorded which version it belongs to. Set B
 #: apps/updates/release.py
 msgid "BRIEVIE_ADOPT_VERSION is niet gelijk aan de versie van dit image ({target}). Neem de versie over die nu draait; bijwerken doe je daarna."
 msgstr "BRIEVIE_ADOPT_VERSION is not equal to the version of this image ({target}). Give the version that runs now; update afterwards."
-
-#: apps/updates/release.py
-msgid "Van versie {installed} is er geen weg naar {target} met ./brievie update. Lees \"Voor je bijwerkt\" in CHANGELOG.md."
-msgstr "From version {installed} there is no way to {target} with ./brievie update. Read \"Before you update\" in CHANGELOG.md."
 
 #: apps/workspaces/invitations.py
 msgid "Deze persoon is al gekoppeld aan een lid."

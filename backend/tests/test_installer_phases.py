@@ -205,15 +205,6 @@ def test_a_bad_host_name_is_refused_in_the_check_before_the_database(
     assert not database_exists(connect, scratch)
 
 
-def test_the_old_file_on_the_two_container_image_is_refused_with_its_own_code(
-    connect: Connect, scratch: Names, state: StateFile
-) -> None:
-    fakes = PhaseFakes()
-    deps = make_deps(connect, scratch, fakes, compose_revision=1, layout="two")
-    assert prepare.run_phase("check", deps, state) == 1
-    assert state.read() == "refused:compose_too_old_two"
-
-
 def test_no_space_for_the_back_up_is_refused_before_the_freeze(
     connect: Connect, scratch: Names, state: StateFile
 ) -> None:

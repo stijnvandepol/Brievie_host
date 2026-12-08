@@ -1,6 +1,6 @@
 """Makes throwaway releases for the CI jobs `one-update`, `one-switch` and `one-adopt`.
 
-    python3 .github/scripts/update-releases.py [--layout two] [--base X.Y.Z] SOURCE
+    python3 .github/scripts/update-releases.py [--layout one] [--base X.Y.Z] SOURCE
 
 SOURCE is a throwaway git clone (never this checkout: the script refuses a directory
 without its own .git, and one whose origin is not a local path). On its HEAD, at
@@ -8,27 +8,26 @@ version X.Y.Z (backend/pyproject.toml), it tags vX.Y.Z, then commits and tags tw
 releases on top:
 
 - vX.Y.(Z+1): only the version moves (pyproject, uv.lock, release.json, CHANGELOG and the
-  image line of the two-container files);
+  image line of the compose file);
 - vX.Y.(Z+2): the same, plus two migrations of the `updates` app: one that does nothing
   (so a migration is applied) and one that fails, so its update fails after the switch and
   the way back has to be taken.
 
-With `--layout two` (job two-update, plan T7) a release sits between those two:
+With `--layout one` (job one-update) a release sits between those two:
 
 - vX.Y.(Z+2) "slow": one migration that sleeps for minutes, so the job can stop the
   container while it migrates; the failing release becomes vX.Y.(Z+3), on top of it.
-  Its `min_upgrade_from` is the installed release, so the job two-switch (plan T9) can move
-  to it straight from the nine-service form; the failing one stays a jump too large.
+  Its `min_upgrade_from` is the installed release, so it is reachable straight from the
+  installed one; the failing one stays a jump too large.
 - vX.Y.(Z+4) "broken": the failing release's code, but reachable from the installed one, so
-  two-switch moves straight from the nine-service form into a migration that fails after
-  others were applied, and takes the printed way back (review of PR #74, lifecycle M2).
+  a job moves straight into a migration that fails after others were applied, and takes the
+  printed way back (review of PR #74, lifecycle M2).
 
 With `--base X.Y.Z` the installed release is X.Y.Z whatever the repository's version is (a
-commit that only moves the version, tagged vX.Y.Z), and the others count up from it. Jobs
-whose proof depends on which side of `FIRST_TWO_CONTAINER_VERSION` (0.6.0) the data is set
-it explicitly (re-review of PR #74, N3): two-switch below the border (a first move, whose
-way back is the old file), two-update above it (an install that is two containers already),
-so both still prove what they say on the release commit that bumps the version.
+commit that only moves the version, tagged vX.Y.Z), and the others count up from it. A job
+whose proof depends on which side of a version border the data is sets it explicitly
+(re-review of PR #74, N3), so it still proves what it says on the release commit that bumps
+the version.
 
 It prints `installed=`, `good=`, (`slow=`), `bad=` (and `broken=`) lines for $GITHUB_OUTPUT.
 Nothing is pushed.
@@ -58,10 +57,10 @@ class Migration(migrations.Migration):
 '''
 OK_BODY = "return None"
 FAILING_BODY = 'raise RuntimeError("This release fails its migration on purpose.")'
-# Long enough to stop the container while it migrates (two-update waits for the mark first).
+# Long enough to stop the container while it migrates (one-update waits for the mark first).
 SLOW_SECONDS = 150
 SLOW_BODY = f'__import__("time").sleep({SLOW_SECONDS})'
-LAYOUTS = ("services", "two")
+LAYOUTS = ("services", "one")
 
 
 def git(source: Path, *args: str) -> str:
@@ -86,7 +85,7 @@ def set_version(source: Path, old: str, new: str, *, minimum: str) -> None:
         )
     )
     # The user's file names the image's version (the one-container file of Task 9 ends the
-    # line there; 0.6.0's two-container file had a comment after it). `./brievie move`
+    # line there; 0.6.0's two-container file had a comment after it). The start gate
     # refuses another than the one that runs.
     compose = source / "deploy" / "brievie" / "docker-compose.yml"
     if compose.is_file():
@@ -127,7 +126,7 @@ def add_migrations(source: Path, migrations: tuple[tuple[str, str, str], ...]) -
 
 OK = ("ci_ok", "A migration that does nothing (CI jobs `update` only).", OK_BODY)
 FAILS = ("ci_fails", "A migration that fails on purpose (CI jobs `update` only).", FAILING_BODY)
-SLOW = ("ci_slow", "A migration that takes minutes (CI job `two-update` only).", SLOW_BODY)
+SLOW = ("ci_slow", "A migration that takes minutes (CI job `one-update` only).", SLOW_BODY)
 
 
 def release(
@@ -178,8 +177,8 @@ def main(argv: list[str]) -> int:
         set_version(source, current, base, minimum=base)
         git(source, "commit", "-q", "-am", f"version {base} (CI)")
         major, minor, patch = (int(part) for part in base.split("."))
-    two = layout == "two"
-    names = ["installed", "good", *(["slow"] if two else []), "bad", *(["broken"] if two else [])]
+    slow = layout == "one"
+    names = ["installed", "good", *(["slow"] if slow else []), "bad", *(["broken"] if slow else [])]
     versions = {name: f"{major}.{minor}.{patch + step}" for step, name in enumerate(names)}
     git(source, "tag", f"v{versions['installed']}")
     previous = versions["installed"]

@@ -179,9 +179,9 @@ def make_project(tmp_path: Path, env_text: str | None) -> str:
         ("export COMPOSE_PROJECT_NAME=exported\n", "exported"),
         ("export  COMPOSE_PROJECT_NAME=spaces\n", "spaces"),
         ("COMPOSE_PROJECT_NAME=first\nexport COMPOSE_PROJECT_NAME=last\n", "last"),
-        ("# COMPOSE_PROJECT_NAME=commented\n", "brievie"),
-        ("MY_COMPOSE_PROJECT_NAME=other\n", "brievie"),
-        (None, "brievie"),
+        ("# COMPOSE_PROJECT_NAME=commented\n", "brievie-dev"),
+        ("MY_COMPOSE_PROJECT_NAME=other\n", "brievie-dev"),
+        (None, "brievie-dev"),
     ],
 )
 @pytest.mark.skipif(shutil.which("make") is None, reason="make is not installed")
@@ -189,6 +189,58 @@ def test_make_reads_the_project_name_in_both_forms(
     tmp_path: Path, env_text: str | None, project: str
 ) -> None:
     assert make_project(tmp_path, env_text) == project
+
+
+def _top_level_volumes(text: str) -> set[str]:
+    """The names under the top-level `volumes:` of a compose file, block or flow style."""
+    flow = re.search(r"^volumes:\s*\{(.*)\}\s*$", text, re.MULTILINE)
+    if flow:
+        return set(re.findall(r"([\w-]+):\s*\{\}", flow.group(1)))
+    block = text.split("\nvolumes:\n", 1)[1]
+    return set(re.findall(r"^  ([\w-]+):", block, re.MULTILINE))
+
+
+def test_the_development_stack_never_shares_an_installs_project_or_volumes() -> None:
+    """Final review I3: `make dev` on a machine with an install must not start a stock
+    PostgreSQL on that install's database volume, nor recreate its database container."""
+    install = (ROOT / "deploy" / "brievie" / "docker-compose.yml").read_text()
+
+    def project(text: str) -> str:
+        found = re.search(r"^name:\s*(\S+)\s*$", text, re.MULTILINE)
+        assert found, text[:200]
+        return found.group(1)
+
+    assert project(install) == "brievie"
+    assert project(DEV) == "brievie-dev"
+    install_volumes = _top_level_volumes(install)
+    dev_volumes = _top_level_volumes(DEV)
+    assert "pgdata" in install_volumes
+    assert dev_volumes == {"dev-pgdata"}
+    assert not install_volumes & dev_volumes
+    # As compose names them: <project>_<volume>.
+    assert not {f"brievie_{v}" for v in install_volumes} & {f"brievie-dev_{v}" for v in dev_volumes}
+
+
+@pytest.mark.skipif(shutil.which("make") is None, reason="make is not installed")
+@pytest.mark.parametrize("env_text", ["COMPOSE_PROJECT_NAME=brievie\n", None])
+def test_make_refuses_the_installs_project_name(tmp_path: Path, env_text: str | None) -> None:
+    shutil.copy(ROOT / "Makefile", tmp_path / "Makefile")
+    environment = {"PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin"}
+    if env_text is None:
+        environment["COMPOSE_PROJECT_NAME"] = "brievie"
+    else:
+        (tmp_path / "deploy").mkdir()
+        (tmp_path / "deploy" / ".env").write_text(env_text)
+    done = subprocess.run(  # noqa: S603
+        ["make", "-n", "-s", "-C", str(tmp_path), "down"],  # noqa: S607
+        capture_output=True,
+        text=True,
+        check=False,
+        env=environment,
+    )
+    assert done.returncode != 0
+    assert "docker compose" not in done.stdout
+    assert "brievie is an installation's" in done.stderr
 
 
 def test_the_image_marks_itself_as_the_container() -> None:

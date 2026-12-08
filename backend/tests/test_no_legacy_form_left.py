@@ -21,6 +21,11 @@ REMOVED_PATHS = (
     "deploy/postgres-init",
     ".github/scripts/two-check.sh",
     "backend/tests/test_compose_parity.py",
+    # The wrapper's own commands (final review I4 cut 1).
+    "backend/apps/updates/management/commands/update_plan.py",
+    "backend/apps/updates/management/commands/update_preflight.py",
+    "backend/apps/updates/management/commands/update_status.py",
+    "backend/apps/updates/management/commands/record_update.py",
 )
 REMOVED_JOBS = (
     "two-proof",
@@ -77,3 +82,13 @@ def test_jump_from_05_names_060() -> None:
         needed_bytes=10,
     )
     assert decision == GateDecision("refused", "jump_too_large", Version.parse("0.6.0"))
+
+
+def test_no_code_reads_the_wrappers_variable() -> None:
+    """`BRIEVIE_WRAPPER=1` was set by ./brievie only (final review I4 cut 1)."""
+    found = [
+        str(path.relative_to(ROOT))
+        for path in (ROOT / "backend" / "apps").rglob("*.py")
+        if "BRIEVIE_WRAPPER" in path.read_text()
+    ]
+    assert not found

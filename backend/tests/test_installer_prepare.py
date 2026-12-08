@@ -352,21 +352,6 @@ def test_an_adoption_that_died_while_migrating_resumes_on_its_own_back_up(
     assert not fakes.is_frozen()
 
 
-def test_the_old_file_on_the_two_container_image_names_the_new_file(
-    connect: Connect, scratch: Names
-) -> None:
-    prepared(connect, scratch)
-    seed(connect, scratch, installed="0.4.0")
-    fakes = Fakes()
-    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=1)) == 1
-    assert fakes.complained == [
-        "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van "
-        "brievie.com/nl/install. Er is niets veranderd."
-    ]
-    assert fakes.calls == []
-    assert not fakes.is_frozen()
-
-
 # --- refusals change nothing ---
 
 
@@ -498,20 +483,6 @@ def test_a_migration_failing_after_one_applied_stays_frozen_with_the_way_back(
     assert "record" not in fakes.calls
 
 
-def test_the_way_back_of_the_two_container_form_names_its_own_commands(
-    connect: Connect, scratch: Names, monkeypatch: pytest.MonkeyPatch
-) -> None:
-    # Data of a version that exists in two containers (the first one is lowered here).
-    monkeypatch.setattr(gate, "FIRST_TWO_CONTAINER_VERSION", "0.4.0")
-    prepared(connect, scratch)
-    seed(connect, scratch, installed="0.4.0")
-    fakes = Fakes(migrate_error=MigrateError(applied_any=True))
-    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=3)) == 1
-    assert "docker compose stop brievie" in fakes.complained[0]
-    assert "--profile admin" not in fakes.complained[0]
-    assert fakes.is_frozen()
-
-
 def test_a_space_check_that_cannot_read_the_documents_fails_before_anything(
     connect: Connect, scratch: Names
 ) -> None:
@@ -557,27 +528,6 @@ def test_an_unreadable_documents_root_names_the_way_out_in_two_containers(
     selfhost = (Path(__file__).resolve().parents[2] / "docs" / "SELFHOST.md").read_text()
     assert f"`{prepare.OWNERSHIP_COMMAND_TWO}`" in selfhost
     assert "niet te lezen" in selfhost
-
-
-def test_a_first_move_that_fails_halfway_prints_the_old_forms_way_back(
-    connect: Connect, scratch: Names
-) -> None:
-    """Data of a version before the two-container form: there is no image of that version
-    in two containers, so the way back is the old file (review of PR #74, lifecycle M2)."""
-    prepared(connect, scratch)
-    seed(connect, scratch, installed="0.4.0")
-    fakes = Fakes(migrate_error=MigrateError(applied_any=True))
-    assert prepare.run(make_deps(connect, scratch, fakes, layout="two", compose_revision=3)) == 1
-    said = fakes.complained[0]
-    assert "halverwege mislukt" in said
-    assert "  docker compose stop brievie\n" in said
-    admin = "docker compose --profile admin run --rm admin python manage.py restore_install"
-    assert f"  BRIEVIE_BACKUP_DIR=update-backup {admin} pre-update-0.5.0 --replace\n" in said
-    assert "  docker compose up -d --remove-orphans\n" in said
-    assert "0.4.0" in said
-    assert "24a" in said
-    assert "docker compose run --rm brievie restore_install" not in said
-    assert fakes.is_frozen()
 
 
 def test_a_second_start_resumes_when_the_first_back_up_exists(

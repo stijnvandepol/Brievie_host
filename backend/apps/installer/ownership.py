@@ -45,7 +45,6 @@ DOCUMENTS = safepaths.DOCUMENTS
 # would let any uid make files next to the cluster. Mounted read-only (the two-container
 # form) it is skipped like any read-only root.
 PGDATA_ROOT = Path("/var/lib/postgresql")
-LAYOUT_TWO = "two"
 
 
 @dataclass(frozen=True)
