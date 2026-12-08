@@ -8,6 +8,7 @@ a process (PostgreSQL's start-step server included) is a recording fake.
 
 import dataclasses
 import inspect
+import io
 import os
 import signal
 import stat
@@ -1973,6 +1974,47 @@ def test_a_stop_after_an_unexpected_error_exits_quietly() -> None:
         entry.main([], ENVIRON, steps)
     assert stopped.value.code == 0
     assert "idle" not in recorder.calls
+
+
+class _StopWhileSaying(io.StringIO):
+    """stderr that receives a SIGTERM while "stopped by" is written: the window between the
+    error and the handler of the except branch (final review, traceback window)."""
+
+    def write(self, text: str) -> int:
+        if "stopped by" in text:
+            _raise_sigterm()
+        return super().write(text)
+
+
+def test_a_stop_while_the_error_is_reported_exits_quietly(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = Recorder()
+
+    def broken(environ: Mapping[str, str]) -> str:
+        raise OSError("the state file could not be prepared")
+
+    monkeypatch.setattr(sys, "stderr", _StopWhileSaying())
+    steps = dataclasses.replace(recorder.steps(), check=broken)
+    # `quiet_stop` is the first line of the except branch: exit 0, no traceback (no
+    # StopRequested out of `main`), and no idle after the stop.
+    with pytest.raises(SystemExit) as stopped:
+        entry.main([], ENVIRON, steps)
+    assert stopped.value.code == 0
+    assert "idle" not in recorder.calls
+
+
+def test_a_one_off_stopped_while_its_error_is_reported_is_not_a_success(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    recorder = Recorder()
+
+    def run_command(argv: list[str], environment: dict[str, str]) -> int:
+        raise OSError("the command could not start")
+
+    monkeypatch.setattr(sys, "stderr", _StopWhileSaying())
+    steps = dataclasses.replace(recorder.steps(), run_command=run_command, ownership=lambda: True)
+    assert entry.main(["manage", "check"], ENVIRON, steps) == entry.STOPPED
 
 
 def test_exception_stops_server_then_idles() -> None:

@@ -2102,20 +2102,23 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
         # A one-off that was stopped did not finish its command.
         return STOPPED if argv else 0
     except Exception as error:  # noqa: BLE001 - reported by type; never a value
-        print(f"brievie entry: stopped by {type(error).__name__}", file=sys.stderr)
-        if argv:
-            return 1
         try:
-            # The start step is over (undone on the way out): a stop from here on, before
-            # `idle` installs its own, ends PID 1 quietly rather than with a traceback.
-            quiet_stop()
+            if not argv:
+                # First: the start step is over (undone on the way out), so a stop from here
+                # on, before `idle` installs its own, ends PID 1 quietly (exit 0) rather than
+                # with a traceback. A one-off keeps the start step's handler: its stop is
+                # never a 0.
+                quiet_stop()
+            print(f"brievie entry: stopped by {type(error).__name__}", file=sys.stderr)
+            if argv:
+                return 1
             with contextlib.suppress(Exception):
                 steps.write_state(f"{start_state.FAILED}entry")
             print("brievie entry: failed:entry; no service starts", file=sys.stderr)
             steps.idle()
         except StopRequested:
-            # A stop that reached the start step's handler just before `quiet_stop`.
-            return 0
+            # A stop that reached the start step's handler before `quiet_stop`, or a one-off's.
+            return STOPPED if argv else 0
         return 1
 
 
