@@ -7,6 +7,8 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.7.0] - 2026-12-08
+
 Brievie in één container: PostgreSQL zit nu in het Brievie-image, naast de rest. Je installeert
 met één bestand van 21 regels.
 

@@ -1942,7 +1942,8 @@ jobs:
           state=""
           for _ in $(seq 1 300); do
             state=$(sql "select status from backup_backuprun where label = 'pre-update-0.7.0'" 2>/dev/null || true)
-            [ -n "$state" ] && break
+            # Queued first: wait until the worker has taken it (a row seen as queued is a race).
+            case "$state" in ""|queued) ;; *) break ;; esac
             sleep 0.5
           done
           echo "back-up: $state"
