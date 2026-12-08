@@ -124,12 +124,12 @@ def test_each_release_names_its_own_image_in_the_users_file(source: Path) -> Non
         assert f"    image: ghcr.io/stijnvandepol/brievie:{lines[name]}\n" in text, name
 
 
-def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
+def test_the_one_layout_adds_a_slow_release_before_the_failing_one(
     source: Path,
 ) -> None:
-    """Job two-update (plan T7) interrupts an update while it migrates: a release whose
+    """Job one-update interrupts an update while it migrates: a release whose
     migration takes minutes, between the good one and the failing one."""
-    done = make(source, "--layout", "two")
+    done = make(source, "--layout", "one")
     assert done.returncode == 0, done.stderr
     lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
     assert set(lines) == {"installed", "good", "slow", "bad", "broken"}
@@ -175,7 +175,7 @@ def test_a_base_sets_the_installed_version_whatever_the_repositorys(
 ) -> None:
     """Re-review of PR #74, N3: two-switch must stay below 0.6.0 and two-update above it,
     also on the commit that bumps the repository to 0.6.0."""
-    done = make(source, "--layout", "two", "--base", base)
+    done = make(source, "--layout", "one", "--base", base)
     assert done.returncode == 0, done.stderr
     lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
     major, minor, patch = (int(part) for part in base.split("."))

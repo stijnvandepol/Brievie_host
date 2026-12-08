@@ -92,4 +92,3 @@ class Command(BaseCommand):
         else:
             size = filesizeformat(run.size_bytes or 0)
             self.stdout.write(_("De back-up is gelukt (%(size)s).") % {"size": size})
-
