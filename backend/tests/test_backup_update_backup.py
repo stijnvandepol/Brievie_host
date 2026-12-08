@@ -325,18 +325,17 @@ def test_backup_command_takes_a_label_for_the_safety_backup(
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(services, "wait_for_run", _finished(BackupRun.Status.SUCCEEDED))
-    monkeypatch.setenv("BRIEVIE_WRAPPER", "1")
     call_command("backup", "--safety", "--label", LABEL)
     run = BackupRun.objects.get()
     assert (run.requested_by, run.label) == (services.UPDATE_SAFETY, LABEL)
-    assert f"safety_run_id={run.id}" in capsys.readouterr().out.splitlines()
+    assert "safety_run_id=" not in capsys.readouterr().out
     with pytest.raises(CommandError):
         call_command("backup", "--label", LABEL)
     with pytest.raises(CommandError):
         call_command("backup", "--safety", "--label", "latest")
 
 
-def test_update_backup_command_prints_the_run_id(
+def test_update_backup_command_says_the_size(
     monkeypatch: pytest.MonkeyPatch, settings: Settings
 ) -> None:
     made = BackupRun(
@@ -347,10 +346,10 @@ def test_update_backup_command_prints_the_run_id(
         size_bytes=2048,
     )
     monkeypatch.setattr(services, "run_update_fallback", lambda *, label: made)
-    monkeypatch.setenv("BRIEVIE_WRAPPER", "1")
     out = io.StringIO()
     call_command("update_backup", "--label", LABEL, stdout=out)
-    assert f"run_id={made.id}" in out.getvalue().splitlines()
+    assert "run_id=" not in out.getvalue()
+    assert "De noodback-up is gemaakt" in out.getvalue()
 
 
 def test_update_backup_command_fails_with_the_reason(monkeypatch: pytest.MonkeyPatch) -> None:
