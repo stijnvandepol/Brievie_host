@@ -31,7 +31,7 @@ cd web && pnpm dev # the web interface, proxied to a running stack on https://lo
 ```
 
 `make dev` never changes an existing `deploy/.env`. To run the whole server the way a
-user does, use `./brievie start` (see the README).
+user does, use the published image and the compose file of the README (`docker compose up -d`; docs/SELFHOST.md, section 24).
 
 ## Commands
 

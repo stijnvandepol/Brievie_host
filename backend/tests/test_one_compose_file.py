@@ -209,11 +209,6 @@ SELFHOST = (ROOT / "docs" / "SELFHOST.md").read_text()
 INSTALL = SELFHOST.split("\n## 24. ", 1)[1].split("\n## ", 1)[0]
 
 
-@pytest.mark.xfail(
-    strict=True,
-    reason="SELFHOST section 24 still shows the 0.6.0 two-container file; plan Task 12 "
-    "rewrites it to this file (spec S 12.2)",
-)
 def test_selfhost_shows_this_file_byte_for_byte() -> None:
     blocks = [block[len("yaml\n") :] for block in INSTALL.split("```")[1::2]]
     blocks = [block for block in blocks if block.startswith("name: brievie\n")]

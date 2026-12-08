@@ -441,8 +441,10 @@ start step.
   removes such a directory (it never held data: the name proves it) and starts again. The
   check phase then makes the roles and the database as today (`installer.database`), without
   passwords.
-- The marker is written (keeper, `0400`) right after that rename, and on every start that finds
-  a cluster, so a 0.6.0 volume gets it on its first good start. The keys and the installation
+- The marker is written (keeper, `0400`) right after that rename, and on the first start that
+  claims a cluster it found (`claim_step`, after the gate, the emergency back-up and the
+  ownership pass; Task 9 fix round 1: not on every start, so a refused 0.6.0 volume does not
+  carry it), so a 0.6.0 volume gets it on its first good start. The keys and the installation
   id never count as Brievie's data here: a first start writes them before its `initdb`, so a
   first start refused or failed before the cluster existed starts again as a first start
   (review of Task 5, Important 1).

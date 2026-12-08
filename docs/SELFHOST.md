@@ -1,37 +1,40 @@
 # Self-hosting: back-up, restore, people and updates
 
 For a home user with Brievie on a NAS or a Mac, and for the admin of a small company.
-Simple things come first, advanced things last. Run every command in the folder where
-you installed Brievie. Sections 1 to 12 are about back-ups, 13 about pairing a phone from
-a link, 14 to 19 about people: inviting, roles, removing, sessions, the log and the
-export. Section 20 is about the AI autopilot, 21 about updating Brievie, 22 about Docker
-itself when it is slow, 23 about the trash and what "definitief verwijderen" means for
-back-ups, 24 about installing with only a compose file (two containers, `brievie` and
-`postgres`: paste it into your Docker tool or type `docker compose up -d`; no checkout, no
-`./brievie`), 24a about moving an existing installation to that file, and 25 about reaching
-Brievie from outside the house with a VPN, tunnel or proxy of your own.
+Simple things come first, advanced things last. Brievie is **one container**: the Brievie
+image holds PostgreSQL as well. You install it with one compose file (section 24); there
+is no checkout, no script and no `./brievie`. Commands are typed in the folder of that file
+(`docker compose ...`), or in your Docker tool. Sections 1 to 12 are about back-ups, 13 about
+pairing a phone from a link, 14 to 19 about people: inviting, roles, removing, sessions, the
+log and the export. Section 20 is about the AI autopilot, 21 about updating Brievie, 22 about
+a container that is slow or seems stuck, 23 about the trash and what "definitief verwijderen"
+means for back-ups, 24 about installing with the compose file (paste it into your Docker tool
+or type `docker compose up -d`), 24a about moving a 0.6.0 installation to it, and 25 about
+reaching Brievie from outside the house with a VPN, tunnel or proxy of your own. Section 26 is
+for the maintainer of the repository.
 
-From 0.6.0 the compose file of section 24 is the way to install Brievie. `./brievie` (a git
-checkout) still works for this one release and goes in the next one: `./brievie move`
-prepares the move (section 24a).
+Management commands (an e-mail address, a back-up folder, the AI settings) run **inside the
+running container**: `docker compose exec brievie brievie-manage <command> ...`. The list is in
+section 24, "Commands on a running server". In Container Manager that is the container's
+Terminal tab (**Niet getest**).
 
 ## 1. In one minute
 
-1. `./brievie start`. The first start writes the recovery sheet,
-   `brievie-herstelblad.html`. Print it, keep it off this machine, and remove the file
-   (section 3).
-2. Plug in an external disk (or mount a NAS share) and put its path in `deploy/.env`:
-   `BRIEVIE_BACKUP_DIR=/path/to/the/disk`. Read section 4 first if the disk is new.
-3. `./brievie backup --init` prepares the disk once.
-4. `./brievie backup` makes a back-up. Done.
+1. Start the compose file (section 24). The first start makes the keys. In the web interface,
+   as a server admin: **Account, Herstelblad**. Download the recovery sheet, print it, keep it
+   off this machine, and remove the file (section 3).
+2. Plug in an external disk (or mount a NAS share) and mount it in the file at `/backup`:
+   add `"/path/to/the/disk:/backup"` to the `volumes:` list and
+   `BRIEVIE_BACKUP_AUTO_INIT: "true"` under `environment:`, then start the file again
+   (`docker compose up -d`). Read section 4 first if the disk is new.
+3. Without `BRIEVIE_BACKUP_AUTO_INIT` you prepare the disk once yourself:
+   `docker compose exec brievie brievie-manage backup_init`.
+4. Done. A server admin asks for a back-up at once under **Account, Back-up** ("Nu back-uppen").
 
 Once a destination is set, the keeper also makes a back-up every night (at 02:30 server
 time; `BRIEVIE_BACKUP_HOUR` changes the hour, and at most one is made in 20 hours, also
-after one you made yourself). `./brievie backup` makes one at once. A server admin sees
-the state under Account, Back-up in the web interface, with a button "Nu back-uppen".
-With only a compose file (section 24) there is no `./brievie`; everything in this
-section is done there from the web interface: mount a back-up folder at `/backup` and add
-`BRIEVIE_BACKUP_AUTO_INIT: "true"` (section 24, "Back-ups without a terminal").
+after one you made yourself). A server admin sees the state under Account, Back-up in the web
+interface; `docker compose exec brievie brievie-manage backup_status` shows it in a terminal.
 
 ## 2. What a back-up holds, and what it does not
 
@@ -40,14 +43,12 @@ A back-up holds:
 - the database, as a dump made by a role that can only read;
 - the document files (still sealed, as on disk);
 - the server's own certificate authority, so phones stay paired after a restore;
-- a copy of the settings in `deploy/.env`. That copy **does** hold secrets: the
-  application's secret key, the database password of the application role and of the
-  back-up role, and the credentials of a remote destination. Like everything in the
-  back-up it is encrypted with the back-up password.
+- a copy of the server's settings. That copy **does** hold secrets: the application's secret
+  key and the credentials of a remote destination. Like everything in the back-up it is
+  encrypted with the back-up password.
 
-It does **not** hold the master key (`BRIEVIE_MASTER_KEY`), nor the passwords of the
-database superuser and owner. Without the master key the documents cannot be read, so
-it must live somewhere else.
+It does **not** hold the master key (`BRIEVIE_MASTER_KEY`). Without the master key the
+documents cannot be read, so it must live somewhere else: on the recovery sheet.
 
 restic encrypts the back-up with the back-up password. By default that password is
 derived from the master key. So keep the recovery sheet, which shows the master key; with
@@ -61,10 +62,10 @@ of four characters, the fingerprint of the server's certificate authority, where
 back-ups go, and the steps of a restore. With a separate back-up password (section 5)
 it also shows that second secret.
 
-The first `./brievie start` writes it once, as `brievie-herstelblad.html`. Print it, or
+A server admin makes it in the web interface: **Account, Herstelblad**. Print it, or
 keep it where this machine is not: a password manager, a safe, a relative. Then remove
-the file: the master key is on it. Later starts do not write it again;
-`./brievie recovery-sheet` makes a new one whenever you need it.
+the file you downloaded: the master key is on it. You can make a new sheet whenever you
+need it.
 
 Without the sheet nobody can open the back-up. That includes the makers of Brievie: we
 do not have your key and cannot get it.
@@ -78,8 +79,9 @@ Set exactly one of the two. Setting both is refused.
 
 ### An external disk or a NAS share
 
-`BRIEVIE_BACKUP_DIR` in `deploy/.env`. The disk must be mounted before Brievie starts,
-and the back-up service (user id 10001) must be able to write to it.
+Mount the folder at `/backup`: one more item in the `volumes:` list of the file, for example
+`"/volume1/brievie-backup:/backup"` (the folder on the left is yours). The disk must be mounted
+before Brievie starts, and the back-up process (user id 10001) must be able to write to it.
 
 - A Linux disk (ext4): `sudo chown 10001:10001 /path/to/the/disk`
 - An exFAT or FAT disk cannot be given an owner. Mount it as that user instead:
@@ -90,11 +92,13 @@ and the back-up service (user id 10001) must be able to write to it.
 
 The name of the folder may not contain a quote or a line break. The folder must never
 lie inside Brievie's own data (its Docker volumes): a restore over an installation
-empties those first.
+empties those first. **Keep the line when you update:** without it back-ups go to the
+disk of Brievie itself, and the admin checks warn about that.
 
 ### A restic REST server or S3-compatible storage
 
-`BRIEVIE_BACKUP_REPOSITORY` in restic's notation, **without credentials in it**:
+`BRIEVIE_BACKUP_REPOSITORY` under `environment:`, in restic's notation, **without credentials
+in it**:
 
 - `rest:https://host:8000/brievie`
 - `s3:https://host/bucket/brievie`
@@ -104,6 +108,8 @@ own variables:
 
 - REST: `BRIEVIE_BACKUP_REST_USERNAME`, `BRIEVIE_BACKUP_REST_PASSWORD`
 - S3: `BRIEVIE_BACKUP_S3_ACCESS_KEY_ID`, `BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY`
+
+The two secrets can also be files (section 24, "Ports, volumes, variables").
 
 SFTP is not supported yet. A NAS share as a folder, or a REST server, does the same job.
 
@@ -124,35 +130,34 @@ try a restore at least once a year, on a spare machine or after a clean install 
 
 ## 5. First set-up
 
-`./brievie backup --init`
+`docker compose exec brievie brievie-manage backup_init`
 
-This prepares the destination once. For a folder it also leaves a marker file there,
-and every later back-up refuses a folder without it. That is on purpose: a disk that
-is not plugged in would otherwise leave an empty folder on the system disk, and the
-"back-up" would sit next to the data it should protect.
+This prepares the destination once. With `BRIEVIE_BACKUP_AUTO_INIT: "true"` the start does it
+for you, for an empty folder only (never one that holds anything, never one on the same disk).
+For a folder it also leaves a marker file there, and every later back-up refuses a folder
+without it. That is on purpose: a disk that is not plugged in would otherwise leave an empty
+folder on the system disk, and the "back-up" would sit next to the data it should protect.
 
 - "De back-up staat op dezelfde schijf als de gegevens" (the same-disk refusal): the
-  folder is on the same disk as the documents. Choose another disk. Only if you know what you are doing,
-  for a test for example: `./brievie backup --init --allow-same-disk`. The check is
-  best effort; it can miss some setups, such as Docker Desktop.
-- `./brievie backup --init --separate-password`: the back-ups get a password of their
-  own, so the master key alone no longer opens them. If `deploy/.env` already holds a
-  `BRIEVIE_BACKUP_PASSWORD` that you chose, that one is used; otherwise Brievie makes
-  one. Right after the set-up Brievie writes a new recovery sheet with both secrets on
-  it. Print it at once and remove the file. A separate password can only be chosen at
-  this first set-up: a destination that is already set up keeps the password it has. A password with a quote or a line break is
-  refused.
+  folder is on the same disk as the documents. Choose another disk. Only if you know what you
+  are doing, for a test for example: `brievie-manage backup_init --allow-same-disk`. The check
+  is best effort; it can miss some setups, such as Docker Desktop.
+- **A separate back-up password**, so the master key alone no longer opens the back-ups: put
+  `BRIEVIE_BACKUP_PASSWORD: "<your password>"` under `environment:` (or as a file,
+  `BRIEVIE_BACKUP_PASSWORD_FILE`) **before the very first start** of the server: the first
+  start puts it in the vault, and a server that already started keeps the password it has.
+  Then make the recovery sheet (**Account, Herstelblad**): it shows both secrets. Print it at
+  once and remove the file. A password with a quote or a line break is refused. This route is
+  not covered by a CI job in this form.
 - A half-finished set-up can simply be run again.
 
 ## 6. Day to day
 
-- `./brievie backup` makes a back-up and waits until it is done.
-- `./brievie status` shows the last back-up and its size, the last check, the last
-  error and the destination (no credentials).
-- `./brievie status --list` lists the back-ups on the destination with their number,
-  date and whether each is complete. It works while the back-up service is stopped.
-- `./brievie backup --check` checks the repository and reads a sample of the data
-  back. Run it now and then.
+- A server admin makes a back-up at once with "Nu back-uppen" under **Account, Back-up**, and
+  sees the last back-up, its size, the last error and the destination (no credentials).
+- `docker compose exec brievie brievie-manage backup_status` shows the same in a terminal, and
+  `brievie-manage backup_status --list` lists the back-ups on the destination with their
+  number, date and whether each is complete.
 
 If a back-up says "gemaakt, maar niet compleet" (made, but not complete), one or more
 document files could not be read. The back-up is kept and the database in it is whole,
@@ -161,114 +166,65 @@ cause (a file with the wrong permissions, a disk error) and run it again.
 
 Old back-ups are removed automatically after each back-up: everything of the last two
 days, then one a day for a week, one a week for a month and one a month for a year. A
-safety back-up made by a restore (section 7) is kept 30 days. If a back-up is dated more
+safety back-up made by an update (section 21) is kept 30 days. If a back-up is dated more
 than a day in the future (the server's clock was wrong when it was made), nothing is
-removed and `./brievie status` says so. A clock that runs behind is not noticed. On
+removed and the status says so. A clock that runs behind is not noticed. On
 a destination that only accepts new data nothing is removed by Brievie (section 10).
 
 If a back-up stops with "De plek voor de back-up is niet klaar", check first that the
 disk is plugged in and mounted; only a destination that was never set up needs
-`./brievie backup --init`.
+`backup_init`.
 
 ## 7. Restoring
 
 Restoring needs a terminal on the machine. On a Synology that means SSH, or the task
-scheduler running the command (**Niet getest**).
+scheduler running the command (**Niet getest**). The three commands, and what to do on a new
+machine (the key of your recovery sheet first), are in section 24, "Restoring". In short:
 
-This section is about `./brievie`. With a compose file alone see section 24, "Restoring"
-(the nine-service file and the two-container file each have their three commands there).
+```sh
+docker compose stop brievie
+docker compose run --rm brievie restore_install --replace
+docker compose up -d
+```
 
-**On a new machine**
-
-1. Put Brievie on the new machine (`git clone`), but **do not start it**:
-   `./brievie restore` builds and starts it itself, with the settings and the master
-   key from the back-up. A first `./brievie start` would make a new master key and a
-   recovery sheet for it, which the restore makes worthless. Did you start it anyway? A
-   running installation without users, workspaces or documents counts as empty and is
-   replaced after you confirm; the restore removes the sheet that start wrote and tells
-   you that any sheet printed from it is void. (Brievie can only see that an
-   installation is empty while it runs: a stopped one is treated as one with data.)
-2. Connect the disk (or have the address of the remote back-up, and its user name and
-   password, ready).
-3. `./brievie restore`. It asks where the back-up is and for the master key from your
-   sheet. If the back-up has a separate password, it asks for that too. On an empty
-   installation it says that the empty installation will be replaced, and asks you to
-   confirm.
-4. It asks whether this server should keep making back-ups to the same place. Answer
-   "ja" only if the original server will never make back-ups there again (section 4).
-5. Wait for "Herstel gelukt." Then make a recovery sheet of this server with
-   `./brievie recovery-sheet` (it shows the restored master key), print it and remove
-   the file.
-
-`./brievie status --list` shows the back-ups and their numbers; `./brievie restore
-NUMMER` takes that one instead of the newest. Without a number the newest is taken,
-even if it was "gemaakt, maar niet compleet".
+The restore runs as a one-off in the same image, with its own PostgreSQL, and refuses while
+`brievie` still runs. `restore_install` takes the newest back-up; give a run id (see
+`brievie-manage backup_status --list`) or `pre-update-X.Y.Z` before `--replace` for another one.
+Without `--replace` it refuses an installation that already holds data. It makes **no safety
+back-up** of what it replaces: make a back-up first if the data is worth anything.
 
 A wrong key or password stops at the start, and nothing is written. A back-up from a
-newer Brievie than the one installed is refused: update first.
-
-Brievie checks the key against the back-up. With a separate back-up password and a
-back-up that holds no workspace yet, there is nothing to check it against: then it says
-so and asks you to type the key a second time. Only when both are the same does the
-restore go on, so a typo never becomes the server's master key.
+newer Brievie than the one installed is refused: update first. A back-up of every older form
+(the nine-service form of 0.5.0, the two containers of 0.6.0) restores onto the one container.
+The `pre-update-0.7.0` back-up of the move restores the other way round, onto the 0.6.0 file,
+because 0.7.0 changed no migration; a back-up from a newer Brievie is refused, so this does not
+hold for later versions. A back-up never holds database files, only a dump.
 
 The new machine is a new installation: it gets its own installation number, so it is
 never mistaken for the original server.
 
-**Over an installation that holds data**
-
-`./brievie restore --replace`. Without the flag a restore refuses an installation that
-already holds data. With it, Brievie:
-
-1. asks you to type WISSEN;
-2. makes a safety back-up of what is there (kept 30 days; its number is shown);
-3. checks that the chosen back-up is still complete; if not, nothing is replaced and
-   Brievie starts again;
-4. then empties the database and the document folders and puts the back-up in place.
-
-Your old settings are kept as `deploy/.env.before-restore-<date>`. That file holds
-secrets, the master key included: remove it once the restore is fine.
-
-**If a restore stops halfway.** From step 4 on, Brievie keeps a note
-(`deploy/.restore-in-progress`). Until the restore is finished, `start`, `backup`,
-`sweep` and `status` only show what happened and the two ways forward:
-
-- finish it: `./brievie restore NUMMER --replace --skip-safety-backup`;
-- go back to your old data: `./brievie restore <safety number> --replace
-  --skip-safety-backup`.
-
-`--skip-safety-backup` is meant for exactly this. Elsewhere it means that what is on
-the machine now is gone for good.
-
 **Another host name.** The certificate is valid for the new name, but phones know only
-the old one, so they pair again. `--keep-hostname` keeps the old name.
+the old one, so they pair again. Keep `BRIEVIE_HOSTNAME` and the https port of the old
+server to avoid that.
 
-**Passwords.** Brievie generates new database passwords. There is nothing to edit.
+**Passwords.** The roles of the database have no password in the one container (a unix socket
+and the process's user decide who connects as which role). There is nothing to edit.
 
 **What is checked at the end.** The counts of documents and pages against the back-up's
 list, one page per workspace opened with the master key, and the fingerprint of the
-certificate authority. Brievie then prints, for example, "Het herstel is
-gecontroleerd: 2 werkruimtes, van elk is een pagina geopend." and finally
-"Herstel gelukt."
+certificate authority.
 
-For scripts there are variables: `BRIEVIE_RESTORE_SOURCE` (where the back-up is),
-`BRIEVIE_RESTORE_MASTER_KEY` (and `BRIEVIE_RESTORE_MASTER_KEY_AGAIN` for the second
-time), `BRIEVIE_RESTORE_BACKUP_PASSWORD`,
-`BRIEVIE_RESTORE_KEEP_DESTINATION=ja`, and the confirmations
-`BRIEVIE_RESTORE_CONFIRM=WISSEN`, `BRIEVIE_RESTORE_EMPTY_OK=ja` and
-`BRIEVIE_ADOPT_INSTALLATION=JA`. A key in an environment variable is visible to other
-programs on the machine; use them only for tests. Never put the confirmations in a
-profile: they would switch off the questions for good.
-
-`BRIEVIE_VERBOSE=1` shows all technical output. Otherwise it is in
-`deploy/.brievie-last.log`, and a failed step shows its last lines.
+**If a restore stops halfway** (a power cut), the data may be half replaced. Do not start
+Brievie: run the same restore again, with the same back-up (give its run id). This case is
+not proven (section 12).
 
 ## 8. After a restore
 
 The database is copied first, the files after. A letter scanned between those two
 moments can have a file in the back-up without a letter in the database (a page, or the
-original of an uploaded file). Those are harmless loose files. `./brievie sweep` lists them; `./brievie sweep --delete` removes
-them (section 9).
+original of an uploaded file). Those are harmless loose files.
+`docker compose exec brievie brievie-manage sweep_storage` lists them;
+`sweep_storage --delete` removes them (section 9).
 
 A restore also brings back **who was signed in and which phones worked** at the moment
 of the back-up. A phone revoked after that back-up works again, and so does a web session
@@ -280,15 +236,15 @@ it has not expired). So after a restore:
 - When in doubt, end the sessions: a member does that on **Waar je bent ingelogd**, an
   admin with **Leden → Account → Apparaten en sessies → Alle sessies beëindigen**.
 - For an account you do not trust any more, run
-  `docker compose ... exec api python manage.py reset_password --email <address>`: it
+  `docker compose exec brievie brievie-manage reset_password --email <address>`: it
   sets a new password, ends every session and revokes every phone and open reset link
   of that account.
 - Check the open invitations on **Leden** and revoke the ones nobody needs.
 
 ## 9. Cleaning up loose files
 
-- `./brievie sweep` only lists: a count and a total size.
-- `./brievie sweep --delete` removes them.
+- `docker compose exec brievie brievie-manage sweep_storage` only lists: a count and a total size.
+- `docker compose exec brievie brievie-manage sweep_storage --delete` removes them.
 
 Files younger than 24 hours are never touched: a letter may just be arriving. It
 refuses, and deletes nothing, when it is in doubt: when it cannot read the list of
@@ -302,21 +258,21 @@ when a path has a form it does not know. It never follows a link. An error then 
 - **Back-ups that cannot be overwritten.** If the server is hacked, the back-ups
   should survive. Use a restic REST server started with `rest-server --append-only` on
   another machine, or S3-compatible storage with object lock, and set
-  `BRIEVIE_BACKUP_APPEND_ONLY=true`. Brievie then never removes anything there. Old
+  `BRIEVIE_BACKUP_APPEND_ONLY: "true"`. Brievie then never removes anything there. Old
   back-ups are pruned from another machine, with credentials the server does not have.
-- **A separate back-up password** (section 3), so one stolen key is not enough.
+- **A separate back-up password** (section 5), so one stolen key is not enough.
 - **The master key with two people.** Keep it in the company's secret store, known to
   two people. A sheet in one drawer is a single point of failure.
 
-Planned for a later version: retention as a setting, a scheduled restore test, a
-warning in the web interface, and the master key from a Docker secret instead of
-`deploy/.env`.
+Planned for a later version: retention as a setting, a scheduled restore test, and a
+warning in the web interface.
 
 ## 11. Where the document files live
 
-For now in a Docker volume on the machine. A setting to place them on a NAS share comes
-later. Until then a NAS's own back-up covers the volume only if it reaches it; the
-database is not in it either, so `./brievie backup` is still needed.
+For now in a Docker volume on the machine (`documents`). A setting to place them on a NAS
+share comes later. Until then a NAS's own back-up covers the volume only if it reaches it; the
+database is in the volume `pgdata`, which a file copy of a running server does not make
+usable, so Brievie's own back-up is still needed.
 
 ## 11a. Adding letters from a browser
 
@@ -336,10 +292,9 @@ would stay free on the documents' disk (`BRIEVIE_UPLOAD_FREE_RESERVE_BYTES`).
 An office scanner can put its PDFs in a folder on the NAS; Brievie takes each file in and
 removes it from the folder. Off by default. Only the `intake` service sees the folder: it
 checks every file, keeps it sealed like an upload and hands it to the worker. It has no
-capabilities and its disk is read-only. With `./brievie` and the nine-service file its network
-reaches PostgreSQL only. In the two-container file (section 24) `intake` is a process with its
-own user (uid 10004) that shares the container's network, but it reads no file itself: every
-file a stranger sends is read by the `parser` process, which has no key and cannot open a
+capabilities and its disk is read-only. In the compose file (section 24) `intake` is a process
+with its own user (uid 10004) that shares the container's network, but it reads no file itself:
+every file a stranger sends is read by the `parser` process, which has no key and cannot open a
 network connection.
 
 1. Pick one folder for the whole server, for example `/volume1/scans/brievie`. All
@@ -347,20 +302,19 @@ network connection.
    it can put a letter in every workspace: **one folder means one level of trust**. Use a
    separate server, or do not use the scan folder, for workspaces that must stay apart.
 2. Give the group `users` (gid 100) read and write on that folder, deleting included. The
-   `intake` service runs as uid 10001 (in the two-container file: uid 10004) with that group
-   added (`BRIEVIE_SCAN_GID` when you used another group).
+   `intake` process runs as uid 10004 with that group added (`BRIEVIE_SCAN_GID` when you used
+   another group).
    - **Synology, without SSH** (**Niet getest**): DSM → Configuratiescherm → Gedeelde map: make a shared folder
      (e.g. `scans`) and a folder `brievie` in it. Make a DSM user `scanner` with read/write on
      `scans` only. File Station → `brievie` → Eigenschappen → Machtiging: the group `users`
      read and write, including "Verwijderen" for subfolders and files. In Container Manager →
-     Project → Brievie: in the two-container file remove the `#` before the line
-     `- /volume1/scans/brievie:/scan`; with the nine-service file put
-     `BRIEVIE_SCAN_DIR=/volume1/scans/brievie` in the `.env`. Then build the project again.
+     Project → Brievie: add `"/volume1/scans/brievie:/scan"` to the `volumes:` list of the
+     file. Then build the project again.
    - **Linux:** `sudo chgrp users /srv/scans/brievie && sudo chmod g+rwxs /srv/scans/brievie`
      (the `s` makes new files keep the group).
-3. Set `BRIEVIE_SCAN_DIR` in `deploy/.env` (or in the nine-service file's environment), or in
-   the two-container file mount the folder at `/scan` (the line marked `<--`), and start
-   Brievie again (`./brievie start`, or `docker compose up -d`).
+3. Mount the folder at `/scan` (one more item in the `volumes:` list of the file, the folder on
+   the left is yours; add `BRIEVIE_SCAN_GID` under `environment:` when your group is not 100),
+   and start Brievie again (`docker compose up -d`).
 4. In Brievie, as a workspace admin: **Instellingen → Scanmap**, switch it on and keep or
    change the folder name (lower case, digits and `-`, unique on the server). The page shows
    what the `intake` service sees: "De scanmap werkt.", or which owner and group the folder
@@ -395,7 +349,7 @@ never read and nothing in it is moved: the page lists it with its number of file
 an admin link it to a person or department. Brievie never renames or removes a folder.
 
 **SMB1:** many older scanners only speak SMB1. Do not switch SMB1 on in DSM (it is
-insecure); such a scanner can often send by FTP(S) to DSM instead, into the same folder.
+insecure); such a scanner can often send by FTP(S) to DSM instead, into the same folder. **Niet getest.**
 
 **Not verified yet (Niet getest):** that a DSM ACL granting `users` read and write is honoured for the
 container (supplementary gid 100), and that files the scanner makes can be removed by that
@@ -404,20 +358,20 @@ the Machtiging screen; the fix is the folder's rights or `BRIEVIE_SCAN_GID`.
 
 ## 12. Not verified yet
 
-Tested on GitHub's Linux runners and on a Mac with Docker Desktop: a restore on an
-empty machine, a restore with `--replace`, the refusal without WISSEN, retention with
-the real restic over one minute. Not yet proven on real hardware or over time:
+Tested on GitHub's Linux runners (the `one-*` jobs, section 24, "Not verified yet") and, before
+0.7.0, on a Mac with Docker Desktop: a restore on an empty machine, a restore with `--replace`,
+retention with the real restic over one minute. Not yet proven on real hardware or over time:
 
 - a remote destination (REST server or S3), for back-up and restore;
 - a folder on a real external disk or NAS (exFAT, NTFS, Synology, btrfs), including the
-  permissions of section 4 and `--init` (**Niet getest**);
+  permissions of section 4 and `backup_init` (**Niet getest**);
 - a large archive, and a restore that takes hours;
-- a restore that is interrupted (Ctrl-C, a power cut) after the database was emptied,
+- a restore that is interrupted (a power cut) after the database was emptied,
   and a real database or file restore that fails at that point;
 - retention over days and weeks, and a wrong clock;
 - two installations on one destination, and `--replace` with another installation's
   back-up;
-- `./brievie sweep --delete` with real loose files, and a back-up that is "gemaakt,
+- `sweep_storage --delete` with real loose files, and a back-up that is "gemaakt,
   maar niet compleet";
 - S3 with object lock, and a REST server in append-only mode in daily use.
 
@@ -512,18 +466,15 @@ keeps at least one active server admin: removing the last one is refused.
 Appoint or remove one on the server (the account must exist and be active):
 
 ```sh
-docker compose --project-directory deploy -f deploy/docker-compose.yml exec api \
-  python manage.py set_server_admin --email naam@voorbeeld.nl
-docker compose --project-directory deploy -f deploy/docker-compose.yml exec api \
-  python manage.py set_server_admin --email naam@voorbeeld.nl --remove
+docker compose exec brievie brievie-manage set_server_admin --email naam@voorbeeld.nl
+docker compose exec brievie brievie-manage set_server_admin --email naam@voorbeeld.nl --remove
 ```
 
 If a server admin forgot their password and nobody else can reset it, choose a new one on
 the server. It asks twice and never takes the password as an argument:
 
 ```sh
-docker compose --project-directory deploy -f deploy/docker-compose.yml exec api \
-  python manage.py reset_password --email naam@voorbeeld.nl
+docker compose exec brievie brievie-manage reset_password --email naam@voorbeeld.nl
 ```
 
 This ends every session and unpairs every phone of that account, and leaves a notice.
@@ -535,10 +486,14 @@ the server. `--kind` is `home` (Thuis: everyone sees all post) or `business`
 starts with that kind's values, as at installation:
 
 ```sh
-docker compose --project-directory deploy -f deploy/docker-compose.yml exec api \
-  python manage.py create_workspace --name "Bakkerij Jansen" --kind business \
-  --admin-email naam@voorbeeld.nl
+docker compose stop brievie
+docker compose run --rm brievie manage create_workspace --name "Bakkerij Jansen" \
+  --kind business --admin-email naam@voorbeeld.nl
+docker compose up -d
 ```
+
+This is a one-off with its own database server, so Brievie is stopped for the moment it takes
+(`brievie-manage` has no `create_workspace`: its list is closed, section 24).
 
 When that address has an account, it becomes the workspace's admin. When it has none,
 the command prints an invitation link for that address, once: send it to the person, who
@@ -548,9 +503,9 @@ The server log gets `workspace_created`.
 ## 18. Sessions, devices and how long they last
 
 - A web session ends after **14 days without use**, and after **90 days** whatever
-  happens. Change that in `deploy/.env` with `BRIEVIE_SESSION_IDLE_DAYS` and
-  `BRIEVIE_SESSION_MAX_DAYS` (whole days, at least 1; the first may not be larger than
-  the second), then run `./brievie start` again. The new limits apply to a session
+  happens. Change that with lines `BRIEVIE_SESSION_IDLE_DAYS` and
+  `BRIEVIE_SESSION_MAX_DAYS` under `environment:` of the compose file (whole days, at least 1;
+  the first may not be larger than the second), then start it again (`docker compose up -d`). The new limits apply to a session
   from its next use.
 - A paired phone stops working **180 days after it was last used** and answers like a
   revoked one: the app asks to pair again. Nobody loses a phone on the day of the update:
@@ -568,12 +523,12 @@ Passwords app on an iPhone). Setting it up gives ten recovery codes, shown once:
 on paper or in a password manager. Paired phones keep working; pairing a new phone then
 needs a sign-in with the code.
 
-- **Require it** for the server admins or for everyone in `deploy/.env` (with only a
-  compose file: in `.env` next to it), then run `./brievie start` again:
+- **Require it** for the server admins or for everyone with two lines under `environment:` of
+  the compose file, then start it again (`docker compose up -d`):
 
-  ```sh
-  BRIEVIE_REQUIRE_SECOND_FACTOR=server_admins   # none (default), server_admins, everyone
-  BRIEVIE_SECOND_FACTOR_GRACE_DAYS=7            # 0-30 days to switch it on
+  ```yaml
+  BRIEVIE_REQUIRE_SECOND_FACTOR: "server_admins"   # none (default), server_admins, everyone
+  BRIEVIE_SECOND_FACTOR_GRACE_DAYS: "7"            # 0-30 days to switch it on
   ```
 
   From then on whoever must have it gets a notice with the last day; after that day,
@@ -588,11 +543,14 @@ needs a sign-in with the code.
   sessies → Tweestapsverificatie wissen** (the same rule as a reset link: a server admin
   for anyone, a workspace admin only for a member of that workspace alone who reads no
   private post there). That ends the member's sessions, by default unpairs their phones,
-  and leaves a notice. A server admin who is locked out clears it on the server:
+  and leaves a notice. A server admin who is locked out clears it on the server, with Brievie
+  stopped (a one-off with its own database server; `brievie-manage` has no
+  `clear_second_factor`, section 24):
 
   ```sh
-  docker compose --project-directory deploy -f deploy/docker-compose.yml exec api \
-    python manage.py clear_second_factor --email naam@voorbeeld.nl
+  docker compose stop brievie
+  docker compose run --rm brievie manage clear_second_factor --email naam@voorbeeld.nl
+  docker compose up -d
   ```
 
   Add `--keep-devices` only when the lost phone had no paired app. The log records it
@@ -644,11 +602,11 @@ export.
 
 An administrator of a workspace can let the AI put letters under persons and labels, and
 confirm them, without a person checking first (the page **AI**, "Automatisch verwerken").
-It is off by default in every workspace. `BRIEVIE_AI_AUTOPILOT_ALLOWED` in `deploy/.env`
+It is off by default in every workspace. `BRIEVIE_AI_AUTOPILOT_ALLOWED` (a line under `environment:`)
 is the server's permission; its default is `true`. Set it to `false` to forbid the autopilot on this
 server: no workspace can switch it on (the API answers 409 `ai_autopilot_forbidden`), and
 the pipeline applies nothing automatically, also where a switch is stored as on. Letters
-then wait for a person, as before. Run `./brievie start` again after changing it.
+then wait for a person, as before. Start the file again (`docker compose up -d`) after changing it.
 It is a setting for the whole server: a single workspace cannot be forbidden yet.
 
 While it is `false`, an administrator still sees a switch that is stored as on and can
@@ -658,188 +616,140 @@ in each workspace first (page **AI**), while the server still forbids the autopi
 
 ## 21. Updating
 
-**`./brievie` ends with the next release.** From 0.6.0 `./brievie start` and `./brievie
-update` say so. Move to the two-container file with `./brievie move` (section 24a). An update
-to a release without `./brievie` is refused before anything changes, with a sentence that
-names `./brievie move`.
+Brievie is published as one image per release, `ghcr.io/stijnvandepol/brievie:X.Y.Z`
+(amd64 and arm64). There is no `latest`: the compose file names the version, and **you update by
+changing that number**. There is no `./brievie` any more (it ended with 0.6.0; 0.7.0 refuses a
+jump from before 0.6.0, below).
 
 ### Versions
 
-Brievie has version numbers (`0.2.0`, `0.3.0`, …), one git tag `vX.Y.Z` per release.
-What changed is in `CHANGELOG.md`, in Dutch. Read it before you update, and the part
-**Voor je bijwerkt** first when a version has one: that is where a release asks
-something of you. `/api/v1/health` shows the version that runs (`server_version`), and
-`deploy/.env` pins it (`BRIEVIE_VERSION`). Nothing updates by itself: an update only
-happens when you type it.
+Brievie has version numbers (`0.6.0`, `0.7.0`, …), one git tag `vX.Y.Z` per release. What
+changed is in `CHANGELOG.md`, in Dutch. Read it before you update, and the part **Voor je
+bijwerkt** first when a version has one: that is where a release asks something of you.
+`/api/v1/health` shows the version that runs (`server_version`). Nothing updates by itself: an
+update only happens when you type it (or when your Docker tool is told to update the stack).
+The server admin's status page names a newer release when there is one. A new PostgreSQL 18
+minor (a security or bug fix) reaches you only as a new Brievie version, because PostgreSQL is
+in the image; the release notes say "PostgreSQL 18.N: security and bug fixes".
 
-### One command
+### How an update goes
 
-```sh
-./brievie update          # to the newest version
-./brievie update 0.3.0    # to that version
-```
+Change the version in the `image:` line and start again (`docker compose up -d`, or update the
+stack in your Docker tool). Before anything changes, Brievie checks: no **step back** and no
+data of a newer version, no jump past `min_upgrade_from` ("Werk eerst bij naar ..."), the same
+PostgreSQL major version, a compose file this image accepts, and enough free space. Then it
+makes the database read-only for every other session, the keeper makes the back-up
+`pre-update-<version>` (to your folder at `/backup`, or without one to the volume
+`update-backup`), restic reads part of it back, and only then the migrations run, the version
+is recorded and the database is writable again. Brievie is away from the freeze until the
+migrations are done: for as long as the back-up and the migration take. On a NAS with a large
+archive that can be many minutes; the container shows "starting" meanwhile (section 22).
 
-It asks you to type `BIJWERKEN` before it stops anything (from a script: set
-`BRIEVIE_UPDATE_CONFIRM=BIJWERKEN`; piped input never counts). In this order, stopping at
-the first problem with a sentence that says what to type:
-
-1. **Check.** The version you typed, your folder (no local changes, no commits of your
-   own), that Brievie runs, the versions on GitHub (`git fetch`), whether this jump is
-   allowed, and free disk space. Nothing has changed yet; every refusal ends with
-   "Er is niets veranderd."
-2. **Build** the new version from its tag. Brievie keeps running meanwhile.
-3. **Stop** the web interface, the API and the worker.
-4. **Back up** (below), then stop the back-up service.
-5. **Switch** the folder to the new version, update the database, start, and check that
-   the new version answers.
-6. **Record** the update: `./brievie status` shows "Laatst bijgewerkt".
-
-Brievie is away from step 3 until step 5 is done: for as long as the back-up and the
-database update take. After the first back-up, restic only sends what is new, so that
-is usually short.
-
-### The back-up before an update
-
-- **With a back-up destination** (section 4), the update makes a safety back-up there,
-  named `pre-update-<version>`, kept 30 days like the safety back-up of a restore.
+- **With a back-up destination** (section 4), the safety back-up is made there, named
+  `pre-update-<version>`, kept 30 days.
 - **Without one**, it makes an **emergency copy** (noodback-up) in the Docker volume
   `<project>_update-backup` (`brievie_update-backup` for a default install). It holds only
   the newest one (each update replaces it), takes about as much space as one compressed
   copy of your data, and **lies on the same machine**: it is a way back from a failed
-  update, not a back-up. It does not count in `./brievie status`. To free the space,
-  remove it when no update is unfinished: `docker volume rm brievie_update-backup`.
-  `docker compose down -v` (or `--volumes`) removes it too, together with all your data.
-- The safety back-up on a destination is kept 30 days. After that, the way back from
-  that update is an ordinary back-up of before it, if you have one.
+  update, not a back-up. To free the space, remove it when no update is unfinished:
+  `docker volume rm brievie_update-backup`. `docker compose down -v` (or `--volumes`)
+  removes it too, together with all your data.
 
-### A jump that is refused
+### A refusal changes nothing
 
-Each release says from which version it can be reached (`deploy/release.json`). When
-your version is too old for a direct jump, the update names the version to go to first,
-for example "Werk eerst bij naar 0.3.1: ./brievie update 0.3.1". Going back to an older
-version is never an update; the way back is a restore (below).
+**A refused update changes nothing, and the container stays up without services.** It does not
+restart again and again: it stays up, idle and *unhealthy*, nothing answers (the iPhone sees
+that the server cannot be reached), and `docker compose logs brievie` has the reason as one
+Dutch sentence. Put the old version number back and start again: the same server comes back.
+A refusal never leaves a PostgreSQL process running. The refusals, by the word that the health
+check and the status file show (`refused:<word>`):
+
+| Word | What it means | What to do |
+| --- | --- | --- |
+| `jump_too_large` | the version you came from is older than `min_upgrade_from` (0.7.0: 0.6.0) | the sentence names the version to go to first; update to that one, then again |
+| `compose_too_old_one` | the file is one this image does not accept: the 0.6.0 file with only the number raised, or the nine-service file | take the file of section 24 and carry your values over (section 24a) |
+| `data_without_keys` | there are data but no keys in the vault (a `./brievie` install, or a lost `secrets` volume) | section 24a, "From a `./brievie` install", or `import-keys` with the key of your recovery sheet |
+| `adopt_needed` | data without a recorded version | add `BRIEVIE_ADOPT_VERSION: "<the version that ran>"` (below) |
+| `pgdata_read_only` | `pgdata` is mounted read-only (a kept `:ro` of the 0.6.0 file) | remove the `:ro` |
+| `pgdata_layout_unknown`, `postgres_major_differs` | the database is not at `18/docker`, or is another major version | not supported by 0.7.0; restore a back-up onto a new installation |
+| `pgdata_owner_differs` | `pgdata` does not belong to uid 999 with mode `0700` | Brievie never takes over a directory that is someone else's; look at who changed it |
+| `database_missing` | `pgdata` is empty but Brievie's data exist: letters in `documents`, or the marker `database-initialised` in `backup-config` (written by the `initdb` of a start, or by the first start that claims a database it found, after the checks and the back-up; never by a refused start). Another project name or a removed `pgdata` volume looks like this | find the right volume; only `restore_install` may make a new database next to existing data |
+| `database_in_use` | another Brievie server (or a one-off) uses the data | stop it first |
+| `old_database_running` | the `postgres` container of the 0.6.0 file still runs | `docker compose up -d --remove-orphans`, or remove that container in your Docker tool |
+| `external_database_unsupported` | `BRIEVIE_DATABASE_URL` is set | remove it: an external database is not supported in 0.7.0 |
+| `locale_missing` | a database was made with a locale the image lacks | restore a back-up onto a new installation |
+
+Every refusal comes with its own Dutch sentence in the log; the word is the same.
+
+**An update that was interrupted** (a power cut, `docker compose stop`): if it stopped during
+the back-up, no migration ran: start again, or put the old version number back (that also makes
+the database writable again). If it stopped while migrating, the next start finishes the update
+on its own back-up `pre-update-<version>`.
 
 ### When an update fails: the way back
 
-Before step 5 nothing changed: the old version is started again and you see "Er is
-niets bijgewerkt". If the database update, the start or the check of the new version
-fails, Brievie stays stopped and prints the way back, for example:
+**A failure after a migration began** leaves the database read-only and prints the way back in
+the log. Put the old version number in the file, then type, one by one (these are the commands
+`brievie` prints; a test keeps them equal):
 
 ```
-Het bijwerken naar versie 0.3.0 is niet gelukt. Brievie is gestopt.
-Terug naar versie 0.2.0 (houd je herstelblad bij de hand):
-  git checkout v0.2.0
-  ./brievie restore pre-update-0.3.0 --replace --skip-safety-backup
-Of probeer het opnieuw: ./brievie update 0.3.0
+docker compose stop brievie
+docker compose run --rm brievie restore_install pre-update-<version> --replace
+docker compose up -d
 ```
 
-Type those two lines. The restore asks for the master key from your recovery sheet and
-for `WISSEN`, as every restore over a running server does (section 7). Without a
-destination it finds the emergency copy by itself; with one it asks where the back-up
-is. Migrations are never reversed: the way back is always the back-up from before the
-update. Anything that arrived after it is not in it, which is why the update stops
-Brievie before it backs up.
+`up -d`, not `start`. Without a back-up folder or a remote address of your own the restore reads
+the emergency back-up in the volume `update-backup` by itself. Migrations are never reversed:
+the way back is always the back-up from before the update. Anything that arrived after it is
+not in it, which is why the update freezes the database before it backs up. The first
+update from 0.6.0 has a longer way back (section 24a, "The way back").
 
-### An update that was interrupted
+**A first start that was stopped while it migrated** leaves data without a recorded version. The
+next start refuses: "Er zijn gegevens, maar niet vastgelegd welke versie erbij hoort." As that
+sentence says: when the version in the image line is the one that ran, add
+`BRIEVIE_ADOPT_VERSION: "<that version>"` under `environment:` and start again. As with every
+adoption, Brievie makes the back-up `pre-adopt-<version>` before it changes anything. The line
+may go after the first good start. This case is not proven in CI.
 
-A closed terminal or a power cut during an update leaves `deploy/.update/in-progress`.
-`./brievie status` then says what to type. Only when the update stopped before the
-switch, with the folder exactly as it was, did nothing change: `./brievie start` (or the
-next `./brievie update`) starts the old version again. In every other case (the folder
-was switched, files are half switched, or the database update began, even if you put the
-folder back by hand) `./brievie start`, `status`, `backup`, `sweep --delete` and
-`recovery-sheet` refuse and print the way back, until you either finish the update with
-`./brievie update` (without a version, or with the same one; a database update can
-safely run again) or take the way back. A restore while an update is unfinished only
-takes that update's own back-up, after `git checkout` of the old version. When files
-were half switched, the way back says `git checkout --force`: the update only starts on
-a folder without changes of your own, so that discards nothing of yours. As a second
-guard, `./brievie start` refuses code that is older than its database (the database has
-steps the code does not know). On a development machine this also happens when you switch
-to an older branch after a newer one migrated the database: switch back, or start that
-branch on a database of its own (another `COMPOSE_PROJECT_NAME`).
+### Not (yet) done by an update
 
-If the terminal closes during an update (an SSH connection that drops), the update goes
-on as far as it can and writes the rest to `deploy/.brievie-last.log`; read that file,
-or `./brievie status`, when you are back. Over SSH, run a long update inside `tmux` or
-`screen` so a dropped connection does not interrupt it. If the machine stops or
-`./brievie` is killed, the next `./brievie` sees that the one holding the lock no longer
-runs and takes it over (it says so). On Linux a restart of the machine counts too; on a
-Mac only a process that is gone does (after a restart the old process number may belong to
-another program: then the lock waits for the twelve hours or `JA`, as an older lock
-without that information always does).
-
-After the way back, the folder is on a tag, not on a branch (git calls it a "detached
-HEAD"). That is fine: `./brievie update` works from there.
-
-If the recovery sheet is lost, the master key is also in `deploy/.env`
-(`BRIEVIE_MASTER_KEY`) as long as this machine still has it.
-
-### Not (yet) done by `./brievie update`
-
-- **A new PostgreSQL major version.** A release that moves to one says so in
-  "Voor je bijwerkt"; `./brievie update` refuses it until the dump-and-load path exists.
-- **An installation from before versions** (it reports 0.1.0) moves once by hand:
-
-  ```sh
-  git fetch --tags
-  git checkout v0.2.0
-  ./brievie start
-  ```
-
-  After that, `./brievie update` works.
-- **Your own image** (`BRIEVIE_IMAGE` in `deploy/.env`): update by hand.
-- **Images from the registry.** From 0.6.0 each release is published as
-  `ghcr.io/stijnvandepol/brievie:<version>` (the two-container file of section 24) and,
-  for this one release, `brievie-backend:<version>` and `brievie-proxy:<version>` (the
-  nine-service file), for amd64 and arm64. A `./brievie` installation still builds its
-  image from the tag; an installation with only a compose file uses the published images
-  and updates by changing the version number. They can run on the same volumes, never at
-  the same time.
+- **A new PostgreSQL major version.** A release that moves to one says so in "Voor je bijwerkt";
+  until the upgrade path exists (a later release) the start refuses it (`postgres_major_differs`).
+- **Your own image:** update by hand.
+- **From before 0.6.0.** 0.5.x in any form first goes to 0.6.0 (its documented move, in the
+  0.6.0 release), then to 0.7.0.
 
 ### On a NAS
 
-- PostgreSQL is not published on the machine any more (port 5432 is usually taken by the
-  NAS's own database). A developer who runs `make test` against an installation started
-  with `./brievie` sets `BRIEVIE_PUBLISH_POSTGRES=true` in `deploy/.env` and runs
-  `./brievie start` once.
-- Choosing other HTTP and HTTPS ports (`BRIEVIE_HTTP_PORT`, `BRIEVIE_HTTPS_PORT`) is needed
-  on almost every NAS; an update keeps them. Having the installer ask for them is not
-  done yet.
+- PostgreSQL is not published on the machine at all: it has no network port, only a unix socket
+  inside the container.
+- The https port is 8443 in the file; a NAS that uses 443 itself needs no change. There is no
+  http port in the file. **Niet getest** on a Synology.
 - The documents live in Docker volumes (section 11); an update does not move them.
 
 ### Not verified yet
 
-Proven on GitHub's Linux runners by the CI job `update` (green on pull request 23: an
-update, a failing update, and the printed way back typed literally, after which the pages,
-the paired device and the certificate authority were back) and with a fake Docker in the
-test suite (the interruptions, a dropped terminal, the lock). Not yet proven:
-an update on a real NAS or Raspberry Pi (building takes long there, and needs about
-4 GB free), an update interrupted by a power cut on real hardware, an update with a
-remote destination, and two releases in a row over months.
+Proven on GitHub's Linux runners by the `one-*` jobs (section 24, "Not verified yet"): an update
+to a next version, refusals that change nothing and come back with the old number, a failing
+migration and the printed way back typed literally. Not yet proven: an update on a real NAS or
+Raspberry Pi (a large archive makes the back-up long), an update interrupted by a power cut on
+real hardware, an update with a remote destination, and two releases in a row over months.
 
-## 22. When Docker is slow or seems stuck
+## 22. A container that is slow or seems stuck
 
-**`./brievie start` (or `update`, or `restore`) prints "Docker is al 10 minuten bezig
-zonder klaar te zijn" and nothing else happens.** `./brievie` waits for Docker and never
-stops it by itself; after ten minutes it says so once. The usual cause is Docker, not
-Brievie: on a Mac with Docker Desktop the credential helper (`docker-credential-desktop`)
-can stop answering when Docker looks up the base image, and the build then waits without
-end. What to do:
-
-1. Press Ctrl-C. During `./brievie start` nothing is lost; during `./brievie update` the
-   build happens before Brievie is stopped, so Brievie keeps running.
-2. Restart Docker Desktop (or sign out and in again in Docker Desktop), or run
-   `docker pull python:3.13-slim` to see whether Docker itself answers.
-3. Type the command again.
-
-`BRIEVIE_SLOW_SECONDS` sets after how many seconds the line appears (default 600).
-
-**Every `./brievie start` restarted all services, although nothing changed.** That was a
-build attestation with the build time in it, which gave every build a new image id with
-Docker's containerd image store. `./brievie` now builds without the default attestation
-(`BUILDX_NO_DEFAULT_ATTESTATIONS=1`), so a start without changes leaves the services
-running. If you build with `docker compose build` yourself, set that variable too.
+- **"starting" for a long time.** The health check allows ten minutes of starting before it
+  says "unhealthy", and says "healthy" at once when Brievie is ready. A first start, or an update
+  with the emergency back-up of a large archive on a NAS disk, takes minutes. Read
+  `docker compose logs brievie`: it says what the container does.
+- **"unhealthy", nothing answers.** A refusal (section 21): the log has the reason as one Dutch
+  sentence, the container is idle and changes nothing. Fix the cause or put the old version back.
+- **`docker compose stop` takes a minute and more.** On purpose: the worker finishes its job,
+  the keeper its back-up, and PostgreSQL gets a clean (fast) shutdown, which writes a checkpoint
+  on a slow disk. The file says `stop_grace_period: 100s`; keep that line. A stop that Docker
+  cuts short is a crash for PostgreSQL: the next start recovers, and no committed letter is
+  lost.
+- **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
+  shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 
 ## 23. The trash, and what "definitief verwijderen" means for back-ups
 
@@ -866,160 +776,141 @@ stays hidden and is tried again every hour; the worker's log names its id.
 
 ## 24. Installing with only a compose file
 
-From 0.6.0 Brievie is **two containers**: `brievie` (the api, the worker, the back-ups, the
-scan folder and Caddy, each as its own Linux user) and the stock `postgres:18`. One file, no
-git checkout, no script: paste it into your Docker tool, or save it as `docker-compose.yml`
-and type `docker compose up -d`. The file is `deploy/brievie/docker-compose.yml` at the tag of
-the release (`v0.6.0` and later), shown in full below. It pulls one image of Brievie,
-`ghcr.io/stijnvandepol/brievie`, for `amd64` and `arm64`, published with every release from
-0.6.0 on as `brievie:X.Y.Z`. There is no `latest` tag: the file always names the version.
+From 0.7.0 Brievie is **one container**: the `brievie` image runs the api, the worker, the
+back-ups, the scan folder, Caddy **and PostgreSQL 18**, each as its own Linux user. One file, no
+git checkout, no script: paste it into your Docker tool, or save it as `docker-compose.yml` and
+type `docker compose up -d`. The file is `deploy/brievie/docker-compose.yml` at the tag of the
+release, shown in full below. It pulls one image of Brievie, `ghcr.io/stijnvandepol/brievie`,
+for `amd64` and `arm64`, published with every release as `brievie:X.Y.Z`. There is no `latest`
+tag: the file always names the version.
 
-Every release (from `v0.6.0`) also attaches this file as `brievie-compose.yml`: one download
-from the release page on GitHub, already on that release's version, without a checkout. Save
-it as `docker-compose.yml` (or start it with `docker compose -f brievie-compose.yml up -d`).
+Every release also attaches this file as `brievie-compose.yml`: one download from the release
+page on GitHub, already on that release's version, without a checkout. Save it as
+`docker-compose.yml` (or start it with `docker compose -f brievie-compose.yml up -d`).
 
 Needs: Docker with Compose v2 (the file is tested on 2.20.2 and on the version of a GitHub
 runner), about 4 GB free, and a fixed name or IP address for the server. One server per Docker
-host: the project is called `brievie`, as with `./brievie`; never start two forms at once on
-the same volumes.
+host: the project is called `brievie`; never start two Brievie files on the same volumes.
 
 Portainer (Stacks, Add stack, Web editor), Synology Container Manager (Project, Create, paste
 the file) and Unraid's Compose plugin should take the file as it is. **Niet getest:** nobody
 has tried them yet ("Not verified yet" below).
 
-An existing installation moves to this file in section 24a. The nine-service file of 0.5.0
-(`deploy/compose/docker-compose.yml`) still works for this one release; it is described at the
-end of this section and goes in the next release.
+An installation of 0.6.0 moves to this file in section 24a. The nine-service file of 0.5.0, the
+`./brievie` wrapper and the two containers of 0.6.0 are gone from 0.7.0; their data move over
+(section 24a), the old files do not run with this image.
 
 ### The file
 
 ```yaml
-# Brievie. Paste this file, change the lines marked  <--  and start it.
-# No secret is in this file: Brievie makes its keys on the first start.
 name: brievie
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.6.0 # <-- the version; change it only to update
+    image: ghcr.io/stijnvandepol/brievie:0.6.0
     restart: unless-stopped
-    stop_grace_period: 70s # the services get a minute to stop
+    stop_grace_period: 100s
     environment:
-      BRIEVIE_HOSTNAME: verander-mij.local # <-- the name or IP address your iPhone uses
-      BRIEVIE_HTTPS_PORT: "443" # <-- the left number of the second port below
-      BRIEVIE_SCAN_GID: "100" # <-- only with a scan folder: the group that may use it
-      BRIEVIE_COMPOSE_REVISION: "2"
-    ports: ["80:8080", "443:8443"] # <-- on a Synology: "8080:8080", "8443:8443"
-    volumes:
-      - secrets:/vault
-      - secrets-postgres:/out/postgres
-      - documents:/data/documents
-      - backup-config:/data/backup-config
-      - caddy-data:/caddy-data
-      - caddy-authority:/data/authority
-      - update-backup:/update-backup
-      - pgdata:/var/lib/postgresql:ro # only read: so Brievie sees a database
-      # - /volume1/brievie-backup:/backup # <-- your back-up folder (owner uid 10001)
-      # - /volume1/scans/brievie:/scan # <-- your scan folder
-    networks: [default, db]
+      BRIEVIE_HOSTNAME: verander-mij.local
+      BRIEVIE_HTTPS_PORT: "8443"
+      BRIEVIE_COMPOSE_REVISION: "3"
+    ports: ["8443:8443"]
+    volumes: ["secrets:/vault", "pgdata:/var/lib/postgresql", "documents:/data/documents",
+      "backup-config:/data/backup-config", "caddy-data:/caddy-data",
+      "caddy-authority:/data/authority", "update-backup:/update-backup"]
     read_only: true
     tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
     cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, SETPCAP]
     security_opt: ["no-new-privileges:true"]
     logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
-  postgres:
-    image: postgres:18
-    restart: unless-stopped
-    environment: { POSTGRES_PASSWORD_FILE: /run/brievie/postgres_password }
-    volumes: ["pgdata:/var/lib/postgresql", "secrets-postgres:/run/brievie:ro"]
-    networks: [db]
-    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
-networks: { db: { internal: true } }
-volumes: { pgdata: {}, documents: {}, secrets: {}, secrets-postgres: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {} }
+volumes: { secrets: {}, pgdata: {}, documents: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {} }
 ```
+
+The file has no comments and no `${...}`: a pasted stack has no `.env` next to it. Everything
+below explains its lines.
 
 ### What you change
 
-Only the lines marked `<--`:
-
-- **The version** in the `image:` line. Change it only to update (below).
+- **The version** in the `image:` line. Change it only to update (section 21).
 - **`BRIEVIE_HOSTNAME`**: the name or IP address your iPhone uses for the server. The example
   name `verander-mij.local` is refused on purpose.
-- **The ports.** Inside the container Brievie listens on 8080 (http) and 8443 (https); the left
-  numbers are the ports of your machine. When 80 and 443 are taken, use for example
-  `["8080:8080", "8443:8443"]` and set `BRIEVIE_HTTPS_PORT` to the left number of the second
-  port: it becomes part of the address in the QR code.
-- A Synology uses 80 and 443 itself: there the ports are `"8080:8080", "8443:8443"` and
-  `BRIEVIE_HTTPS_PORT` is `"8443"`. **Niet getest** on a Synology.
-- **A back-up folder** (optional, advised): remove the `#` before the line with `/backup` and
-  put your folder on the left. The folder's owner must be uid 10001, as with `./brievie`
-  (section 4).
-- **A scan folder** (optional, section 11b): remove the `#` before the line with `/scan` and put
-  your folder on the left. `BRIEVIE_SCAN_GID` is the group that may use it (`100` is the group
-  `users`). Only the `intake` process gets that group; the api, the worker and Caddy cannot read
-  the folder unless it is open to everyone.
-- On a Synology the back-up folder is a shared folder with write permission for uid 10001, and
-  the scan folder one for the group `users`. **Niet getest** on a Synology.
+- **The port.** Inside the container Brievie listens on 8443 (https); the left number of the
+  `ports` line is the port of your machine, and `BRIEVIE_HTTPS_PORT` is **the same number**:
+  it becomes part of the address in the QR code. Change both together, for example to
+  `["9443:8443"]` and `"9443"`. A Synology keeps 80 and 443 for itself; 8443 is free there
+  (**Niet getest** on a Synology). There is **no http port**: `http://<name>` gets no answer, use
+  `https://<name>:8443`.
+- **A back-up folder** (optional, advised): add one quoted item to the `volumes` list, for
+  example `"/volume1/brievie-backup:/backup"` (the folder on the left is yours; its owner must be
+  uid 10001, section 4). On a Synology it is a shared folder with write permission for uid 10001
+  (**Niet getest**).
+- **A scan folder** (optional, section 11b): add `"/volume1/scans/brievie:/scan"` to the
+  `volumes` list. The group that may use it is `100` (`users`); another group goes in a line
+  `BRIEVIE_SCAN_GID: "<gid>"` under `environment:`. Only the `intake` process gets that group;
+  the api, the worker and Caddy cannot read the folder unless it is open to everyone. On a
+  Synology it is a shared folder for the group `users` (**Niet getest**).
+- Do not change `BRIEVIE_COMPOSE_REVISION`: it says which form of the file this is, and Brievie
+  refuses a file of another form (section 21).
 
 Every other setting (section 4, section 25 and its table of variables: `BRIEVIE_PUBLIC_HOSTNAME`,
-`BRIEVIE_TRUSTED_PROXIES`, `BRIEVIE_BACKUP_REPOSITORY`, `BRIEVIE_SETUP_TOKEN`, ...) still works:
-add it as a line under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME:
-"brievie.example.nl"`. The file has no `${...}`: a pasted stack has no `.env` next to it. What
-`./brievie` and the nine-service file set as a folder or port variable (`BRIEVIE_BACKUP_DIR`,
-`BRIEVIE_SCAN_DIR`, `BRIEVIE_BACKUP_SECRETS_DIR`, `BRIEVIE_HTTP_PORT`) is a mount or a port line
-here.
+`BRIEVIE_TRUSTED_PROXIES`, `BRIEVIE_BACKUP_REPOSITORY`, `BRIEVIE_SETUP_TOKEN`, ...) works as a line
+under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"`.
 
 ### First start
 
-1. Paste or save the file, change the marked lines, start it (Deploy, Create or
+1. Paste or save the file, change what you need, start it (Deploy, Create or
    `docker compose up -d`).
-2. Wait a minute. On the very first start PostgreSQL stops and starts again a few times: it
-   waits for its password file, which `brievie` writes in its first second. That is expected.
-3. Open `https://<your name>` (with another https port: `https://<your name>:<port>`). The
-   certificate warning is expected (README, "The private certificate"). The installation code
-   is printed once in the log: `docker compose logs brievie` (in your Docker tool: the log of
-   the container `brievie`). Or set your own `BRIEVIE_SETUP_TOKEN` (16 characters or more)
-   under `environment:` before the first start.
+2. Wait a minute. The first start makes the keys and the database.
+3. Open `https://<your name>:8443`. The certificate warning is expected (README, "The private
+   certificate"). The installation code is printed once in the log: `docker compose logs
+   brievie` (in your Docker tool: the log of the container `brievie`). Or set your own
+   `BRIEVIE_SETUP_TOKEN` (16 characters or more) under `environment:` before the first start.
+   Lost the code before you set up? Set that variable (it wins over the stored one) and start
+   again, or stop Brievie and make a new code:
+   `docker compose run --rm brievie manage prepare_setup_token --new`, then read it in the log
+   of that command.
 4. Set up the account, then **Account, Herstelblad**: download the recovery sheet, print it,
    keep it off the server (section 3). On the first start Brievie made the master key itself
    and keeps it in the Docker volume `secrets`; the sheet is the only other copy.
 5. Pair the iPhone (Apparaten), and set up a back-up (below).
 
 What happens at every start, before any service runs. A first step as root (`entry`) checks
-that the file is one this image accepts (`BRIEVIE_COMPOSE_REVISION`), makes the keys on the
-first start (in a step that cannot open a network connection) and gives each process a copy
-of only its own keys, in memory (`/run/brievie/keys/<process>`, gone when the container stops).
-The vault, the volume `secrets`, can be read by root only. The keeper (back-ups) has no master
-key; the api has no superuser or owner password; the `parser`, which reads every file a
-stranger sends (an upload, a scan), has no key at all and cannot open a network connection.
-Then the checks of an update run (below), the volumes get their owners, and only then the
-migrations and the services start. Each service runs as its own Linux user without
-capabilities, on a read-only root file system; the api listens on no network port, only Caddy
-can reach it. No secret is in the compose file, in `docker compose config`, in
-`docker inspect`, in a log or in a process list (the CI job `two-stack` checks it).
+that the file is one this image accepts (`BRIEVIE_COMPOSE_REVISION`), judges the database
+volume without starting PostgreSQL (a refusal here changes nothing), makes the keys on the
+first start (in a step that cannot open a network connection) and gives each process a copy of
+only its own keys, in memory (`/run/brievie/keys/<process>`, gone when the container stops).
+The vault, the volume `secrets`, can be read by root only. Then it starts PostgreSQL for the
+checks of an update (section 21), the back-up and the owners of the volumes, stops it again, and
+only then the supervisor starts the services. Each service runs as its own Linux user without
+capabilities, on a read-only root file system. PostgreSQL has no network port: only a unix
+socket that the processes with a database role can open, each connecting as its own role. The
+keeper (back-ups) has no master key; the api has no owner role; the `parser`, which reads every
+file a stranger sends (an upload, a scan), has no key at all and cannot open a network
+connection. No secret is in the compose file, in `docker compose config`, in `docker inspect`,
+in a log or in a process list (the CI job `one-stack` checks it).
 
 ### Ports, volumes, variables
 
 | Port inside the container | What |
 | --- | --- |
-| 8080 | forwards to https |
-| 8443 | the app, the web interface and the iPhone (PostgreSQL is never published) |
+| 8443 | the app, the web interface and the iPhone; Caddy's http listener (8080 inside) only redirects and is not published |
 
-Volumes: `pgdata` (the database; `brievie` mounts it read-only, only to see whether a database
-exists), `documents` (sealed pages), `secrets` (the vault with the keys; keep the master key on
-the recovery sheet too), `secrets-postgres` (only PostgreSQL's password), `backup-config`
-(back-up settings and the installation id), `caddy-data` (the certificate authority the iPhone
-trusts: **never remove it**), `caddy-authority` (a copy of its public part) and `update-backup`
-(the back-up before an update when you have no back-up folder). `docker compose down` keeps
-them; **`down -v` removes all of it**.
+Volumes: `secrets` (the vault with the keys; keep the master key on the recovery sheet too),
+`pgdata` (the database, written by PostgreSQL only, owner uid 999), `documents` (sealed pages),
+`backup-config` (back-up settings and the installation id), `caddy-data` (the certificate
+authority the iPhone trusts: **never remove it**), `caddy-authority` (a copy of its public part)
+and `update-backup` (the back-up before an update when you have no back-up folder).
+`docker compose down` keeps them; **`down -v` removes all of it**. A volume `secrets-postgres` of
+0.6.0 is not used any more (section 24a, step 5).
 
 The two secrets of a remote back-up, `BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY` and
 `BRIEVIE_BACKUP_REST_PASSWORD`, work as lines under `environment:`. Only the keeper process gets
 them, but anyone who may use your Docker tool or `docker inspect` can read them. As files: put
 each in a folder on the host (mode 0400, owner uid 10001), mount that folder read-only, for
-example `- /volume1/brievie-secrets:/run/backup-secrets:ro`, and set
+example `"/volume1/brievie-secrets:/run/backup-secrets:ro"`, and set
 `BRIEVIE_BACKUP_REST_PASSWORD_FILE: /run/backup-secrets/<file name>` (or
-`BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY_FILE`). This form is not yet proven in CI with the
-two-container file. The access key id and the REST user name are no secrets.
+`BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY_FILE`). This form is not yet proven in CI with this
+file. The access key id and the REST user name are no secrets.
 
 ### Back-ups without a terminal
 
@@ -1027,58 +918,40 @@ Mount a back-up folder at `/backup` (owner uid 10001, on another disk than the d
 `BRIEVIE_BACKUP_AUTO_INIT: "true"` under `environment:`: the next start prepares an empty folder
 once (never one that holds anything, never one on the same disk). For a remote place set
 `BRIEVIE_BACKUP_REPOSITORY` (and its user name and password) and run once
-`docker compose run --rm brievie manage backup_init`. From then on the keeper backs up every
+`docker compose exec brievie brievie-manage backup_init`. From then on the keeper backs up every
 night, and a server admin sees the state and asks for a back-up under Account, Back-up.
+
+### Commands on a running server
+
+`docker compose exec brievie brievie-manage <command> ...` runs a management command inside the
+running container, as the process whose rights it needs and with no capability. It refuses
+before the server is `ready` (`brievie_not_ready`) and refuses every command that is not on this
+closed list (`command_not_listed`). The container's log gets one line per call (the command, the
+process and the exit code, never an argument). In Container Manager use the container's Terminal
+tab with the command `brievie-manage ...` (**Niet getest**).
+
+| Command | Runs as | What it does |
+| --- | --- | --- |
+| `brievie-manage reset_password --email <address>` | `api` | a new password for an account (asks twice), ends every session and unpairs every phone |
+| `brievie-manage set_server_admin --email <address> [--remove]` | `api` | appoints or removes a server admin |
+| `brievie-manage configure_ai --workspace <id> --mode off\|external\|local` | `api` | the AI of a workspace (README, "AI") |
+| `brievie-manage backup_init [--allow-same-disk]` | `keeper` | prepares the back-up destination once |
+| `brievie-manage backup_status [--list]` | `keeper` | the back-up state; the back-ups on the destination |
+| `brievie-manage sweep_storage [--delete]` | `keeper` | lists or removes loose document files (section 9) |
+
+Whatever else you need runs as a one-off with Brievie stopped (below).
 
 ### Updating
 
-Change the version in the `image:` line and start again (`docker compose up -d`, or update the
-stack in your Docker tool). Before anything changes, Brievie checks what `./brievie update`
-checks: no **step back** and no data of a newer version, no jump past `min_upgrade_from`
-("Werk eerst bij naar ..."), the same PostgreSQL major version, a compose file this image
-accepts, and enough free space. Then it makes the database read-only for every other session,
-the keeper makes the back-up `pre-update-<version>` (to your folder at `/backup`, or without
-one to the volume `update-backup`), restic reads part of it back, and only then the migrations
-run, the version is recorded and the database is writable again.
-
-**A refused update changes nothing, and the container stays up without services.** It does not
-restart again and again: it stays up, idle and *unhealthy*, nothing answers (the iPhone sees
-that the server cannot be reached), and `docker compose logs brievie` has the reason as one
-Dutch sentence. Put the old version number back and start again: the same server comes back.
-A file of the wrong form (for example the nine-service file with this image: "Dit
-compose-bestand is te oud") is refused the same way, before a key is made or a file changes
-owner.
-
-**An update that was interrupted** (a power cut, `docker compose stop`): if it stopped during
-the back-up, no migration ran: start again, or put the old version number back (that also makes
-the database writable again). If it stopped while migrating, the next start finishes the update
-on its own back-up `pre-update-<version>`.
-
-**A failure after a migration began** leaves the database read-only and prints the way back in
-the log. Put the old version number in the file, then type, one by one (these are the commands
-`brievie` prints; a test keeps them equal):
-
-```
-docker compose stop brievie
-docker compose run --rm brievie restore_install pre-update-<version> --replace
-docker compose up -d
-```
-
-`up -d`, not `start`. Without a back-up folder or a remote address of your own the restore reads
-the emergency back-up in the volume `update-backup` by itself.
-
-**A first start that was stopped while it migrated** leaves data without a recorded version. The
-next start refuses: "Er zijn gegevens, maar niet vastgelegd welke versie erbij hoort." As that
-sentence says: when the version in the image line is the one that ran, add
-`BRIEVIE_ADOPT_VERSION: "<that version>"` under `environment:` and start again. As with every
-adoption, Brievie makes the back-up `pre-adopt-<version>` before it changes anything. The line
-may go after the first good start. This case is not proven in CI.
+Change the version in the `image:` line and start again; the checks, the back-up before the
+update, the refusals and the way back are in section 21.
 
 ### Restoring
 
-Restoring needs a terminal on the machine. The restore runs as a one-off in the same image and
-refuses while `brievie` still runs (it holds a database session). It opens the back-up with the
-master key in the vault. Back-up folder mounted at `/backup`, one by one:
+Restoring needs a terminal on the machine. The restore runs as a one-off in the same image, with
+its own PostgreSQL, and refuses while `brievie` still runs (it takes the same lock as the
+service). It opens the back-up with the master key in the vault. Back-up folder mounted at
+`/backup`, one by one:
 
 ```
 docker compose stop brievie
@@ -1092,29 +965,34 @@ one. It makes no safety back-up of what it replaces: make a back-up first if the
 anything.
 
 **On a new machine** put the key of your recovery sheet in the vault first. Write a file
-`key.env` with the line `BRIEVIE_MASTER_KEY=<the 64 characters, without spaces>`, and, before
-the first `up`:
+`key.env` with the line `BRIEVIE_MASTER_KEY=<the 64 characters, without spaces>`. **Does your
+sheet also show a separate back-up password** (section 5)? Add the line
+`BRIEVIE_BACKUP_PASSWORD=<that password>` to the same `key.env` **now**, before the import: the
+import fills every secret that is missing in the vault, and without that line it derives the
+back-up password from the master key. A password put in place afterwards (in the compose file
+too) is ignored, because the vault already holds one, and the restore then stops at the start
+with a wrong password and writes nothing. Then, before the first `up`:
 
 ```
 docker compose run --rm --no-deps -v "$PWD/key.env:/import/env:ro" brievie import-keys /import/env
-docker compose up -d postgres
 ```
 
-Then the three lines above, and remove `key.env`. **If you started the stack before importing
-the key** (the first `up` made new keys and an empty database; the import then stops with "niet
-gelijk aan de sleutel in de kluis"), start over. This is safe only while this machine holds
-nothing you want to keep: nobody has set up Brievie here and the back-up folder is not one of
-these volumes. Then `docker compose down`, and remove the volumes `brievie_secrets`,
-`brievie_secrets-postgres`, `brievie_pgdata`, `brievie_documents` and `brievie_backup-config`
-with `docker volume rm` (check the names with `docker volume ls`). Never remove
-`brievie_caddy-data` once phones are paired.
+Then the three lines above (on an empty `pgdata` the restore makes the database itself), and
+remove `key.env`. **If you started the stack before importing the key** (the first `up` made new
+keys and an empty database; the import then stops with "niet gelijk aan de sleutel in de
+kluis"), start over. This is safe only while this machine holds nothing you want to keep:
+nobody has set up Brievie here and the back-up folder is not one of these volumes. Then
+`docker compose down`, and remove the volumes `brievie_secrets`, `brievie_pgdata`,
+`brievie_documents` and `brievie_backup-config` with `docker volume rm` (check the names with
+`docker volume ls`). Never remove `brievie_caddy-data` once phones are paired.
 
-**Other one-off commands.** `docker compose run --rm brievie <command>` knows four commands and
+**Other one-off commands.** `docker compose run --rm brievie <command>` knows five commands and
 refuses every other one: `restore_install`, `import-keys <file>`, `manage <command>` (any
-management command, for example `manage set_server_admin --email <address>`,
-`manage reset_password --email <address>` or `manage sweep_storage --delete`) and
-`ownership [--legacy]` (section 24a). They run as root, start no service, and give the volumes
-their owners again afterwards.
+management command, for example `manage create_workspace ...` or `manage clear_second_factor
+...`, section 17 and 18), `database --release` (section 24a, "The way back") and `ownership
+[--legacy]` (section 24a). They run as root, start no service, and give the volumes their owners
+again afterwards. Those that need the database start their own server for the moment they run,
+and refuse (`database_in_use`) while `brievie` runs.
 
 **A start that cannot read the documents.** Before an update the start measures the space
 the back-up needs, which reads the documents tree. When it cannot (for example a NAS folder
@@ -1141,13 +1019,20 @@ netwerkadressen niet lezen". This holds at every start until the container can r
 Until then the web interface works only through the public address, when
 `BRIEVIE_PUBLIC_WEB` is on and with the second step.
 
+**The log.** Everything, PostgreSQL included, is in `docker compose logs brievie` (and in
+Container Manager's Log tab, **Niet getest**). PostgreSQL's lines start with `postgres`. A
+failing statement is not logged, but an error's own message can still quote a value (a malformed
+id, a duplicate key); `docs/PRIVACY.md` says which. Do not post the log in public without
+reading it.
+
 ### What still needs a terminal
 
 | What | Why | How |
 | --- | --- | --- |
 | Restoring (`restore_install`) | stops nothing itself, replaces data | `docker compose run --rm brievie restore_install ...` |
-| Cleaning loose files (`sweep_storage --delete`) | deletes files | `docker compose run --rm brievie manage sweep_storage --delete` |
-| A back-up destination with its own password (`--separate-password`) | writes a new sheet with two secrets | only with `./brievie backup --init --separate-password` for now |
+| A repository check with a sample read-back | not on the list of `brievie-manage` | `docker compose run --rm brievie manage backup --check` with Brievie stopped |
+| A lost installation code, before the first set-up | not on the list of `brievie-manage` | `docker compose run --rm brievie manage prepare_setup_token --new` with Brievie stopped (section 24, the first start) |
+| A new workspace, a cleared second step | not on the list of `brievie-manage` | `docker compose run --rm brievie manage create_workspace ...` with Brievie stopped (sections 17 and 18) |
 | Installing Docker, the first `up`, a fixed IP or `.local` name | outside Brievie | your Docker tool and router |
 
 On a Synology a terminal means SSH, or the task scheduler (Taakplanner) running the command as
@@ -1155,130 +1040,178 @@ root. **Niet getest.**
 
 ### Not verified yet
 
-Proven on GitHub's Linux runners (CI jobs `two-proof`, `two-stack`, `two-oldest` on Compose
-2.20.2, `two-update`, `one-restore`, `two-switch`, `two-adopt`, `two-scan`, and
-`two-filter-arm64` for the network filter on arm64): a fresh start from the file alone, every
-process as its own user with only its own keys, no secret anywhere, a restart that keeps every
-key, an update, refused updates that change no data and come back with the old number, a failing
-migration and the printed way back, an interrupted update, a restore onto an empty machine and
-over a running one (also of a back-up made by the nine-service form of 0.5.0), both ways of
-moving (section 24a) and the way back, and the scan folder.
+Proven on GitHub's Linux runners (CI jobs `one-proof`, `one-stack`, `one-oldest` on Compose
+2.20.2, `one-restart`, `one-shutdown`, `one-switch`, `one-adopt`, `one-orphan`, `one-gate`,
+`one-update`, `one-restore`, `one-scan`, and `one-filter-arm64` for the network filter on arm64):
+a fresh start from the file alone, every process as its own user with only its own keys, no
+secret anywhere and no network listener but Caddy's, a restart and a kill that keep every key
+and every committed row, a stop that shuts PostgreSQL down cleanly, an update, refused updates
+that change no data and come back with the old number, a failing migration and the printed way
+back, a restore onto an empty machine and over a running one (also of a back-up made by the
+two-container form of 0.6.0 and the nine-service form of 0.5.0), the move from 0.6.0 (both
+forms and a `./brievie` install) and the way back, `brievie-manage` and the scan folder.
 
-**Niet getest:** Synology Container Manager, Unraid, Portainer, Dockge, a Raspberry Pi, Docker
-Desktop on Windows, Podman (not supported), the whole stack on arm64, and the secret files of a
-remote back-up in this form. Treat every platform step above as untested until someone has run
-it. A NAS whose kernel has no seccomp filters cannot run the `parser` safely; Brievie then
-stores new letters sealed but reads none, and a server admin sees that on the page Van buiten
-bereikbaar. Whether that happens on a Synology is not known yet (**Niet getest**).
+**Niet getest:** Synology Container Manager (including whether it shows the log and what it does
+with the old `postgres` container of 0.6.0 as an orphan), Unraid, Portainer, Dockge, a Raspberry
+Pi, Docker Desktop on Windows, Podman (not supported), the whole stack on arm64, a database
+volume on a network share (NFS or SMB: Brievie warns at the start, it is not supported), and the
+secret files of a remote back-up in this form. Treat every platform step above as untested until
+someone has run it. The release is not called "works on Synology" before the owner has tested it
+there. A NAS whose kernel has no seccomp filters cannot run the `parser` safely; Brievie then
+stores new letters sealed but reads none, and says so ("Brieven lezen is op deze server niet
+beschikbaar") in the web interface and on the page Van buiten bereikbaar. Whether that happens on
+a Synology is not known yet (**Niet getest**).
 
-### The nine-service file (0.5.x, until the next release)
+## 24a. Moving to one container
 
-Prefer the two-container file above; an installation with this file moves to it in section
-24a. This file stays for one release, with the same code; it gets no new feature.
+0.7.0 moves an installation of **0.6.0** (two containers, `brievie` and `postgres`) to the one
+container. Every form keeps the project name `brievie` and its volumes, so moving is: back up,
+stop, replace the file, start. Nothing is copied between volumes. Paired iPhones stay paired
+(the certificate authority in `caddy-data` stays), and so does the back-up destination. Your own
+VPN, tunnel or reverse proxy (section 25) is not part of Brievie and does not change: it keeps
+forwarding to the https port of the machine, which is now **8443** unless you carried over your
+own.
 
-The file is `deploy/compose/docker-compose.yml`, attached to every release as
-`docker-compose.yml` (and as `docker-compose.pinned.yml`, with both images named by digest). It
-pulls two images from ghcr: `brievie-backend` and `brievie-proxy` (Caddy with Brievie's
-Caddyfile). Portainer, Synology Container Manager, Dockge and Unraid's Compose plugin:
-**Niet getest**.
-
-#### What you change
-
-Only the lines marked `<--`: the **name or IP address** your iPhone uses for the server
-(`BRIEVIE_HOSTNAME`; the example name `verander-mij.local` is refused on purpose), the
-**ports** when 80 and 443 are taken (a Synology: `BRIEVIE_HTTP_PORT=8080`,
-`BRIEVIE_HTTPS_PORT=8443`, **Niet getest**; the https port becomes part of the address in the
-QR code) and the **version** (`BRIEVIE_VERSION`, to update). Put them in the file or, easier, as
-environment variables of the stack (Portainer, **Niet getest**) or in a `.env` next to the file
-(`deploy/compose/.env.example` lists them all).
-
-#### First start
-
-1. Save or paste the file, set `BRIEVIE_HOSTNAME`, start it (Deploy / Build / `docker compose up -d`).
-2. Open `https://<your name>` (the certificate warning is expected, section 5 of the README).
-   The installation code is printed once in the log of `api`
-   (`docker compose logs api`); or set your own `BRIEVIE_SETUP_TOKEN` (16+ characters).
-3. Set up the account, then **Account, Herstelblad**: download the recovery sheet, print it,
-   keep it off the server (section 3). On the first start Brievie made the master key itself
-   and keeps it in a Docker volume; the sheet is the only other copy.
-4. Pair the iPhone (Apparaten), and set up a back-up (below).
-
-What happened at the first start: `init-secrets` (no network) made the keys in volumes: one
-vault (`secrets`) and a volume per service (`secrets-postgres`, `secrets-init`, `secrets-api`,
-`secrets-keeper`, `secrets-intake`), each with only the files that service needs: `init` has every
-password but no master key (no migration or back-up step decrypts a document), the keeper has no
-master key, the api no superuser or owner password, the scan folder's `intake` no back-up
-password, and PostgreSQL is on a network without a way out. `intake` has a network of its own
-that reaches PostgreSQL only. `init` then made the database roles, checked that this version may start on this
-data, and ran the migrations. No secret is in the compose file, in `docker compose config`,
-in `docker inspect`, in a log or in a process list (the CI job `compose-stack` checks it).
-
-#### Ports, volumes, variables
-
-| Port | What |
+| Data from | With the 0.7.0 file |
 | --- | --- |
-| 80 | forwards to https |
-| 443 | the app, the web interface and the iPhone (PostgreSQL is never published) |
+| 0.5.x, any form | refused (`jump_too_large`, "Werk eerst bij naar 0.6.0"): go to 0.6.0 first, by the move of its release |
+| 0.6.0, two containers | the move below ("From 0.6.0"); the version is recorded, so it is an update |
+| 0.6.x, nine-service file | an update on the same volumes ("From the nine-service file") |
+| 0.6.x, `./brievie` wrapper | the keys are in `deploy/.env` and the vault is empty: `data_without_keys` first, then `import-keys` and `BRIEVIE_ADOPT_VERSION` ("From a `./brievie` install") |
 
-Volumes: `pgdata` (database), `documents` (sealed pages), `secrets` and the four
-`secrets-*` (the keys; keep the master key on the recovery sheet too), `backup-config` (back-up
-settings and the installation id), `caddy-data` (the certificate authority the iPhone trusts:
-**never remove it**), `caddy-ca`, `caddy-authority`, `caddy-config`, `update-backup` (the
-back-up before an update when you have no back-up folder) and `backup-unset`.
-`docker compose down` keeps them; **`down -v` removes all of it**.
+### From 0.6.0 (two containers)
 
-The variables are in `deploy/compose/.env.example`: `BRIEVIE_HOSTNAME`, `BRIEVIE_HTTP_PORT`,
-`BRIEVIE_HTTPS_PORT`, `BRIEVIE_VERSION`, `BRIEVIE_SETUP_TOKEN`, `BRIEVIE_BACKUP_DIR` or
-`BRIEVIE_BACKUP_REPOSITORY` (with the `_S3_` or `_REST_` credentials), `BRIEVIE_BACKUP_AUTO_INIT`,
-`BRIEVIE_BACKUP_HOUR`, `BRIEVIE_ADOPT_VERSION`, and the limits of `deploy/.env.example`.
-The two secrets of a remote destination, `BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY` and
-`BRIEVIE_BACKUP_REST_PASSWORD`, also come as files: put each in a folder on the host (mode 0400, owner
-uid 10001), set `BRIEVIE_BACKUP_SECRETS_DIR` to that folder and
-`BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY_FILE=/run/backup-secrets/<file name>` (or
-`BRIEVIE_BACKUP_REST_PASSWORD_FILE`). Then no secret is in `docker inspect`. The plain variables
-still work (and win), but anyone who may use Portainer or `docker inspect` can read them, as with
-`deploy/.env` before (Portainer: **Niet getest**). The access key id and the REST user name are no secrets.
+1. In the web interface: **Account, Back-up**, "Nu back-uppen", and print the recovery sheet
+   (**Account, Herstelblad**) if you have not done so.
+2. Stop the project: `docker compose down`, or Stop in your Docker tool. **never `-v`**:
+   `down -v` removes all your data. **Edit the existing project; do not make a new one.** A new
+   project with another name gets new, empty volumes: a fresh install next to the old one, and
+   your letters stay behind in the old volumes.
+3. Replace the file by the one of section 24, version 0.7.0, and **carry over your own values**:
+   the `ports` line and `BRIEVIE_HTTPS_PORT` exactly as they were (0.6.0's default was
+   `"443:8443"` with `"443"`; a Synology had `"8443:8443"`, **Niet getest**), the `/backup` and
+   `/scan` lines and every `environment` line you added. Paired iPhones reach the server at the
+   address and port of their pairing; a changed port cuts them off until they are paired again.
+   Start it: `docker compose up -d --remove-orphans` (the old `postgres` container is an orphan
+   of the new file and must go).
+4. At this start Brievie accepts the file, finds the keys in the vault and makes none, judges
+   the database volume, starts its own PostgreSQL on it, finds data of 0.6.x, freezes the
+   database, makes the back-up `pre-update-0.7.0` and checks it, gives the volume to PostgreSQL's
+   user (`/var/lib/postgresql` to uid 999, mode `0700`), claims it (one line in the volume's
+   `postgresql.conf`, so a stock `postgres:18` cannot start on it by accident), writes the marker
+   `database-initialised` in `backup-config` (from now on an empty `pgdata` next to it is
+   refused as `database_missing`) and migrates.
+   `docker compose logs brievie` shows each step.
+5. Afterwards the volume `secrets-postgres` may be removed
+   (`docker volume rm brievie_secrets-postgres`, or the Volume tab): Brievie does not mount it,
+   so it cannot remove it itself. It holds only the old superuser password, which no longer opens
+   anything.
 
-#### Back-ups without a terminal
+The admin checks on the page Van buiten bereikbaar warn, from the second start on, when the
+https port differs from the last start while devices are paired, or when `/backup` is no longer
+a mount ("De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van Brievie
+zelf"). It does not refuse: a deliberate change is allowed. A first move that **forgot the
+`/backup` line** is not noticed at that start (0.6.0 did not record the folder): keep that
+line.
 
-Set `BRIEVIE_BACKUP_DIR` to a folder (owner uid 10001, on another disk than the data; on a
-Synology a shared folder, **Niet getest**) and `BRIEVIE_BACKUP_AUTO_INIT=true`: the next start prepares an
-empty folder once (never one that holds anything, never one on the same disk). Or set
-`BRIEVIE_BACKUP_REPOSITORY` for a remote place and run
-`docker compose --profile admin run --rm admin python manage.py backup_init` once. From then on the
-keeper backs up every night, and a server admin sees the state and asks for one under
-Account, Back-up.
+**The way back.**
 
-#### Updating
+- **After a refusal** (the container is up but idle; `docker compose logs brievie` says why):
+  put the 0.6.0 file back and start it (`docker compose up -d --remove-orphans`). No Brievie
+  table, role, owner or key changed: the claim, the ownership and the migrations come after the
+  check and the back-up, and the passwords of the old database are untouched.
+- **After the claim** (the container was stopped before or while it migrated): start the new
+  file again (it resumes), or go back. First, with the new file in place, stop it and release the
+  claim (it removes the one line, matched exactly; the official `postgres:18` of the 0.6.0 file
+  would stop on it):
 
-**Read this first: a refused or failed update takes Brievie down until you set the old version
-number back.** Your data stay as they were (a refusal changes nothing), but Compose has already
-stopped the old services to make the new ones, so nothing answers until the old number is back and
-you start again. Change the version (`BRIEVIE_VERSION`, or the default in the two image lines) and
-`up -d` / Deploy again. The first container to start, `init`, does what `./brievie update` does
-before it changes anything: it refuses a **step back** or data from a newer version, a jump
-past `min_upgrade_from` ("Werk eerst bij naar ..."), another PostgreSQL major, a compose
-file of another revision ("Dit compose-bestand is te oud") and too little free space. A
-refusal changes no data: `init` stops with exit 1 and `docker compose logs init` has the
-sentence (Portainer and Synology show `init` as "Exited (1)"; **Niet getest**). **The service is down until you
-fix it:** Compose has already taken the old api, worker, intake, keeper and caddy down to make the new
-ones (they show as "Created"), and they wait for `init`. Put the old version number back and
-start again, and the same server comes back (CI proves this with a refused jump and a refused
-step back). This is different from `./brievie update`, which checks before it stops anything.
+  ```
+  docker compose stop brievie
+  docker compose run --rm brievie database --release
+  ```
 
-**An update that was interrupted** (a power cut, `docker compose stop`): if it stopped during
-the back-up, no migration ran, and the next start makes the back-up again (or, with the old
-version number back, lifts the freeze). If it stopped while migrating, the next start finishes
-the update when the back-up `pre-update-<version>` exists and otherwise asks for a restore.
+  Then put the 0.6.0 file back (with its version). If no migration ran, start it
+  (`docker compose up -d --remove-orphans`). If the move failed halfway (the log says "Het
+  bijwerken is halverwege mislukt" and prints the way back with your version), restore the
+  back-up of the move with the 0.6.0 file, one by one. For data of 0.6.x the 0.7.0 image always
+  prints both ways in one text, nine lines in all: the first two (stop, release) and these
+  three are the way of a two-container file (this one); then, labelled, the line
+  `ownership --legacy` and three more for an old nine-service file (next leg, that is not yours
+  if you came from two containers):
 
-When it may go on, `init` makes the database read-only for every session but its own (so
-that nothing else can write while it backs up and migrates), makes the back-up
-`pre-update-<version>` to your back-up folder or, without one, to the volume
-`update-backup`, has restic read a part of it back (a check; a back-up that cannot be read stops the
-update before anything changes), migrates, records the version and lifts the freeze. A failure before any migration
-lifts the freeze and changes nothing. A failure after one stays read-only and prints the way back:
-put the old version number in the file, then type, one by one (these are the commands
-`init` prints; a test keeps them equal):
+  ```
+  docker compose up -d postgres
+  docker compose run --rm brievie restore_install pre-update-0.7.0 --replace
+  docker compose up -d
+  ```
+
+  The restore reads the dump of 0.7.0's `pg_dump` with the older `pg_restore` of the 0.6.0 image
+  (same PostgreSQL major, custom format); CI proves it with the published 0.6.0 image. Only what
+  arrived after the back-up is lost. `update-backup` is the volume of that back-up; a back-up
+  folder of your own at `/backup` is used first.
+
+### From the nine-service file
+
+This is the 0.6.x nine-service file (`brievie-backend` and `brievie-proxy`; 0.5.x goes to 0.6.0
+first). The moving variant of 0.6.0 is gone: the file of section 24 is the new file.
+
+1. In the web interface: **Account, Back-up**, "Nu back-uppen", and print the recovery sheet.
+2. Stop the old stack: `docker compose down`, or Stop in your Docker tool. **never `-v`**:
+   `down -v` removes all your data.
+3. Replace the file by the one of section 24 and carry over your values: `BRIEVIE_BACKUP_DIR`
+   becomes the `/backup` line, `BRIEVIE_SCAN_DIR` the `/scan` line, `BRIEVIE_HTTP_PORT` and
+   `BRIEVIE_HTTPS_PORT` the `ports` line (and `BRIEVIE_HTTPS_PORT` itself), and every other
+   variable you set (`BRIEVIE_PUBLIC_HOSTNAME`, a remote back-up, ...) a line under
+   `environment:`.
+4. Start it from a terminal with `docker compose up -d --remove-orphans`: the old containers
+   are orphans under the same project name and hold the ports. Portainer and Container Manager
+   should remove them when you update the stack in place. **Niet getest.**
+5. Brievie makes the back-up `pre-update-0.7.0`, gives the volumes to the new users and migrates
+   (as above). The four old key volumes hold copies of the master key and the passwords and are
+   not mounted any more, so Brievie cannot empty them; the status page says they may exist. Remove
+   them after the first good start:
+
+   ```
+   docker volume rm brievie_secrets-api brievie_secrets-keeper brievie_secrets-init brievie_secrets-intake
+   ```
+
+   `brievie_caddy-ca`, `brievie_caddy-config`, `brievie_backup-unset`, `brievie_scan-unset`,
+   `brievie_backup-secrets-unset` are not used any more and hold no secret; remove them when you
+   like. `brievie_secrets-postgres` holds only the old superuser password, which opens nothing
+   any more; remove it too. Never remove another volume.
+
+**The way back.**
+
+- **After a refusal:** put the old file with the old version back and start it with
+  `docker compose up -d --remove-orphans`. Nothing else: only the owner of the vault changed,
+  and the old file reads it.
+- **After the claim** (the container was stopped before or while it migrated, or the move failed
+  halfway): start the new file again (it resumes), or go back. First, with the new file in place,
+  stop it, release the claim (the nine-service `postgres` is the official image and would stop on
+  it) and give the documents back to the old form's owner:
+
+  ```
+  docker compose stop brievie
+  docker compose run --rm brievie database --release
+  docker compose run --rm brievie ownership --legacy
+  ```
+
+  Then put the old file with the old version back. If no migration ran, start it with
+  `docker compose up -d --remove-orphans`. If the migrations began, restore the back-up the move
+  made first (`update-backup` is the volume of that back-up; use your own back-up folder instead
+  if you set `BRIEVIE_BACKUP_DIR`), one by one:
+
+  ```
+  docker compose up -d postgres
+  BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin python manage.py restore_install pre-update-<version> --replace
+  docker compose up -d --remove-orphans
+  ```
+
+  The old file fills the four key volumes again. The log prints these lines too: they are the labelled second
+  part of its text.
+
+A restore with the old nine-service file alone (an update of that old form that failed, the
+file in place and Brievie of this release not involved) is these three lines:
 
 ```
 docker compose stop api worker intake keeper caddy
@@ -1286,203 +1219,59 @@ BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin p
 docker compose up -d
 ```
 
-(`update-backup` is the volume of the back-up before an update; use your own back-up folder
-there when the back-up went to it.) Only putting the old number back, without a restore,
-also lifts a freeze that an interrupted update left before any migration ran.
-When the file itself changes ("Compose-bestand gewijzigd" in the release notes), take the new
-file of the release. The release after this one has no nine-service file: move first
-(section 24a).
-
-#### Restoring
-
-Stop `api worker intake keeper caddy`, then
-`docker compose --profile admin run --rm admin python manage.py restore_install [<run id or pre-update-X.Y.Z>] [--replace]`.
-It refuses while any of those still holds a database session, and `--replace` is needed when
-there is data. The back-up is opened with the master key of the vault. **On a new machine
-put the key of your recovery sheet in the vault first**: write a file with the line
-`BRIEVIE_MASTER_KEY=<the 64 characters, without spaces>` and run, before the first `up`,
-`docker compose run --rm -v "$PWD/key.env:/import/env:ro" init-secrets python -m apps.installer.init_secrets --import /import/env`
-(then `docker compose up -d postgres`, the restore, `docker compose up -d`). **If you started the stack before importing the key** (the first `up` made new keys and an empty
-database; the import now stops with "niet gelijk aan de sleutel in de kluis"), start over. This is
-safe only while this machine holds nothing you want to keep: nobody has set up Brievie here and the
-back-up folder is not one of these volumes. Then, one by one:
-
-```
-docker compose down
-docker volume rm brievie_secrets brievie_secrets-postgres brievie_secrets-api brievie_secrets-keeper brievie_secrets-init brievie_secrets-intake brievie_pgdata brievie_documents brievie_backup-config
-```
-
-(the project is called `brievie`; check with `docker volume ls`). Your back-up folder, the compose file
-and the sheet's key are untouched. Now import the key as above, start only `postgres`, restore, and
-start everything. Never remove `brievie_caddy-data` once phones are paired. Where a database
-already exists in the volume `pgdata`, the key alone is refused: give the whole `deploy/.env` of
-the installation it came from (the database keeps its own superuser password). An unreadable data
-folder (a network disk with `root_squash`) also stops `init-secrets`: it never makes new keys
-without knowing there is no data. That is also the
-way back when the volume `secrets` is lost. `restore_install` makes no safety back-up of what it
-replaces: make a back-up first if the data is worth anything.
-
-#### Moving from a `./brievie` install to this file
-
-Not advised any more: move to the two-container file instead (section 24a). For this one
-release the old steps still work:
-
-1. `./brievie update` to the version of the compose file (0.5.0 or later), `./brievie backup`,
-   `./brievie status`.
-2. Stop the stack without removing volumes (`docker compose -p brievie --project-directory deploy -f deploy/docker-compose.yml stop`).
-3. Save the compose file next to `deploy/.env` and import the keys from that file (never
-   from the environment):
-   `docker compose -f docker-compose.yml run --rm -v "$PWD/deploy/.env:/import/env:ro" init-secrets python -m apps.installer.init_secrets --import /import/env`
-4. `BRIEVIE_ADOPT_VERSION=<the version that runs now> docker compose --env-file deploy/.env -f docker-compose.yml up -d`
-   (`--env-file` feeds only the settings: name, ports, back-up folder).
-5. Check the recovery sheet, then move `deploy/.env` out of the checkout.
-
-Volumes, the certificate authority, paired phones and the back-up destination stay. Back to the
-wrapper is not supported; restoring a back-up onto a wrapper install is.
-
-#### Not verified yet (nine-service file)
-
-Proven on GitHub's Linux runners (CI jobs `compose-stack`, `compose-oldest` on Compose 2.20.2,
-`adopt`, `compose-update`, `compose-restore`): a fresh start from the file alone, the modes
-and owners of the vault, the secrets leaking nowhere, a restart that keeps every secret, an
-update, a refused jump and step back that change no data and come back with the old number, a failing
-migration that leaves the database read-only, the way back, a restore onto an empty machine
-and over a running one, and moving from `./brievie`. **Niet getest:** Synology Container
-Manager, Unraid, Portainer, Dockge, Podman (not supported), Docker Desktop on Windows and a
-Raspberry Pi. Treat every platform step above as untested until someone has run it.
-
-## 24a. Moving to two containers
-
-Both kinds of installation keep the project name `brievie` and their volumes, so moving is:
-back up, stop, replace the file, start. Nothing is copied between volumes. Paired iPhones stay
-paired (the certificate authority in `caddy-data` stays), and so does the back-up destination.
-Your own VPN, tunnel or reverse proxy (section 25) is not part of Brievie and does not change:
-it keeps forwarding to the https port of the machine.
-
-### From the nine-service file
-
-1. In the web interface: **Account, Back-up**, "Nu back-uppen", and print the recovery sheet
-   (**Account, Herstelblad**) if you have not done so.
-2. Stop the old stack: `docker compose down`, or Stop in your Docker tool. **never `-v`**:
-   `down -v` removes all your data.
-3. Replace the file by the **moving variant**, `deploy/brievie/docker-compose.move.yml` of the
-   release: the file of section 24 plus four lines, and their four names under `volumes:`:
-
-   ```yaml
-         - secrets-api:/legacy-keys/api # moving only: Brievie wipes the old key copies here
-         - secrets-keeper:/legacy-keys/keeper # moving only: Brievie wipes the old key copies here
-         - secrets-init:/legacy-keys/init # moving only: Brievie wipes the old key copies here
-         - secrets-intake:/legacy-keys/intake # moving only: Brievie wipes the old key copies here
-   ```
-
-   and the last line becomes:
-
-   ```yaml
-   volumes: { pgdata: {}, documents: {}, secrets: {}, secrets-postgres: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {}, secrets-api: {}, secrets-keeper: {}, secrets-init: {}, secrets-intake: {} }
-   ```
-
-   Change the marked lines as in section 24, with the new version. Your old settings become
-   lines of this file: `BRIEVIE_BACKUP_DIR` the `/backup` line, `BRIEVIE_SCAN_DIR` the `/scan`
-   line, `BRIEVIE_HTTP_PORT` and `BRIEVIE_HTTPS_PORT` the ports line (and `BRIEVIE_HTTPS_PORT`
-   itself), and every other variable you set (`BRIEVIE_PUBLIC_HOSTNAME`, a remote back-up, ...)
-   a line under `environment:`.
-4. Start it from a terminal with `docker compose up -d --remove-orphans`: the old containers
-   are orphans under the same project name and hold the ports. Portainer and Container Manager
-   should remove them when you update the stack in place. **Niet getest.**
-5. At this start Brievie checks the file, finds the keys in the vault (it makes none), runs the
-   checks of an update, makes the back-up `pre-update-<version>` and checks it, and only then
-   gives the volumes to the new users and empties the four old key volumes. When it is done,
-   `docker compose logs brievie` says "De oude kopieën van de sleutels zijn gewist."
-6. After that first good start the four lines and names may go from the file, and you remove
-   the old volumes:
-
-   ```
-   docker volume rm brievie_secrets-api brievie_secrets-keeper brievie_secrets-init brievie_secrets-intake
-   ```
-
-   `brievie_caddy-ca`, `brievie_caddy-config`, `brievie_backup-unset`, `brievie_scan-unset` and
-   `brievie_backup-secrets-unset` are not used any more and hold no secret; remove them when you
-   like. Never remove another volume.
-
-**Pasted the plain file instead of the moving variant?** Brievie works, but the four old volumes
-still hold copies of the master key and the passwords, and a server admin sees a warning on the
-page Van buiten bereikbaar. Start once with the moving variant (`docker compose up -d
---remove-orphans`): it empties them and the warning goes. Then remove them as in step 6.
-Removing them without that start also removes the copies, but the warning stays: Brievie cannot
-see a volume that is not mounted.
-
-**The way back.**
-
-- **After a refusal** (the container is up but idle; `docker compose logs brievie` says why):
-  put the old file with the old version back and start it with
-  `docker compose up -d --remove-orphans`. Nothing else: only the owner of the vault changed,
-  and the old file reads it.
-- **After Brievie gave the documents to the new users, before the migrations finished** (the
-  container was stopped in between): start the new file again (it finishes the move), or go back
-  with the moving variant still in place:
-
-  ```
-  docker compose run --rm brievie ownership --legacy
-  ```
-
-  and then put the old file back and start it with `docker compose up -d --remove-orphans`.
-- **After the migrations began** (the move failed halfway: `docker compose logs brievie` says
-  "Het bijwerken is halverwege mislukt" and prints these lines with your version): there is no
-  two-container image of your old version, so you go back with the old file. With the new
-  file still in place, stop it and give the documents back to the old form's owner:
-
-  ```
-  docker compose stop brievie
-  docker compose run --rm brievie ownership --legacy
-  ```
-
-  Then put the old file with the old version back and restore the back-up the move made
-  (`update-backup` is the volume of that back-up; use your own back-up folder instead if you
-  set `BRIEVIE_BACKUP_DIR`):
-
-  ```
-  BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin python manage.py restore_install pre-update-<version> --replace
-  docker compose up -d --remove-orphans
-  ```
-
-  The old file fills the four key volumes again; a later move with the moving variant empties
-  them again.
-
 ### From a `./brievie` install
 
-1. Update to 0.6.0 first (`./brievie update 0.6.0`; it is the last release with `./brievie`):
-   `move` uses the file of the version that runs. Then make a back-up: `./brievie backup`.
+`./brievie` ended with 0.6.0: 0.7.0 has no wrapper, and its start refuses a `./brievie` install
+(`data_without_keys`: it never makes a new master key over data). The way is the move of
+0.6.0 with the new file:
+
+1. Update to 0.6.0 first (`./brievie update 0.6.0`; it is the last release with `./brievie`)
+   and make a back-up: `./brievie backup`.
 2. `./brievie move`. It changes nothing. It refuses without a good back-up of the last 24 hours
-   and writes the ready file `deploy/.move/docker-compose.yml`: this installation's name, host
-   name, ports, back-up and scan folders, and one extra line `BRIEVIE_ADOPT_VERSION:
-   "<version>"`. No key and no password is in it. It prints the next steps with your own paths.
-3. Add the settings that `move` does not copy (below) to that file.
+   and writes the ready file `deploy/.move/docker-compose.yml` of 0.6.0: this installation's name,
+   host name, ports, back-up and scan folders, and a line `BRIEVIE_ADOPT_VERSION`. No key and no
+   password is in it. It prints the next steps with your own paths.
+3. Make the file of 0.7.0 from it: copy `deploy/.move/docker-compose.yml` to a safe place (it
+   holds your values), save the file of section 24 as `deploy/.move/docker-compose.yml`, carry
+   the values over (name, `ports` and `BRIEVIE_HTTPS_PORT`, the `/backup` and `/scan` lines) and
+   add `BRIEVIE_ADOPT_VERSION: "0.7.0"` under `environment:`. Add the settings that `move` does
+   not copy (below).
 4. `./brievie stop`: stops the containers, keeps every volume.
 5. Put the keys of `deploy/.env` in the vault of the new file (from the file, never from the
-   environment), as `move` prints it:
+   environment):
 
    ```
    docker compose -f deploy/.move/docker-compose.yml run --rm --no-deps -v "$PWD/deploy/.env:/import/env:ro" brievie import-keys /import/env
    ```
 
 6. Start the new file: `docker compose -f deploy/.move/docker-compose.yml up -d --remove-orphans`.
-   Brievie first makes the back-up `pre-adopt-<version>`, then takes the data over. **Never type
-   `-v`** after `docker compose down`: then your data are gone.
-7. Print the recovery sheet again (**Account, Herstelblad**). Keep `deploy/.env` until then
-   (it holds every key), then remove it. The line `BRIEVIE_ADOPT_VERSION` may go after the first
-   good start.
+   Brievie first makes the back-up `pre-adopt-0.7.0`, then takes the data over. Without the
+   variable it refuses (`adopt_needed`). **Never type `-v`** after `docker compose down`: then
+   your data are gone.
+7. Print the recovery sheet again (**Account, Herstelblad**). Keep `deploy/.env` as long as you may
+   still go back: the way back below starts `./brievie` of the 0.6.0 checkout, which reads its
+   keys there. Do not delete it until you are sure you will not go back: the recovery
+   sheet holds the master key, not the other keys in that file. The line
+   `BRIEVIE_ADOPT_VERSION` may go after the first good start.
 
 **The way back.** Before the first start of the new file nothing changed but the vault (which
 `./brievie` does not use): `./brievie start` as before. After it, the documents belong to the
 new users, so first give them back to the old one, then take the new containers down (**never
-`-v`**) and start the old way, from this folder:
+`-v`**) and start the old way, from this folder (the checkout of 0.6.0):
 
 ```
 docker compose -f deploy/.move/docker-compose.yml stop brievie
+docker compose -f deploy/.move/docker-compose.yml run --rm brievie database --release
 docker compose -f deploy/.move/docker-compose.yml run --rm brievie ownership --legacy
 docker compose -f deploy/.move/docker-compose.yml down
 ./brievie start
 ```
+
+`database --release` removes the one claim line from the database's `postgresql.conf`: the
+PostgreSQL of the 0.6.0 checkout would otherwise stop on it. If the migrations of 0.7.0 already
+ran, restore the back-up `pre-adopt-0.7.0` with the 0.6.0 checkout before the last line
+(`./brievie restore pre-adopt-0.7.0 --replace`; it asks for the master key of your recovery
+sheet). That restore is not covered by a CI job; what arrived after the back-up is lost.
 
 After the move `./brievie start` and `./brievie stop` refuse in this folder: the containers
 belong to the new file. Use `docker compose -f deploy/.move/docker-compose.yml ...`, or move the
@@ -1518,8 +1307,7 @@ interface. That page only shows: nothing there changes a setting.
 | **Own reverse proxy** (Nginx Proxy Manager, Traefik, Synology: **Niet getest**) | as safe as your proxy and its certificate; a proxy at a hosting party can read along | you already run one | port 443 of your proxy | your proxy |
 | **Home network only** | nothing leaves the house | nothing to do | nothing | free |
 
-The four hooks, all in `deploy/.env` (in the two-container file: lines under `environment:`,
-section 24):
+The four hooks are lines under `environment:` of the compose file (section 24):
 
 | Hook | What it does |
 | --- | --- |
@@ -1542,14 +1330,11 @@ switched it on signs in at home or through the VPN only. The page says so, and w
 while a server admin has not switched it on. The VPN stays the better way.
 
 **Upgrading from a version that started a tunnel itself.** `BRIEVIE_TUNNEL_TOKEN`,
-`BRIEVIE_TUNNEL_TOKEN_FILE` and `COMPOSE_PROFILES=tunnel` no longer do anything. `./brievie
-start` tells you so in Dutch and goes on (it never refuses to start, and the home network keeps
-working). Set up your own tunnel as below, set `BRIEVIE_PUBLIC_HOSTNAME` to its public name and
-remove the old lines. Take the compose file of this release together with the new
-`BRIEVIE_VERSION` (a pasted older file passes the old variable, which the new proxy still
-understands, but it also keeps the old `cloudflared` service). A compose file of an older release that still has a `cloudflared` service
-only runs it with `COMPOSE_PROFILES=tunnel`, and it forwards to a listener that no longer
-exists: use the file of this release.
+`BRIEVIE_TUNNEL_TOKEN_FILE` and `COMPOSE_PROFILES=tunnel` no longer do anything (since 0.6.0);
+Brievie never starts a tunnel. Set up your own tunnel as below, set `BRIEVIE_PUBLIC_HOSTNAME` to
+its public name and leave the old lines out of your compose file. An old compose file that still
+has a `cloudflared` service is not a file this image accepts (section 21): use the file of
+section 24.
 
 ### VPN (into the home network)
 
@@ -1565,9 +1350,9 @@ like (the same NAS, another machine).
 
 1. In the Cloudflare dashboard (Zero Trust, Networks, Tunnels): create a tunnel of type
    *cloudflared* and copy its token into **your own** cloudflared container (not into
-   Brievie's `deploy/.env`).
+   Brievie's compose file).
 2. Add a public hostname to the tunnel (for example `brievie.example.nl`) with these settings:
-   - **Service:** `https://<server-ip>:<BRIEVIE_HTTPS_PORT>` (for example `https://192.168.1.20:443`).
+   - **Service:** `https://<server-ip>:<BRIEVIE_HTTPS_PORT>` (for example `https://192.168.1.20:8443`).
    - **TLS:** *No TLS Verify* (`noTLSVerify: true`), or, better, *Origin Server Name* set to
      your `BRIEVIE_HOSTNAME` and the CA from `GET /api/v1/server/ca-certificate` as the
      origin CA pool.
@@ -1576,14 +1361,14 @@ like (the same NAS, another machine).
 3. Set in Brievie:
 
 ```
-BRIEVIE_HOSTNAME=192.168.1.20
-BRIEVIE_PUBLIC_HOSTNAME=brievie.example.nl
+BRIEVIE_HOSTNAME: 192.168.1.20
+BRIEVIE_PUBLIC_HOSTNAME: brievie.example.nl
 # Optional: the address your cloudflared connects from, as Brievie sees it. Never Docker's
 # own gateway address (see "Own reverse proxy"). Leave it out when unsure: the public name
 # is public anyway, only the visitors then share cloudflared's address for sign-in limits.
-# BRIEVIE_TRUSTED_PROXIES=
+# BRIEVIE_TRUSTED_PROXIES: ""
 # Only when you know what it means (see above):
-# BRIEVIE_PUBLIC_WEB=true
+# BRIEVIE_PUBLIC_WEB: "true"
 ```
 
 As a `config.yml` of your own cloudflared:
@@ -1591,7 +1376,7 @@ As a `config.yml` of your own cloudflared:
 ```
 ingress:
   - hostname: brievie.example.nl
-    service: https://192.168.1.20:443
+    service: https://192.168.1.20:8443
     originRequest:
       noTLSVerify: true
   - service: http_status:404
@@ -1618,8 +1403,8 @@ Install Tailscale on the NAS itself, switch on MagicDNS in the Tailscale admin c
 set the NAS's MagicDNS name:
 
 ```
-BRIEVIE_HOSTNAME=192.168.1.20
-BRIEVIE_VPN_HOSTNAME=nas.tail1234.ts.net
+BRIEVIE_HOSTNAME: 192.168.1.20
+BRIEVIE_VPN_HOSTNAME: nas.tail1234.ts.net
 ```
 
 Caddy serves that name with the same certificate authority, so the paired app needs nothing
@@ -1648,9 +1433,9 @@ least 32 MB; websockets are not needed.
    `ProxyPreserveHost On` (Apache).
 
 ```
-BRIEVIE_HOSTNAME=192.168.1.20
-BRIEVIE_PUBLIC_HOSTNAME=brievie.example.nl
-BRIEVIE_TRUSTED_PROXIES=192.168.1.5/32
+BRIEVIE_HOSTNAME: 192.168.1.20
+BRIEVIE_PUBLIC_HOSTNAME: brievie.example.nl
+BRIEVIE_TRUSTED_PROXIES: 192.168.1.5/32
 ```
 
 **Finding the proxy's address, from the home network only** (the proxy not yet forwarded to from
@@ -1690,7 +1475,7 @@ last seven days**: a request for the public name, or with a proxy's headers, fro
 that is not a trusted proxy (with that address, when it is one of your local network), a
 trusted proxy that named no client, and a proxy that did not pass the original Host. Only the kind and the time are kept, never a page or a
 person. Before any request came that way, those lines are simply absent. The same mistakes in
-the settings themselves are also reported when Brievie starts (`./brievie start` and the
+the settings themselves are also reported when Brievie starts (the container's log and the
 api's log: `brievie.W005` for a public name without a trusted proxy).
 
 ### How it works (for the curious)
@@ -1729,30 +1514,31 @@ paired app until the first app version with this support is known.
   public name once such a request came through (it keeps what it saw for seven days).
 - **413:** a scan above the upload limit; behind Cloudflare at most 100 MB.
 - **524 from Cloudflare:** an answer took longer than 100 seconds; try again.
-- **"BRIEVIE_TUNNEL_TOKEN staat nog in deploy/.env":** Brievie no longer starts a tunnel; see
-  "Upgrading from a version that started a tunnel itself".
 - **Your own cloudflared says "502" or a certificate error:** its service must be `https://`
   with TLS verification off or the CA from `/api/v1/server/ca-certificate`, never `http://`.
 
-### Every variable of `deploy/.env.example` and `deploy/compose/.env.example`
+### Every variable of `deploy/.env.example`
 
-"Made" = filled in by `init-env.sh`, `./brievie` or `init-secrets`. Examples per way: H home,
+"Made" = filled in by `tools/dev/dev-env.py` (`make dev`, development only) or by Brievie's first
+start (the keys). In an installation every variable is a line under `environment:` of the compose
+file (section 24); `deploy/.env.example` is the template of the development stack. Examples per
+way: H home,
 V VPN, T your own tunnel, P own proxy (empty = default or not used).
 
 | Variable | Meaning | Default | H | V | T | P |
 | --- | --- | --- | --- | --- | --- | --- |
-| `POSTGRES_PASSWORD` | PostgreSQL superuser; only creates the roles | made | | | | |
-| `BRIEVIE_OWNER_PASSWORD` | schema owner (migrations) | made | | | | |
-| `BRIEVIE_APP_PASSWORD` | application role | made | | | | |
+| `POSTGRES_PASSWORD` | development only: PostgreSQL superuser of the `make dev` database | made | | | | |
+| `BRIEVIE_OWNER_PASSWORD` | development only: schema owner of the `make dev` database | made | | | | |
+| `BRIEVIE_APP_PASSWORD` | development only: application role of the `make dev` database | made | | | | |
 | `POSTGRES_PORT` | host port for PostgreSQL, development only | `5432` | | | | |
 | `BRIEVIE_PUBLISH_POSTGRES` | publish PostgreSQL on 127.0.0.1 (development) | off | | | | |
-| `DATABASE_URL`, `DATABASE_OWNER_URL` | host-side URLs for `make test` / `make migrate` | made | | | | |
+| `DATABASE_URL`, `DATABASE_OWNER_URL` | development only: host-side URLs for `make test` / `make migrate` | made | | | | |
 | `SECRET_KEY` | Django secret, at least 50 characters | made | | | | |
 | `DEBUG` | never true on a server | `false` | | | | |
 | `CSRF_TRUSTED_ORIGINS` | extra https origins; normally not needed | empty | | | | |
-| `BRIEVIE_HTTP_PORT` | host port for http (redirect only) | `80` | | | | |
-| `BRIEVIE_HTTPS_PORT` | host port for https; part of the home address | `443` | | | | |
-| `BRIEVIE_HOSTNAME` | the name or IP the phone uses at home | `localhost` (`./brievie`), `verander-mij.local` (compose) | `192.168.1.20` | `192.168.1.20` | `192.168.1.20` | `192.168.1.20` |
+| `BRIEVIE_HTTP_PORT` | a leftover of the old forms in `deploy/.env.example`: the compose file publishes no http port | `80` | | | | |
+| `BRIEVIE_HTTPS_PORT` | host port for https; part of the home address; the same number as the left of `ports` | `8443` | | | | |
+| `BRIEVIE_HOSTNAME` | the name or IP the phone uses at home | `verander-mij.local` (refused until you change it) | `192.168.1.20` | `192.168.1.20` | `192.168.1.20` | `192.168.1.20` |
 | `BRIEVIE_VPN_HOSTNAME` | the server's own VPN name (VPN on the server) | empty | | `nas.tail1234.ts.net` | | |
 | `BRIEVIE_PUBLIC_HOSTNAME` | the public name of your own tunnel or proxy | empty | | | `brievie.example.nl` | `brievie.example.nl` |
 | `BRIEVIE_TRUSTED_PROXIES` | the address(es) your own tunnel or reverse proxy connects from, CIDR, space separated | empty (none) | | | `192.168.1.20/32` | `192.168.1.5/32` |
@@ -1762,16 +1548,16 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_MAX_BODY_BYTES` | largest request body | `2621440` | | | | |
 | `BRIEVIE_MAX_UPLOAD_BYTES` | largest scan upload; at most 100 MB behind Cloudflare | `33554432` | | | | |
 | `BRIEVIE_MASTER_KEY` | encrypts documents; keep a copy | made | | | | |
-| `BRIEVIE_BACKUP_DB_PASSWORD`, `DATABASE_BACKUP_URL` | read-only back-up role | made | | | | |
+| `BRIEVIE_BACKUP_DB_PASSWORD`, `DATABASE_BACKUP_URL` | development only: read-only back-up role of the `make dev` database | made | | | | |
 | `BRIEVIE_BACKUP_PASSWORD` | back-up encryption (derived by default) | derived | | | | |
-| `BRIEVIE_BACKUP_DIR` / `BRIEVIE_BACKUP_REPOSITORY` | where back-ups go | empty | | | | |
+| `BRIEVIE_BACKUP_DIR` / `BRIEVIE_BACKUP_REPOSITORY` | where back-ups go (in the compose file the folder is the `/backup` mount) | empty | | | | |
 | `BRIEVIE_BACKUP_S3_ACCESS_KEY_ID`, `BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY`, `BRIEVIE_BACKUP_REST_USERNAME`, `BRIEVIE_BACKUP_REST_PASSWORD` | credentials of a remote back-up | empty | | | | |
 | `BRIEVIE_BACKUP_APPEND_ONLY` | the destination accepts only new data | `false` | | | | |
-| `BRIEVIE_BACKUP_AUTO_INIT` | compose: prepare an empty back-up folder once | `false` | | | | |
+| `BRIEVIE_BACKUP_AUTO_INIT` | prepare an empty back-up folder once, at the start | `false` | | | | |
 | `BRIEVIE_BACKUP_HOUR` | hour of the nightly back-up | `2` | | | | |
-| `BRIEVIE_ADOPT_VERSION` | compose: moving from `./brievie`, the version that runs | empty | | | | |
-| `BRIEVIE_VERSION` | the version (compose: change it to update; `./brievie` writes it) | the release | | | | |
-| `BRIEVIE_SCAN_DIR` | the scan folder on this server (only the `intake` service sees it) | empty: none | | | | |
+| `BRIEVIE_ADOPT_VERSION` | moving from `./brievie`, or data without a recorded version: the version that ran (section 21, 24a) | empty | | | | |
+| `BRIEVIE_VERSION` | a leftover of the old forms: in the compose file the version is the `image:` line | the release | | | | |
+| `BRIEVIE_SCAN_DIR` | a leftover of the old forms: in the compose file the scan folder is the `/scan` mount (only `intake` sees it) | empty: none | | | | |
 | `BRIEVIE_SCAN_GID` | the group that may read and write the scan folder | `100` | | | | |
 | `BRIEVIE_AUDIT_RETENTION_DAYS` | days the audit log keeps rows (at least 90) | `365` | | | | |
 | `BRIEVIE_SESSION_IDLE_DAYS` / `BRIEVIE_SESSION_MAX_DAYS` | web session limits | `14` / `90` | | | | |
@@ -1781,8 +1567,8 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `ALLOWED_HOSTS`, `BRIEVIE_PUBLIC_URLS` | overrides; normally derived from the names above | derived | | | | |
 | `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | only for local http development | `true` | | | | |
 
-Leave alone: `BRIEVIE_INSTALLATION_ID` (written by `./brievie`), `COMPOSE_PROJECT_NAME` and
-`BRIEVIE_IMAGE`. Internal values of the compose files (`BRIEVIE_PUBLIC_HOST_MATCH`,
+Leave alone: `BRIEVIE_INSTALLATION_ID`, `COMPOSE_PROJECT_NAME` and `BRIEVIE_IMAGE`. Internal
+values of the compose file (`BRIEVIE_PUBLIC_HOST_MATCH`,
 `BRIEVIE_BEHIND_CADDY`, `BRIEVIE_CADDY_CONFIG`) are no settings.
 
 ### Not verified yet

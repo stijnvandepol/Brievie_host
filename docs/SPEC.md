@@ -322,28 +322,31 @@ De veldnamen in dit schema blijven Nederlands: dat werkt beter op Nederlandse br
 - De iOS-repo haalt het schema op met één commando (`make sync-api`), legt de versie vast en genereert er zijn client uit. Er wordt nooit met de hand een API-type geschreven.
 - De server meldt zijn API-versie; de app toont een nette melding als de server te oud of te nieuw is.
 
-### `Brievie_host`: wat er draait (Docker Compose, twee containers)
+### `Brievie_host`: wat er draait (Docker Compose, één container)
 
-Vanaf 0.6.0 (2026-12, `docs/superpowers/specs/2026-12-01-twee-containers-design.md`) is Brievie
-**twee containers**. Het bestand is `deploy/brievie/docker-compose.yml` (41 regels).
+Vanaf 0.7.0 (2026-12, `docs/superpowers/specs/2026-12-03-een-container-design.md`) is Brievie
+**één container**, met PostgreSQL erin. Het bestand is `deploy/brievie/docker-compose.yml`
+(21 regels YAML, zonder commentaarregels; de uitleg staat op de website en in
+`docs/SELFHOST.md`). 0.6.0 had twee containers (`brievie` en het gewone `postgres:18`); een
+installatie van 0.6.0 stapt over volgens `docs/SELFHOST.md` sectie 24a.
 
-| Container | Rol |
+| Onderdeel | Rol |
 |---|---|
-| `brievie` | Image `ghcr.io/stijnvandepol/brievie`. Eén supervisor (s6-overlay) start elk onderdeel als eigen Linux-gebruiker, zonder rechten (capabilities), op een alleen-lezen schijf, met alleen de eigen sleutels in het geheugen. Onderdelen: `api` (Django + Django Ninja en de gebouwde webinterface, alleen bereikbaar voor Caddy via een unix-socket), `worker` (OCR, AI, regels, herinneringen), `keeper` (back-ups, zonder hoofdsleutel), `intake` (de scanmap), `parser` (leest elk bestand van buiten, zonder sleutel en zonder netwerk), `caddy` (HTTPS; het enige onderdeel met een poort) en `init` (versiecontrole en migraties, één keer per start) |
-| `postgres` | Het gewone image `postgres:18`, met row-level security per werkruimte. Is ook de wachtrij. Alleen op een intern netwerk, publiceert niets |
+| `brievie` | Image `ghcr.io/stijnvandepol/brievie`. Eén supervisor (s6-overlay) start elk onderdeel als eigen Linux-gebruiker, zonder rechten (capabilities), op een alleen-lezen schijf, met alleen de eigen sleutels in het geheugen. Onderdelen: `postgres` (PostgreSQL 18 uit de PGDG-pakketten, met row-level security per werkruimte; ook de wachtrij; alleen een unix-socket voor de groep `db`, geen netwerkpoort, peer-authenticatie per gebruiker), `api` (Django + Django Ninja en de gebouwde webinterface, alleen bereikbaar voor Caddy via een unix-socket), `worker` (OCR, AI, regels, herinneringen), `keeper` (back-ups, zonder hoofdsleutel), `intake` (de scanmap), `parser` (leest elk bestand van buiten, zonder sleutel en zonder netwerk) en `caddy` (HTTPS op poort 8443; het enige onderdeel met een poort). Vóór de supervisor draait `entry`: versiecontrole (de updatepoort), het noodback-up vóór een update, de sleutels en de eigenaren van de volumes |
 | `ollama` (optioneel, eigen keuze) | Lokaal taalmodel, naast Brievie |
-| Opslag | Documenten op een volume, versleuteld per werkruimte. De sleutels in één kluis (volume `secrets`) die alleen root leest |
+| Opslag | Zeven volumes: de database (`pgdata`), de documenten (versleuteld per werkruimte), de sleutelkluis (`secrets`, alleen root leest die), de back-upinstellingen, de certificaatautoriteit (twee volumes) en de noodback-up van een update |
 
 Toegang van buitenaf (VPN, eigen Cloudflare Tunnel, eigen reverse proxy) is het eigen
 gereedschap van de gebruiker, buiten Brievie; Brievie start geen tunnel (DECISIONS,
 2026-11-26). Er is geen Redis en geen Node-container. De onderbouwing staat in sectie 18.
-De oude vormen (`./brievie` en het bestand met negen diensten) blijven één release bestaan als
-oude vorm en verdwijnen daarna; een bestaande installatie stapt over volgens
-`docs/SELFHOST.md` sectie 24a.
+Een PostgreSQL-patchrelease bereikt een gebruiker alleen met een nieuwe Brievie-versie
+(DECISIONS, 2026-12: Brievie in één container). De oude vormen (`./brievie`, het bestand met
+negen diensten en de twee containers van 0.6.0) bestaan niet meer; 0.7.0 accepteert alleen
+data vanaf 0.6.0 (`min_upgrade_from`).
 
-**Installeren met alleen een compose-bestand (2026-11-23; vanaf 0.6.0 vervangen door de twee containers hierboven):** naast `./brievie` kan Brievie met één bestand (`deploy/compose/docker-compose.yml`, release-asset) worden geïnstalleerd en bijgewerkt in Portainer, Synology Container Manager, Dockge (Niet getest) of met `docker compose up -d`, zonder checkout of script. De sleutels worden bij de eerste start gemaakt en staan als bestanden in volumes (per dienst alleen wat die nodig heeft); de eerste container, `init`, bewaakt versies en data (geen stap terug, geen te grote sprong, dezelfde PostgreSQL), maakt vóór een update de back-up en zet de database tijdens de update op alleen-lezen. Herstelblad, nachtelijke back-up en back-upstatus staan in de webinterface. Zie `docs/SELFHOST.md` sectie 24 en de besluiten van 2026-11-23 in `docs/DECISIONS.md`.
+**Installeren met alleen een compose-bestand:** Brievie wordt met één bestand geïnstalleerd en bijgewerkt in Portainer, Synology Container Manager, Dockge (Niet getest) of met `docker compose up -d`, zonder checkout of script. De sleutels worden bij de eerste start gemaakt en staan als bestanden in de kluis (per onderdeel alleen wat dat nodig heeft). `entry` bewaakt versies en data (geen stap terug, geen te grote sprong, dezelfde PostgreSQL), maakt vóór een update de back-up en zet de database tijdens de update op alleen-lezen. Herstelblad, nachtelijke back-up en back-upstatus staan in de webinterface; beheeropdrachten draaien met `docker compose exec brievie brievie-manage <opdracht>`. Zie `docs/SELFHOST.md` sectie 24 en de besluiten van 2026-12 in `docs/DECISIONS.md`.
 
-**Installatiedoelen:** Synology Container Manager en gewone Linux + Docker in fase 1. Daarna Unraid, Proxmox LXC en Raspberry Pi 5 (zonder lokale AI). Unraid verwacht één container; daarvoor komt er in fase 4 een alles-in-één image naast de Compose-opzet (de twee containers van 0.6.0 brengen dat dichterbij: alleen PostgreSQL staat nog apart). Niet getest op Synology, Unraid of Portainer. Alle images zijn multi-arch (amd64 en arm64).
+**Installatiedoelen:** Synology Container Manager en gewone Linux + Docker in fase 1. Daarna Unraid, Proxmox LXC en Raspberry Pi 5 (zonder lokale AI). Unraid verwacht één container; dat is vanaf 0.7.0 het Brievie-image zelf, met PostgreSQL erin. Niet getest op Synology, Unraid of Portainer. Alle images zijn multi-arch (amd64 en arm64).
 
 **Hardware-profielen in de wizard:**
 
@@ -646,7 +649,7 @@ De keuzes zijn getoetst op vijf punten: draait het licht op een NAS of Pi, past 
 | Taal en framework | **Python 3.13 + Django** (nu 6.1, in april 2027 naar 6.2 LTS) | FastAPI, Litestar, Go, Rust, TypeScript (NestJS/Hono), Kotlin, .NET, Elixir | De kern is documentverwerking: OCR, PDF, XML, taalmodellen. Daar is Python het sterkst. Django levert accounts, rechten en migraties mee. Paperless-ngx bewijst dat het werkt op een NAS | Go en Rust gebruiken een fractie van het geheugen, maar hebben voor OCR toch een Python-hulpproces nodig. TypeScript zou één taal met de webinterface geven |
 | API-laag | **Django Ninja** | Django REST Framework | De Pydantic-schema's zijn dezelfde als die van de AI-extractie en leveren een nauwkeurig OpenAPI-schema. Dat schema is het contract met de app | DRF heeft veel meer voorbeelden en een grotere gemeenschap. Mitigatie: endpoints dun houden |
 | Achtergrondtaken | **Procrastinate** (wachtrij in PostgreSQL) | Celery + Redis, Django's eigen takenraamwerk, Dramatiq, Huey, Temporal | Het volume is tientallen documenten per dag. Redis is dan een extra container, extra geheugen en iets extra's om te back-uppen. Django's eigen raamwerk heeft nog geen productie-worker | Celery is het bekendst en heeft meer mogelijkheden. Mitigatie: taakfuncties dun houden, zodat overstappen klein is |
-| Database | **PostgreSQL 18** | SQLite | Row-level security geeft een tweede, harde scheiding tussen werkruimtes. SQLite heeft dat niet | SQLite is het lichtst en het eenvoudigst te back-uppen |
+| Database | **PostgreSQL 18** (in het Brievie-image, vanaf 0.7.0) | SQLite | Row-level security geeft een tweede, harde scheiding tussen werkruimtes. SQLite heeft dat niet | SQLite is het lichtst en het eenvoudigst te back-uppen |
 | Zoeken | **PostgreSQL full-text (Nederlands) + `pg_trgm`** | Meilisearch, Typesense, ParadeDB | Geen extra container en geen tweede leesbare kopie van alle tekst. `pg_trgm` is nodig omdat de Nederlandse woordstam geen samenstellingen splitst | Een aparte zoekmachine zoekt beter en vergeeft typfouten |
 | Webinterface | **React 19 + Vite + TypeScript**, statisch gebouwd | Next.js, SvelteKit, Angular, Vue, Django-templates + HTMX | Achter een login is rendering op de server niet nodig; Next.js kost een extra container. De regel-bouwer, de mappenboom en het markeren in een PDF vragen een echte frontend. React heeft de beste toegankelijke componenten | Django-templates met HTMX zou de hoeveelheid code ruwweg halveren |
 | Webbibliotheken | React Aria Components, TanStack Query + Router, dnd-kit, pdf.js, Lingui | | React Aria is de sterkste keuze voor WCAG 2.2 AA | |

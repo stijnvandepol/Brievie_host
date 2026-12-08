@@ -41,11 +41,10 @@ def test_privacy_says_which_messages_may_still_quote_a_value() -> None:
     assert "docker compose logs brievie" in text
     # The old claim (a failing statement is logged by default, in another container) is gone.
     assert "log_min_error_statement = error" not in text
-    # The exception in CLAUDE.md stays.
-    assert (
-        "PostgreSQL's own log can hold a failing statement"
-        in (REPOSITORY / "CLAUDE.md").read_text()
-    )
+    # The exception in CLAUDE.md stays, worded as the configuration has it.
+    claude = (REPOSITORY / "CLAUDE.md").read_text()
+    assert "PostgreSQL logs no failing statement" in claude
+    assert "can hold a failing statement" not in claude
 
 
 def test_the_one_line_that_stays_is_named_in_privacy() -> None:

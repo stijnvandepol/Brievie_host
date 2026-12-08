@@ -14,7 +14,7 @@ sections 11, 12, 14, 18 and 19 before changing architecture). Decisions live in
 - `make openapi`: write `docs/api/openapi.json`
 - `make messages`: update the English catalogue `backend/locale/en` from the Dutch texts (fill the empty `msgstr`, run it again for the `.mo`)
 - `uv run python manage.py configure_ai --workspace <id> --mode off|external|local [--supplier mistral|openai|claude] [--accept-external-ai]`: AI per workspace (`external` asks to type `akkoord`)
-- `uv run python manage.py set_server_admin --email <address> [--remove]` and `reset_password --email <address>`: server admin and a lost password, on the server
+- `uv run python manage.py set_server_admin --email <address> [--remove]` and `reset_password --email <address>`: server admin and a lost password (development). On an installation the same commands run as `docker compose exec brievie brievie-manage <command> ...`, a closed list (`manage_exec.COMMANDS`, SELFHOST section 24)
 
 Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
 
@@ -66,8 +66,8 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   container up and idle with the reason in its log, never restarting (`entry.idle_forever`
   when s6 cannot start). `init` (`manage.py prepare_server`) runs the version gate
   (`apps.updates.gate`) before the database, the volumes' owners or the old key copies change;
-  in the image the key step runs before it and may only give the vault to root
-  and write PostgreSQL's password file.
+  in the image the key step runs before it and may only give the vault to root (the roles of
+  the database have no password: PostgreSQL's passwords stay dormant files in the vault).
 - In the image only `apps.installer.placement` writes the key copies under
   `/run/brievie/keys`; only `apps.installer.ownership` re-owns the volumes' trees (`PLAN`, at
   every start and after a one-off; never `/backup`, `/scan` or `/run/backup-secrets`), apart
@@ -75,7 +75,40 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   and `placement.secure_vault`, which gives the vault to root; only
   `apps.installer.legacy_keys` removes the old key copies of the nine-service form (last in a
   start, from a complete vault). One-off commands are the closed list of
-  `apps.installer.oneoff` (`restore_install`, `import-keys`, `manage`, `ownership`).
+  `apps.installer.oneoff` (`restore_install`, `import-keys`, `manage`, `database --release`, `ownership`).
+- PostgreSQL is inside the container and has no network port: a unix socket in
+  `/run/postgresql` (`999:db`, mode 2750, made by `entry`) that only group `db` can open
+  (`parser`, `caddy` and `publish` get `EACCES`). **The peer map**
+  `deploy/brievie/postgres/pg_ident.conf` says who connects as which role by uid: `api`,
+  `worker` and `intake` as `brievie_app`; `keeper` as `brievie_app` and `brievie_backup`;
+  `init` as owner, backup and superuser; `root` and `postgres` only in one-offs. No URL holds a
+  password and no process may ask for another role; change a role of a process only in that
+  file, with its test.
+- **The lock.** Every Brievie PostgreSQL (the s6 service, the start-step server, a one-off's
+  server) takes `flock` on `/var/lib/postgresql/brievie.lock` and the postmaster and its
+  backends keep it, so two servers never share a directory (`database_in_use`;
+  `old_database_running` for a stale `postmaster.pid` of another kind). **The claim**, one include
+  line in the volume's `postgresql.conf`, keeps a stock `postgres:18` off the data; it is written
+  only after the gate, the back-up and the ownership pass, and only `database --release` removes
+  it. A refusal at the volume's file facts (`apps.installer.database_server.judge_volume`) runs
+  before any PostgreSQL starts and changes nothing.
+- **Only `apps.installer.database_server` starts, stops or claims PostgreSQL** (and judges the
+  volume before it does). `entry` runs a start-step server for the check, the emergency
+  back-up and the ownership pass and stops it (fast shutdown) on every way out, a `SIGTERM`
+  included; the s6 service starts the postmaster through `run-as`, which calls the same lock.
+  The marker `database-initialised` (backup-config) is written by this start's `initdb` and by
+  `claim_step`, after the gate; never on a refused start. An empty `PGDATA` next to the marker
+  or a document is `database_missing`; only `restore_install` may make a new cluster then.
+- Management commands on a running server go through `brievie-manage`, which refuses before
+  `ready` and accepts only `manage_exec.COMMANDS`, each as the uid of the process whose role it
+  needs, with every capability dropped. `restore_install`, `import-keys`, `manage`,
+  `database --release` and `ownership` are one-offs with Brievie stopped. SELFHOST lists the same
+  commands (`tests/test_one_docs.py`).
+- A PostgreSQL minor reaches a user only through a Brievie release: the pin in
+  `deploy/Dockerfile.brievie` moves in a release, by hand or by the patch bot (spec S 13.2,
+  SELFHOST section 26). The bot's tag is only for a merged pull request whose diff the guard
+  accepts, and only when `main` is the last release; `.github/CODEOWNERS` names the maintainer
+  for `/.github/` and `/.trivyignore.yaml` only.
 - Every parse of a stranger's file goes through `apps.intake.sandbox`; in the image
   that is the `parser` process (no key, no group, `apps.common.nosocket` filter, fails
   closed). There the api binds no TCP port: a unix socket only Caddy's uid opens, and it
@@ -199,7 +232,7 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   its tests make and remove files only under `tmp_path`. `DocumentStorage.delete` is for the
   upload rollback only. A retention term hooks in at `apps.documents.retention.check_removal`.
 - Brievie never logs, audits or echoes a search term, nor puts it in a URL or an error
-  message (PostgreSQL's own log can hold a failing statement; see PRIVACY). A BSN, also with
+  message (PostgreSQL logs no failing statement, only an error's own message can quote a value; see PRIVACY). A BSN, also with
   other separators, the literal `[BSN]` and the words "bsn"/"burgerservicenummer" are removed
   from the term before use. Search is `POST searchDocuments`, never a `q` on a `GET`.
 - "Mijn taken" is derived, never stored: `apps.tasks.services.my_tasks`/`count_my_tasks`
