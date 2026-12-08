@@ -3272,10 +3272,6 @@ msgid "Dit compose-bestand is te oud voor versie {target}. Haal het nieuwe besta
 msgstr "This compose file is too old for version {target}. Get the new file (with the release) and paste it in place of this file."
 
 #: apps/updates/release.py
-msgid "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van brievie.com/nl/install."
-msgstr "This file belongs to the old form of Brievie. Use the new file from brievie.com/en/install."
-
-#: apps/updates/release.py
 msgid "Dit bestand hoort bij Brievie in twee containers. Brievie draait nu in één container. Gebruik het nieuwe bestand van brievie.com/nl/install en neem je eigen instellingen over. De oude container postgres draait tot dan gewoon door."
 msgstr "This file belongs to Brievie in two containers. Brievie now runs in one container. Use the new file from brievie.com/en/install and carry over your own settings. Until then the old postgres container keeps running."
 

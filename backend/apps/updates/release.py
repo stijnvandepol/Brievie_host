@@ -142,11 +142,6 @@ REASONS: dict[str, Promise] = {
         "Dit compose-bestand is te oud voor versie {target}. Haal het nieuwe bestand op "
         "(bij de release) en plak het in de plaats van dit bestand."
     ),
-    # The same refusal on the two-container image (apps.updates.gate.reason_code).
-    "compose_too_old_two": _(
-        "Dit bestand hoort bij de oude vorm van Brievie. "
-        "Gebruik het nieuwe bestand van brievie.com/nl/install."
-    ),
     # The two-container file of 0.6.0 (revision 2) on the one-container image: its own
     # `postgres` container keeps running until the new file replaces it (S 8.1).
     "compose_too_old_one": _(
