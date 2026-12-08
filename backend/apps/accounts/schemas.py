@@ -5,6 +5,7 @@ from uuid import UUID
 from ninja import Schema
 from pydantic import Field
 
+from apps.access import reading
 from apps.accounts.models import SecondFactor, User
 from apps.common.schemas import InputSchema
 from apps.workspaces.schemas import WorkspaceOut
@@ -21,10 +22,23 @@ class UserOut(Schema):
     is_server_admin: bool = False
     # Whether the account has two-step verification on (a confirmed authenticator app).
     has_second_factor: bool = False
+    # Whether this server reads letters (owner decision E1): False where the parser refuses
+    # to run (a Synology without the kernel filter); then the reason, one sentence in the
+    # caller's language. Letters are kept either way.
+    reading_available: bool = True
+    reading_unavailable_reason: str = ""
 
     @staticmethod
     def resolve_has_second_factor(obj: User) -> bool:
         return SecondFactor.objects.filter(user_id=obj.id, confirmed_at__isnull=False).exists()
+
+    @staticmethod
+    def resolve_reading_available(obj: User) -> bool:
+        return not reading.reading_unavailable()
+
+    @staticmethod
+    def resolve_reading_unavailable_reason(obj: User) -> str:
+        return reading.reading_unavailable_reason()
 
 
 class LanguageIn(InputSchema):

@@ -3025,6 +3025,11 @@ export interface components {
             code: string;
             /** Level */
             level: string;
+            /**
+             * Value
+             * @default
+             */
+            value: string;
         };
         /** ClearSecondFactorIn */
         ClearSecondFactorIn: {
@@ -6312,6 +6317,16 @@ export interface components {
             language: string;
             /** Name */
             name: string;
+            /**
+             * Reading Available
+             * @default true
+             */
+            reading_available: boolean;
+            /**
+             * Reading Unavailable Reason
+             * @default
+             */
+            reading_unavailable_reason: string;
         };
         /** VisibilityIn */
         VisibilityIn: {

@@ -131,6 +131,67 @@ REASONS = {
         "gegevens zijn. Zet de regel '- pgdata:/var/lib/postgresql:ro' terug onder volumes "
         "van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
     ),
+    # The same refusal in form one, where the volume is mounted read-write (one container
+    # S 12.1); a sentence only, the state word stays `refused:pgdata_not_mounted`.
+    "pgdata_not_mounted_one": gettext_lazy(
+        "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al "
+        "gegevens zijn. Zet 'pgdata:/var/lib/postgresql' terug in de regel volumes van "
+        "brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
+    ),
+    "pgdata_read_only": gettext_lazy(
+        "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter "
+        "'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. "
+        "Er is niets veranderd."
+    ),
+    "pgdata_layout_unknown": gettext_lazy(
+        "De database staat niet op de plek waar Brievie hem verwacht (18/docker in de map "
+        "voor de database). Brievie verplaatst niets zelf. Er is niets veranderd."
+    ),
+    "pgdata_owner_differs": gettext_lazy(
+        "De map van de database is niet van gebruiker 999 of heeft niet de rechten 0700. "
+        "Dat gebeurt na een terugzetting door een back-upprogramma van een NAS. Brievie "
+        "geeft de map niet zelf een andere eigenaar. Zet de eigenaar op 999 en de rechten "
+        "op 0700 en start opnieuw. Er is niets veranderd."
+    ),
+    "database_missing": gettext_lazy(
+        "Er zijn al brieven en sleutels, maar de database is leeg of weg. Dat wijst op "
+        "een verkeerde of verloren map voor de database. Brievie maakt geen nieuwe database "
+        "naast bestaande brieven. Controleer de volumes in het compose-bestand en start "
+        "opnieuw. Er is niets veranderd."
+    ),
+    "database_in_use": gettext_lazy(
+        "Brievie draait al op deze gegevens. Stop dat eerst en start daarna opnieuw. "
+        "Er is niets veranderd."
+    ),
+    # The same lock, for a one-off (`docker compose run --rm brievie ...`): Brievie runs, and
+    # the sentence names the line that stops it (one container S 10).
+    "database_in_use_oneoff": gettext_lazy(
+        "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
+    ),
+    # A restore stopped during its command (a Ctrl-C or `docker stop`): the data is half
+    # restored, so it must run again before Brievie starts (one container S 10).
+    "restore_interrupted": gettext_lazy(
+        "Het herstel is onderbroken en is niet af. Start Brievie nog niet. Typ hetzelfde "
+        "herstelcommando opnieuw en wacht tot het herstel gelukt is. Start Brievie pas daarna "
+        "weer: docker compose up -d."
+    ),
+    "old_database_running": gettext_lazy(
+        "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele "
+        "project en verwijder de container 'postgres' (docker compose up -d "
+        "--remove-orphans, of verwijder hem in Container Manager). Is hij geforceerd gestopt, "
+        "start dan het oude bestand eenmaal en stop het weer. Er is niets veranderd."
+    ),
+    "postgres_major_differs": gettext_lazy(
+        "De database heeft een andere hoofdversie dan PostgreSQL 18. Die overstap maakt "
+        'Brievie niet zelf. Lees "Voor je bijwerkt" in CHANGELOG.md. Er is niets veranderd.'
+    ),
+    # One container S 14.2: refused rather than ignored, so nobody believes the data is
+    # elsewhere while it is not.
+    "external_database_unsupported": gettext_lazy(
+        "Brievie gebruikt zijn eigen database in de container. Een andere database "
+        "(BRIEVIE_DATABASE_URL) kan in deze versie niet. Haal BRIEVIE_DATABASE_URL uit het "
+        "compose-bestand en start opnieuw. Er is niets veranderd."
+    ),
     "backup_password_invalid": gettext_lazy(
         "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
     ),
@@ -140,12 +201,14 @@ REASONS = {
 class InitSecretsError(Exception):
     """A refusal by code; the sentence is in REASONS and holds no value."""
 
-    def __init__(self, code: str) -> None:
+    def __init__(self, code: str, sentence_code: str = "") -> None:
         super().__init__(code)
         self.code = code
+        # A form's own sentence for the same code (`Layout.sentences`).
+        self.sentence_code = sentence_code or code
 
     def sentence(self) -> str:
-        return str(REASONS[self.code])
+        return str(REASONS[self.sentence_code])
 
 
 @dataclass(frozen=True)
@@ -174,6 +237,11 @@ class Layout:
     # The two-container form: PostgreSQL's data is mounted read-only only to be looked at;
     # without that mount a database cannot be seen, so nothing may be made (fail closed).
     pgdata_must_be_mounted: bool = False
+    # The vault names this form requires and makes (S 5.6). The older forms need all eight;
+    # form `one` has no database passwords: those that are present are kept, never made.
+    required_names: tuple[str, ...] = VAULT_NAMES
+    # A form's own sentence for a refusal code (a key of REASONS), where the advice differs.
+    sentences: Mapping[str, str] = field(default_factory=dict)
 
 
 # --- small file helpers (all relative to a directory descriptor) ---------------------
@@ -399,7 +467,8 @@ def _run(
             raise InitSecretsError("vault_unsafe")
         present[name] = value
     if layout.pgdata_must_be_mounted and (layout.pgdata is None or not _is_mount(layout.pgdata)):
-        raise InitSecretsError("pgdata_not_mounted")
+        code = "pgdata_not_mounted"
+        raise InitSecretsError(code, layout.sentences.get(code, ""))
     config_id = _read_config_id(config)
     data = data_exists(layout, config_id)
 
@@ -409,7 +478,8 @@ def _run(
         # An existing database keeps the superuser password it was made with: minting a new
         # one here would never fit it, and the next import would then differ from the vault.
         if (
-            _has_database(layout, data)
+            "postgres_password" in layout.required_names
+            and _has_database(layout, data)
             and "postgres_password" not in import_values
             and "postgres_password" not in present
         ):
@@ -417,7 +487,7 @@ def _run(
         for name, value in import_values.items():
             if name in present and present[name] != value:
                 raise InitSecretsError("import_differs")
-        for name in VAULT_NAMES:
+        for name in layout.required_names:
             if name in import_values and name not in present:
                 values[name] = import_values[name]
                 created.append(name)
@@ -425,13 +495,13 @@ def _run(
         # Data without keys: only what can be derived or read from the data may be made
         # anew (the back-up password, and the installation id the data already has).
         derivable = {"backup_password", "installation_id" if config_id else ""}
-        if any(n not in present and n not in derivable for n in VAULT_NAMES):
+        if any(n not in present and n not in derivable for n in layout.required_names):
             raise InitSecretsError("data_without_keys")
     # The installation id of the data wins over a made one.
     if "installation_id" not in values and config_id is not None:
         values["installation_id"] = config_id
         created.append("installation_id")
-    for name in sorted(VAULT_NAMES, key=lambda item: item != "master_key"):
+    for name in sorted(layout.required_names, key=lambda item: item != "master_key"):
         if name not in values:
             values[name] = _generate(name, values, environ)
             created.append(name)
@@ -439,7 +509,7 @@ def _run(
         raise InitSecretsError("installation_differs")
 
     _secure_directory(vault, layout.owners["vault"])
-    for name in VAULT_NAMES:
+    for name in layout.required_names:
         if name in created:
             _write(vault, name, values[name], layout.owners["vault"])
     if config_id is None:
@@ -520,23 +590,21 @@ CONTAINER_LAYOUT = Layout(
             "keeper": (10001, 10001), "init": (10001, 10001), "intake": (10001, 10001)},
 )  # fmt: skip
 
-# The two-container form (spec S 3.4, 3.7): the vault belongs to root, only PostgreSQL's
-# password is written to a volume (the stock image reads it from a file); every process's
-# own keys are placed in memory by `placement.place`. The installation id in the back-up's
-# settings stays the keeper's (it reads it on every back-up). PostgreSQL's data is mounted
-# read-only, only so a database is seen (DECISIONS 2026-12, "pgdata in brievie").
-CONTAINER_LAYOUT_TWO = Layout(
+# Form `one` (spec S 5.5, S 5.6): PostgreSQL runs in the container and knows its callers by
+# their uid, so no role has a password and no volume of a role is filled (`out` is empty;
+# `placement.place` puts every process's keys in memory). The four database passwords of
+# an older install stay in the vault, dormant: never made, required or removed. The vault
+# belongs to root; the installation id in the back-up's settings stays the keeper's.
+CONTAINER_LAYOUT_ONE = Layout(
     vault=Path("/vault"),
-    out={"postgres": Path("/out/postgres")},
+    out={},
     backup_config=Path("/data/backup-config"),
     documents=Path("/data/documents"),
     pgdata=Path("/var/lib/postgresql"),
     pgdata_must_be_mounted=True,
-    owners={
-        "vault": (0, 0),
-        "backup_config": (ids.KEEPER, ids.KEEPER),
-        "postgres": (ids.POSTGRES, ids.POSTGRES),
-    },
+    owners={"vault": (0, 0), "backup_config": (ids.KEEPER, ids.KEEPER)},
+    required_names=("secret_key", "installation_id", "backup_password", "master_key"),
+    sentences={"pgdata_not_mounted": "pgdata_not_mounted_one"},
 )
 
 

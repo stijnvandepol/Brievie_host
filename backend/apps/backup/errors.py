@@ -44,7 +44,9 @@ REASONS: dict[str, Promise] = {
     "manifest_unreadable": _("De inhoudsopgave van de back-up kon niet worden gelezen."),
     "newer_backup": _("Deze back-up komt van een nieuwere versie van Brievie."),
     "run_not_found": _(
-        "Deze back-up is niet gevonden. Typ ./brievie status --list om te zien welke "
+        "Deze back-up is niet gevonden. Typ docker compose run --rm brievie manage "
+        "backup_status --list (met Brievie gestopt) of docker compose exec brievie "
+        "brievie-manage backup_status --list (als Brievie draait) om te zien welke "
         "back-ups er zijn."
     ),
     "wrong_master_key": _("De hoofdsleutel hoort niet bij deze back-up."),
@@ -89,7 +91,7 @@ REASONS: dict[str, Promise] = {
     ),
     "caddy_not_ready": _(
         "De opslag van Caddy is niet gekoppeld, dus het certificaat kan niet worden "
-        "teruggezet. Voer deze stap uit via ./brievie."
+        "teruggezet. Voer deze stap uit met docker compose run --rm brievie restore_install."
     ),
     "clock_skew": _(
         "De klok van de server of van een back-up klopt niet; er wordt niets opgeruimd."
@@ -99,11 +101,12 @@ REASONS: dict[str, Promise] = {
     ),
     "env_copy_missing": _(
         "De kopie van de instellingen ontbreekt, dus deze back-up zou niet terug te zetten "
-        "zijn. Typ ./brievie start."
+        "zijn. Start Brievie opnieuw met docker compose up -d."
     ),
     "not_in_container": _(
         "Deze opdracht wist of overschrijft gegevens en werkt alleen in de container van "
-        "Brievie. Gebruik ./brievie."
+        "Brievie. Typ docker compose run --rm brievie manage <opdracht> "
+        "(docs/SELFHOST.md, sectie 24)."
     ),
     "interrupted_by_restore": _("Afgebroken door herstel."),
     "abandoned": _("De vorige back-up is afgebroken. Er is een nieuwe gestart."),

@@ -17,6 +17,10 @@ msgstr "Only the app"
 msgid "Koppel de app thuis of via VPN. Daarna werkt hij ook via dit adres."
 msgstr "Pair the app at home or through a VPN. After that it also works at this address."
 
+#: apps/access/reading.py
+msgid "Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
+msgstr "This server does not allow the shield around reading (the kernel lacks the filter, as on a Synology). New mail is kept, but not read."
+
 #: apps/accounts/account_state.py
 msgid "Er is altijd minstens één serverbeheerder nodig. Dit account kan daarom niet weg."
 msgstr "There must always be at least one server admin. That is why this account cannot be removed."
@@ -745,8 +749,8 @@ msgid "Export"
 msgstr "Export"
 
 #: apps/backup/api.py
-msgid "Op deze server maak je het herstelblad met ./brievie recovery-sheet."
-msgstr "On this server you make the recovery sheet with ./brievie recovery-sheet."
+msgid "Het herstelblad is er alleen bij een installatie met een compose-bestand."
+msgstr "The recovery sheet exists only for an installation with a compose file."
 
 #: apps/backup/errors.py
 msgid "De naam van een back-up van vóór het bijwerken ziet eruit als pre-update-0.3.0, die van vóór het overnemen als pre-adopt-0.5.0."
@@ -849,8 +853,8 @@ msgid "Deze back-up komt van een nieuwere versie van Brievie."
 msgstr "This backup comes from a newer version of Brievie."
 
 #: apps/backup/errors.py
-msgid "Deze back-up is niet gevonden. Typ ./brievie status --list om te zien welke back-ups er zijn."
-msgstr "This backup was not found. Type ./brievie status --list to see which backups there are."
+msgid "Deze back-up is niet gevonden. Typ docker compose run --rm brievie manage backup_status --list (met Brievie gestopt) of docker compose exec brievie brievie-manage backup_status --list (als Brievie draait) om te zien welke back-ups er zijn."
+msgstr "This backup was not found. Type docker compose run --rm brievie manage backup_status --list (with Brievie stopped) or docker compose exec brievie brievie-manage backup_status --list (when Brievie runs) to see which backups there are."
 
 #: apps/backup/errors.py
 msgid "De hoofdsleutel hoort niet bij deze back-up."
@@ -901,8 +905,8 @@ msgid "In een map waar het herstel bestanden terugzet, staat een snelkoppeling o
 msgstr "A folder the restore puts files back into holds a shortcut or another special file. Brievie does not overwrite it. Restore with --replace to empty the folders first."
 
 #: apps/backup/errors.py
-msgid "De opslag van Caddy is niet gekoppeld, dus het certificaat kan niet worden teruggezet. Voer deze stap uit via ./brievie."
-msgstr "Caddy's storage is not mounted, so the certificate cannot be put back. Run this step through ./brievie."
+msgid "De opslag van Caddy is niet gekoppeld, dus het certificaat kan niet worden teruggezet. Voer deze stap uit met docker compose run --rm brievie restore_install."
+msgstr "Caddy's storage is not mounted, so the certificate cannot be put back. Run this step with docker compose run --rm brievie restore_install."
 
 #: apps/backup/errors.py
 msgid "De klok van de server of van een back-up klopt niet; er wordt niets opgeruimd."
@@ -913,12 +917,12 @@ msgid "De back-up is gemaakt, maar niet alle oude back-ups konden worden opgerui
 msgstr "The backup was made, but not all old backups could be cleaned up."
 
 #: apps/backup/errors.py
-msgid "De kopie van de instellingen ontbreekt, dus deze back-up zou niet terug te zetten zijn. Typ ./brievie start."
-msgstr "The copy of the settings is missing, so this backup could not be restored. Type ./brievie start."
+msgid "De kopie van de instellingen ontbreekt, dus deze back-up zou niet terug te zetten zijn. Start Brievie opnieuw met docker compose up -d."
+msgstr "The copy of the settings is missing, so this backup could not be restored. Start Brievie again with docker compose up -d."
 
 #: apps/backup/errors.py
-msgid "Deze opdracht wist of overschrijft gegevens en werkt alleen in de container van Brievie. Gebruik ./brievie."
-msgstr "This command erases or overwrites data and only works in Brievie's container. Use ./brievie."
+msgid "Deze opdracht wist of overschrijft gegevens en werkt alleen in de container van Brievie. Typ docker compose run --rm brievie manage <opdracht> (docs/SELFHOST.md, sectie 24)."
+msgstr "This command deletes or overwrites data and only works in the Brievie container. Type docker compose run --rm brievie manage <command> (docs/SELFHOST.md, section 24)."
 
 #: apps/backup/errors.py
 msgid "Afgebroken door herstel."
@@ -1145,16 +1149,16 @@ msgid "Het herstel is gecontroleerd. Alles klopt."
 msgstr "The restore has been checked. Everything is correct."
 
 #: apps/backup/sheet.py
-msgid "Typ ./brievie restore. Brievie vraagt dan om twee dingen: deze sleutel en het aparte wachtwoord."
-msgstr "Type ./brievie restore. Brievie then asks for two things: this key and the separate password."
+msgid "Maak een bestand key.env met twee regels: BRIEVIE_MASTER_KEY=<de sleutel hierboven> en BRIEVIE_BACKUP_PASSWORD=<het aparte wachtwoord hierboven>. Het wachtwoord moet in dat bestand staan voordat je het in de nieuwe installatie zet met import-keys: daarna kan het niet meer. Typ dan docker compose run --rm brievie restore_install --replace. De stappen staan in docs/SELFHOST.md, sectie 24 (Restoring)."
+msgstr "Make a file key.env with two lines: BRIEVIE_MASTER_KEY=<the key above> and BRIEVIE_BACKUP_PASSWORD=<the separate password above>. The password must be in that file before you put it in the new installation with import-keys: afterwards it cannot be done any more. Then type docker compose run --rm brievie restore_install --replace. The steps are in docs/SELFHOST.md, section 24 (Restoring)."
 
 #: apps/backup/sheet.py
-msgid "Typ ./brievie restore en geef deze sleutel als er om gevraagd wordt."
-msgstr "Type ./brievie restore and give this key when you are asked for it."
+msgid "Zet deze sleutel in de nieuwe installatie met import-keys en typ daarna docker compose run --rm brievie restore_install --replace. De stappen staan in docs/SELFHOST.md, sectie 24 (Restoring)."
+msgstr "Put this key in the new installation with import-keys and then type docker compose run --rm brievie restore_install --replace. The steps are in docs/SELFHOST.md, section 24 (Restoring)."
 
 #: apps/backup/sheet.py
-msgid "Installeer Brievie op de nieuwe computer."
-msgstr "Install Brievie on the new computer."
+msgid "Installeer Brievie op de nieuwe computer, maar start het nog niet."
+msgstr "Install Brievie on the new computer, but do not start it yet."
 
 #: apps/backup/sheet.py
 msgid "Sluit de back-upschijf aan. Gebruik je een back-up op afstand? Zorg dan dat je het adres van die back-up bij de hand hebt."
@@ -1322,8 +1326,8 @@ msgid "Nog geen serverbeheerder heeft tweestapsverificatie aan."
 msgstr "No server admin has two-step verification on yet."
 
 #: apps/common/checks.py
-msgid "Zet het aan onder Beveiliging, of houd een herstelcode bij de hand. Op de server wist `manage.py clear_second_factor` het voor wie de telefoon kwijt is."
-msgstr "Switch it on under Security, or keep a recovery code at hand. On the server, `manage.py clear_second_factor` clears it for whoever lost their phone."
+msgid "Zet het aan onder Beveiliging, of houd een herstelcode bij de hand. Op de server wist `docker compose run --rm brievie manage clear_second_factor` het voor wie de telefoon kwijt is (docs/SELFHOST.md, sectie 18)."
+msgstr "Switch it on under Security, or keep a recovery code at hand. On the server, `docker compose run --rm brievie manage clear_second_factor` clears it for whoever lost their phone (docs/SELFHOST.md, section 18)."
 
 #: apps/common/errors.py
 msgid "Dit verzoek klopt niet."
@@ -2087,12 +2091,36 @@ msgid "Met noodtoegang kun je deze brief alleen lezen."
 msgstr "With emergency access you can only read this letter."
 
 #: apps/installer/entry.py
+msgid "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt de server op het adres en de poort van de koppeling; koppel hem opnieuw als hij Brievie niet meer vindt."
+msgstr "The HTTPS port differs from the last start. A paired iPhone looks for the server at the address and port of its pairing; pair it again if it no longer finds Brievie."
+
+#: apps/installer/entry.py
+msgid "De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van Brievie zelf."
+msgstr "The backup folder is no longer mounted; backups now go to Brievie's own disk."
+
+#: apps/installer/entry.py
 msgid "De scanmap werkt niet: BRIEVIE_SCAN_GID moet het nummer van een groep zijn. Gebruik alleen cijfers, niet 0 en geen nummer van Brievie zelf. Pas het aan en start opnieuw."
 msgstr "The scan folder does not work: BRIEVIE_SCAN_GID must be the number of a group. Use digits only, not 0 and no number of Brievie itself. Change it and start again."
 
 #: apps/installer/entry.py
 msgid "De oude kopieën van de sleutels zijn gewist. Je kunt de vier regels met /legacy-keys uit het compose-bestand halen en daarna de volumes secrets-api, secrets-keeper, secrets-init en secrets-intake verwijderen."
 msgstr "The old copies of the keys have been wiped. You can take the four lines with /legacy-keys out of the compose file and then remove the volumes secrets-api, secrets-keeper, secrets-init and secrets-intake."
+
+#: apps/installer/entry.py
+msgid "Let op: de database staat op een netwerkschijf (NFS of SMB). PostgreSQL werkt daar niet goed, en twee servers zien daar misschien niet dat de ander al draait. Zet de database liever op een schijf van deze computer."
+msgstr "Note: the database is on a network disk (NFS or SMB). PostgreSQL does not work well there, and two servers may not see there that the other one is already running. Better put the database on a disk of this computer."
+
+#: apps/installer/entry.py
+msgid "Brievie kan in /data/backup-config niet opschrijven dat er een database is. Zonder die aantekening start Brievie niet. Controleer de rechten van die map en start opnieuw."
+msgstr "Brievie cannot note in /data/backup-config that there is a database. Without that note Brievie does not start. Check the permissions of that folder and start again."
+
+#: apps/installer/entry.py
+msgid "De database is vrijgegeven: de regel van Brievie in postgresql.conf is weg. Zet nu het vorige compose-bestand terug en ga verder met de volgende stap."
+msgstr "The database is released: Brievie's line in postgresql.conf is gone. Now put the previous compose file back and go on with the next step."
+
+#: apps/installer/entry.py
+msgid "De database was al vrij: er stond geen regel van Brievie in. Er is niets veranderd."
+msgstr "The database was already released: it held no line of Brievie's. Nothing has changed."
 
 #: apps/installer/init_secrets.py
 msgid "Er zijn al gegevens, maar de sleutels ontbreken. Zet het volume 'secrets' terug, of zet de sleutels van je herstelblad terug met 'init_secrets --import'. Er is niets veranderd."
@@ -2135,6 +2163,50 @@ msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of 
 msgstr "Brievie cannot see the database, so it cannot tell whether there is data already. Put the line '- pgdata:/var/lib/postgresql:ro' back under the volumes of brievie in the compose file and start again. Nothing has changed."
 
 #: apps/installer/init_secrets.py
+msgid "De database is niet zichtbaar voor Brievie, dus kan Brievie niet zien of er al gegevens zijn. Zet 'pgdata:/var/lib/postgresql' terug in de regel volumes van brievie in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "Brievie cannot see the database, so Brievie cannot tell whether there is data already. Put 'pgdata:/var/lib/postgresql' back in the volumes line of brievie in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "De map met de database is alleen-lezen aan Brievie gegeven. Haal ':ro' weg achter 'pgdata:/var/lib/postgresql' in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "The folder with the database is given to Brievie read-only. Remove ':ro' after 'pgdata:/var/lib/postgresql' in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "De database staat niet op de plek waar Brievie hem verwacht (18/docker in de map voor de database). Brievie verplaatst niets zelf. Er is niets veranderd."
+msgstr "The database is not where Brievie expects it (18/docker in the database folder). Brievie moves nothing by itself. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "De map van de database is niet van gebruiker 999 of heeft niet de rechten 0700. Dat gebeurt na een terugzetting door een back-upprogramma van een NAS. Brievie geeft de map niet zelf een andere eigenaar. Zet de eigenaar op 999 en de rechten op 0700 en start opnieuw. Er is niets veranderd."
+msgstr "The database folder does not belong to user 999 or does not have the permissions 0700. This happens after a NAS back-up tool restored it. Brievie does not give the folder another owner by itself. Set the owner to 999 and the permissions to 0700 and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "Er zijn al brieven en sleutels, maar de database is leeg of weg. Dat wijst op een verkeerde of verloren map voor de database. Brievie maakt geen nieuwe database naast bestaande brieven. Controleer de volumes in het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "There are letters and keys already, but the database is empty or gone. That points to a wrong or lost database folder. Brievie does not make a new database next to existing letters. Check the volumes in the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "Brievie draait al op deze gegevens. Stop dat eerst en start daarna opnieuw. Er is niets veranderd."
+msgstr "Brievie is already running on this data. Stop that first, then start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py apps/installer/restore_install.py
+msgid "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
+msgstr "Brievie is still running. Stop it first: docker compose stop brievie. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "Het herstel is onderbroken en is niet af. Start Brievie nog niet. Typ hetzelfde herstelcommando opnieuw en wacht tot het herstel gelukt is. Start Brievie pas daarna weer: docker compose up -d."
+msgstr "The restore was interrupted and is not complete. Do not start Brievie yet. Type the same restore command again and wait until the restore has succeeded. Only then start Brievie again: docker compose up -d."
+
+#: apps/installer/init_secrets.py
+msgid "Een oude PostgreSQL-container draait nog of is niet netjes gestopt. Stop het hele project en verwijder de container 'postgres' (docker compose up -d --remove-orphans, of verwijder hem in Container Manager). Is hij geforceerd gestopt, start dan het oude bestand eenmaal en stop het weer. Er is niets veranderd."
+msgstr "An old PostgreSQL container is still running or was not stopped cleanly. Stop the whole project and remove the container 'postgres' (docker compose up -d --remove-orphans, or delete it in Container Manager). If it was stopped by force, start the old file once and stop it again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "De database heeft een andere hoofdversie dan PostgreSQL 18. Die overstap maakt Brievie niet zelf. Lees \"Voor je bijwerkt\" in CHANGELOG.md. Er is niets veranderd."
+msgstr "The database has a different major version than PostgreSQL 18. Brievie does not make that step itself. Read \"Voor je bijwerkt\" in CHANGELOG.md. Nothing has changed."
+
+#: apps/installer/init_secrets.py
+msgid "Brievie gebruikt zijn eigen database in de container. Een andere database (BRIEVIE_DATABASE_URL) kan in deze versie niet. Haal BRIEVIE_DATABASE_URL uit het compose-bestand en start opnieuw. Er is niets veranderd."
+msgstr "Brievie uses its own database inside the container. Another database (BRIEVIE_DATABASE_URL) is not possible in this version. Remove BRIEVIE_DATABASE_URL from the compose file and start again. Nothing has changed."
+
+#: apps/installer/init_secrets.py
 msgid "Het eigen back-upwachtwoord kan niet worden gelezen. Er is niets veranderd."
 msgstr "The own back-up password cannot be read. Nothing has changed."
 
@@ -2147,6 +2219,15 @@ msgstr "The keys are ready: %(made)d new in the vault, %(placed)d files placed."
 msgid "Gebruik: init_secrets [--import <bestand>]"
 msgstr "Usage: init_secrets [--import <file>]"
 
+#: apps/installer/manage_exec.py
+msgid "Brievie is nog niet klaar met starten, of de start is geweigerd. Wacht tot Brievie draait (de container is 'healthy') en probeer het dan opnieuw. Er is niets veranderd."
+msgstr "Brievie has not finished starting, or the start was refused. Wait until Brievie runs (the container is 'healthy') and try again. Nothing has changed."
+
+#: apps/installer/manage_exec.py
+#, python-format
+msgid "Dit commando kan niet met brievie-manage. Je kunt kiezen uit: %(commands)s. Er is niets veranderd."
+msgstr "This command is not available through brievie-manage. You can choose from: %(commands)s. Nothing has changed."
+
 #: apps/installer/management/commands/prepare_server.py
 msgid "--thaw hoort bij --phase check."
 msgstr "--thaw goes with --phase check."
@@ -2157,13 +2238,23 @@ msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
 #: apps/installer/prepare.py
 #, python-format
-msgid "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, van vóór Brievie in twee containers; die versie bestaat niet in twee containers. Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way back). Typ eerst, met het nieuwe bestand:\n%(now)s\nZet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
-msgstr "The database stays read-only. These data come from version %(installed)s, from before Brievie in two containers; that version does not exist in two containers. Go back with the old compose file (docs/SELFHOST.md, section 24a, The way back). First type, with the new file:\n%(now)s\nThen put the old file with version %(installed)s back and type, one by one:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
+msgid "De database blijft alleen-lezen. Typ eerst, met dit compose-bestand, een voor een:\n%(now)s\nZet dan het vorige compose-bestand terug (met de vorige versie) en typ, een voor een:\n%(then)s"
+msgstr "The database stays read-only. First type, with this compose file, one at a time:\n%(now)s\nThen put the previous compose file back (with the previous version) and type, one at a time:\n%(then)s"
 
 #: apps/installer/prepare.py
 #, python-format
-msgid "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de vorige versie en typ dan, een voor een:\n%(commands)s"
-msgstr "The database stays read-only. Put the version in the compose file back to the previous version and then type, one by one:\n%(commands)s"
+msgid "Was je vorige bestand het bestand met negen diensten (een container per dienst)? Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\nZet daarna dat bestand terug (met de vorige versie) en typ, een voor een, in plaats van de laatste drie regels:\n%(then)s\nStaat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van update-backup."
+msgstr "Was your previous file the nine-service file (one container per service)? Then, after the first two lines and still with this compose file, type:\n%(legacy)s\nThen put that file back (with the previous version) and type, one by one, instead of the last three lines:\n%(then)s\nIs your backup in a folder of your own (BRIEVIE_BACKUP_DIR)? Use that folder instead of update-backup."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "De database kon niet worden bijgewerkt; je gegevens zijn niet veranderd. Start opnieuw, of ga terug naar het vorige compose-bestand: typ eerst, met dit compose-bestand, een voor een:\n%(now)s\nZet dan het vorige compose-bestand terug en start het."
+msgstr "The database could not be updated; your data has not changed. Start again, or go back to the previous compose file: first type, with this compose file, one at a time:\n%(now)s\nThen put the previous compose file back and start it."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "Was je vorige bestand het bestand met negen diensten (een container per dienst)? Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\nZet daarna dat bestand terug en start het."
+msgstr "Was your previous file the file with nine services (one container per service)? Then after the first two lines type, still with this compose file:\n%(legacy)s\nThen put that file back and start it."
 
 #: apps/installer/prepare.py
 #, python-format
@@ -2173,6 +2264,10 @@ msgstr "The database stays read-only. Put the version in the compose file back t
 #: apps/installer/prepare.py
 msgid "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
 msgstr "Set BRIEVIE_HOSTNAME to the name or IP address your iPhone uses to reach this server, for example mynas.local. Nothing has changed."
+
+#: apps/installer/prepare.py
+msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
+msgstr "The database uses a language setting that this version of Brievie does not have, so PostgreSQL cannot open the database. Put the previous compose file back and report this to Brievie. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "BRIEVIE_HOSTNAME mag alleen letters, cijfers, punten en streepjes hebben. Er is niets veranderd."
@@ -2253,6 +2348,16 @@ msgid "Brievie %(version)s is klaar om te starten."
 msgstr "Brievie %(version)s is ready to start."
 
 #: apps/installer/prepare.py
+#, python-format
+msgid "Let op: in de database staan %(count)d instellingen per gebruiker of per database (pg_db_role_setting). Brievie maakt die zelf niet. Kijk of ze nodig zijn."
+msgstr "Note: the database holds %(count)d settings per user or per database (pg_db_role_setting). Brievie does not make these itself. Check whether they are needed."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "Let op: %(count)d databases sorteren tekst met een andere versie van de sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op tekst kan onbetrouwbaar zijn; een REINDEX lost dat op."
+msgstr "Note: %(count)d databases sort text with another version of the sorting rules than this image. The data can be read, but an index on text may be unreliable; a REINDEX fixes that."
+
+#: apps/installer/prepare.py
 msgid "De back-up vóór het bijwerken is niet gemaakt: de controle ontbreekt."
 msgstr "The back-up before the update was not made: the check is missing."
 
@@ -2264,10 +2369,6 @@ msgstr "The database cannot be reached."
 #, python-format
 msgid "Er is geen back-up %(label)s, dus er wordt niets bijgewerkt. Er is niets veranderd."
 msgstr "There is no back-up %(label)s, so nothing is updated. Nothing was changed."
-
-#: apps/installer/restore_install.py
-msgid "Brievie draait nog. Stop het eerst: docker compose stop brievie. Er is niets veranderd."
-msgstr "Brievie is still running. Stop it first: docker compose stop brievie. Nothing has changed."
 
 #: apps/installer/restore_install.py
 msgid "Brievie draait nog. Stop eerst de services die de database gebruiken: docker compose stop api worker intake keeper caddy. Er is niets veranderd."
@@ -2296,6 +2397,10 @@ msgstr "The restore is being checked…"
 #: apps/installer/restore_install.py
 msgid "Herstel gelukt. Start Brievie nu weer: docker compose up -d. Een telefoon die al gekoppeld was, blijft werken."
 msgstr "Restore succeeded. Start Brievie again now: docker compose up -d. A phone that was already paired keeps working."
+
+#: apps/installer/restore_runtime.py
+msgid "De database van Brievie is niet bereikbaar. Kijk in de log van de container wat er misging en probeer het opnieuw. Er is niets veranderd."
+msgstr "Brievie's database cannot be reached. Look in the container's log for what went wrong and try again. Nothing has changed."
 
 #: apps/installer/restore_runtime.py
 msgid "De database is niet bereikbaar. Start eerst: docker compose up -d postgres."
@@ -3120,77 +3225,33 @@ msgstr "This task is already done."
 msgid "De server antwoordt niet goed na het bijwerken."
 msgstr "The server does not answer properly after the update."
 
-#: apps/updates/management/commands/record_update.py apps/updates/release.py
-msgid "Een versie ziet eruit als 0.3.0."
-msgstr "A version looks like 0.3.0."
-
-#: apps/updates/management/commands/record_update.py
-#, python-format
-msgid "Vastgelegd: %(from)s → %(to)s"
-msgstr "Recorded: %(from)s → %(to)s"
-
-#: apps/updates/management/commands/update_plan.py
-#, python-format
-msgid "Versie %(version)s is overgeslagen: de gegevens van die versie (deploy/release.json) kloppen niet. Typ ./brievie update met een versie als je die toch wilt proberen."
-msgstr "Version %(version)s was skipped: the details of that version (deploy/release.json) are not correct. Type ./brievie update with a version if you want to try it anyway."
-
-#: apps/updates/management/commands/update_preflight.py
-#, python-format
-msgid "Er is te weinig vrije ruimte om bij te werken: nodig %(needed)s, vrij %(free)s. Er is niets veranderd."
-msgstr "There is too little free space to update: %(needed)s needed, %(free)s free. Nothing has changed."
-
-#: apps/updates/management/commands/update_status.py
-msgid "Nog nooit bijgewerkt met ./brievie update"
-msgstr "Never updated with ./brievie update"
-
-#: apps/updates/management/commands/update_status.py
-#, python-format
-msgid "Laatst bijgewerkt: %(from)s → %(to)s op %(when)s"
-msgstr "Last updated: %(from)s → %(to)s on %(when)s"
-
 #: apps/updates/release.py
 msgid "Er is niets veranderd."
 msgstr "Nothing has changed."
 
 #: apps/updates/release.py
-msgid "Deze installatie is van vóór de versienummers. Werk één keer met de hand bij: git fetch --tags, git checkout v{target}, ./brievie start. Daarna werkt ./brievie update."
-msgstr "This installation is from before the version numbers. Update by hand once: git fetch --tags, git checkout v{target}, ./brievie start. After that ./brievie update works."
+msgid "Een versie ziet eruit als 0.3.0."
+msgstr "A version looks like 0.3.0."
 
 #: apps/updates/release.py
 msgid "Een oudere versie installeren kan niet. Terug ga je met een herstel van de back-up van vóór het bijwerken."
 msgstr "Installing an older version is not possible. You go back by restoring the backup from before the update."
 
 #: apps/updates/release.py
-msgid "Versie {target} bestaat niet: er is geen tag v{target} met een release.json."
-msgstr "Version {target} does not exist: there is no tag v{target} with a release.json."
-
-#: apps/updates/release.py
 msgid "De gegevens van versie {target} (deploy/release.json) kloppen niet."
 msgstr "The details of version {target} (deploy/release.json) are not correct."
-
-#: apps/updates/release.py
-msgid "De tag v{target} hoort niet bij versie {target}: zijn release.json noemt een andere versie."
-msgstr "The tag v{target} does not belong to version {target}: its release.json names another version."
 
 #: apps/updates/release.py
 msgid "Versie {target} moet op een nieuwere manier worden bijgewerkt dan deze versie kent. Lees \"Voor je bijwerkt\" in CHANGELOG.md."
 msgstr "Version {target} must be updated in a newer way than this version knows. Read \"Before you update\" in CHANGELOG.md."
 
 #: apps/updates/release.py
-msgid "Versie {target} gebruikt een andere hoofdversie van PostgreSQL dan deze server ({postgres_major}). Die overstap kan ./brievie update nog niet maken. Lees \"Voor je bijwerkt\" in CHANGELOG.md."
-msgstr "Version {target} uses a different major version of PostgreSQL than this server ({postgres_major}). ./brievie update cannot make that switch yet. Read \"Before you update\" in CHANGELOG.md."
-
-#: apps/updates/release.py
-msgid "Van versie {installed} kun je niet in één keer naar {target}. Werk eerst bij naar {go_first}: ./brievie update {go_first}"
-msgstr "From version {installed} you cannot go to {target} in one step. First update to {go_first}: ./brievie update {go_first}"
-
-#: apps/updates/release.py
 msgid "Je zet een oudere versie op nieuwere gegevens: de database heeft stappen die versie {target} niet kent. Zet de nieuwere versie terug, of herstel de back-up van vóór het bijwerken (pre-update-<versie>)."
 msgstr "You are putting an older version on newer data: the database has steps that version {target} does not know. Put the newer version back, or restore the back-up from before the update (pre-update-<version>)."
 
 #: apps/updates/release.py
-msgid "Van versie {installed} kun je niet in één keer naar {target}. Zet eerst versie {go_first} in het compose-bestand en start; daarna versie {target}."
-msgstr "From version {installed} you cannot go to {target} in one step. First put version {go_first} in the compose file and start; then version {target}."
+msgid "Van versie {installed} kun je niet in één keer naar {target}. Werk eerst bij naar versie {go_first}, met het compose-bestand en de uitleg van versie {go_first}. Start daarna versie {target}."
+msgstr "From version {installed} you cannot go to {target} in one step. First update to version {go_first}, with the compose file and the instructions of version {go_first}. Then start version {target}."
 
 #: apps/updates/release.py
 msgid "Versie {target} hoort bij PostgreSQL {postgres_major}, maar de database draait op een andere hoofdversie. Die overstap maakt het bijwerken niet. Lees \"Voor je bijwerkt\" in CHANGELOG.md."
@@ -3201,8 +3262,8 @@ msgid "Dit compose-bestand is te oud voor versie {target}. Haal het nieuwe besta
 msgstr "This compose file is too old for version {target}. Get the new file (with the release) and paste it in place of this file."
 
 #: apps/updates/release.py
-msgid "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van brievie.com/nl/install."
-msgstr "This file belongs to the old form of Brievie. Use the new file from brievie.com/en/install."
+msgid "Dit bestand hoort bij Brievie in twee containers. Brievie draait nu in één container. Gebruik het nieuwe bestand van brievie.com/nl/install en neem je eigen instellingen over. De oude container postgres draait tot dan gewoon door."
+msgstr "This file belongs to Brievie in two containers. Brievie now runs in one container. Use the new file from brievie.com/en/install and carry over your own settings. Until then the old postgres container keeps running."
 
 #: apps/updates/release.py
 msgid "Dit compose-bestand is nieuwer dan versie {target} kent. Gebruik het compose-bestand van versie {target}, of zet de versie in het bestand op de nieuwere versie."
@@ -3219,10 +3280,6 @@ msgstr "There is data, but it is not recorded which version it belongs to. Set B
 #: apps/updates/release.py
 msgid "BRIEVIE_ADOPT_VERSION is niet gelijk aan de versie van dit image ({target}). Neem de versie over die nu draait; bijwerken doe je daarna."
 msgstr "BRIEVIE_ADOPT_VERSION is not equal to the version of this image ({target}). Give the version that runs now; update afterwards."
-
-#: apps/updates/release.py
-msgid "Van versie {installed} is er geen weg naar {target} met ./brievie update. Lees \"Voor je bijwerkt\" in CHANGELOG.md."
-msgstr "From version {installed} there is no way to {target} with ./brievie update. Read \"Before you update\" in CHANGELOG.md."
 
 #: apps/workspaces/invitations.py
 msgid "Deze persoon is al gekoppeld aan een lid."

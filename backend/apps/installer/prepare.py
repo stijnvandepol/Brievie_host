@@ -12,17 +12,22 @@ fails) and `migrate` as `init` (the mark, the migrations, the record, the thaw).
 each other only the state file's word (`apps.installer.state`).
 """
 
+import contextlib
 import re
 import time
 from collections.abc import Callable, Iterable
 from dataclasses import dataclass
+from pathlib import Path
 from typing import Literal
 from uuid import UUID
 
 import psycopg
+from django.utils.functional import Promise
 from django.utils.translation import gettext as _
+from django.utils.translation import gettext_lazy
 
-from apps.installer import freeze
+from apps.common.layout import ONE, supervised
+from apps.installer import admin_flags, freeze
 from apps.installer.database import (
     Connect,
     Connection,
@@ -33,10 +38,9 @@ from apps.installer.database import (
 )
 from apps.installer.restore_install import (
     COMMAND_TWO,
-    LAYOUT_TWO,
+    RELEASE_COMMAND,
     START_COMMAND,
     START_COMMAND_TWO,
-    STOP_COMMAND_TWO,
     restore_commands,
 )
 from apps.installer.state import FAILED, OUTCOME, READY, REFUSED, StateFile
@@ -62,7 +66,7 @@ def check_hostname(name: str) -> HostnameCheck:
     """The name or address the iPhone uses for this server.
 
     The example name and anything but letters, digits, dots and dashes are refused (as
-    deploy/init-env.sh refuses them); a name that only reaches this computer is allowed
+    the 0.6.0 init-env.sh refused them); a name that only reaches this computer is allowed
     with a warning, as ./brievie start does.
     """
     if name.strip().lower() == PLACEHOLDER_HOSTNAME:
@@ -98,7 +102,7 @@ class Deps:
 
     connect: Connect
     names: Names
-    passwords: Passwords
+    passwords: Passwords | None
     image: Version
     release: Release
     compose_revision: int
@@ -122,16 +126,20 @@ class Deps:
     preflight: Callable[[], tuple[int, int]]
     say: Callable[[str], None]
     complain: Callable[[str], None]
-    # The image's layout (`BRIEVIE_LAYOUT`): "services" (nine services) or "two".
+    # The image's layout (`BRIEVIE_LAYOUT`): "services" (nine services), "two" or "one".
     layout: str = "services"
     # The back-up phase (the keeper, no superuser password): whether this session sees the
     # migrating mark. None: read it over `connect` (`freeze.is_migrating`).
     migrating_mark: Callable[[], bool] | None = None
     # The check phase waits this long for PostgreSQL (the first start of the two-container
-    # form: PostgreSQL restarts until `entry` wrote its password).
+    # form: PostgreSQL restarts until `entry` wrote its password; in form one the start-step
+    # server is up already, so this only bridges a slow first connection).
     database_wait: float = 0.0
     sleep: Callable[[float], None] = time.sleep
     clock: Callable[[], float] = time.monotonic
+    # Where the check phase of form one writes what `entry` turns into flags
+    # (`admin_flags.FACTS_PATH`); None: nowhere (the tests, the other forms).
+    facts_path: Path | None = None
 
 
 @dataclass(frozen=True)
@@ -145,6 +153,21 @@ class State:
     # Whether `installed` is recorded (`updates_installedversion`, written only by
     # `prepare_server`), not derived from the update history of `./brievie update`.
     recorded: bool = False
+
+
+# What PostgreSQL answers a connection when a database's locale (`datcollate`, `datctype`)
+# is not in the image (`CheckMyDatabase`; its messages are English, the server has no
+# `lc_messages` of another language). Unproven against the real image until `one-gate`.
+_LOCALE_FAILURES = (
+    "locale is incompatible with operating system",
+    "which is not recognized by setlocale",
+)
+
+
+def locale_missing(message: str) -> bool:
+    """Whether a failed connection's message says a database's locale is missing (one
+    container S 6.2). Pure; the message is only matched, never shown or logged."""
+    return any(failure in message for failure in _LOCALE_FAILURES)
 
 
 def unknown_migrations(
@@ -205,14 +228,89 @@ def _installed_version(conn: Connection) -> tuple[Version | None, bool]:
 OWNERSHIP_COMMAND_TWO = f"{COMMAND_TWO} brievie ownership"
 
 
-def old_form_way_back(label: str) -> tuple[list[str], list[str]]:
-    """The way back of a first move whose migration failed (docs/SELFHOST.md 24a): what to
-    type with the new file in place (stop, and give the trees back to the old form's
-    owners), then with the old file back (its restore, and the start without the new
-    container)."""
-    restore = restore_commands(label, layout="services")[1]
-    legacy = f"{COMMAND_TWO} brievie ownership --legacy"
-    return [STOP_COMMAND_TWO, legacy], [restore, f"{START_COMMAND} --remove-orphans"]
+POSTGRES_UP_COMMAND = "docker compose up -d postgres"
+
+
+def one_way_back(label: str, installed: Version | None = None) -> str:
+    """Form one after a migration (one container S 8.3): with this file, stop and release
+    the database (the claim line would stop the official image's PostgreSQL of a 0.6.0 file;
+    for an earlier one-container version it is harmless, its start claims again); then with
+    the previous file, the restore of the update's back-up and the start. The previous file is
+    the 0.6.0 two-container one or an earlier one-container one: the same three lines.
+
+    Data of a version before one container (`installed` 0.6.x) may also have come from the
+    nine-service file, and nothing on the volume says which (the ownership pass made both
+    alike). Its way back is printed too, labelled (Task 9): the old owners back
+    (`ownership --legacy`), then that file's own restore and start."""
+    stop, restore, start = restore_commands(label, layout=ONE)
+    first_one = Version.parse(gate.FIRST_ONE_CONTAINER_VERSION)
+    before_one = installed is not None and installed < first_one
+    # A 0.6.0 file's restore needs its own PostgreSQL running first (its `postgres` service);
+    # an earlier one-container file's restore brings its own server (Task 9, job one-switch).
+    then = (POSTGRES_UP_COMMAND, restore, start) if before_one else (restore, start)
+    text = _(
+        "De database blijft alleen-lezen. Typ eerst, met dit compose-bestand, een voor een:\n"
+        "%(now)s\n"
+        "Zet dan het vorige compose-bestand terug (met de vorige versie) en typ, een voor een:\n"
+        "%(then)s"
+    ) % {
+        "now": "\n".join(f"  {line}" for line in (stop, RELEASE_COMMAND)),
+        "then": "\n".join(f"  {line}" for line in then),
+    }
+    if not before_one:
+        return text
+    nine_restore = restore_commands(label, layout="services")[1]
+    return (
+        text
+        + "\n"
+        + _(
+            "Was je vorige bestand het bestand met negen diensten (een container per dienst)? "
+            "Typ dan na de eerste twee regels, nog met dit compose-bestand:\n"
+            "%(legacy)s\n"
+            "Zet daarna dat bestand terug (met de vorige versie) en typ, een voor een, in plaats "
+            "van de laatste drie regels:\n"
+            "%(then)s\n"
+            "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats "
+            "van update-backup."
+        )
+        % {
+            "legacy": f"  {COMMAND_TWO} brievie ownership --legacy",
+            "then": "\n".join(
+                f"  {line}"
+                for line in (POSTGRES_UP_COMMAND, nine_restore, f"{START_COMMAND} --remove-orphans")
+            ),
+        }
+    )
+
+
+def not_migrated_way_back(installed: Version | None) -> str:
+    """Form one, a migration failed before any was applied: the data is unchanged, but the
+    claim and the owners are this form's. The previous file starts after the release; data of
+    a version before one container may have come from the nine-service file, whose services
+    need their old owners back first (`ownership --legacy`, as `one_way_back`)."""
+    text = _(
+        "De database kon niet worden bijgewerkt; je gegevens zijn niet veranderd. "
+        "Start opnieuw, of ga terug naar het vorige compose-bestand: typ eerst, met "
+        "dit compose-bestand, een voor een:\n%(now)s\n"
+        "Zet dan het vorige compose-bestand terug en start het."
+    ) % {
+        "now": "\n".join(
+            f"  {line}" for line in (restore_commands("", layout=ONE)[0], RELEASE_COMMAND)
+        )
+    }
+    first_one = Version.parse(gate.FIRST_ONE_CONTAINER_VERSION)
+    if installed is None or installed >= first_one:
+        return text
+    return (
+        text
+        + "\n"
+        + _(
+            "Was je vorige bestand het bestand met negen diensten (een container per dienst)? "
+            "Typ dan na de eerste twee regels, nog met dit compose-bestand:\n%(legacy)s\n"
+            "Zet daarna dat bestand terug en start het."
+        )
+        % {"legacy": f"  {COMMAND_TWO} brievie ownership --legacy"}
+    )
 
 
 def way_back(
@@ -222,39 +320,37 @@ def way_back(
     installed: Version | None = None,
 ) -> str:
     """Printed after a migration failed halfway: the same commands as docs/SELFHOST.md, of
-    the running layout. Data of a version before the two-container form (`installed`) has
-    no image of that version in two containers: its way back is the old file."""
+    the running layout. The image is always `one` (`one_way_back`); the nine-service lines
+    are what the unit tests run without the image's `BRIEVIE_LAYOUT` (final review I4 cut 2
+    removes them with the `services` default)."""
     label = label or f"pre-update-{image}"
-    first = Version.parse(gate.FIRST_TWO_CONTAINER_VERSION)
-    if layout == LAYOUT_TWO and installed is not None and installed < first:
-        now, then = old_form_way_back(label)
-        return _(
-            "De database blijft alleen-lezen. Deze gegevens komen van versie %(installed)s, "
-            "van vóór Brievie in twee containers; die versie bestaat niet in twee containers. "
-            "Ga terug met het oude compose-bestand (docs/SELFHOST.md, hoofdstuk 24a, The way "
-            "back). Typ eerst, met het nieuwe bestand:\n%(now)s\n"
-            "Zet dan het oude bestand met versie %(installed)s terug en typ, een voor een:\n"
-            "%(then)s\n"
-            "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats "
-            "van update-backup."
-        ) % {
-            "installed": installed,
-            "now": "\n".join(f"  {line}" for line in now),
-            "then": "\n".join(f"  {line}" for line in then),
-        }
+    if layout == ONE:
+        return one_way_back(label, installed)
     lines = restore_commands(label, layout=layout)
     commands = "\n".join(f"  {line}" for line in lines)
-    if layout == LAYOUT_TWO:
-        return _(
-            "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
-            "vorige versie en typ dan, een voor een:\n%(commands)s"
-        ) % {"commands": commands}
     return _(
         "De database blijft alleen-lezen. Zet de versie in het compose-bestand terug op de "
         "vorige versie en typ dan, een voor een:\n%(commands)s\n"
         "Staat je back-up in een eigen map (BRIEVIE_BACKUP_DIR)? Gebruik die map in plaats van "
         "update-backup."
     ) % {"commands": commands}
+
+
+# The check's own refusals that have no sentence elsewhere, by code (the gate's are in
+# `apps.updates.release.REASONS`, the key step's and the volume's in `init_secrets.REASONS`).
+# One place, so `one-gate` (CI) compares the container log with exactly this text.
+SENTENCES: dict[str, Promise] = {
+    # A placeholder host name (the user's file as pasted); an invalid one says its own.
+    "hostname": gettext_lazy(
+        "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server "
+        "bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
+    ),
+    "locale_missing": gettext_lazy(
+        "De database gebruikt een taalinstelling die deze versie van Brievie niet "
+        "heeft, dus kan PostgreSQL de database niet openen. Zet het vorige "
+        "compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
+    ),
+}
 
 
 @dataclass(frozen=True)
@@ -271,12 +367,7 @@ def judge(deps: Deps) -> Judged | str:
     failure (`failed:check`), after saying why; a refusal changes nothing."""
     hostname = check_hostname(deps.hostname)
     if hostname.verdict == "placeholder":
-        deps.complain(
-            _(
-                "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server "
-                "bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
-            )
-        )
+        deps.complain(str(SENTENCES["hostname"]))
         return f"{REFUSED}hostname"
     if hostname.verdict == "invalid":
         deps.complain(
@@ -299,7 +390,13 @@ def judge(deps: Deps) -> Judged | str:
     # really changes nothing (not even a password).
     try:
         state = read_state(deps)
-    except (psycopg.Error, DatabaseSetupError):
+    except psycopg.Error as error:
+        if locale_missing(str(error)):
+            deps.complain(str(SENTENCES["locale_missing"]))
+            return f"{REFUSED}locale_missing"
+        deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
+        return f"{FAILED}check"
+    except DatabaseSetupError:
         deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
         return f"{FAILED}check"
 
@@ -309,7 +406,7 @@ def judge(deps: Deps) -> Judged | str:
     try:
         free, needed = deps.preflight() if backs_up else (0, 0)
     except OSError:
-        if deps.layout == LAYOUT_TWO:
+        if supervised(deps.layout):
             # One-offs skip the check, so the ownership pass sets the root right and the next
             # start can measure (re-review of PR #74, N4).
             deps.complain(
@@ -340,9 +437,10 @@ def judge(deps: Deps) -> Judged | str:
         has_data=state.has_data,
         free_bytes=free,
         needed_bytes=needed,
-        # Review of PR #74 (lifecycle M1): the two-container form takes over data whose
-        # version only `./brievie update` wrote, with the adoption's back-up and mark.
-        derived=not state.recorded and deps.layout == LAYOUT_TWO,
+        # Review of PR #74 (lifecycle M1): the two- and one-container forms take over data
+        # whose version only `./brievie update` wrote, with the adoption's back-up and mark
+        # (one container S 8.4).
+        derived=not state.recorded and supervised(deps.layout),
     )
     if decision.outcome != "refused":
         try:
@@ -470,6 +568,11 @@ def _finish(
                 + " "
                 + way_back(deps.image, label, deps.layout, installed)
             )
+        elif deps.layout == ONE:
+            # Form one claimed the volume and set its owners before migrating: the data is
+            # as it was, but the previous file starts only after the release (S 8.3; Task 9).
+            freeze.thaw(deps.connect, deps.names)
+            deps.complain(not_migrated_way_back(installed))
         else:
             freeze.thaw(deps.connect, deps.names)
             deps.complain(_("De database kon niet worden bijgewerkt. Er is niets veranderd."))
@@ -509,16 +612,64 @@ def _label(deps: Deps, outcome: str) -> str:
 
 def _wait_for_database(deps: Deps) -> None:
     """Until PostgreSQL takes a connection, at most `deps.database_wait` seconds; whether it
-    did is then `judge`'s to say."""
+    did is then `judge`'s to say. A missing locale does not go away by waiting."""
     deadline = deps.clock() + deps.database_wait
     while True:
         try:
             with deps.connect("postgres"):
                 return
-        except psycopg.Error:
-            if deps.clock() >= deadline:
+        except psycopg.Error as error:
+            if locale_missing(str(error)) or deps.clock() >= deadline:
                 return
             deps.sleep(1.0)
+
+
+# Counts only: a setting's name or value, a role or a database name never reaches the log.
+_ROLE_SETTINGS = "SELECT count(*) FROM pg_db_role_setting"
+_COLLATION_DIFFERS = (
+    "SELECT count(*) FROM pg_database WHERE datcollversion IS NOT NULL"
+    " AND datcollversion IS DISTINCT FROM pg_database_collation_actual_version(oid)"
+)
+
+
+def _count(server: Connection, query: str) -> int:
+    row = server.execute(query).fetchone()
+    return int(row[0]) if row else 0
+
+
+def report_server_settings(connect: Connect, say: Callable[[str], None]) -> admin_flags.ServerFacts:
+    """Form one, after the gate (one container S 5.3, S 4.1, S 16.9): how many settings per
+    role or per database a superuser stored (`ALTER ROLE/DATABASE ... SET` beats the
+    command line, `synchronous_commit` included), and how many databases sort by another
+    collation version than the image's. Counts only; never refuses, never fails the check.
+    Returns what the status page shows (the version and the collation count), nothing known
+    when the server cannot be asked."""
+    try:
+        with connect("postgres") as server:
+            settings = _count(server, _ROLE_SETTINGS)
+            collations = _count(server, _COLLATION_DIFFERS)
+            version_num = _count(server, "SHOW server_version_num")
+    except psycopg.Error:
+        return admin_flags.ServerFacts()
+    if settings:
+        say(
+            _(
+                "Let op: in de database staan %(count)d instellingen per gebruiker of per "
+                "database (pg_db_role_setting). Brievie maakt die zelf niet. Kijk of ze nodig "
+                "zijn."
+            )
+            % {"count": settings}
+        )
+    if collations:
+        say(
+            _(
+                "Let op: %(count)d databases sorteren tekst met een andere versie van de "
+                "sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op "
+                "tekst kan onbetrouwbaar zijn; een REINDEX lost dat op."
+            )
+            % {"count": collations}
+        )
+    return admin_flags.ServerFacts(version_num=version_num, collations=collations)
 
 
 def _check_phase(deps: Deps, state: StateFile) -> int:
@@ -528,6 +679,12 @@ def _check_phase(deps: Deps, state: StateFile) -> int:
     if isinstance(judged, str):
         state.write(judged)
         return 1
+    if deps.layout == ONE:
+        facts = report_server_settings(deps.connect, deps.say)
+        if deps.facts_path is not None:
+            # For `entry`, which makes flags of it (the status page); never stops the check.
+            with contextlib.suppress(OSError):
+                admin_flags.write_facts(deps.facts_path, facts)
     if judged.outcome in ("update", "adopt") and not freeze.is_migrating(deps.connect, deps.names):
         # Frozen without the migrating mark: an earlier start stopped during its back-up,
         # before any migration. Nothing changed; the back-up is made again. With the mark

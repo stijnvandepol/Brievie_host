@@ -7,10 +7,100 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
-### Opgelost
+## [0.7.0] - 2026-12-08
 
-- De proxy-image neemt de BusyBox-beveiligingsfix van Alpine over (CVE-2026-140044), zodat de
-  imagescan weer groen is.
+Brievie in één container: PostgreSQL zit nu in het Brievie-image, naast de rest. Je installeert
+met één bestand van 21 regels.
+
+### Voor je bijwerkt
+
+- **Brievie is nu één container.** Het gewone `postgres:18`-image van 0.6.0 is niet meer nodig:
+  PostgreSQL 18 draait in het image `ghcr.io/stijnvandepol/brievie`, als eigen gebruiker en
+  zonder netwerkpoort. Je installeert met één bestand, `deploy/brievie/docker-compose.yml`
+  (elke versie heeft het als bijlage `brievie-compose.yml`): plak het in je Docker-programma
+  of typ `docker compose up -d`. Uitleg: docs/SELFHOST.md, sectie 24. Op Synology, Portainer en
+  Unraid: **Niet getest**.
+- **Werk eerst bij naar 0.6.0.** 0.7.0 gaat alleen verder vanaf 0.6.0. Heb je een oudere
+  versie, dan weigert Brievie ("Werk eerst bij naar 0.6.0") en verandert er niets.
+- **Van 0.6.0 naar 0.7.0 kost een paar minuten en je verliest niets.** Volumes, de
+  certificaatautoriteit (gekoppelde iPhones), de back-upplek en je gegevens blijven. Hoe het
+  moet staat in docs/SELFHOST.md, sectie 24a. In het kort:
+  1. Maak een back-up (**Account, Back-up**, "Nu back-uppen") en print het herstelblad.
+  2. Stop met `docker compose down`. **Nooit `-v`**: dat haalt al je gegevens weg. **Pas je
+     bestaande project aan en maak geen nieuw project**: een nieuw project met een andere naam
+     krijgt nieuwe, lege volumes en je brieven blijven achter in de oude.
+  3. Vervang het bestand door dat van 0.7.0 en **neem je eigen waarden over**: de `ports`-regel
+     en `BRIEVIE_HTTPS_PORT` precies zoals ze waren, je `/backup`-regel en je `/scan`-regel, en
+     elke regel die je zelf onder `environment:` zette. **Houd je `/backup`-regel.** Laat je hem
+     weg, dan gaan back-ups naar de schijf van Brievie zelf; Brievie waarschuwt daar pas bij
+     de start erna voor, omdat 0.6.0 niet bewaarde of de map gekoppeld was. Het oude bestand met
+     alleen een nieuw versienummer wordt geweigerd ("Dit compose-bestand is te oud").
+  4. Start met `docker compose up -d --remove-orphans`: de oude `postgres`-container hoort er
+     niet meer bij en moet weg.
+  5. Brievie maakt eerst de back-up `pre-update-0.7.0`, controleert die en past daarna pas de
+     database aan. Bij een groot archief kost dat minuten; de container staat dan op "starting".
+  6. Daarna kun je het volume `secrets-postgres` weghalen
+     (`docker volume rm brievie_secrets-postgres`): het hoort bij de oude `postgres`-container.
+- **De weg terug.** Na een weigering (de container blijft aan, zonder diensten, en
+  `docker compose logs brievie` zegt waarom) zet je het 0.6.0-bestand terug en start je het;
+  er is dan niets veranderd. Na de eerste start van 0.7.0, vóór de migraties klaar zijn:
+  `docker compose stop brievie`, `docker compose run --rm brievie database --release`, en dan
+  het 0.6.0-bestand terug. Is een migratie al begonnen, dan zet je daarna met het 0.6.0-bestand
+  de back-up `pre-update-0.7.0` terug (`restore_install`, zie sectie 24a, "The way back").
+  Wat na die back-up binnenkwam, is dan weg.
+- **De poort is nu 8443 en er is geen poort 80 meer.** Je iPhone bereikt de server op het adres
+  en de poort van de koppeling; een andere poort betekent opnieuw koppelen. Neem daarom je
+  oude poort over (zie stap 3). Wie `http://<naam>` typt, krijgt geen antwoord meer: gebruik
+  `https://<naam>:8443`. Je eigen VPN, tunnel of proxy stuurt door naar die https-poort.
+- **Met het bestand met negen diensten of met `./brievie`:** werk eerst bij naar 0.6.0 en ga dan
+  verder met sectie 24a (voor `./brievie`: `./brievie move`, `import-keys` en
+  `BRIEVIE_ADOPT_VERSION: "0.7.0"`). Die vormen bestaan niet meer.
+- **Een nieuwe PostgreSQL-versie komt nu alleen mee met een nieuwe Brievie-versie.** In 0.6.0 kreeg
+  je die door `postgres:18` opnieuw op te halen. Nu doet een bot een patchrelease (de
+  versienotitie zegt "PostgreSQL 18.N: beveiligings- en foutoplossingen") en werk je bij door het
+  versienummer in je bestand te verhogen.
+
+### Toegevoegd
+
+- `docker compose exec brievie brievie-manage <opdracht>`: beheeropdrachten op een draaiende
+  server (`reset_password`, `set_server_admin`, `configure_ai`, `backup_init`, `backup_status`,
+  `sweep_storage`). Een lijst die dicht is: andere opdrachten worden geweigerd.
+- Brievie weigert te starten op gegevens die niet kloppen, voordat er iets verandert: een
+  database in een verkeerde map of van een andere hoofdversie, een database die leeg is naast
+  bestaande brieven (`database_missing`), twee servers op dezelfde map (`database_in_use`) en een
+  oude `postgres`-container die nog draait (`old_database_running`). De reden staat als één
+  Nederlandse zin in `docker compose logs brievie`.
+- Een serverbeheerder ziet een waarschuwing als de back-upmap niet meer gekoppeld is, of de
+  https-poort veranderd is terwijl er iPhones gekoppeld zijn, en of er nog een oud
+  `secrets-postgres`-volume kan zijn.
+- Brievie zegt duidelijk "Brieven lezen is op deze server niet beschikbaar" als de server de
+  `parser` niet veilig kan afschermen (een NAS zonder seccomp-filters), in plaats van brieven te
+  laten wachten zonder uitleg.
+
+### Gewijzigd
+
+- De standaardpoort is 8443 (`BRIEVIE_HTTPS_PORT`), zonder poort 80. Het bestand heeft geen
+  commentaarregels meer; de uitleg staat in docs/SELFHOST.md.
+- Stoppen duurt langer: `stop_grace_period` is 100 seconden, zodat de worker en de back-up klaar
+  zijn en PostgreSQL netjes afsluit. Houd die regel.
+- Het logboek van PostgreSQL staat in hetzelfde `docker compose logs brievie`. Zoektermen en
+  SQL-opdrachten staan niet in dat logboek, maar een foutmelding van PostgreSQL kan soms een waarde
+  noemen; docs/PRIVACY.md zegt welke.
+- Een release geeft alleen nog het image `brievie` uit, met een SBOM (`brievie-X.Y.Z.spdx.json`)
+  en een bestand `brievie-compose.digest.yml` dat dat image op digest vastlegt.
+
+### Verwijderd
+
+- `./brievie`, het bestand met negen diensten (`deploy/compose/`), de images `brievie-backend`
+  en `brievie-proxy` en het aparte `postgres`-image van 0.6.0. De gegevens van die vormen
+  verhuizen mee (sectie 24a); de bestanden werken niet met 0.7.0.
+
+### Beveiliging
+
+- De database heeft geen netwerkpoort meer, alleen een socket voor de onderdelen die erbij
+  horen. Elk onderdeel verbindt als zijn eigen databaserol, op grond van zijn gebruiker, en geen
+  rol heeft een wachtwoord dat ergens in een bestand of een adres staat. De `parser`, Caddy en
+  het publiceren kunnen de database niet eens openen.
 
 ## [0.6.0] - 2026-12-02
 

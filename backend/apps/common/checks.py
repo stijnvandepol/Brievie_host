@@ -265,7 +265,8 @@ def check_second_factor_rule(
             _("Nog geen serverbeheerder heeft tweestapsverificatie aan."),
             hint=_(
                 "Zet het aan onder Beveiliging, of houd een herstelcode bij de hand. Op de "
-                "server wist `manage.py clear_second_factor` het voor wie de telefoon kwijt is."
+                "server wist `docker compose run --rm brievie manage clear_second_factor` het voor "
+                "wie de telefoon kwijt is (docs/SELFHOST.md, sectie 18)."
             ),
             id="brievie.W004",
         )

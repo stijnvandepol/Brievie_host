@@ -7,6 +7,7 @@ from django.core.exceptions import ImproperlyConfigured
 
 from apps.access.addresses import derive as _derive_addresses
 from apps.common import secrets as _secrets
+from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -50,7 +51,8 @@ if _secret_key_problem:
 BRIEVIE_HOSTNAME: str = env.str("BRIEVIE_HOSTNAME", default="")
 BRIEVIE_VPN_HOSTNAME: str = env.str("BRIEVIE_VPN_HOSTNAME", default="")
 BRIEVIE_PUBLIC_HOSTNAME: str = env.str("BRIEVIE_PUBLIC_HOSTNAME", default="")
-BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=443)
+# S 12.1: the one-container file publishes 8443; the two-container files pass their own value.
+BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=8443)
 # Nothing is derived without a home name (a developer's test run): today's defaults.
 _addresses = (
     _derive_addresses(
@@ -151,7 +153,7 @@ TEMPLATES = [
     },
 ]
 
-# Two PostgreSQL roles (see deploy/postgres-init/01-roles.sh). Requests use the
+# Two PostgreSQL roles (see tools/dev/create-roles.sh). Requests use the
 # app role, which can only read and write rows. The owner role owns the schema;
 # only the one-shot migrate container (BRIEVIE_DB_ROLE=owner) and the test run
 # (tests/conftest.py) get its credentials, never the serving process.
@@ -409,8 +411,9 @@ BRIEVIE_MASTER_KEY: str = _secret("BRIEVIE_MASTER_KEY", default="")
 # The restic binary for back-ups (apps.backup.restic).
 BRIEVIE_RESTIC_BINARY: str = env.str("BRIEVIE_RESTIC_BINARY", default="restic")
 
-# Which form runs this process: "two" (the two-container image sets it) or "services" (the
-# nine-service file, ./brievie). Who owns the volumes follows it (apps.installer.ownership).
+# Which form runs this process: "one" (the image sets it). The default "services" is the
+# unset layout of a host and of the tests: the sandbox's child form, refused inside the image.
+# Who owns the volumes follows it (apps.installer.ownership).
 BRIEVIE_LAYOUT: str = env.str("BRIEVIE_LAYOUT", default="services")
 
 # Encrypted document files. A volume in Compose; never a path elsewhere in the code.
@@ -423,7 +426,7 @@ BRIEVIE_SCAN_ROOT: str = env.str("BRIEVIE_SCAN_ROOT", default="/scan")
 # The two-container form has no variable for it: the share is there when /scan is a mount.
 BRIEVIE_SCAN_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_SCAN_ROOT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_SCAN_DIR_SET", default=False)
 )
 BRIEVIE_SCAN_STABLE_SECONDS: int = env.int("BRIEVIE_SCAN_STABLE_SECONDS", default=60)
@@ -438,7 +441,7 @@ BRIEVIE_BACKUP_MOUNT: str = env.str("BRIEVIE_BACKUP_MOUNT", default="/backup")
 # The two-container form, likewise: a back-up folder is there when /backup is a mount.
 BRIEVIE_BACKUP_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_BACKUP_MOUNT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_BACKUP_DIR_SET", default=False)
 )
 # The back-up folder as the host knows it (for the recovery sheet only).
@@ -461,8 +464,8 @@ if not 0 <= BRIEVIE_BACKUP_HOUR <= 23:
 BRIEVIE_BACKUP_AUTO_INIT: bool = env.bool("BRIEVIE_BACKUP_AUTO_INIT", default=False)
 BRIEVIE_BACKUP_CONFIG_DIR: str = env.str("BRIEVIE_BACKUP_CONFIG_DIR", default="/data/backup-config")
 BRIEVIE_AUTHORITY_COPY_DIR: str = env.str("BRIEVIE_AUTHORITY_COPY_DIR", default="/data/authority")
-# True only where the standalone compose file (deploy/compose/docker-compose.yml) says so;
-# never set by the image or by `deploy/docker-compose.yml`. The web interface offers the
+# True only where the compose file of an install (deploy/brievie/docker-compose.yml) says so;
+# never set by the image or by `deploy/docker-compose.dev.yml`. The web interface offers the
 # recovery sheet only there: the api of a `./brievie` install lacks what the sheet needs.
 BRIEVIE_COMPOSE_INSTALL: bool = env.bool("BRIEVIE_COMPOSE_INSTALL", default=False)
 

@@ -14,6 +14,8 @@ from uuid import UUID
 
 import psycopg
 import pytest
+from psycopg import sql
+from psycopg.rows import TupleRow
 
 from apps.installer import freeze, prepare
 from apps.installer.database import Connect, Names
@@ -201,15 +203,6 @@ def test_a_bad_host_name_is_refused_in_the_check_before_the_database(
     assert prepare.run_phase("check", deps, state) == 1
     assert state.read() == "refused:hostname"
     assert not database_exists(connect, scratch)
-
-
-def test_the_old_file_on_the_two_container_image_is_refused_with_its_own_code(
-    connect: Connect, scratch: Names, state: StateFile
-) -> None:
-    fakes = PhaseFakes()
-    deps = make_deps(connect, scratch, fakes, compose_revision=1, layout="two")
-    assert prepare.run_phase("check", deps, state) == 1
-    assert state.read() == "refused:compose_too_old_two"
 
 
 def test_no_space_for_the_back_up_is_refused_before_the_freeze(
@@ -439,3 +432,98 @@ def test_any_session_of_the_app_role_sees_the_migrating_mark(
     assert mark()
     freeze.thaw(connect, scratch)
     assert not mark()
+
+
+# --- form one: PostgreSQL in the container (one container S 6.2, S 8.1, S 16.9) -------------
+
+# What libpq says when the server cannot use a database's locale (PostgreSQL's
+# `CheckMyDatabase`); unproven against the real image until `one-gate` (Task 9).
+LOCALE_FAILURE = (
+    'connection failed: connection to server on socket "/run/postgresql/.s.PGSQL.5432" '
+    "failed: FATAL:  database locale is incompatible with operating system\n"
+    'DETAIL:  The database was initialized with LC_COLLATE "en_US.utf8",  which is not '
+    "recognized by setlocale()."
+)
+
+
+def test_a_missing_locale_is_told_from_other_connection_failures() -> None:
+    assert prepare.locale_missing(LOCALE_FAILURE)
+    assert not prepare.locale_missing("connection failed: No such file or directory")
+    assert not prepare.locale_missing("FATAL:  the database system is starting up")
+
+
+def test_the_two_container_file_on_the_one_container_image_is_compose_too_old_one(
+    connect: Connect, scratch: Names, state: StateFile
+) -> None:
+    fakes = PhaseFakes()
+    deps = make_deps(connect, scratch, fakes, compose_revision=2, layout="one")
+    assert prepare.run_phase("check", deps, state) == 1
+    assert state.read() == "refused:compose_too_old_one"
+    assert "brievie.com/nl/install" in fakes.complained[-1]
+    assert not database_exists(connect, scratch)
+
+
+def test_a_missing_locale_is_refused_at_once_and_changes_nothing(
+    connect: Connect, scratch: Names, state: StateFile
+) -> None:
+    def no_locale(dbname: str) -> psycopg.Connection[TupleRow]:
+        raise psycopg.OperationalError(LOCALE_FAILURE)
+
+    slept: list[float] = []
+    fakes = PhaseFakes()
+    deps = replace(
+        make_deps(connect, scratch, fakes, compose_revision=3, layout="one"),
+        connect=no_locale,
+        database_wait=120.0,
+        sleep=slept.append,
+    )
+    assert prepare.run_phase("check", deps, state) == 1
+    assert state.read() == "refused:locale_missing"
+    # The server is up; waiting would not make the locale appear.
+    assert slept == []
+    assert fakes.complained[-1].endswith("Er is niets veranderd.")
+    assert "en_US" not in fakes.complained[-1]  # no value from the server's message
+    assert not database_exists(connect, scratch)
+
+
+def test_form_one_reports_settings_per_role_or_database(
+    connect: Connect, scratch: Names, state: StateFile
+) -> None:
+    prepared(connect, scratch)
+    with connect("postgres") as server:
+        server.execute(
+            sql.SQL("ALTER ROLE {} SET work_mem = '4MB'").format(sql.Identifier(scratch.app))
+        )
+        row = server.execute("SELECT count(*) FROM pg_db_role_setting").fetchone()
+    count = int(row[0]) if row else 0
+    fakes = PhaseFakes()
+    deps = make_deps(connect, scratch, fakes, compose_revision=3, layout="one")
+    assert prepare.run_phase("check", deps, state) == 0
+    lines = [line for line in fakes.said if "pg_db_role_setting" in line]
+    assert len(lines) == 1
+    assert str(count) in lines[0]
+    assert "work_mem" not in lines[0]
+    assert "4MB" not in lines[0]
+
+
+def test_the_reports_never_stop_the_check() -> None:
+    said: list[str] = []
+
+    def broken(dbname: str) -> psycopg.Connection[TupleRow]:
+        raise psycopg.OperationalError("gone")
+
+    prepare.report_server_settings(broken, said.append)
+    assert said == []
+
+
+def test_other_forms_report_nothing_of_the_kind(
+    connect: Connect, scratch: Names, state: StateFile
+) -> None:
+    prepared(connect, scratch)
+    with connect("postgres") as server:
+        server.execute(
+            sql.SQL("ALTER ROLE {} SET work_mem = '4MB'").format(sql.Identifier(scratch.app))
+        )
+    fakes = PhaseFakes()
+    assert prepare.run_phase("check", make_deps(connect, scratch, fakes), state) == 0
+    assert not [line for line in fakes.said if "pg_db_role_setting" in line]

@@ -1,8 +1,32 @@
-# Development only: what the host's own tools need on top of docker-compose.yml.
-# `make` always adds this file; ./brievie adds it when deploy/.env sets
-# BRIEVIE_PUBLISH_POSTGRES=true. An installation leaves PostgreSQL unpublished.
+# Development only: PostgreSQL 18 for `make test` and `make migrate`, on 127.0.0.1. Nothing
+# else of Brievie runs from this file; an installation uses deploy/brievie/docker-compose.yml.
+# `make dev` starts it (and creates deploy/.env first); the passwords come from that file.
+# The roles and the database are made once, on a new volume, by tools/dev/create-roles.sh
+# (the CI jobs of the backend run the same script). `make down` keeps the volume.
+# Its own project and volume names: never an installation's (`brievie`, volume `pgdata`), so
+# `make dev` on a machine with an install cannot start on, or recreate, that install's database.
+name: brievie-dev
+
 services:
   postgres:
+    image: postgres:18
+    restart: unless-stopped
+    environment:
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?run make dev, which creates deploy/.env}
+      BRIEVIE_OWNER_PASSWORD: ${BRIEVIE_OWNER_PASSWORD:?set BRIEVIE_OWNER_PASSWORD in deploy/.env}
+      BRIEVIE_APP_PASSWORD: ${BRIEVIE_APP_PASSWORD:?set BRIEVIE_APP_PASSWORD in deploy/.env}
+      BRIEVIE_BACKUP_DB_PASSWORD: ${BRIEVIE_BACKUP_DB_PASSWORD:?set BRIEVIE_BACKUP_DB_PASSWORD in deploy/.env}
+    volumes:
+      - dev-pgdata:/var/lib/postgresql
+      - ../tools/dev/create-roles.sh:/docker-entrypoint-initdb.d/01-roles.sh:ro
     # make test and make migrate reach the database here; 127.0.0.1 only.
     ports:
       - "127.0.0.1:${POSTGRES_PORT:-5432}:5432"
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U postgres -d brievie"]
+      interval: 2s
+      timeout: 5s
+      retries: 30
+
+volumes:
+  dev-pgdata:

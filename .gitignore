@@ -17,22 +17,20 @@ deploy/.env
 deploy/.env.new
 deploy/.env.before-restore-*
 deploy/.restore/
-# ./brievie: the technical output of the last command
+# Files an older `./brievie` checkout (up to 0.6.0) left in deploy/; the wrapper is gone, the
+# names stay ignored so such a folder never shows them as changes.
 deploy/.brievie-last.log
 deploy/.brievie-step.log
-# ./brievie: one run at a time, a restore in progress, unique temporary files
 deploy/.brievie-lock/
 deploy/.restore-in-progress
 deploy/.restore-in-progress.new.*
 deploy/.env.new.*
-# ./brievie update: the running copy of the wrapper and the unfinished-update marker
 deploy/.update/
-# ./brievie move: the ready two-container file (no secret, but this installation's own).
 deploy/.move/
 # A throwaway installation to prove an update for real (never committed)
 /.e2e/
 brievie-herstelblad.html.tmp.*
-# ./brievie recovery-sheet: holds the master key
+# A recovery sheet saved in this folder holds the master key
 brievie-herstelblad.html
 brievie-herstelblad.html.tmp
 

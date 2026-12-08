@@ -1,6 +1,5 @@
 """The scan folder's tables, settings and the `intake` service (intake plan Task 9)."""
 
-import re
 from pathlib import Path
 
 import pytest
@@ -15,15 +14,7 @@ from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 
 ROOT = Path(__file__).resolve().parents[2]
-WRAPPER = (ROOT / "deploy" / "docker-compose.yml").read_text()
-COMPOSE = (ROOT / "deploy" / "compose" / "docker-compose.yml").read_text()
 ENV_EXAMPLE = (ROOT / "deploy" / ".env.example").read_text()
-
-
-def service(text: str, name: str) -> str:
-    match = re.search(rf"^  {re.escape(name)}:\n(.*?)(?=^  [\w-]+:\n|^\S|\Z)", text, re.M | re.S)
-    assert match, name
-    return match.group(1)
 
 
 def test_defaults(ws_a: Workspace) -> None:
@@ -123,53 +114,6 @@ def test_scan_settings_defaults() -> None:
     assert settings.BRIEVIE_SCAN_ROOT == "/scan"
     assert settings.BRIEVIE_SCAN_DIR_SET is False
     assert settings.BRIEVIE_SCAN_STABLE_SECONDS == 60
-
-
-@pytest.mark.parametrize("text", [WRAPPER, COMPOSE])
-def test_only_intake_mounts_the_scan_folder(text: str) -> None:
-    mount = "${BRIEVIE_SCAN_DIR:-scan-unset}:/scan"
-    assert mount in service(text, "intake")
-    assert text.count(":/scan") == 1
-    for name in ("api", "worker", "keeper"):
-        assert "/scan" not in service(text, name), name
-    assert "\n  scan-unset:\n" in text.split("\nvolumes:\n", 1)[1]
-
-
-@pytest.mark.parametrize("text", [WRAPPER, COMPOSE])
-def test_intake_serves_its_queue_without_a_port(text: str) -> None:
-    block = service(text, "intake")
-    assert "ports:" not in block
-    assert 'group_add: ["${BRIEVIE_SCAN_GID:-100}"]' in block
-    assert "check_master_key && exec python manage.py procrastinate worker --queues intake" in (
-        block
-    )
-    assert "BRIEVIE_SCAN_DIR_SET: ${BRIEVIE_SCAN_DIR:+true}" in block
-    assert "documents:/data/documents" in block
-    assert "--queues intake" not in service(text, "worker")
-
-
-@pytest.mark.parametrize("text", [WRAPPER, COMPOSE])
-def test_intake_is_locked_down(text: str) -> None:
-    block = service(text, "intake")
-    assert "cap_drop: [ALL]" in block
-    assert 'security_opt: ["no-new-privileges:true"]' in block
-    assert "read_only: true" in block
-    # The parser child writes its answer to a temporary file.
-    assert "/tmp" in block.split("tmpfs:", 1)[1]  # noqa: S108 - a text check
-
-
-@pytest.mark.parametrize("text", [WRAPPER, COMPOSE])
-def test_the_api_knows_whether_there_is_a_scan_folder(text: str) -> None:
-    # The Scanmap page is offered only when the server has a folder; the api answers it.
-    assert "BRIEVIE_SCAN_DIR_SET: ${BRIEVIE_SCAN_DIR:+true}" in service(text, "api")
-
-
-def test_intake_reaches_only_the_database() -> None:
-    # No way out to the internet: a parser taken over by a crafted file cannot send it.
-    assert "networks: [scan]" in service(COMPOSE, "intake")
-    assert "networks: [scan]" in service(WRAPPER, "intake")
-    assert re.search(r"^  scan:\n    internal: true\n", WRAPPER.split("\nnetworks:\n", 1)[1], re.M)
-    assert "networks: [default, scan]" in service(WRAPPER, "postgres")
 
 
 def test_env_example_names_the_scan_folder() -> None:

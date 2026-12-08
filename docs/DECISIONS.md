@@ -4501,3 +4501,452 @@ medium and twelve low findings. What was decided, finding by finding:
   stray. Each stray is signalled through a pidfd opened before its uid is read again, so a
   pid given to another process is never hit; without pidfds (`ENOSYS`, `EPERM` of an older
   seccomp profile) `kill` by pid. `client.state` reads any time after now as unavailable.
+
+## 2026-12: Brievie in one container, Task 1 measured
+
+Measured in CI (job `one-proof`, `.github/scripts/one-check.sh proof-one`, a copy of the
+`brievie` image plus PGDG `postgresql-18` 18.7-1.pgdg13+5 and the s6 tree of
+`deploy/brievie/proof/`; temporary, removed in Task 6) with exactly the options of S 12.1
+(`read_only`, the two tmpfs, `cap_drop ALL` + the seven, `no-new-privileges`). The runner was
+GitHub's `ubuntu-latest`, Docker 29.4.2, kernel with `flock` shared across containers on a
+local-disk volume. Each value below is a `MEASURED` line of the log of job `one-proof` in CI run 47091684901 (the PR's final run; the stop and grace wall times were 63.2 s in every run); the spec
+(`docs/superpowers/specs/2026-12-03-een-container-design.md`) was corrected where a check
+disagreed ("Corrected by Task 1"). No dependency was added to the product; the proof image
+adds `postgresql-18` and `locales` only to itself.
+
+- **(a) Lock across containers: holds.** A second container on the same volume gets
+  `EWOULDBLOCK` on `/var/lib/postgresql/brievie.lock` while the postmaster (started by a
+  uid-999 shell that did `exec 9>>lock; flock -n 9; exec postgres`, descriptor left open) runs.
+  After `kill -9` of the postmaster alone, with one backend `SIGSTOP`ped so it outlives it, nine
+  children had been alive and eight exited at once, the lock was still held (`EWOULDBLOCK`
+  again from the second container), and after the backend ran on and exited the lock was free
+  at the next 10 ms poll: `lock_free_after_last_backend_exit_ms=0`. (An idle backend dies with
+  the postmaster in milliseconds, so the test has to stop one.) The run script then found the
+  lock free and a stale `postmaster.pid` of a Brievie server (below), removed it, and the
+  server recovered ("not properly shut down", automatic recovery) and took the lock again.
+- **(b) Socket group: holds, after one correction.** With `/run/postgresql` `999:10014 2750`
+  and no `unix_socket_group` the postmaster starts; the socket is group 10014 mode `0770`;
+  `connect` as `parser` (10006) and `caddy` (10005) gives `EACCES`, as `api` (10002) and
+  `keeper` (10001) it connects, and peer authentication as `api` gives `brievie_app`
+  (`psql -U postgres` as `api` is refused). **Correction:** `chown 999:10014` before
+  `chmod 2750` left the directory at `0750` and the socket in group 999, because without
+  `CAP_FSETID` a `chmod` that sets set-group-id is undone when the caller is not in the
+  directory's group. Order: `mkdir`, `chmod 2750`, `chown` (S 5.3, S 6.1).
+- **(c) Stop timing.** Two longruns that sleep through `SIGTERM` (`timeout-kill` 60000) and
+  `postgres` (`down-signal` `SIGINT`, `timeout-kill` 25000, depended on by both):
+  `docker stop --time 100` took **63.2 s** and exited **0**. The live service directories read
+  `timeout-kill=25000`, `down-signal=SIGINT` for postgres and `60000` for the others. The log
+  order was: both services' `finish` lines, then "received fast shutdown request", then
+  "database system is shut down". So the stop is the longest `timeout-kill` plus
+  `S6_KILL_GRACETIME` (3 s): 60 + 3. **`S6_SERVICES_GRACETIME` applies to neither the whole
+  s6-rc stop nor per service**: in s6-overlay 3.2.3.2 only `services-down` reads it, for the
+  legacy `/etc/services.d` bundle. A chain of three services sleeping through `SIGTERM` for
+  20 s each, with the variable at 15000, took 63.2 s (each ran its full `timeout-kill`). The
+  worst case for 0.7.0 is 60 (parallel services) + 25 (postgres) + 3 = 88 s, inside
+  `stop_grace_period: 100s`; the variable is not set in the image (S 7).
+- **(d) `postmaster.pid` lines 5 and 6, and the 0.6.0 volume.**
+  Official `postgres:18`, running: `[/var/run/postgresql]` `[*]`. Brievie's server (command-line
+  `unix_socket_directories=/run/postgresql`, `listen_addresses=''`): `[/run/postgresql]` `[]`
+  (line 6 empty). They differ, so S 6.3's test tells the two apart. The volume of the published
+  0.6.0 stack (file from tag `v0.6.0`, stopped cleanly; `postmaster.pid` gone): root
+  `/var/lib/postgresql` **`999:999 1777`**, `18` **`0:0 0755`**, `18/docker` **`999:0 0700`**
+  (group root). A fresh named volume of the proof image starts as `999:999 0755`.
+- **(e) The claim: holds.** On that volume, with the claim line appended to
+  `18/docker/postgresql.conf`, the official `postgres:18` exited **1** with
+  `LOG: could not open configuration file "/etc/brievie/postgres/claimed": No such file or
+  directory` and `FATAL: configuration file ".../postgresql.conf" contains errors`. A checksum
+  of every file's content plus the type, owner, mode and size of every entry of the volume was
+  the same before and after (`9c6dfe44e82d127f4e035bacd438efc3cb6d2c9c9e29c97d126c5eed2e260e7a`
+  in run 47091684901; it differs per fresh volume).
+- **(f) Capabilities: holds.** PID 1 after the drop: `CapBnd` `00000000000000e0`, `CapPrm`
+  and `CapEff` `00000000000000e0`, `CapInh` 0, `NoNewPrivs` 1 (the drop here is
+  `setpriv --bounding-set=-all,+kill,+setgid,+setuid --inh-caps=-all`). A `docker exec` shell:
+  `CapEff` = `CapPrm` = `CapBnd` = **`00000000000001eb`** (CHOWN, DAC_OVERRIDE, FOWNER, KILL,
+  SETGID, SETUID, SETPCAP), `NoNewPrivs` 1. The postmaster (uid 999): `CapEff` 0, `CapBnd`
+  `e0`.
+- **(g) Compressed size delta.** Method: both images are pushed to a throwaway `registry:2`
+  on the runner (the daemon's own gzip) and the layer sizes read from the manifests; the delta
+  is the layers after the base's. amd64 (base: the `brievie` image of this commit, 190,822,218
+  bytes compressed): **+21,863,086 bytes** (20.9 MiB): users and groups 1,343, locale 6,678,344,
+  `postgresql-18` 15,179,666, the rest under 2 KB each. arm64 (built under QEMU on the published
+  0.6.0 image, 190,819,234 bytes; the delta does not depend on the base): **+21,655,367
+  bytes** (20.7 MiB), locale 6,678,563, `postgresql-18` 14,971,707. The server's own `.deb`
+  is 7.4 MB (amd64); `systemd` + `libsystemd-shared` (pulled by `postgresql-common`) 5.2 MB;
+  `procps` 0.9 MB, `libgcrypt20` 0.8 MB. **No LLVM is installed** (JIT is the separate
+  `postgresql-18-jit`, only a Recommends): the estimate of +30 to 40 MB for LLVM was wrong. The
+  `locales` package costs 6.4 MiB, not 1.
+- **gid 999 was taken.** In the product image the keeper's group (the backend's system group
+  `brievie`, renamed) is gid 999: `keeper:x:10001:999`. The proof image moves it to 10001
+  (`groupmod`, `usermod`) before `groupadd --gid 999 postgres` (S 4.1).
+- **The socket URL (S 18.4, asserted).** django-environ 0.14.0 parses
+  `postgres://brievie_app@%2Frun%2Fpostgresql/postgres` to HOST `%2Frun%2Fpostgresql`, and Django
+  then fails to resolve it. `...@/postgres?host=/run/postgresql` parses to HOST `''` with the
+  directory only in OPTIONS (Django connects through it, but `apps.backup.database` and
+  `apps.installer.runtime` read `config["HOST"]`, so they would not). **The form is
+  `postgres://<role>@//run/postgresql/<db>`**: HOST `/run/postgresql`, PORT and PASSWORD empty.
+  In run 47091684901, as `api` (peer): Django answers `brievie_app`; psycopg with the conninfo
+  built like `apps.backup.database._conninfo` answers `brievie_app`; `pg_dump --schema-only`
+  with the `libpq_env` variables (`PGDATABASE PGHOST PGPASSWORD PGPORT PGUSER`) exits 0 (720
+  bytes). Not exercised: `brievie_backup`, `brievie_owner`, `init`, and `superuser_conninfo`.
+
+## 2026-12: Brievie in one container, Task 2: PostgreSQL 18 in the image
+
+- **New dependencies of the `brievie` image: the `postgresql-18` server and `locales`.**
+  `postgresql-18` (PGDG, the repository and signing key `deploy/Dockerfile` already uses for
+  `pg_dump`) is installed in `deploy/Dockerfile.brievie` with `--no-install-recommends`
+  (so no `postgresql-18-jit` and no LLVM; it does pull `postgresql-common`, `systemd`,
+  `libsystemd-shared` and `ssl-cert`, see Task 1 above), and `locales` generates exactly
+  `en_US.UTF-8` (the locale a 0.6.0 cluster of the official image was made with); the tables
+  behind `locale-gen` are removed in the same layer. No new Python or npm package.
+- **Pinned exactly: `18.7-1.pgdg13+5`**, one build argument `POSTGRES_PACKAGE_VERSION` in both
+  Dockerfiles (a test keeps the two equal), used for `postgresql-18` and
+  `postgresql-client-18`: server and `pg_dump` are one build. It is the newest build in PGDG's
+  index for amd64 and arm64 on 2026-12-03. `apt.postgresql.org` lists only the newest build of a
+  package, so the sources list has `apt-archive.postgresql.org` (`<codename>-pgdg-archive`) as
+  a second source with the same pinned key: the pin keeps resolving after PGDG publishes the
+  next minor, and old tags can be rebuilt (orchestrator ruling D6). The hadolint ignore of
+  DL3008 for `deploy/Dockerfile` stays (tesseract and the base's packages are not pinned); the
+  PostgreSQL client no longer needs it.
+- **`libpq5` is pinned as well** (fix round 1): PGDG's unpinned `libpq5` is PostgreSQL 19's
+  (`19.0-2`), which CI pulled in with the client. `libpq5` has build numbers of its own, so it
+  has its own build argument, `POSTGRES_LIBPQ_VERSION=18.7-1.pgdg13+2` (the build of the 18.7
+  sources; the same value in both Dockerfiles, kept equal by a test), not the server's.
+- **The sources follow `${VERSION_CODENAME}`** (trixie today), not a literal `trixie`: a base
+  image that moves to another Debian release then fails the pinned `pgdg13+` build loudly
+  instead of installing another release's package. The spec's literal `trixie-pgdg-archive` is
+  that value today.
+- **The package's side effects are removed in its own layer**: `postgres` leaves group
+  `ssl-cert` (S 5.2: no supplementary group) and the generated `ssl-cert-snakeoil.key` and
+  certificate are deleted (no private key in a public image); `image-postgres` asserts both.
+- **uid and gid 999 for `postgres`**, created before the package. The keeper's group first
+  moves from gid 999 (measured in Task 1) to 10001, files that carried 999 are re-grouped, and
+  the build fails when anything else holds 999. Group `db` is 10014 with the members `keeper`,
+  `api`, `worker`, `intake` and `init` (`deploy/brievie/ids`, `apps.common.ids`).
+- **No setuid or setgid file in the image** (CIS 4.8, S 16.6): the last build step strips them
+  from every regular file and fails when one is left. Files only: the documents and authority
+  directories keep their set-group-id on purpose. The web build stage `node:26.13-slim` is
+  pinned by index digest (CIS 4.2).
+- **`S6_SERVICES_GRACETIME` is void and is not set** (Task 1 measured: it has no effect on
+  s6-rc services; `Dockerfile.brievie` set 60000 and the plan's Global Constraints named 90000).
+  The stop is bounded by the services' `timeout-kill` values; `stop_grace_period: 100s` stays.
+- **Size.** The `image` job compares the compressed image with the published 0.6.0 image and
+  fails above +100 MB; Task 1 measured +20.9 MiB amd64 / +20.7 MiB arm64 before the locale
+  tables were dropped.
+- **Gid 999 belongs to `postgres` in the image.** `entry` refuses a scan folder group of 999
+  (it is one of Brievie's own ids since `postgres` is in `ids.PROCESSES`), so a host group with
+  gid 999 (often `docker` or `systemd-journal`) must be remapped for the scan share.
+- **`database_missing` reads a marker, not the keys.** A start writes `database-initialised`
+  in `/data/backup-config` (keeper, `0400`) once a cluster exists: after the rename of
+  `initdb`, or on any start that finds one (so 0.6.0 volumes get it). An empty `PGDATA` is a
+  lost database only next to that marker or a document; the keys and the installation id never
+  count, since a first start writes them before its `initdb` and a refused or failed first start
+  must be able to start again (review of Task 5, Important 1).
+
+## Task 8 fix round 1 (one container, logs and admin checks)
+
+- **E6 on the first move from 0.6.0 is not detected.** The settings copy of 0.6.0 has no
+  `BRIEVIE_BACKUP_DIR_SET`, so a first 0.7.0 start without the `/backup` line says nothing; the
+  warning comes from the second start on, and only when the first 0.7.0 start had it mounted.
+  The upgrade notes (CHANGELOG, "Voor je bijwerkt") tell 0.6.0 users to keep that line. A better
+  signal (the back-up destination recorded in the database) is a follow-up: `BackupRun.destination_kind`
+  also records `folder` for the emergency back-up to the `update-backup` volume, so it needs a rule.
+- **`secrets_postgres_may_exist` is severity `info`** (a quiet line, not a warning) and has no
+  "hide" action yet. It shows while the update history holds a 0.6.x version; the hide action
+  (storage and an endpoint) is a follow-up.
+- **E1 is a member fact too.** `getMe` (`UserOut`) carries `reading_available` (default true)
+  and `reading_unavailable_reason`; the web shows a calm banner in the inbox and the letter
+  view. The iOS app follows separately.
+
+## Task 9 fix round 1 (one container, the file and the moving jobs)
+
+- **The key step re-owns a nine-service vault before the gate (reconciled exception to S 6.2
+  and S 8.3).** On 0.6.x data from the nine-service file, `placement.secure_vault` gives the
+  vault to root (and the update-backup root its owner) before the gate's verdict: the 2C
+  design, "the only change entry makes before the gate". S 6.2 says the only write before the
+  gate is the lock file and S 8.3 says no owner or key changes; this one owner change stays
+  (orchestrator ruling) because the 0.6.0 nine-service file starts again after it (one-switch
+  proves it). No content changes: one-switch compares every file's sha256 in every leg and
+  loosens owner and mode only for exactly that path in the nine-service leg.
+- **The marker of a found cluster is written after the gate.** `database-initialised` was
+  written on every start that found a cluster, also before a refusal, so a refused 0.6.0
+  volume carried it. Now `claim_step` writes it after the claim (after the gate, the back-up
+  and the ownership pass); an `initdb` of this start still writes it at once. Task 12 updates
+  S 6.1 and SELFHOST ("on every start that finds a cluster" becomes "on the first start that
+  claims it"). A 0.6.0 volume that is refused and then lost has no marker yet (E5).
+- **The default HTTPS port is 8443 (S 12.1)**, in `entry.DEFAULTS["init"]` and the api's
+  settings, so a file without the line still matches the published 8443. No default HTTP port:
+  the one-container file publishes none, so the settings copy no longer records `80`.
+- **visibility-perf keeps PGDATA on the runner's disk** (a bind mount owned by 999), never a
+  tmpfs, so the measured plans pay the same I/O as before the image's server was used.
+
+## Task 10 (one container, release, supply chain and the PostgreSQL patch trigger)
+
+- **The release publishes one image, `ghcr.io/<owner>/brievie`.** `brievie-backend` and
+  `brievie-proxy` are no longer published (S 12.2; the nine-service form goes with Task 11).
+  brievie is built on the backend layer, which lives in a registry service on the runner
+  (`registry:3.0.0` by digest, a Docker Hub image, only a build aid; buildx with
+  `network=host`) and is never pushed to GHCR. Job `build-proof` builds that way for amd64 on
+  every run, so a run by hand proves the build without a credential. Assets: `brievie-compose.yml`,
+  `brievie-compose.digest.yml` (`pin-compose.py`, now for the one file) and
+  `brievie-X.Y.Z.spdx.json`.
+- **SBOM and attestations.** Trivy (already pinned, `format: spdx-json`) lists the packages of the
+  scanned digest, `actions/attest-sbom` (v4.1.0, pinned by commit; a new action of the same
+  GitHub organisation as `attest-build-provenance`) attests it, `gh attestation verify` checks
+  the provenance and the SBOM predicate after the tag. The SBOM is of the amd64 image: Trivy
+  lists one platform of an index, and the two architectures carry the same Debian and Python
+  packages (the files differ in compiled wheels only). Not proven before the first tag: the
+  predicate type `https://spdx.dev/Document/v2.3` of the verify step.
+- **A new action: `actions/create-github-app-token`** (v3.4.0, pinned by commit; GitHub's own
+  organisation). The PostgreSQL patch bot's pull request must start the normal checks, which a
+  `GITHUB_TOKEN` pull request does not; the App's short-lived token (one hour, only the
+  repository, only Contents and Pull requests) does. The App, its variables and the ruleset
+  exception are the owner's one-time setup (SELFHOST S 26, owner decision O1).
+- **The guard accepts the five paths of the plan and the files that repeat the version number.**
+  `diff_is_patch_only(paths)` is exactly deploy/Dockerfile, deploy/Dockerfile.brievie,
+  backend/pyproject.toml, deploy/release.json and CHANGELOG.md. But a version is one number in
+  more places (the 0.6.0 release commit changed eight files): `backend/uv.lock`
+  (`test_version.py`), `deploy/brievie/docker-compose.yml` (`test_one_compose_file.py`,
+  `release-check.py`).
+  Without them a bump is a red tree. The guard job therefore reads the diff itself
+  (`diff_is_release_patch`): the five places must all change, in the shape of a pin or version
+  line, and the follower files only by the version number; anything else, a new, renamed or
+  deleted file included, refuses it.
+- **The release check compares the pin with PGDG's signed index** (`release-check.py --packages`,
+  fed by `postgres-minor.py fetch`: key by the checksum `deploy/Dockerfile` already pins,
+  `InRelease` by `gpgv`, `Packages.gz` by the hash that file lists). A tag whose pin is older
+  than the newest minor both architectures have is refused, also on a run by hand. Cost: a
+  release waits for the bot's pull request when PGDG published in between (about a day at most
+  with the schedule, or run `ci.yml` by hand).
+- **The bot never tags without a merge.** The tag job runs on the closed, merged pull request
+  of `release/postgres-patch` by the App's login, checks the merge commit (on main, one parent,
+  guard on its diff with the parent's code, release-check on its tree) and creates the tag with
+  the API, which refuses to create one that exists.
+
+## Task 10 fix round 1 (one container, the patch bot's limits)
+
+- **Amendment of O1 and spec S 13.2, pending the owner's confirmation (review finding I3).**
+  O1 says the bot's tag needs "a merged commit whose diff is exactly the PostgreSQL pin,
+  `backend/pyproject.toml`, `deploy/release.json` and one CHANGELOG entry"; S 13.2 says "exactly
+  those four places". A version number lives in more files, and without them the bump is a red
+  tree (`test_version.py`, `test_one_compose_file.py`, `release-check.py`). Ruling of the
+  orchestrator: the guard also accepts `backend/uv.lock`, `deploy/brievie/docker-compose.yml`
+  **changed in the version number alone, line for line**. (Task 11 removed the two
+  nine-service paths from `FOLLOWER_PATHS` and the `compose.exists()` branch of `bump`.)
+  The owner is asked to confirm in the PR.
+- **The bot only releases when main is the last release (C1; a condition O1 implies).** A tag
+  of "only PostgreSQL" must not carry other work. The scheduled job and the tag job both
+  require that the tree of main equals the tree of the tag of the version being replaced and
+  that the CHANGELOG has nothing under Onuitgebracht (`postgres-minor.py clean`). Otherwise the
+  scheduled job fails (an issue opens) and the owner's next release moves the pin by hand.
+- **The guard is exact (I2).** Both Dockerfiles: the same two pin lines each replaced by a
+  strictly newer build of the same major, libpq5 of the same sources; the CHANGELOG gains the
+  bot's own entry (`changelog_entry`, the text `bump` writes) and nothing else; every other
+  file changes only the version number, line for line.
+- **The App's key is an environment secret of `patch-bot` (main only), not a repository
+  secret (I4).** The `guard` job has no token; the scheduled job (from main) opens the pull
+  request and arms auto-merge only when `guard` is a required check of main; the tag job runs
+  on `push` to main in that environment after `detect` found the merge of the App's pull
+  request, and checks the commit again with the parent's scripts, including PGDG's newest pin.
+  CODEOWNERS names the maintainer for `/.github/`; required code-owner review is the owner's
+  ruleset step.
+- **The scheduled watch fails closed (I5).** `defaults.run.shell: bash` (pipefail) on the job;
+  the open-pull-request lookup counts only a pull request of this repository's branch by the
+  App's login, addressed by number.
+
+## Task 10 fix round 2 (one container, the bot's lookup and CODEOWNERS)
+
+- **CODEOWNERS names the maintainer for the release machinery only (orchestrator ruling,
+  replaces the catch-all `* @stijnvandepol` of before Task 10).** Paths: `/.github/`,
+  `/.github/CODEOWNERS` and `/.trivyignore.yaml`. With "Require review from Code Owners" on
+  main, a change to a workflow, to a script a workflow runs or to a scan exception needs the
+  maintainer, while the bot's pull request (Dockerfiles, `pyproject.toml`, `release.json`,
+  `uv.lock`, compose files, CHANGELOG) matches no pattern and merges on its own. A single
+  maintainer cannot approve their own pull request, so the Repository admin role is on the
+  bypass list of "Protect main" (SELFHOST section 26, step 5). The ordinary review rules of
+  main are the owner's, unchanged.
+- **The bot's pull request is found by `app/<slug>`.** `gh pr list --json author` names an
+  App `app/<slug>`, the REST API `<slug>[bot]`; `PATCH_BOT_LOGIN` stays the REST name (the
+  guard job and `detect` use it) and `bot_pr` derives the other.
+- **The environment `patch-bot` is used only by the job that needs the key** (`postgres-pr`,
+  after `postgres-minor` found a newer minor, from main), so no deployment is recorded on the
+  runs that find nothing to do.
+
+## 0.7.0 Task 11: the older deployment forms are removed
+
+- **One form left.** `deploy/docker-compose.yml`, `deploy/compose/`, `deploy/Dockerfile.proxy`,
+  `deploy/init-env.sh`, `deploy/postgres-init/`, the `./brievie` wrapper (all commands, not
+  only `start`, `update` and `restore`: the rest of it only drove the removed files) and the
+  `services` and `two` compose revisions are gone. `ACCEPTED_REVISIONS` is `{"one": {3}}`.
+  `deploy/release.json` says `min_upgrade_from: "0.6.0"`: a 0.5.x install gets `jump_too_large`
+  with `go_first` 0.6.0. The move FROM 0.6.0 (`data_without_keys`, `import-keys`,
+  `BRIEVIE_ADOPT_VERSION`, ownership `--legacy`, the way-back sentences) stays.
+- **Development stack in `tools/dev/` (no new dependency).** `make dev` used `init-env.sh` and
+  the nine-service file. `deploy/docker-compose.dev.yml` is now standalone (PostgreSQL 18 only),
+  `tools/dev/dev-env.py` writes `deploy/.env` (never overwrites) and `tools/dev/create-roles.sh`
+  makes the three roles for it and for the CI jobs that start a bare PostgreSQL.
+
+## 0.7.0 Task 11 fix round 1
+
+- **The sandbox child form fails closed; its removal is scheduled.** `sandbox._run` and
+  `TesseractOcr.read` refuse (`ParserUnavailableError`, `ocr_failed`; nothing is parsed) when
+  `BRIEVIE_IN_CONTAINER=1` and `BRIEVIE_LAYOUT` is not `one` (`sandbox.child_refused`). Every
+  process of the image gets `one`; only a raw `exec` with an overridden layout reached the
+  child (root, network, no `nosocket` filter). The child branch, `in_two_layout()` and the
+  `services` default stay for the tests (they parse real files with the layout unset). Their
+  full removal, with a parser harness in conftest, is on the final-cleanup list, with the
+  nine-service `CONTAINER_LAYOUT`, the wrapper-only commands and `compose_too_old_two`.
+- **The `owners` proof is back, in the image.** `one-check.sh owners` runs in `one-gate`
+  (group `check`): the 0.6.0 tree re-owned, a pass stopped halfway by `chattr +i`, links out of
+  the volume, hard links, fifos and setgid, and a third start that is a no-op.
+- **Branch protection names (spec S 13.1 amended).** The `one-*` jobs keep their names; the
+  owner replaces the required checks `stack` and `restore` by the `one-*` ones in the ruleset
+  "Protect main" before the release pull request (list in PR #104).
+- **The environment lists are frozen as test data** (`test_one_env_lists_frozen.py`): the
+  content proven equal to the nine-service file at f51d344.
+
+## 2026-12: Brievie in one container
+
+Brievie 0.7.0 is one container: the `brievie` image holds PostgreSQL 18 (PGDG packages, pinned)
+next to the api, the worker, the keeper, the intake, the parser and Caddy, each as its own Linux
+user under s6-overlay. The database has no network port (a unix socket for group `db`, peer
+authentication per uid), the file a user pastes is 21 lines without comments, the HTTPS port is
+8443 and there is no http port, and 0.6.0 moves over by replacing the file. The design is
+`docs/superpowers/specs/2026-12-03-een-container-design.md`; what was measured is in "Task 1
+measured" above, and the later tasks have their own entries. This entry records the accepted
+risks of its S 15 and the rulings of its S 18, word for word as the design had them at the
+last task (the file the plan calls the spec stays the source for everything else), plus what
+Task 12 (the documentation) settled.
+
+### Accepted risks (spec S 15)
+
+The list of 2C S 12 becomes:
+
+1. The vault lives in a container with a network and a root process (unchanged).
+2. Process boundaries are Linux users, not containers; `/tmp` and the network namespace
+   are shared (unchanged; PostgreSQL is now one of those users).
+3. The intake process can reach the internet (unchanged).
+4. The keeper can change or remove sealed page files, not read them (unchanged).
+5. ~~Every process can reach PostgreSQL's port~~ **retired**: no port; the socket only for
+   group `db`; peer maps per uid.
+6. ~~PostgreSQL restarts a few times on the very first start~~ **retired**: no password file,
+   no second container.
+7. **New**: a PostgreSQL minor reaches a user only through a Brievie release (S 13.2).
+8. **New**: the data directory on a network filesystem (NFS, SMB), where the `flock` of S 6.3
+   may not hold across clients; not supported, warned about at start.
+9. **New**: a database volume written by the official image is changed by one line (the
+   claim), and going back after a migration needs one more command (S 8.3).
+10. **New**: `docker compose exec` (the supported `brievie-manage` path, S 10.1) runs as root
+    with the container's seven capabilities until `brievie-manage` drops them; a shell opened
+    by hand in Container Manager's Terminal keeps them (with `no_new_privs`).
+11. **New**: a 0.6.0 cluster keeps the official image's glibc collation; a future Debian
+    release of the base image needs a collation check (S 4.1).
+
+### Rulings (spec S 18)
+
+#### 18.1 Decided by the owner, 2026-12-03
+
+The owner approved every recommended default ("ja akkoord"). The plan proceeds on them.
+
+- **O1. The automatic PostgreSQL patch release is tagged by a bot.** A GitHub App gets a
+  ruleset exception to push `v*` tags, only on a merged commit whose diff is exactly the
+  PostgreSQL pin, `backend/pyproject.toml`, `deploy/release.json` and one CHANGELOG entry
+  (checked by the guard job of S 13.2). The owner gets the release notification.
+  `release.yml`'s header ("the tag is the owner's step") is changed to name this exception.
+- **O2. The claim line stays** (re-judged after the `flock` of S 6.3). The lock keeps
+  Brievie's own servers apart, but a stock `postgres:18` container does not take it. The line
+  is the only guard against such a container started *after* Brievie (by a NAS interface's
+  "start all", `docker start` or the 0.6.0 file); it costs one line in a file only the official
+  image reads and one command on the way back after a migration.
+- **E1. Synology without seccomp filters.** 0.7.0 counts as done when it starts on DSM and the
+  app says clearly that reading is unavailable: the parser keeps refusing (decision O3 of
+  2C, `WITHOUT_FILTER = "refuse"`), and the web and the status page show "Brieven lezen is op
+  deze server niet beschikbaar" with the reason, instead of letters that stay "being read"
+  without explanation. The parser fix (for instance a parser container without network, or
+  another filter) is a follow-up release with its own design.
+- **E2. Management commands on a running server**: a supported `docker exec` path
+  (`brievie-manage`, S 10.1).
+- **E5. An empty `PGDATA` next to existing Brievie data is refused** (the marker of an
+  earlier cluster or documents; `database_missing`, S 6.1); only `restore_install` may make a
+  new cluster then.
+- **E6. Moving from 0.6.0**: the admin checks (status page) warn when the back-up folder or
+  the HTTPS port differs from the last start (S 8.2). The `/backup` and `/scan` lines are
+  explained on the website and in SELFHOST, not as comments in the file (orchestrator ruling,
+  S 12.1).
+- **O5. The owner tests on his Synology before the release**, with the steps of S 8.2,
+  including whether Container Manager shows the log and what it does with an orphan. Nothing
+  in this design explains why 0.6.0 stayed at `outcome:fresh` there; the release notes do not
+  say "works on Synology" before that test.
+
+#### 18.2 Orchestrator rulings, 2026-12-03 (after the builder check)
+
+- **E4/D2**: the `flock` of S 6.3 replaces the lease (no wait, no periodic write, inherited by
+  every backend).
+- **D1/O4**: `cap_drop`, `cap_add` (plus `SETPCAP`) and `security_opt` stay in the file;
+  `entry` still shrinks its own bounding set as a second wall (S 12.1).
+- **Compose file**: one flow list for the volumes and no comment lines: 21 lines (S 12.1).
+- **O3**: parallel query and parallel index builds off, no `shm_size` line (S 5.8).
+- **D5**: `initdb` into a temporary directory and a rename; a `SIGTERM` handler in `entry`
+  for the whole start step (S 6.1).
+- **D10**: a `timeout-kill` for every service, the worker and keeper included (S 7).
+- **D8**: `log_error_verbosity = terse`, and the CLAUDE.md exception for PostgreSQL's own log
+  stays (S 11).
+- **D6**: `apt-archive.postgresql.org` as a second source for the exact PostgreSQL pin (S 4.1).
+- **Task 7, `sweep_storage` runs as `keeper`, not `worker`** (S 10.1): the sweep reads every
+  page path as the back-up role (BYPASSRLS, `row_security = off`), which only the keeper's
+  uid maps to (`pg_ident`); the keeper is in group `data` and can list and remove in the
+  documents tree. Giving the worker, which handles every letter, a role that bypasses RLS
+  would widen the riskiest process. one-stack showed `backup_role_missing` as the worker.
+
+#### 18.3 Builder-check questions answered in the text
+
+1. "Vault complete" in form `one`: a per-layout required list; the four database passwords are
+   neither required nor made, kept when present (S 5.6).
+2. `/run/postgresql` is made by `entry` before the start-step server, outside `RUN_ROOT` (S 6.1).
+3. `postgres` stays in no group; the socket directory is set-group-id `db` (S 5.3).
+4. The owner and mode of a 0.6.0 volume root are not assumed: Task 1 measures them; nothing in
+   the design needs to write the root but the lock file, which root makes (S 6.2).
+5. `timeout-kill` for every service, `timeout-down` only as s6-rc's own wait (S 7).
+6. The part of the key step that fills `/out/postgres` goes in form `one`: `ROLE_FILES["postgres"]`,
+   the `Layout` field, `oneoff.FIXED`'s `_FILE` variables, and `entry.FIXED_VALUES`,
+   `IMAGE_VALUES` and `LAYOUT` become `one` (S 5.5, S 5.6).
+7. A refused start still drops capabilities and starts s6 with idle services, as `_start` does
+   today; the start-step server is stopped before that (S 6.1, S 6.4).
+
+#### 18.4 Builder calls (small, decided by the builder)
+
+- The name of the claim's include target: `/etc/brievie/postgres/claimed` (S 6.3).
+- Readiness of `postgres` through `s6-notifyoncheck`, with the postmaster as the supervised
+  process (S 6.4).
+- The lock-file judgement runs as uid 999 (PID 1 has no `DAC_OVERRIDE` after the drop).
+- The django-environ form of the socket URL and `pg_dump` with the same URL: proven in Task 1 (S 5.5: the form changed).
+- The health check's start period: 10 minutes (S 9.2).
+- The warning for a network filesystem under `pgdata` (S 6.3).
+- (Task 6 review, ruling) S 6.4 "idles as the other services do" and "no uid-999 process exists after a refusal" are reconciled as: after a refusal the `postgres` service idles as **nobody** (uid and gid 65534, a `sleep infinity` built in `become`, no row in `apps.common.ids`), so no process of uid 999 exists. `one-check.sh no-database-process` asserts it for the refusal jobs.
+- (Task 6 review) The volume root `/var/lib/postgresql` becoming `999:999 0700` on a moved 0.6.0 volume (S 8.2) is the ownership pass's job and belongs to the moving task; a fresh named volume gets it from the image.
+
+### Task 12: the documentation
+
+- **The marker of a found cluster is written by `claim_step`** (after the gate, the back-up and
+  the ownership pass), not on every start that finds a cluster (Task 9 fix round 1). Spec S 6.1
+  and SELFHOST say so; `initdb` of a start still writes it at once. A 0.6.0 volume that is
+  refused and then lost has no marker yet (E5).
+- **SELFHOST has one install form.** Section 24 is the one-container file (byte for byte, the
+  version aside: `tests/test_one_compose_file.py`), 24a is the move from 0.6.0 with the table of
+  S 8.4, sections 1 to 12 and 17 to 22 name `docker compose exec brievie brievie-manage ...` and
+  the compose lines where `./brievie` stood. The nine-service text and the moving variant are
+  gone; their data still move (24a keeps the four-volume cleanup and the `./brievie` leg, which
+  the 0.6.0 `./brievie move` still prepares).
+- **`brievie-manage` is a closed list and SELFHOST says so** (`manage_exec.COMMANDS`; the lines in
+  SELFHOST equal it, `tests/test_one_docs.py`). `create_workspace` and `clear_second_factor` are
+  not on it: SELFHOST gives them as `docker compose run --rm brievie manage ...` with Brievie
+  stopped. Whether to add them to the list is a follow-up for the owner (they change accounts
+  of a running server, which is why the list is closed).
+- **Gone with the wrapper, not replaced:** `backup --check` (the repository check with a sample
+  read back) and `prepare_setup_token --new` have no command on a running server (a follow-up
+  for the owner: put them on the list or document another way). A separate back-up password is a
+  line `BRIEVIE_BACKUP_PASSWORD` before the very first start (the key step puts it in the
+  vault; `--separate-password` is gone); no CI job covers that route in this form.
+- **`test_the_old_forms_way_back_is_the_documented_one` checks lines, not blocks.** The way back
+  of the nine-service move now needs `database --release` between the stop and the owners
+  (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
+  them still is.

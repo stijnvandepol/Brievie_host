@@ -1,16 +1,11 @@
 """The environment per process (S 3.5): closed lists, compared with today's services.
 
 `deploy/brievie/env/<process>` names what each process gets from the container's
-environment; `entry.fixed_environment` writes the rest. The comparison with the nine-service
-file needs `docker compose config` and runs in CI; the comparator itself is tested here on
-small inputs, so it is known to fail where it should.
+environment; `entry.fixed_environment` writes the rest. The comparator that once checked the
+lists against the nine-service file (removed in 0.7.0) is tested on small inputs.
 """
 
-import json
-import os
 import re
-import shutil
-import subprocess
 from collections.abc import Mapping
 from pathlib import Path
 
@@ -22,7 +17,6 @@ from apps.installer.init_secrets import IMPORT_KEYS
 
 ROOT = Path(__file__).resolve().parents[2]
 LISTS = ROOT / "deploy" / "brievie" / "env"
-COMPOSE = ROOT / "deploy" / "compose" / "docker-compose.yml"
 COMPARED = ("api", "worker", "intake", "keeper", "init", "caddy")
 
 # Written by the start, never taken from the container (the plan's list for T3).
@@ -56,6 +50,14 @@ REMOVED_FROM = {"init": BACKUP_DESTINATION_SECRETS}
 # Named exception: init keeps no back-up password (S 3.4). It keeps the back-up role's
 # database password: it sets that role's password, as the superuser it already is (T6).
 KEY_FILES_REMOVED_FROM = {"init": {"BRIEVIE_BACKUP_PASSWORD_FILE"}}
+DATABASE_PASSWORD_VARIABLES = frozenset(
+    {
+        "DATABASE_PASSWORD_FILE",
+        "DATABASE_OWNER_PASSWORD_FILE",
+        "DATABASE_BACKUP_PASSWORD_FILE",
+        "DATABASE_SUPERUSER_PASSWORD_FILE",
+    }
+)
 
 
 @pytest.fixture(autouse=True)
@@ -95,7 +97,7 @@ def key_file_names(process: str, service_environment: Mapping[str, str]) -> set[
         for name, value in service_environment.items()
         if name.endswith("_FILE") and value.startswith("/run/brievie/")
     }
-    return named - KEY_FILES_REMOVED_FROM.get(process, set())
+    return named - KEY_FILES_REMOVED_FROM.get(process, set()) - DATABASE_PASSWORD_VARIABLES
 
 
 def listed(process: str) -> set[str]:
@@ -107,8 +109,20 @@ def listed(process: str) -> set[str]:
 
 def test_every_process_has_a_key_list_and_an_env_list() -> None:
     processes = set(ids.PROCESSES) - {"entry"}
-    assert set(placement.PROCESS_FILES) == processes
+    assert set(placement.PROCESS_FILES) == processes - {"postgres"}  # S 5.2: no key
     assert {p.name for p in LISTS.iterdir()} == processes
+
+
+def test_postgres_gets_path_and_lang_and_nothing_else() -> None:
+    """S 5.7: no Brievie setting and no `PG*` variable from the container reaches the server."""
+    assert entry.load_list("postgres", LISTS) == ("PATH", "LANG")
+    container = {"PATH": "/bin", "LANG": "C", "PGPASSWORD": "x", "PGOPTIONS": "-c fsync=off"}
+    assert entry.fixed_environment("postgres", container) == {}
+    assert entry.allowed_names("postgres", lists=LISTS) == {"PATH", "LANG"}
+    assert entry.environment_for("postgres", container, lists=LISTS) == {
+        "PATH": "/bin",
+        "LANG": "C",
+    }
 
 
 def test_each_list_is_one_name_per_line() -> None:
@@ -195,90 +209,3 @@ def test_the_comparator_drops_fixed_names_and_keeps_the_users_files() -> None:
 def test_the_comparator_finds_a_dropped_variable() -> None:
     service = {"DEBUG": "false", "BRIEVIE_NEW_SETTING": "1"}
     assert expected_list("api", service) != {"DEBUG"}
-
-
-# --- against the nine-service file ------------------------------------------------------
-
-
-def _config() -> dict[str, object]:
-    env = {**os.environ, "BRIEVIE_HOSTNAME": "brievie.test"}
-    done = subprocess.run(  # noqa: S603
-        [str(shutil.which("docker")), "compose", "-f", str(COMPOSE), "config", "--format", "json"],
-        capture_output=True,
-        text=True,
-        check=False,
-        env=env,
-        timeout=120,
-    )
-    assert done.returncode == 0, done.stderr
-    loaded = json.loads(done.stdout)
-    assert isinstance(loaded, dict)
-    return loaded
-
-
-@pytest.mark.skipif(
-    os.environ.get("CI") != "true" or shutil.which("docker") is None,
-    reason="runs in CI, where Docker is (never on a developer's machine)",
-)
-def test_each_list_is_its_service_in_the_nine_service_file() -> None:
-    services = _config()["services"]
-    assert isinstance(services, dict)
-    for process in COMPARED:
-        service = services[process]
-        environment = service.get("environment") or {}
-        assert isinstance(environment, dict), process
-        values = {str(k): str(v or "") for k, v in environment.items()}
-        assert listed(process) == expected_list(process, values), process
-        if process != "caddy":
-            assert key_file_names(process, values) == set(placement.file_variables(process)), (
-                process
-            )
-
-
-# --- the defaults of the nine-service file (T6) ------------------------------------------
-
-SETTINGS = (ROOT / "backend" / "brievie" / "settings.py").read_text()
-NINE = COMPOSE.read_text()
-# Named exception: the version is the image's own; the user's file names no other.
-NOT_DEFAULTED = frozenset({"BRIEVIE_VERSION"})
-
-
-def nine_service_defaults(process: str) -> dict[str, str]:
-    """`NAME: ${NAME:-default}` with a non-empty default in the service's own block."""
-    match = re.search(rf"^  {process}:\n(.*?)(?=^  [\w-]+:\n|^\S|\Z)", NINE, re.M | re.S)
-    assert match, process
-    return {
-        name: default
-        for name, variable, default in re.findall(r"(\w+): \$\{(\w+):-([^}]*)\}", match.group(1))
-        if name == variable and default
-    }
-
-
-def django_default(name: str) -> str | None:
-    match = re.search(rf'env\.\w+\(\s*"{name}",\s*default=([^)]*?)\s*\)', SETTINGS)
-    if not match:
-        return None
-    value = match.group(1).strip()
-    return {"True": "true", "False": "false"}.get(value, value.strip('"'))
-
-
-@pytest.mark.parametrize("process", COMPARED)
-def test_every_default_of_the_nine_service_file_still_holds(process: str) -> None:
-    """The user's file sets no default: Django's own or the start's (`entry.DEFAULTS`)
-    must equal what the nine-service file gave, or the server changes on moving."""
-    ours = entry.DEFAULTS.get(process, {})
-    for name, default in nine_service_defaults(process).items():
-        if name in NOT_DEFAULTED or name in FIXED:
-            continue
-        if process == "caddy":  # not Django: every default is the start's
-            assert ours.get(name) == default, (process, name)
-        else:
-            assert ours.get(name, django_default(name)) == default, (process, name)
-
-
-def test_the_comparator_of_the_defaults_reads_both_files() -> None:
-    assert nine_service_defaults("api")["BRIEVIE_HSTS_SECONDS"] == "0"
-    assert nine_service_defaults("caddy")["BRIEVIE_TRUSTED_PROXIES"] == "127.0.0.1/32"
-    assert django_default("BRIEVIE_HSTS_SECONDS") == "31536000"
-    assert django_default("DEBUG") == "false"
-    assert django_default("BRIEVIE_REQUIRE_SECOND_FACTOR") == "none"

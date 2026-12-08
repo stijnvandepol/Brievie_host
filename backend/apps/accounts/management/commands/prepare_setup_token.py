@@ -8,7 +8,7 @@ from apps.accounts.services import prepare_setup_token
 class Command(BaseCommand):
     help = (
         "Generate the first-run installation code if the server is not set up yet and "
-        "BRIEVIE_SETUP_TOKEN is unset. Runs when the api container starts."
+        "BRIEVIE_SETUP_TOKEN is unset. Runs when Brievie starts."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -24,5 +24,6 @@ class Command(BaseCommand):
             self.stdout.write(f"Installatiecode: {token}")
             self.stdout.write(
                 "Gebruik deze code één keer om Brievie in te stellen. "
-                "Kwijt? Voer `python manage.py prepare_setup_token --new` uit in de api-container."
+                "Kwijt? Stop Brievie en typ `docker compose run --rm brievie manage "
+                "prepare_setup_token --new`."
             )

@@ -1,21 +1,22 @@
 ## The compose project: COMPOSE_PROJECT_NAME from the environment, else from deploy/.env
-## (plain or `export COMPOSE_PROJECT_NAME=...`, the last one counts), else brievie.
+## (plain or `export COMPOSE_PROJECT_NAME=...`, the last one counts), else brievie-dev.
 ## Always passed with -p, so a missing or stray line never leads a make target into
-## another installation's project.
-PROJECT := $(or $(COMPOSE_PROJECT_NAME),$(shell sed -n 's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}COMPOSE_PROJECT_NAME=//p' deploy/.env 2>/dev/null | tail -n 1),brievie)
-## The development override publishes PostgreSQL on 127.0.0.1:$POSTGRES_PORT for make test.
-COMPOSE := docker compose -p $(PROJECT) --project-directory deploy -f deploy/docker-compose.yml -f deploy/docker-compose.dev.yml
+## another installation's project. `brievie` is an installation's name and is refused.
+PROJECT := $(or $(COMPOSE_PROJECT_NAME),$(shell sed -n 's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}COMPOSE_PROJECT_NAME=//p' deploy/.env 2>/dev/null | tail -n 1),brievie-dev)
+ifeq ($(PROJECT),brievie)
+$(error The compose project brievie is an installation's; make uses brievie-dev. Remove COMPOSE_PROJECT_NAME=brievie or choose another name)
+endif
+## The development file: PostgreSQL on 127.0.0.1:$POSTGRES_PORT for make test.
+COMPOSE := docker compose -p $(PROJECT) --project-directory deploy -f deploy/docker-compose.dev.yml
 BACKEND := cd backend &&
 
 .PHONY: dev down migrate test lint format typecheck openapi messages web-install web-test web-lint web-build web-api web-i18n
 
-## Start PostgreSQL for local development and tests. init-env.sh only adds missing
-## lines to an existing deploy/.env; ensure-backup-role.sh brings an existing database
-## up to date with the back-up role.
+## Start PostgreSQL for local development and tests. dev-env.py creates deploy/.env with
+## random secrets and never changes an existing one.
 dev:
-	sh deploy/init-env.sh
+	python3 tools/dev/dev-env.py
 	$(COMPOSE) up -d --wait postgres
-	COMPOSE_PROJECT_NAME=$(PROJECT) sh deploy/ensure-backup-role.sh
 
 ## Stop the local stack (data volume is kept).
 down:

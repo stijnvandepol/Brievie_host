@@ -1,15 +1,16 @@
 """Checks that a release is one version everywhere, for the release workflow.
 
     python3 .github/scripts/release-check.py [--tag vX.Y.Z] [--notes FILE] [--root DIR]
+        [--packages FILE ...]
 
 The version lives in backend/pyproject.toml; deploy/release.json, the newest released
-entry of CHANGELOG.md, the default version in deploy/compose/docker-compose.yml (both
-Brievie image lines) and (when given) the git tag must all say the same; each compose
-file's BRIEVIE_COMPOSE_REVISION must be one its layout accepts in ACCEPTED_REVISIONS of
-backend/apps/updates/gate.py: the nine-service file "services", the two-container files
-"two". Both two-container files (deploy/brievie/docker-compose.yml, the user's, and
-docker-compose.move.yml, the moving variant that `./brievie move` refuses on another
-version) name the brievie image once, on exactly this version. On success it
+entry of CHANGELOG.md, the image line of the user's compose file and (when given) the git
+tag must all say the same; the file's BRIEVIE_COMPOSE_REVISION must be one the layout "one"
+accepts in ACCEPTED_REVISIONS of backend/apps/updates/gate.py. The user's file
+(deploy/brievie/docker-compose.yml) names the brievie image once, on exactly this version. With `--packages` (PGDG's `Packages` index of each architecture,
+fetched and verified by postgres-minor.py) the PostgreSQL pin of both Dockerfiles must be the
+newest minor those indexes offer (one container S 4.1: a release carries the newest build, so
+a volume never meets an older minor than it had). On success it
 prints `version=X.Y.Z` (for $GITHUB_OUTPUT) and, with --notes, writes that version's
 CHANGELOG section to FILE as the release notes. Anything else: one line on stderr and
 exit 1. Standard library only; it reads files and writes nothing but FILE.
@@ -17,6 +18,7 @@ exit 1. Standard library only; it reads files and writes nothing but FILE.
 
 import argparse
 import ast
+import importlib.util
 import json
 import re
 import sys
@@ -79,14 +81,12 @@ def check_release_json(root: Path, version: str) -> None:
         )
 
 
-COMPOSE_FILE = Path("deploy") / "compose" / "docker-compose.yml"
-TWO_FILE = Path("deploy") / "brievie" / "docker-compose.yml"
-MOVE_FILE = Path("deploy") / "brievie" / "docker-compose.move.yml"
+USER_FILE = Path("deploy") / "brievie" / "docker-compose.yml"
 GATE_FILE = Path("backend") / "apps" / "updates" / "gate.py"
-_VERSION_DEFAULT = re.compile(r"\$\{BRIEVIE_VERSION:-([^}]*)\}")
-_BRIEVIE_IMAGE = re.compile(r"^\s*image:\s*(ghcr\.io/\S+/brievie-(?:backend|proxy):\S+)", re.MULTILINE)
-# `/brievie:` and no other name: brievie-backend and brievie-proxy do not match.
-_TWO_IMAGE = re.compile(r"^\s*image:\s*ghcr\.io/[^/\s]+/brievie:(\S+)", re.MULTILINE)
+# `/brievie:` and no other name.
+_USER_IMAGE = re.compile(r"^\s*image:\s*ghcr\.io/[^/\s]+/brievie:(\S+)", re.MULTILINE)
+# The layout the user's file belongs to (one container S 8.1).
+USER_FILE_LAYOUT = "one"
 _FILE_REVISION = re.compile(r"^\s*BRIEVIE_COMPOSE_REVISION:\s*\"?(\d+)\"?\s*$", re.MULTILINE)
 
 
@@ -136,8 +136,8 @@ def check_revision(text: str, name: Path, layout: str, accepted: dict[str, set[i
         )
 
 
-def check_two_image(text: str, name: Path, version: str) -> None:
-    tags = _TWO_IMAGE.findall(text)
+def check_image(text: str, name: Path, version: str) -> None:
+    tags = _USER_IMAGE.findall(text)
     if len(tags) != 1:
         raise ReleaseCheckError(f"{name}: expected one line `image: ghcr.io/<owner>/brievie:X.Y.Z`")
     if tags[0] != version:
@@ -152,30 +152,16 @@ def _read(root: Path, name: Path) -> str:
 
 
 def check_compose(root: Path, version: str) -> None:
-    """The compose file of the release names this version, in both Brievie image lines,
-    and its structure revision is one its layout accepts (apps.updates.gate); both
-    two-container files name the brievie image on this version, with a revision of "two"."""
-    text = _read(root, COMPOSE_FILE)
+    """The user's compose file names the brievie image on this version, with a structure
+    revision that the layout "one" accepts (apps.updates.gate)."""
+    text = _read(root, USER_FILE)
     gate = _read(root, GATE_FILE)
-    twos = {name: _read(root, name) for name in (TWO_FILE, MOVE_FILE)}
-    lines = _BRIEVIE_IMAGE.findall(text)
-    if len(lines) != 2:
-        raise ReleaseCheckError(f"{COMPOSE_FILE}: expected the two Brievie image lines")
-    defaults = {m for line in lines for m in _VERSION_DEFAULT.findall(line)}
-    if len(defaults) != 1 or any("${BRIEVIE_VERSION:-" not in line for line in lines):
-        raise ReleaseCheckError(f"{COMPOSE_FILE}: the two images must share one version default")
-    if defaults != {version}:
-        raise ReleaseCheckError(
-            f"{COMPOSE_FILE} defaults to {sorted(defaults)[0]!r}, pyproject says {version!r}"
-        )
     try:
         accepted = accepted_revisions(gate)
     except (SyntaxError, ValueError):
         raise ReleaseCheckError(f"{GATE_FILE} cannot be parsed") from None
-    check_revision(text, COMPOSE_FILE, "services", accepted)
-    for name, two in twos.items():
-        check_two_image(two, name, version)
-        check_revision(two, name, "two", accepted)
+    check_image(text, USER_FILE, version)
+    check_revision(text, USER_FILE, USER_FILE_LAYOUT, accepted)
 
 
 def changelog_notes(root: Path, version: str) -> str:
@@ -197,13 +183,39 @@ def changelog_notes(root: Path, version: str) -> str:
     return notes + "\n"
 
 
-def check(root: Path, tag: str | None) -> tuple[str, str]:
+def check_pin_is_newest(root: Path, packages: list[Path]) -> None:
+    """The pin of both Dockerfiles is the newest PostgreSQL minor of the given indexes."""
+    path = Path(__file__).resolve().with_name("postgres-minor.py")
+    spec = importlib.util.spec_from_file_location("postgres_minor", path)
+    if spec is None or spec.loader is None:
+        raise ReleaseCheckError("postgres-minor.py cannot be loaded")
+    module = importlib.util.module_from_spec(spec)
+    sys.modules[spec.name] = module
+    spec.loader.exec_module(module)
+    try:
+        texts = [file.read_text(encoding="utf-8") for file in packages]
+        if module.pin_is_newest(root, texts):
+            return
+        pins = module.read_pins(root)
+        newest = module.newest_common(texts)
+    except module.MinorError as error:
+        raise ReleaseCheckError(f"the PostgreSQL pin: {error}") from None
+    raise ReleaseCheckError(
+        f"the PostgreSQL pin is {pins['POSTGRES_PACKAGE_VERSION']} (libpq5 "
+        f"{pins['POSTGRES_LIBPQ_VERSION']}), the newest build is {newest}: "
+        "the patch trigger (postgres-minor.py bump) has to land first"
+    )
+
+
+def check(root: Path, tag: str | None, packages: list[Path] | None = None) -> tuple[str, str]:
     version = project_version(root)
     check_release_json(root, version)
     check_compose(root, version)
     notes = changelog_notes(root, version)
     if tag is not None and tag != f"v{version}":
         raise ReleaseCheckError(f"the tag {tag!r} is not v{version}")
+    if packages:
+        check_pin_is_newest(root, packages)
     return version, notes
 
 
@@ -211,10 +223,11 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__.splitlines()[0])
     parser.add_argument("--tag")
     parser.add_argument("--notes", type=Path)
+    parser.add_argument("--packages", type=Path, action="append")
     parser.add_argument("--root", type=Path, default=Path(__file__).resolve().parents[2])
     args = parser.parse_args(argv)
     try:
-        version, notes = check(args.root, args.tag)
+        version, notes = check(args.root, args.tag, args.packages)
     except (ReleaseCheckError, OSError, ValueError) as error:
         print(f"release-check: {error}", file=sys.stderr)
         return 1

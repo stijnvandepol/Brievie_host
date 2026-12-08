@@ -2,8 +2,9 @@
 
 The nine-service form copies keys into four role volumes (`secrets-api`, `-keeper`, `-init`,
 `-intake`). Docker never removes a named volume by itself, so after a move those copies of
-the master key and the passwords would stay on disk. The moving variant of the compose file
-(`deploy/brievie/docker-compose.move.yml`) mounts them at `/legacy-keys/<role>`; `entry`
+the master key and the passwords would stay on disk. The moving variant of 0.6.0's compose
+file (`deploy/brievie/docker-compose.move.yml`, gone in 0.7.0) mounted them at
+`/legacy-keys/<role>`; `entry`
 calls `wipe` at the end of a start that passed the gate, the back-up and the ownership pass,
 and only with a vault that is complete (`vault_is_complete`, all eight files there), so a
 copy is never the last one of a key.
@@ -288,13 +289,17 @@ def publish(vault: Path = VAULT, flags: Path = FLAGS) -> bool:
     return marked
 
 
-def set_flag(name: str, on: bool, flags: Path = FLAGS) -> None:
-    """An empty file `flags/<name>` (`0644`) that the api may read, or no such file. Made
-    and removed through the directory's descriptor, never through a link."""
+def set_flag(name: str, on: bool, flags: Path = FLAGS, *, text: bytes = b"") -> None:
+    """A file `flags/<name>` (`0644`, empty unless `text` is given: a word for the api) that
+    the api may read, or no such file. Made and removed through the directory's descriptor,
+    never through a link; a flag with text is made again, so it never keeps an old word."""
     directory = _flags_directory(flags)
     try:
         if on:
-            _write_new(directory, name, b"", FLAG_MODE)
+            if text:
+                with contextlib.suppress(FileNotFoundError):
+                    os.unlink(name, dir_fd=directory)
+            _write_new(directory, name, text, FLAG_MODE)
         else:
             with contextlib.suppress(FileNotFoundError):
                 os.unlink(name, dir_fd=directory)
