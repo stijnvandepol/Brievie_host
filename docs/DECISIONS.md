@@ -4942,10 +4942,10 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   stopped. Whether to add them to the list is a follow-up for the owner (they change accounts
   of a running server, which is why the list is closed).
 - **Gone with the wrapper, not replaced:** `backup --check` (the repository check with a sample
-  read back) and `prepare_setup_token --new` have no command on a running server; a lost
-  installation code is replaced by setting `BRIEVIE_SETUP_TOKEN` and starting again, and the
-  checks of a back-up are the ones the keeper runs after it. A separate back-up password is a
-  line `BRIEVIE_BACKUP_PASSWORD` before the first set-up (`--separate-password` is gone).
+  read back) and `prepare_setup_token --new` have no command on a running server (a follow-up
+  for the owner: put them on the list or document another way). A separate back-up password is a
+  line `BRIEVIE_BACKUP_PASSWORD` before the very first start (the key step puts it in the
+  vault; `--separate-password` is gone); no CI job covers that route in this form.
 - **`test_the_old_forms_way_back_is_the_documented_one` checks lines, not blocks.** The way back
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of

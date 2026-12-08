@@ -41,15 +41,13 @@ def test_selfhost_shows_the_compose_file_once_and_byte_for_byte() -> None:
 
 def test_every_synology_portainer_unraid_or_container_manager_line_says_not_tried() -> None:
     # Nobody has run Brievie on such hardware or such a screen yet (spec S 12.2, owner decision
-    # O5). Every paragraph or list item of the sections that tell the install, the move and the
-    # update.
+    # O5). Every paragraph or list item of the whole file.
     def paragraphs(text: str) -> list[str]:
         prose = "".join(text.split("```")[0::2])
         parts = re.split(r"\n\s*\n|\n(?=\s*[-|0-9]+[.)]? )", prose)
         return [part for part in parts if part.strip()]
 
-    updating = SELFHOST.split("\n## 21. ", 1)[1].split("\n## 22. ", 1)[0]
-    for part in paragraphs(INSTALL) + paragraphs(MOVING) + paragraphs(updating):
+    for part in paragraphs(SELFHOST):
         if re.search(r"synology|portainer|unraid|container manager|dsm\b", part, re.I):
             assert "Niet getest" in part, part
 

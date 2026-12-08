@@ -1765,7 +1765,7 @@ def test_a_backup_without_the_env_copy_fails_and_makes_nothing(
     run.refresh_from_db()
     assert run.status == BackupRun.Status.FAILED
     assert run.reason_code == "env_copy_missing"
-    assert "./brievie start" in run.reason
+    assert "docker compose up -d" in run.reason
     assert all(call[0] != "backup" for call in fake_restic.calls)
 
 

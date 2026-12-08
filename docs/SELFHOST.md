@@ -143,11 +143,12 @@ folder on the system disk, and the "back-up" would sit next to the data it shoul
   are doing, for a test for example: `brievie-manage backup_init --allow-same-disk`. The check
   is best effort; it can miss some setups, such as Docker Desktop.
 - **A separate back-up password**, so the master key alone no longer opens the back-ups: put
-  `BRIEVIE_BACKUP_PASSWORD: "<your password>"` under `environment:` (or as a file, section 24)
-  **before** the first set-up, and start the file again. Then make a new recovery sheet
-  (**Account, Herstelblad**): it shows both secrets. Print it at once and remove the file. A
-  separate password can only be chosen at the first set-up: a destination that is already set
-  up keeps the password it has. A password with a quote or a line break is refused.
+  `BRIEVIE_BACKUP_PASSWORD: "<your password>"` under `environment:` (or as a file,
+  `BRIEVIE_BACKUP_PASSWORD_FILE`) **before the very first start** of the server: the first
+  start puts it in the vault, and a server that already started keeps the password it has.
+  Then make the recovery sheet (**Account, Herstelblad**): it shows both secrets. Print it at
+  once and remove the file. A password with a quote or a line break is refused. This route is
+  not covered by a CI job in this form.
 - A half-finished set-up can simply be run again.
 
 ## 6. Day to day
@@ -156,7 +157,7 @@ folder on the system disk, and the "back-up" would sit next to the data it shoul
   sees the last back-up, its size, the last error and the destination (no credentials).
 - `docker compose exec brievie brievie-manage backup_status` shows the same in a terminal, and
   `brievie-manage backup_status --list` lists the back-ups on the destination with their
-  number, date and whether each is complete. It works while the nightly back-up is not running.
+  number, date and whether each is complete.
 
 If a back-up says "gemaakt, maar niet compleet" (made, but not complete), one or more
 document files could not be read. The back-up is kept and the database in it is whole,
@@ -212,8 +213,8 @@ list, one page per workspace opened with the master key, and the fingerprint of 
 certificate authority.
 
 **If a restore stops halfway** (a power cut), the data may be half replaced. Do not start
-Brievie: run the same restore again, with the same back-up (give its run id).
-Not tried on real hardware (section 12).
+Brievie: run the same restore again, with the same back-up (give its run id). This case is
+not proven (section 12).
 
 ## 8. After a restore
 
@@ -346,7 +347,7 @@ never read and nothing in it is moved: the page lists it with its number of file
 an admin link it to a person or department. Brievie never renames or removes a folder.
 
 **SMB1:** many older scanners only speak SMB1. Do not switch SMB1 on in DSM (it is
-insecure); such a scanner can often send by FTP(S) to DSM instead, into the same folder.
+insecure); such a scanner can often send by FTP(S) to DSM instead, into the same folder. **Niet getest.**
 
 **Not verified yet (Niet getest):** that a DSM ACL granting `users` read and write is honoured for the
 container (supplementary gid 100), and that files the scanner makes can be removed by that
@@ -670,7 +671,7 @@ check and the status file show (`refused:<word>`):
 | `pgdata_read_only` | `pgdata` is mounted read-only (a kept `:ro` of the 0.6.0 file) | remove the `:ro` |
 | `pgdata_layout_unknown`, `postgres_major_differs` | the database is not at `18/docker`, or is another major version | not supported by 0.7.0; restore a back-up onto a new installation |
 | `pgdata_owner_differs` | `pgdata` does not belong to uid 999 with mode `0700` | Brievie never takes over a directory that is someone else's; look at who changed it |
-| `database_missing` | `pgdata` is empty but there are letters (another project name, a removed `pgdata` volume) | find the right volume; only `restore_install` may make a new database next to existing letters |
+| `database_missing` | `pgdata` is empty but Brievie's data exist: letters in `documents`, or the marker `database-initialised` in `backup-config` (written by the `initdb` of a start, or by the first start that claims a database it found, after the checks and the back-up; never by a refused start). Another project name or a removed `pgdata` volume looks like this | find the right volume; only `restore_install` may make a new database next to existing data |
 | `database_in_use` | another Brievie server (or a one-off) uses the data | stop it first |
 | `old_database_running` | the `postgres` container of the 0.6.0 file still runs | `docker compose up -d --remove-orphans`, or remove that container in your Docker tool |
 | `external_database_unsupported` | `BRIEVIE_DATABASE_URL` is set | remove it: an external database is not supported in 0.7.0 |
@@ -1084,7 +1085,9 @@ own.
    the database volume, starts its own PostgreSQL on it, finds data of 0.6.x, freezes the
    database, makes the back-up `pre-update-0.7.0` and checks it, gives the volume to PostgreSQL's
    user (`/var/lib/postgresql` to uid 999, mode `0700`), claims it (one line in the volume's
-   `postgresql.conf`, so a stock `postgres:18` cannot start on it by accident) and migrates.
+   `postgresql.conf`, so a stock `postgres:18` cannot start on it by accident), writes the marker
+   `database-initialised` in `backup-config` (from now on an empty `pgdata` next to it is
+   refused as `database_missing`) and migrates.
    `docker compose logs brievie` shows each step.
 5. Afterwards the volume `secrets-postgres` may be removed
    (`docker volume rm brievie_secrets-postgres`, or the Volume tab): Brievie does not mount it,
@@ -1156,8 +1159,9 @@ first). The moving variant of 0.6.0 is gone: the file of section 24 is the new f
    ```
 
    `brievie_caddy-ca`, `brievie_caddy-config`, `brievie_backup-unset`, `brievie_scan-unset`,
-   `brievie_backup-secrets-unset` and `brievie_secrets-postgres` are not used any more and hold no
-   secret; remove them when you like. Never remove another volume.
+   `brievie_backup-secrets-unset` are not used any more and hold no secret; remove them when you
+   like. `brievie_secrets-postgres` holds only the old superuser password, which opens nothing
+   any more; remove it too. Never remove another volume.
 
 **The way back.**
 
@@ -1237,10 +1241,17 @@ new users, so first give them back to the old one, then take the new containers 
 
 ```
 docker compose -f deploy/.move/docker-compose.yml stop brievie
+docker compose -f deploy/.move/docker-compose.yml run --rm brievie database --release
 docker compose -f deploy/.move/docker-compose.yml run --rm brievie ownership --legacy
 docker compose -f deploy/.move/docker-compose.yml down
 ./brievie start
 ```
+
+`database --release` removes the one claim line from the database's `postgresql.conf`: the
+PostgreSQL of the 0.6.0 checkout would otherwise stop on it. If the migrations of 0.7.0 already
+ran, restore the back-up `pre-adopt-0.7.0` with the 0.6.0 checkout before the last line
+(`./brievie restore pre-adopt-0.7.0 --replace`; it asks for the master key of your recovery
+sheet). That restore is not covered by a CI job; what arrived after the back-up is lost.
 
 After the move `./brievie start` and `./brievie stop` refuse in this folder: the containers
 belong to the new file. Use `docker compose -f deploy/.move/docker-compose.yml ...`, or move the
@@ -1505,7 +1516,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `SECRET_KEY` | Django secret, at least 50 characters | made | | | | |
 | `DEBUG` | never true on a server | `false` | | | | |
 | `CSRF_TRUSTED_ORIGINS` | extra https origins; normally not needed | empty | | | | |
-| `BRIEVIE_HTTP_PORT` | development stack only: host port for http (redirect only); the compose file publishes no http port | `80` | | | | |
+| `BRIEVIE_HTTP_PORT` | a leftover of the old forms in `deploy/.env.example`: the compose file publishes no http port | `80` | | | | |
 | `BRIEVIE_HTTPS_PORT` | host port for https; part of the home address; the same number as the left of `ports` | `8443` | | | | |
 | `BRIEVIE_HOSTNAME` | the name or IP the phone uses at home | `verander-mij.local` (refused until you change it) | `192.168.1.20` | `192.168.1.20` | `192.168.1.20` | `192.168.1.20` |
 | `BRIEVIE_VPN_HOSTNAME` | the server's own VPN name (VPN on the server) | empty | | `nas.tail1234.ts.net` | | |
@@ -1525,8 +1536,8 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_BACKUP_AUTO_INIT` | prepare an empty back-up folder once, at the start | `false` | | | | |
 | `BRIEVIE_BACKUP_HOUR` | hour of the nightly back-up | `2` | | | | |
 | `BRIEVIE_ADOPT_VERSION` | moving from `./brievie`, or data without a recorded version: the version that ran (section 21, 24a) | empty | | | | |
-| `BRIEVIE_VERSION` | development stack only; in the compose file the version is the `image:` line | the release | | | | |
-| `BRIEVIE_SCAN_DIR` | development stack only; in the compose file the scan folder is the `/scan` mount (only `intake` sees it) | empty: none | | | | |
+| `BRIEVIE_VERSION` | a leftover of the old forms: in the compose file the version is the `image:` line | the release | | | | |
+| `BRIEVIE_SCAN_DIR` | a leftover of the old forms: in the compose file the scan folder is the `/scan` mount (only `intake` sees it) | empty: none | | | | |
 | `BRIEVIE_SCAN_GID` | the group that may read and write the scan folder | `100` | | | | |
 | `BRIEVIE_AUDIT_RETENTION_DAYS` | days the audit log keeps rows (at least 90) | `365` | | | | |
 | `BRIEVIE_SESSION_IDLE_DAYS` / `BRIEVIE_SESSION_MAX_DAYS` | web session limits | `14` / `90` | | | | |

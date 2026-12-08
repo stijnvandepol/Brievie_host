@@ -201,7 +201,9 @@ Every change of decision is recorded.
 # BRIEVIE_BACKUP_AUTO_INIT: "true" under environment:, then start it again
 docker compose exec brievie brievie-manage backup_init     # once, without AUTO_INIT
 docker compose exec brievie brievie-manage backup_status   # how the back-ups are doing
-docker compose stop brievie                                # restoring, on a new or a running server:
+# restoring (on a new machine put the key of your recovery sheet in the vault first,
+# docs/SELFHOST.md section 24, "Restoring"):
+docker compose stop brievie
 docker compose run --rm brievie restore_install --replace
 docker compose up -d
 ```

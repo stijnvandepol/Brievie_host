@@ -1079,7 +1079,7 @@ def test_restore_check_refuses_a_run_that_cannot_be_restored(
 
     assert caught.value.returncode == 1
     assert str(caught.value).startswith("Deze back-up is niet gevonden.")
-    assert "./brievie status --list" in str(caught.value)
+    assert "brievie-manage backup_status --list" in str(caught.value)
 
 
 @pytest.mark.django_db(transaction=True)

@@ -44,7 +44,7 @@ def test_sheet_holds_name_date_key_fingerprint_destination(
     assert "ab" * 32 in html
     assert "/Volumes/Back &amp; Up" in html
     assert data.created_on == date.today()
-    assert html.count("./brievie restore") >= 1
+    assert html.count("restore_install") >= 1
     assert "Herstel gelukt" in html
 
 
@@ -153,7 +153,7 @@ def test_text_names_both_secrets_only_with_a_separate_password(settings: object)
     plain = sheet.render_sheet(sheet.sheet_data())
     assert "Zonder deze sleutel kan niemand de back-up openen." in plain
     assert "het aparte wachtwoord" not in plain
-    assert "./brievie restore" in plain
+    assert "restore_install" in plain
     assert "Herstel gelukt." in plain
 
     settings.BRIEVIE_BACKUP_PASSWORD = "eigen-wachtwoord-1"  # type: ignore[attr-defined]
@@ -162,8 +162,8 @@ def test_text_names_both_secrets_only_with_a_separate_password(settings: object)
         "Zonder deze sleutel en het aparte wachtwoord kan niemand de back-up openen. "
         "De makers van Brievie ook niet."
     ) in both
-    assert "vraagt dan om twee dingen" in both
-    assert "./brievie restore" in both
+    assert "het aparte wachtwoord" in both
+    assert "restore_install" in both
     assert "Herstel gelukt." in both
 
 

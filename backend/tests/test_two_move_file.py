@@ -60,6 +60,7 @@ def test_selfhost_moves_a_wrapper_install() -> None:
 
 WRAPPER_WAY_BACK = [
     "docker compose -f deploy/.move/docker-compose.yml stop brievie",
+    "docker compose -f deploy/.move/docker-compose.yml run --rm brievie database --release",
     "docker compose -f deploy/.move/docker-compose.yml run --rm brievie ownership --legacy",
     "docker compose -f deploy/.move/docker-compose.yml down",
     "./brievie start",

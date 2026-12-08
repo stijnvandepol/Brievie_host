@@ -75,7 +75,7 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   and `placement.secure_vault`, which gives the vault to root; only
   `apps.installer.legacy_keys` removes the old key copies of the nine-service form (last in a
   start, from a complete vault). One-off commands are the closed list of
-  `apps.installer.oneoff` (`restore_install`, `import-keys`, `manage`, `ownership`).
+  `apps.installer.oneoff` (`restore_install`, `import-keys`, `manage`, `database --release`, `ownership`).
 - PostgreSQL is inside the container and has no network port: a unix socket in
   `/run/postgresql` (`999:db`, mode 2750, made by `entry`) that only group `db` can open
   (`parser`, `caddy` and `publish` get `EACCES`). **The peer map**
