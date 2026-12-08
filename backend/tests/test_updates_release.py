@@ -11,12 +11,9 @@ from apps.updates.release import (
     REASONS,
     Decision,
     Release,
-    ReleaseEntry,
     ReleaseError,
     Version,
-    decide,
     parse_release,
-    parse_release_stream,
     refusal_message,
     space_needed,
 )
@@ -30,10 +27,6 @@ def v(text: str) -> Version:
 
 def r(version: str, minimum: str, postgres_major: int = 18) -> Release:
     return Release(v(version), v(minimum), postgres_major)
-
-
-def releases(*items: Release) -> dict[Version, ReleaseEntry]:
-    return {item.version: item for item in items}
 
 
 def release_text(**fields: object) -> str:
@@ -109,121 +102,6 @@ def test_parse_release_refuses(text: str, code: str) -> None:
     assert caught.value.code == code
 
 
-def test_stream_reads_one_record_per_tag() -> None:
-    stream = (
-        "--- v0.3.0\n"
-        + release_text()
-        + "\n--- v0.4.0\n"
-        + release_text(version="0.4.0", min_upgrade_from="0.3.0")
-        + "\n"
-    )
-    parsed = parse_release_stream(stream)
-    assert parsed == {v("0.3.0"): r("0.3.0", "0.2.0"), v("0.4.0"): r("0.4.0", "0.3.0")}
-
-
-def test_stream_marks_a_mismatched_header() -> None:
-    parsed = parse_release_stream("--- v0.3.0\n" + release_text(version="0.3.1") + "\n")
-    entry = parsed[v("0.3.0")]
-    assert isinstance(entry, ReleaseError)
-    assert entry.code == "release_mismatch"
-
-
-def test_stream_skips_a_malformed_header_and_its_record() -> None:
-    stream = "--- vlatest\n" + release_text() + "\n--- v0.3.0\n" + release_text() + "\n"
-    assert parse_release_stream(stream) == {v("0.3.0"): r("0.3.0", "0.2.0")}
-
-
-def test_direct_jump_is_allowed() -> None:
-    decision = decide(
-        installed=v("0.2.0"),
-        target=v("0.3.0"),
-        releases=releases(r("0.3.0", "0.2.0")),
-        postgres_major=18,
-    )
-    assert decision.outcome == "allowed"
-
-
-def test_same_version_is_already() -> None:
-    decision = decide(installed=v("0.3.0"), target=v("0.3.0"), releases={}, postgres_major=18)
-    assert decision.outcome == "already"
-
-
-def test_downgrade_is_refused() -> None:
-    decision = decide(
-        installed=v("0.3.0"),
-        target=v("0.2.0"),
-        releases=releases(r("0.2.0", "0.2.0")),
-        postgres_major=18,
-    )
-    assert (decision.outcome, decision.code) == ("refused", "downgrade")
-
-
-def test_before_versions_is_refused() -> None:
-    decision = decide(
-        installed=v("0.1.0"),
-        target=v("0.3.0"),
-        releases=releases(r("0.3.0", "0.1.0")),
-        postgres_major=18,
-    )
-    assert (decision.outcome, decision.code) == ("refused", "before_versions")
-
-
-def test_refused_jump_names_the_furthest_step() -> None:
-    decision = decide(
-        installed=v("0.2.0"),
-        target=v("0.4.0"),
-        releases=releases(r("0.3.0", "0.2.0"), r("0.3.1", "0.2.0"), r("0.4.0", "0.3.0")),
-        postgres_major=18,
-    )
-    assert (decision.outcome, decision.code, decision.go_first) == (
-        "refused",
-        "go_first",
-        v("0.3.1"),
-    )
-
-
-def test_a_step_with_another_postgres_major_is_not_named() -> None:
-    decision = decide(
-        installed=v("0.2.0"),
-        target=v("0.4.0"),
-        releases=releases(r("0.3.0", "0.2.0"), r("0.3.1", "0.2.0", 19), r("0.4.0", "0.3.0")),
-        postgres_major=18,
-    )
-    assert decision.go_first == v("0.3.0")
-
-
-def test_no_path_when_nothing_is_reachable() -> None:
-    decision = decide(
-        installed=v("0.2.0"),
-        target=v("0.5.0"),
-        releases=releases(r("0.5.0", "0.4.0")),
-        postgres_major=18,
-    )
-    assert (decision.outcome, decision.code) == ("refused", "no_path")
-
-
-def test_postgres_major_change_is_refused() -> None:
-    decision = decide(
-        installed=v("0.2.0"),
-        target=v("0.3.0"),
-        releases=releases(r("0.3.0", "0.2.0", 19)),
-        postgres_major=18,
-    )
-    assert (decision.outcome, decision.code) == ("refused", "postgres_major_changed")
-
-
-def test_missing_or_broken_target_release_is_refused() -> None:
-    missing = decide(installed=v("0.2.0"), target=v("0.3.0"), releases={}, postgres_major=18)
-    assert (missing.outcome, missing.code) == ("refused", "release_missing")
-    broken = decide(
-        installed=v("0.2.0"),
-        target=v("0.3.0"),
-        releases={v("0.3.0"): ReleaseError("release_format_unknown")},
-        postgres_major=18,
-    )
-    assert (broken.outcome, broken.code) == ("refused", "release_format_unknown")
-
-
 def test_space_needed() -> None:
     assert space_needed(documents_bytes=10, database_bytes=5, fallback=True) == (
         BUILD_RESERVE_BYTES + 15
@@ -234,22 +112,9 @@ def test_space_needed() -> None:
 
 
 def test_every_refusal_has_a_dutch_sentence_that_says_nothing_changed() -> None:
-    codes = [
-        "before_versions",
-        "downgrade",
-        "release_missing",
-        "release_invalid",
-        "release_mismatch",
-        "release_format_unknown",
-        "postgres_major_changed",
-        "go_first",
-        "no_path",
-    ]
-    for code in codes:
-        assert code in REASONS
-        decision = decide(installed=v("0.2.0"), target=v("0.2.0"), releases={}, postgres_major=18)
+    for code in REASONS:
         message = refusal_message(
-            type(decision)(outcome="refused", code=code, go_first=v("0.3.1")),
+            Decision("refused", code, go_first=v("0.3.1")),
             installed=v("0.2.0"),
             target=v("0.4.0"),
             postgres_major=18,
@@ -257,24 +122,10 @@ def test_every_refusal_has_a_dutch_sentence_that_says_nothing_changed() -> None:
         assert message.endswith("Er is niets veranderd."), code
 
 
-def test_the_pinned_sentences() -> None:
-    def message(code: str) -> str:
-        decision = decide(installed=v("0.2.0"), target=v("0.2.0"), releases={}, postgres_major=18)
-        return refusal_message(
-            type(decision)(outcome="refused", code=code, go_first=v("0.3.1")),
-            installed=v("0.2.0"),
-            target=v("0.4.0"),
-            postgres_major=18,
-        )
-
-    assert message("go_first").startswith(
-        "Van versie 0.2.0 kun je niet in één keer naar 0.4.0. "
-        "Werk eerst bij naar 0.3.1: ./brievie update 0.3.1"
-    )
-    assert "git checkout v0.4.0" in message("before_versions")
-    assert "(18)" in message("postgres_major_changed")
-    assert "CHANGELOG.md" in message("postgres_major_changed")
-    assert "herstel" in message("downgrade")
+def test_no_sentence_names_the_removed_wrapper() -> None:
+    """0.7.0 removed ./brievie and `./brievie update` (Task 11, final review I4 cut 1)."""
+    for code, sentence in REASONS.items():
+        assert "./brievie" not in str(sentence), code
 
 
 def test_jump_too_large_names_a_step_the_person_can_take() -> None:
