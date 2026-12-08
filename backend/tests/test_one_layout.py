@@ -131,14 +131,10 @@ def test_settle_caddy_volume_runs_for_one_and_not_for_the_nine_services(
         restore.settle_caddy_volume(tmp_path / "nothing")
 
 
-# What is left on purpose: branches about the separate PostgreSQL container, the two-container
-# file's commands and sentences, or the 0.5 -> 0.6 history. Each name is a count: a new
-# comparison must be added here, on purpose. Task 7 gave form one its own way back (S 8.3: the
-# release first) and the restore commands of form two (`supervised`); what is left is form
-# two's own way back (the 0.5 -> 0.6 history and its sentence), gone with form two (T14).
-LEFT_FOR_LATER_TASKS = {
-    "apps/installer/prepare.py": 2,
-}
+# What is left on purpose. Each name is a count: a new comparison must be added here, on
+# purpose. Form two's own way back (the 0.5 -> 0.6 history and its sentence) went with the
+# final review's I4 cut 1, so no comparison with "two" is left outside the helper.
+LEFT_FOR_LATER_TASKS: dict[str, int] = {}
 _COMPARISON = re.compile(r"[!=]=\s*([\"']two[\"']|[\w.]*LAYOUT_TWO\b)")
 
 

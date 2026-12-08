@@ -243,7 +243,7 @@ def build_deps(
         raise ConfigurationError(_("De versiegegevens van dit image kloppen niet.")) from None
     revision_text = environ.get("BRIEVIE_COMPOSE_REVISION", "")
     revision = int(revision_text) if revision_text.isdigit() else 0
-    # The image says which form it is (deploy/Dockerfile.brievie sets "two"); the backend
+    # The image says which form it is (deploy/Dockerfile.brievie sets "one"); the backend
     # image of the nine services sets nothing.
     layout = gate.layout_of(environ.get("BRIEVIE_LAYOUT", ""))
     loader = MigrationLoader(None, ignore_no_migrations=True)

@@ -286,7 +286,7 @@ Not there yet:
 - the business features of phase 2 (invoice fields, UBL, VAT overview).
 
 The stack and a full back-up and restore run in CI on GitHub's Linux runners; restore was
-also tested by hand on a Mac with Docker Desktop. Not yet tested on a Synology or other
+also tested by hand on a Mac with Docker Desktop (before 0.7.0). Not yet tested on a Synology or other
 NAS (**Niet getest**). The roadmap is section 16 of `docs/SPEC.md`.
 
 ## Licence

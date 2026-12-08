@@ -25,8 +25,6 @@ OFFLINE = (
     "restore_files",
     "sweep_storage",
     "update_backup",
-    "update_plan",
-    "update_preflight",
     "verify_restore",
 )
 # A port nobody listens on: any connection attempt is refused at once.
@@ -48,7 +46,7 @@ for name in sys.argv[1:]:
 
 
 def test_the_list_names_real_commands() -> None:
-    for name in ("restore_check", "restore_fetch", "update_preflight"):
+    for name in ("restore_check", "restore_fetch", "update_backup"):
         assert name in OFFLINE
         assert list(BACKEND.glob(f"apps/*/management/commands/{name}.py")), name
     assert "backup" not in OFFLINE  # runs with exec in the keeper

@@ -35,16 +35,9 @@ NOT_IN_FORM_ONE = {
     "data_unreadable": "entry reads the volumes as root with DAC_OVERRIDE; only a network "
     "share squashing root could refuse it, and S 6.3 does not support one",
     "import_incomplete": "form one requires no database password (CONTAINER_LAYOUT_ONE)",
-    "compose_too_old_two": "the sentence of the two-container image",
     "version_invalid": "./brievie update only",
-    "before_versions": "./brievie update only",
-    "release_missing": "./brievie update only",
     "release_invalid": "./brievie update only",
-    "release_mismatch": "./brievie update only",
     "release_format_unknown": "./brievie update only",
-    "postgres_major_changed": "./brievie update only",
-    "go_first": "./brievie update only",
-    "no_path": "./brievie update only",
 }
 
 

@@ -1,8 +1,11 @@
 ## The compose project: COMPOSE_PROJECT_NAME from the environment, else from deploy/.env
-## (plain or `export COMPOSE_PROJECT_NAME=...`, the last one counts), else brievie.
+## (plain or `export COMPOSE_PROJECT_NAME=...`, the last one counts), else brievie-dev.
 ## Always passed with -p, so a missing or stray line never leads a make target into
-## another installation's project.
-PROJECT := $(or $(COMPOSE_PROJECT_NAME),$(shell sed -n 's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}COMPOSE_PROJECT_NAME=//p' deploy/.env 2>/dev/null | tail -n 1),brievie)
+## another installation's project. `brievie` is an installation's name and is refused.
+PROJECT := $(or $(COMPOSE_PROJECT_NAME),$(shell sed -n 's/^[[:space:]]*\(export[[:space:]][[:space:]]*\)\{0,1\}COMPOSE_PROJECT_NAME=//p' deploy/.env 2>/dev/null | tail -n 1),brievie-dev)
+ifeq ($(PROJECT),brievie)
+$(error The compose project brievie is an installation's; make uses brievie-dev. Remove COMPOSE_PROJECT_NAME=brievie or choose another name)
+endif
 ## The development file: PostgreSQL on 127.0.0.1:$POSTGRES_PORT for make test.
 COMPOSE := docker compose -p $(PROJECT) --project-directory deploy -f deploy/docker-compose.dev.yml
 BACKEND := cd backend &&

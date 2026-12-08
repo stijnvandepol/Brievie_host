@@ -59,13 +59,13 @@ def revision_refusal(compose_revision: int, accepted: frozenset[int]) -> str:
 
 # The images on which a file that is too old is an older form's file, not an older revision of
 # the same form: the sentence says where the new file is (`compose_too_old_<layout>`).
-_NEW_FILE_LAYOUTS = frozenset({"two", "one"})
+_NEW_FILE_LAYOUTS = frozenset({ONE})
 
 
 def reason_code(code: str, layout: str) -> str:
-    """The sentence to show for a refusal: on the two- or one-container image a file that is
-    too old is an older form's (on `one`, the two-container file of 0.6.0), and the sentence
-    says where the new file is."""
+    """The sentence to show for a refusal: on the one-container image a file that is too old
+    is an older form's (the two-container file of 0.6.0), and the sentence says where the new
+    file is."""
     shown = layout_of(layout)
     if code == "compose_too_old" and shown in _NEW_FILE_LAYOUTS:
         return f"compose_too_old_{shown}"

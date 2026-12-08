@@ -195,8 +195,10 @@ back-up** of what it replaces: make a back-up first if the data is worth anythin
 
 A wrong key or password stops at the start, and nothing is written. A back-up from a
 newer Brievie than the one installed is refused: update first. A back-up of every older form
-(the nine-service form of 0.5.0, the two containers of 0.6.0) restores onto the one container
-and the other way round: a back-up never holds database files, only a dump.
+(the nine-service form of 0.5.0, the two containers of 0.6.0) restores onto the one container.
+The `pre-update-0.7.0` back-up of the move restores the other way round, onto the 0.6.0 file,
+because 0.7.0 changed no migration; a back-up from a newer Brievie is refused, so this does not
+hold for later versions. A back-up never holds database files, only a dump.
 
 The new machine is a new installation: it gets its own installation number, so it is
 never mistaken for the original server.
@@ -863,6 +865,10 @@ under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
    certificate"). The installation code is printed once in the log: `docker compose logs
    brievie` (in your Docker tool: the log of the container `brievie`). Or set your own
    `BRIEVIE_SETUP_TOKEN` (16 characters or more) under `environment:` before the first start.
+   Lost the code before you set up? Set that variable (it wins over the stored one) and start
+   again, or stop Brievie and make a new code:
+   `docker compose run --rm brievie manage prepare_setup_token --new`, then read it in the log
+   of that command.
 4. Set up the account, then **Account, Herstelblad**: download the recovery sheet, print it,
    keep it off the server (section 3). On the first start Brievie made the master key itself
    and keeps it in the Docker volume `secrets`; the sheet is the only other copy.
@@ -959,8 +965,13 @@ one. It makes no safety back-up of what it replaces: make a back-up first if the
 anything.
 
 **On a new machine** put the key of your recovery sheet in the vault first. Write a file
-`key.env` with the line `BRIEVIE_MASTER_KEY=<the 64 characters, without spaces>`, and, before
-the first `up`:
+`key.env` with the line `BRIEVIE_MASTER_KEY=<the 64 characters, without spaces>`. **Does your
+sheet also show a separate back-up password** (section 5)? Add the line
+`BRIEVIE_BACKUP_PASSWORD=<that password>` to the same `key.env` **now**, before the import: the
+import fills every secret that is missing in the vault, and without that line it derives the
+back-up password from the master key. A password put in place afterwards (in the compose file
+too) is ignored, because the vault already holds one, and the restore then stops at the start
+with a wrong password and writes nothing. Then, before the first `up`:
 
 ```
 docker compose run --rm --no-deps -v "$PWD/key.env:/import/env:ro" brievie import-keys /import/env
@@ -1019,6 +1030,8 @@ reading it.
 | What | Why | How |
 | --- | --- | --- |
 | Restoring (`restore_install`) | stops nothing itself, replaces data | `docker compose run --rm brievie restore_install ...` |
+| A repository check with a sample read-back | not on the list of `brievie-manage` | `docker compose run --rm brievie manage backup --check` with Brievie stopped |
+| A lost installation code, before the first set-up | not on the list of `brievie-manage` | `docker compose run --rm brievie manage prepare_setup_token --new` with Brievie stopped (section 4) |
 | A new workspace, a cleared second step | not on the list of `brievie-manage` | `docker compose run --rm brievie manage create_workspace ...` with Brievie stopped (sections 17 and 18) |
 | Installing Docker, the first `up`, a fixed IP or `.local` name | outside Brievie | your Docker tool and router |
 
@@ -1119,8 +1132,12 @@ line.
 
   Then put the 0.6.0 file back (with its version). If no migration ran, start it
   (`docker compose up -d --remove-orphans`). If the move failed halfway (the log says "Het
-  bijwerken is halverwege mislukt" and prints these lines with your version), restore the
-  back-up of the move with the 0.6.0 file, one by one:
+  bijwerken is halverwege mislukt" and prints the way back with your version), restore the
+  back-up of the move with the 0.6.0 file, one by one. For data of 0.6.x the 0.7.0 image always
+  prints both ways in one text, nine lines in all: the first two (stop, release) and these
+  three are the way of a two-container file (this one); then, labelled, the line
+  `ownership --legacy` and three more for an old nine-service file (next leg, that is not yours
+  if you came from two containers):
 
   ```
   docker compose up -d postgres
@@ -1190,7 +1207,8 @@ first). The moving variant of 0.6.0 is gone: the file of section 24 is the new f
   docker compose up -d --remove-orphans
   ```
 
-  The old file fills the four key volumes again.
+  The old file fills the four key volumes again. The log prints these lines too: they are the labelled second
+  part of its text.
 
 A restore with the old nine-service file alone (an update of that old form that failed, the
 file in place and Brievie of this release not involved) is these three lines:
@@ -1230,8 +1248,10 @@ docker compose up -d
    Brievie first makes the back-up `pre-adopt-0.7.0`, then takes the data over. Without the
    variable it refuses (`adopt_needed`). **Never type `-v`** after `docker compose down`: then
    your data are gone.
-7. Print the recovery sheet again (**Account, Herstelblad**). Keep `deploy/.env` until then
-   (it holds every key), then remove it. The line `BRIEVIE_ADOPT_VERSION` may go after the first
+7. Print the recovery sheet again (**Account, Herstelblad**). Keep `deploy/.env` as long as you may
+   still go back: the way back below starts `./brievie` of the 0.6.0 checkout, which reads its
+   keys there. Remove it only when you are sure you are staying (or rebuild it from the
+   recovery sheet: it holds the master key, but not the other keys). The line `BRIEVIE_ADOPT_VERSION` may go after the first
    good start.
 
 **The way back.** Before the first start of the new file nothing changed but the vault (which

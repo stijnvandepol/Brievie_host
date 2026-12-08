@@ -191,3 +191,18 @@ def test_the_last_step_quotes_the_final_line() -> None:
     )
     assert "Open Brievie daarna zoals je gewend bent." in plain
     assert "je Herstel gelukt. ziet" not in plain
+
+
+def test_a_separate_password_is_put_in_place_before_import_keys() -> None:
+    """Review I1: `import-keys` fills every missing vault file, so a password added after it
+    is ignored. The printed step names the password line first, then the import, then the
+    restore; and the sheet says not to start the new install yet."""
+    steps = sheet._restore_steps(separate_password=True)
+    ask = steps[2]
+    assert ask.index("BRIEVIE_BACKUP_PASSWORD") < ask.index("import-keys")
+    assert ask.index("import-keys") < ask.index("restore_install")
+    assert "BRIEVIE_MASTER_KEY" in ask
+    assert "import-keys" not in steps[0]
+    assert "nog niet" in steps[0]
+    plain = sheet._restore_steps(separate_password=False)[2]
+    assert "BRIEVIE_BACKUP_PASSWORD" not in plain

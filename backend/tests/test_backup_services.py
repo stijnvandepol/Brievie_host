@@ -1470,11 +1470,12 @@ def test_the_counting_connection_is_not_djangos(
     assert seen == [False]
 
 
-def test_backup_command_names_its_code_for_the_wrapper(
+def test_backup_command_says_no_code(
     configured_folder: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
+    # No wrapper reads a code any more (0.7.0 removed ./brievie): only the sentence.
     monkeypatch.setattr(
         services,
         "wait_for_run",
@@ -1484,24 +1485,10 @@ def test_backup_command_names_its_code_for_the_wrapper(
             reason="De bestemming voor de back-up is nog niet klaar voor gebruik.",
         ),
     )
-    with pytest.raises(CommandError):
+    with pytest.raises(CommandError) as caught:
         call_command("backup")
-    assert "code=" not in capsys.readouterr().err  # only for ./brievie
-
-    monkeypatch.setenv("BRIEVIE_WRAPPER", "1")
-    BackupRun.objects.update(status=BackupRun.Status.FAILED)
-    with pytest.raises(CommandError):
-        call_command("backup")
-    assert capsys.readouterr().err.strip() == "code=destination_not_ready"
-
-    def time_out(run_id: UUID, **kwargs: object) -> BackupRun:
-        raise TimeoutError
-
-    monkeypatch.setattr(services, "wait_for_run", time_out)
-    BackupRun.objects.update(status=BackupRun.Status.FAILED)
-    with pytest.raises(CommandError):
-        call_command("backup")
-    assert capsys.readouterr().err.strip() == "code=not_picked_up"
+    assert "code=" not in capsys.readouterr().err
+    assert "nog niet klaar" in str(caught.value)
 
 
 # --- status --list: the runs on the destination --------------------------------------------
@@ -1553,25 +1540,26 @@ def test_status_list_says_when_there_are_no_runs(
 
 
 @pytest.mark.parametrize(
-    ("status", "code"), [("queued", "not_picked_up"), ("running", "still_running")]
+    ("status", "sentence"),
+    [("queued", "niet opgepakt"), ("running", "nog bezig")],
 )
-def test_backup_command_tells_the_wrapper_why_it_waited_in_vain(
+def test_backup_command_says_why_it_waited_in_vain(
     configured_folder: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
     status: str,
-    code: str,
+    sentence: str,
 ) -> None:
     def time_out(run_id: UUID, **kwargs: object) -> BackupRun:
         BackupRun.objects.filter(id=run_id).update(status=status)
         raise TimeoutError
 
     monkeypatch.setattr(services, "wait_for_run", time_out)
-    monkeypatch.setenv("BRIEVIE_WRAPPER", "1")
     with pytest.raises(CommandError) as caught:
         call_command("backup")
     assert caught.value.returncode == 2
-    assert capsys.readouterr().err.strip() == f"code={code}"
+    assert sentence in str(caught.value)
+    assert "code=" not in capsys.readouterr().err
 
 
 # --- what a back-up is: one time, one host, the safety tag, its retention -----------------
@@ -1769,23 +1757,18 @@ def test_a_backup_without_the_env_copy_fails_and_makes_nothing(
     assert all(call[0] != "backup" for call in fake_restic.calls)
 
 
-def test_backup_command_safety_says_its_run_id_to_the_wrapper(
+def test_backup_command_safety_is_a_restore_run(
     configured_folder: Path,
     monkeypatch: pytest.MonkeyPatch,
     capsys: pytest.CaptureFixture[str],
 ) -> None:
     monkeypatch.setattr(services, "wait_for_run", _finished(BackupRun.Status.SUCCEEDED))
-    monkeypatch.setenv("BRIEVIE_WRAPPER", "1")
     for option in ("--safety", "--no-prune"):
         BackupRun.objects.all().delete()
         call_command("backup", option)
         run = BackupRun.objects.get()
         assert run.requested_by == "restore"
-        assert f"safety_run_id={run.id}" in capsys.readouterr().out.splitlines()
-    monkeypatch.delenv("BRIEVIE_WRAPPER")
-    BackupRun.objects.all().delete()
-    call_command("backup", "--safety")
-    assert "safety_run_id=" not in capsys.readouterr().out
+        assert "safety_run_id=" not in capsys.readouterr().out
 
 
 @pytest.mark.django_db(transaction=True)

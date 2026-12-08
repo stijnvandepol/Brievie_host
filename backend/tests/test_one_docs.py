@@ -100,6 +100,7 @@ LIVE = [
     "CLAUDE.md",
     "docs/SPEC.md",
     "docs/SELFHOST.md",
+    "docs/PRIVACY.md",
     ".github/ISSUE_TEMPLATE/bug_report.yml",
     ".gitignore",
     "web/src/routes/setup-summary.tsx",
@@ -137,3 +138,16 @@ def test_selfhost_runs_the_wrapper_only_in_the_move_of_a_0_6_0_checkout() -> Non
 def test_the_https_port_is_documented_as_8443() -> None:
     for path in ("README.md", "docs/SELFHOST.md"):
         assert "8443" in (ROOT / path).read_text(), path
+
+
+def test_selfhost_puts_the_separate_password_before_the_import() -> None:
+    """Review I1: "On a new machine" names the password line before the import-keys command."""
+    part = SELFHOST.split("**On a new machine**", 1)[1].split("**Other one-off", 1)[0]
+    assert part.index("BRIEVIE_BACKUP_PASSWORD=") < part.index("brievie import-keys")
+
+
+def test_the_wrapper_way_back_keeps_its_env_file() -> None:
+    """Review I2: the way back runs `./brievie start`, which reads deploy/.env."""
+    leg = SELFHOST.split("### From a `./brievie` install", 1)[1].split("**The way back.**", 1)[0]
+    assert "Keep `deploy/.env` as long as you may" in leg
+    assert "then remove it" not in leg

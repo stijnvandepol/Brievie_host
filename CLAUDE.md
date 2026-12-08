@@ -232,7 +232,7 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   its tests make and remove files only under `tmp_path`. `DocumentStorage.delete` is for the
   upload rollback only. A retention term hooks in at `apps.documents.retention.check_removal`.
 - Brievie never logs, audits or echoes a search term, nor puts it in a URL or an error
-  message (PostgreSQL's own log can hold a failing statement; see PRIVACY). A BSN, also with
+  message (PostgreSQL logs no failing statement, only an error's own message can quote a value; see PRIVACY). A BSN, also with
   other separators, the literal `[BSN]` and the words "bsn"/"burgerservicenummer" are removed
   from the term before use. Search is `POST searchDocuments`, never a `q` on a `GET`.
 - "Mijn taken" is derived, never stored: `apps.tasks.services.my_tasks`/`count_my_tasks`

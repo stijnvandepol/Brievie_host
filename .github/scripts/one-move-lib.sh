@@ -21,10 +21,13 @@ new_file() {
 # key step gives the vault (the secrets volume's root and its files) to root before the gate,
 # and Docker gives the empty update-backup volume the image's owner of its root on the first
 # mount. Every other owner and mode is compared.
+# The proof must not pass on two empty lists: fewer than VOLUMES_LIST_MIN volumes (the 0.6.0
+# two-container file has eight, the nine-service file more), or a volume that lists nothing
+# (even an empty volume lists its root), fails instead of printing.
+VOLUMES_LIST_MIN=7
 volumes_list() {
-  local v loose
+  local v loose listing count=0
   for v in $(docker volume ls -q --filter label=com.docker.compose.project=brievie | sort); do
-    echo "== $v"
     loose=none
     if [ "${FROM:-}" = nine-service ]; then
       case $v in
@@ -32,7 +35,7 @@ volumes_list() {
         brievie_update-backup) loose=root ;;
       esac
     fi
-    docker run --rm --user 0 --network none -v "$v:/v:ro" --entrypoint sh brievie/backend:ci -euc '
+    listing=$(docker run --rm --user 0 --network none -v "$v:/v:ro" --entrypoint sh brievie/backend:ci -euc '
 cd /v
 find . -path ./18/docker -prune -o ! -path ./brievie.lock -printf "%P|%u:%g|%m|%s\n" > /tmp/listing
 find . -path ./18/docker -prune -o ! -path ./brievie.lock -type f -print0 > /tmp/files
@@ -42,8 +45,19 @@ xargs -0 -r sha256sum < /tmp/sorted
 ' | awk -F'|' -v loose="$loose" '
       NF == 4 && loose == "vault" && $1 !~ /\// { print $1 "|" $4; next }
       NF == 4 && loose == "root" && $1 == "" { print $1 "|" $4; next }
-      { print }'
+      { print }')
+    if [ -z "$listing" ]; then
+      echo "volumes_list: volume $v listed nothing" >&2
+      return 1
+    fi
+    echo "== $v"
+    printf '%s\n' "$listing"
+    count=$((count + 1))
   done
+  if [ "$count" -lt "$VOLUMES_LIST_MIN" ]; then
+    echo "volumes_list: $count volumes of the project, fewer than $VOLUMES_LIST_MIN" >&2
+    return 1
+  fi
 }
 
 # The cluster's own postgresql.conf (the claim line lives there).

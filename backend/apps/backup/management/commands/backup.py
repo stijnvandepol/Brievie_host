@@ -1,5 +1,4 @@
 import contextlib
-import os
 
 from django.core.management.base import BaseCommand, CommandError, CommandParser
 from django.template.defaultfilters import filesizeformat
@@ -74,32 +73,22 @@ class Command(BaseCommand):
             with contextlib.suppress(TimeoutError):
                 services.wait_for_run(run.id, timeout=timeout)
             run = services.request_run(kind, requested_by=requested_by, label=label)
-        if safety and os.environ.get("BRIEVIE_WRAPPER") == "1":
-            self.stdout.write(f"safety_run_id={run.id}")
         self.stdout.write(_("Controle gestart…") if check else _("Back-up gestart…"))
         try:
             run = services.wait_for_run(run.id, timeout=timeout)
         except TimeoutError:
             run.refresh_from_db()
             if run.status == BackupRun.Status.QUEUED:
-                self._code("not_picked_up")
                 message = _("De back-up is niet opgepakt. Draait de back-updienst (keeper)?")
             else:
-                self._code("still_running")
                 message = _(
                     "De back-up is nog bezig. Kijk later met backup_status of hij gelukt is."
                 )
             raise CommandError(message, returncode=2) from None
         if run.status != BackupRun.Status.SUCCEEDED:
-            self._code(run.reason_code or "backup_failed")
             raise CommandError(run.reason or _("De back-up is niet gelukt."), returncode=1)
         if check:
             self.stdout.write(_("De controle is gelukt."))
         else:
             size = filesizeformat(run.size_bytes or 0)
             self.stdout.write(_("De back-up is gelukt (%(size)s).") % {"size": size})
-
-    def _code(self, code: str) -> None:
-        """For ./brievie (BRIEVIE_WRAPPER=1): the failure's code, on stderr, before the sentence."""
-        if os.environ.get("BRIEVIE_WRAPPER") == "1":
-            self.stderr.write(f"code={code}")

@@ -59,7 +59,7 @@ def create_recovery_sheet(request: HttpRequest) -> HttpResponse:
         raise ApiError(
             409,
             "recovery_sheet_not_here",
-            _("Op deze server maak je het herstelblad met ./brievie recovery-sheet."),
+            _("Het herstelblad is er alleen bij een installatie met een compose-bestand."),
         )
     if not recently_authenticated(request):
         raise ApiError(403, "reauthentication_required", _("Vul eerst je wachtwoord opnieuw in."))

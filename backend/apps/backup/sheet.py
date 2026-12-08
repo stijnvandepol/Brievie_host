@@ -42,10 +42,11 @@ class SheetData:
 def _restore_steps(*, separate_password: bool) -> list[str]:
     if separate_password:
         ask = _(
-            "Zet deze sleutel in de nieuwe installatie met import-keys, zet het aparte "
-            "wachtwoord als BRIEVIE_BACKUP_PASSWORD in het compose-bestand en typ daarna "
-            "docker compose run --rm brievie restore_install --replace. De stappen staan in "
-            "docs/SELFHOST.md, sectie 24 (Restoring)."
+            "Maak een bestand key.env met twee regels: BRIEVIE_MASTER_KEY=<de sleutel hierboven> "
+            "en BRIEVIE_BACKUP_PASSWORD=<het aparte wachtwoord hierboven>. Het wachtwoord moet "
+            "in dat bestand staan voordat je het in de nieuwe installatie zet met import-keys: "
+            "daarna kan het niet meer. Typ dan docker compose run --rm brievie restore_install "
+            "--replace. De stappen staan in docs/SELFHOST.md, sectie 24 (Restoring)."
         )
     else:
         ask = _(
@@ -54,7 +55,7 @@ def _restore_steps(*, separate_password: bool) -> list[str]:
             "docs/SELFHOST.md, sectie 24 (Restoring)."
         )
     return [
-        _("Installeer Brievie op de nieuwe computer."),
+        _("Installeer Brievie op de nieuwe computer, maar start het nog niet."),
         _(
             "Sluit de back-upschijf aan. Gebruik je een back-up op afstand? "
             "Zorg dan dat je het adres van die back-up bij de hand hebt."

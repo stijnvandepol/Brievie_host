@@ -1,6 +1,8 @@
 """The CI jobs of the one-container install, read as text (they run only on a runner)."""
 
 import re
+import shutil
+import subprocess
 from pathlib import Path
 
 import pytest
@@ -174,11 +176,18 @@ def test_the_secrets_check_has_its_own_selftest_and_never_prints_a_value() -> No
 
 
 def test_the_secrets_check_looks_where_a_secret_could_leak() -> None:
-    for place in ("config.txt", "inspect.txt", "processes.txt", "logs-$service.txt"):
+    for place in ("config.txt", "inspect.txt", "processes.txt", "log.txt", "environments.txt"):
         assert place in SCRIPT
-    for command in ("$COMPOSE config", "docker inspect", "docker top", "$COMPOSE logs"):
+    for command in ("$COMPOSE config", "docker inspect", "docker logs", "/cmdline"):
         assert command in SCRIPT
-    assert "'{{.Internal}}'" in SCRIPT
+
+
+def test_the_secrets_check_keeps_only_the_modes_of_form_one() -> None:
+    """Final review I4 cut 1: the nine-service modes went with that form."""
+    modes = set(re.findall(r"^([a-z]+)\) ", SCRIPT.split("case ${1:-} in", 1)[1], re.M))
+    assert modes == {"one", "selftest"}
+    assert "secrets-postgres" not in SCRIPT
+    assert "compose-secrets-check.sh two" not in CI
 
 
 # --- one container S 13.1 (plan Task 9) ---
@@ -286,3 +295,68 @@ def test_one_gate_digests_every_volume_and_proves_it_sees_a_change() -> None:
     assert "| sort\n" not in gate.split("def files_digest", 1)[1].split("\ndef ", 1)[0]
     assert "the digest hashed no file outside PGDATA" in gate
     assert "digest_self_test(image)" in gate
+
+
+# A stand-in for docker: `volume ls` prints $FAKE_VOLUMES (one name per word), `run` prints
+# one listing line unless the volume is named in $FAKE_EMPTY.
+_FAKE_DOCKER = """#!/bin/sh
+if [ "$1" = volume ]; then
+  for v in $FAKE_VOLUMES; do echo "$v"; done
+  exit 0
+fi
+for word in "$@"; do
+  case $word in
+    *:/v:ro) volume=${word%%:/v:ro} ;;
+  esac
+done
+cat > /dev/null
+case " $FAKE_EMPTY " in
+  *" $volume "*) exit 0 ;;
+esac
+echo "|0:0|755|4096"
+"""
+
+
+def _volumes_list(
+    tmp_path: Path, volumes: list[str], empty: str = ""
+) -> subprocess.CompletedProcess[str]:
+    fake = tmp_path / "bin"
+    fake.mkdir(parents=True)
+    (fake / "docker").write_text(_FAKE_DOCKER)
+    (fake / "docker").chmod(0o755)
+    lib = ROOT / ".github" / "scripts" / "one-move-lib.sh"
+    bash = shutil.which("bash")
+    assert bash is not None
+    return subprocess.run(  # noqa: S603
+        [bash, "-c", f'set -euo pipefail; source "{lib}"; volumes_list'],
+        capture_output=True,
+        text=True,
+        check=False,
+        env={
+            "PATH": f"{fake}:/usr/bin:/bin",
+            "FAKE_VOLUMES": " ".join(volumes),
+            "FAKE_EMPTY": empty,
+        },
+    )
+
+
+def test_volumes_list_lists_every_volume_of_a_full_project(tmp_path: Path) -> None:
+    names = [f"brievie_v{number}" for number in range(8)]
+    done = _volumes_list(tmp_path, names)
+    assert done.returncode == 0, done.stderr
+    assert done.stdout.count("== brievie_v") == len(names)
+
+
+def test_volumes_list_fails_on_too_few_volumes(tmp_path: Path) -> None:
+    """Final review triage: "a refusal changes nothing" must not pass on two empty lists."""
+    done = _volumes_list(tmp_path, [])
+    assert done.returncode != 0
+    assert "fewer than 7" in done.stderr
+    assert _volumes_list(tmp_path / "six", [f"brievie_v{n}" for n in range(6)]).returncode != 0
+
+
+def test_volumes_list_fails_on_a_volume_that_lists_nothing(tmp_path: Path) -> None:
+    names = [f"brievie_v{number}" for number in range(8)]
+    done = _volumes_list(tmp_path, names, empty="brievie_v3")
+    assert done.returncode != 0
+    assert "brievie_v3 listed nothing" in done.stderr

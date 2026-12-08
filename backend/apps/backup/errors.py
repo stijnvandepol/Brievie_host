@@ -44,8 +44,10 @@ REASONS: dict[str, Promise] = {
     "manifest_unreadable": _("De inhoudsopgave van de back-up kon niet worden gelezen."),
     "newer_backup": _("Deze back-up komt van een nieuwere versie van Brievie."),
     "run_not_found": _(
-        "Deze back-up is niet gevonden. Typ docker compose exec brievie brievie-manage "
-        "backup_status --list om te zien welke back-ups er zijn."
+        "Deze back-up is niet gevonden. Typ docker compose run --rm brievie manage "
+        "backup_status --list (met Brievie gestopt) of docker compose exec brievie "
+        "brievie-manage backup_status --list (als Brievie draait) om te zien welke "
+        "back-ups er zijn."
     ),
     "wrong_master_key": _("De hoofdsleutel hoort niet bij deze back-up."),
     "master_key_unverified": _(
@@ -103,7 +105,8 @@ REASONS: dict[str, Promise] = {
     ),
     "not_in_container": _(
         "Deze opdracht wist of overschrijft gegevens en werkt alleen in de container van "
-        "Brievie. Gebruik docker compose run --rm brievie (docs/SELFHOST.md, sectie 24)."
+        "Brievie. Typ docker compose run --rm brievie manage <opdracht> "
+        "(docs/SELFHOST.md, sectie 24)."
     ),
     "interrupted_by_restore": _("Afgebroken door herstel."),
     "abandoned": _("De vorige back-up is afgebroken. Er is een nieuwe gestart."),
