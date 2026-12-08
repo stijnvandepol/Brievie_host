@@ -217,14 +217,19 @@ def write_marker(config: Path = BACKUP_CONFIG, *, owner: tuple[int, int] = MARKE
 
 @dataclass(frozen=True)
 class PidFile:
-    """Lines 5 and 6 of `postmaster.pid`: the socket directory and the listen addresses."""
+    """Lines 5 and 6 of `postmaster.pid`: the socket directory and the listen addresses.
+    `regular`: a plain file that could be read (a short one too)."""
 
     socket_dir: str
     listen: str
+    regular: bool = True
 
 
-# What an unreadable or short file reads as: never Brievie's, so never removed.
-_UNKNOWN = PidFile("?", "?")
+# What a link, a directory or an unreadable file reads as: never Brievie's, never removed.
+_UNKNOWN = PidFile("?", "?", regular=False)
+# A plain file that is too short (PostgreSQL made it and was stopped before it was written):
+# not Brievie's by its lines, but on a claimed cluster it is (`judge_pid_file`).
+_SHORT = PidFile("?", "?")
 
 
 def read_pid_file(path: Path) -> PidFile | None:
@@ -247,18 +252,26 @@ def read_pid_file(path: Path) -> PidFile | None:
     lines = text.split("\n")
     minimum = 6
     if len(lines) < minimum:
-        return _UNKNOWN
+        return _SHORT
     return PidFile(lines[4].rstrip("\r"), lines[5].rstrip("\r"))
 
 
 def judge_pid_file(
-    pid: PidFile | None,
+    pid: PidFile | None, *, claimed: bool = False
 ) -> Literal["start", "remove_then_start", "old_database_running"]:
     """With the lock taken: no file starts, Brievie's own file is stale (no Brievie server
-    lives, or it would hold the lock), anything else is another server's."""
+    lives, or it would hold the lock), anything else is another server's.
+
+    On a claimed cluster (`claimed`: the claim line is in its `postgresql.conf`) every plain
+    pid file is Brievie's: the official image reads the configuration before it makes the
+    file and stops (FATAL) on the claim, so only Brievie's server can have made it. That
+    covers the file of a server stopped in its first moments, before it wrote its socket
+    directory (review M1: PostgreSQL writes that line later, after it made the socket)."""
     if pid is None:
         return "start"
     if pid.socket_dir == BRIEVIE_SOCKET_DIR and pid.listen == BRIEVIE_LISTEN:
+        return "remove_then_start"
+    if claimed and pid.regular:
         return "remove_then_start"
     return "old_database_running"
 
@@ -268,7 +281,8 @@ def clear_stale_pid_file(pgdata: Path) -> None:
 
     Raises OldDatabaseRunningError for a file that is not Brievie's; touches nothing then.
     """
-    verdict = judge_pid_file(read_pid_file(pgdata / "postmaster.pid"))
+    pid = read_pid_file(pgdata / "postmaster.pid")
+    verdict = judge_pid_file(pid, claimed=pid is not None and is_claimed(pgdata))
     if verdict == "old_database_running":
         raise OldDatabaseRunningError(verdict)
     if verdict == "remove_then_start":
@@ -498,6 +512,16 @@ def write_claim(pgdata: Path) -> None:
         return
     separator = b"" if not data or data.endswith(b"\n") else b"\n"
     _replace_conf(pgdata, data + separator + _CLAIM + b"\n", info)
+
+
+def is_claimed(pgdata: Path) -> bool:
+    """Whether `pgdata/postgresql.conf` holds the claim line (exactly, as `write_claim` writes
+    it). A file that cannot be read is not claimed (fail closed)."""
+    try:
+        data, _info = _read_conf(pgdata)
+    except OSError:
+        return False
+    return any(line.rstrip(b"\r\n") == _CLAIM for line in _lines(data))
 
 
 def release_claim(pgdata: Path) -> bool:

@@ -223,6 +223,87 @@ def test_an_unreadable_pid_file_is_old(tmp_path: Path) -> None:
     assert server.judge_pid_file(server.read_pid_file(folder)) == "old_database_running"
 
 
+# PostgreSQL 18's first write of postmaster.pid (miscinit.c, CreateLockFile): pid, data
+# directory, start time, port and the socket directory, which is empty for the data
+# directory's file. The socket directory and the listen line come later
+# (AddToDataDirLockFile, after the sockets exist). A server stopped before then leaves this.
+_EARLY_PID_TEXT = "123\n/var/lib/postgresql/18/docker\n1700000000\n5432\n\n"
+
+
+def _claimed_volume(root: Path, *, claimed: bool = True) -> Path:
+    pgdata = _volume(root)
+    (pgdata / "postgresql.conf").write_text(
+        "listen_addresses = '*'\n" + (f"{CLAIM_LINE}\n" if claimed else "")
+    )
+    return pgdata
+
+
+def test_the_early_pid_file_reads_as_no_socket_directory(tmp_path: Path) -> None:
+    """Review M1, reproduced: the early file is not Brievie's by its lines."""
+    path = tmp_path / "postmaster.pid"
+    path.write_text(_EARLY_PID_TEXT)
+    pid = server.read_pid_file(path)
+    assert pid == PidFile("", "")
+    assert server.judge_pid_file(pid) == "old_database_running"
+
+
+@pytest.mark.parametrize("text", [_EARLY_PID_TEXT, "", "123\n"])
+def test_an_early_or_empty_pid_file_on_a_claimed_cluster_is_stale(
+    tmp_path: Path, text: str
+) -> None:
+    """Review M1: a Brievie server killed in its first moments leaves a pid file without its
+    socket directory (or an empty one). On a claimed cluster it is Brievie's own: the
+    official image stops on the claim before it makes the file. It is removed, not refused
+    for ever as `old_database_running`."""
+    pgdata = _claimed_volume(tmp_path)
+    (pgdata / "postmaster.pid").write_text(text)
+    assert server.is_claimed(pgdata)
+    server.clear_stale_pid_file(pgdata)
+    assert not (pgdata / "postmaster.pid").exists()
+
+
+def test_an_early_pid_file_without_the_claim_stays_refused(tmp_path: Path) -> None:
+    # A moved 0.6.0 volume before the claim: the official image's early file looks the same.
+    pgdata = _claimed_volume(tmp_path, claimed=False)
+    (pgdata / "postmaster.pid").write_text(_EARLY_PID_TEXT)
+    assert not server.is_claimed(pgdata)
+    with pytest.raises(OldDatabaseRunningError):
+        server.clear_stale_pid_file(pgdata)
+    assert (pgdata / "postmaster.pid").read_text() == _EARLY_PID_TEXT
+
+
+def test_the_claim_counts_only_as_its_exact_line(tmp_path: Path) -> None:
+    pgdata = _volume(tmp_path)
+    (pgdata / "postgresql.conf").write_text(f"# {CLAIM_LINE}\n")
+    assert not server.is_claimed(pgdata)
+    (pgdata / "postgresql.conf").write_text(f"{CLAIM_LINE}\r\n")
+    assert server.is_claimed(pgdata)
+
+
+def test_a_conf_that_cannot_be_read_is_not_claimed(tmp_path: Path) -> None:
+    pgdata = _volume(tmp_path)
+    assert not server.is_claimed(pgdata)  # missing
+    (tmp_path / "elsewhere.conf").write_text(f"{CLAIM_LINE}\n")
+    (pgdata / "postgresql.conf").symlink_to(tmp_path / "elsewhere.conf")
+    assert not server.is_claimed(pgdata)  # a link is never followed
+    (pgdata / "postmaster.pid").write_text(_EARLY_PID_TEXT)
+    with pytest.raises(OldDatabaseRunningError):
+        server.clear_stale_pid_file(pgdata)
+
+
+def test_a_link_or_folder_as_pid_file_stays_refused_on_a_claimed_cluster(tmp_path: Path) -> None:
+    pgdata = _claimed_volume(tmp_path)
+    (tmp_path / "target.pid").write_text(_EARLY_PID_TEXT)
+    (pgdata / "postmaster.pid").symlink_to(tmp_path / "target.pid")
+    assert server.judge_pid_file(server.read_pid_file(pgdata / "postmaster.pid"), claimed=True) == (
+        "old_database_running"
+    )
+    (pgdata / "postmaster.pid").unlink()
+    (pgdata / "postmaster.pid").mkdir()
+    with pytest.raises(OldDatabaseRunningError):
+        server.clear_stale_pid_file(pgdata)
+
+
 # --- the lock (S 6.3) ---------------------------------------------------------------------
 
 
