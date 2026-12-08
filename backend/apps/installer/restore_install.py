@@ -35,7 +35,6 @@ START_COMMAND = "docker compose up -d"
 # The two-container form (spec S 7.6): one service; the one-off runs in the same image
 # (`entry` with a command, apps.installer.oneoff). `up -d`, not `start`: on a new machine
 # there is no container yet, and on the way back `start` would run the failed version again.
-LAYOUT_TWO = "two"
 STOP_COMMAND_TWO = "docker compose stop brievie"
 COMMAND_TWO = "docker compose run --rm"
 START_COMMAND_TWO = "docker compose up -d"
