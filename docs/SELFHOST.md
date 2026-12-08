@@ -1031,7 +1031,7 @@ reading it.
 | --- | --- | --- |
 | Restoring (`restore_install`) | stops nothing itself, replaces data | `docker compose run --rm brievie restore_install ...` |
 | A repository check with a sample read-back | not on the list of `brievie-manage` | `docker compose run --rm brievie manage backup --check` with Brievie stopped |
-| A lost installation code, before the first set-up | not on the list of `brievie-manage` | `docker compose run --rm brievie manage prepare_setup_token --new` with Brievie stopped (section 4) |
+| A lost installation code, before the first set-up | not on the list of `brievie-manage` | `docker compose run --rm brievie manage prepare_setup_token --new` with Brievie stopped (section 24, the first start) |
 | A new workspace, a cleared second step | not on the list of `brievie-manage` | `docker compose run --rm brievie manage create_workspace ...` with Brievie stopped (sections 17 and 18) |
 | Installing Docker, the first `up`, a fixed IP or `.local` name | outside Brievie | your Docker tool and router |
 
@@ -1250,9 +1250,9 @@ docker compose up -d
    your data are gone.
 7. Print the recovery sheet again (**Account, Herstelblad**). Keep `deploy/.env` as long as you may
    still go back: the way back below starts `./brievie` of the 0.6.0 checkout, which reads its
-   keys there. Remove it only when you are sure you are staying (or rebuild it from the
-   recovery sheet: it holds the master key, but not the other keys). The line `BRIEVIE_ADOPT_VERSION` may go after the first
-   good start.
+   keys there. Do not delete it until you are sure you will not go back: the recovery
+   sheet holds the master key, not the other keys in that file. The line
+   `BRIEVIE_ADOPT_VERSION` may go after the first good start.
 
 **The way back.** Before the first start of the new file nothing changed but the vault (which
 `./brievie` does not use): `./brievie start` as before. After it, the documents belong to the
