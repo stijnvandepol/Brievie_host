@@ -853,8 +853,8 @@ msgid "Deze back-up komt van een nieuwere versie van Brievie."
 msgstr "This backup comes from a newer version of Brievie."
 
 #: apps/backup/errors.py
-msgid "Deze back-up is niet gevonden. Typ ./brievie status --list om te zien welke back-ups er zijn."
-msgstr "This backup was not found. Type ./brievie status --list to see which backups there are."
+msgid "Deze back-up is niet gevonden. Typ docker compose exec brievie brievie-manage backup_status --list om te zien welke back-ups er zijn."
+msgstr "This backup was not found. Type docker compose exec brievie brievie-manage backup_status --list to see which backups there are."
 
 #: apps/backup/errors.py
 msgid "De hoofdsleutel hoort niet bij deze back-up."
@@ -905,8 +905,8 @@ msgid "In een map waar het herstel bestanden terugzet, staat een snelkoppeling o
 msgstr "A folder the restore puts files back into holds a shortcut or another special file. Brievie does not overwrite it. Restore with --replace to empty the folders first."
 
 #: apps/backup/errors.py
-msgid "De opslag van Caddy is niet gekoppeld, dus het certificaat kan niet worden teruggezet. Voer deze stap uit via ./brievie."
-msgstr "Caddy's storage is not mounted, so the certificate cannot be put back. Run this step through ./brievie."
+msgid "De opslag van Caddy is niet gekoppeld, dus het certificaat kan niet worden teruggezet. Voer deze stap uit met docker compose run --rm brievie restore_install."
+msgstr "Caddy's storage is not mounted, so the certificate cannot be put back. Run this step with docker compose run --rm brievie restore_install."
 
 #: apps/backup/errors.py
 msgid "De klok van de server of van een back-up klopt niet; er wordt niets opgeruimd."
@@ -917,12 +917,12 @@ msgid "De back-up is gemaakt, maar niet alle oude back-ups konden worden opgerui
 msgstr "The backup was made, but not all old backups could be cleaned up."
 
 #: apps/backup/errors.py
-msgid "De kopie van de instellingen ontbreekt, dus deze back-up zou niet terug te zetten zijn. Typ ./brievie start."
-msgstr "The copy of the settings is missing, so this backup could not be restored. Type ./brievie start."
+msgid "De kopie van de instellingen ontbreekt, dus deze back-up zou niet terug te zetten zijn. Start Brievie opnieuw met docker compose up -d."
+msgstr "The copy of the settings is missing, so this backup could not be restored. Start Brievie again with docker compose up -d."
 
 #: apps/backup/errors.py
-msgid "Deze opdracht wist of overschrijft gegevens en werkt alleen in de container van Brievie. Gebruik ./brievie."
-msgstr "This command erases or overwrites data and only works in Brievie's container. Use ./brievie."
+msgid "Deze opdracht wist of overschrijft gegevens en werkt alleen in de container van Brievie. Gebruik docker compose run --rm brievie (docs/SELFHOST.md, sectie 24)."
+msgstr "This command erases or overwrites data and only works in Brievie's container. Use docker compose run --rm brievie (docs/SELFHOST.md, section 24)."
 
 #: apps/backup/errors.py
 msgid "Afgebroken door herstel."
@@ -1149,12 +1149,12 @@ msgid "Het herstel is gecontroleerd. Alles klopt."
 msgstr "The restore has been checked. Everything is correct."
 
 #: apps/backup/sheet.py
-msgid "Typ ./brievie restore. Brievie vraagt dan om twee dingen: deze sleutel en het aparte wachtwoord."
-msgstr "Type ./brievie restore. Brievie then asks for two things: this key and the separate password."
+msgid "Zet deze sleutel in de nieuwe installatie met import-keys, zet het aparte wachtwoord als BRIEVIE_BACKUP_PASSWORD in het compose-bestand en typ daarna docker compose run --rm brievie restore_install --replace. De stappen staan in docs/SELFHOST.md, sectie 24 (Restoring)."
+msgstr "Put this key in the new installation with import-keys, put the separate password in the compose file as BRIEVIE_BACKUP_PASSWORD, and then type docker compose run --rm brievie restore_install --replace. The steps are in docs/SELFHOST.md, section 24 (Restoring)."
 
 #: apps/backup/sheet.py
-msgid "Typ ./brievie restore en geef deze sleutel als er om gevraagd wordt."
-msgstr "Type ./brievie restore and give this key when you are asked for it."
+msgid "Zet deze sleutel in de nieuwe installatie met import-keys en typ daarna docker compose run --rm brievie restore_install --replace. De stappen staan in docs/SELFHOST.md, sectie 24 (Restoring)."
+msgstr "Put this key in the new installation with import-keys and then type docker compose run --rm brievie restore_install --replace. The steps are in docs/SELFHOST.md, section 24 (Restoring)."
 
 #: apps/backup/sheet.py
 msgid "Installeer Brievie op de nieuwe computer."
