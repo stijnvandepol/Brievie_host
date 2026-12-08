@@ -17,45 +17,29 @@ This repository is the server and its web interface. The iOS app is
 [`Brievie_ios`](https://github.com/stijnvandepol/Brievie_ios). More at
 [brievie.com](https://brievie.com).
 
-**Status:** in development, no release yet. You run it from the `main` branch. See
+**Status:** version 0.7.0 is in preparation. Released versions are tags `vX.Y.Z` with a
+published image; see [CHANGELOG.md](CHANGELOG.md). See
 [Project status](#project-status-and-roadmap) for what is not there yet.
 
 ## Install in short
 
-You need Docker with Compose v2, on Linux, macOS or a NAS, and a fixed name or IP address
-for the server. Brievie is two containers: `brievie` and the stock `postgres:18`. Take the
-41-line file `deploy/brievie/docker-compose.yml` of a release (from 0.6.0; each release
-attaches it as `brievie-compose.yml`), change the lines marked `<--` (the version, the name
-your iPhone uses, the ports) and start it:
+You need Docker with Compose v2, on Linux, macOS or a NAS, about 4 GB of free space and a
+fixed name or IP address for the server. Brievie is **one container**: the Brievie image holds
+PostgreSQL 18 as well. Take the 21-line file `deploy/brievie/docker-compose.yml` of a release
+(each release attaches it as `brievie-compose.yml`), change the name your iPhone uses
+(`BRIEVIE_HOSTNAME`) and start it:
 
 ```sh
 docker compose up -d
 ```
 
-Or paste it into Portainer or Synology Container Manager (**Niet getest**). The first start
-makes the keys itself; the installation code is in `docker compose logs brievie`. Every step,
-the back-up folder, the scan folder, updating and restoring are in
-[docs/SELFHOST.md](docs/SELFHOST.md) section 24. An existing installation moves over with
-section 24a.
-
-**With a git checkout (`./brievie`)**: still works in 0.6.0 and goes in the next release
-(`./brievie move` prepares the move). You need git as well, and ports 80 and 443 free:
-
-```sh
-git clone https://github.com/stijnvandepol/Brievie_host.git
-cd Brievie_host
-BRIEVIE_HOSTNAME=mijnmac.local ./brievie start
-```
-
-`BRIEVIE_HOSTNAME` is the name or fixed IP address your phone reaches this computer by on
-the home network (`mijnmac.local`, `192.168.1.20`). Without it the server is called
-`localhost`: that works in a browser on this computer only, and no phone can ever pair
-with it (`./brievie start` says so). The first start creates `deploy/.env` with random
-secrets, builds the image, starts everything and writes a recovery sheet
-(`brievie-herstelblad.html`) that holds the master key: print it, keep it off this
-machine, and remove the file. Then open the address it prints and follow
-[First set-up](#first-set-up). The details, including the
-phone and back-ups, are under [Installation](#installation).
+Open `https://<your name>:8443`, accept the certificate warning once (see
+[The private certificate](#pairing-the-iphone)) and scan the QR code. Or paste the file into
+Portainer or Synology Container Manager (**Niet getest**). The first start makes the keys
+itself; the installation code is in `docker compose logs brievie`. Every step, the back-up
+folder, the scan folder, updating and restoring are in [docs/SELFHOST.md](docs/SELFHOST.md)
+section 24. An installation of 0.6.0 moves over with section 24a. An older one goes to 0.6.0
+first (`min_upgrade_from` of 0.7.0 is 0.6.0).
 
 ## What it does today
 
@@ -88,6 +72,7 @@ phone and back-ups, are under [Installation](#installation).
 ```mermaid
 flowchart LR
   subgraph brievie["container brievie (each part its own Linux user)"]
+    db[("postgres<br/>PostgreSQL 18, row-level security<br/>job queue<br/>unix socket only")]
     caddy["Caddy<br/>TLS with its own CA<br/>the only part with a port"] -->|unix socket| api
     api["api<br/>Django + Ninja, gunicorn<br/>serves the web build"]
     worker["worker<br/>document pipeline"]
@@ -95,13 +80,12 @@ flowchart LR
     parser["parser<br/>reads strangers' files<br/>no key, no network"]
     api --> parser
     worker --> parser
+    api --> db
+    worker --> db
+    keeper --> db
   end
   phone["iPhone app<br/>(pins the server's CA)"] -->|HTTPS| caddy
   browser[Browser] -->|HTTPS| caddy
-  api --> db
-  worker --> db
-  keeper --> db
-  db[("container postgres<br/>PostgreSQL 18, row-level security<br/>job queue")]
   api --- files[("documents volume<br/>sealed page files")]
   worker --- files
   keeper -.->|no master key| files
@@ -109,20 +93,22 @@ flowchart LR
   worker -.->|only when AI is on,<br/>masked text| ai["AI service<br/>(local or external)"]
 ```
 
-Two containers (`deploy/brievie/docker-compose.yml`): `brievie` and the stock
-`postgres:18`. The image `ghcr.io/stijnvandepol/brievie` (`deploy/Dockerfile.brievie`) runs
-every part of Brievie as its own Linux user under a small supervisor (s6-overlay): `api`
+One container (`deploy/brievie/docker-compose.yml`, 21 lines). The image
+`ghcr.io/stijnvandepol/brievie` (`deploy/Dockerfile.brievie`) runs every part of Brievie,
+PostgreSQL included, as its own Linux user under a small supervisor (s6-overlay): `postgres`
+(PostgreSQL 18, a unix socket only, no network port, peer authentication per user), `api`
 serves the API under `/api/v1` and the built web app on a unix socket only Caddy can open,
 `worker` runs the background jobs, `keeper` makes back-ups, `intake` reads the scan folder,
-`parser` reads every file a stranger sends (no key, no network), Caddy is the only part that
-listens on a port, and a one-shot `init` checks the version and applies migrations. Each
-process gets only its own keys, in memory. Until the next release the older forms still
-work: `./brievie` with `deploy/docker-compose.yml`, and the nine-service file
-`deploy/compose/docker-compose.yml` (images `brievie-backend` and `brievie-proxy`). Background jobs use [Procrastinate](https://procrastinate.readthedocs.io/)
+`parser` reads every file a stranger sends (no key, no network), and Caddy is the only part
+that listens on a port (8443). Before any of them starts, a first step as root (`entry`)
+checks the version and the data, makes the keys on the first start, makes the emergency
+back-up before an update and gives the volumes their owners. Each process gets only its own
+keys, in memory. Background jobs use [Procrastinate](https://procrastinate.readthedocs.io/)
 on PostgreSQL; there is no Redis or Celery. The web interface (`web/`, React and
 TypeScript) is built into the image; no Node runs in the stack. The API contract with
 the app is `docs/api/openapi.json`. The full design is in `docs/SPEC.md` (Dutch) and
-the choices in `docs/DECISIONS.md`.
+the choices in `docs/DECISIONS.md`; the one-container design is
+`docs/superpowers/specs/2026-12-03-een-container-design.md`.
 
 ## Security and privacy
 
@@ -131,8 +117,8 @@ What is stored where and what leaves the server is described in
 
 - **Workspaces are separated in the database.** Every workspace table has row-level
   security, enabled and forced. The application connects as a role that cannot bypass
-  it; a separate owner role runs migrations, and the `api` process never receives its
-  password. The test suite runs as a role that row-level security applies to.
+  it; a separate owner role runs migrations, and the `api` process cannot connect
+  as it. The test suite runs as a role that row-level security applies to.
 - **Document files are sealed.** Page images are encrypted (AES-256-GCM) with a key per
   workspace, which is itself wrapped with `BRIEVIE_MASTER_KEY`. An AI API key is
   encrypted with the workspace key and never returned by the API.
@@ -156,47 +142,32 @@ Found a vulnerability? See [SECURITY.md](SECURITY.md); please do not open a publ
 
 ## Installation
 
-**With only a compose file** (the way to install from 0.6.0: two containers, no checkout,
-no script; `docker compose up -d`, or Portainer or Synology Container Manager,
-**Niet getest**): see [docs/SELFHOST.md](docs/SELFHOST.md) section 24. The file is
-`deploy/brievie/docker-compose.yml`. Moving an existing installation to it: section 24a. The
-rest of this section is the `./brievie` way (a git checkout), which goes in the next release.
+**With only a compose file** (no checkout, no script; `docker compose up -d`, or Portainer
+or Synology Container Manager, **Niet getest**): see [docs/SELFHOST.md](docs/SELFHOST.md)
+section 24. The file is `deploy/brievie/docker-compose.yml`. Moving 0.6.0 to it: section 24a.
 
 **Away from home** (a VPN, a tunnel or a reverse proxy of your own, set up outside Brievie): see
 [docs/SELFHOST.md](docs/SELFHOST.md) section 25, "Van buiten bereikbaar".
 
-### Start
-
-```sh
-./brievie start
-```
-
-`./brievie start` creates or completes `deploy/.env` (it never overwrites values you set),
-builds the image when needed, starts the stack and waits until it is healthy. Run it
-again after changing `deploy/.env` or after `git pull`; it also brings an older
-installation up to date. `./brievie help` lists every command.
-
 ### First set-up
 
-The address `./brievie start` prints (`https://<BRIEVIE_HOSTNAME>`) shows a certificate
-warning: that is expected, see below. The first person to set up the server becomes its
-administrator, so set-up asks for an installation code. The `api` container prints it
-once in its log:
+Open `https://<BRIEVIE_HOSTNAME>:8443`. The browser warns about the certificate: that is
+expected, see below. The first person to set up the server becomes its administrator, so
+set-up asks for an installation code. Brievie prints it once in its log:
 
 ```sh
-docker compose --project-directory deploy -f deploy/docker-compose.yml logs api | grep Installatiecode
+docker compose logs brievie | grep Installatiecode
 ```
 
-Or set your own code as `BRIEVIE_SETUP_TOKEN` in `deploy/.env` before the first start.
-Lost it? `docker compose --project-directory deploy -f deploy/docker-compose.yml exec api python manage.py prepare_setup_token --new`
-prints a new one. The code is deleted after set-up.
+Or set your own code as `BRIEVIE_SETUP_TOKEN` (16 characters or more) under `environment:` in
+the compose file before the first start. The code is deleted after set-up.
 
 ### Pairing the iPhone
 
-The phone must reach the server, so `BRIEVIE_HOSTNAME` in `deploy/.env` must be a name or
+The phone must reach the server, so `BRIEVIE_HOSTNAME` in the compose file must be a name or
 IP address on your network, not `localhost`. For example the fixed address of the
-computer (`BRIEVIE_HOSTNAME=192.168.1.20`) or a local name (`brievie.local`). Give the
-computer a fixed address in your router, then run `./brievie start` again.
+computer (`BRIEVIE_HOSTNAME: 192.168.1.20`) or a local name (`brievie.local`). Give the
+computer a fixed address in your router, then start the file again (`docker compose up -d`).
 
 With the phone on the same Wi-Fi, open **Apparaten** in the web interface, choose
 **Koppelcode maken** and scan the QR code with the app. Pairing from a link is in
@@ -214,8 +185,8 @@ A new workspace has AI **off**. An administrator switches it on under **AI** in 
 interface: choose a service, paste the API key and agree to the notice. From a terminal:
 
 ```sh
-docker compose --project-directory deploy -f deploy/docker-compose.yml exec api \
-  python manage.py configure_ai --workspace <workspace-id> --mode external [--supplier mistral|openai|claude]
+docker compose exec brievie brievie-manage configure_ai \
+  --workspace <workspace-id> --mode external [--supplier mistral|openai|claude]
 ```
 
 The default supplier is Mistral (Paris). Any OpenAI-compatible service works with
@@ -226,40 +197,33 @@ Every change of decision is recorded.
 ## Back-up and restore
 
 ```sh
-# deploy/.env: BRIEVIE_BACKUP_DIR=/path/to/an/external/disk
-./brievie backup --init    # once
-./brievie backup           # make a back-up
-./brievie status           # how the back-ups are doing
-./brievie restore          # on a new, empty installation: asks for the source and the master key
+# compose file: the line "/path/to/an/external/disk:/backup" under volumes: and
+# BRIEVIE_BACKUP_AUTO_INIT: "true" under environment:, then start it again
+docker compose exec brievie brievie-manage backup_init     # once, without AUTO_INIT
+docker compose exec brievie brievie-manage backup_status   # how the back-ups are doing
+docker compose stop brievie                                # restoring, on a new or a running server:
+docker compose run --rm brievie restore_install --replace
+docker compose up -d
 ```
 
 A back-up holds the database, the sealed document files, the server's certificate
-authority (so phones stay paired) and an encrypted copy of `deploy/.env`. It does not
+authority (so phones stay paired) and an encrypted copy of the server's settings. It does not
 hold the master key: without the recovery sheet nobody can open it, including the makers
-of Brievie. There is no nightly schedule yet: run `./brievie backup` yourself or from your
-NAS's task scheduler. Destinations, restoring over a running server, what has not been
-verified yet and advice for organisations are in [docs/SELFHOST.md](docs/SELFHOST.md).
+of Brievie. With a destination set, the keeper makes a back-up every night, and a server
+admin makes one at once with "Nu back-uppen" under Account, Back-up. Destinations, restoring
+over a running server, what has not been verified yet and advice for organisations are in
+[docs/SELFHOST.md](docs/SELFHOST.md).
 
 ## Updating
 
-With the compose file: change the version in its `image:` line and start it again
-(`docker compose up -d`). Brievie checks the jump, backs up, then migrates; a refused update
-changes nothing and keeps the container up without services, with the reason in
-`docker compose logs brievie` (docs/SELFHOST.md, section 24). With `./brievie`:
-
-```sh
-./brievie update          # to the newest version (asks you to type BIJWERKEN)
-./brievie update 0.3.0    # to that version
-```
-
-Versions are tags `vX.Y.Z`; what changed is in [CHANGELOG.md](CHANGELOG.md), with
-**Voor je bijwerkt** first when a release asks something of you. The update checks the
-jump, builds the new version while Brievie runs, stops it, backs up (to your
-destination, or an emergency copy on this machine), then updates the database and starts
-the new version. If that fails it prints the way back: `git checkout` of the old version
-and `./brievie restore pre-update-<version>`. Nothing updates by itself. An installation
-from before versions moves once by hand (`git fetch --tags`, `git checkout v0.2.0`,
-`./brievie start`). Details: [docs/SELFHOST.md](docs/SELFHOST.md), section 21.
+Change the version in the `image:` line of the compose file and start it again
+(`docker compose up -d`). Brievie checks the jump, backs up (`pre-update-<version>`), then
+migrates; a refused update changes nothing and keeps the container up without services,
+with the reason in `docker compose logs brievie`. Versions are tags `vX.Y.Z`; what changed
+is in [CHANGELOG.md](CHANGELOG.md), with **Voor je bijwerkt** first when a release asks
+something of you. If an update fails after a migration began, the log prints the way back
+(a restore of that back-up with the old version number). Nothing updates by itself. Details:
+[docs/SELFHOST.md](docs/SELFHOST.md), sections 21 and 24.
 
 ## Development
 
@@ -267,7 +231,7 @@ Requirements: Docker with Compose v2, [uv](https://docs.astral.sh/uv/) (installs
 3.13), Node 24+ and pnpm for the web interface.
 
 ```sh
-make dev           # deploy/.env with random secrets, PostgreSQL 18 on 127.0.0.1:5432
+make dev           # deploy/.env with random secrets (tools/dev), PostgreSQL 18 on 127.0.0.1:5432
 make migrate       # apply migrations as the owner role
 make test          # pytest
 make lint          # ruff check + ruff format --check
@@ -292,13 +256,14 @@ Every pull request and every push to `main` runs `.github/workflows/ci.yml`:
   coverage, production build, `pnpm audit`.
 - **secrets:** gitleaks on the pushed commits.
 - **workflows:** zizmor on the GitHub Actions workflows.
-- **image:** hadolint on the Dockerfile, then Trivy on the built image.
-- **stack:** starts the whole stack with fresh secrets and checks the API through Caddy,
-  the web interface, the worker, the keeper and the installation code.
+- **image:** hadolint on the Dockerfiles, then Trivy on the built image `brievie` (amd64 and
+  arm64), its size budget and its PostgreSQL pin.
+- **one-*:** the `one-*` jobs start the image from the compose file alone and prove the
+  process table and the sockets, a restart and a kill, a stop, a move from 0.6.0 (the
+  two-container and the nine-service form), an update, a restore, the scan folder and every
+  refusal of the start.
 - **dast:** OWASP ZAP against that stack: a baseline scan of the web interface and an
   active scan of the API from the OpenAPI contract.
-- **restore:** makes a server, seeds it, backs it up, destroys it and restores it twice,
-  then checks every page against the old certificate authority.
 
 `.github/workflows/codeql.yml` runs CodeQL on Python, TypeScript and the workflows. The
 dependency audits, gitleaks, zizmor, the image scan, ZAP and CodeQL also run every
@@ -314,13 +279,8 @@ the audit log, and back-up and restore.
 
 Not there yet:
 
-- releases and published images (you build from source);
-- per-member private post, a second factor and single sign-on (SSO);
-- reaching the server from outside your own network (the phone must be on the same
-  network);
-- a nightly back-up schedule;
-- search, and post that comes in other than through the app (watch folder, e-mail);
-  Brievie sends no e-mail;
+- single sign-on (SSO);
+- post that comes in by e-mail; Brievie sends no e-mail;
 - the business features of phase 2 (invoice fields, UBL, VAT overview).
 
 The stack and a full back-up and restore run in CI on GitHub's Linux runners; restore was
