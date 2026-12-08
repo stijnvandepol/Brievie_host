@@ -367,13 +367,19 @@ def test_the_old_forms_way_back_is_the_documented_one() -> None:
         Version.parse("0.6.1"), "pre-update-0.6.1", layout="two", installed=Version.parse("0.5.3")
     )
     first, then = old_form_way_back("pre-update-<version>")
-    # Fenced blocks, each line without the indent of the list item they stand in.
-    blocks = [
-        "\n".join(line.strip() for line in block.strip().splitlines())
+    # Every line is a line of a fenced block, without the indent of the list item it stands
+    # in. The order of the one-container move (stop, release the claim, give the owners back)
+    # is the code's `one_way_back`; this old function's two lines are parts of those blocks
+    # (Task 12 of 0.7.0 rewrote 24a for the one container).
+    lines_in_blocks = {
+        line.strip()
         for block in SELFHOST.split("```")[1::2]
-    ]
+        for line in block.splitlines()
+        if line.strip()
+    }
     for lines in (first, then):
-        assert "\n".join(lines) in blocks, lines
+        for line in lines:
+            assert line in lines_in_blocks, line
     for line in [
         *old_form_way_back("pre-update-0.6.1")[0],
         *old_form_way_back("pre-update-0.6.1")[1],
