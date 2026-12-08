@@ -1,7 +1,7 @@
 name: brievie
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.6.0
+    image: ghcr.io/stijnvandepol/brievie:0.7.0
     restart: unless-stopped
     stop_grace_period: 100s
     environment:
