@@ -3304,8 +3304,8 @@ msgid "Je zet een oudere versie op nieuwere gegevens: de database heeft stappen 
 msgstr "You are putting an older version on newer data: the database has steps that version {target} does not know. Put the newer version back, or restore the back-up from before the update (pre-update-<version>)."
 
 #: apps/updates/release.py
-msgid "Van versie {installed} kun je niet in één keer naar {target}. Zet eerst versie {go_first} in het compose-bestand en start; daarna versie {target}."
-msgstr "From version {installed} you cannot go to {target} in one step. First put version {go_first} in the compose file and start; then version {target}."
+msgid "Van versie {installed} kun je niet in één keer naar {target}. Werk eerst bij naar versie {go_first}, met het compose-bestand en de uitleg van versie {go_first}. Start daarna versie {target}."
+msgstr "From version {installed} you cannot go to {target} in one step. First update to version {go_first}, with the compose file and the instructions of version {go_first}. Then start version {target}."
 
 #: apps/updates/release.py
 msgid "Versie {target} hoort bij PostgreSQL {postgres_major}, maar de database draait op een andere hoofdversie. Die overstap maakt het bijwerken niet. Lees \"Voor je bijwerkt\" in CHANGELOG.md."

@@ -9,6 +9,7 @@ from apps.common.version import server_version
 from apps.updates.release import (
     BUILD_RESERVE_BYTES,
     REASONS,
+    Decision,
     Release,
     ReleaseEntry,
     ReleaseError,
@@ -274,3 +275,20 @@ def test_the_pinned_sentences() -> None:
     assert "(18)" in message("postgres_major_changed")
     assert "CHANGELOG.md" in message("postgres_major_changed")
     assert "herstel" in message("downgrade")
+
+
+def test_jump_too_large_names_a_step_the_person_can_take() -> None:
+    """Final review M16: from 0.5.x the step is 0.6.0, whose image refuses the one-container
+    file; the sentence sends the person to that version's own file and instructions."""
+    message = refusal_message(
+        Decision("refused", "jump_too_large", v("0.6.0")),
+        installed=v("0.5.0"),
+        target=v("0.7.0"),
+        postgres_major=18,
+    )
+    assert message == (
+        "Van versie 0.5.0 kun je niet in één keer naar 0.7.0. Werk eerst bij naar versie "
+        "0.6.0, met het compose-bestand en de uitleg van versie 0.6.0. Start daarna versie "
+        "0.7.0. Er is niets veranderd."
+    )
+    assert "Zet eerst versie" not in message

@@ -224,9 +224,13 @@ REASONS: dict[str, Promise] = {
         "{target} niet kent. Zet de nieuwere versie terug, of herstel de back-up van vóór het "
         "bijwerken (pre-update-<versie>)."
     ),
+    # True for every {go_first}: from 0.5.x the step is 0.6.0, whose image is not the
+    # one-container form and refuses this file (`compose_too_new`), so the step is that
+    # version with its own file and instructions (spec one container S 8.4).
     "jump_too_large": _(
         "Van versie {installed} kun je niet in één keer naar {target}. "
-        "Zet eerst versie {go_first} in het compose-bestand en start; daarna versie {target}."
+        "Werk eerst bij naar versie {go_first}, met het compose-bestand en de uitleg van "
+        "versie {go_first}. Start daarna versie {target}."
     ),
     "postgres_major_differs": _(
         "Versie {target} hoort bij PostgreSQL {postgres_major}, maar de database draait op een "
