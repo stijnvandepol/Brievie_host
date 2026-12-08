@@ -627,7 +627,7 @@ jobs:
         run: |
           set -euo pipefail
           test "$($COMPOSE ps --status running --services)" = brievie
-          .github/scripts/compose-secrets-check.sh two "$($COMPOSE ps -q brievie)"
+          .github/scripts/compose-secrets-check.sh one "$($COMPOSE ps -q brievie)"
       - name: A server admin gets the recovery sheet through the web, with the master key
         run: |
           set -euo pipefail
@@ -909,8 +909,8 @@ jobs:
           git clone -q --no-hardlinks --branch ci-update "$GITHUB_WORKSPACE" "$RUNNER_TEMP/source"
           # Above FIRST_ONE_CONTAINER_VERSION, whatever the repository's version: an install
           # that is one container already, whose way back is the one-container lines. (The
-          # layout `two` adds the slow release; the image is built the same way.)
-          python3 .github/scripts/update-releases.py --layout two --base 0.7.90 "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
+          # layout `one` adds the slow release; the image is built the same way.)
+          python3 .github/scripts/update-releases.py --layout one --base 0.7.90 "$RUNNER_TEMP/source" | tee -a "$GITHUB_OUTPUT"
           for version in $(sed -n -E 's/^(installed|good|slow|bad)=//p' "$GITHUB_OUTPUT"); do
             git -C "$RUNNER_TEMP/source" worktree add -q "$RUNNER_TEMP/tree-$version" "v$version"
             docker build --file "$RUNNER_TEMP/tree-$version/deploy/Dockerfile" \

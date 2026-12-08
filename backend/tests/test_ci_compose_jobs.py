@@ -176,11 +176,18 @@ def test_the_secrets_check_has_its_own_selftest_and_never_prints_a_value() -> No
 
 
 def test_the_secrets_check_looks_where_a_secret_could_leak() -> None:
-    for place in ("config.txt", "inspect.txt", "processes.txt", "logs-$service.txt"):
+    for place in ("config.txt", "inspect.txt", "processes.txt", "log.txt", "environments.txt"):
         assert place in SCRIPT
-    for command in ("$COMPOSE config", "docker inspect", "docker top", "$COMPOSE logs"):
+    for command in ("$COMPOSE config", "docker inspect", "docker logs", "/cmdline"):
         assert command in SCRIPT
-    assert "'{{.Internal}}'" in SCRIPT
+
+
+def test_the_secrets_check_keeps_only_the_modes_of_form_one() -> None:
+    """Final review I4 cut 1: the nine-service modes went with that form."""
+    modes = set(re.findall(r"^([a-z]+)\) ", SCRIPT.split("case ${1:-} in", 1)[1], re.M))
+    assert modes == {"one", "selftest"}
+    assert "secrets-postgres" not in SCRIPT
+    assert "compose-secrets-check.sh two" not in CI
 
 
 # --- one container S 13.1 (plan Task 9) ---
