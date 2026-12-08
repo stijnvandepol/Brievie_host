@@ -893,8 +893,10 @@ def test_restore_fetch_without_a_separate_password_derives_it(
         (
             "run_not_found",
             1,
-            "Deze back-up is niet gevonden. Typ docker compose exec brievie brievie-manage "
-            "backup_status --list om te zien welke back-ups er zijn.",
+            "Deze back-up is niet gevonden. Typ docker compose run --rm brievie manage "
+            "backup_status --list (met Brievie gestopt) of docker compose exec brievie "
+            "brievie-manage backup_status --list (als Brievie draait) om te zien welke "
+            "back-ups er zijn.",
         ),
     ],
 )
