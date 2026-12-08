@@ -131,7 +131,7 @@ def test_selfhost_runs_the_wrapper_only_in_the_move_of_a_0_6_0_checkout() -> Non
             if re.search(r"\./brievie [a-z-]+", line):
                 assert re.search(r"any more|ended|0\.6\.0|install", line), line
     for command in re.findall(r"\./brievie ([a-z-]+)", SELFHOST):
-        assert command in {"move", "stop", "start", "update", "backup"}, command
+        assert command in {"move", "stop", "start", "update", "backup", "restore"}, command
 
 
 def test_the_https_port_is_documented_as_8443() -> None:
