@@ -42,7 +42,7 @@ an export. Section 6 lists exactly what is ported and what is not.
 - G2. Lokaal v1: scan, pages and recognised text kept on the phone, a list, a reader, search,
   labels, a reminder date set by hand with a local notification, a trash, Face ID lock.
 - G3. Every byte stays on the phone unless the person exports or moves it. Lokaal makes no
-  network request at all (proved by a test, section 12).
+  network request until the person starts the move to a server (proved by a test, section 14).
 - G4. A full export to Files in the open export format (version 3 of PR #115), so the person
   owns their data and can read it without Brievie.
 - G5. A one-way move to a server later, letter by letter, with ids, dates, labels and tasks,
@@ -60,8 +60,8 @@ an export. Section 6 lists exactly what is ported and what is not.
 
 **Anti-goals** (failure even if it runs)
 
-- Any network request from Lokaal mode, including analytics, crash reporting or a "check for
-  updates" call.
+- Any network request from Lokaal mode before the person starts the move, including
+  analytics, crash reporting or a "check for updates" call.
 - A letter that is lost because the app was updated, a migration failed, or the person moved
   to a server and something went wrong halfway.
 - Unpairing, a server revocation or the first-launch clear removing a local archive.
@@ -139,6 +139,12 @@ server". The amendment text is in section 18.
 - `apps.pipeline.validation`: `dates_in`, `amounts_in` (Dutch dates and amounts) and
   `apps.pipeline.autopilot`: `mentions_term`, `term_phrase` (term words, "binnen 14 dagen").
   Pure functions.
+- `apps.documents.intake.create_document_from_upload` stores the letter and calls
+  `defer_processing`: the pipeline (AI when the workspace has it on) runs on every upload; a
+  repeat with other pages answers 409 `document_conflict` (`existing_or_conflict`).
+- `apps.tasks.letter_state` derives a letter's status (`handled` among them); it is never
+  stored. `apps.documents.organise` is the only writer of a document's labels.
+  `apps.documents.reminders` makes an own document's `expiry` task with deadline `expires_on`.
 - `apps.rules.engine` (358 lines) + `apps.common.text` (167): pure, no Django.
 - `apps.documents.export`: export version 2 (`EXPORT_VERSION = 2`): PDF per document under
   `documents/<year>/`, pages under `pagina's/<id>/`, `brievie-export.json` (id, kind, title,
@@ -216,14 +222,19 @@ SPEC 10 "Grenzen, eerlijk").
 **Mijn keuze**: Lokaal gets its own two targets in `Packages/BrievieKit`, and does not pretend
 to be a server.
 
-- `BrievieLocal` (new library, depends on `BrievieScan` and `BrievieCore` for `CalendarDate`
-  and the reminder planner): the archive store, models, search, the text ports, the export
-  writer, the move planner. Compiles on macOS; tested by `make test`.
+- `BrievieLocal` (new library, depends on `BrievieScan` and `BrievieCore` for `CalendarDate`,
+  `UploadLimits` and the reminder planner): the archive store, models, search, the text
+  ports, the export writer. No networking code: it never calls `URLSession` or `BrievieAPI`.
+  Compiles on macOS; tested by `make test`.
+- The move (section 9) lives on the server side of the app: a `LocalMove` type in
+  `BrievieCore` reads the archive through a small protocol and writes upload items. It is the
+  only code that connects anything from Lokaal to a network, and it runs only after pairing.
 - `FeatureLocal` (new library, depends on `BrievieLocal`, `BrievieUI`, `FeatureDocuments` for
   the scan screens and the page viewer): the Lokaal screens and their `@Observable` models.
 - `FeatureDocuments`, `DocumentServer`, `WorkspaceDocuments`, pairing and uploads are not
-  changed for Lokaal except two seams: `ScanFlowModel` gets a smaller protocol (7.3), and
-  `AppModel` learns the mode (7.2).
+  changed for Lokaal except three seams: `ScanFlowModel` gets a smaller protocol (7.3),
+  `AppModel` learns the mode (7.2), and `DeadlineReminders` takes tasks from the archive
+  beside the workspaces (8.4).
 
 Why not a `LocalDocumentServer: DocumentServer`: 40 methods of server semantics (Inbox states,
 suggestions, persons, assignment, privacy, duplicates) would be faked, every new server
@@ -241,6 +252,10 @@ Reused as is: `BrievieScan` (all), `ScanFlowView`/`ScanFlowModel`, `ZoomablePage
   `Application Support/Local/archive.json` (`{"format": 1, "created_at": ...}`), written when
   the person picks Lokaal. No new `UserDefaults` key. It travels with the data in a backup, so
   mode and data never disagree.
+- `AppModel` lives in `BrievieCore`, which `BrievieLocal` depends on, so `AppModel` sees the
+  archive only through a protocol in `BrievieCore`: `LocalArchivePresence` (`health()`,
+  `create(now:)`, `removeAll()`). `BrievieLocal`'s `LocalArchiveLocation` conforms; the app
+  target wires them. No dependency cycle.
 - `AppModel.State` gains `.choosing` (no pairing and no archive: show the choice) and
   `.localReady`. `.locked` stays one state for both modes; unlocking opens `.localReady` when
   the archive exists and no pairing is stored, `.ready(connection)` otherwise.
@@ -248,7 +263,7 @@ Reused as is: `BrievieScan` (all), `ScanFlowView`/`ScanFlowModel`, `ZoomablePage
   (section 9). One mode at a time, except during the move.
 - **The local archive is outside every forget path**: the first-launch clear (Keychain only),
   `finishForgetting`, unpair (`UploadQueue.removeAll`) and revoke never touch
-  `Application Support/Local/`. Tested (section 12).
+  `Application Support/Local/`. Tested (section 14).
 - Leaving Lokaal without moving: Instellingen, "Alles van deze iPhone wissen", typed
   confirmation "wissen", then back to `.choosing`. This is the only path that deletes the
   archive besides the trash.
@@ -278,7 +293,8 @@ LocalLetter   id UUID (stable, becomes the server's client_id), kind letter|docu
               letterDate CalendarDate?, note, text (BSN-masked, pages joined by "\f"),
               searchText (folded: lower case, no diacritics, BSN removed),
               pageCount, createdAt, updatedAt, handledAt?, trashedAt?,
-              expiresOn CalendarDate?, remindDays, labels [LocalLabel],
+              expiresOn CalendarDate?, remindDays, retainUntil CalendarDate?,
+              labels [LocalLabel],
               reminders [LocalReminder], movedAt? (server confirmed, section 9)
 LocalPage     letter, index (1-based), file name, text (masked), width, height
 LocalLabel    id UUID, name (unique, case-insensitive), colour key, createdAt
@@ -327,7 +343,7 @@ shows the number: the text is what leaves the app (export to Files, copy, the mo
 server), what gets into a search index and what a future feature would send somewhere. Masking
 at the one place text is stored keeps the rule "text is masked" true everywhere, and the
 export's `ocr_text` then means the same as the server's. The page images are not masked
-(neither are the server's). The port is proved against the host's test vectors (section 12).
+(neither are the server's). The port is proved against the host's test vectors (section 14).
 
 ### 8.4 Reminders
 
@@ -335,7 +351,9 @@ A reminder is a `LocalReminder` with a date. The existing planner makes the noti
 three days before and on the day at 09:00, the setting "Eerste melding" shared with server
 mode). Notification text is the server mode's neutral text ("Een termijn loopt over 3 dagen
 af."); "Toon de afzender in meldingen" works the same. A tap opens the letter after unlock.
-"Geldig tot" on an own document makes a reminder of type `expiry` `remindDays` ahead. The
+"Geldig tot" on an own document makes a reminder of type `expiry` whose deadline is the end
+date itself (as the host's `apps.documents.reminders`: deadline `expires_on`), with its first
+notice `remindDays` before it instead of the "Eerste melding" setting. The
 64-notification limit and the honest footer stay. Calendar (EventKit) is not in v1.
 
 ### 8.5 Trash
@@ -388,7 +406,6 @@ ImportMetadataIn
   note: str = ""                   (max 5000; stored as summary, summary_by_ai false)
   label_names: list[str] = []      (max 30; matched case-insensitively, created when missing)
   tasks: list[ImportTaskIn] = []   (max 20)
-  handled: bool = False
   expires_on: date | None = None; remind_days: int = 30; retain_until: date | None = None
   created_at: datetime             # when it was scanned on the phone; must not be in the future
   private: bool = True
@@ -400,7 +417,11 @@ ImportTaskIn: type str, description str, deadline date | None = None,
 Service `apps.intake.imports.import_document` (one `transaction.atomic`): reuse
 `create_document_from_upload`'s checks (pages, sizes, JPEG headers, idempotency on
 `client_id`), mask text, seal pages, then create the document **reviewed** (`status done`,
-source `scan`), labels, tasks through `apps.tasks.services` (so `letter_sync` runs), private
+source `scan`), labels through `apps.documents.organise` (the only writer of a document's
+labels; a missing label is created through `apps.labels.services` with the importer's rights,
+and `createLabel` already allows a member), tasks through `apps.tasks.services` (so
+`letter_sync` runs; a letter "Afgehandeld" on the phone arrives with every task done, and its
+status is then derived as `handled` by `apps.tasks.letter_state`, never stored), private
 through the visibility service when `private`, and one history event `imported` with origin
 `import` and the phone's `created_at` as a value. No AI, no autopilot, no rules. Duplicate
 detection runs as on arrival (it is the system's step). Its own limit: 600 imports per member
@@ -409,7 +430,8 @@ addressee to be checked against `apps.documents.visibility` by the builder (not 
 here).
 
 Errors (all `ApiError`): 403 `forbidden` (viewer), 404 `workspace_not_found`,
-409 `client_id_taken` (same id, different pages), 413/422 as `createDocument`,
+409 `document_conflict` / `document_trashed` (the existing answers of
+`intake.existing_or_conflict` for a repeat with other pages, reused), 413/422 as `createDocument`,
 422 `validation_error` (unknown type, future date, too many labels), 429 `too_many_imports`.
 
 New GLOSSARY lines: "overstappen (Lokaal naar server)" = import (`importDocument`);
@@ -430,9 +452,14 @@ New GLOSSARY lines: "overstappen (Lokaal naar server)" = import (`importDocument
    readable, scanning goes to the server.
 5. A letter the server refuses (422) is listed with its reason and stays local; the person can
    retry, change it, or leave it.
+6. A revocation or "Ontkoppelen" during the move empties the upload queue and clears the
+   reminders, as today, but never touches the archive. Letters without `movedAt` are planned
+   again from the archive after pairing anew; the reminders are rebuilt from the archive.
 
 What maps: local id → `client_id` (the server makes its own id); dates as dates; labels by
-name; reminders → tasks; "Afgehandeld" → `handled`; the note → summary. What does not: nothing
+name; reminders → tasks; "Afgehandeld" → every task done (a handled letter without tasks has
+nothing that marks it on the server: it arrives as a reviewed letter without tasks); the note →
+summary; `retainUntil` → `retain_until`. What does not: nothing
 else exists locally. Server to phone is not built; the formats are the same, so it stays
 possible.
 
@@ -453,7 +480,7 @@ Brievie-kopie-2026-12-09/
 
 Fields not known on the phone are present and empty (`people: []`, `history: []`,
 `summary_by_ai: false`, `status: "done"`, `source: "scan"`). The JSON Schema file of PR #115
-validates it (shared vector, section 12). **Dependency**: PR #115 slice 1 (version 3 and its
+validates it (shared vector, section 14). **Dependency**: PR #115 slice 1 (version 3 and its
 schema) must be merged first; until then L6 writes version 2 keys plus `label_refs`, and moves
 to 3 when the schema exists. Reading a copy back into Lokaal is not built in v1.
 
@@ -504,13 +531,14 @@ Nothing for Lokaal. For the move: the history line "Overgezet van iPhone (Lokaal
 | Other apps | Sandbox; no App Group sharing of the archive; no share extension in v1 |
 | Clipboard | Copy only on a tap; IBAN copy marks the item local-only and expiring (`UIPasteboard` options) |
 | A malicious PDF or image | v1 takes only camera and photo library through ImageIO thumbnails (existing); PDF import later uses PDFKit rendering only |
-| Brievie itself | Lokaal makes no network request; test below |
+| Brievie itself | Lokaal makes no network request until the move starts; test in section 14 |
 
 Privacy label: Apple's definition says data "processed only on device is not 'collected'"
 (developer.apple.com, App Privacy Details). Lokaal keeps "Data Not Collected". The move sends
 data to the person's own server, not to us: also not collected by the developer (same as
 server mode today). The privacy manifest needs new required-reason entries only if the code
-uses them: file timestamps (`C617.1`) for the purge, disk space (`E174.1`) before an export.
+uses them: file timestamps for the purge, disk space before an export (the builder picks the
+reason codes from Apple's list; not verified here).
 
 What is logged: codes and counts. Never text, titles, labels or search terms.
 
@@ -622,7 +650,8 @@ install to first saved scan (target under 2 minutes), letters per person after 3
   in Lokaal alleen tekstherkenning op het toestel."
 - `Brievie_ios/CLAUDE.md` first line: "... that pairs with a self-hosted Brievie server, or
   keeps one person's letters on the phone (Lokaal)", and the rule "Lokaal makes no network
-  request; `BrievieLocal` and `FeatureLocal` never import `BrievieAPI`."
+  request until the person starts the move; `BrievieLocal` and `FeatureLocal` never import
+  `BrievieAPI`; the move (`LocalMove`) lives in `BrievieCore`."
 - DECISIONS (host): `importDocument`; (iOS): SwiftData for the archive, no app-level key,
   folder export, the marker file.
 
@@ -651,7 +680,7 @@ anders zegt.
 - **B1. Brievie Lokaal bouwen als tweede stand van de iPhone-app, met eigen schermen naast de
   serverstand (niet als nep-server).** Dit verandert "de app is dun" in SPEC 11 en de eerste
   regel van de iOS-`CLAUDE.md` (sectie 18). Advies: **ja**. Kosten als het fout is: v1 is L
-  aan werk; de serverstand verandert alleen op twee naden.
+  aan werk; de serverstand verandert alleen op drie naden.
 - **B2. Lokaal v1 = scannen, pagina's, tekst, zoeken, labels, herinnering met de hand,
   prullenbak, Face ID; zonder export naar TestFlight, met export (L6) pas in de App Store.**
   Advies: **ja**. Kosten als het fout is: testers zonder kopie kunnen brieven kwijtraken; ze

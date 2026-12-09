@@ -60,15 +60,16 @@
 ### Task 2 (iOS): the mode, the archive marker and AppModel
 
 **Files:**
-- Create: `Sources/BrievieLocal/LocalArchiveLocation.swift`, `Sources/FeatureLocal/ModeChoiceView.swift`, `Sources/FeatureLocal/LocalStrings.swift`, `Sources/FeatureLocal/Resources/Localizable.xcstrings`
+- Create: `Sources/BrievieCore/App/LocalArchivePresence.swift`, `Sources/BrievieLocal/LocalArchiveLocation.swift`, `Sources/FeatureLocal/ModeChoiceView.swift`, `Sources/FeatureLocal/LocalStrings.swift`, `Sources/FeatureLocal/Resources/Localizable.xcstrings`
 - Modify: `Package.swift` (targets `BrievieLocal`, `FeatureLocal`, test targets), `project.yml` (app depends on both), `Sources/BrievieCore/App/AppModel.swift`, `App/RootView.swift`
-- Test: `Tests/BrievieLocalTests/LocalArchiveLocationTests.swift`, `Tests/BrievieCoreTests/AppModelLocalTests.swift`
+- Test: `Tests/BrievieLocalTests/LocalArchiveLocationTests.swift`, `Tests/BrievieCoreTests/AppModelLocalTests.swift`, `Tests/BrievieLocalTests/NoNetworkTests.swift`
 
 **Interfaces:**
-- Produces: `struct LocalArchiveLocation { init(root: URL); var exists: Bool { get }; func create(now: Date) throws; func removeAll() throws; enum Health { case absent, ready, markerWithoutStore } ; func health() -> Health }`
-- Produces: `AppModel.State.choosing`, `.localReady`; `AppModel(…, localArchive: LocalArchiveLocation?)`; `func chooseLocal() async`, `func chooseServer()`.
+- Produces (in `BrievieCore`, so `AppModel` needs no dependency on `BrievieLocal`): `public enum LocalArchiveHealth { case absent, ready, markerWithoutStore }`; `public protocol LocalArchivePresence: Sendable { func health() -> LocalArchiveHealth; func create(now: Date) throws; func removeAll() throws }`.
+- Produces (in `BrievieLocal`): `struct LocalArchiveLocation: LocalArchivePresence { init(root: URL) }`.
+- Produces: `AppModel.State.choosing`, `.localReady`; `AppModel(…, localArchive: (any LocalArchivePresence)?)`; `func chooseLocal() async`, `func chooseServer()`.
 
-- [ ] **Step 1:** Tests: `firstLaunchWithoutPairingOrArchiveIsChoosing`; `archivePresentStartsLockedThenLocalReady`; `chooseLocalWritesTheMarkerAndOpens`; `unpairLeavesTheArchiveByteIdentical`, `revokeLeavesTheArchiveByteIdentical`, `firstLaunchClearLeavesTheArchiveByteIdentical` (hash every file under the temp root before and after); `markerWithoutStoreIsReported`.
+- [ ] **Step 1:** Tests: `firstLaunchWithoutPairingOrArchiveIsChoosing`; `archivePresentStartsLockedThenLocalReady`; `chooseLocalWritesTheMarkerAndOpens`; `unpairLeavesTheArchiveByteIdentical`, `revokeLeavesTheArchiveByteIdentical`, `firstLaunchClearLeavesTheArchiveByteIdentical` (hash every file under the temp root before and after); `markerWithoutStoreIsReported`; `localTargetsImportNoNetworking` (reads every `.swift` file under `Sources/BrievieLocal` and `Sources/FeatureLocal`: no `import BrievieAPI`, no `URLSession`, no `URLRequest`).
 - [ ] **Step 2:** Run `make test`. Expected: FAIL (types missing).
 - [ ] **Step 3:** Implement. `.choosing` replaces `.unpaired(notice: nil)` only when no archive and no pairing exist; `chooseServer()` goes to `.unpaired(notice: nil)`. Lock rules for `.localReady` are the existing ones. `ModeChoiceView` shows the texts of S 11.1 verbatim.
 - [ ] **Step 4:** `make test`, `make lint`, `make generate && make check-project`. Expected: PASS.
@@ -96,7 +97,7 @@
 - Test: `Tests/BrievieLocalTests/TextVectorTests.swift`, `Tests/BrievieLocalTests/LocalSaveTests.swift`, `Tests/BrievieLocalTests/Fixtures/text_vectors_v1.json` (byte copy of the host file)
 
 **Interfaces:**
-- Produces: `protocol ScanDestination: Sendable { func save(pages: [ScannedPage], document: OwnDocumentUpload?) async throws(ScanSaveError) -> UUID }`; `enum BSNMask { static func mask(_ text: String) -> String }`; `enum Letterhead { static func of(_ text: String) -> String; static func title(from text: String) -> String }`.
+- Produces: `public enum ScanSaveError: Error, Equatable, Sendable { case noPages, tooManyPages, tooLarge, diskFull, failed }` (the upload adapter maps `UploadQueueError` onto it); `protocol ScanDestination: Sendable { func save(pages: [ScannedPage], document: OwnDocumentUpload?) async throws(ScanSaveError) -> UUID }`; `enum BSNMask { static func mask(_ text: String) -> String }`; `enum Letterhead { static func of(_ text: String) -> String; static func title(from text: String) -> String }`.
 - Consumes: `UploadLimits.server`, `ScannedPage` (`BrievieScan`).
 
 - [ ] **Step 1:** Tests: `theFixtureIsTheHostsFile` (pinned SHA-256); every `mask_bsns` and `letterhead` vector; `saveWritesPagesBeforeTheRecord`; `aKilledSaveLeavesNoLetterAndNoOrphanAfterRestart` (inject a writer that throws after page 2, then reopen); `thirtyOnePagesIsTooManyPages`; `storedTextIsMasked`; the existing `ScanFlowModel` tests still pass through the adapter.
@@ -137,9 +138,9 @@
 - Test: `Tests/BrievieLocalTests/LocalRemindersTests.swift`
 
 **Interfaces:**
-- Produces: `LocalArchive.addReminder(to:deadline:description:)`, `completeReminder(_:)`, `reopenReminder(_:)`, `setHandled(_:_:)`, `reminderTasks() -> [ReminderTask]` (open reminders with a deadline, plus `expiry` for `expiresOn - remindDays`, workspace id `reminderWorkspaceID`).
+- Produces: `LocalArchive.addReminder(to:deadline:description:)`, `completeReminder(_:)`, `reopenReminder(_:)`, `setHandled(_:_:)`, `reminderTasks() -> [ReminderTask]` (open reminders with a deadline, plus one `expiry` task per own document with deadline `expiresOn`, workspace id `reminderWorkspaceID`); the first notice of an `expiry` task is `remindDays` before its deadline.
 
-- [ ] **Step 1:** Tests: an open reminder becomes one `ReminderTask`; a done one none; a trashed letter's none; `expiresOn` 2027-03-01 with 30 days gives deadline 2027-01-30; notification text has no title or description (existing neutral text).
+- [ ] **Step 1:** Tests: an open reminder becomes one `ReminderTask`; a done one none; a trashed letter's none; `expiresOn` 2027-03-01 with 30 days gives an `expiry` task with deadline 2027-03-01 and a first notice on 2027-01-30 at 09:00; notification text has no title or description (existing neutral text).
 - [ ] **Step 2-4:** FAIL, implement, PASS. Run `make test-keychain` (hosted) for the protection-class test of Task 3 too.
 - [ ] **Step 5:** Commit `feat(local): reminders by hand`. Update `docs/DECISIONS.md` "Open items" with the device checks of S 14.
 
@@ -147,7 +148,7 @@
 
 - **L6 Export** (`BrievieLocal/Export/`): folder writer per S 10; PDFKit PDFs; CSV per PR #115; schema validation against the copied `brievie-export.schema.json` once PR #115 slice 1 is merged; monthly nudge.
 - **L7 Hints**: port `dates_in`, `amounts_in`, `mentions_term`, `term_phrase`, IBAN mod-97; extend `text_vectors_v1.json` to v2.
-- **L8 Move**: host `importDocument` (S 9.2, `apps/intake/imports.py`, contract fixtures, DECISIONS and GLOSSARY lines); iOS move flow on `BackgroundUploadTransport` (S 9.3).
+- **L8 Move**: host `importDocument` (S 9.2, `apps/intake/imports.py`, contract fixtures, DECISIONS and GLOSSARY lines); iOS `LocalMove` in `BrievieCore` on `BackgroundUploadTransport` (S 9.3), the only Lokaal code that touches a network; a revoke during the move rebuilds queue items and reminders from the archive.
 
 ## Order and coordination
 
