@@ -709,6 +709,18 @@ msgid "Bewaren tot gewijzigd"
 msgstr "Keep until changed"
 
 #: apps/audit/codes.py
+msgid "Toegang tot post gegeven"
+msgstr "Access to mail given"
+
+#: apps/audit/codes.py
+msgid "Toegang tot post gewijzigd"
+msgstr "Access to mail changed"
+
+#: apps/audit/codes.py
+msgid "Toegang tot post beëindigd"
+msgstr "Access to mail ended"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
@@ -1833,7 +1845,7 @@ msgstr "We can't find this suggestion."
 msgid "Een document staat op naam van hoogstens %(max)d personen."
 msgstr "A document is addressed to at most %(max)d persons."
 
-#: apps/documents/organise.py apps/intake/scan_api.py apps/people/accounts.py apps/people/services.py apps/workspaces/invitations.py
+#: apps/documents/organise.py apps/intake/scan_api.py apps/people/accounts.py apps/people/post_grants.py apps/people/services.py apps/workspaces/invitations.py
 msgid "We kunnen deze persoon niet vinden."
 msgstr "We can't find this person."
 
@@ -1902,7 +1914,7 @@ msgstr "Choose who the document belongs to from the list of people."
 msgid "Kies de labels uit de lijst."
 msgstr "Choose the labels from the list."
 
-#: apps/documents/own.py apps/labels/services.py apps/people/services.py apps/tasks/assignment.py apps/tasks/services.py apps/workspaces/deps.py apps/workspaces/members.py apps/workspaces/visibility_settings.py
+#: apps/documents/own.py apps/labels/services.py apps/people/post_grants.py apps/people/services.py apps/tasks/assignment.py apps/tasks/services.py apps/workspaces/deps.py apps/workspaces/members.py apps/workspaces/visibility_settings.py
 msgid "Je mag dit niet doen in deze werkruimte."
 msgstr "You are not allowed to do this in this workspace."
 
@@ -2065,7 +2077,7 @@ msgstr "shared with them"
 msgid "noodtoegang tot %(time)s"
 msgstr "emergency access until %(time)s"
 
-#: apps/documents/visibility.py apps/people/services.py apps/workspaces/members.py
+#: apps/documents/visibility.py apps/people/post_grants.py apps/people/services.py apps/workspaces/members.py
 msgid "We kunnen dit lid niet vinden."
 msgstr "We can't find this member."
 
@@ -2709,6 +2721,35 @@ msgstr "The person got an account of their own"
 #: apps/people/models.py
 msgid "Back-up teruggezet"
 msgstr "Backup restored"
+
+#: apps/people/post_grants.py
+msgid "We kunnen deze toegang niet vinden."
+msgstr "We can't find this access."
+
+#: apps/people/post_grants.py
+msgid "Dit kan nog niet."
+msgstr "This is not possible yet."
+
+#: apps/people/post_grants.py
+msgid "Kies meekijken of helpen."
+msgstr "Choose view or help."
+
+#: apps/people/post_grants.py
+msgid "Kies een einddatum in de toekomst."
+msgstr "Choose an end date in the future."
+
+#: apps/people/post_grants.py
+msgid "Een afdeling geeft geen toegang. Wie in de afdeling zit, ziet de post al."
+msgstr "A department gives no access. Whoever is in the department sees its mail already."
+
+#: apps/people/post_grants.py
+msgid "Je kunt jezelf geen toegang geven."
+msgstr "You can't give yourself access."
+
+#: apps/people/post_grants.py
+#, python-format
+msgid "%(name)s heeft al toegang; wijzig die."
+msgstr "%(name)s already has access; change it instead."
 
 #: apps/people/services.py
 msgid "Een BSN bewaren we nooit, dus het kan niet in een naam staan. Post herkennen we aan de naam, niet aan het BSN. Laat het nummer weg."
