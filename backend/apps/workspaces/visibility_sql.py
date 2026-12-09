@@ -10,9 +10,12 @@ policy passes the actor; `viewer_pairs_sql` passes every member of the workspace
 system, to answer the same question about everyone else.
 """
 
+import re
 from typing import Final
 
 ACTOR: Final = "(SELECT public.brievie_actor_id())"
+
+_REASON: Final = re.compile(r"^[a-z_]{1,30}$")
 
 _WORKSPACE: Final = "NULLIF(pg_catalog.current_setting('brievie.workspace_id', true), '')::uuid"
 _ATTRIBUTES: Final = "LANGUAGE sql STABLE PARALLEL SAFE SECURITY INVOKER SET search_path = ''"
@@ -44,8 +47,9 @@ AS $$
 $$"""  # noqa: S608 - fixed SQL, no input
 
 # Arms 2 and 3: the persons linked to the user, the persons without an account the user
-# manages ("Beheerd door", Mensen slice C), and the user's departments while on.
-_MY_POST_IDS: Final = f"""CREATE FUNCTION public.brievie_my_post_ids(uid uuid) RETURNS uuid[]
+# manages ("Beheerd door", Mensen slice C), and the user's departments while on. As
+# created by workspaces/0009 (before grants); kept for that migration only.
+_MY_POST_IDS_0009: Final = f"""CREATE FUNCTION public.brievie_my_post_ids(uid uuid) RETURNS uuid[]
 {_ATTRIBUTES}
 AS $$
   SELECT COALESCE(pg_catalog.array_agg(id), '{{}}') FROM (
@@ -59,6 +63,37 @@ AS $$
       JOIN public.workspaces_workspace w ON w.id = dm.workspace_id
      WHERE dm.user_id = uid AND w.departments_enabled) s
 $$"""  # noqa: S608 - fixed SQL, no input
+
+# Arms 2 and 3, and the grants (spec 2026-12-09 S 5): the persons linked to the user, the
+# persons without an account the user manages, the user's departments while on, and the
+# persons who gave the user an active grant ("toegang tot je post"). Active: not ended, not
+# suspended, and no end or an end after `now()` (the transaction's start). The end is a
+# predicate here, so a grant closes at the second it passes, whatever job ran.
+_MY_POST_IDS: Final = f"""CREATE FUNCTION public.brievie_my_post_ids(uid uuid) RETURNS uuid[]
+{_ATTRIBUTES}
+AS $$
+  SELECT COALESCE(pg_catalog.array_agg(id), '{{}}') FROM (
+    SELECT p.id FROM public.people_person p
+     WHERE p.user_id = uid AND p.kind = 'person'
+    UNION ALL
+    SELECT p.id FROM public.people_person p
+     WHERE p.managed_by_id = uid AND p.user_id IS NULL AND p.kind = 'person'
+    UNION ALL
+    SELECT dm.department_id FROM public.people_departmentmember dm
+      JOIN public.workspaces_workspace w ON w.id = dm.workspace_id
+     WHERE dm.user_id = uid AND w.departments_enabled
+    UNION ALL
+    SELECT g.person_id FROM public.people_postgrant g
+     WHERE g.grantee_id = uid AND g.ended_at IS NULL AND g.suspended_at IS NULL
+       AND (g.ends_at IS NULL OR g.ends_at > pg_catalog.now())) s
+$$"""  # noqa: S608 - fixed SQL, no input
+
+# The user's own post without any grant: the body of `brievie_my_post_ids` before grants.
+# No policy calls it. It answers "may edit" and "sees it only through someone's grant"
+# (`documents.visibility.can_edit`, `only_through_grant`; spec S 4.3).
+_OWN_POST_IDS: Final = _MY_POST_IDS_0009.replace(
+    "public.brievie_my_post_ids(", "public.brievie_own_post_ids(", 1
+)
 
 # Arm 4: addressees somebody reads through: persons with an account, and departments
 # with members while departments are on. As created by workspaces/0007.
@@ -127,13 +162,29 @@ def _or_replace(statement: str) -> str:
 
 
 def managed_post_functions_sql() -> list[str]:
-    """workspaces/0009: the two helpers with the managed-post arms ("Beheerd door")."""
-    return [_or_replace(_MY_POST_IDS), _or_replace(_COVERED_POST_IDS)]
+    """workspaces/0009: the two helpers with the managed-post arms ("Beheerd door"), as
+    0009 wrote them (frozen: the grant arm reads a table made later)."""
+    return [_or_replace(_MY_POST_IDS_0009), _or_replace(_COVERED_POST_IDS)]
 
 
 def managed_post_functions_reverse_sql() -> list[str]:
     """Back to the text of workspaces/0007 (the policies call the helpers: never dropped)."""
     return [_or_replace(_MY_POST_IDS_0007), _or_replace(_COVERED_POST_IDS_0007)]
+
+
+DROP_OWN_POST_IDS: Final = "DROP FUNCTION public.brievie_own_post_ids(uuid)"
+
+
+def grant_functions_sql() -> list[str]:
+    """workspaces/0011: `brievie_my_post_ids` with the grant arm, replaced in place (same
+    signature: the policies call it, and another parameter list would be a second
+    overload), and the new `brievie_own_post_ids`."""
+    return [_or_replace(_MY_POST_IDS), _OWN_POST_IDS]
+
+
+def grant_functions_reverse_sql() -> list[str]:
+    """Back to the text of workspaces/0009; `brievie_own_post_ids` goes (no policy uses it)."""
+    return [_or_replace(_MY_POST_IDS_0009), DROP_OWN_POST_IDS]
 
 
 def document_condition(
@@ -144,6 +195,7 @@ def document_condition(
     sorts: str,
     covered: str,
     table: str = '"documents_document"',
+    reader_reasons_excluded: tuple[str, ...] = (),
 ) -> str:
     """The S 4.9.3 condition without its leading system arm, every column qualified.
 
@@ -154,7 +206,21 @@ def document_condition(
     arms of an OR in the order written, and this is the only arm that probes another
     table for every row. Last, it runs only for letters the cheap arms leave out (the
     private ones, and the ones the user does not see otherwise). Same truth table.
+
+    `reader_reasons_excluded` leaves reader rows of those reasons out of the reader arm
+    (`can_edit` and `only_through_grant` ask the condition without emergency or grant
+    rows). Empty, the condition is the policy's own, byte for byte.
     """
+    for reason in reader_reasons_excluded:
+        if not _REASON.fullmatch(reason):
+            raise ValueError(f"Not a reader reason: {reason!r}")
+    excluded = (
+        " AND r.reason <> ALL(ARRAY["
+        + ", ".join(f"'{reason}'" for reason in reader_reasons_excluded)
+        + "]::text[])"
+        if reader_reasons_excluded
+        else ""
+    )
     return (
         f"(({table}.visibility = 'workspace' AND ("  # noqa: S608 - fixed fragments, no input
         f"{sees_all}"
@@ -164,7 +230,7 @@ def document_condition(
         " OR EXISTS ("
         'SELECT 1 FROM "documents_documentreader" r'
         f" WHERE r.document_id = {table}.id"
-        f" AND r.user_id = {user}"
+        f" AND r.user_id = {user}{excluded}"
         " AND (r.expires_at IS NULL OR r.expires_at > pg_catalog.now())))"
     )
 
