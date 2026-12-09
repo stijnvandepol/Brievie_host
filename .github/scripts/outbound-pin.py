@@ -246,6 +246,10 @@ def main() -> int:
         wrong_url = f"https://{NAME}:{wrong.port}/ok"
         answer = outbound.pinned_request(verdict(wrong.port), "GET", wrong_url, ca_pem=ca_pem)
         check(answer.code == outbound.TLS_FAILED, f"another name's certificate: {answer.code}")
+        # The server's thread records the failed handshake a moment after the client gave up.
+        settle = time.monotonic() + 5
+        while not wrong.seen and time.monotonic() < settle:
+            time.sleep(0.05)
         check(not any("path" in s for s in wrong.seen), "no request went over that connection")
         check(
             any(s.get("sni") == NAME for s in wrong.seen),
