@@ -5002,4 +5002,34 @@ through `visible_documents` under forced row-level security with `jit` off. Per 
 nine timed runs, the median. Gate: exact searches under 100 ms, the gated lists under 250 ms; if red,
 Task 9 stops and the numbers are reported.
 
-The numbers: see below, filled in from the CI run.
+The numbers (job `visibility-perf`, run 48305406992 on 9 Dec 2026, GitHub runner, 4 CPUs,
+PostgreSQL 18.7 with the image's configuration, `shared_buffers` 128 MB, `jit` off). 10,000 letters,
+the stub put 11.4 parts on every letter; the table is 178 MB, the text GIN index 37 MB and the
+throw-away parts index 352 kB. Medians of nine runs, ms, the lookup of the newest 1,000 ids as a
+member under forced row-level security:
+
+| term | text only | with the OR | hits | hits with the OR |
+|---|---|---|---|---|
+| verzekering (part of "zorgverzekering") | 15.8 | 18.1 | 497 | 1000 (cut) |
+| bijdrage (part of "ouderbijdrage") | 11.6 | 8.7 | 1000 | 1000 |
+| belasting | 7.1 | 6.4 | 1000 | 1000 |
+| klantnummer (in every letter) | 2.8 | 3.4 | 1000 | 1000 |
+| zorgverzekeraar noord (a sender, two words) | 14.5 | 15.9 | 250 | 250 |
+| premie verzekering (two words) | 12.5 | 15.2 | 497 | 497 |
+
+The gated lists on the same world: `list_documents` 24.5 ms, `inbox_counts` 10.9 ms (limit 250).
+
+**Gate passed** (exact searches under 100 ms, lists under 250 ms): the OR costs 0 to 3 ms here, so
+Task 9 may go on. What the numbers do not say, honestly: (1) under forced row-level security the
+planner reads the workspace's rows (a bitmap heap scan on the workspace index with the policy as a
+filter, 1,969 heap blocks) and uses neither GIN index, for the text index and the OR alike, so the
+time follows the size of the workspace, not the index: the cost of the OR is small because the
+`@@` test is cheap per row, not because an index answers it. At 100,000 letters the plain search
+is already 393 to 473 ms (`tests/perf/report.py`, not gated) and the OR will add the same few
+percent to that; it was not measured at that size. (2) The stub is not the product splitter: it knows 18 tails, the real list will hold 300 to 500
+words, so parts per letter, the size of the parts index and the per-row cost of the OR may be higher;
+Task 9 measures again with its own list (the plan's search measurement of slice 8).
+(3) A part hit can fill the newest-1,000 cut (`verzekering`: 497 exact hits, 1,000 with the OR),
+so a letter found only through its text may fall out of the candidates when many letters have the
+part; Task 9 must weigh the parts below the exact hits (weight D) and decide whether the exact
+step keeps its own cut.
