@@ -19,6 +19,7 @@ from apps.accounts.notices import NoticeView
 from apps.accounts.pending_auth import pending_setup_auth
 from apps.accounts.resets import IssuedReset
 from apps.accounts.schemas import (
+    AlertsIn,
     ClearSecondFactorIn,
     ClearSecondFactorOut,
     LanguageIn,
@@ -207,6 +208,23 @@ def get_me(request: HttpRequest) -> User:
 )
 def update_my_language(request: HttpRequest, payload: LanguageIn) -> User:
     return services.set_language(services.current_user(request), payload.language)
+
+
+@router.put(
+    "/me/alerts",
+    response={200: UserOut, **SESSION_WRITE_ERRORS, **BODY_ERRORS},
+    description=(
+        "Choose how many days before a deadline the heads-up starts, for the caller's "
+        "account (a web session or a paired device). `alert_days` holds days from 0 (the "
+        "day itself), 1, 2, 3, 7 and 14, at most four different ones; an empty list "
+        "switches the heads-up off. 422 `alert_days_invalid` for any other day or more "
+        "than four. The server only calculates the heads-up when a list is opened; it sends "
+        "nothing."
+    ),
+    operation_id="updateMyAlerts",
+)
+def update_my_alerts(request: HttpRequest, payload: AlertsIn) -> User:
+    return services.set_alert_days(services.current_user(request), payload.alert_days)
 
 
 WEB_SESSION_ONLY = "Web session only: a bearer token answers 401 not_authenticated."

@@ -43,7 +43,62 @@ function rowOf(sender: string): HTMLElement {
   return screen.getByRole("link", { name: sender }).closest("tr") as HTMLElement;
 }
 
+/** What Mijn post asks of Mijn taken for its heads-up line. */
+function myTasks(alertDue: boolean[]) {
+  return http.get(`${base}/my-tasks`, () =>
+    HttpResponse.json({
+      items: alertDue.map((alert_due, i) => ({
+        id: `00000000-0000-4000-8000-${String(i + 1).padStart(12, "0")}`,
+        type: "pay",
+        description: `Taak ${i + 1}`,
+        deadline: "2026-12-12",
+        deadline_source: "manual",
+        status: "open",
+        completed_at: null,
+        document_id: null,
+        sender: "",
+        updated_at: "2026-12-09T10:00:00Z",
+        group: "within_week",
+        alert_due,
+      })),
+      today: "2026-12-09",
+      has_person: true,
+      truncated: false,
+      waiting_letters: 0,
+      split: false,
+    }),
+  );
+}
+
 describe("Mijn post", () => {
+  it("says how many tasks are in the heads-up, with a link to Mijn taken", async () => {
+    server.use(
+      myPost([]),
+      myTasks([true, true, false]),
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+    );
+    renderApp(path);
+    expect(await screen.findByText("Je hebt 2 taken met een deadline binnenkort.")).toBeVisible();
+    expect(screen.getByRole("link", { name: "Naar Mijn taken" })).toHaveAttribute(
+      "href",
+      `/w/${workspace.id}/taken`,
+    );
+  });
+
+  it("says it in the singular for one task", async () => {
+    server.use(myPost([]), myTasks([true]), ...loggedInHandlers(), ...documentHandlers());
+    renderApp(path);
+    expect(await screen.findByText("Je hebt 1 taak met een deadline binnenkort.")).toBeVisible();
+  });
+
+  it("says nothing when no task is in the heads-up", async () => {
+    server.use(myPost([]), myTasks([false]), ...loggedInHandlers(), ...documentHandlers());
+    renderApp(path);
+    await screen.findByRole("link", { name: "Gemeente" });
+    expect(screen.queryByText(/met een deadline binnenkort/)).not.toBeInTheDocument();
+  });
+
   it("lists my letters, the unread ones marked", async () => {
     const asked: URLSearchParams[] = [];
     server.use(myPost(asked), ...loggedInHandlers(), ...documentHandlers());

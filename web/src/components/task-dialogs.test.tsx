@@ -50,6 +50,7 @@ const needsDate: Item = {
   can_hand_over: true,
   can_release: false,
   wait_over: false,
+  alert_due: false,
 };
 
 function myTasks(items: () => Item[]) {

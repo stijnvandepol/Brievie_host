@@ -257,6 +257,10 @@ msgstr "{seconds, plural, one {# seconde} other {# seconden}}"
 msgid "{skipped, plural, one {Brievie heeft # bestand in de scanmap overgeslagen: er staan te veel bestanden, of de naam of datum van het bestand past niet.} other {Brievie heeft # bestanden in de scanmap overgeslagen: er staan te veel bestanden, of de naam of datum van een bestand past niet.}}"
 msgstr "{skipped, plural, one {Brievie heeft # bestand in de scanmap overgeslagen: er staan te veel bestanden, of de naam of datum van het bestand past niet.} other {Brievie heeft # bestanden in de scanmap overgeslagen: er staan te veel bestanden, of de naam of datum van een bestand past niet.}}"
 
+#: src/routes/my-post.tsx
+msgid "{soon, plural, one {Je hebt # taak met een deadline binnenkort.} other {Je hebt # taken met een deadline binnenkort.}}"
+msgstr "{soon, plural, one {Je hebt # taak met een deadline binnenkort.} other {Je hebt # taken met een deadline binnenkort.}}"
+
 #: src/components/rule-sentence.ts
 msgid "{subject} {quoted} bevat"
 msgstr "{subject} {quoted} bevat"
@@ -428,8 +432,25 @@ msgid "{who} zette het label {label} erop (uit de dubbele brief)"
 msgstr "{who} zette het label {label} erop (uit de dubbele brief)"
 
 #: src/components/invite-dialog.tsx
+#: src/routes/alerts.tsx
 msgid "1 dag"
 msgstr "1 dag"
+
+#: src/routes/alerts.tsx
+msgid "1 week"
+msgstr "1 week"
+
+#: src/routes/alerts.tsx
+msgid "2 dagen"
+msgstr "2 dagen"
+
+#: src/routes/alerts.tsx
+msgid "2 weken"
+msgstr "2 weken"
+
+#: src/routes/alerts.tsx
+msgid "3 dagen"
+msgstr "3 dagen"
 
 #: src/components/invite-dialog.tsx
 msgid "30 dagen"
@@ -1232,6 +1253,10 @@ msgstr "Binnengekomen via de scanmap"
 #: src/routes/document.tsx
 msgid "Binnengekomen via upload"
 msgstr "Binnengekomen via upload"
+
+#: src/routes/tasks.tsx
+msgid "Binnenkort"
+msgstr "Binnenkort"
 
 #: src/components/label-chip.tsx
 msgid "Blauw"
@@ -3016,6 +3041,10 @@ msgstr "Je kunt deze brief niet meer openen."
 msgid "Je kunt het naar de prullenbak verplaatsen. Voorgoed wissen kan pas als de datum voorbij is of iemand de datum weghaalt."
 msgstr "Je kunt het naar de prullenbak verplaatsen. Voorgoed wissen kan pas als de datum voorbij is of iemand de datum weghaalt."
 
+#: src/routes/alerts.tsx
+msgid "Je kunt hoogstens vier momenten kiezen."
+msgstr "Je kunt hoogstens vier momenten kiezen."
+
 #: src/routes/tasks.tsx
 msgid "Je kunt taken bekijken, maar niet afvinken."
 msgstr "Je kunt taken bekijken, maar niet afvinken."
@@ -3087,6 +3116,10 @@ msgstr "Je wordt lid: je kunt post scannen, controleren en ordenen."
 #: src/components/reset-link-dialog.tsx
 msgid "Je ziet de link maar één keer. Geldig tot {expires}."
 msgstr "Je ziet de link maar één keer. Geldig tot {expires}."
+
+#: src/routes/alerts.tsx
+msgid "Je ziet het seintje in Mijn taken. Op je iPhone krijg je een melding. Brievie stuurt geen e-mail."
+msgstr "Je ziet het seintje in Mijn taken. Op je iPhone krijg je een melding. Brievie stuurt geen e-mail."
 
 #: src/components/document-history.tsx
 #: src/components/share-dialog.tsx
@@ -3688,6 +3721,10 @@ msgstr "Naar de startpagina"
 msgid "Naar Inbox"
 msgstr "Naar Inbox"
 
+#: src/routes/my-post.tsx
+msgid "Naar Mijn taken"
+msgstr "Naar Mijn taken"
+
 #: src/routes/labels.tsx
 msgid "Namen"
 msgstr "Namen"
@@ -4023,6 +4060,10 @@ msgstr "Op beide brieven hetzelfde: {sameFields}."
 #: src/routes/duplicate.tsx
 msgid "Op de andere scan is ''{task}'' al afgerond."
 msgstr "Op de andere scan is ''{task}'' al afgerond."
+
+#: src/routes/alerts.tsx
+msgid "Op de dag"
+msgstr "Op de dag"
 
 #: src/routes/security.tsx
 msgid "Op deze server is tweestapsverificatie verplicht."
@@ -4518,6 +4559,11 @@ msgstr "Scanmap aan"
 #: src/components/second-factor-setup.tsx
 msgid "Scannen lukt niet? Typ deze sleutel in de app:"
 msgstr "Scannen lukt niet? Typ deze sleutel in de app:"
+
+#: src/routes/alerts.tsx
+#: src/routes/settings.tsx
+msgid "Seintjes"
+msgstr "Seintjes"
 
 #. placeholder {0}: window.location.host
 #: src/components/page.tsx
@@ -5393,6 +5439,10 @@ msgstr "Wachtwoord wijzigen"
 #: src/components/rule-templates.tsx
 msgid "Wanneer"
 msgstr "Wanneer"
+
+#: src/routes/alerts.tsx
+msgid "Wanneer wil je een seintje voor een deadline?"
+msgstr "Wanneer wil je een seintje voor een deadline?"
 
 #: src/routes/document.tsx
 msgid "Wat de AI las"
