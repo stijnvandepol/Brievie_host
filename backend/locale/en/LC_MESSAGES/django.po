@@ -1570,8 +1570,20 @@ msgid "De map pagina's: elke brief heeft een eigen map met een foto per pagina."
 msgstr "The folder pages: each letter has its own folder with a photo per page."
 
 #: apps/documents/export.py
+msgid "De map originals: het bestand zoals het is binnengekomen (PDF of foto), voor elke brief die er een heeft."
+msgstr "The folder originals: the file as it came in (PDF or photo), for every letter that has one."
+
+#: apps/documents/export.py
 msgid "brievie-export.json: de gegevens van elke brief, zoals afzender, samenvatting, labels, personen en taken."
 msgstr "brievie-export.json: the details of each letter, such as sender, summary, labels, persons and tasks."
+
+#: apps/documents/export.py
+msgid "brievie-export.schema.json: beschrijft precies welke gegevens in brievie-export.json staan, voor wie er een programma voor schrijft."
+msgstr "brievie-export.schema.json: describes exactly which details brievie-export.json holds, for anyone who writes a program for it."
+
+#: apps/documents/export.py
+msgid "brievie-index.csv: één regel per brief, om te openen in Excel of LibreOffice."
+msgstr "brievie-index.csv: one line per letter, to open in Excel or LibreOffice."
 
 #: apps/documents/export.py
 msgid "Je opent brievie-export.json in een rekenblad (zoals Excel of LibreOffice) of geeft het aan een ander programma, samen met de PDF's."
@@ -1582,8 +1594,8 @@ msgid "Dit is geen back-up: terugzetten doe je met de back-up van Brievie."
 msgstr "This is not a backup: to restore, use Brievie's backup."
 
 #: apps/documents/export.py
-msgid "Let op: in de tekst en de gegevens is het BSN weggehaald. Op de foto's van de pagina's is het BSN wel te lezen."
-msgstr "Note: the BSN has been removed from the text and the details. On the photos of the pages the BSN can still be read."
+msgid "Let op: in de tekst en de gegevens is het BSN weggehaald. Op de foto's van de pagina's en in de originele bestanden is het BSN wel te lezen."
+msgstr "Note: the BSN has been removed from the text and the details. On the photos of the pages and in the original files the BSN can still be read."
 
 #: apps/documents/export.py
 msgid "Dit bestand is niet versleuteld zodra je het hebt gedownload. Bewaar het op een veilige plek en verwijder het als je het niet meer nodig hebt."
