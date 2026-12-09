@@ -625,7 +625,7 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e deploy/.env
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
       - name: The API answers through Caddy and reports the version
         run: |
@@ -689,7 +689,7 @@ jobs:
           digest() { docker exec "$($COMPOSE ps -q brievie)" sh -c 'cd /vault && sha256sum *' | sha256sum; }
           before=$(digest)
           $COMPOSE down
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(digest)" = "$before"
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
@@ -701,7 +701,7 @@ jobs:
           BRIEVIE_TRUSTED_PROXIES: 192.0.2.10/32
         run: |
           set -euo pipefail
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as caddy sh -c 'echo "$BRIEVIE_TRUSTED_PROXIES"')" = 192.0.2.10/32
           .github/scripts/routes-check.sh isolation-one
@@ -723,7 +723,7 @@ jobs:
         run: |
           set -euo pipefail
           $COMPOSE down --volumes
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as api sh -c 'echo "$BRIEVIE_HTTPS_PORT"')" = 8443
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
@@ -1256,7 +1256,7 @@ jobs:
       - name: Start
         run: |
           set -euo pipefail
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
       - name: Only the intake process reads the share
         run: .github/scripts/one-check.sh scan "$($COMPOSE ps -q brievie)"

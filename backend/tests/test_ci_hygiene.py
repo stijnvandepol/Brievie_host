@@ -44,3 +44,30 @@ def test_gitleaks_binary_is_pinned_by_checksum_and_the_job_stays_read_only() -> 
     assert "contents: read" in body
     assert "pull-requests" not in body
     assert "${{" not in re.sub(r"^\s+\w+: \$\{\{.*\}\}$", "", body, flags=re.M)  # none inside run
+
+
+# --- the published port ---
+
+UP = (ROOT / ".github" / "scripts" / "compose-up.sh").read_text()
+
+
+def test_one_stack_and_one_scan_start_through_the_retrying_wrapper() -> None:
+    for name in ("one-stack", "one-scan"):
+        body = code(job(CI, name))
+        assert ".github/scripts/compose-up.sh" in body, name
+        assert "$COMPOSE up -d" not in body, name
+
+
+def test_the_wrapper_retries_only_a_port_in_use_and_only_a_bounded_number_of_times() -> None:
+    assert "attempts=6" in UP
+    assert "address already in use" in UP
+    assert "$COMPOSE up -d" in UP
+    assert "exit 1" in UP  # any other failure, and the last attempt, fails the step
+    assert (ROOT / ".github" / "scripts" / "compose-up.sh").stat().st_mode & 0o111
+
+
+def test_ci_still_publishes_443_next_to_the_files_own_8443() -> None:
+    override = (ROOT / "deploy" / "brievie" / "ci.override.yml").read_text()
+    compose = (ROOT / "deploy" / "brievie" / "docker-compose.yml").read_text()
+    assert 'ports: ["443:8443"]' in override
+    assert 'ports: ["8443:8443"]' in compose  # S 12.1: the default stays 8443, no HTTP port
