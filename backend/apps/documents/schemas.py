@@ -583,7 +583,8 @@ class MyExportOut(Schema):
     # `mine` (the member's own post) or `all` (an admin's "Alles exporteren").
     scope: str = "mine"
     # Why a `failed` export failed, when known: `too_large` (over the server's limit) or
-    # `not_enough_space` (the disk has no room); empty otherwise.
+    # `not_enough_space` (the disk has no room) or `original_damaged` (an original file does not
+    # read back as it was stored); empty otherwise.
     failure_code: str = ""
 
 

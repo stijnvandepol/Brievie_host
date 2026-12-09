@@ -4950,3 +4950,21 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
+
+## 2026-12: the open export (version 3)
+
+- **The export holds the original file** (integration spec S 6, owner decision B11): `originals/<id>.<pdf|jpg|png>`
+  next to the page photos and the PDF, opened sealed one at a time and checked against
+  `original_sha256`. A file that is gone, cannot be opened or no longer matches fails the whole
+  export with `failure_code` `original_damaged`: an export must not hold a file that is not what
+  was stored. The size estimate adds `original_size`; an export of uploads grows by about half.
+  The LEESMIJ says the BSN is readable in the originals as on the page photos.
+- **A schema ships in every ZIP** (`brievie-export.schema.json`, JSON Schema 2020-12; the same
+  bytes are `apps/documents/export_schema.json` and `docs/api/brievie-export.schema.json`, and a
+  test compares the three). It stays within `type`, `properties`, `required` and `items`, so the
+  test checks a written export with a small walker and no `jsonschema` package is added.
+- **`brievie-index.csv`**: UTF-8 with BOM, `;` between cells, a cell that would start a formula
+  gets a leading `'`. Column names are fixed English identifiers, not translated.
+- **Ids and lists** (`version: 3`, every key of version 2 stays): `label_refs`, a task's `id` and
+  `assigned_to` (a display name), and top-level `labels` and `people`, built only from the letters
+  that are in the export, never from a workspace query.

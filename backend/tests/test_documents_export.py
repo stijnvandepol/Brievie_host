@@ -18,6 +18,7 @@ from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 from tests.documents_support import admin_of, make_person
 from tests.export_support import export_documents, export_json, read_zip, sealed_document
+from tests.export_v3_support import as_objects
 
 TITLE = "Post van Oma"
 
@@ -84,8 +85,8 @@ def test_export_json_names_persons_labels_and_tasks(ws_a: Workspace) -> None:
     archive = read_zip(run_export(ws_a, [document.id]))
 
     data = export_json(archive)
-    # Version 2 (the archive) keeps every key of version 1.
-    assert data["version"] == 2
+    # Versions 2 (the archive) and 3 (the open export) keep every key of version 1.
+    assert data["version"] == 3
     (entry,) = export_documents(archive)
     assert entry["id"] == str(document.id)
     assert entry["status"] == "done"
@@ -97,6 +98,10 @@ def test_export_json_names_persons_labels_and_tasks(ws_a: Workspace) -> None:
     assert str(entry["created_at"]).startswith("20")
     assert entry["persons"] == ["Oma", "Opa"]
     assert entry["labels"] == ["Auto", "Belasting"]
+    (task,) = as_objects(entry["tasks"])
+    # Version 3: its id and who it is given to (nobody).
+    assert UUID(str(task.pop("id")))
+    assert task.pop("assigned_to") == ""
     assert entry["tasks"] == [
         {
             "type": "pay",
