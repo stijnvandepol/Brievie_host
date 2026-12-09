@@ -71,3 +71,22 @@ def test_ci_still_publishes_443_next_to_the_files_own_8443() -> None:
     compose = (ROOT / "deploy" / "brievie" / "docker-compose.yml").read_text()
     assert 'ports: ["443:8443"]' in override
     assert 'ports: ["8443:8443"]' in compose  # S 12.1: the default stays 8443, no HTTP port
+
+
+# --- ZAP ---
+
+
+def test_zap_sql_injection_is_out_of_scope_for_the_sign_in_code_url_only() -> None:
+    rows = [
+        line.split("\t")
+        for line in (ROOT / ".zap" / "rules.tsv").read_text().splitlines()
+        if line and not line.startswith("#")
+    ]
+    rule = [row for row in rows if row[0] == "40018"]
+    assert [row[1] for row in rule] == ["FAIL", "OUTOFSCOPE"]  # still FAIL for every other URL
+    pattern = re.compile(rule[1][2])
+    base = "https://brievie.test"
+    assert pattern.match(f"{base}/api/v1/auth/login/code")
+    assert not pattern.match(f"{base}/api/v1/auth/login")
+    assert not pattern.match(f"{base}/api/v1/auth/login/code/extra")
+    assert not pattern.match(f"{base}/api/v1/documents")

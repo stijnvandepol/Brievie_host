@@ -50,6 +50,14 @@
 10096	IGNORE	Timestamp Disclosure - Unix
 # 10109: only says the page is a single-page app, which is known.
 10109	IGNORE	Modern Web Application
+# 40018 (SQL Injection) stays FAIL everywhere except this one URL: POST /api/v1/auth/login/code
+# answers 401 for a wrong code and 429 once the per-address throttle (10/m, ClientAddressThrottle
+# "second_factor_code") or the lock of the account kicks in. ZAP's boolean-based check reads
+# that change of status between its payloads as a different result and reports an injection;
+# the endpoint takes one code, compared as a string, and builds no SQL from it. It is not
+# injectable (a 429 is the throttle, not the database), and the finding returns at random
+# whenever the scan sends enough requests. Only this URL is out of scope for this rule.
+40018	OUTOFSCOPE	^https://[^/]+/api/v1/auth/login/code(?:\?.*)?$
 # OUTOFSCOPE for the web app's paths (everything but /api), judged on /api only:
 # 10015, 10049: the web app's files are public and meant to be cached (hashed assets
 # for a year, the index revalidated with no-cache). Every /api answer is no-store
