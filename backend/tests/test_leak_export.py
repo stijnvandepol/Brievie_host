@@ -24,7 +24,7 @@ from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Membership
 from tests.documents_support import jpeg
-from tests.export_support import export_json
+from tests.export_support import export_documents
 from tests.export_v3_support import give_original
 from tests.factories import UserFactory
 from tests.visibility_support import Office, as_actor, office, restrict_raw
@@ -178,7 +178,7 @@ def test_scope_all_holds_nothing_of_a_letter_the_admin_may_not_read(
     archive = _export_of(o, o.admin.id, ids, monkeypatch)
 
     text = _everything_in(archive)
-    assert export_json(archive)["labels"]  # the check is not vacuous
+    assert export_documents(archive)  # the check is not vacuous
     for secret in SECRETS:
         assert secret not in text, secret
     assert str(o.letters["private_femke"].id) not in text
