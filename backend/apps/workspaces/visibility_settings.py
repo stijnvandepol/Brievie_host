@@ -53,14 +53,16 @@ from apps.workspaces.visibility_rules import (
     needs_confirmation,
     split_category,
 )
-from apps.workspaces.visibility_sql import viewer_groups_sql, viewer_pairs_sql
+from apps.workspaces.visibility_sql import GRANTED_POST_IDS, viewer_groups_sql, viewer_pairs_sql
 
 # --- the snapshot ---------------------------------------------------------------------
 
 
 def snapshot(workspace: Workspace) -> PolicySnapshot:
     """The workspace's rule of sight now, read as the system: the switches, every member
-    with role, flag, persons and departments, and the names of persons and departments."""
+    with role, flag, persons, departments and the persons who gave them an active grant
+    (asked of the grant arm itself, `visibility_sql.GRANTED_POST_IDS`), and the names of
+    persons and departments."""
     switches_row = Workspace.objects.filter(id=workspace.id).values_list(
         "everyone_sees_all", "departments_enabled", "admins_read_all"
     )[0]
@@ -80,6 +82,11 @@ def snapshot(workspace: Workspace) -> PolicySnapshot:
                 "user_id", "department_id"
             )
         )
+        with connection.cursor() as c:
+            c.execute(GRANTED_POST_IDS)
+            granted: dict[UUID, frozenset[UUID]] = {
+                user_id: frozenset(ids) for user_id, ids in c.fetchall() if ids
+            }
     linked: dict[UUID, set[UUID]] = {}
     managed: dict[UUID, set[UUID]] = {}
     for person_id, kind, user_id, _name, manager_id in persons:
@@ -105,6 +112,7 @@ def snapshot(workspace: Workspace) -> PolicySnapshot:
                 person_ids=frozenset(linked.get(user_id, ())),
                 department_ids=frozenset(member_of.get(user_id, ())),
                 managed_ids=frozenset(managed.get(user_id, ())),
+                granted_ids=granted.get(user_id, frozenset()),
             )
             for user_id, name, role, sorts_post in memberships
         ),
@@ -115,8 +123,10 @@ def snapshot(workspace: Workspace) -> PolicySnapshot:
 
 def fingerprint(policy: PolicySnapshot) -> str:
     """The preview token: a hash of everything a change of sight is computed from (the
-    switches, every member's role, flag, persons and departments; S 4.4 point 2)."""
-    canonical = {
+    switches, every member's role, flag, persons and departments; S 4.4 point 2), and the
+    grants that give sight now (security review of PR #124, M6): a grant given or ended in
+    between outdates a preview. Without any grant the hash is what it was before grants."""
+    canonical: dict[str, object] = {
         "switches": [
             policy.switches.everyone_sees_all,
             policy.switches.departments_enabled,
@@ -133,6 +143,13 @@ def fingerprint(policy: PolicySnapshot) -> str:
             for m in policy.members
         ),
     }
+    granted = sorted(
+        [str(m.user_id), sorted(str(p) for p in m.granted_ids)]
+        for m in policy.members
+        if m.granted_ids
+    )
+    if granted:
+        canonical["granted"] = granted
     return hashlib.sha256(json.dumps(canonical, sort_keys=True).encode()).hexdigest()
 
 
@@ -253,7 +270,7 @@ def _notice_values(category: str, names: PolicySnapshot) -> dict[str, str]:
     values = {"category": kind}
     if kind == "department" and item is not None:
         values["department"] = names.department_names.get(item, "")
-    elif kind == "person" and item is not None:
+    elif kind in ("person", "grant") and item is not None:
         values["person"] = names.person_names.get(item, "")
     return values
 

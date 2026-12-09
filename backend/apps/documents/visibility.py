@@ -29,7 +29,7 @@ from zoneinfo import ZoneInfo
 
 from django.db import DatabaseError, connection, transaction
 from django.db.models import Q, QuerySet
-from django.utils import timezone
+from django.utils import formats, timezone
 from django.utils.translation import gettext as _
 
 from apps.accounts.models import User
@@ -329,7 +329,9 @@ def viewer_reasons(document: Document) -> dict[UUID, list[str]]:
     """Who sees the letter and why ("Wie kan deze brief zien?", S 4.15): every viewer of
     `viewers()`, each with the arms of S 4.1 that hold for them, read as the system. A
     private letter's viewers are its readers: as addressee ("op naam van"), department
-    member, share or emergency access."""
+    member, share or emergency access. A grant (spec 2026-12-09) reads "Mama gaf toegang tot
+    12 januari": the end's day in the Netherlands, in the reader's language."""
+    from apps.people.post_grants import open_ends
     from apps.workspaces.visibility_rules import ADMIN
     from apps.workspaces.visibility_settings import snapshot
 
@@ -348,6 +350,7 @@ def viewer_reasons(document: Document) -> dict[UUID, list[str]]:
     on = set(letter.addressee_ids)
     private = letter.visibility == Document.Visibility.RESTRICTED
     switches = policy.switches
+    ends = open_ends(letter.workspace_id) if any(m.granted_ids & on for m in policy.members) else {}
     unread = not on & policy.covered_ids
     found: dict[UUID, list[str]] = {}
     for member in policy.members:
@@ -373,6 +376,15 @@ def viewer_reasons(document: Document) -> dict[UUID, list[str]]:
             DocumentReader.Reason.DEPARTMENT in readers
         ):
             reasons += [_("afdeling %(department)s") % {"department": d} for d in departments]
+        if not private:
+            for person_id in sorted(
+                on & member.granted_ids, key=lambda p: policy.person_names[p].casefold()
+            ):
+                reasons.append(
+                    _grant_reason(
+                        policy.person_names[person_id], ends.get((member.user_id, person_id))
+                    )
+                )
         if not private and unread and member.user_id in policy.sorter_ids:
             reasons.append(_("verdeelt post"))
         if (
@@ -389,6 +401,15 @@ def viewer_reasons(document: Document) -> dict[UUID, list[str]]:
             reasons.append(_("noodtoegang tot %(time)s") % {"time": until})
         found[member.user_id] = reasons
     return found
+
+
+def _grant_reason(person: str, ends_at: datetime | None) -> str:
+    """ "Mama gaf toegang tot 12 januari", or "Mama gaf toegang" without an end. The day is
+    the end's day in the Netherlands (a day picked in a client ends at its last moment)."""
+    if ends_at is None:
+        return _("%(person)s gaf toegang") % {"person": person}
+    day = formats.date_format(timezone.localtime(ends_at, _REASON_ZONE).date(), "j F")
+    return _("%(person)s gaf toegang tot %(date)s") % {"person": person, "date": day}
 
 
 MakePrivateResult = Literal["made_private", "already_private", "nobody_could_read"]

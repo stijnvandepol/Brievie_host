@@ -253,6 +253,18 @@ def preview_change(
 # --- give, change, end ------------------------------------------------------------------
 
 
+def open_ends(workspace_id: UUID) -> dict[tuple[UUID, UUID], datetime | None]:
+    """(receiver, person) to the end of each open, unpaused grant of the workspace, as the
+    system. For words only ("Mama gaf toegang tot 12 januari"): sight is the arm's alone."""
+    with system_actor():
+        return {
+            (grantee_id, person_id): ends_at
+            for grantee_id, person_id, ends_at in PostGrant.objects.filter(
+                workspace_id=workspace_id, ended_at__isnull=True, suspended_at__isnull=True
+            ).values_list("grantee_id", "person_id", "ends_at")
+        }
+
+
 def active_for(person: Person) -> "models.QuerySet[PostGrant]":
     """The person's grants that give sight now (not ended, not suspended, no end or an end
     after now), as the current actor: the table's policy decides which rows they read."""
