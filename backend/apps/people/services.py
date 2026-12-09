@@ -446,6 +446,9 @@ def delete_person(
                     % {"rule": rule.name},
                 )
         revoke_invitations_for_person(invitations, actor=actor, reason="person_deleted")
+        # Open grants on the person end first, recorded (spec 2026-12-09 S 4.8): the
+        # cascade below takes only ended rows.
+        post_grants.end_for_person(workspace.id, person.id)
         with system_actor():
             person.delete()
         record(
@@ -729,6 +732,10 @@ def _unused(person: Person) -> bool:
     )
 
 
+# What a person's delete may take with it and still count as unused.
+_GONE_WITH_A_PERSON = frozenset({"people.Person", post_grants.CASCADE_LABEL})
+
+
 def _delete_unused(person: Person, *, actor: AuditActor) -> None:
     """Delete a member's own unused person to link them to another one (see `link_member`).
 
@@ -741,13 +748,16 @@ def _delete_unused(person: Person, *, actor: AuditActor) -> None:
     person_id = person.id
     workspace_id = person.workspace_id
     with transaction.atomic(), system_actor():
+        # Grants on it end first, recorded: the cascade takes only ended rows.
+        post_grants.end_for_person(workspace_id, person_id)
         try:
             _total, deleted = person.delete()
         except ProtectedError as exc:
             raise _member_already_linked() from exc
         # Anything deleted with it (a proposal naming the person, committed since the
-        # check) means it was in use after all: undo, and refuse cleanly.
-        if any(count for label, count in deleted.items() if label != "people.Person"):
+        # check) means it was in use after all: undo, and refuse cleanly. Its ended
+        # grants are no use.
+        if any(count for label, count in deleted.items() if label not in _GONE_WITH_A_PERSON):
             raise _member_already_linked()
         if (
             DocumentAddressee.objects.filter(person_id=person_id).exists()

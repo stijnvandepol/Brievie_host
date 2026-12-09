@@ -61,6 +61,10 @@ class GrantPreview:
     token: str
 
 
+# What a person's delete takes with it from this table (the model label), once
+# `end_for_person` ended the rows: ended grants, no use of the person.
+CASCADE_LABEL = PostGrant._meta.label
+
 # --- errors -----------------------------------------------------------------------------
 
 
@@ -300,6 +304,11 @@ def give(
         _receiver(workspace, grantee, actor)
         with system_actor():
             locked = Person.objects.select_for_update(no_key=True).get(id=person.id)
+        # Asked again on the locked row: the person may have been unlinked from the giver
+        # since the check above (re-review of PR #124, N1).
+        if locked.user_id is None or locked.user_id != actor.user_id:
+            raise _forbidden()
+        with system_actor():
             # An open row whose end passed (no job ran yet) gives nothing: close it, so
             # it does not answer "heeft al toegang" (security review of PR #124, M4).
             _end_rows(
@@ -558,3 +567,42 @@ def end_for_link_change(workspace_id: UUID, person_id: UUID, user_id: UUID | Non
             reason=PostGrant.EndReason.PERSON_ACTIVATED,
             actor=AuditActor.system(),
         )
+
+
+def end_for_person(workspace_id: UUID, person_id: UUID) -> int:
+    """The person is about to be deleted, inside that transaction: every open grant on
+    them ends first (`person_deleted`), as the system with an audit row, so the delete's
+    cascade never takes an open grant away unrecorded (spec 2026-12-09 S 4.8). The person
+    is on no letter (only an unused person is deleted), so nobody's assignment rests on it."""
+    with transaction.atomic(), system_actor():
+        return _end_rows(
+            PostGrant.objects.filter(workspace_id=workspace_id, person_id=person_id),
+            reason=PostGrant.EndReason.PERSON_DELETED,
+            actor=AuditActor.system(),
+        )
+
+
+def record_ended(now: datetime) -> int:
+    """The bookkeeping of ended grants (spec 2026-12-09 S 4.8, plan Task 8), as the system:
+    per workspace, in its own short transaction, every open grant whose end lies at or
+    before `now` is ended (`expired`, one audit row each), the receiver's assignments on
+    letters they no longer read are released and the receiver's running exports end.
+    Never decides sight: the arm closed each grant the second its end passed. Idempotent:
+    an ended grant is not seen again. The number ended."""
+    from apps.documents.member_export import remove_member_exports
+    from apps.workspaces.context import SYSTEM, workspace_context
+
+    ended = 0
+    for workspace_id in Workspace.objects.order_by("id").values_list("id", flat=True):
+        with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
+            due = PostGrant.objects.filter(
+                workspace_id=workspace_id, ended_at__isnull=True, ends_at__lte=now
+            )
+            receivers = sorted(set(due.values_list("grantee_id", flat=True)), key=str)
+            if not receivers:
+                continue
+            ended += _end_rows(due, reason=PostGrant.EndReason.EXPIRED, actor=AuditActor.system())
+            release_unseeing_assignees(workspace_id=workspace_id)
+            for user_id in receivers:
+                remove_member_exports(workspace_id, user_id)
+    return ended
