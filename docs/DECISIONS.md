@@ -4950,3 +4950,37 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
+
+## 2026-12: the in/out layer, slice 3 (outbound base)
+
+Export-integration spec S 5, plan Task 3. No endpoint, no screen: the guard, the consent and
+delivery tables, the `deliver` job skeleton and the `courier` process.
+
+- **httpcore becomes a direct import, pinned `>=1.0.9,<1.1`.** It was already installed (httpx
+  depends on it). `apps.common.outbound` drives `httpcore.ConnectionPool` with its own
+  `NetworkBackend` (`PinnedBackend`) instead of httpx: httpx 0.28's `HTTPTransport` takes no
+  network backend, and swapping its private `_pool` would break silently on an update.
+  httpcore reads no proxy variable from the environment (httpx's `trust_env` does), so a
+  `HTTPS_PROXY` cannot send a call past the judge. The pin keeps the minor version the CI job
+  `outbound-pin` proved; a new minor is a new proof.
+- **The pin, proven first.** `PinnedBackend.connect_tcp` dials the judged address for the one
+  judged origin (name and port) and refuses any other origin and any unix socket; httpcore
+  starts TLS on that connection with the origin's name as `server_hostname`, so SNI and the
+  certificate check use the name. `outbound-pin` proves it on a runner: the name resolves to
+  an unroutable decoy (192.0.2.10 in /etc/hosts), the server on 127.0.0.1 sees SNI and Host
+  with the name, the same server with a certificate for another name fails, the system bundle
+  does not trust the throwaway CA, a 302 is not followed, a 1 MiB answer is cut at 64 KiB and a
+  server that drips a byte every half second ends at the call's deadline. The fallback of
+  S 5.2 (a socket of our own) was not needed.
+- **One deadline for the whole call.** httpcore's timeouts are per read or write; each read and
+  write of a pinned connection gets the time left until the call's end (60 s), so a dripping
+  receiver cannot hold a `courier` slot.
+- **`judge_address` allows only what is global or one of the private ranges** (10/8,
+  172.16/12, 192.168/16, CGNAT 100.64/10, fc00::/7); everything else that is not globally
+  routable is refused, besides the named refusals of S 5.2. 6to4 and Teredo addresses are
+  refused whole (they tunnel to an IPv4 address the judge cannot see); IPv4-mapped and NAT64
+  (64:ff9b::/96) addresses are judged as the IPv4 address inside. A scoped IPv6 answer is
+  refused. When the container's own addresses cannot be read (`/proc/net`), every call is
+  refused (fail closed).
+- **A 4xx other than 401, 403, 413 and 429 is `rejected`**, a failure code the spec's list
+  lacks; it gives up at once.

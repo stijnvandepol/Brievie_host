@@ -322,6 +322,33 @@ jobs:
           python tools/ocr-gate/make_letters.py "$RUNNER_TEMP/letters"
           python tools/ocr-gate/measure.py "$RUNNER_TEMP/letters" tools/ocr-gate/letters.json
 
+  # The gate of the outbound layer (export-integration plan Task 3, spec S 5.2): the pinned
+  # client dials the judged address while TLS keeps the name (SNI) and verifies the
+  # certificate against it, follows no redirect, reads at most 64 KiB and stops a dripping
+  # answer at its deadline. The name points at an unroutable decoy in /etc/hosts, so a
+  # second lookup would reach nothing. If this fails, the pin is not weakened.
+  outbound-pin:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.8"
+      - run: uv sync --frozen
+      - name: The test name resolves to a decoy only
+        run: echo "192.0.2.10 pin.brievie.test" | sudo tee -a /etc/hosts
+      - name: The pinned transport keeps and verifies the name
+        env:
+          PIN_DECOY: 192.0.2.10
+        run: uv run python ../.github/scripts/outbound-pin.py
+
   # The dependency audits alone, for the scheduled and manual runs: the lock files stay
   # the same, the advisories do not. On pull requests and pushes the same commands run
   # inside `backend` and `web`, which are the required checks.
