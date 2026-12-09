@@ -5,6 +5,7 @@ from datetime import date, datetime, timedelta
 
 import pytest
 from django.test import Client
+from django.utils import timezone
 
 from apps.accounts.models import User
 from apps.tasks import services
@@ -96,13 +97,15 @@ def test_a_snoozed_task_is_not_in_the_heads_up_even_when_listed() -> None:
 
 def test_a_done_task_has_no_heads_up() -> None:
     h = household()
-    letter_with_tasks(
-        h.workspace,
-        [T(type="pay", deadline=TODAY, status="done")],
-        on=[h.persons["Anne"]],
+    _, (task,) = letter_with_tasks(
+        h.workspace, [T(type="pay", deadline=TODAY)], on=[h.persons["Anne"]]
     )
+    with as_actor(h.workspace, SYSTEM):
+        Task.objects.filter(id=task.id).update(
+            status=Task.Status.DONE, completed_at=timezone.now(), completed_by=h.anne
+        )
     result = mine(h.workspace, h.anne, status="done")
-    assert result.items
+    assert [item.task.id for item in result.items] == [task.id]
     assert not any(item.alert_due for item in result.items)
 
 
