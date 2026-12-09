@@ -1167,14 +1167,28 @@ msgstr "Bewaakte map"
 msgid "Bewaar deze herstelcodes op papier of in je wachtwoordmanager. Elke code werkt één keer. Je ziet ze maar één keer."
 msgstr "Bewaar deze herstelcodes op papier of in je wachtwoordmanager. Elke code werkt één keer. Je ziet ze maar één keer."
 
+#: src/components/action-card.tsx
+msgid "bewaartermijn van deze werkruimte"
+msgstr "bewaartermijn van deze werkruimte"
+
+#: src/components/action-card.tsx
+msgid "bewaartermijn van een label"
+msgstr "bewaartermijn van een label"
+
 #: src/routes/document.tsx
 msgid "Bewaren"
 msgstr "Bewaren"
 
+#: src/components/action-card.tsx
 #: src/components/document-details-form.tsx
 #: src/components/upload-documents.tsx
 msgid "Bewaren tot"
 msgstr "Bewaren tot"
+
+#. placeholder {0}: formatLetterDate(retainUntil)
+#: src/components/action-card.tsx
+msgid "Bewaren tot {0}"
+msgstr "Bewaren tot {0}"
 
 #. placeholder {0}: formatLetterDate(letter.retain_until)
 #: src/routes/trash.tsx
@@ -1287,6 +1301,7 @@ msgstr "Brief {position}"
 msgid "Brief aan iemand anders geven?"
 msgstr "Brief aan iemand anders geven?"
 
+#: src/components/action-card.tsx
 #: src/routes/document.tsx
 msgid "Brief afhandelen"
 msgstr "Brief afhandelen"
@@ -1548,6 +1563,10 @@ msgstr "Contract"
 #: src/routes/inbox.tsx
 msgid "Controleer deze brief in de app."
 msgstr "Controleer deze brief in de app."
+
+#: src/components/action-card.tsx
+msgid "Controleer of het klopt."
+msgstr "Controleer of het klopt."
 
 #: src/components/document-table.tsx
 #: src/routes/inbox.tsx
@@ -4634,6 +4653,10 @@ msgstr "Soort taak"
 msgid "Staat bij AI 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
 msgstr "Staat bij AI 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
 
+#: src/components/task-list.tsx
+msgid "Staat in de brief"
+msgstr "Staat in de brief"
+
 #: src/routes/scan-folder.tsx
 msgid "Stand"
 msgstr "Stand"
@@ -4711,6 +4734,7 @@ msgstr "Taal van Brievie"
 msgid "Taal van de samenvatting en de taken die AI maakt"
 msgstr "Taal van de samenvatting en de taken die AI maakt"
 
+#: src/components/action-card.tsx
 #: src/routes/document.tsx
 #: src/routes/duplicate.tsx
 #: src/routes/tasks.tsx
@@ -5015,6 +5039,14 @@ msgstr "Uitgesteld tot {snoozeDay}"
 #: src/routes/rule-editor.tsx
 msgid "Uitkomst van de test"
 msgstr "Uitkomst van de test"
+
+#: src/components/action-card.tsx
+msgid "Uitleg"
+msgstr "Uitleg"
+
+#: src/components/action-card.tsx
+msgid "Uitleg door AI"
+msgstr "Uitleg door AI"
 
 #: src/routes/server-external-access.tsx
 msgid "Uitleg en voorbeelden op de website"
@@ -5364,6 +5396,10 @@ msgstr "Waar je bent ingelogd, je wachtwoord, tweestapsverificatie en de taal va
 msgid "Waar moet een brief aan voldoen? De tekst zoekt in de hele brief: ook een brief die het woord alleen noemt, past. De afzender en het soort post zijn preciezer; die zijn bekend als de AI de brief heeft gelezen, of zodra jij hem bevestigt."
 msgstr "Waar moet een brief aan voldoen? De tekst zoekt in de hele brief: ook een brief die het woord alleen noemt, past. De afzender en het soort post zijn preciezer; die zijn bekend als de AI de brief heeft gelezen, of zodra jij hem bevestigt."
 
+#: src/components/task-list.tsx
+msgid "Waar staat dit?"
+msgstr "Waar staat dit?"
+
 #: src/routes/rule-editor.tsx
 msgid "Waarde"
 msgstr "Waarde"
@@ -5455,6 +5491,10 @@ msgstr "Wat er gebeurt met een brief die past: een label erop, of op naam van ee
 #: src/routes/tasks.tsx
 msgid "Wat je met je post moet doen, op datum. Je hoeft de brief er niet voor te openen."
 msgstr "Wat je met je post moet doen, op datum. Je hoeft de brief er niet voor te openen."
+
+#: src/components/action-card.tsx
+msgid "Wat moet je doen?"
+msgstr "Wat moet je doen?"
 
 #: src/routes/setup-summary.tsx
 msgid "Wat nu?"
@@ -5697,6 +5737,14 @@ msgstr "Zelf controleren"
 #: src/routes/document.tsx
 msgid "Zelf controleren?"
 msgstr "Zelf controleren?"
+
+#: src/components/action-card.tsx
+msgid "zelf ingevuld"
+msgstr "zelf ingevuld"
+
+#: src/components/task-list.tsx
+msgid "Zelf ingevuld"
+msgstr "Zelf ingevuld"
 
 #: src/routes/my-post.tsx
 msgid "Zet Alleen ongelezen uit om al je post te zien."

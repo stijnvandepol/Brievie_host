@@ -3431,6 +3431,11 @@ export interface components {
              * Format: date
              */
             retain_until?: string | null;
+            /**
+             * Retain Until Source
+             * @default
+             */
+            retain_until_source: string;
             /** Sender */
             sender: string;
             /** Shared User Ids */

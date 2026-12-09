@@ -1283,6 +1283,11 @@
               "null"
             ]
           },
+          "retain_until_source": {
+            "default": "",
+            "title": "Retain Until Source",
+            "type": "string"
+          },
           "sender": {
             "title": "Sender",
             "type": "string"

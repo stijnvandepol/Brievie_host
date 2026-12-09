@@ -2483,6 +2483,76 @@ input[type="checkbox"]:checked:disabled {
   text-decoration: line-through;
 }
 
+.task-list li > .task-source {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: baseline;
+  gap: var(--s-xs) var(--s-s);
+  padding-left: 24px;
+}
+
+.task-source-button {
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--brand-fg1);
+  text-decoration: underline;
+  cursor: pointer;
+}
+
+.task-source-quote {
+  flex-basis: 100%;
+  margin: 0;
+  padding-left: var(--s-s);
+  border-left: 2px solid var(--neutral-stroke2);
+  overflow-wrap: anywhere;
+}
+
+/* The card "Wat moet je doen?": blocks stack, long words and the largest text size wrap. */
+.action-card-block {
+  padding: var(--s-m) var(--s-l);
+  overflow-wrap: anywhere;
+}
+
+.action-card-block + .action-card-block {
+  border-top: 1px solid var(--neutral-stroke3);
+}
+
+.action-card-block h3 {
+  margin: 0 0 var(--s-xs);
+  font-size: var(--body-size);
+  font-weight: var(--weight-semibold);
+}
+
+.action-card-block > p {
+  margin: 0;
+}
+
+.action-card-block > .action-card-ai {
+  margin-top: var(--s-xs);
+}
+
+.action-card-block .task-list,
+.action-card-block .panel-note {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.action-card-heading-row {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-s);
+}
+
+.action-card-ai {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-s);
+}
+
 .suggestion-list {
   display: flex;
   flex-direction: column;

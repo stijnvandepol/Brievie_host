@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { useId, useState } from "react";
 import { ApiFailure, api } from "../api/client";
 import type { components } from "../api/schema";
 import { dateFormat } from "../format";
@@ -29,6 +30,45 @@ function useTick(workspaceId: string) {
     onSettled: () =>
       queryClient.invalidateQueries({ queryKey: ["workspaces", workspaceId, "documents"] }),
   });
+}
+
+/**
+ * Where a task's date comes from, in words (never by colour): "Staat in de brief" with a
+ * "Waar staat dit?" button that shows the letter's own words, or "Zelf ingevuld". Nothing for
+ * a task without a date or from another source.
+ */
+function DateSource({ task }: { task: Task }) {
+  const quoteId = useId();
+  const [open, setOpen] = useState(false);
+  if (!task.deadline) return null;
+  if (task.deadline_source === "manual") {
+    return <span className="muted small">{t`Zelf ingevuld`}</span>;
+  }
+  if (task.deadline_source !== "in_document") return null;
+  const quote = task.deadline_quote;
+  return (
+    <span className="task-source">
+      <span className="muted small">{t`Staat in de brief`}</span>
+      {quote ? (
+        <>
+          <button
+            type="button"
+            className="task-source-button small"
+            aria-expanded={open}
+            aria-controls={quoteId}
+            onClick={() => setOpen((was) => !was)}
+          >
+            {t`Waar staat dit?`}
+          </button>
+          {open ? (
+            <blockquote id={quoteId} className="task-source-quote small">
+              {quote}
+            </blockquote>
+          ) : null}
+        </>
+      ) : null}
+    </span>
+  );
 }
 
 /** The tasks of one document, each with a checkbox named after its description; a task the
@@ -74,6 +114,7 @@ export function TaskList({
                   {t`Uiterlijk ${formatLetterDate(task.deadline)}`}
                 </span>
               ) : null}
+              {done ? null : <DateSource task={task} />}
               {task.amount ? (
                 <span className="muted small task-amount">{amountText(task.amount)}</span>
               ) : null}
