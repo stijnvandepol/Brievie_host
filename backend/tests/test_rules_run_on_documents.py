@@ -28,9 +28,9 @@ def client_a(client: Client, ws_a: Workspace) -> Client:
     return client
 
 
-def auto_label(workspace: Workspace) -> Label:
+def auto_label(workspace: Workspace, key: str = "auto") -> Label:
     with workspace_context(workspace.id, actor=SYSTEM):
-        return Label.objects.get(workspace=workspace, system_key="auto")
+        return Label.objects.get(workspace=workspace, system_key=key)
 
 
 def apk_rule(workspace: Workspace, *, active: bool = True) -> Rule:
@@ -145,7 +145,7 @@ def test_unknown_rule_is_404(client_a: Client, ws_a: Workspace) -> None:
 def test_a_rule_of_another_workspace_is_404(
     client_a: Client, ws_a: Workspace, ws_b: Workspace
 ) -> None:
-    stranger = apk_rule(ws_b)
+    stranger = make_rule(ws_b, text_word("APK"), actions=[add_label(auto_label(ws_b, "bank"))])
 
     r = post_json(client_a, url(ws_a, stranger), {"document_ids": [str(uuid.uuid4())]})
 
