@@ -227,6 +227,7 @@ the request that creates the workspace and keep that name.
 | samenvatting | summary | |
 | voorstel | suggestion | negeren: dismiss. |
 | regel | rule | Automatisering: Automation. |
+| Toepassen op N gekozen brieven | Apply to N chosen letters | The ticks on a rule's test result. |
 | startset | starter set | |
 | Automatisch toepassen | Apply automatically | |
 | Automatisch verwerken (autopilot) | Autopilot | "Confirm letters automatically", "File letters under persons and labels automatically". |

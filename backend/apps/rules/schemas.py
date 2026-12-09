@@ -102,6 +102,12 @@ class RuleRunStartedOut(Schema):
     queued: bool
 
 
+class RuleRunOnDocumentsIn(InputSchema):
+    # The letters to apply the rule to, 1 to 500 (more: 422 `too_many_documents`, checked
+    # by the service). An id the starter may not see is skipped, not an error.
+    document_ids: list[UUID]
+
+
 class RuleTemplateConditionOut(Schema):
     # As RuleConditionSchema.
     field: str

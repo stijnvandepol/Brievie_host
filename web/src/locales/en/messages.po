@@ -68,6 +68,11 @@ msgstr "{0, plural, one {Not opened yet (# day or more)} other {Not opened yet (
 msgid "{0, plural, one {Serveradres} other {Serveradressen}}"
 msgstr "{0, plural, one {Server address} other {Server addresses}}"
 
+#. placeholder {0}: chosen.size
+#: src/routes/rule-editor.tsx
+msgid "{0, plural, one {Toepassen op # gekozen brief} other {Toepassen op # gekozen brieven}}"
+msgstr "{0, plural, one {Apply to # chosen letter} other {Apply to # chosen letters}}"
+
 #. placeholder {0}: person.name
 #: src/components/assign-dialog.tsx
 msgid "{0} (jij)"
@@ -3158,6 +3163,10 @@ msgstr "Choose another value in a filter, or set it to All."
 msgid "Kies bij elke voorwaarde en actie een label of persoon."
 msgstr "Choose a label or person for each condition and action."
 
+#: src/routes/rule-editor.tsx
+msgid "Kies brief van {sender}"
+msgstr "Choose letter from {sender}"
+
 #: src/routes/settings.tsx
 msgid "Kies een aantal dagen van 1 tot {most}."
 msgstr "Choose a number of days from 1 to {most}."
@@ -3979,6 +3988,7 @@ msgstr "Unknown"
 
 #: src/components/document-table.tsx
 #: src/routes/document.tsx
+#: src/routes/rule-editor.tsx
 #: src/routes/trash.tsx
 msgid "Onbekende afzender"
 msgstr "Unknown sender"
@@ -4540,6 +4550,10 @@ msgstr "Session"
 #: src/routes/sessions.tsx
 msgid "Sessies"
 msgstr "Sessions"
+
+#: src/routes/rule-editor.tsx
+msgid "Sla de regel op en zet hem aan om hem op gekozen brieven toe te passen."
+msgstr "Save the rule and switch it on to apply it to chosen letters."
 
 #: src/components/upload-documents.tsx
 msgid "Sleep PDF's of foto's hierheen."
