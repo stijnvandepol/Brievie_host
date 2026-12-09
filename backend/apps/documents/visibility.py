@@ -921,15 +921,24 @@ _EMERGENCY: Final = ("emergency",)
 
 def _condition_for(*, my_ids_function: str, excluded: tuple[str, ...]) -> str:
     """The policy's own condition for the user `u.uid`, with another "my post" function and
-    without some reader rows (`visibility_sql.document_condition`). Fixed fragments only."""
-    return document_condition(
-        user="u.uid",
-        sees_all="public.brievie_sees_all_post(u.uid)",
-        my_ids=f"public.{my_ids_function}(u.uid)",
-        sorts="public.brievie_actor_sorts_post(u.uid)",
-        covered="public.brievie_covered_post_ids()",
-        table="d",
-        reader_reasons_excluded=excluded,
+    without some reader rows (`visibility_sql.document_condition`). Fixed fragments only.
+
+    Wrapped in `COALESCE(..., false)`: the condition can be NULL (a letter not `done`
+    without a scanner makes the scanner arm NULL), and a policy reads NULL as "not
+    seen". Unwrapped, `NOT (NULL)` stays NULL and a combined question would answer
+    nothing where it must answer "yes, only through a grant"."""
+    return (
+        "COALESCE(("
+        + document_condition(
+            user="u.uid",
+            sees_all="public.brievie_sees_all_post(u.uid)",
+            my_ids=f"public.{my_ids_function}(u.uid)",
+            sorts="public.brievie_actor_sorts_post(u.uid)",
+            covered="public.brievie_covered_post_ids()",
+            table="d",
+            reader_reasons_excluded=excluded,
+        )
+        + "), false)"
     )
 
 

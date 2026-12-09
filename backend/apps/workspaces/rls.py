@@ -214,7 +214,7 @@ POST_GRANT_READ_CONDITION: Final = (
 
 def post_grant_policies() -> migrations.RunSQL:
     """`people_postgrant`: read by `POST_GRANT_READ_CONDITION`, written by the system only
-    (the service enters `system_actor()` after its own authorisation)."""
+    (the service acts as the system after its own authorisation)."""
     table = '"people_postgrant"'
     return migrations.RunSQL(
         sql=[

@@ -346,3 +346,21 @@ def test_unknown_id_still_404() -> None:
     ids = _ids(o, o.letters["own_piet"])
     response = DOCUMENT_OPERATION_CASES["trashDocument"](_client(o.hr), ids, uuid.uuid4())
     assert response.status_code == 404
+
+
+@pytest.mark.parametrize("status", ["processing", "needs_review", "failed"])
+def test_only_through_grant_on_a_letter_not_done(status: str) -> None:
+    """A letter not `done` without a scanner makes the scanner arm NULL (SQL's third
+    value): the answer is still "only through a grant", never NULL read as no."""
+    o = _hans_looks_along()
+    letter = o.letters["own_piet"]
+    with as_actor(o.workspace, SYSTEM):
+        Document.objects.filter(id=letter.id).update(status=status, scanned_by=None)
+    with as_actor(o.workspace, o.hr.id):
+        document = Document.objects.get(id=letter.id)
+        assert visibility.only_through_grant(document)
+        assert not visibility.can_edit(document, o.hr)
+    with as_actor(o.workspace, o.plain.id):
+        document = Document.objects.get(id=letter.id)
+        assert not visibility.only_through_grant(document)
+        assert visibility.can_edit(document, o.plain)

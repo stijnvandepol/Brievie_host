@@ -329,13 +329,16 @@ def test_other_member_404_grant_not_found() -> None:
     assert _code(caught) == (404, "grant_not_found")
 
 
-def test_end_releases_assignees() -> None:
+@pytest.mark.parametrize("who", ["person", "grantee", "admin"])
+def test_end_releases_assignees(who: str) -> None:
+    """Whoever ends it, the release runs as the system: also the receiver or an admin who
+    no longer sees the letter themselves (A off) leave no assignment behind."""
     o = office()
     grant = _piet_gives_hans(o)
     with as_actor(o.workspace, SYSTEM):
         task = Task.objects.get(document=o.letters["own_piet"])
         Task.objects.filter(id=task.id).update(assigned_to=o.hr, assigned_by=o.plain)
-    _end(o, grant, o.plain)
+    _end(o, grant, {"person": o.plain, "grantee": o.hr, "admin": o.admin}[who])
     with as_actor(o.workspace, SYSTEM):
         assert Task.objects.get(id=task.id).assigned_to_id is None
 

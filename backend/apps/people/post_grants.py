@@ -287,7 +287,7 @@ def give(
         _giver_person(workspace, person, actor)
         _receiver(workspace, grantee, actor)
         with system_actor():
-            locked = Person.objects.select_for_update().get(id=person.id)
+            locked = Person.objects.select_for_update(no_key=True).get(id=person.id)
             if PostGrant.objects.filter(
                 person=locked, grantee=grantee, ended_at__isnull=True
             ).exists():
