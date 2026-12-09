@@ -192,15 +192,28 @@ letter by the switches keeps their own rights on it; a hulp with `see` cannot ch
 they scanned themselves once it is done. The role still caps: a `viewer` with a `handle`
 grant can only read (the role was the admin's choice).
 
-**Enforcement in one place.** `visibility.can_edit(document, user)` gains one condition:
-the user may edit when they see the letter **without** grants of level `see`. That is asked
-in SQL, in one query: the policy condition with `my_ids` replaced by
-`brievie_my_post_ids(uid, include_see_grants => false)` (a parameter with a default, so the
-policy and every caller stay as they are). The savepoint trick that `_sees_without_emergency`
-uses does not work for a live SQL arm; this does, and it fails closed (an error answers
-`false`). `require_editable` answers 403 `grant_read_only` ("Je mag deze brief alleen
-bekijken."). The list of never-allowed actions is enforced by the same gate plus the endpoint
-gate of 4.7 for whole operations.
+**Enforcement: two questions, both in SQL.** The savepoint trick that
+`_sees_without_emergency` uses (delete the rows, ask, roll back) does not work for a live SQL
+arm, so each question is the policy's own `document_condition` rendered with other
+fragments, in one query, failing closed (an error answers "no"):
+
+1. **May edit** (`visibility.can_edit`, `require_editable`): the condition with `my_ids` :=
+   `brievie_handle_post_ids(uid)` (own, managed, departments and `handle` grants; no `see`
+   grants) and the reader arm without reasons `grant_see` and `emergency`. A `see` grant
+   that includes private post gives `grant_see` reader rows, so it never makes a private
+   letter editable. 403 `grant_read_only` ("Je mag deze brief alleen bekijken.").
+2. **Sees it only through someone's grant** (`visibility.only_through_grant`, like
+   `only_through_emergency`): true when the full condition holds but the condition with
+   `my_ids` := `brievie_own_post_ids(uid)` (no grants at all) and the reader arm without
+   `grant_see`, `grant_handle` and `emergency` does not. Every never-action of the table
+   checks it: "Delen met" (also with oneself), private or public, addressees, trash and
+   purge, AI retry, and the export's choice of letters. 403 `grant_not_allowed` ("Dit mag je
+   niet doen met toegang van een ander."). This is what stops a **full member** with a
+   `handle` grant (a vervanger) from sharing a colleague's letter with themselves and keeping
+   it after the end date; the endpoint gate of 4.7 covers only a hulp.
+
+A share with a hulp gives `see` only: a hulp never edits a letter that was shared rather than
+granted (a share row of a hulp counts as `grant_see` for question 1).
 
 ### 4.4 "Namens"
 
@@ -236,14 +249,19 @@ paying through a QR code; both on the wish list). B3.
 - **Nobody** grants to themselves (409 `cannot_grant_self`), grants on a department, or grants
   further what they received.
 
-**Care post of a person without an account.** With "Zorg is privé" on, a Zorg letter of a
-person whose readers are gone stays non-private (`private_skipped`, M 4 row 3), so an
-admin-made grant shows it. That is what a mantelzorger needs and what a bewindvoerder should
-not see. The grant dialog says it when the person has such letters ("Anne ziet ook zorgpost
-van Mama, omdat niemand anders die privé leest."). B7.
+**Care post of a person without an account.** With "Zorg is privé" on, `make_private`
+keeps the scanner and the current user as readers (`visibility.make_private`, the scanner
+gets a share). So a Zorg letter of Mama that the regelaar scanned **is** private, read by the
+regelaar; only a letter nobody can read (no scanner, no account: the scan folder) stays
+non-private (`private_skipped`). An admin-made grant therefore does **not** show Mama's care
+letters to a hulp: what a bewindvoerder should not see, but also what a mantelzorger may need.
+The way for a mantelzorger is a share per letter with an end date (4.6) by the regelaar, or
+B7. The grant dialog says it ("Zorgpost van Mama is privé; die ziet Anne niet. Deel een
+zorgbrief los als dat nodig is.").
 
 **Private letters** are seen only through reader rows (S 4.9.3). A grant with private post
-gives reader rows with reason `grant` and `expires_at = ends_at`, written by `recompute()`.
+gives reader rows with reason `grant_see` or `grant_handle` (the grant's level) and
+`expires_at = ends_at`, written by `recompute()`.
 `recompute` must therefore compare `(user, reason, expires_at)` and update an end date that
 moved; today it compares `(user, reason)` only.
 
@@ -318,7 +336,7 @@ workspace switch.
 | `Invitation.as_helper` | bool, default false | accepting makes `is_helper` true; the role must be `member` or `viewer` |
 | `Invitation.grant_person`, `grant_level`, `grant_ends_at` | nullable | only for an admin-made grant on a person without an account: accepting creates the grant in the same transaction |
 | `DocumentShare.expires_at` | nullable | 4.6 |
-| `DocumentReader.Reason.GRANT` | new value | private letters of a grant with `includes_private`; `expires_at` from the grant |
+| `DocumentReader.Reason.GRANT_SEE`, `GRANT_HANDLE` | new values | private letters of a grant with `includes_private`, by its level; `expires_at` from the grant |
 | `DocumentEvent.on_behalf_of`, `on_behalf_of_name` | nullable FK, text | 4.4 |
 | `DocumentEvent.Kind.SHARE_EXPIRED` | new value | 4.6 |
 
@@ -326,17 +344,21 @@ workspace switch.
 person's `user_id = actor`; or the actor is admin of the workspace. A hulp sees only their own
 rows.
 
-**SQL.** `brievie_my_post_ids(uid uuid, include_see_grants boolean DEFAULT true)` gains:
+**SQL.** `brievie_my_post_ids(uid uuid)` keeps its signature (the policies call it; a
+`CREATE OR REPLACE` with another parameter list would make a second overload, and the helpers
+are never dropped). Only its body changes, gaining:
 
 ```sql
 UNION ALL
 SELECT g.person_id FROM public.people_postgrant g
  WHERE g.grantee_id = uid AND g.ended_at IS NULL AND g.suspended_at IS NULL
    AND (g.ends_at IS NULL OR g.ends_at > pg_catalog.now())
-   AND (include_see_grants OR g.level = 'handle')
 ```
 
-and `brievie_sees_all_post(uid)` / `brievie_actor_sorts_post(uid)` gain `AND NOT m.is_helper`.
+Two **new** functions with the same attributes answer the questions of 4.3:
+`brievie_own_post_ids(uid)` (the body as it is today, without grants) and
+`brievie_handle_post_ids(uid)` (today's body plus the arm above with `AND g.level = 'handle'`).
+Neither is used by a policy. And `brievie_sees_all_post(uid)` / `brievie_actor_sorts_post(uid)` gain `AND NOT m.is_helper`.
 One migration replaces the functions in place, freezing the 0009 text for its own migration
 (as 0009 did for 0007). The functions are `SECURITY INVOKER`: run for the actor (the policy,
 `member_filter`, `can_edit`) they read `people_postgrant` under its own policy, which lets the
@@ -349,7 +371,10 @@ for that transaction's next statement in a new one. Accepted; requests are short
 SQL): `visibility_rules.MemberFacts` (`granted_ids`, `is_helper`), `expected_sight`, `diff`
 and `sight_categories` (category `grant:<person>`), `viewer_reasons` ("Mama gaf toegang tot 12
 januari"), `policy_text.describe`, `tests/test_task_release_callers.py` (the grant service and
-the job are narrowing writers), the `visibility-perf` CI job (one more arm per user).
+the job are narrowing writers), the `visibility-perf` CI job (one more arm per user), and
+`member_document_ids` / `admin_document_ids` (grant reader reasons are not "own"; an admin's
+export leaves out grant-only letters). `workspace_member` is the only caller of
+`enter_workspace_for_transaction`, so the hulp gate of 4.7 has no side entrance.
 
 ## 6. API (additive, `/api/v1`)
 
@@ -364,16 +389,17 @@ Every operation has a typed schema and a camelCase `operation_id`; every error i
 | `updatePostGrant` | PATCH `.../post-grants/{grant_id}` | session | shorten the end or lower the level without confirmation; a longer end or a higher level needs the preview again |
 | `endPostGrant` | POST `.../post-grants/{grant_id}/end` | session or device | by the person, the receiver, an admin |
 | `createInvitation` | existing | session | gains `as_helper: bool = False`, `grant_person_id: str | None = None`, `grant_level: str = ""`, `grant_ends_at: datetime | None = None` |
-| `setDocumentShares` | existing | session or device | gains `ends_at: datetime | None = None` for the shares it adds |
+| `setDocumentVisibility` | existing (`DocumentVisibilityIn.shared_user_ids`) | session or device | gains `share_ends_at: datetime | None = None` for the shares it adds |
 | `WorkspaceOut` | existing | | gains `is_helper: bool = False` |
 | `DocumentEventOut` | existing | | gains `on_behalf_of_name: str = ""` |
-| `MyTaskOut`, `TaskOut` | existing | | gain `through_grant: bool = False` (8.3) |
+| `TaskItemOut` (in `MyTasksOut`), `TaskOut` | existing | | gain `through_grant: bool = False` (8.3) |
 
 Grant changes are `session_auth`: a device token gets 401, like every operation that
 administers sight. Ending works from a device too (taking access away must be easy).
 
 **Errors** (new): `grant_not_found` 404 (also for a grant the caller may not see),
-`helper_not_allowed` 403 / 409, `grant_read_only` 403, `grant_end_required` 422,
+`helper_not_allowed` 403 / 409, `grant_read_only` 403, `grant_not_allowed` 403,
+`grant_exists` 409, `grant_end_required` 422,
 `grant_too_long` 422, `grant_private_needs_person` 409, `grant_person_has_account` 409 (admin
 for an active person), `grant_on_department` 409, `share_end_required` 422, `share_not_yours`
 403. Existing: `cannot_grant_self`, `confirmation_required`, `preview_outdated`,
@@ -459,14 +485,15 @@ named come first.
 | **A revoked hulp's cached data on the phone** | The device token stays valid (the account is not removed), but every letter answers 404 and every list leaves it out; 8.3 makes the app delete what it holds; nothing reached the calendar or widget; pages were in memory. Removing the hulp as member revokes nothing on the device but closes the workspace (404 `workspace_not_found`). | What the hulp saw, photographed or wrote down. Said in the dialog: "Wat Anne al gezien heeft, weet ze." |
 | **A bewindvoerder seeing private mail** | Private letters are only in a grant when the person ticks it, signed in, with the password typed again. An admin can never include them; "Beheerd door" (which does include them) is refused for a hulp. The hulp is never in arm 1, so "Iedereen ziet alle post" at home does not reach them. | Care letters of a person without an account are not private (4.5, B7): the dialog names them. |
 | **Audit gaps** | Every start, change and end is an audit row, including the job's end (`expired`) and the cascades (`member_removed` from `forget_member`, `person_deleted` before the delete, `person_activated`). A notice to both sides for each. | Reads are not audited per letter; the person sees "laatst geopend". |
-| A hulp passing access on | `can_edit` plus the endpoint gate: no share, no private/public, no export, no grant, no addressee change. Default deny for new endpoints. | |
+| A hulp passing access on | `can_edit`, `only_through_grant` and the endpoint gate: no share, no private/public, no export, no grant, no addressee change. Default deny for new endpoints. | |
+| **A vervanger who shares a colleague's letter with themselves** to keep it after the end date (or makes it public, moves it to their own name, trashes it) | `only_through_grant` refuses every never-action for anyone who sees the letter only through a grant, full member or hulp (4.3). | |
 | A member sharing family post with an outsider | A share with a hulp only by an addressee, a manager, or an admin for a person without account, always with an end date (4.6). | A member can still show a letter on a screen. |
 | An admin reading someone's post through a grant to themselves | `cannot_grant_self`; an admin cannot grant for a person with an account; every grant tells the person and the admins. | Two admins together are seen, not stopped (S 10). |
 | A restore that brings back a revoked grant | After a restore every grant is suspended (`suspended_at`, audit `post_grant_suspended`) until the person or an admin renews it; the restore checklist (R28) lists grants and hulpen. | For the time between the backup and the restore, the log of the newer grants is gone with the database. |
 | A letter on two names | A grant on Mama shows a letter on Mama and Papa entirely, including Papa's name. The dialog says "brieven op naam van Mama, ook als er nog iemand op staat". | Accepted; a letter is one thing. |
 | A letter made private after the grant | Without `includes_private` the receiver loses it; `make_private` goes through `addressee_scope`, so assignments are released. | |
 | Mijn taken and lock screens | Tasks through a grant are grouped "Voor Mama" and reminders keep their content-free body; no calendar or widget (8.3). | |
-| Exports and originals | A hulp cannot export; a grant is not "own post" in a member export; a share with an end date is not either. The original file endpoint follows the letter's policy. | A file downloaded before the end stays on that computer. |
+| Exports and originals | A hulp cannot export; a grant is not "own post" in a member export; a share with an end date is not either; an admin's "Alles exporteren" (`admin_document_ids`) leaves out letters the admin sees only through a grant, as it does for emergency access. The original file endpoint follows the letter's policy. | A file downloaded before the end stays on that computer. |
 | A hulp reading names | The people list is closed to a hulp; persons come only through their grants. Label names are readable at `handle`. | Names on the letters they may read. |
 | Search, counts, duplicates, history, suggestions | All start at `visible_documents` or the child policies; the grant arm is inside. | |
 | A hostile invitation link | Invitations are unchanged (one-time, hashed, admin-made); `as_helper` is fixed at creation. | |
@@ -502,8 +529,11 @@ letters it opens unless they see them anyway); a hulp sees only their own.
   hulp invited; `expected_sight` equals the policy for every actor, as today.
 - ⚠ Every endpoint without `helpers=True` answers 403 to a hulp (a route enumeration, like
   `test_visibility_seams.py`); the list of opened operation ids is a fixture.
-- ⚠ `see` level: every write on a granted letter answers 403 `grant_read_only`; `handle`: the
-  allowed writes work and every never-action answers 403; a viewer with `handle` reads only.
+- ⚠ `see` level: every write on a granted letter answers 403 `grant_read_only`, also on a
+  **private** letter opened by a `see` grant with private post; `handle`: the allowed writes
+  work and every never-action answers 403 `grant_not_allowed`, for a hulp **and for a full
+  member** (a vervanger sharing with themselves); a viewer with `handle` reads only; a share
+  with a hulp is read-only.
 - ⚠ An admin cannot include private post; cannot grant for a person with an account; nobody
   grants to themselves; private needs a password within 15 minutes.
 - ⚠ A share with a hulp without an end date, or by someone who is not an addressee: refused.
@@ -665,11 +695,12 @@ Antwoord met ja of nee; bij nee kies ik het alternatief dat erbij staat.
 - **B6. Privépost alleen als de persoon het zelf aanvinkt, met opnieuw het wachtwoord; een
   beheerder kan dat nooit.** *Advies: ja.* Kost als fout: een mantelzorger van iemand zonder
   account ziet echte privépost niet (wel zorgpost, zie B7).
-- **B7. Zorgpost van iemand zonder account is niet privé (niemand leest hem privé), dus een
-  hulp met toegang ziet hem; het scherm zegt dat vooraf.** Alternatief: zorgpost altijd
-  buiten een toegang houden, maar dan beslist een label wie iets ziet (R42). *Advies: ja,
-  zoals het is, met de zin in het scherm.* Kost als fout: een bewindvoerder van iemand zonder
-  account ziet ook zorgbrieven, tenzij de regelaar die privé maakt.
+- **B7. Een beheerder mag in een toegang voor iemand zonder account geen privépost zetten,
+  dus ook geen zorgpost (die is privé zodra iemand hem scande).** Een mantelzorger krijgt een
+  zorgbrief dan alleen per brief gedeeld, met einddatum. Alternatief: de beheerder mag het
+  wel, met bevestiging, zoals bij "Beheerd door". *Advies: ja (niet toestaan).* Kost als
+  fout: een mantelzorger mist zorgbrieven tot de regelaar ze los deelt; andersom zou een
+  bewindvoerder ze zien.
 - **B8. Een beheerder mag geen vervanger aanwijzen voor iemand met een account; bij ziekte is
   er noodtoegang (een uur, alleen lezen).** *Advies: ja, voor nu; opnieuw bekijken na de
   gesprekken met kantoren.* Kost als fout: een kantoor moet bij langdurige ziekte elk uur
@@ -693,11 +724,13 @@ Antwoord met ja of nee; bij nee kies ik het alternatief dat erbij staat.
   beheerder hem opnieuw bevestigt.** *Advies: ja.* Kost als fout: na een herstel moet iedereen
   zijn hulp opnieuw toegang geven.
 
-Decided without asking (mijn keuze): a boolean `is_helper`, not a new role (4.2); the level
-enforced in `can_edit` through SQL (4.3); a grant never covers a person for sorting (4.1); no
-grants on departments; reads not audited, "laatst geopend" instead (7); a share with a hulp
-needs an end date and an addressee (4.6); shares with an end date and grants stay out of the
-member export; an admin-made grant ends when the person gets an account (M6).
+Zelf besloten (mijn keuze): een vlag `is_helper` in plaats van een nieuwe rol (4.2); het
+niveau en de verboden handelingen afgedwongen in de database-vraag, niet per scherm (4.3);
+een toegang haalt de post niet weg bij wie post verdeelt (4.1); geen toegang op een afdeling;
+lezen komt niet in het logboek, wel "laatst geopend" (7); delen met een hulp alleen met
+einddatum en door wie op de brief staat (4.6), en dan alleen lezen; post via toegang en
+delen met einddatum horen niet in een export; een toegang die een beheerder gaf, stopt als
+de persoon een eigen account krijgt (M6).
 
 ## 17. Lines for `docs/GLOSSARY.md` and `docs/DECISIONS.md` (when built)
 
@@ -708,6 +741,6 @@ namens → on behalf of (`DocumentEvent.on_behalf_of`), English "for"; Er ligt p
 mail waiting, English "Mail is waiting for you".
 
 Decisions (one line each): the grant as an arm of `brievie_my_post_ids` and the end as a
-predicate; `is_helper` excluded from arms 1 and 4 in SQL; `can_edit` through
-`include_see_grants => false`; the endpoint gate default-deny for a hulp; R43 withdrawn; R40
+predicate; `is_helper` excluded from arms 1 and 4 in SQL; `can_edit` and
+`only_through_grant` through `brievie_handle_post_ids` / `brievie_own_post_ids`; the endpoint gate default-deny for a hulp; R43 withdrawn; R40
 changed (B12); no new runtime dependency.
