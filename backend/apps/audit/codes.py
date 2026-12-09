@@ -78,6 +78,11 @@ class AuditCode(models.TextChoices):
     DOCUMENT_PURGED = "document_purged", _("Brief definitief verwijderd")
     # "Bewaren tot" set, moved or taken away: the date only, the document by its id.
     RETENTION_CHANGED = "retention_changed", _("Bewaren tot gewijzigd")
+    # "Toegang tot je post" (spec 2026-12-09 S 7): the person by name, the receiver as the
+    # value `member`; never a letter, sender, subject or label.
+    POST_GRANT_CREATED = "post_grant_created", _("Toegang tot post gegeven")
+    POST_GRANT_CHANGED = "post_grant_changed", _("Toegang tot post gewijzigd")
+    POST_GRANT_ENDED = "post_grant_ended", _("Toegang tot post beëindigd")
 
 
 class ActorKind(models.TextChoices):
@@ -200,4 +205,11 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.DOCUMENT_PURGED: frozenset({"reason"}),
     # until: the new date (ISO), empty when it was taken away.
     AuditCode.RETENTION_CHANGED: frozenset({"until"}),
+    # member: the receiver's name; level: see or handle; until: the end (ISO date), empty
+    # for none; private: whether private post is in it; by: person or admin (who gave it).
+    AuditCode.POST_GRANT_CREATED: frozenset({"member", "level", "until", "private", "by"}),
+    AuditCode.POST_GRANT_CHANGED: frozenset({"member", "level", "until"}),
+    # reason: person, grantee, admin, expired, member_removed, person_deleted,
+    # person_activated.
+    AuditCode.POST_GRANT_ENDED: frozenset({"member", "reason"}),
 }

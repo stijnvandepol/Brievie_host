@@ -25,6 +25,12 @@ from apps.backup.restore import parse_master_key
 from apps.common import crypto
 from apps.documents.intake import page_aad
 from apps.documents.page_files import ORIGINAL_NAME
+from apps.workspaces.rls import (
+    POST_GRANT_DELETE_POLICY,
+    POST_GRANT_INSERT_POLICY,
+    POST_GRANT_READ_POLICY,
+    POST_GRANT_UPDATE_POLICY,
+)
 
 
 @dataclass(frozen=True)
@@ -69,6 +75,18 @@ VISIBILITY_POLICIES = (
     "document_visibility_update",
     "document_visibility_delete",
 )
+# "Toegang tot je post" (spec 2026-12-09; security review of PR #124, M2): checked only in
+# a back-up that has the migration that made it, so a 0.7.0 back-up still restores.
+OWN_POST_IDS_FUNCTION = "brievie_own_post_ids"
+OWN_POST_IDS_MIGRATION = ("workspaces", "0011_visibility_grants")
+POST_GRANT_TABLE = "people_postgrant"
+POST_GRANT_MIGRATION = ("people", "0007_postgrant")
+POST_GRANT_POLICIES = (
+    POST_GRANT_READ_POLICY,
+    POST_GRANT_INSERT_POLICY,
+    POST_GRANT_UPDATE_POLICY,
+    POST_GRANT_DELETE_POLICY,
+)
 READER_TABLE = "documents_documentreader"
 # The read marks: besides the letter's policies, a member reads only their own rows.
 READ_MARK_TABLE = "documents_documentreadmark"
@@ -94,7 +112,10 @@ def privacy_problems(conn: psycopg.Connection[tuple[object, ...]]) -> list[str]:
         " WHERE n.nspname = 'public' AND p.proname = ANY(%s)",
         [list(VISIBILITY_FUNCTIONS)],
     ).fetchone()
-    if functions is None or functions[0] != len(VISIBILITY_FUNCTIONS):
+    own_post_ids = not _applied(conn, *OWN_POST_IDS_MIGRATION) or _has_function(
+        conn, OWN_POST_IDS_FUNCTION
+    )
+    if functions is None or functions[0] != len(VISIBILITY_FUNCTIONS) or not own_post_ids:
         problems.append(_("De database mist de functies voor wie welke post ziet."))
     children = [
         str(row[0]).strip('"')
@@ -136,7 +157,36 @@ def privacy_problems(conn: psycopg.Connection[tuple[object, ...]]) -> list[str]:
             _("De database mist de regels voor wie welke post ziet in tabel %(table)s.")
             % {"table": READ_MARK_TABLE}
         )
+    if _applied(conn, *POST_GRANT_MIGRATION):
+        grants = conn.execute(
+            "SELECT count(*) FROM pg_catalog.pg_policy"
+            " WHERE polrelid = to_regclass(%s) AND polname = ANY(%s) AND NOT polpermissive",
+            [f"public.{POST_GRANT_TABLE}", list(POST_GRANT_POLICIES)],
+        ).fetchone()
+        if grants is None or grants[0] != len(POST_GRANT_POLICIES):
+            problems.append(
+                _("De database mist de regels voor wie welke post ziet in tabel %(table)s.")
+                % {"table": POST_GRANT_TABLE}
+            )
     return problems
+
+
+def _applied(conn: psycopg.Connection[tuple[object, ...]], app: str, name: str) -> bool:
+    found = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM django_migrations WHERE app = %s AND name = %s)",
+        [app, name],
+    ).fetchone()
+    return bool(found is not None and found[0])
+
+
+def _has_function(conn: psycopg.Connection[tuple[object, ...]], name: str) -> bool:
+    found = conn.execute(
+        "SELECT EXISTS (SELECT 1 FROM pg_catalog.pg_proc p"
+        " JOIN pg_catalog.pg_namespace n ON n.oid = p.pronamespace"
+        " WHERE n.nspname = 'public' AND p.proname = %s)",
+        [name],
+    ).fetchone()
+    return bool(found is not None and found[0])
 
 
 def _read(conninfo: str) -> _Restored:

@@ -4950,3 +4950,107 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
+
+## 2026-12: Toegang tot je post
+
+Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S), plan
+`docs/superpowers/plans/2026-12-09-hulp-meekijken-postkamer.md` (P). Stijn answered B1 to B13
+*ja* on 2026-12-09, each exactly as recommended in S 16.
+
+### The owner's answers (S 16)
+
+- **B1.** Delegation comes back as one concept, "toegang tot je post": a person gives a member
+  sight of the post on their name, at a level, until an end. It is an arm of
+  `brievie_my_post_ids` with the end as a predicate (`ends_at > pg_catalog.now()`), so nothing
+  waits for a job to close it.
+- **B2.** The words are Meekijken (`see`, "View"), Helpen (`handle`, "Help"), Hulp ("Helper")
+  and Vervanger ("Substitute").
+- **B3.** "Namens" is a mention in the history ("Anne namens Mama"), not a third level.
+- **B4.** A hulp is never in arm 1 ("Iedereen ziet alle post", "Beheerders lezen alle post") or
+  arm 4 (sorting), in SQL.
+- **B5.** An end date is required for a hulp (at most 12 months, renewable) and a vervanger (at
+  most 90 days); between full members it may be left out.
+- **B6.** Private post goes in only by the person's own tick, with the password typed again.
+- **B7.** An admin never puts private post in a grant for a person without an account, care
+  post included.
+- **B8.** An admin never sets a vervanger for a person with an account; illness is emergency
+  access.
+- **B9.** A hulp creates the account at home or over the VPN; the two-step rule stays.
+- **B10.** Nothing seen through a grant goes to the phone's calendar or widget.
+- **B11.** The mailroom is validated first (conversations, a jurist); no code is planned.
+- **B12.** A server admin may create a workspace in the web interface (R40 changes; the line
+  follows with that task).
+- **B13.** After a restore every grant pauses until the person or an admin confirms it again.
+
+### Earlier rulings
+
+- **R43 is withdrawn** (B1): delegation is no longer "later".
+- **R40 changes** (B12): filled in by the task that adds `createWorkspace` in the web.
+
+### Plan rulings (P)
+
+- **P1.** Read-only enforcement ships with the first slice: `brievie_own_post_ids`,
+  `visibility.only_through_grant`, `grant_read_only` and `grant_not_allowed` land with the level
+  `see`, so a `see` grant can never edit, share, publish or trash.
+- **P2.** The three core audit codes (`post_grant_created`, `post_grant_changed`,
+  `post_grant_ended`) ship with the service, so a grant never exists without its row.
+- **P3.** The phone's calendar is filled from `listTasks`; B10 is held by the app through
+  `through_grant` on tasks, and the iOS rule must ship before the hulp does.
+- **P4.** The restore step only sets `suspended_at`; the bookkeeping job writes the audit row and
+  the notices afterwards (only `record()` writes audit rows).
+- **P5.** The service is `apps/people/post_grants.py`; `visibility.record_grant` keeps its name
+  and meaning (the `access_granted` history line).
+- **P6.** Care post follows S 4.5 and B7: a scanned Zorg letter is private, so an admin-made
+  grant does not show it.
+- **P7.** `recompute` comparing `(user, reason, expires_at)` lands with shares that have an end
+  date.
+- **P8.** Renewing a suspended grant is `updatePostGrant` with the preview again.
+- **P9.** Slice order G, W, iOS notes, V, A, R, WS, then H and P.
+- **P10.** One slice-local error code, `grant_level_unavailable` (422): `handle` is refused until
+  the slice that allows it, and `includes_private` until the private-post slice, so no slice
+  half-supports a level. Deleted once nothing raises it.
+
+### Builder calls (slice G)
+
+- **`only_through_grant` compares without emergency on both sides.** The plan says "the full
+  condition holds and the condition without grants does not". Taken literally, a letter read
+  only through emergency access would also count as "only through a grant" and its never-actions
+  would answer `grant_not_allowed` instead of `emergency_read_only`. So both sides leave out the
+  `emergency` reader rows: emergency access keeps its own code, unchanged.
+- **A grantee's opening is not an addressee's opening.** `documents.reading` asks
+  `brievie_own_post_ids` (not `brievie_my_post_ids`) whether the opener is an addressee, so a
+  `see` grant never marks the person's letter "geopend" for them (S 4.3: "Gelezen" for
+  themselves only). The grantee's own `opened_at` is still written (S 7, "laatst geopend").
+- **An end in the past is refused** with 422 `validation_error` ("Kies een einddatum in de
+  toekomst."); S 6 names no code for it.
+
+### After the security review of PR #124
+
+- **A grant holds only in the world it was given in, in SQL (I1, M7).** The arm in
+  `brievie_my_post_ids` also asks:
+  - the person is a person, not a department, and not the receiver's own;
+  - a person's own grant (`origin = person`) holds while the person is still linked to its
+    giver; an admin's while the person has no account;
+  - the receiver has been a member since before the grant (`created_at`), so a removal and a
+    new invitation bring no old sight back.
+  The services keep the books: removal ends the receiver's grants (`member_removed`) and the
+  ones the member gave (`person_unlinked`, a new end reason). A link change ends what no
+  longer holds (`person_unlinked`, `person_activated`). Each end is audited as the system.
+- **Only a new grant is checked by `PostGrant.save()` (I2).** Ending and suspending always
+  work.
+- **"Alles exporteren" leaves out letters seen only through a grant (I3).** This is
+  `visibility.grant_only_ids`, the same question as `only_through_grant`.
+- **Tasks follow the edit question (I4).** Whoever may only look (a `see` grant, emergency
+  access) is no assignee, and an assignment to them is released (`visibility.editors`).
+- **An expired but open grant is closed by `give` (M4)**, audited `expired`, before "heeft al
+  toegang" is asked.
+- **A "try again" database error in a grant question is raised (M5)**, not read as a refusal.
+- **The restore check knows `brievie_own_post_ids` and the four `post_grant_*` policies
+  (M2).** It checks each only in a back-up that has the migration that made it
+  (`workspaces.0011`, `people.0007`).
+- **Emergency access and grants (M9).** Opening emergency access gives no emergency row on
+  letters the admin already reads through a grant. If the grant ends during the hour, those
+  letters close with it, and the audit's `document_count` leaves them out. Accepted: it
+  narrows sight, never widens it.
+
+No new runtime dependency.

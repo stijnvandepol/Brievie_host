@@ -64,6 +64,9 @@ ALLOWED_SYSTEM_CALLERS = {
     "apps/documents/migrations/0030_letter_facts_letters_only.py",
     # Fills the derived automatic flag of every letter (documents/0014).
     "apps/documents/migrations/0014_document_has_automatic_link.py",
+    # Toegang tot je post: only the system writes a grant (the table's policy), after the
+    # service checked who may (spec 2026-12-09 S 5).
+    "apps/people/post_grants.py",
 }
 
 

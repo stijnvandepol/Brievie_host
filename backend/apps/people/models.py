@@ -174,3 +174,125 @@ class DepartmentMember(WorkspaceModel):
             using=using,
             update_fields=update_fields,
         )
+
+
+class PostGrant(WorkspaceModel):
+    """ "Toegang tot je post": person `person` gives member `grantee` sight of the post on
+    their name, at a level, from now until `ends_at` (spec 2026-12-09 S 4.1, S 5).
+
+    The grant is an arm of `brievie_my_post_ids` (`visibility_sql`), active while not
+    ended, not suspended and `ends_at` is null or after `now()`: the end is a predicate, so
+    it closes at the second it passes whatever job ran. Written only by
+    `apps.people.post_grants`, as the system (the table's policy refuses every other
+    writer); read by the system, the grantee, the person and the workspace's admins.
+    """
+
+    same_workspace_fields = ("person",)
+
+    class Level(models.TextChoices):
+        SEE = "see", _("Meekijken")
+        HANDLE = "handle", _("Helpen")
+
+    class Origin(models.TextChoices):
+        PERSON = "person", _("De persoon zelf")
+        ADMIN = "admin", _("Een beheerder")
+
+    class EndReason(models.TextChoices):
+        PERSON = "person", _("Gestopt door de persoon")
+        GRANTEE = "grantee", _("Gestopt door wie toegang had")
+        ADMIN = "admin", _("Gestopt door een beheerder")
+        EXPIRED = "expired", _("Einddatum voorbij")
+        MEMBER_REMOVED = "member_removed", _("Lid verwijderd")
+        PERSON_DELETED = "person_deleted", _("Persoon verwijderd")
+        PERSON_ACTIVATED = "person_activated", _("Persoon kreeg een eigen account")
+        # The person was unlinked from the giver (unlinked, or the giver left): the grant
+        # was theirs to give (security review of PR #124, I1).
+        PERSON_UNLINKED = "person_unlinked", _("Persoon ontkoppeld")
+
+    class SuspendedReason(models.TextChoices):
+        RESTORE = "restore", _("Back-up teruggezet")
+
+    person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="post_grants")
+    grantee = models.ForeignKey(
+        settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
+    )
+    level = models.CharField(max_length=20, choices=Level.choices, default=Level.SEE)
+    includes_private = models.BooleanField(default=False)
+    # Null: no end (allowed between full members only, B5).
+    ends_at = models.DateTimeField(null=True, blank=True)
+    granted_by = models.ForeignKey(
+        settings.AUTH_USER_MODEL,
+        null=True,
+        blank=True,
+        on_delete=models.SET_NULL,
+        related_name="+",
+    )
+    # The giver's name as it was then, for the list and the log.
+    granted_by_name = models.CharField(max_length=150, blank=True, default="")
+    origin = models.CharField(max_length=20, choices=Origin.choices, default=Origin.PERSON)
+    ended_at = models.DateTimeField(null=True, blank=True)
+    end_reason = models.CharField(max_length=30, choices=EndReason.choices, blank=True, default="")
+    suspended_at = models.DateTimeField(null=True, blank=True)
+    suspended_reason = models.CharField(
+        max_length=20, choices=SuspendedReason.choices, blank=True, default=""
+    )
+    # False while a suspension waits for its audit row and notices (written by the job).
+    suspension_recorded = models.BooleanField(default=True)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["person", "grantee"],
+                condition=models.Q(ended_at__isnull=True),
+                name="people_postgrant_open_unique",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(level__in=["see", "handle"]),
+                name="people_postgrant_level_valid",
+            ),
+            models.CheckConstraint(
+                condition=models.Q(ended_at__isnull=True) | ~models.Q(end_reason=""),
+                name="people_postgrant_end_has_reason",
+            ),
+        ]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(
+                fields=["grantee"],
+                condition=models.Q(ended_at__isnull=True, suspended_at__isnull=True),
+                name="people_postgrant_active",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return f"{self.grantee_id} on {self.person_id}"
+
+    def save(
+        self,
+        *,
+        force_insert: bool | tuple[ModelBase, ...] = False,
+        force_update: bool = False,
+        using: str | None = None,
+        update_fields: Iterable[str] | None = None,
+    ) -> None:
+        # The rules of a new grant, checked when it is made. Never on a later save: ending
+        # or suspending a grant must work whatever changed since (the receiver left, the
+        # person got another account; security review of PR #124, I2). `change` checks
+        # its own rules in the service.
+        if self._state.adding:
+            self._check_new()
+        super().save(
+            force_insert=force_insert,
+            force_update=force_update,
+            using=using,
+            update_fields=update_fields,
+        )
+
+    def _check_new(self) -> None:
+        if self.person.kind != Person.Kind.PERSON:
+            raise ValueError("A grant is on a person, never on a department.")
+        if self.person.user_id is not None and self.person.user_id == self.grantee_id:
+            raise ValueError("Nobody grants their own post to themselves.")
+        if not Membership.objects.filter(
+            workspace_id=self.workspace_id, user_id=self.grantee_id
+        ).exists():
+            raise ValueError("A grant's receiver must be a member of the workspace.")

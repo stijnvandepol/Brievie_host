@@ -166,3 +166,48 @@ def test_the_seam_says_what_it_promises() -> None:
     doc = visibility.visible_documents.__doc__ or ""
     for phrase in ("search", "trash", "duplicate", "never"):
         assert phrase in doc.lower(), phrase
+
+
+# "Toegang tot je post" (spec 2026-12-09): a grant gives sight only as an arm of the letter
+# policy (`brievie_my_post_ids`), where its end and pause are predicates. No module reads
+# the grant table to decide sight on its own: that read would skip the seam and outlive
+# an end that passed without a job.
+GRANT_SQL: Final = {
+    "workspaces/rls.py",
+    "workspaces/visibility_sql.py",
+    # The restore check counts the table's policies (no sight is decided there).
+    "backup/verify.py",
+}
+GRANT_MODEL: Final = {"people/models.py", "people/post_grants.py"}
+_GRANT_TABLE: Final = re.compile(r"\bpeople_postgrant\b")
+
+
+def test_the_grant_arm_is_the_only_way_a_grant_gives_sight() -> None:
+    sql, model = set(), set()
+    for path in sorted(APPS.rglob("*.py")):
+        relative = str(path.relative_to(APPS))
+        if "/migrations/" in f"/{relative}":
+            continue
+        text = path.read_text(encoding="utf-8")
+        tree = ast.parse(text)
+        if any(
+            isinstance(n, ast.Constant)
+            and isinstance(n.value, str)
+            and _GRANT_TABLE.search(n.value)
+            for n in ast.walk(tree)
+        ):
+            sql.add(relative)
+        if re.search(r"\bPostGrant\b", text):
+            model.add(relative)
+    assert sql == GRANT_SQL
+    assert model == GRANT_MODEL
+    # The arm reads the end and the pause itself, so no job is needed to close it.
+    from apps.workspaces.visibility_sql import grant_functions_sql
+
+    arm = grant_functions_sql()[0]
+    for predicate in (
+        "g.ended_at IS NULL",
+        "g.suspended_at IS NULL",
+        "g.ends_at IS NULL OR g.ends_at > pg_catalog.now()",
+    ):
+        assert predicate in arm, predicate

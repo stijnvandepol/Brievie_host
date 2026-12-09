@@ -14,6 +14,12 @@ the translation. Add a line before introducing a new domain term.
 | accountstatus: niet actief, uitgenodigd, actief, uitgeschakeld | account state: inactive, invited, active, deactivated |
 | uitgeschakeld op; vorig account | deactivated_at; former_user |
 | beheerd door | managed_by |
+| toegang tot je post | post grant (`PostGrant`) |
+| meekijken (niveau van een toegang) | level `see` |
+| helpen (niveau van een toegang) | level `handle` |
+| hulp | helper (`Membership.is_helper`) |
+| vervanger | substitute |
+| namens | on behalf of (`DocumentEvent.on_behalf_of`) |
 | tweestapsverificatie | second factor (`SecondFactor`), two-step sign-in |
 | herstelcode | recovery code (`RecoveryCode`) |
 | authenticator-app | authenticator app (TOTP) |
@@ -196,6 +202,12 @@ the request that creates the workspace and keep that name.
 | Thuis / Organisatie | Home / Organisation | The kind of a workspace (`home`, `business`); "Zakelijk" is no longer shown. |
 | lid | member | |
 | Alleen lezen (rol; heette meekijker) | Read only | The role `viewer`; its badge says "Read only" (R29). |
+| Toegang tot je post | Access to your mail | A person gives a member sight of the post on their name (`PostGrant`). |
+| Meekijken (niveau) | View | Level `see`: read only. Not the old name of the role Alleen lezen. |
+| Helpen (niveau) | Help | Level `handle`. |
+| Hulp | Helper | A member who sees only what was given (`is_helper`). |
+| Vervanger | Substitute | The `handle` preset with an end date. |
+| namens | for | "Anne namens Mama": "Anne for Mama". |
 | beheerder | admin | serverbeheerder: server admin. |
 | koppelen / ontkoppelen | pair / unpair | koppelcode: pairing code; koppelgegevens: pairing details; "App koppelen" page: Devices. |
 | apparaat | device | |

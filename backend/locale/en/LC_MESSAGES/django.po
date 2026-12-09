@@ -604,7 +604,7 @@ msgstr "Invitation accepted"
 msgid "Rol gewijzigd"
 msgstr "Role changed"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/people/models.py
 msgid "Lid verwijderd"
 msgstr "Member removed"
 
@@ -644,7 +644,7 @@ msgstr "Rule run by hand"
 msgid "Label verwijderd"
 msgstr "Label deleted"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/people/models.py
 msgid "Persoon verwijderd"
 msgstr "Person deleted"
 
@@ -707,6 +707,18 @@ msgstr "Letter deleted permanently"
 #: apps/audit/codes.py
 msgid "Bewaren tot gewijzigd"
 msgstr "Keep until changed"
+
+#: apps/audit/codes.py
+msgid "Toegang tot post gegeven"
+msgstr "Access to mail given"
+
+#: apps/audit/codes.py
+msgid "Toegang tot post gewijzigd"
+msgstr "Access to mail changed"
+
+#: apps/audit/codes.py
+msgid "Toegang tot post beëindigd"
+msgstr "Access to mail ended"
 
 #: apps/audit/codes.py
 msgid "Gebruiker"
@@ -1833,7 +1845,7 @@ msgstr "We can't find this suggestion."
 msgid "Een document staat op naam van hoogstens %(max)d personen."
 msgstr "A document is addressed to at most %(max)d persons."
 
-#: apps/documents/organise.py apps/intake/scan_api.py apps/people/accounts.py apps/people/services.py apps/workspaces/invitations.py
+#: apps/documents/organise.py apps/intake/scan_api.py apps/people/accounts.py apps/people/post_grants.py apps/people/services.py apps/workspaces/invitations.py
 msgid "We kunnen deze persoon niet vinden."
 msgstr "We can't find this person."
 
@@ -1902,7 +1914,7 @@ msgstr "Choose who the document belongs to from the list of people."
 msgid "Kies de labels uit de lijst."
 msgstr "Choose the labels from the list."
 
-#: apps/documents/own.py apps/labels/services.py apps/people/services.py apps/tasks/assignment.py apps/tasks/services.py apps/workspaces/deps.py apps/workspaces/members.py apps/workspaces/visibility_settings.py
+#: apps/documents/own.py apps/labels/services.py apps/people/post_grants.py apps/people/services.py apps/tasks/assignment.py apps/tasks/services.py apps/workspaces/deps.py apps/workspaces/members.py apps/workspaces/visibility_settings.py
 msgid "Je mag dit niet doen in deze werkruimte."
 msgstr "You are not allowed to do this in this workspace."
 
@@ -2065,7 +2077,7 @@ msgstr "shared with them"
 msgid "noodtoegang tot %(time)s"
 msgstr "emergency access until %(time)s"
 
-#: apps/documents/visibility.py apps/people/services.py apps/workspaces/members.py
+#: apps/documents/visibility.py apps/people/post_grants.py apps/people/services.py apps/workspaces/members.py
 msgid "We kunnen dit lid niet vinden."
 msgstr "We can't find this member."
 
@@ -2087,8 +2099,16 @@ msgid "Geef een reden van %(min)d tot %(max)d tekens."
 msgstr "Give a reason of %(min)d to %(max)d characters."
 
 #: apps/documents/visibility.py
+msgid "Dit mag je niet doen met toegang van een ander."
+msgstr "You can't do this with access someone gave you."
+
+#: apps/documents/visibility.py
 msgid "Met noodtoegang kun je deze brief alleen lezen."
 msgstr "With emergency access you can only read this letter."
+
+#: apps/documents/visibility.py
+msgid "Je mag deze brief alleen bekijken."
+msgstr "You can only view this letter."
 
 #: apps/installer/entry.py
 msgid "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt de server op het adres en de poort van de koppeling; koppel hem opnieuw als hij Brievie niet meer vindt."
@@ -2661,6 +2681,79 @@ msgstr "This person has no active account."
 #: apps/people/models.py
 msgid "Afdeling"
 msgstr "Department"
+
+#: apps/people/models.py
+msgid "Meekijken"
+msgstr "View"
+
+#: apps/people/models.py
+msgid "Helpen"
+msgstr "Help"
+
+#: apps/people/models.py
+msgid "De persoon zelf"
+msgstr "The person"
+
+#: apps/people/models.py
+msgid "Een beheerder"
+msgstr "An admin"
+
+#: apps/people/models.py
+msgid "Gestopt door de persoon"
+msgstr "Stopped by the person"
+
+#: apps/people/models.py
+msgid "Gestopt door wie toegang had"
+msgstr "Stopped by the one who had access"
+
+#: apps/people/models.py
+msgid "Gestopt door een beheerder"
+msgstr "Stopped by an admin"
+
+#: apps/people/models.py
+msgid "Einddatum voorbij"
+msgstr "End date passed"
+
+#: apps/people/models.py
+msgid "Persoon kreeg een eigen account"
+msgstr "The person got an account of their own"
+
+#: apps/people/models.py
+msgid "Persoon ontkoppeld"
+msgstr "Person unlinked"
+
+#: apps/people/models.py
+msgid "Back-up teruggezet"
+msgstr "Backup restored"
+
+#: apps/people/post_grants.py
+msgid "We kunnen deze toegang niet vinden."
+msgstr "We can't find this access."
+
+#: apps/people/post_grants.py
+msgid "Dit kan nog niet."
+msgstr "This is not possible yet."
+
+#: apps/people/post_grants.py
+msgid "Kies meekijken of helpen."
+msgstr "Choose view or help."
+
+#: apps/people/post_grants.py
+msgid "Kies een einddatum in de toekomst."
+msgstr "Choose an end date in the future."
+
+#: apps/people/post_grants.py
+msgid "Een afdeling geeft geen toegang. Wie in de afdeling zit, ziet de post al."
+msgstr "A department gives no access. Whoever is in the department sees its mail already."
+
+#: apps/people/post_grants.py
+msgid "Je kunt jezelf geen toegang geven."
+msgstr "You can't give yourself access."
+
+#: apps/people/post_grants.py
+#, python-format
+msgid "%(name)s heeft al toegang; wijzig die."
+msgstr "%(name)s already has access; change it instead."
 
 #: apps/people/services.py
 msgid "Een BSN bewaren we nooit, dus het kan niet in een naam staan. Post herkennen we aan de naam, niet aan het BSN. Laat het nummer weg."
