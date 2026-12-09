@@ -22,18 +22,18 @@ From `CLAUDE.md` (quoted where exact):
 - "`apps.audit.services.record()` is the only writer of audit rows. It takes only a code of the closed list and the value keys that code allows, and a name only for people, devices, invitations and workspaces." Grant rows name the person (target) and the receiver (value `member`), never a letter, sender, subject or label.
 - "Endpoints that administer people ... use `auth=session_auth`: a device token gets 401." This covers `previewPostGrant`, `createPostGrant`, `updatePostGrant` and `createWorkspace`. `listPostGrants` and `endPostGrant` take session or device (S 6).
 - "Every mutating service function is wrapped in `transaction.atomic`." "Thin endpoints: validate, call one function in the app's `services.py`, return." The endpoints call `apps.people.post_grants`, re-exported from `apps.people.services` if the app's convention needs it.
-- "Every non-2xx body: `{"code": ..., "message": "<Dutch sentence>"}` via `apps.common.errors.ApiError`." Error codes are exactly those of S 6.
+- "Every non-2xx body: `{"code": ..., "message": "<Dutch sentence>"}` via `apps.common.errors.ApiError`." Error codes are exactly those of S 6, plus the slice-local `grant_level_unavailable` (P10).
 - "A field added to an existing API schema has a default ... the contract test compares with `backend/tests/fixtures/openapi_1b.json` and `openapi_1c.json`." "Nullable fields in API schemas are primitives only, and nullable inputs have a default; the contract test forbids `anyOf`."
 - "No document content, tokens, passwords or BSNs in logs." No grant log line holds a name, a letter id with a person, or a reason text (S 9, last row).
 - "Text goes to an external AI service only with a recorded consent": untouched. A grant never changes what the AI sees.
 - "No new dependency without a line in `docs/DECISIONS.md`": none is added.
-- User-facing text is Dutch B1 first, then English. In the backend that goes through `gettext` (`make messages`, fill `msgstr`), in the web through Lingui `t` (`pnpm extract`). Terms come from `docs/GLOSSARY.md`, which gains S 17's lines in Task 1.
+- User-facing text is Dutch B1 first, then English. In the backend that goes through `gettext` (`cd backend && uv run python manage.py update_messages`, which is what `make messages` runs; fill `msgstr`, run it again for the `.mo`), in the web through Lingui `t` (`pnpm extract`). Terms come from `docs/GLOSSARY.md`, which gains S 17's lines in Task 1.
 - "Tests first for logic. Conventional commits." Every commit ends with `Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>`.
 
 From the environment:
 
 - **Never run `docker`, `make dev`, `make test`, `make migrate` or `pytest` on the owner's Mac, and never touch `/Users/stijnvandepol/Documents/GitHub/Brievie_host` (the live test server install).** Work in a clone under the scratchpad. Backend tests need PostgreSQL, so they run in CI. A step that says "Run" means: push, then read the named job with `gh pr checks <n>` in bounded stretches. Known flake: a runner port 443 "address already in use" gets `gh run rerun <id> --failed`. Locally you may run `uv run ruff check`, `uv run ruff format --check`, `uv run mypy --strict` and, in `web/`, `pnpm lint`, `pnpm typecheck` and `pnpm test`.
-- After every API change: `make openapi` runs in CI's `backend-static` check, not locally. Write `docs/api/openapi.json` with `uv run python manage.py export_openapi` only if it needs no database, otherwise from the CI artifact. Then run `cd web && pnpm gen:api` and commit both generated files with the change, as in the mijn-taken plan. If neither works without a database, stop and ask the orchestrator; do not hand-edit the schema.
+- After every API change: write `docs/api/openapi.json` with what `make openapi` runs, `cd backend && uv run python manage.py export_openapi`, then `cd web && pnpm gen:api`, and commit both generated files with the change (as in the mijn-taken plan). `backend-static` checks it with `export_openapi --check`. If the command needs a database on the Mac, stop and ask the orchestrator; never hand-edit the schema.
 - **`visibility-perf` stays green and its limits are never raised** (R S 4.9.5: median ≤ 250 ms, preview count ≤ 2 s). If the grant arm breaks it, change the query or add an index, never the limits.
 
 Exact values. Copy them; do not recompute:
@@ -47,25 +47,26 @@ Exact values. Copy them; do not recompute:
 
 ## Review Focus
 
-1. **A grant whose end passed, with the job not run.** Expected: every read path of S 11's first bullet leaves the letter out or answers 404, also private letters through reader rows and an expired share. Tests: Task 6 `test_expired_grant_closed_everywhere_without_job` and Task 18 `test_expired_share_closed_without_job`.
+1. **A grant whose end passed, with the job not run.** Expected: every read path of S 11's first bullet leaves the letter out or answers 404, also private letters through reader rows and an expired share. Tests: Task 6 `test_expired_grant_closed_everywhere_without_job` and Task 24 `test_expired_share_closed_without_job`.
 2. **A full member with a `handle` grant (a vervanger) who shares a colleague's letter with themselves, makes it public, moves it to their own name or trashes it.** Expected: 403 `grant_not_allowed` on each, through `only_through_grant`, not through the hulp's endpoint gate. Tests: Task 4 and Task 12.
-3. **A hulp in a Thuis workspace with "Iedereen ziet alle post" and "Beheerders lezen alle post" on.** Expected: arm 1 and arm 4 are false in SQL. The hulp sees only granted, shared and own-scanned letters, and every endpoint without `helpers=True` answers 403. Tests: Task 15 and Task 16.
-4. **A revoked hulp's next request**, with the device token still valid. Expected: 404 on every letter, absent from every list, `listWorkspaces` unchanged until removal, removal gives 404 `workspace_not_found`. Test: Task 19.
-5. **A restore of a back-up made while a since-ended grant was active.** Expected: the grant comes back suspended and closed in SQL before any service starts. A 0.7.0 dump without `people_postgrant` restores. Tests: Task 24.
+3. **A hulp in a Thuis workspace with "Iedereen ziet alle post" and "Beheerders lezen alle post" on.** Expected: arm 1 and arm 4 are false in SQL. The hulp sees only granted, shared and own-scanned letters, and every endpoint without `helpers=True` answers 403. Tests: Task 21 and Task 22.
+4. **A revoked hulp's next request**, with the device token still valid. Expected: 404 on every letter, absent from every list, `listWorkspaces` unchanged until removal, removal gives 404 `workspace_not_found`. Test: Task 25.
+5. **A restore of a back-up made while a since-ended grant was active.** Expected: the grant comes back suspended and closed in SQL before any service starts. A 0.7.0 dump without `people_postgrant` restores. Tests: Task 17.
 
 ## Plan rulings
 
 Calls the spec leaves open or that the given slice order forces. Each one gets a `docs/DECISIONS.md` line in the task named.
 
 - **P1. Read-only enforcement ships with the first slice (Task 4), not with `handle`.** Today `can_edit` means "can read, and not only through emergency". A `see` grant shipped alone would otherwise let the receiver edit, share with themselves, make the letter public and trash it. So `brievie_own_post_ids`, `only_through_grant`, `grant_read_only` and `grant_not_allowed` land in slice G. Slice V adds only `brievie_handle_post_ids` and the allowed writes.
-- **P2. The three core audit codes ship with the service (Task 5).** The spec requires every step audited (G1), so a grant never exists without its row. Slice A (Tasks 22–23) completes the rest: `post_grant_suspended`, the invitation `helper` key, the notices and the no-content proof.
+- **P2. The three core audit codes ship with the service (Task 5).** The spec requires every step audited (G1), so a grant never exists without its row. Slice A (Tasks 15–16) completes the rest: `post_grant_suspended`, the notices and the no-content proof. The invitation `helper` key lands with slice H (Task 23).
 - **P3. The calendar.** The phone's calendar is filled from `listTasks` (see `tests/test_leak_calendar.py`); there is no server-built feed. So B10 can only be held by the app. Slice G adds `through_grant` to `TaskOut` and `TaskItemOut`. The iOS rule (I-3) must ship **before slice H** is released. Until then, a full member's grant task may reach an old app's calendar. That is accepted for slice G, where both sides are household members.
 - **P4. The audit of the restore pause is written after the fact.** `apps.backup.restore.close_interrupted_runs` runs as raw psycopg right after `pg_restore`, before any service starts, and only `record()` may write audit rows. So the restore step sets only `suspended_at` and `suspended_reason`. The bookkeeping job then writes `post_grant_suspended` and the notices for every suspended grant that has `suspension_recorded = false`.
 - **P5. The module is `apps/people/post_grants.py`.** `apps.documents.visibility.record_grant` already exists and means something else (an `access_granted` history line on private letters). It keeps its name; the new code never says "record_grant".
 - **P6. Care post follows S 4.5 and B7, not the last cell of S 9's third row.** A Zorg letter that someone scanned is private, so an admin-made grant does not show it to a hulp. The dialog names this. The S 9 cell ("care letters ... are not private") is corrected in Task 1.
-- **P7. The `recompute` change, comparing `(user, reason, expires_at)` and updating a moved end, lands in slice H (Task 19, shares with an end date).** Slice H comes before slice P (private post), which reuses it.
+- **P7. The `recompute` change, comparing `(user, reason, expires_at)` and updating a moved end, lands in slice H (Task 24, shares with an end date).** Slice H comes before slice P (private post), which reuses it.
 - **P8. Renewing a suspended grant is `updatePostGrant` with the preview again.** A suspended grant counts as "higher" (S 6: a longer end or a higher level needs the preview). There is no extra operation.
-- **P9. Order of slices.** The orchestrator set: G (grant model and expiry), W (web), iOS notes, V (substitute), A (audit codes), R (post-restore pause), WS (workspace in the web). Slices H (hulp) and P (private post) are in the spec's build order but not in that list. They sit after V, with H gated on the H0 conversations (validation section). Slice A comes after H and P because the invitation `helper` key and the admins' notice about a hulp need slice H.
+- **P9. Order of slices.** As the orchestrator set: G (grant model and expiry), W (web), iOS notes, V (substitute), A (audit codes), R (post-restore pause), WS (workspace in the web). Slices H (hulp) and P (private post) are in the spec's build order but not in that list. They come last, after WS. H is gated on the H0 conversations and on iOS I-3. A and R do not depend on H or P: the helper-specific audit key and notice move into H's own invitation task. So the pause after a restore ships with the first grants, not after validation.
+- **P10. One slice-local error code.** `grant_level_unavailable` (422, "Dit kan nog niet.") refuses `handle` until slice V and `includes_private` until slice P, so a slice never half-supports a level. It is not in S 6. Task 12 removes it for `handle` and Task 27 for private post. After slice P no caller is left, and the code is deleted.
 
 ## CI
 
@@ -83,7 +84,7 @@ Tasks whose security proof only exists in CI are marked **[CI proof]**.
 
 - Create:
   - `backend/apps/people/post_grants.py`: the service.
-  - `backend/apps/people/jobs.py`: `record_ended_grants`, or added to the app's existing jobs module if there is one.
+  - `backend/apps/people/jobs.py` (new; `people` has no jobs module yet): `record_ended_grants`, registered the way the other apps' `jobs.py` are.
   - Migrations: `backend/apps/people/migrations/0007_postgrant.py`; `backend/apps/workspaces/migrations/0011_visibility_grants.py`, which depends on people 0007; later ones per slice.
 - Modify:
   - `backend/apps/workspaces/visibility_sql.py`, `visibility_rules.py`, `policy_text.py`, `deps.py`, `models.py`, `services.py`, `api.py`, `schemas.py`.
@@ -107,7 +108,7 @@ Tasks whose security proof only exists in CI are marked **[CI proof]**.
 
 ### V1: H0, five to ten conversations about helping (before slice H ships)
 
-Not a code task. Owner or orchestrator; the result is a note in `.superpowers/` and, if it changes a ruling, a spec correction before Task 15.
+Not a code task. Owner or orchestrator; the result is a note in `.superpowers/` and, if it changes a ruling, a spec correction before Task 21.
 
 - [ ] **Who:**
   - 3 regelaars or mantelzorgers;
@@ -172,7 +173,7 @@ Ships alone: after slice G and W, a person can let a full member look along, rea
 - [ ] **Step 1:** Add a section "2026-12: Toegang tot je post" to DECISIONS:
   - B1–B13 answered *ja*, one line each;
   - R43 withdrawn;
-  - R40 changed, to be filled in by Task 27;
+  - R40 changed, to be filled in by Task 20;
   - rulings P1–P9;
   - "no new runtime dependency".
 - [ ] **Step 2:** Add S 17's glossary lines (toegang tot je post, meekijken, helpen, hulp, vervanger, namens), with the English interface words View, Help, Helper, Substitute, for.
@@ -232,7 +233,7 @@ Ships alone: after slice G and W, a person can let a full member look along, rea
 - Produces: `_MY_POST_IDS` with the grant arm of S 5 (`ended_at IS NULL AND suspended_at IS NULL AND (ends_at IS NULL OR ends_at > pg_catalog.now())`).
 - Produces: `_OWN_POST_IDS`, the function `public.brievie_own_post_ids(uid uuid) RETURNS uuid[]`, whose body is today's, with the same attributes. No policy uses it.
 - Produces: `grant_functions_sql() -> list[str]` and `grant_functions_reverse_sql() -> list[str]` (`CREATE OR REPLACE`; same signature, no new overload).
-- Produces: `document_condition(..., my_ids: str = ..., reader_reasons_excluded: tuple[str, ...] = ())`. Optional fragments let Task 4 render the policy's own condition with another `my_ids` and without some reader reasons; the default renders today's text byte for byte.
+- Produces: `document_condition(*, user, sees_all, my_ids, sorts, covered, table=..., reader_reasons_excluded: tuple[str, ...] = ())`. `my_ids` is already a parameter; the new keyword adds `AND r.reason <> ALL(...)` to the reader arm, so Task 4 can render the policy's own condition with another `my_ids` and without some reasons. With the default, `POLICY_CONDITION` renders byte for byte as today.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_my_post_ids_has_one_signature` (`pg_proc` shows one overload);
@@ -243,7 +244,8 @@ Ships alone: after slice G and W, a person can let a full member look along, rea
   - `test_own_post_ids_has_no_grant_arm`;
   - `test_default_condition_text_unchanged` (render equals the pre-change text fixture);
   - `test_0009_text_frozen`;
-  - `test_grant_never_covers_person` (`brievie_covered_post_ids` unchanged).
+  - `test_grant_never_covers_person` (`brievie_covered_post_ids` unchanged);
+  - `test_migration_changes_no_sight` (S 12: the transition test on a migrated copy; with no grant, every member's sight equals the pre-migration sight).
 - [ ] **Step 2: Run** `backend-tests`. Expected: FAIL.
 - [ ] **Step 3: Implement** the migration (`RunSQL` forward and reverse, freezing as 0009 did).
 - [ ] **Step 4: Run** `backend-tests` and `visibility-perf`. Expected: PASS, limits unchanged. **[CI proof]**
@@ -279,7 +281,7 @@ Ships alone: after slice G and W, a person can let a full member look along, rea
 **Files:**
 - Create: `backend/apps/people/post_grants.py`
 - Modify: `backend/apps/audit/codes.py` (+ the audit migration that alters choices), `backend/apps/people/services.py` (re-export if needed)
-- Test: `backend/tests/test_post_grants_service.py`, `backend/tests/test_audit_codes.py` (extend)
+- Test: `backend/tests/test_post_grants_service.py`, `backend/tests/test_audit_record.py` (extend)
 
 **Interfaces:**
 - Produces:
@@ -290,7 +292,7 @@ Ships alone: after slice G and W, a person can let a full member look along, rea
   - `active_for(person) -> QuerySet[PostGrant]`.
   Every function is atomic.
 - Produces: the audit codes `POST_GRANT_CREATED`, `POST_GRANT_CHANGED` and `POST_GRANT_ENDED`, with `ALLOWED_VALUES` exactly as S 7, all seven end reasons included (the cascades of Tasks 8 and 17 use them). Target kind `person`, named.
-- Produces, in slice G: giver = the person (signed in, linked to `person`); receiver = a full member; level `see` only (422 `grant_level_unavailable` for `handle` until slice V; a slice-local code, removed there). `includes_private` is refused until slice P (422, the same code).
+- Produces, in slice G: giver = the person (signed in, linked to `person`); receiver = a full member; level `see` only: 422 `grant_level_unavailable` for `handle` until slice V and for `includes_private` until slice P (P10).
 - Errors:
   - `cannot_grant_self` 409;
   - `grant_exists` 409 ("Anne heeft al toegang; wijzig die.");
@@ -364,7 +366,7 @@ Ships alone: after slice G and W, a person can let a full member look along, rea
 ### Task 8: The bookkeeping job and the cascades of slice G
 
 **Files:**
-- Create or modify: `backend/apps/people/jobs.py`
+- Create: `backend/apps/people/jobs.py`
 - Modify: `backend/apps/documents/visibility.py` (`forget_member`), `backend/apps/people/services.py` (person delete)
 - Test: `backend/tests/test_post_grants_job.py`
 
@@ -373,7 +375,7 @@ Ships alone: after slice G and W, a person can let a full member look along, rea
 - Produces: the nightly `verify_visibility_job` also calls it (S 10, first row).
 - Cascades:
   - `forget_member` ends the receiver's grants in the same transaction, recording `member_removed`;
-  - deleting a person ends theirs before the delete, recording `person_deleted`, likewise.
+  - deleting a person ends theirs before the delete, recording `person_deleted`.
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_job_records_expired_once`;
@@ -419,7 +421,7 @@ Ships alone: after slice G and W, a person can let a full member look along, rea
   - `test_through_grant_on_tasks`;
   - `test_contract_additive` (against `openapi_1b.json` and `openapi_1c.json`; no `anyOf`).
 - [ ] **Step 2: Run** `backend-tests`, `backend-static`. Expected: FAIL.
-- [ ] **Step 3: Implement**; `make openapi` per Global Constraints; `pnpm gen:api`.
+- [ ] **Step 3: Implement**; `export_openapi` per Global Constraints; `pnpm gen:api`.
 - [ ] **Step 4: Run** `backend-tests`, `backend-static`, `visibility-perf`. Expected: PASS, limits unchanged. **[CI proof]**
 - [ ] **Step 5: Commit:** `feat(people): the post grant API`.
 
@@ -522,13 +524,13 @@ These go to the iOS plan when that repository is next planned. The host does not
   - `test_two_granted_persons_first_by_name`;
   - `test_task_change_line_carries_on_behalf_of`;
   - web: the line reads "Anne namens Mama: taak afgerond".
-- [ ] **Step 2–4:** `backend-tests`, `web`; `make openapi`, `pnpm gen:api`, `pnpm extract`.
+- [ ] **Step 2–4:** `backend-tests`, `web`; `export_openapi`, `pnpm gen:api`, `pnpm extract`.
 - [ ] **Step 5: Commit:** `feat(documents): record who acted on behalf of whom`.
 
 ### Task 14: The vervanger preset and Mijn taken grouping
 
 **Files:**
-- Modify: `backend/apps/people/post_grants.py` (the 90-day cap of B5 for a vervanger; see the Step 1 decision), `web/src/components/grant-dialog.tsx`, `web/src/routes/tasks.tsx`, catalogues
+- Modify: `backend/apps/people/models.py` (`PostGrant.preset`, + migration), `backend/apps/people/post_grants.py` (the 90-day cap of B5 for a vervanger; see the Step 1 decision), the grant schemas (`preset: str = ""`), `web/src/components/grant-dialog.tsx`, `web/src/routes/tasks.tsx`, catalogues
 - Test: `backend/tests/test_post_grants_service.py` (extend), `grant-dialog.test.tsx`, `tasks.test.tsx`
 
 - [ ] **Step 1: Decide and write a DECISIONS line:** how the server knows "vervanger", for the 90-day cap of B5. My recommendation: a field `PostGrant.preset` (`""`, `substitute`), sent by the dialog. The cap holds when it is set, and the web shows "Vervanger" by it. That needs no guess from the workspace kind.
@@ -541,9 +543,127 @@ These go to the iOS plan when that repository is next planned. The host does not
 
 ---
 
+## Slice A: audit codes and notices, completed
+
+### Task 15: `post_grant_suspended` and the no-content proof
+
+**Files:**
+- Modify: `backend/apps/audit/codes.py` (+ migration), `backend/apps/people/post_grants.py`, `backend/apps/people/jobs.py`, `backend/apps/documents/visibility.py` (`forget_member`)
+- Test: `backend/tests/test_post_grants_audit.py`, `test_audit_record.py`
+
+**Interfaces:**
+- Produces:
+  - `POST_GRANT_SUSPENDED` (value keys `member`, `reason`), written in Task 17.
+- Every code's label is Dutch through `gettext_lazy`, with its English.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_each_end_reason_written_by_its_cascade` (the reasons of slice G; `person_activated` is tested in Task 23);
+  - `test_allowed_values_closed` (an unknown key raises);
+  - `test_no_grant_row_holds_sender_subject_label_or_letter_id`, over every grant code.
+- [ ] **Step 2–4:** `backend-tests`; `update_messages`.
+- [ ] **Step 5: Commit:** `feat(audit): the suspended code, and no letter data in any grant row`.
+
+### Task 16: Notices
+
+**Files:**
+- Modify: `backend/apps/accounts/models.py` (`AccountNotice.Code`; migration), `backend/apps/people/post_grants.py`, `backend/apps/people/jobs.py` (the three-days notice), the web notice list, catalogues
+- Test: `backend/tests/test_post_grants_notices.py`
+
+**Interfaces:**
+- Produces the codes `post_grant_received`, `post_grant_given`, `post_grant_ending` and `post_grant_ended`, with `workspace` set and the values `person`, `member`, `level`, `until` only. Recipients are as S 7: the person learns when an admin gives or changes. The admins' notice when a person gives access to a hulp comes with slice H (Task 23).
+- The ending notice is sent once per grant and end date: a new end date sends a new one.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_received_notice_to_grantee`;
+  - `test_person_told_when_admin_grants`;
+  - `test_ending_notice_three_days_before_once`;
+  - `test_notices_content_free`;
+  - `test_notice_only_in_its_workspace`.
+- [ ] **Step 2–4:** `backend-tests`, `web`.
+- [ ] **Step 5: Commit:** `feat(accounts): notices for given, received and ending access`.
+
+---
+
+## Slice R: pause after a restore (B13)
+
+### Task 17: Suspend in the restore step, record afterwards (P4) **[CI proof]**
+
+**Files:**
+- Modify: `backend/apps/backup/restore.py` (`close_interrupted_runs`), `backend/apps/people/jobs.py`, `backend/apps/people/post_grants.py` (renew through `change`, P8)
+- Test: `backend/tests/test_post_grants_restore.py`, the `one-restore` job's check script (one assertion added)
+
+**Interfaces:**
+- `close_interrupted_runs` runs, in the same transaction:
+  - `UPDATE people_postgrant SET suspended_at = now(), suspended_reason = 'restore', suspension_recorded = false WHERE ended_at IS NULL`;
+  - only when `to_regclass('public.people_postgrant')` is not null, so a 0.7.0 dump still restores.
+  The function returns the count without logging names.
+- `record_ended_grants` also writes `post_grant_suspended` (reason `restore`) and notices for every row with `suspension_recorded = false`, then sets it true.
+- `change(...)` on a suspended grant needs the preview and confirmation, and clears `suspended_at`.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_restore_suspends_every_open_grant`;
+  - `test_suspended_closed_before_services_start`;
+  - `test_dump_without_postgrant_table_restores`;
+  - `test_job_records_suspension_once`;
+  - `test_renew_needs_preview_and_restores_sight`;
+  - `one-restore` asserts that a grant made before the back-up is suspended after the restore.
+- [ ] **Step 2–4:** `backend-tests`, `one-restore`.
+- [ ] **Step 5: Commit:** `feat(backup): grants pause after a restore`.
+
+### Task 18: The restore checklist and the web state
+
+**Files:**
+- Modify: the restore checklist (R28) in `docs/SELFHOST.md` and wherever the web shows it after a restore (find it in Step 1), `web/src/routes/post-access.tsx`, `people.tsx`, catalogues
+- Test: `post-access.test.tsx`, the SELFHOST docs test if it covers the checklist
+
+- [ ] **Step 1:** Add the checklist lines "Toegang tot post staat op pauze; laat elke persoon of een beheerder hem opnieuw bevestigen" and "Controleer de hulpen in Mensen".
+- [ ] **Step 2:** Web: "Gepauzeerd na herstel" with "Opnieuw bevestigen", which opens the dialog with the preview.
+- [ ] **Step 3–4:** `web`, `backend-tests`.
+- [ ] **Step 5: Commit:** `docs: the restore checklist names paused access`.
+
+---
+
+## Slice WS: a new workspace in the web (B12)
+
+### Task 19: `createWorkspace` for a server admin
+
+**Files:**
+- Modify: `backend/apps/workspaces/api.py`, `schemas.py`, `services.py` (reuse `create_workspace`)
+- Test: `backend/tests/test_workspace_create_api.py`
+
+**Interfaces:**
+- Produces: `createWorkspace`, POST `/api/v1/workspaces`, `auth=session_auth`, server admin only (403 `forbidden` otherwise). Input `name`, `kind` (`home`, `business`); 201 `WorkspaceOut`. It calls `services.create_workspace` with the caller as admin and writes the existing `workspace_created` audit row. With a second factor present, it needs a session that passed the code.
+
+- [ ] **Step 1: Write the failing tests:**
+  - `test_server_admin_creates_workspace`;
+  - `test_non_admin_403`;
+  - `test_device_token_401`;
+  - `test_audit_row_workspace_created`;
+  - `test_preset_applied` (as `create_workspace` does);
+  - `test_name_required_422`.
+- [ ] **Step 2–4:** `backend-tests`, `backend-static`; `export_openapi`, `pnpm gen:api`.
+- [ ] **Step 5: Commit:** `feat(workspaces): a server admin can create a workspace in the web`.
+
+### Task 20: "Nieuwe werkruimte" on the server page
+
+**Files:**
+- Modify: the server page in `web/src/routes/` (find it in Step 1), `web/src/components/workspace-switcher.tsx` (refresh after creating), catalogues, `docs/DECISIONS.md` (R40 changed, B12)
+
+- [ ] **Step 1: Write the failing tests:**
+  - the button is only for a server admin;
+  - the form takes a name and a kind;
+  - the page carries the sentence "Wil je post scheiden binnen je organisatie? Maak afdelingen.";
+  - after creating, the switcher shows the new workspace and opens its Mijn post.
+- [ ] **Step 2–4:** `web`; `pnpm extract`.
+- [ ] **Step 5: Commit:** `feat(web): new workspace on the server page`.
+
+Not planned: a colour per workspace and a phone for one workspace (S 14, items 2 and 3). Neither was a B-decision. Ask Stijn before adding either.
+
+---
+
 ## Slice H: the hulp (H3; ships only after V1 and iOS I-3)
 
-### Task 15: `Membership.is_helper` and arms 1 and 4 in SQL
+### Task 21: `Membership.is_helper` and arms 1 and 4 in SQL
 
 **Files:**
 - Modify:
@@ -571,7 +691,7 @@ These go to the iOS plan when that repository is next planned. The host does not
 - [ ] **Step 2–4:** `backend-tests`, `visibility-perf`. **[CI proof]**
 - [ ] **Step 5: Commit:** `feat(workspaces): a helper sees nothing by the switches`.
 
-### Task 16: The endpoint gate, default deny **[CI proof]**
+### Task 22: The endpoint gate, default deny **[CI proof]**
 
 **Files:**
 - Modify: `backend/apps/workspaces/deps.py`, every API module whose operations S 4.7 opens
@@ -588,7 +708,7 @@ These go to the iOS plan when that repository is next planned. The host does not
 - [ ] **Step 2–4:** `backend-tests`.
 - [ ] **Step 5: Commit:** `feat(workspaces): endpoints are closed to a helper unless opened`.
 
-### Task 17: The invitation as hulp, and the admin's grant for a person without an account
+### Task 23: The invitation as hulp, and the admin's grant for a person without an account
 
 **Files:**
 - Modify: `backend/apps/workspaces/models.py` (`Invitation`; migration), `backend/apps/workspaces/services.py` (accept), `backend/apps/people/post_grants.py`, `backend/apps/people/accounts.py` (activation ends admin grants)
@@ -607,6 +727,8 @@ These go to the iOS plan when that repository is next planned. The host does not
   - never private (409 `grant_private_needs_person`).
 - Activation of the person ends admin-made grants (`person_activated`).
 - A new account by invitation on the public route stays 403 `second_factor_needed_outside` (B9; tested unchanged).
+- `invitation_created` and `invitation_accepted` gain the audit value key `helper` (bool); the audit migration alters nothing else.
+- `post_grant_given` also goes to the admins when a person gives access to a hulp (S 7).
 
 - [ ] **Step 1: Write the failing tests:**
   - `test_admin_grants_for_person_without_account`;
@@ -616,11 +738,13 @@ These go to the iOS plan when that repository is next planned. The host does not
   - `test_accept_helper_invitation_creates_grant_atomically`;
   - `test_activation_ends_admin_grants`;
   - `test_helper_invitation_on_public_route_403`;
-  - `test_managed_by_refused_for_helper`.
-- [ ] **Step 2–4:** `backend-tests`; `make openapi`, `pnpm gen:api`.
+  - `test_managed_by_refused_for_helper`;
+  - `test_invitation_rows_carry_helper`;
+  - `test_admins_told_when_person_grants_helper`.
+- [ ] **Step 2–4:** `backend-tests`; `export_openapi`, `pnpm gen:api`.
 - [ ] **Step 5: Commit:** `feat: invite a helper and grant for a person without an account`.
 
-### Task 18: Shares with an end date (P7)
+### Task 24: Shares with an end date (P7)
 
 **Files:**
 - Modify: `backend/apps/documents/models.py` (`DocumentShare.expires_at`, `DocumentEvent.Kind.SHARE_EXPIRED`; migration), `visibility.py` (`set_shares`, `recompute`, `desired_readers`), `member_export.py`, `jobs.py` (nightly removal), the visibility schema (`share_ends_at`)
@@ -646,7 +770,7 @@ These go to the iOS plan when that repository is next planned. The host does not
 - [ ] **Step 2–4:** `backend-tests`. **[CI proof]**
 - [ ] **Step 5: Commit:** `feat(documents): shares can end, and a helper's always does`.
 
-### Task 19: The revoked-helper abuse cases **[CI proof]**
+### Task 25: The revoked-helper abuse cases **[CI proof]**
 
 **Files:**
 - Test: `backend/tests/test_post_grants_abuse.py`
@@ -664,7 +788,7 @@ These go to the iOS plan when that repository is next planned. The host does not
 - [ ] **Step 2: Run** `backend-tests`. Expected: PASS. A failure is a bug in the owning task: fix it there and add the test there too.
 - [ ] **Step 3: Commit:** `test: the abuse cases of a revoked or limited helper`.
 
-### Task 20: Web for the hulp
+### Task 26: Web for the hulp
 
 **Files:**
 - Modify: `web/src/routes/people.tsx`, `people-detail.tsx`, `invitation.tsx`, `root.tsx` (menu by `is_helper`), `my-post.tsx` ("Post van Mama" sections, banner), `grant-dialog.tsx` ("Nieuwe hulp uitnodigen", admin from a person's page, the care-post sentence of P6), catalogues
@@ -683,7 +807,7 @@ These go to the iOS plan when that repository is next planned. The host does not
 
 ## Slice P: private post in a grant (H4)
 
-### Task 21: `includes_private`, reader rows with an end, password again
+### Task 27: `includes_private`, reader rows with an end, password again
 
 **Files:**
 - Modify: `backend/apps/documents/models.py` (`DocumentReader.Reason.GRANT_SEE`, `GRANT_HANDLE`; migration), `visibility.py` (`desired_readers`), `backend/apps/people/post_grants.py`, `grant-dialog.tsx`
@@ -693,6 +817,7 @@ These go to the iOS plan when that repository is next planned. The host does not
 - `give` and `change` with `includes_private=True`:
   - only by the person (409 `grant_private_needs_person` otherwise);
   - only with `recently_authenticated(request)` (403 `reauthentication_required`).
+- The `grant_level_unavailable` refusal of `includes_private` (Task 5, P10) is removed.
 - `desired_readers` adds `(grantee, grant_see|grant_handle, expires_at=ends_at)` for the person's private letters. Ticking off, ending and lowering the level narrow, so each calls `release_unseeing_assignees`.
 
 - [ ] **Step 1: Write the failing tests:**
@@ -704,127 +829,6 @@ These go to the iOS plan when that repository is next planned. The host does not
   - dialog: the tick "Ook mijn privépost" asks for the password.
 - [ ] **Step 2–4:** `backend-tests`, `web`.
 - [ ] **Step 5: Commit:** `feat: a person may include private post in a grant`.
-
----
-
-## Slice A: audit codes and notices, completed
-
-### Task 22: The remaining audit codes and keys
-
-**Files:**
-- Modify: `backend/apps/audit/codes.py` (+ migration), `backend/apps/people/post_grants.py`, `backend/apps/people/jobs.py`, `backend/apps/documents/visibility.py` (`forget_member`), `backend/apps/workspaces/services.py` (invitations)
-- Test: `backend/tests/test_post_grants_audit.py`, `test_audit_codes.py`
-
-**Interfaces:**
-- Produces:
-  - `POST_GRANT_SUSPENDED` (value keys `member`, `reason`) is added;
-  - `invitation_created` and `invitation_accepted` gain the value key `helper` (bool).
-- Every code's label is Dutch through `gettext_lazy`, with its English.
-
-- [ ] **Step 1: Write the failing tests:**
-  - `test_each_end_reason_written_by_its_cascade`;
-  - `test_invitation_rows_carry_helper`;
-  - `test_allowed_values_closed` (an unknown key raises);
-  - `test_no_grant_row_holds_sender_subject_label_or_letter_id`, over every grant code.
-- [ ] **Step 2–4:** `backend-tests`; `make messages`.
-- [ ] **Step 5: Commit:** `feat(audit): every end of a grant, and helpers in invitations`.
-
-### Task 23: Notices
-
-**Files:**
-- Modify: `backend/apps/accounts/models.py` (`AccountNotice.Code`; migration), `backend/apps/people/post_grants.py`, `backend/apps/people/jobs.py` (the three-days notice), the web notice list, catalogues
-- Test: `backend/tests/test_post_grants_notices.py`
-
-**Interfaces:**
-- Produces the codes `post_grant_received`, `post_grant_given`, `post_grant_ending` and `post_grant_ended`, with `workspace` set and the values `person`, `member`, `level`, `until` only. Recipients are as S 7: the admins learn when a person gives access to a hulp; the person learns when an admin gives or changes.
-- The ending notice is sent once per grant and end date: a new end date sends a new one.
-
-- [ ] **Step 1: Write the failing tests:**
-  - `test_received_notice_to_grantee`;
-  - `test_admin_told_when_person_grants_helper`;
-  - `test_person_told_when_admin_grants`;
-  - `test_ending_notice_three_days_before_once`;
-  - `test_notices_content_free`;
-  - `test_notice_only_in_its_workspace`.
-- [ ] **Step 2–4:** `backend-tests`, `web`.
-- [ ] **Step 5: Commit:** `feat(accounts): notices for given, received and ending access`.
-
----
-
-## Slice R: pause after a restore (B13)
-
-### Task 24: Suspend in the restore step, record afterwards (P4) **[CI proof]**
-
-**Files:**
-- Modify: `backend/apps/backup/restore.py` (`close_interrupted_runs`), `backend/apps/people/jobs.py`, `backend/apps/people/post_grants.py` (renew through `change`, P8)
-- Test: `backend/tests/test_post_grants_restore.py`, the `one-restore` job's check script (one assertion added)
-
-**Interfaces:**
-- `close_interrupted_runs` runs, in the same transaction:
-  - `UPDATE people_postgrant SET suspended_at = now(), suspended_reason = 'restore', suspension_recorded = false WHERE ended_at IS NULL`;
-  - only when `to_regclass('public.people_postgrant')` is not null, so a 0.7.0 dump still restores.
-  The function returns the count without logging names.
-- `record_ended_grants` also writes `post_grant_suspended` (reason `restore`) and notices for every row with `suspension_recorded = false`, then sets it true.
-- `change(...)` on a suspended grant needs the preview and confirmation, and clears `suspended_at`.
-
-- [ ] **Step 1: Write the failing tests:**
-  - `test_restore_suspends_every_open_grant`;
-  - `test_suspended_closed_before_services_start`;
-  - `test_dump_without_postgrant_table_restores`;
-  - `test_job_records_suspension_once`;
-  - `test_renew_needs_preview_and_restores_sight`;
-  - `one-restore` asserts that a grant made before the back-up is suspended after the restore.
-- [ ] **Step 2–4:** `backend-tests`, `one-restore`.
-- [ ] **Step 5: Commit:** `feat(backup): grants pause after a restore`.
-
-### Task 25: The restore checklist and the web state
-
-**Files:**
-- Modify: the restore checklist (R28) in `docs/SELFHOST.md` and wherever the web shows it after a restore (find it in Step 1), `web/src/routes/post-access.tsx`, `people.tsx`, catalogues
-- Test: `post-access.test.tsx`, the SELFHOST docs test if it covers the checklist
-
-- [ ] **Step 1:** Add the checklist lines "Toegang tot post staat op pauze; laat elke persoon of een beheerder hem opnieuw bevestigen" and "Controleer de hulpen in Mensen".
-- [ ] **Step 2:** Web: "Gepauzeerd na herstel" with "Opnieuw bevestigen", which opens the dialog with the preview.
-- [ ] **Step 3–4:** `web`, `backend-tests`.
-- [ ] **Step 5: Commit:** `docs: the restore checklist names paused access`.
-
----
-
-## Slice WS: a new workspace in the web (B12)
-
-### Task 26: `createWorkspace` for a server admin
-
-**Files:**
-- Modify: `backend/apps/workspaces/api.py`, `schemas.py`, `services.py` (reuse `create_workspace`)
-- Test: `backend/tests/test_workspace_create_api.py`
-
-**Interfaces:**
-- Produces: `createWorkspace`, POST `/api/v1/workspaces`, `auth=session_auth`, server admin only (403 `forbidden` otherwise). Input `name`, `kind` (`home`, `business`); 201 `WorkspaceOut`. It calls `services.create_workspace` with the caller as admin and writes the existing `workspace_created` audit row. With a second factor present, it needs a session that passed the code.
-
-- [ ] **Step 1: Write the failing tests:**
-  - `test_server_admin_creates_workspace`;
-  - `test_non_admin_403`;
-  - `test_device_token_401`;
-  - `test_audit_row_workspace_created`;
-  - `test_preset_applied` (as `create_workspace` does);
-  - `test_name_required_422`.
-- [ ] **Step 2–4:** `backend-tests`, `backend-static`; `make openapi`, `pnpm gen:api`.
-- [ ] **Step 5: Commit:** `feat(workspaces): a server admin can create a workspace in the web`.
-
-### Task 27: "Nieuwe werkruimte" on the server page
-
-**Files:**
-- Modify: the server page in `web/src/routes/` (find it in Step 1), `web/src/components/workspace-switcher.tsx` (refresh after creating), catalogues, `docs/DECISIONS.md` (R40 changed, B12)
-
-- [ ] **Step 1: Write the failing tests:**
-  - the button is only for a server admin;
-  - the form takes a name and a kind;
-  - the page carries the sentence "Wil je post scheiden binnen je organisatie? Maak afdelingen.";
-  - after creating, the switcher shows the new workspace and opens its Mijn post.
-- [ ] **Step 2–4:** `web`; `pnpm extract`.
-- [ ] **Step 5: Commit:** `feat(web): new workspace on the server page`.
-
-Not planned: a colour per workspace and a phone for one workspace (S 14, items 2 and 3). Neither was a B-decision. Ask Stijn before adding either.
 
 ---
 
@@ -852,12 +856,12 @@ Not planned: a colour per workspace and a phone for one workspace (S 14, items 2
 2. Slice W (Tasks 10–11) after Task 9. G plus W is the first releasable unit.
 3. iOS I-1 and I-2 may start after Task 9 in `Brievie_ios`.
 4. Slice V (Tasks 12–14) after G and W.
-5. Slice H (Tasks 15–20) only after V1 (validation) and with I-3 ready to release. Task 16 lands before any hulp can be invited (Task 17).
-6. Slice P (Task 21) after Task 18 (P7).
-7. Slice A (Tasks 22–23) after H and P.
-8. Slice R (Tasks 24–25) after Task 22, which adds `post_grant_suspended`.
-9. Slice WS (Tasks 26–27) is independent: it may run in parallel with any slice after Task 1.
+5. Slice A (Tasks 15–16) after V.
+6. Slice R (Tasks 17–18) after Task 15, which adds `post_grant_suspended`. It should be released with or soon after the first grants.
+7. Slice WS (Tasks 19–20) is independent: it may run in parallel with any slice after Task 1.
+8. Slice H (Tasks 21–26) only after V1 (validation) and with I-3 ready to release. Task 22 (the gate) lands before any hulp can be invited (Task 23).
+9. Slice P (Task 27) after Task 24 (P7).
 10. Task 28 last. Then one full CI run, `visibility-perf` included.
 11. The mailroom: V2 only. No code task follows from this plan.
 
-Size: 28 host tasks (G 9, W 2, V 3, H 6, P 1, A 2, R 2, WS 2, docs 1), plus 5 iOS requirements and 2 validation lists.
+Size: 28 host tasks (G 9, W 2, V 3, A 2, R 2, WS 2, H 6, P 1, docs 1), plus 5 iOS requirements and 2 validation lists.
