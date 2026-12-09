@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import { aiRoute } from "./routes/ai";
+import { alertsRoute } from "./routes/alerts";
 import { archiveRoute } from "./routes/archive";
 import { auditLogRoute } from "./routes/audit-log";
 import { automationsRoute } from "./routes/automations";
@@ -57,6 +58,7 @@ const routeTree = rootRoute.addChildren([
   passwordRoute,
   securityRoute,
   languageRoute,
+  alertsRoute,
   workspaceRoute.addChildren([
     myPostRoute,
     tasksRoute,

@@ -1,15 +1,22 @@
 from typing import ClassVar
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
 from apps.common.models import BaseModel
+from apps.tasks import alerts
 
 
 def normalise_email(email: str) -> str:
     return email.strip().lower()
+
+
+def default_alert_days() -> list[int]:
+    """The heads-up days of a new account: 1 week, 2 days, on the day (S 5.1)."""
+    return list(alerts.DEFAULT)
 
 
 class UserManager(BaseUserManager["User"]):
@@ -54,6 +61,15 @@ class User(AbstractBaseUser, PermissionsMixin, BaseModel):
     # Since when a rule asks this account for a second factor (two-step sign-in, S 5):
     # the grace period counts from here. Null while no rule asks it.
     second_factor_required_since = models.DateTimeField(null=True, blank=True)
+    # The heads-up before a deadline (spec "From letter to done" S 5.1): how many days ahead,
+    # longest first, from {0, 1, 2, 3, 7, 14}, at most four; empty means no heads-up. One
+    # setting per person, not per workspace. `updateMyAlerts` is the only writer
+    # (`apps.accounts.services.set_alert_days`). The column has a database default and a check
+    # (migration 0019): a raw INSERT that leaves it out keeps working, and the database refuses
+    # a value the service would.
+    alert_days = ArrayField(
+        models.SmallIntegerField(), size=4, blank=True, default=default_alert_days
+    )
 
     objects: ClassVar[UserManager] = UserManager()
 

@@ -347,6 +347,22 @@
         "title": "AiSupplierOut",
         "type": "object"
       },
+      "AlertsIn": {
+        "properties": {
+          "alert_days": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Alert Days",
+            "type": "array"
+          }
+        },
+        "required": [
+          "alert_days"
+        ],
+        "title": "AlertsIn",
+        "type": "object"
+      },
       "ArchiveFacetsOut": {
         "description": "The choices of the archive's filters (`getArchiveFacets`), counted over the reviewed\ndocuments the caller sees: kinds (`letter`, `document`), types, years (the document's\nown date, else its upload's; newest first) and the 50 most frequent senders. A value\nwith no document is left out.",
         "properties": {
@@ -5413,6 +5429,11 @@
       },
       "TaskItemOut": {
         "properties": {
+          "alert_due": {
+            "default": false,
+            "title": "Alert Due",
+            "type": "boolean"
+          },
           "amount": {
             "default": "",
             "title": "Amount",
@@ -6148,6 +6169,13 @@
       },
       "UserOut": {
         "properties": {
+          "alert_days": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Alert Days",
+            "type": "array"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -6155,6 +6183,11 @@
           "explanation_language": {
             "title": "Explanation Language",
             "type": "string"
+          },
+          "has_alert_setting": {
+            "default": false,
+            "title": "Has Alert Setting",
+            "type": "boolean"
           },
           "has_second_factor": {
             "default": false,
@@ -7707,6 +7740,107 @@
           }
         ],
         "summary": "Get Me",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/v1/me/alerts": {
+      "put": {
+        "description": "Choose how many days before a deadline the heads-up starts, for the caller's account (a web session or a paired device). `alert_days` holds days from 0 (the day itself), 1, 2, 3, 7 and 14, at most four different ones; an empty list switches the heads-up off. 422 `alert_days_invalid` for any other day or more than four. The server only calculates the heads-up when a list is opened; it sends nothing.",
+        "operationId": "updateMyAlerts",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "DeviceTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Update My Alerts",
         "tags": [
           "accounts"
         ]

@@ -289,6 +289,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update My Alerts
+         * @description Choose how many days before a deadline the heads-up starts, for the caller's account (a web session or a paired device). `alert_days` holds days from 0 (the day itself), 1, 2, 3, 7 and 14, at most four different ones; an empty list switches the heads-up off. 422 `alert_days_invalid` for any other day or more than four. The server only calculates the heads-up when a list is opened; it sends nothing.
+         */
+        put: operations["updateMyAlerts"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/language": {
         parameters: {
             query?: never;
@@ -2843,6 +2863,11 @@ export interface components {
             key: string;
             /** Name */
             name: string;
+        };
+        /** AlertsIn */
+        AlertsIn: {
+            /** Alert Days */
+            alert_days: number[];
         };
         /**
          * ArchiveFacetsOut
@@ -5775,6 +5800,11 @@ export interface components {
         /** TaskItemOut */
         TaskItemOut: {
             /**
+             * Alert Due
+             * @default false
+             */
+            alert_due: boolean;
+            /**
              * Amount
              * @default
              */
@@ -6294,10 +6324,17 @@ export interface components {
         };
         /** UserOut */
         UserOut: {
+            /** Alert Days */
+            alert_days?: number[];
             /** Email */
             email: string;
             /** Explanation Language */
             explanation_language: string;
+            /**
+             * Has Alert Setting
+             * @default false
+             */
+            has_alert_setting: boolean;
             /**
              * Has Second Factor
              * @default false
@@ -7425,6 +7462,84 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    updateMyAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertsIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

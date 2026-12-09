@@ -67,6 +67,10 @@ class TaskItemOut(Schema):
     wait_over: bool = False
     # "Uitgesteld tot": the caller's own snooze, only while after today; nobody else's.
     snoozed_until: date | None = None
+    # In the caller's heads-up (spec "From letter to done" S 5.1): "Mijn taken", part `mine`,
+    # open, not waiting or snoozed, and the deadline is at most their longest lead away (or
+    # past). Calculated when the list is opened; false in every other list.
+    alert_due: bool = False
 
 
 class MyTasksOut(Schema):
@@ -186,6 +190,7 @@ def task_item_out(
         waiting_until=task.waiting_until,
         wait_over=task.waiting_until is not None and task.waiting_until <= current,
         snoozed_until=snoozed if snoozed is not None and snoozed > current else None,
+        alert_due=obj.alert_due if isinstance(obj, MyTask) else False,
     )
 
 

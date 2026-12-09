@@ -27,6 +27,20 @@ class UserOut(Schema):
     # caller's language. Letters are kept either way.
     reading_available: bool = True
     reading_unavailable_reason: str = ""
+    # The heads-up before a deadline (spec "From letter to done" S 5.1): how many days ahead,
+    # longest first. A new server always sends `has_alert_setting` true, so an empty list then
+    # means "no heads-ups"; a client that sees it false or absent (an older server) keeps its
+    # own setting.
+    alert_days: list[int] = Field(default_factory=list)
+    has_alert_setting: bool = False
+
+    @staticmethod
+    def resolve_alert_days(obj: User) -> list[int]:
+        return sorted(obj.alert_days, reverse=True)
+
+    @staticmethod
+    def resolve_has_alert_setting(obj: User) -> bool:
+        return True
 
     @staticmethod
     def resolve_has_second_factor(obj: User) -> bool:
@@ -44,6 +58,13 @@ class UserOut(Schema):
 class LanguageIn(InputSchema):
     # "" removes the choice: the caller's Accept-Language decides again.
     language: Literal["", "nl", "en"]
+
+
+class AlertsIn(InputSchema):
+    # How many days before a deadline to give a heads-up: each from 0, 1, 2, 3, 7 or 14
+    # (0 is the day itself), at most four different ones; empty switches the heads-up off.
+    # A plain list: the service answers 422 `alert_days_invalid` for a value it does not know.
+    alert_days: list[int]
 
 
 class SetupStatusOut(Schema):

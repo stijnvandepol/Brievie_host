@@ -256,6 +256,7 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "undoDocumentEvent",
         "updateDocumentDetails",
         "updateLabel",
+        "updateMyAlerts",
         "updateMyLanguage",
         "updatePerson",
         "updateRule",
