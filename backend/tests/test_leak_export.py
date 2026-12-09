@@ -171,6 +171,8 @@ def test_scope_all_holds_nothing_of_a_letter_the_admin_may_not_read(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     o = office()
+    # Admins read all post: every letter but the private ones not theirs.
+    o.state(e=False, d=True, a=True)
     _make_private_letter_distinctive(o)
     ids = member_export.admin_document_ids(o.workspace.id, o.admin.id)
     assert o.letters["private_femke"].id not in ids
