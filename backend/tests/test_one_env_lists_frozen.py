@@ -67,6 +67,12 @@ FROZEN: dict[str, tuple[str, ...]] = {
         "BRIEVIE_SECOND_FACTOR_GRACE_DAYS",
         "BRIEVIE_VERSION",
     ),
+    # Export-integration S 5.1 (2026-12, after the oracle): what the worker needs to open a
+    # letter, nothing of the web or the back-up.
+    "courier": (
+        "BRIEVIE_COMPOSE_REVISION",
+        "BRIEVIE_HOSTNAME",
+    ),
     "intake": (
         "BRIEVIE_COMPOSE_REVISION",
         "BRIEVIE_HOSTNAME",

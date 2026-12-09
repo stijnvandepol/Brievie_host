@@ -95,6 +95,7 @@ INSTALLED_APPS = [
     "apps.audit",
     "apps.access",
     "apps.intake",
+    "apps.integrations",
 ]
 
 AUTH_USER_MODEL = "accounts.User"

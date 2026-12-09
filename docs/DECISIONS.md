@@ -4984,3 +4984,43 @@ delivery tables, the `deliver` job skeleton and the `courier` process.
   refused (fail closed).
 - **A 4xx other than 401, 403, 413 and 429 is `rejected`**, a failure code the spec's list
   lacks; it gives up at once.
+- **A process of its own, `courier` (uid 10008, groups `data`, `parse`, `db`).** It runs
+  Procrastinate's queues `outbound` and `mail` and nothing else, so a receiver that waits 60 s
+  never holds up a letter's processing (S 5.1). `data` to open pages to send, `parse` for the
+  mail rounds of a later slice, `db` for the socket as `brievie_app` (peer map line). No scan
+  group, no back-up password; key files `secret_key` and `master_key` (it opens a sealed
+  integration secret). Its environment list is `BRIEVIE_COMPOSE_REVISION` and
+  `BRIEVIE_HOSTNAME` only. No compose change: the one-container image starts it under s6
+  (`timeout-kill` 10 s, like intake). The compose-era `restore_install` stop command names
+  the nine services and is not changed; the one-container restore stops the whole container.
+  Its memory use on a NAS is not measured yet.
+- **Consent per address, written only by `apps.integrations.settings_service.configure`**
+  (a grep test). `Integration.consented_address` is the address the admin agreed to; a call
+  goes only while it equals `address`. The history `OutboundConsentEvent` keeps host, port and
+  the SHA-256 of the full address, never the address itself (a path or query may hold a
+  token); it has no foreign key but the workspace, so removing an integration or a user keeps
+  the history, and `brievie_app` may not UPDATE, DELETE or TRUNCATE it (migration REVOKE,
+  tested as that role, like `AIConsentEvent`).
+- **An integration secret is sealed with its kind, workspace, id and address in the AAD**
+  (`paperless-secret-v1|` or `webhook-secret-v1|`, then the three joined by `|`), so it opens
+  only for the address it was given for; a new address drops the stored secret.
+- **A delivery follows its letter.** `OutboundDelivery` carries the document's visibility
+  policies (`restrict_to_visible_documents`) and is removed with the letter. Its row is locked
+  and written as the system (`tests/test_actor_callers.py` names the module); whether the
+  member who started it, or the owner for a rule, still reads the letter is asked as that
+  person through `visible_documents` at the moment of sending (S 5.6). A rule never sends a
+  private letter or an own document; a member's private letter goes only with the second
+  sentence confirmed. An owner who is no longer an admin pauses the integration
+  (`owner_not_admin`).
+- **Retries: six after the first attempt** (1, 5, 15, 60, 240 minutes, 12 hours), only for a
+  code that can heal (`unreachable`, `timeout`, `server_error`, `rate_limited`); the seventh
+  attempt is the last. The plan's "up to 6" is read as six retries. An automatic delivery that
+  meets 1000 waiting for its integration is recorded as `gave_up` with `queue_full` (visible
+  in the log of deliveries), not silently dropped. Finished rows go after 30 days.
+- **No transaction open during the call.** `run_delivery` reads in one short transaction,
+  calls outside any, and writes the outcome in another; it raises when called inside an
+  atomic block (a transactional test proves both).
+- **Left for later slices**: the endpoints, audit codes and notice text (Task 4), the real
+  Paperless and webhook senders (`SENDERS` is empty, so a delivery of a kind without one gives
+  up as `unsupported`), the mail columns (Task 6) and a setting that closes the private
+  ranges server-wide (the judge has the switch, `allow_private`; nothing sets it yet).
