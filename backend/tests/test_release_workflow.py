@@ -165,6 +165,10 @@ def test_only_publish_may_write_packages_and_only_release_may_write_contents() -
 def test_publishing_happens_only_on_a_tag() -> None:
     for name in (*PUBLISHERS, TAGS, "release"):
         assert "if: ${{ github.event_name == 'push' }}" in job(name), name
+    # The optional Docker Hub copy is on a push too, and only with the owner's variable.
+    assert "if: github.event_name == 'push' && vars.DOCKERHUB_REPOSITORY != ''" in job(
+        "publish-dockerhub"
+    )
     for name in ("check", "scan-brievie", "build-proof"):
         assert "if:" not in job(name).split("steps:", 1)[0], name
     # Nothing is pushed until the image was built and scanned on both architectures.

@@ -1684,3 +1684,16 @@ gh attestation verify oci://ghcr.io/stijnvandepol/brievie:X.Y.Z --owner stijnvan
 ```
 
 The SPDX SBOM (`brievie-X.Y.Z.spdx.json`, of the amd64 image) is also an asset of the release.
+
+When the owner also publishes to Docker Hub, the same digest has a second name,
+`docker.io/<owner>/brievie:X.Y.Z` (the name is the repository variable `DOCKERHUB_REPOSITORY`;
+`ghcr.io` stays the first name and the one this guide uses). It is a copy of the digest that
+was scanned and attested, not a rebuild, so both attestations verify for it too:
+
+```text
+gh attestation verify oci://docker.io/<owner>/brievie:X.Y.Z --owner stijnvandepol
+gh attestation verify oci://docker.io/<owner>/brievie:X.Y.Z --owner stijnvandepol \
+  --predicate-type https://spdx.dev/Document/v2.3
+```
+
+Neither name has a `latest` tag: always pin the version.

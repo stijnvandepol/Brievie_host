@@ -147,7 +147,12 @@ def test_a_run_by_hand_publishes_nothing() -> None:
     for name in re.findall(r"^  ([\w-]+):\n", RELEASE.split("\njobs:\n", 1)[1], flags=re.M):
         block = job(name)
         head = block.split("    steps:", 1)[0]
-        if name in gated:
+        if name == "publish-dockerhub":
+            # The optional copy: only on a push and only with the owner's variable.
+            assert (
+                "    if: github.event_name == 'push' && vars.DOCKERHUB_REPOSITORY != ''\n" in head
+            )
+        elif name in gated:
             assert "    if: ${{ github.event_name == 'push' }}\n" in head, name
         else:
             assert "if:" not in head, name
@@ -1204,3 +1209,66 @@ def test_selfhost_maintainer_section_has_the_exact_app_settings() -> None:
     flat = " ".join(section.split())
     assert "tag is pushed only for a merged pull request" in flat
     assert "The workflows create no tag anywhere else" in flat
+
+
+# --- the optional Docker Hub copy (spec S 12.1) -----------------------------------------
+
+
+def test_the_docker_hub_copy_is_off_until_the_owner_sets_the_variable() -> None:
+    block = job("publish-dockerhub")
+    head = block.split("    steps:", 1)[0]
+    assert "    if: github.event_name == 'push' && vars.DOCKERHUB_REPOSITORY != ''\n" in head
+    assert "    needs: [check, publish, publish-tags]\n" in head
+    assert "    environment: dockerhub\n" in head
+    assert "workflow_dispatch" not in block
+    # The release neither waits for the copy nor names it.
+    assert "publish-dockerhub" not in job("release")
+    assert "needs: [check, publish, publish-tags]\n" in job("release")
+
+
+def test_the_docker_hub_copy_has_only_a_read_right_and_its_own_two_secrets() -> None:
+    block = job("publish-dockerhub")
+    perms = block.split("    permissions:\n", 1)[1].split("    env:", 1)[0]
+    assert perms == "      contents: read\n"
+    assert sorted(set(re.findall(r"secrets\.(\w+)", block))) == [
+        "DOCKERHUB_TOKEN",
+        "DOCKERHUB_USERNAME",
+    ]
+    assert "GITHUB_TOKEN" not in block
+    assert "actions/checkout" not in block
+
+
+def test_the_docker_hub_copy_is_a_copy_of_the_digest_read_back_and_verified() -> None:
+    block = job("publish-dockerhub")
+    first = steps(block)[0]
+    assert "::error::" in first
+    assert '-z "$HUB_USERNAME"' in first
+    assert '-z "$HUB_TOKEN"' in first
+    login = next(s for s in steps(block) if "docker/login-action@" in s)
+    assert "registry: docker.io" in login
+    assert "docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1" in block
+    assert "docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0" in login
+    create = 'imagetools create --tag "docker.io/$DOCKERHUB_REPOSITORY:$VERSION"'
+    assert f'{create} "$BRIEVIE_IMAGE@$DIGEST"' in block
+    assert 'test "$copied" = "$DIGEST"' in block
+    assert block.index("imagetools create") < block.index('test "$copied" = "$DIGEST"')
+    assert block.index('test "$copied" = "$DIGEST"') < block.index("gh attestation verify")
+    assert block.count('gh attestation verify "oci://docker.io/') == 2
+    assert "--predicate-type https://spdx.dev/Document/v2.3" in block
+    assert "GH_TOKEN: ${{ github.token }}" in block
+    assert "OWNER: ${{ github.repository_owner }}" in block
+    # A copy, never a rebuild: nothing is built or pushed by this job.
+    assert "build-push-action" not in block
+    assert "DIGEST: ${{ needs.publish.outputs.digest }}" in block
+
+
+def test_no_latest_tag_anywhere_in_the_release() -> None:
+    assert ":latest" not in RELEASE
+    for line in RELEASE.splitlines():
+        if "--tag" in line or "tags:" in line:
+            assert "latest" not in line, line
+
+
+def test_selfhost_and_decisions_name_the_docker_hub_copy() -> None:
+    assert "gh attestation verify oci://docker.io/" in SELFHOST
+    assert "### Docker Hub: a copy of the attested digest" in DECISIONS
