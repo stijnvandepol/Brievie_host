@@ -59,7 +59,8 @@ function AlertsPage() {
   return (
     <Shell>
       <PageHeader title={t`Seintjes`} description={question} />
-      <div role="group" aria-label={question} className="form-narrow">
+      <fieldset className="check-group form-narrow">
+        <legend className="visually-hidden">{question}</legend>
         {choices().map(({ days, label }) => {
           const selected = current.includes(days);
           return (
@@ -75,7 +76,7 @@ function AlertsPage() {
             </Switch>
           );
         })}
-      </div>
+      </fieldset>
       <p className="switch-hint">{t`Je kunt hoogstens vier momenten kiezen.`}</p>
       <p className="muted">{t`Je ziet het seintje in Mijn taken. Op je iPhone krijg je een melding. Brievie stuurt geen e-mail.`}</p>
       <ErrorAlert error={save.error} />
