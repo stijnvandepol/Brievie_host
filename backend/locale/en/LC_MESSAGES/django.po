@@ -2087,8 +2087,16 @@ msgid "Geef een reden van %(min)d tot %(max)d tekens."
 msgstr "Give a reason of %(min)d to %(max)d characters."
 
 #: apps/documents/visibility.py
+msgid "Dit mag je niet doen met toegang van een ander."
+msgstr "You can't do this with access someone gave you."
+
+#: apps/documents/visibility.py
 msgid "Met noodtoegang kun je deze brief alleen lezen."
 msgstr "With emergency access you can only read this letter."
+
+#: apps/documents/visibility.py
+msgid "Je mag deze brief alleen bekijken."
+msgstr "You can only view this letter."
 
 #: apps/installer/entry.py
 msgid "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt de server op het adres en de poort van de koppeling; koppel hem opnieuw als hij Brievie niet meer vindt."

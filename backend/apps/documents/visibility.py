@@ -23,11 +23,11 @@ from collections.abc import Collection, Iterator, Sequence
 from contextlib import contextmanager
 from dataclasses import dataclass
 from datetime import datetime, timedelta
-from typing import TYPE_CHECKING, Literal
+from typing import TYPE_CHECKING, Final, Literal
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
-from django.db import connection, transaction
+from django.db import DatabaseError, connection, transaction
 from django.db.models import Q, QuerySet
 from django.utils import timezone
 from django.utils.translation import gettext as _
@@ -49,7 +49,7 @@ from apps.people.models import DepartmentMember, Person
 from apps.workspaces.context import SYSTEM, current_actor, system_actor, workspace_context
 from apps.workspaces.locks import lock_own_membership
 from apps.workspaces.models import Membership, Workspace
-from apps.workspaces.visibility_sql import viewer_pairs_sql
+from apps.workspaces.visibility_sql import document_condition, viewer_pairs_sql
 
 if TYPE_CHECKING:
     from apps.rules.models import Rule
@@ -909,17 +909,82 @@ def _has_emergency(document: Document, user_id: UUID) -> bool:
         ).exists()
 
 
+# Reader rows that never make a letter editable: emergency access reads (PB decision 10),
+# and a `see` grant reads (spec 2026-12-09 S 4.3). `grant_see` rows come with private post in
+# a grant (a later slice); the name is fixed here so the question is right from the start.
+_READ_ONLY_REASONS: Final = ("grant_see", "emergency")
+# Reader rows that come from someone's grant, and emergency access: neither is the member's
+# own sight of a letter (`only_through_grant`).
+_GRANT_REASONS: Final = ("grant_see", "grant_handle")
+_EMERGENCY: Final = ("emergency",)
+
+
+def _condition_for(*, my_ids_function: str, excluded: tuple[str, ...]) -> str:
+    """The policy's own condition for the user `u.uid`, with another "my post" function and
+    without some reader rows (`visibility_sql.document_condition`). Fixed fragments only."""
+    return document_condition(
+        user="u.uid",
+        sees_all="public.brievie_sees_all_post(u.uid)",
+        my_ids=f"public.{my_ids_function}(u.uid)",
+        sorts="public.brievie_actor_sorts_post(u.uid)",
+        covered="public.brievie_covered_post_ids()",
+        table="d",
+        reader_reasons_excluded=excluded,
+    )
+
+
+# May edit: own post (no grant at all; slice V adds `handle` grants), without the reader
+# rows that only read.
+_EDITABLE: Final = _condition_for(
+    my_ids_function="brievie_own_post_ids", excluded=_READ_ONLY_REASONS
+)
+# Sees it without emergency access, grants included.
+_SEEN_WITHOUT_EMERGENCY: Final = _condition_for(
+    my_ids_function="brievie_my_post_ids", excluded=_EMERGENCY
+)
+# Sees it as their own: no grant, no grant reader row, no emergency access.
+_SEEN_AS_OWN: Final = _condition_for(
+    my_ids_function="brievie_own_post_ids", excluded=(*_GRANT_REASONS, *_EMERGENCY)
+)
+
+
+def _ask(document_id: UUID, user_id: UUID, expression: str) -> bool | None:
+    """One question about one letter and one user, in one query, as the system (the
+    condition alone decides, for `user_id`). None when the letter is not there or the
+    database fails: the caller fails closed. Its own savepoint, so a failure does not
+    poison the caller's transaction."""
+    try:
+        with transaction.atomic(), system_actor(), connection.cursor() as c:
+            c.execute(
+                f"SELECT {expression} FROM public.documents_document d"  # noqa: S608 - fixed
+                " CROSS JOIN (SELECT %s::uuid AS uid) u WHERE d.id = %s",
+                [user_id, document_id],
+            )
+            row = c.fetchone()
+    except DatabaseError:
+        logger.warning("A visibility question about a letter failed; answered closed.")
+        return None
+    return None if row is None else bool(row[0])
+
+
+def editable_by(document_id: UUID, user_id: UUID) -> bool:
+    """Whether `user_id` reads the letter by their own rights (spec 2026-12-09 S 4.3): the
+    policy's condition with `brievie_own_post_ids` and without the reader rows that only
+    read (`grant_see`, `emergency`). Not the role (`can_edit` adds it). False on any
+    database error."""
+    return _ask(document_id, user_id, _EDITABLE) is True
+
+
 def can_edit(document: Document, user: User) -> bool:
-    """S 4.9.3: a member or admin who sees the letter, and not only through emergency
-    access (read-only, PB decision 10)."""
+    """S 4.9.3 and spec 2026-12-09 S 4.3: a member or admin who reads the letter by their
+    own rights, not only through emergency access (read-only, PB decision 10) or a `see`
+    grant. One query; False on any database error."""
     membership = Membership.objects.filter(
         workspace_id=document.workspace_id, user_id=user.id
     ).first()
     if membership is None or membership.role == Membership.Role.VIEWER:
         return False
-    if not can_read(document.id):
-        return False
-    return not _has_emergency(document, user.id) or _sees_without_emergency(document, user.id)
+    return editable_by(document.id, user.id)
 
 
 def only_through_emergency(document: Document) -> bool:
@@ -931,15 +996,46 @@ def only_through_emergency(document: Document) -> bool:
     return not _sees_without_emergency(document, actor)
 
 
+def only_through_grant(document: Document) -> bool:
+    """Whether the current user sees the letter only through someone's grant (spec
+    2026-12-09 S 4.3, question 2): they see it without emergency access, but not as their
+    own (no grant, no grant reader row, no emergency). The system never does. Fails closed:
+    True on a database error, so a never-action is refused.
+
+    Emergency access stays out of both sides: a letter read only through emergency access is
+    `only_through_emergency`, with its own answer."""
+    actor = current_actor()
+    if not isinstance(actor, UUID):
+        return False
+    answer = _ask(document.id, actor, f"({_SEEN_WITHOUT_EMERGENCY}) AND NOT ({_SEEN_AS_OWN})")
+    return answer is not False
+
+
+def require_not_through_grant(document: Document) -> None:
+    """403 `grant_not_allowed` when the current user sees the letter only through
+    someone's grant: no "Delen met" (also not with themselves), no private or public, no
+    addressees, no trash or purge, no AI retry. What a grant opens is never passed on or
+    kept after its end. Called before `require_editable` by every such action."""
+    if only_through_grant(document):
+        raise ApiError(
+            403, "grant_not_allowed", _("Dit mag je niet doen met toegang van een ander.")
+        )
+
+
 def require_editable(document: Document) -> None:
     """403 `emergency_read_only` when the current user sees the letter only through
     emergency access: no organising, sharing, publishing, confirming, retrying or task
     change, so an hour's access can never be kept or the letter sent to the AI again.
-    A no-op for the system. The caller found the letter as the user already."""
+    403 `grant_read_only` when they read it by no right of their own (a `see` grant, spec
+    2026-12-09 S 4.3; also on a database error). A no-op for the system. The caller found
+    the letter as the user already."""
     if only_through_emergency(document):
         raise ApiError(
             403, "emergency_read_only", _("Met noodtoegang kun je deze brief alleen lezen.")
         )
+    actor = current_actor()
+    if isinstance(actor, UUID) and not editable_by(document.id, actor):
+        raise ApiError(403, "grant_read_only", _("Je mag deze brief alleen bekijken."))
 
 
 def regular_viewers(document_ids: Collection[UUID]) -> dict[UUID, frozenset[UUID]]:
