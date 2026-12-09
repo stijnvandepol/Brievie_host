@@ -28,7 +28,11 @@ describe("the card Wat moet je doen?", () => {
     renderApp(path);
     const card = await screen.findByRole("region", { name: "Wat moet je doen?" });
     const found = within(card).getAllByRole("heading");
-    expect(found.map((heading) => heading.textContent)).toEqual(["Wat moet je doen?", "Uitleg", "Taken"]);
+    expect(found.map((heading) => heading.textContent)).toEqual([
+      "Wat moet je doen?",
+      "Uitleg",
+      "Taken",
+    ]);
     expect(within(card).getByRole("region", { name: "Bewaren tot" })).toHaveTextContent(
       "Bewaren tot 31 dec 2031 (bewaartermijn van deze werkruimte)",
     );

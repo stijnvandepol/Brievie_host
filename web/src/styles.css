@@ -2528,7 +2528,7 @@ input[type="checkbox"]:checked:disabled {
   margin: 0;
 }
 
-.action-card-block > p + p {
+.action-card-block > .action-card-ai {
   margin-top: var(--s-xs);
 }
 
