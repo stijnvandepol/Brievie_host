@@ -24,10 +24,9 @@ def give_original(
     ws: Workspace, document: Document, data: bytes, kind: str = "pdf", *, sha256: str = ""
 ) -> None:
     """Seal `data` as the document's original and record it (what intake does)."""
-    default_storage().write(
-        original_path(ws.id, document.id),
-        crypto.seal(workspace_key(ws.id), data, aad=original_aad(ws.id, document.id)),
-    )
+    with as_actor(ws, SYSTEM):
+        sealed = crypto.seal(workspace_key(ws.id), data, aad=original_aad(ws.id, document.id))
+    default_storage().write(original_path(ws.id, document.id), sealed)
     with as_actor(ws, SYSTEM):
         Document.objects.filter(id=document.id).update(
             original_kind=kind,

@@ -46,6 +46,8 @@ def test_export_holds_only_the_given_documents_pages_and_data(ws_a: Workspace) -
             f"pagina's/{wanted.id}/2.jpg",
             export.pdf_name(wanted),
             "brievie-export.json",
+            "brievie-export.schema.json",
+            "brievie-index.csv",
             "LEESMIJ.txt",
         ]
     )
@@ -63,7 +65,12 @@ def test_export_never_reads_another_workspaces_documents(ws_a: Workspace, ws_b: 
     payload = run_export(ws_a, [foreign.id])
 
     archive = read_zip(payload)
-    assert sorted(archive.namelist()) == ["LEESMIJ.txt", "brievie-export.json"]
+    assert sorted(archive.namelist()) == [
+        "LEESMIJ.txt",
+        "brievie-export.json",
+        "brievie-export.schema.json",
+        "brievie-index.csv",
+    ]
     assert export_documents(archive) == []
 
 
