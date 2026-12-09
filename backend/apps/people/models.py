@@ -205,6 +205,9 @@ class PostGrant(WorkspaceModel):
         MEMBER_REMOVED = "member_removed", _("Lid verwijderd")
         PERSON_DELETED = "person_deleted", _("Persoon verwijderd")
         PERSON_ACTIVATED = "person_activated", _("Persoon kreeg een eigen account")
+        # The person was unlinked from the giver (unlinked, or the giver left): the grant
+        # was theirs to give (security review of PR #124, I1).
+        PERSON_UNLINKED = "person_unlinked", _("Persoon ontkoppeld")
 
     class SuspendedReason(models.TextChoices):
         RESTORE = "restore", _("Back-up teruggezet")
@@ -271,6 +274,20 @@ class PostGrant(WorkspaceModel):
         using: str | None = None,
         update_fields: Iterable[str] | None = None,
     ) -> None:
+        # The rules of a new grant, checked when it is made. Never on a later save: ending
+        # or suspending a grant must work whatever changed since (the receiver left, the
+        # person got another account; security review of PR #124, I2). `change` checks
+        # its own rules in the service.
+        if self._state.adding:
+            self._check_new()
+        super().save(
+            force_insert=force_insert,
+            force_update=force_update,
+            using=using,
+            update_fields=update_fields,
+        )
+
+    def _check_new(self) -> None:
         if self.person.kind != Person.Kind.PERSON:
             raise ValueError("A grant is on a person, never on a department.")
         if self.person.user_id is not None and self.person.user_id == self.grantee_id:
@@ -279,9 +296,3 @@ class PostGrant(WorkspaceModel):
             workspace_id=self.workspace_id, user_id=self.grantee_id
         ).exists():
             raise ValueError("A grant's receiver must be a member of the workspace.")
-        super().save(
-            force_insert=force_insert,
-            force_update=force_update,
-            using=using,
-            update_fields=update_fields,
-        )

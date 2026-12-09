@@ -69,6 +69,13 @@ $$"""  # noqa: S608 - fixed SQL, no input
 # persons who gave the user an active grant ("toegang tot je post"). Active: not ended, not
 # suspended, and no end or an end after `now()` (the transaction's start). The end is a
 # predicate here, so a grant closes at the second it passes, whatever job ran.
+# The grant also holds only while the world it was given in holds (security review of
+# PR #124, I1 and M7), so no service has to be remembered for sight to close:
+# - on a person, never a department, and never the receiver's own;
+# - a person's own grant only while the person is still linked to the giver, an admin's
+#   only while the person has no account;
+# - the receiver a member since before the grant (leaving and coming back by a new
+#   invitation brings no old sight back).
 _MY_POST_IDS: Final = f"""CREATE FUNCTION public.brievie_my_post_ids(uid uuid) RETURNS uuid[]
 {_ATTRIBUTES}
 AS $$
@@ -84,8 +91,15 @@ AS $$
      WHERE dm.user_id = uid AND w.departments_enabled
     UNION ALL
     SELECT g.person_id FROM public.people_postgrant g
+      JOIN public.people_person gp ON gp.id = g.person_id AND gp.kind = 'person'
      WHERE g.grantee_id = uid AND g.ended_at IS NULL AND g.suspended_at IS NULL
-       AND (g.ends_at IS NULL OR g.ends_at > pg_catalog.now())) s
+       AND (g.ends_at IS NULL OR g.ends_at > pg_catalog.now())
+       AND gp.user_id IS DISTINCT FROM uid
+       AND ((g.origin = 'person' AND gp.user_id = g.granted_by_id)
+         OR (g.origin = 'admin' AND gp.user_id IS NULL))
+       AND EXISTS (SELECT 1 FROM public.workspaces_membership gm
+                    WHERE gm.workspace_id = g.workspace_id AND gm.user_id = uid
+                      AND gm.created_at <= g.created_at)) s
 $$"""  # noqa: S608 - fixed SQL, no input
 
 # The user's own post without any grant: the body of `brievie_my_post_ids` before grants.

@@ -20,6 +20,7 @@ from apps.common.text import normalise
 from apps.documents import visibility
 from apps.documents.member_export import remove_member_exports
 from apps.documents.models import DocumentAddressee, DocumentSuggestion
+from apps.people import post_grants
 from apps.people.models import DepartmentMember, Person
 from apps.rules.definition import named_ids
 from apps.rules.models import Rule
@@ -642,6 +643,15 @@ def link_member(
                 person.managed_by = None
             _save(person)
             visibility.recompute_where(workspace_id=workspace.id, person_id=person.id)
+            # A grant on the person holds only while it is linked to whoever gave it (spec
+            # 2026-12-09, security review of PR #124, I1): the books end it here.
+            grants_ended = (
+                post_grants.end_for_link_change(workspace.id, person.id, user_id)
+                if former != user_id
+                else 0
+            )
+            if grants_ended:
+                release_unseeing_assignees(workspace_id=workspace.id)
             if former is not None or former_manager is not None:
                 # The former member (or manager) may no longer read this person's post:
                 # their assignments there end (Mijn taken S 5.3), and so does their own

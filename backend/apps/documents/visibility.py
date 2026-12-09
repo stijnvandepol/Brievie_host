@@ -35,7 +35,7 @@ from django.utils.translation import gettext as _
 from apps.accounts.models import User
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
-from apps.common.errors import ApiError
+from apps.common.errors import ApiError, is_try_again
 from apps.common.privacy import mask_bsns
 from apps.documents.models import (
     LIVE,
@@ -970,7 +970,12 @@ def _ask(document_id: UUID, user_id: UUID, expression: str) -> bool | None:
                 [user_id, document_id],
             )
             row = c.fetchone()
-    except DatabaseError:
+    except DatabaseError as error:
+        # Two changes met (a deadlock, a serialization failure): not a "no", but "try
+        # again", which the API answers as 409 `try_again` (security review of PR #124,
+        # M5). Anything else fails closed.
+        if is_try_again(error):
+            raise
         logger.warning("A visibility question about a letter failed; answered closed.")
         return None
     return None if row is None else bool(row[0])
@@ -1018,6 +1023,43 @@ def only_through_grant(document: Document) -> bool:
         return False
     answer = _ask(document.id, actor, f"({_SEEN_WITHOUT_EMERGENCY}) AND NOT ({_SEEN_AS_OWN})")
     return answer is not False
+
+
+def grant_only_ids(user_id: UUID) -> frozenset[UUID]:
+    """The letters of the current workspace that `user_id` sees only through someone's
+    grant (the question of `only_through_grant`, for every letter at once), as the system.
+    For what must never be kept: the admin's "Alles exporteren" (security review of
+    PR #124, I3). A database error is raised: the caller fails, it never widens."""
+    with system_actor(), connection.cursor() as c:
+        c.execute(
+            "SELECT d.id FROM public.documents_document d"  # noqa: S608 - fixed fragments
+            " CROSS JOIN (SELECT %s::uuid AS uid) u"
+            f" WHERE ({_SEEN_WITHOUT_EMERGENCY}) AND NOT ({_SEEN_AS_OWN})",
+            [user_id],
+        )
+        return frozenset(row[0] for row in c.fetchall())
+
+
+def editors(document_ids: Collection[UUID]) -> dict[UUID, frozenset[UUID]]:
+    """Every current member who reads each letter by their own right (`editable_by`: not
+    only through emergency access or a `see` grant), as the system. Who may be given a
+    task, and keep it (security review of PR #124, I4). Not the role: the callers leave
+    out viewers themselves."""
+    seen = viewers(document_ids)
+    pairs = [(d, u) for d, users in seen.items() for u in users]
+    if not pairs:
+        return {d: frozenset() for d in seen}
+    with system_actor(), connection.cursor() as c:
+        c.execute(
+            "SELECT d.id, u.uid FROM public.documents_document d"  # noqa: S608 - fixed
+            " JOIN unnest(%s::uuid[], %s::uuid[]) AS u(did, uid) ON u.did = d.id"
+            f" WHERE {_EDITABLE}",
+            [[d for d, _u in pairs], [u for _d, u in pairs]],
+        )
+        found: dict[UUID, set[UUID]] = {d: set() for d in seen}
+        for document_id, user_id in c.fetchall():
+            found[document_id].add(user_id)
+    return {d: frozenset(users) for d, users in found.items()}
 
 
 def require_not_through_grant(document: Document) -> None:

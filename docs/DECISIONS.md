@@ -5024,4 +5024,33 @@ Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S),
 - **An end in the past is refused** with 422 `validation_error` ("Kies een einddatum in de
   toekomst."); S 6 names no code for it.
 
+### After the security review of PR #124
+
+- **A grant holds only in the world it was given in, in SQL (I1, M7).** The arm in
+  `brievie_my_post_ids` also asks:
+  - the person is a person, not a department, and not the receiver's own;
+  - a person's own grant (`origin = person`) holds while the person is still linked to its
+    giver; an admin's while the person has no account;
+  - the receiver has been a member since before the grant (`created_at`), so a removal and a
+    new invitation bring no old sight back.
+  The services keep the books: removal ends the receiver's grants (`member_removed`) and the
+  ones the member gave (`person_unlinked`, a new end reason). A link change ends what no
+  longer holds (`person_unlinked`, `person_activated`). Each end is audited as the system.
+- **Only a new grant is checked by `PostGrant.save()` (I2).** Ending and suspending always
+  work.
+- **"Alles exporteren" leaves out letters seen only through a grant (I3).** This is
+  `visibility.grant_only_ids`, the same question as `only_through_grant`.
+- **Tasks follow the edit question (I4).** Whoever may only look (a `see` grant, emergency
+  access) is no assignee, and an assignment to them is released (`visibility.editors`).
+- **An expired but open grant is closed by `give` (M4)**, audited `expired`, before "heeft al
+  toegang" is asked.
+- **A "try again" database error in a grant question is raised (M5)**, not read as a refusal.
+- **The restore check knows `brievie_own_post_ids` and the four `post_grant_*` policies
+  (M2).** It checks each only in a back-up that has the migration that made it
+  (`workspaces.0011`, `people.0007`).
+- **Emergency access and grants (M9).** Opening emergency access gives no emergency row on
+  letters the admin already reads through a grant. If the grant ends during the hour, those
+  letters close with it, and the audit's `document_count` leaves them out. Accepted: it
+  narrows sight, never widens it.
+
 No new runtime dependency.

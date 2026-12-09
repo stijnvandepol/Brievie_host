@@ -2719,6 +2719,10 @@ msgid "Persoon kreeg een eigen account"
 msgstr "The person got an account of their own"
 
 #: apps/people/models.py
+msgid "Persoon ontkoppeld"
+msgstr "Person unlinked"
+
+#: apps/people/models.py
 msgid "Back-up teruggezet"
 msgstr "Backup restored"
 

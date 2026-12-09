@@ -288,6 +288,18 @@ def give(
         _receiver(workspace, grantee, actor)
         with system_actor():
             locked = Person.objects.select_for_update(no_key=True).get(id=person.id)
+            # An open row whose end passed (no job ran yet) gives nothing: close it, so
+            # it does not answer "heeft al toegang" (security review of PR #124, M4).
+            _end_rows(
+                PostGrant.objects.filter(
+                    person=locked,
+                    grantee=grantee,
+                    ended_at__isnull=True,
+                    ends_at__lte=timezone.now(),
+                ),
+                reason=PostGrant.EndReason.EXPIRED,
+                actor=AuditActor.system(),
+            )
             if PostGrant.objects.filter(
                 person=locked, grantee=grantee, ended_at__isnull=True
             ).exists():
@@ -456,19 +468,81 @@ def end(grant: PostGrant, *, reason: str, actor: AuditActor) -> None:
         locked = _locked(grant)
         if not _may_end(locked, reason, actor):
             raise grant_not_found()
-        locked.ended_at = timezone.now()
-        locked.end_reason = reason
         with system_actor():
-            locked.save(update_fields=["ended_at", "end_reason", "updated_at"])
+            _end_rows(PostGrant.objects.filter(id=locked.id), reason=reason, actor=actor)
+        # After `ended_at` is written: the release asks who still reads each letter.
+        release_unseeing_assignees(workspace_id=locked.workspace_id)
+
+
+def _end_rows(grants: "models.QuerySet[PostGrant]", *, reason: str, actor: AuditActor) -> int:
+    """End these open grants now, as the caller decided (run as the system), one audit row
+    `post_grant_ended` each. No release: the caller releases once. The number ended."""
+    rows = list(
+        grants.filter(ended_at__isnull=True)
+        .select_for_update(of=("self",))
+        .select_related("person")
+        .order_by("id")
+    )
+    now = timezone.now()
+    for grant in rows:
+        grant.ended_at = now
+        grant.end_reason = reason
+        grant.save(update_fields=["ended_at", "end_reason", "updated_at"])
         record(
             AuditCode.POST_GRANT_ENDED,
             actor=actor,
-            target=AuditTarget(TargetKind.PERSON, locked.person_id, locked.person.display_name),
-            workspace_id=locked.workspace_id,
+            target=AuditTarget(TargetKind.PERSON, grant.person_id, grant.person.display_name),
+            workspace_id=grant.workspace_id,
             values={
-                "member": _member_name(locked.workspace_id, locked.grantee_id),
+                "member": _member_name(grant.workspace_id, grant.grantee_id),
                 "reason": reason,
             },
         )
-        # After `ended_at` is written: the release asks who still reads each letter.
-        release_unseeing_assignees(workspace_id=locked.workspace_id)
+    return len(rows)
+
+
+def end_for_member(workspace_id: UUID, user_id: UUID) -> int:
+    """A member left or was removed (inside that transaction, after their person links
+    went): their grants as receiver end (`member_removed`), and so do the grants they gave
+    on a person no longer theirs (`person_unlinked`). As the system, audited; the caller
+    releases. The SQL arm closed both already (I1); this keeps the books and makes sure a
+    new invitation brings nothing back."""
+    with transaction.atomic(), system_actor():
+        ended = _end_rows(
+            PostGrant.objects.filter(workspace_id=workspace_id, grantee_id=user_id),
+            reason=PostGrant.EndReason.MEMBER_REMOVED,
+            actor=AuditActor.system(),
+        )
+        return ended + _end_rows(
+            PostGrant.objects.filter(
+                workspace_id=workspace_id,
+                origin=PostGrant.Origin.PERSON,
+                granted_by_id=user_id,
+            ).exclude(person__user_id=user_id),
+            reason=PostGrant.EndReason.PERSON_UNLINKED,
+            actor=AuditActor.system(),
+        )
+
+
+def end_for_link_change(workspace_id: UUID, person_id: UUID, user_id: UUID | None) -> int:
+    """The person was linked to `user_id` (None: unlinked), inside that change: every open
+    grant on the person that no longer holds ends, as the system, audited. A person's own
+    grant holds only while the person is linked to its giver (`person_unlinked`); an
+    admin's only while the person has no account, and none to the newly linked account
+    (`person_activated`). The caller releases."""
+    with transaction.atomic(), system_actor():
+        grants = PostGrant.objects.filter(workspace_id=workspace_id, person_id=person_id)
+        ended = _end_rows(
+            grants.filter(origin=PostGrant.Origin.PERSON).exclude(granted_by_id=user_id)
+            if user_id is not None
+            else grants.filter(origin=PostGrant.Origin.PERSON),
+            reason=PostGrant.EndReason.PERSON_UNLINKED,
+            actor=AuditActor.system(),
+        )
+        if user_id is None:
+            return ended
+        return ended + _end_rows(
+            grants.filter(models.Q(origin=PostGrant.Origin.ADMIN) | models.Q(grantee_id=user_id)),
+            reason=PostGrant.EndReason.PERSON_ACTIVATED,
+            actor=AuditActor.system(),
+        )
