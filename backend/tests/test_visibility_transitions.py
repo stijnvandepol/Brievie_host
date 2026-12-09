@@ -15,6 +15,7 @@ import uuid
 from collections import Counter
 from collections.abc import Callable
 from dataclasses import dataclass
+from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Final
 
 import pytest
@@ -27,8 +28,9 @@ from apps.audit.services import AuditActor
 from apps.documents import visibility
 from apps.documents.models import Document, DocumentLabel, DocumentReader, MemberExport
 from apps.labels.models import Label
+from apps.people import post_grants
 from apps.people import services as people
-from apps.people.models import DepartmentMember, Person
+from apps.people.models import DepartmentMember, Person, PostGrant
 from apps.rules.models import Rule
 from apps.tasks.models import Task
 from apps.workspaces import members, visibility_settings
@@ -42,6 +44,7 @@ from apps.workspaces.visibility_settings import (
     proposal_key,
 )
 from tests.documents_support import pair
+from tests.post_grants_support import expire_raw, piet_gives_hans
 from tests.test_leak_document_operations import (
     DOCUMENT_OPERATION_CASES,
     _answer,
@@ -272,6 +275,94 @@ def _preview_removal(o: Office, _client: Client, _confirmed: bool, _token: str) 
 _REMOVAL_KEY: Final = _member_key("remove", user="finance")
 
 
+# --- toegang tot je post (plan Task 7): Piet gives Hans sight of his post ----------------
+
+
+def _piet(o: Office) -> AuditActor:
+    return AuditActor.for_user(o.plain)
+
+
+def _open_grant(o: Office) -> PostGrant:
+    with as_actor(o.workspace, SYSTEM):
+        return PostGrant.objects.select_related("workspace", "person").get(
+            person=o.persons["Piet"], grantee=o.hr, ended_at__isnull=True
+        )
+
+
+def _later_end(o: Office) -> datetime:
+    """The changed end: ten days after the one the row starts from."""
+    grant = _open_grant(o)
+    assert grant.ends_at is not None
+    return grant.ends_at + timedelta(days=10)
+
+
+def _give(o: Office, _client: Client, confirmed: bool, token: str) -> object:
+    with as_actor(o.workspace, o.plain.id):
+        return post_grants.give(
+            workspace=o.workspace,
+            person=o.persons["Piet"],
+            grantee=o.hr,
+            level=PostGrant.Level.SEE,
+            ends_at=None,
+            includes_private=False,
+            confirmed=confirmed,
+            preview_token=token,
+            actor=_piet(o),
+        )
+
+
+def _give_key(o: Office) -> tuple[uuid.UUID, str]:
+    return o.plain.id, post_grants._give_key(
+        o.persons["Piet"], o.hr, PostGrant.Level.SEE, None, False
+    )
+
+
+def _change(o: Office, _client: Client, confirmed: bool, token: str) -> object:
+    with as_actor(o.workspace, o.plain.id):
+        return post_grants.change(
+            _open_grant(o),
+            level=PostGrant.Level.SEE,
+            ends_at=_later_end(o),
+            confirmed=confirmed,
+            preview_token=token,
+            actor=_piet(o),
+        )
+
+
+def _change_key(o: Office) -> tuple[uuid.UUID, str]:
+    return o.plain.id, post_grants._change_grant_key(
+        _open_grant(o), PostGrant.Level.SEE, _later_end(o)
+    )
+
+
+def _end(o: Office, _client: Client, _confirmed: bool, _token: str) -> object:
+    with as_actor(o.workspace, o.plain.id):
+        post_grants.end(_open_grant(o), reason=PostGrant.EndReason.PERSON, actor=_piet(o))
+    return None
+
+
+def _expire(o: Office, _client: Client, _confirmed: bool, _token: str) -> object:
+    """No service: the end date passes and no job runs."""
+    expire_raw(o, _open_grant(o))
+    return None
+
+
+def _no_key(o: Office) -> tuple[uuid.UUID, str]:
+    return o.plain.id, ""
+
+
+def _give_raw(o: Office, _client: Client, _confirmed: bool, _token: str) -> object:
+    """The preview's stand-in for `give` (whose own confirmation cannot run inside the
+    rolled-back preview): the same row, written as the system."""
+    return piet_gives_hans(o)
+
+
+def _change_raw(o: Office, _client: Client, _confirmed: bool, _token: str) -> object:
+    with as_actor(o.workspace, SYSTEM):
+        PostGrant.objects.filter(id=_open_grant(o).id).update(ends_at=_later_end(o))
+    return None
+
+
 STEPS: Final[dict[str, Step]] = {
     "E off -> on": _switch(everyone_sees_all=True),
     "E on -> off": _switch(everyone_sees_all=False),
@@ -302,8 +393,16 @@ STEPS: Final[dict[str, Step]] = {
     "kind switched without taking values": _switch(kind="home"),
     "Organisatie preset applied to Thuis": _switch(kind="business", apply_preset=True),
     "Thuis preset applied to Organisatie": _switch(kind="home", apply_preset=True),
+    "grant given": Step(_give, _give_key),
+    "grant changed": Step(_change, _change_key),
+    "grant ended": Step(_end, _no_key),
+    "grant expired": Step(_expire, _no_key),
 }
-PREVIEW_STEPS: Final[dict[str, Run]] = {"member removed from the workspace": _preview_removal}
+PREVIEW_STEPS: Final[dict[str, Run]] = {
+    "member removed from the workspace": _preview_removal,
+    "grant given": _give_raw,
+    "grant changed": _change_raw,
+}
 
 
 def _setup(o: Office, row: Transition) -> None:
@@ -323,6 +422,8 @@ def _setup(o: Office, row: Transition) -> None:
     if row.name == "management ended, E off":
         with as_actor(o.workspace, SYSTEM):
             Person.objects.filter(id=o.persons["Jan"].id).update(managed_by=o.plain)
+    if row.name in ("grant changed", "grant ended", "grant expired"):
+        piet_gives_hans(o, ends_at=timezone.now() + timedelta(days=30))
 
 
 def _counts(o: Office) -> tuple[int, int, int]:
@@ -420,10 +521,16 @@ def test_transition(case: tuple[Transition, dict[str, bool]], client: Client) ->
 
     after = check_policy(o, (row.name, "after"))
     widened, narrowed, everyone = _sight_notices(o)
-    assert widened == row.gains(state)
     # A member who left is not told what they no longer see.
     gone = set(before) - set(after)
-    assert narrowed == row.loses(state) - gone
+    if row.sight_notices:
+        assert widened == row.gains(state)
+        assert narrowed == row.loses(state) - gone
+    else:
+        # A grant's rows: the sight changed as the table says (`check_policy`), but
+        # nobody gets a sight notice; the grant's own notices come with plan Task 16.
+        assert (widened, narrowed) == (set(), set())
+        assert _changed_sight(before, after) == (row.gains(state), row.loses(state))
     assert everyone == (set(after) if row.everyone_notified else set())
     audit_after = _audit_counts(o)
     for code in row.audit:
@@ -434,6 +541,16 @@ def test_transition(case: tuple[Transition, dict[str, bool]], client: Client) ->
         assert _counts(o)[1:] == counts[1:]
     if not gone:
         assert _private_viewers(o) == private
+
+
+def _changed_sight(
+    before: dict[str, set[str]], after: dict[str, set[str]]
+) -> tuple[frozenset[str], frozenset[str]]:
+    """Who sees a letter more, and who less, by name."""
+    names = set(before) | set(after)
+    gains = frozenset(n for n in names if after.get(n, set()) - before.get(n, set()))
+    loses = frozenset(n for n in names if before.get(n, set()) - after.get(n, set()))
+    return gains, loses
 
 
 def _token(o: Office, step: Step) -> str:

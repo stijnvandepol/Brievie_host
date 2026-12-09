@@ -9,10 +9,11 @@ import pytest
 
 from apps.documents import visibility
 from apps.documents.models import Document, DocumentShare
-from apps.people.models import DepartmentMember, Person
+from apps.people.models import DepartmentMember, Person, PostGrant
 from apps.workspaces import visibility_settings
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Membership
+from tests.post_grants_support import expire_raw, piet_gives_hans
 from tests.visibility_support import ALL_16_STATES, Office, as_actor, letter, office, private_letter
 
 EVERYONE = "Iedereen in Brievie ziet alle post"
@@ -25,6 +26,7 @@ PRIVATE = "Privé-post zien alleen: de mensen op wier naam hij staat"
 PRIVATE_DEPARTMENTS = "de mensen van een afdeling op wier naam hij staat"
 PRIVATE_SCANNER = "wie de brief scande of privé maakte"
 MANAGERS = "wiens post iemand beheert, dan ziet wie die post beheert hem ook"
+GRANTED = "Je gaf toegang tot je post aan "
 
 
 def _says(lines: list[str], part: str) -> bool:
@@ -60,6 +62,10 @@ def _allowed(o: Office, document: Document, lines: list[str]) -> set[uuid.UUID]:
     allowed: set[uuid.UUID] = set()
     if _says(lines, MANAGERS):
         allowed |= {m for m in managers if m is not None}
+    # Toegang tot je post: the receivers the sentence names, of a grant on the letter's
+    # persons (never on a private letter: a grant is no reader row).
+    if document.visibility != Document.Visibility.RESTRICTED:
+        allowed |= _named_grantees(o, on, lines)
     if document.visibility == Document.Visibility.RESTRICTED:
         assert _says(lines, PRIVATE)
         allowed |= accounts | shares
@@ -119,6 +125,15 @@ def test_every_viewer_of_my_post_is_named_by_my_sentences(state: dict[str, bool]
             assert seen <= _allowed(o, fresh, lines), (state, reader.name, lines)
 
 
+def _named_grantees(o: Office, on: set[uuid.UUID], lines: list[str]) -> set[uuid.UUID]:
+    sentence = next((line for line in lines if line.startswith(GRANTED)), "")
+    with as_actor(o.workspace, SYSTEM):
+        grants = PostGrant.objects.filter(
+            person_id__in=on, ended_at__isnull=True, suspended_at__isnull=True
+        ).select_related("grantee")
+        return {g.grantee_id for g in grants if g.grantee.name in sentence}
+
+
 def _post_ids(o: Office, user_id: uuid.UUID) -> set[uuid.UUID]:
     """The reader's post: their persons and departments (whatever the switch)."""
     with as_actor(o.workspace, SYSTEM):
@@ -146,3 +161,24 @@ def test_policy_text_names_every_viewer_with_manager(state: dict[str, bool]) -> 
             seen = visibility.viewers([fresh.id])[fresh.id]
         assert o.sorter.id in seen
         assert seen <= _allowed(o, fresh, lines), (state, lines)
+
+
+@pytest.mark.parametrize("state", ALL_16_STATES)
+def test_policy_text_names_grants(state: dict[str, bool]) -> None:
+    """Piet let Hans look along (spec 2026-12-09 S 8.1): Piet's sentences name Hans, and
+    every viewer of Piet's letters is still someone they name. After the end passes (no
+    job), the sentence goes with the sight."""
+    o = office()
+    grant = piet_gives_hans(o)
+    o.state(**state)
+    piet = Membership.objects.get(workspace=o.workspace, user=o.plain)
+    lines = visibility_settings.post_access(piet)
+    assert any(line == f"{GRANTED}{o.hr.name}." for line in lines), lines
+    for document in (o.letters["own_piet"], letter(o.workspace, on=[o.persons["Piet"]])):
+        with as_actor(o.workspace, SYSTEM):
+            fresh = Document.objects.get(id=document.id)
+            seen = visibility.viewers([fresh.id])[fresh.id]
+        assert o.hr.id in seen
+        assert seen <= _allowed(o, fresh, lines), (state, lines)
+    expire_raw(o, grant)
+    assert not any(line.startswith(GRANTED) for line in visibility_settings.post_access(piet))

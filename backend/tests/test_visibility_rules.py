@@ -206,3 +206,77 @@ def test_a_person_made_or_deleted_by_the_change_counts_for_nobody() -> None:
     (change,) = visibility_rules.diff(before, after)
     assert change.gains == ()
     assert change.loses == (f"person:{kept}",)
+
+
+# --- toegang tot je post (spec 2026-12-09 S 4.1, plan Task 7) ------------------------------
+
+
+def _hans_gets_piet(state: dict[str, bool]) -> PolicySnapshot:
+    return edit_member("Hans", granted_ids=frozenset({person_id("Piet")}))(office_snapshot(state))
+
+
+def test_a_grant_is_read_never_covered() -> None:
+    state = {"e": False, "d": True, "a": False, "s": False}
+    snapshot = _hans_gets_piet(state)
+    assert snapshot.covered_ids == office_snapshot(state).covered_ids
+    letter = LetterFacts(
+        id=uuid.uuid4(),
+        private=False,
+        addressee_ids=frozenset({person_id("Piet")}),
+        scanned_by=None,
+        done=True,
+        reader_ids=frozenset(),
+    )
+    assert expected_sight(snapshot, letter) == {uid("Piet"), uid("Hans")}
+    # Never a private letter: a grant is no reader row.
+    private = dataclasses.replace(letter, private=True, reader_ids=frozenset({uid("Piet")}))
+    assert expected_sight(snapshot, private) == {uid("Piet")}
+    hans = snapshot.member(uid("Hans"))
+    assert hans is not None
+    assert visibility_rules.grant_category(person_id("Piet")) in sight_categories(snapshot, hans)
+
+
+def test_a_grant_category_splits_and_orders_last() -> None:
+    piet = person_id("Piet")
+    assert visibility_rules.split_category(visibility_rules.grant_category(piet)) == (
+        "grant",
+        piet,
+    )
+    ordered = visibility_rules.ordered(
+        [visibility_rules.grant_category(piet), f"person:{piet}", "unassigned"]
+    )
+    assert ordered[-1] == visibility_rules.grant_category(piet)
+
+
+def test_a_grant_on_post_seen_anyway_adds_no_category() -> None:
+    state = {"e": False, "d": True, "a": False, "s": False}
+    own = edit_member("Hans", granted_ids=frozenset({person_id("Hans")}))(office_snapshot(state))
+    hans = own.member(uid("Hans"))
+    assert hans is not None
+    assert not any(c.startswith("grant:") for c in sight_categories(own, hans))
+    everyone = _hans_gets_piet({**state, "e": True})
+    hans = everyone.member(uid("Hans"))
+    assert hans is not None
+    assert sight_categories(everyone, hans) == {"all"}
+
+
+def test_post_moving_between_a_grant_and_own_post_is_no_change() -> None:
+    """Hans had Piet's post through a grant, then manages it ("Beheerd door") instead:
+    the same letters, so no gain, no loss, no notice."""
+    state = {"e": False, "d": True, "a": False, "s": False}
+    before = _hans_gets_piet(state)
+    after = edit_member(
+        "Hans",
+        person_ids=frozenset({person_id("Hans"), person_id("Piet")}),
+        granted_ids=frozenset(),
+    )(before)
+    assert [c for c in diff(before, after) if c.name == "Hans"] == []
+    assert [c for c in diff(after, before) if c.name == "Hans"] == []
+
+
+def test_edit_member_keeps_the_grants_and_the_managed() -> None:
+    snapshot = _hans_gets_piet({"e": False, "d": True, "a": False, "s": False})
+    edited = edit_member("Hans", role="admin")(snapshot)
+    hans = edited.member(uid("Hans"))
+    assert hans is not None
+    assert hans.granted_ids == {person_id("Piet")}
