@@ -4,7 +4,7 @@
 
 **Goal:** On every confirmed letter one card answers "Wat moet je doen?": explanation, tasks with the source of each date, payment details to copy (and later a QR code), the objection term, the retention date and notes. Around it: a heads-up N days before a deadline (web, iPhone, calendar link), retention defaults, compound words in search, and a nightly storage check.
 
-**Architecture:** Everything date-related is derived on read (`apps.tasks.alerts`, pure); the server sends nothing and writes nothing when a date passes. New workspace tables (`DocumentNote`, `CalendarFeed`) have forced RLS that follows the letter or the user. Payment details live on the `pay` task, the IBAN sealed with the workspace key. The objection term is one rule in a typed table (`apps.tasks.nl_terms`). Retention stays on the one hook `apps.documents.retention.check_removal`. Search gets a second, app-written tsvector of compound parts. The storage check is a budgeted nightly worker job.
+**Architecture:** Everything date-related is derived on read (`apps.tasks.alerts`, pure); the server sends nothing and writes nothing when a date passes. The new workspace table `DocumentNote` has forced RLS that follows the letter; `CalendarFeed` is a server-level table found by token hash, like `Invitation`. Payment details live on the `pay` task, the IBAN sealed with the workspace key. The objection term is one rule in a typed table (`apps.tasks.nl_terms`). Retention stays on the one hook `apps.documents.retention.check_removal`. Search gets a second, app-written tsvector of compound parts. The storage check is a budgeted nightly worker job.
 
 **Tech Stack:** Python 3.13, Django 6.1, Django Ninja, Procrastinate, PostgreSQL 18, React 19 + Lingui, `qrcode.react` (existing). No new Python or npm package.
 
@@ -15,7 +15,7 @@
 From `CLAUDE.md` (quoted where exact):
 
 - "No new dependency without a line in `docs/DECISIONS.md`." This plan adds none; the EPC QR on the web uses `qrcode.react`, the ICS writer and the compound splitter are our own code.
-- "Every workspace content table: `workspace_id` (subclass `WorkspaceModel`) and RLS enabled **and forced**." Applies to `DocumentNote` and `CalendarFeed`.
+- "Every workspace content table: `workspace_id` (subclass `WorkspaceModel`) and RLS enabled **and forced**." Applies to `DocumentNote`. `CalendarFeed` holds no letter content and is a server-level table like `Invitation` (S 5.2).
 - "Every non-2xx body: `{"code": "<snake_case>", "message": "<Dutch sentence>"}` via `apps.common.errors.ApiError`." The error codes are exactly S 14.
 - "A field added to an existing API schema has a default"; "Nullable fields in API schemas are primitives only"; the contract test forbids `anyOf`.
 - "No document content, tokens, passwords or BSNs in logs." Also no note text, IBAN, payment reference, search term or feed token.
@@ -72,7 +72,7 @@ From the environment:
 ### Task 2: Heads-up (slice 1; waits for B4, B15)
 
 - [ ] Tests first: `alerts.alert_due(deadline, today, alert_days)` and `next_alert` (each lead, overdue stays due, no deadline, empty set).
-- [ ] `User.alert_days` (small-int array, default `[7, 2, 0]`, check: subset of {0,1,2,3,7,14}, at most 4). `getMe` gains `alert_days: list[int] = []` (empty only on old rows during migration); `updateMyAlerts` (session or device) with 422 `alert_days_invalid`.
+- [ ] `User.alert_days` (small-int array, default `[7, 2, 0]`, check: subset of {0,1,2,3,7,14}, at most 4). `getMe` gains `alert_days: list[int] = []` and `has_alert_setting: bool = False` (a new server always sends true; S 5.1); `updateMyAlerts` (session or device) with 422 `alert_days_invalid`.
 - [ ] `TaskItemOut.alert_due: bool = False`, computed in `my_tasks` for part `mine` only; false for waiting and snoozed tasks.
 - [ ] Web: group "Binnenkort" on Mijn taken, one line on Mijn post, a setting under Instellingen, Jouw account. Lingui strings nl + en.
 - [ ] Run: CI `backend-tests`, web tests. Commit `feat(tasks): heads-up days before a deadline`.
@@ -104,7 +104,7 @@ From the environment:
 ### Task 6: QR code and consequence (slices 4b and 5; 4b waits for B7's bank test, 5 for B13)
 
 - [ ] `payment_qr: str = ""` on the task answer, only for confirmed details; web renders with `qrcode.react` behind "Toon QR-code"; with `iban_check=differs` one extra tap.
-- [ ] `gevolg` in the schema; shown only with a literal quote; `Document.consequence`, `consequence_quote`. Commit per slice.
+- [ ] `gevolg` in the schema; shown only with a literal quote; `Document.consequence`, `consequence_quote`; the autopilot never confirms it (test). Commit per slice.
 
 ### Task 7: Notes (slices 6 and 6b; waits for B10, B11)
 
@@ -116,6 +116,7 @@ From the environment:
 ### Task 8: Retention defaults (slice 7; waits for B1, B2, B3)
 
 - [ ] Tests first: `retention.default_until(letter_date, confirmed_on, years)`; max of label and workspace years; never shortens; `check_removal` allows the purge of a duplicate whose kept twin is retained as long or longer.
+- [ ] Raise `AUTOPILOT_NOTICE_VERSION` with the sentence of S 9.1; an older agreement keeps the older scope (no default on automatic confirms; test). Defaults skip types `information` and `other` (test).
 - [ ] `Workspace.retention_years`, `Label.retention_years`, `Document.retain_until_source`; set at confirm and on a label added through `organise`; history origin `system`; audit codes for the settings and the backfill run.
 - [ ] Start-set label "Woning" / "Onroerend goed" for new workspaces; admin settings with the bookkeeper sentence; "Ook toepassen op bestaande brieven" job (batches, as the system, one audit row with the count).
 - [ ] Archive filter "Bewaartermijn voorbij"; the trash sentence with the first date. Commit `feat(documents): retention defaults`.
@@ -130,8 +131,8 @@ From the environment:
 ### Task 10: Calendar link (slice 9; waits for B5, B6)
 
 - [ ] Tests first: `ics.render` (escaping, folding, CRLF, all-day, VALARM per lead, nothing but type/sender/description).
-- [ ] `CalendarFeed` with forced RLS and the lookup function (or index table; DECISIONS line); management operations with the recent-sign-in and second-factor rules; notice and audit codes; revocation in every session-ending path with a list test.
-- [ ] `getCalendarFeed`: throttle, uniform 404, route rule, `my_tasks` as the member, headers. Contract test for the non-JSON answer (S 5.2).
+- [ ] `CalendarFeed` (server-level, `BaseModel`, lookup by `token_hash` as `invitations._usable`); management operations with the recent-sign-in and second-factor rules; notice and audit codes; revocation in every session-ending path with a list test.
+- [ ] `getCalendarFeed`: throttle, uniform 404, route rule, `my_tasks` as the member, headers. A logging filter on the console handler redacts the token segment of `/calendar/` paths (`django.request` logs 4xx paths); `caplog` test for 404, 429 and 500. Contract test for the non-JSON answer (S 5.2).
 - [ ] Settings page "Agenda" with the certificate and alarm sentences. e2e feed check in CI. Commit `feat(tasks): private calendar link`.
 
 ### Task 11: Storage check (slice 10; waits for B14)

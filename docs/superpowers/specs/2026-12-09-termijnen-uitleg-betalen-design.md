@@ -171,8 +171,11 @@ The server has no mail, no push and no relay (SPEC 11: push only via Connect, ph
     (Mijn post) a single line when the group is not empty: "Je hebt 2 taken met een deadline
     binnen 7 dagen." with a link. Computed per request from `my_tasks`; nothing is stored.
   - **iPhone**: `ReminderPlanner` keeps planning local notifications, but reads the leads from
-    the server (`alert_days` on `getMe`) instead of its own setting; an older server (field
-    absent) keeps the phone's own setting. The lock-screen rule stays (no letter text unless
+    the server instead of its own setting. `getMe` gains two defaulted fields:
+    `alert_days: list[int] = []` and `has_alert_setting: bool = False`. A new server always
+    sends `has_alert_setting = true`, so an empty `alert_days` then means "no heads-ups"; an
+    older server (flag false or absent) leaves the phone on its own setting. One empty list
+    cannot mean both. The lock-screen rule stays (no letter text unless
     "toon afzender").
   - **Calendar link**: each event carries one alarm per lead (section 5.2).
 - **Why this keeps the rule "nothing happens when a date passes"**: no row is written on a
@@ -204,26 +207,24 @@ Calendar) and for people without the iPhone app. Two limits decide whether it wo
    so they need the public route (section 5.3) and a public certificate.
 
 So the link is worth building, but not first, and the settings page says these limits in one
-sentence each (section 12).
+sentence each (section 6.2).
 
-**Model** `CalendarFeed(WorkspaceModel)`: `user` (FK), `token_hash` (SHA-256 hex, unique,
-`common.tokens.new_token`), `show_details` (bool, default false), `allow_public` (bool, default
-false, section 5.3), `revoked_at` (null), `last_used_on` (date, null; a day, not a moment, to
-avoid a request trail). One live feed per membership (partial unique index on
-`(workspace, user)` where `revoked_at is null`). RLS forced; the policy: a row is visible to its
-own user, and to the system actor for the token lookup.
+**Model** `CalendarFeed(BaseModel)`, a server-level table like `Invitation` (also found by a
+token hash before any workspace is known, `workspaces.invitations._usable`): `workspace` (FK),
+`user` (FK), `token_hash` (SHA-256 hex, unique, `common.tokens.new_token`), `show_details`
+(bool, default false), `allow_public` (bool, default false, section 5.3), `revoked_at` (null),
+`last_used_on` (date, null; a day, not a moment, to avoid a request trail). One live feed per
+membership (partial unique index on `(workspace, user)` where `revoked_at is null`). It holds
+no letter content, so it needs no letter policy; the API only ever reads the caller's own row.
+Considered and dropped: a workspace table with forced RLS plus a `SECURITY DEFINER` lookup
+(forced RLS binds the owner too, so the function would still need a policy exception).
 
 **The answer** (`GET /api/v1/calendar/{token}.ics`, operation `getCalendarFeed`, `auth=None`):
 
 1. Throttle per peer IP and per token hash (`common.throttling`, e.g. `30/1h` per token; a
    calendar polls every 15 to 60 minutes).
-2. Look up `token_hash` before any workspace is known. The feed table is a workspace table
-   with forced RLS, so the lookup goes through a `SECURITY DEFINER` function
-   `calendar_feed_owner(hash) -> (workspace_id, user_id)` owned by the schema owner, `search_path`
-   pinned, executable by `brievie_app` (the pattern of `brievie_actor_id`, migration
-   `workspaces/0005`); it returns nothing for a revoked feed. A server-level index table
-   (hash to workspace) is the alternative; the builder picks one and records it. The token
-   alone finds at most one membership.
+2. Look up the live row by `token_hash(token)` (as `invitations._usable` does), outside any
+   workspace context. The token alone finds at most one membership.
 3. Refuse (404 `calendar_feed_not_found`, the same answer for unknown, revoked, membership gone,
    account switched off, and route not allowed; no oracle) unless the membership is active and
    the account is active.
@@ -284,7 +285,14 @@ Google Calendar impossible by default, which is the safe default.
 What a stolen link exposes: dates and task types of one member's open tasks (and sender plus
 description with `show_details`). It cannot read a letter, change anything, or reach another
 member. The member's own reverse proxy or Cloudflare may log URLs with the token; Caddy in the
-image has no access log (`deploy/Caddyfile`), Django logs no path with a token (a test).
+image has no access log (`deploy/Caddyfile`, no `log` directive). **Django does**: the
+`django.request` logger writes a warning with the request path for every 4xx answer ("Not
+Found: /api/v1/calendar/<token>.ics"), and `LOGGING` sends the root at INFO to the console. So
+a revoked link polled by a calendar, or a 429, would put a token in the log. Fix: a logging
+filter on the console handler (beside `BsnMaskingFilter`) that replaces the path segment after
+`/calendar/` with `[link]` in every record's message and arguments, plus a test that a 404, a
+429 and a 500 on the feed leave no token in `caplog`. The member's own reverse proxy or
+Cloudflare may still log URLs; the settings page says so.
 
 ## 6. The card "Wat moet je doen?"
 
@@ -319,8 +327,36 @@ the reader does nothing ("Dan komt er een aanmaning met € 15 extra kosten."). 
 kept it; generated consequences without a quote are dropped. Reason: a made-up consequence is a
 legal-sounding statement Brievie cannot back. Not sent anywhere new: same AI call, no extra
 text. Stored on the document as `Document.consequence` (text, BSN-masked) and
-`consequence_quote`. The autopilot may confirm it like the summary (it is sourced; the guard
-"source in the text" already exists).
+`consequence_quote`. **Not on the automatic path** (mijn keuze): the autopilot does not
+confirm a consequence, so on a letter it confirmed the line shows as a proposal ("Voorstel")
+until a person confirms it, and the autopilot notice promises nothing new for it.
+
+### 6.2 Other screens, in words (web and iPhone)
+
+- **Instellingen, Jouw account, "Seintjes"** (web; iPhone under Instellingen): "Wanneer wil je
+  een seintje voor een deadline?" with switches "2 weken", "1 week", "3 dagen", "2 dagen",
+  "1 dag", "Op de dag" (at most four on). Under it: "Je ziet het seintje in Mijn taken. Op je
+  iPhone krijg je een melding. Brievie stuurt geen e-mail."
+- **Instellingen, "Agenda"** (web only; the iPhone keeps its own phone-calendar switch): with no
+  link, a button "Agendalink maken" and three lines: "Met deze link zie je je taken in de agenda
+  op je computer." / "Thuis werkt de link alleen als je computer het certificaat van Brievie
+  vertrouwt. Met een eigen adres van buiten werkt hij overal." / "Of je agenda een seintje
+  geeft, hangt af van je agenda-app." After making it: the link once, "Kopieer link", and "Je
+  ziet deze link maar één keer. Kwijt? Maak een nieuwe; de oude werkt dan niet meer." With a
+  link: made on, last used on, switches "Afzender en omschrijving tonen" (with "Iedereen die je
+  agenda ziet, leest dan ook van wie de brief is.") and "Ook van buiten bereikbaar" (after
+  signing in again), buttons "Nieuwe link" and "Link uitzetten".
+- **Instellingen, Werkruimte, "Bewaartermijn"** (admin): "Hoe lang bewaart Brievie brieven
+  minstens?" with a number of years (or "Geen standaard"), the source line "Advies van de
+  Rijksoverheid: thuis 5 jaar, voor een bedrijf 7 jaar. Advies, geen wet." (organisation adds
+  "Laat dit controleren door je boekhouder."), and the backfill button. Labels page: per label
+  "Bewaren: … jaar" (optional).
+- **Back-ups page, block "Opslagcontrole"** (server admin) and **Werkruimte, "Beschadigde
+  brieven"** (admin): the sentences of section 12.
+- **Archive**: a filter chip "Bewaartermijn voorbij" (members), next to the existing filters.
+- **iPhone letter screen**: the same card as the web, blocks stacked; the payment rows copy on
+  tap with a short "Gekopieerd" confirmation for VoiceOver; the QR opens full-screen with the
+  screen brightness up.
 
 ## 7. The objection term (bezwaar)
 
@@ -387,7 +423,7 @@ its own `bron`. Deterministic checks (pure, `apps.documents.payment`):
 - **BSN masking**: `mask_bsns` runs before storage. A Dutch IBAN's 10-digit account and a
   16-digit reference should not match its patterns (digit look-arounds), but OCR spacing
   varies; when masking ate digits, mod-97 or the check digit fails and nothing is proposed (the
-  safe side). Tests must prove that common printed forms survive (section 14).
+  safe side). Tests must prove that common printed forms survive (section 15).
 
 ### 8.2 Storing and confirming
 
@@ -457,6 +493,10 @@ not a fraud check and the text does not pretend so.
   Fiscal terms count from the end of the year the record belongs to; using the letter's year
   is an approximation (an annual statement of 2026 arrives in 2027). **Unverified; for the
   bookkeeper.** The end of a year is chosen so letters of one year leave together.
+- **Which letters**: every type except `information` and `other` (mijn keuze). Reason: a
+  default date stops the 30-day expiry purge of the trash (`purge.mark_expired` skips a
+  retained letter), so a junk letter thrown away would sit in the trash for years. Information
+  letters and "Overig" get no default; a person can still set a date or a label.
 - **When it is set**: at confirm (by a person or the autopilot) and when a label with years is
   added later, by the same transaction, only if the computed date is later than the current
   `retain_until` (a default never shortens a date someone set). `Document.retain_until_source`
@@ -466,6 +506,12 @@ not a fraud check and the text does not pretend so.
   settings changes are (`retention_default_changed`, `label_retention_changed`, values: the
   years). History line on the letter: `retention_changed` with origin `system`, no actor
   ("Never record a user for what nobody did").
+- **The autopilot**: setting the default at an automatic confirm, and a label with years that
+  the autopilot applies, are things the autopilot then does. So `AUTOPILOT_NOTICE_VERSION` is
+  raised with one sentence ("Een brief die Brievie zelf bevestigt, krijgt ook de bewaartermijn
+  van de werkruimte."); a switch agreed to under the older notice reports `notice_outdated` and
+  keeps the older scope: no default date on automatic confirms until the admin agrees again
+  (the date is then set at the first person's touch or by the backfill button).
 - **Existing letters**: nothing changes by itself when the setting is switched on. An admin gets
   a one-time button "Ook toepassen op bestaande brieven (1.240)", a job in batches, as the
   system, with one audit row for the whole run (counts). B-decision B3.
@@ -696,8 +742,7 @@ EPC QR (section 8.4), the objection sentence (jurist), the retention defaults (b
 
 ## 16. Migration and rollout
 
-All additive. Migrations: `User.alert_days` (default `{7,2,0}`), `CalendarFeed` (new, RLS
-forced), `Task.payee_name`/`payment_reference`/`iban_sealed`/`iban_digest`/`deadline_rule`
+All additive. Migrations: `User.alert_days` (default `{7,2,0}`), `CalendarFeed` (new, server-level like `Invitation`), `Task.payee_name`/`payment_reference`/`iban_sealed`/`iban_digest`/`deadline_rule`
 (defaults `''`/null), `Document.consequence`/`consequence_quote`/`retain_until_source`/
 `search_parts`/`parts_vector`/`check_problem`/`checked_at` (defaults; the GIN index built
 `CONCURRENTLY` is not possible inside Django's migration transaction: a separate
@@ -767,7 +812,10 @@ antwoord, behalve als je ze anders wilt.
 - **B1. Standaard bewaartermijn per soort werkruimte (Thuis 5 jaar, Organisatie 7)?** Dit draait
   het archiefbesluit B4 ("geen standaard") om. *Advies: ja, aan voor nieuwe werkruimtes, met de
   zin "Advies, geen wet".* Als het fout is: brieven blijven langer in de prullenbak dan iemand
-  verwacht; terug te draaien door de instelling uit te zetten (datums blijven staan).
+  verwacht: met een standaarddatum wist de prullenbak een weggegooide brief niet meer na 30
+  dagen, maar pas na 5 of 7 jaar (behalve brieven van soort Informatie en Overig). Terug te
+  draaien door de instelling uit te zetten; datums die al gezet zijn blijven staan tot iemand
+  ze weghaalt. Ook gaat de uitleg van de autopilot een versie omhoog (beheerder opnieuw akkoord).
 - **B2. Onroerend goed (10 jaar) via een label "Woning" / "Onroerend goed" met een eigen
   termijn?** *Advies: ja.* Als het fout is: brieven zonder dat label krijgen 5 of 7 jaar; een
   label later toevoegen verlengt de datum.
