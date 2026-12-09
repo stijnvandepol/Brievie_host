@@ -99,7 +99,9 @@ Non-goals (v1): import from Paperless or anything else; two-way sync; OAuth2 mai
 (Microsoft 365, Google Workspace); mail to an address per workspace (Brievie Connect, SPEC 11);
 a letter made from a mail's text body; the MijnOverheid notification mails (SPEC 8 idea; the
 mailbox makes it possible later); direct connectors (TOPdesk, ZGW); an incoming status
-endpoint for ticket systems; iOS screens for any of this.
+endpoint for ticket systems, and the field "externe verwijzing" (a ticket number on a task)
+that the organisation research proposed: both wait for an office that uses the webhook; iOS
+screens for any of this.
 
 Anti-goals: a private letter leaving the server without a person choosing that letter; a
 secret (token, password, webhook secret) in a response after it was set, a log or an audit
@@ -140,7 +142,7 @@ it idles without a scan share and holds the share's group; the process that dial
 admin typed should not also see the NAS share. (mijn keuze; memory cost in B1.)
 
 `courier` gets a key copy like `worker` (it opens pages to send and seals originals of mail
-attachments) and the parse socket (every mail goes through the parser, S 7.3). It joins
+attachments) and the parse socket (every mail goes through the parser, S 9.3). It joins
 `deploy/brievie/ids`, `apps.common.ids`, the stop lists and the `timeout-kill` table (10000 ms).
 It is always started; with nothing configured it only waits on its queues.
 
@@ -183,8 +185,11 @@ admin sees, before the first save and again when the address changes, what leave
 > de afzender, de datum, het soort brief en de labels. Op de pagina's is een BSN gewoon te lezen;
 > Brievie kan dat op een foto niet weghalen. Wie in Paperless mag kijken, ziet deze brieven."
 
-The admin types `akkoord` in the web (as `configure_ai --mode external` asks) and the event
-records actor, kind, address and the notice version. Another host, port or path asks again.
+In the web this is the AI settings' mechanism (`2026-11-17-ai-settings-web-design.md`):
+"Opslaan" first calls `previewIntegration`, which answers the notice and the exact address the
+server resolved; the admin agrees in a dialog ("Ik ga akkoord"); the save carries
+`consent_address`, and the server refuses (409 `consent_required`) when it differs from the
+address it would use now. The event records actor, kind, address and the notice version. Another host, port or path asks again.
 A webhook's notice says only ids and a link leave. Consent is per workspace.
 
 ### 5.4 Secrets: write-only, sealed with workspace and address
@@ -202,7 +207,7 @@ base64url), shown once with `no-store`, and can be renewed (the old one stops at
 purge removes it): `integration`, `document`, `kind` (`paperless`, `webhook`, `mail`), `state`
 (`waiting`, `sent`, `failed`, `gave_up`, `skipped`), `attempts`, `next_attempt_at`,
 `failure_code`, `remote_id` (Paperless task or document id; for mail empty), `started_by`
-(member or null for a rule on confirm), `recipient` (S 8.2). **No payload is stored**: the job
+(member or null for a rule on confirm), `recipient` (S 10). **No payload is stored**: the job
 builds it at send time from the letter as it is then, so a letter made private or trashed
 meanwhile is `skipped` (`no_longer_allowed`), never sent.
 
@@ -212,10 +217,14 @@ short transaction to read and lock the row and check the rules of S 5.6; no tran
 the call; short transaction to write the outcome. Retries: 6 attempts (1, 5, 15, 60, 240 min,
 then 12 h), only for codes that can heal (`unreachable`, `timeout`, `server_error`,
 `rate_limited`); `refused_address`, `unauthorized`, `forbidden`, `redirected`, `too_large` give
-up at once. A stalled-job retry as for `intake`. At most 200 waiting deliveries per
-integration (the rest refused `queue_full`, so a rule run cannot queue the whole archive
-twice); at most one `sent` per (integration, document, kind) unless a member asks "Opnieuw
-sturen".
+up at once. A stalled-job retry as for `intake`. At most one `sent` per (integration,
+document, kind) unless a member asks "Opnieuw sturen", so a rule run twice sends nothing twice.
+
+**A throttle, not a cap.** A manual rule run (S 8.2, or `runRule` on all letters) that meets
+200 waiting deliveries for an integration does not queue more: its next batch is deferred by
+5 minutes and tries again, so "send the whole archive" drains at the receiver's pace instead of
+failing. Only an automatic delivery on confirm that meets 1000 waiting ones is refused
+(`queue_full`, shown on the Koppelingen page): then the receiver has been down for a long time.
 
 ### 5.6 Who a call runs as, and what may go
 
@@ -230,6 +239,12 @@ sturen".
   Paperless ziet iedereen met toegang hem."
 - Trashed letters, `processing` and `failed` letters, and own documents by rule (as rules do
   now) never go.
+- **The autopilot.** `auto_confirm` confirms through `review.confirm_automatically`, which runs
+  the `confirmed` trigger too. A `send_to` planned on that trigger for a letter with
+  `confirmed_by_ai` is **skipped** (mijn keuze): with the autopilot on, nothing leaves the
+  server unless a person looked at the letter, or a member runs the rule or presses the
+  button. So the autopilot notice promises nothing new and `AUTOPILOT_NOTICE_VERSION` stays.
+  Letting the autopilot send would need a raised notice version and its own owner decision.
 
 ## 6. Part 1: the open export (version 3)
 
@@ -327,12 +342,16 @@ The engine gains an action type `send_to` with `target_id` = an integration id (
 engine only plans it). `definition.validate` accepts it only in an automatic rule (never
 `propose`) and only for an active integration of the workspace. The executor turns a planned
 `send_to` into an `OutboundDelivery` **only for the `confirmed` trigger and manual runs**; on
-`processed` it is ignored, so nothing leaves before a person (or the autopilot under its own
-rules) settled the letter (B4). Private letters are skipped (S 5.6). History: one event
+`processed` it is ignored, and on a confirm by the autopilot (`confirmed_by_ai`) it is
+skipped (S 5.6), so nothing leaves before a person settled the letter (B4). Private letters are skipped (S 5.6). History: one event
 `sent_to` (origin `rule`, `rule_name`) when the delivery is `sent`, not when it is queued.
 
-This is how "send my whole archive to Paperless" works: a rule "Alles naar Paperless" (condition
-`source is scan` or any always-true condition the builder already allows) run with S 8.2.
+This is how "send my whole archive to Paperless" works: a rule "Alles naar Paperless" with
+match `any` over `source is scan`, `upload`, `mail` and `watch_folder` (every letter has one of
+the four; `definition.validate` refuses an empty, always-true rule), action `send_to`, run once
+with "Toepassen op alle brieven" (`runRule`) and drained by the throttle of S 5.5. It leaves
+out what a rule never touches: own documents, private letters and letters the starting admin
+may not read. Those go by the letter's own button, or stay.
 
 ### 8.2 Apply a rule to chosen letters
 
@@ -378,8 +397,9 @@ department), at most 100. The list does both jobs: only mail **from** these addr
 and the address says **for whom** it is (Jan forwards from `jan@gmail.com`, so it is Jan's
 post). The person is set as a preset addressee exactly as the scan folder does
 (`organise`, `automatic`, no actor, history origin **`mail`**, undoable). No person: the letter
-goes to "Zonder naam" like any other. Mapping by the receiving address (`post+finance@`) is v2
-(B6).
+goes to "Zonder naam" like any other. Mapping by the receiving address (`post+finance@`, a
+department's own address forwarded to the mailbox) is v2 (B13): it needs a recipient header
+the provider writes itself (`Delivered-To`), which differs per provider and was not checked.
 
 ### 9.3 Checks on each message (the round)
 
@@ -389,9 +409,11 @@ job per account; lock per workspace). Per round at most 20 messages and 25 MB ea
 
 1. **Sender.** The `From` must be on the list **and** authenticated: the topmost
    `Authentication-Results` header whose authserv-id equals `trusted_authserv_id` must say
-   `dmarc=pass` with `header.from` equal to the From domain. Brievie fills
-   `trusted_authserv_id` from the first message of the test round and shows it ("Je
-   mailprovider noemt zich mx.provider.nl"); the admin confirms. A provider that writes no such
+   `dmarc=pass` with `header.from` equal to the From domain. `trusted_authserv_id` is set
+   from a **test mail the admin sends** from a listed address: the page shows a one-time code,
+   the admin mails it, and Brievie takes the authserv-id of the topmost header of the message
+   that carries that code, shows it ("Je mailprovider noemt zich mx.provider.nl") and the admin
+   confirms. Never from an arbitrary first message, which a stranger could have sent. A provider that writes no such
    header cannot be used in v1 (B6). Spoofed or unlisted: `geweigerd`, code `sender_unknown`.
 2. **Parsing.** The raw message goes to the parser with a new op **`mail`** (stdlib `email` in
    the parser's child, no key, no socket; limits: depth 5, 50 parts, 1 MB headers, 10 s). It
@@ -477,7 +499,11 @@ New strings: `Document.Source` none (has `mail`); `DocumentEvent.Origin` + `mail
 ## 12. API sketch (additive, `/api/v1`)
 
 All admin endpoints `auth=session_auth`, closed on the public route, listed in
-`test_access_gate.py`'s closed operations.
+`test_access_gate.py`'s closed operations. The member endpoints: `sendDocument` and
+`forwardDocument` are web session only and **closed on the public route** (they send a letter
+away; as `uploadDocumentFile` and `downloadDocumentOriginal`); `listDocumentDeliveries` and
+`listMailRecipients` are reads with the default auth and follow the public route's normal rules
+(open to the app, to the web only with `BRIEVIE_PUBLIC_WEB` and a passed second step).
 
 | Operation | Method, path | Who | Note |
 |---|---|---|---|
@@ -505,8 +531,8 @@ changed; the letter page reads `listDocumentDeliveries`.
 **Web, Instellingen → "Koppelingen"** (admins): a list ("Paperless thuis – werkt, laatst
 gelukt 9 dec 10:15"), "Koppeling toevoegen" with two choices: *Paperless* ("Bewaar je brieven
 ook in Paperless") and *Webhook* ("Laat een ander systeem weten dat er een brief is"). The form:
-address, token (Paperless), the http tick with its warning, then the notice and the `akkoord`
-field; after saving a webhook, its secret once with "Kopieer" and "Je ziet dit geheim maar één
+address, token (Paperless), the http tick with its warning, then the notice in a dialog
+with "Ik ga akkoord" (S 5.3); after saving a webhook, its secret once with "Kopieer" and "Je ziet dit geheim maar één
 keer."
 
 **Instellingen → "Mail"** (admins): account fields, "Verbinding testen", the authserv-id
@@ -550,6 +576,10 @@ Abuse cases and answers:
   `BRIEVIE_OUTBOUND_PRIVATE` (default `true`) lets a hoster refuse private ranges.
 - *Someone mails a crafted PDF or a MIME bomb.* Only listed, DMARC-passing senders are parsed;
   parsing is in the parser (no key, no socket, limits); the file then takes the upload's path.
+- *A stranger sends the first mail with a fake `Authentication-Results` header, hoping it
+  sets the trusted id.* The id comes only from the admin's test mail with its one-time code,
+  and only the topmost header counts (a provider that adds its own header puts it on top).
+  A provider that adds none cannot be used (B6).
 - *A listed sender's mailbox is taken over.* Their mails become letters for their own person;
   nothing is sent back, nothing is executed. Same risk as a scan folder share.
 - *A member forwards the whole archive.* They can already download it; 20 per hour, every one in
@@ -717,15 +747,16 @@ Paperless; Via mail = By email; Toegestane afzenders = Allowed senders.
 - **B3.** De webhook stuurt alleen id's en een link, geen afzender, soort of termijn; routeren
   doe je met een regel per afdeling. Advies: **ja**. Kost als het fout is: een ticketsysteem
   heeft een klik extra; later toevoegen kan, weghalen niet.
-- **B4.** Een regel stuurt alleen na bevestigen (nooit bij binnenkomst) en nooit een privébrief.
-  Advies: **ja**. Kost als het fout is: een ticket komt pas na het nakijken, niet bij aankomst.
+- **B4.** Een regel stuurt alleen als een mens de brief heeft bevestigd: niet bij binnenkomst,
+  niet na een bevestiging door de autopilot, en nooit een privébrief. Advies: **ja**. Kost als
+  het fout is: een ticket komt pas na het nakijken, niet bij aankomst; met de autopilot aan gaat
+  er via een regel niets automatisch weg.
 - **B5.** Mail ophalen in v1 alleen met wachtwoord of app-wachtwoord, zonder OAuth2. Advies:
   **ja**. Kost als het fout is: kantoren op Microsoft 365 (en Outlook.com) kunnen het niet
   gebruiken tot OAuth2 er is.
 - **B6.** Mail telt alleen van toegestane afzenders met `dmarc=pass` van je eigen
-  mailprovider; het afzenderadres bepaalt voor wie de brief is. Advies: **ja**. Kost als het
-  fout is: een provider zonder die kopregel werkt niet; een afdelingsadres (`post+finance@`)
-  komt pas in v2.
+  mailprovider. Advies: **ja**. Kost als het fout is: een provider zonder die kopregel werkt
+  niet, en een afzender die vaak wisselt moet steeds op de lijst.
 - **B7.** Doorsturen naar een zelf getypt adres: aan in Thuis, uit in Zakelijk (daar alleen
   vaste ontvangers). Advies: **ja**. Kost als het fout is: een kantoor moet eerst een vaste
   ontvanger maken.
@@ -743,3 +774,7 @@ Paperless; Via mail = By email; Toegestane afzenders = Allowed senders.
 - **B12.** Zonder https alleen naar je eigen netwerk, met een vinkje en een waarschuwing.
   Advies: **ja**. Kost als het fout is: een Paperless zonder certificaat op het LAN vraagt dat
   vinkje; zonder vinkje zou het token onversleuteld over het netwerk gaan.
+- **B13.** In v1 bepaalt het afzenderadres voor wie de brief is (Jan stuurt door van zijn eigen
+  adres, dus is het Jans post); een eigen ontvangstadres per persoon of afdeling
+  (`post+finance@`) komt in v2. Advies: **ja**. Kost als het fout is: een kantoor dat post per
+  afdelingsadres binnenkrijgt, moet in v1 zelf de afdeling kiezen ("Zonder naam").

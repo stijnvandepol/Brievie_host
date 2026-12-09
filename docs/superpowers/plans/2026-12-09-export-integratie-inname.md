@@ -14,7 +14,7 @@
 
 - Everything in `CLAUDE.md`; in particular: RLS forced on every new workspace table, `ApiError` with Dutch + English, `session_auth` and closed on the public route for every endpoint of S 12, audit only through `record()` with codes from the closed list, no secret in any response after it is set, no address, subject or body in logs.
 - Never run `docker`, `make test` or `pytest` on the owner's Mac. Backend tests and every Docker proof run in CI; locally only `uv run ruff check`, `uv run ruff format --check`, `uv run mypy --strict`, and `pnpm lint`/`pnpm typecheck`/`pnpm test` in `web/`.
-- Exact values (copy): uid `courier` 10008, groups `data`, `parse`, `db`; queues `outbound`, `mail`; `timeout-kill` 10000. Retry delays 1, 5, 15, 60, 240 minutes, then 12 h (6 attempts). Response read cap 64 KiB; connect 5 s; call 60 s. Max 10 integrations, 200 waiting deliveries per integration, 100 mail senders, 50 fixed recipients, 20 messages and 25 MB per mail round, 10 attachments, forwards 20/member/hour and 100/workspace/hour, `runRuleOnDocuments` 1–500 ids. Webhook signature `t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`, window 5 minutes. AAD prefixes `paperless-secret-v1|`, `webhook-secret-v1|`, `mail-secret-v1|`, `mail-recipient-v1|`.
+- Exact values (copy): uid `courier` 10008, groups `data`, `parse`, `db`; queues `outbound`, `mail`; `timeout-kill` 10000. Retry delays 1, 5, 15, 60, 240 minutes, then 12 h (6 attempts). Response read cap 64 KiB; connect 5 s; call 60 s. Max 10 integrations; a manual rule run waits (next batch +5 min) at 200 waiting deliveries per integration, an automatic one is refused `queue_full` at 1000; 100 mail senders, 50 fixed recipients, 20 messages and 25 MB per mail round, 10 attachments, forwards 20/member/hour and 100/workspace/hour, `runRuleOnDocuments` 1–500 ids. Webhook signature `t=<unix>,v1=<hex HMAC-SHA256(secret, "<t>.<body>")>`, window 5 minutes. AAD prefixes `paperless-secret-v1|`, `webhook-secret-v1|`, `mail-secret-v1|`, `mail-recipient-v1|`.
 - Each slice adds its DECISIONS entry and GLOSSARY lines (S 21) in the same PR.
 
 ## Review Focus
@@ -24,13 +24,27 @@
 3. A mail with a forged `Authentication-Results` below the provider's own. Expected: refused `sender_unknown`. Test: Task 7 `test_forged_lower_header_ignored`, `mail-proof`.
 4. A token, secret or password in any response, log line or audit row. Expected: none. Test: Task 3 `test_no_secret_leaves`.
 
+## File Map
+
+- `backend/apps/documents/export.py`, `export_schema.json` (new): export version 3.
+- `backend/apps/rules/` (`engine.py`, `definition.py`, `executor.py`, `services.py`, `jobs.py`, `api.py`, `schemas.py`): `send_to`, `runRuleOnDocuments`, the throttle.
+- `backend/apps/common/outbound.py` (new): `judge_address`, the pinned client.
+- `backend/apps/integrations/` (new app): `models.py` (`Integration`, `OutboundConsentEvent`, `OutboundDelivery`), `settings_service.py` (the only consent writer), `deliveries.py`, `paperless.py`, `webhook.py`, `jobs.py` (queue `outbound`), `api.py`, `schemas.py`, migrations (REVOKE).
+- `backend/apps/mail/` (new app): `models.py` (`MailAccount`, `MailSender`, `MailRecipient`, `MailMessage`), `imap.py`, `smtp.py`, `forward.py`, `jobs.py` (queue `mail`), `api.py`, `schemas.py`.
+- `backend/apps/parser/server.py`, `client.py`: op `mail`.
+- `backend/apps/audit/codes.py`, `backend/apps/documents/models.py` (event kinds, origin `mail`), `backend/apps/workspaces/models.py` (`forward_free_address`).
+- `deploy/brievie/ids`, `backend/apps/common/ids.py`, `deploy/brievie/s6-rc.d/courier/`, `deploy/brievie/user-bundles.d/`, `deploy/Dockerfile.brievie`: the `courier` process.
+- `.github/workflows/ci.yml`: `outbound-pin`, `paperless-proof`, `mail-proof`, `one-stack` additions.
+- `web/src/routes/`: `integrations.tsx` (Koppelingen), `mail-settings.tsx`, `rule-editor.tsx`, `document.tsx`; catalogues `nl`/`en`.
+- `docs/DECISIONS.md`, `docs/GLOSSARY.md`, `docs/SELFHOST.md`, `docs/api/openapi.json`.
+
 ## Tasks
 
 ### Task 1: Export version 3 (slice 1, S 6)
 
 Files: `backend/apps/documents/export.py`, `backend/apps/documents/export_schema.json` (new; the same file copied to `docs/api/brievie-export.schema.json`); tests `backend/tests/test_export_v3.py`.
 
-- [ ] Test first: a written ZIP validates against the schema (stdlib-only validator of the subset used, or `jsonschema` is NOT added: write the test as explicit key/type checks generated from the schema file).
+- [ ] Test first: no `jsonschema` package is added. The test reads `export_schema.json` and checks a written export against it with a small walker in the test file that knows only the keywords the schema uses (`type`, `properties`, `required`, `items`); the schema stays within those keywords.
 - [ ] Originals: `originals/<id>.<ext>`, opened sealed one at a time, SHA-256 checked (mismatch fails the export with `original_damaged`); `original` object in JSON; estimate adds `original_size`.
 - [ ] `brievie-index.csv` with BOM, `;`, formula escaping; `label_refs`, task `id`/`assigned_to`, top-level `labels` and `people`; `version: 3`.
 - [ ] LEESMIJ lines (nl + en).
@@ -60,7 +74,8 @@ Files: `apps/common/outbound.py` (new), `apps/integrations/` (new app: models, s
 ### Task 4: Webhook and `send_to` (slice 4, S 7.3, S 8.1)
 
 - [ ] Engine: action `send_to` (pure); definition: automatic only, active integration of the workspace.
-- [ ] Executor: delivery only for `confirmed` and `manual`; private skipped; history `sent_to` on success.
+- [ ] Executor: delivery only for `confirmed` and `manual`; skipped on a confirm with `confirmed_by_ai` (autopilot) and for private letters; history `sent_to` on success. Test `test_autopilot_confirm_sends_nothing`.
+- [ ] Throttle: `apply_rule_batch` / `apply_rule_to_documents` defer their next batch by 5 minutes while an integration they feed has 200 waiting deliveries.
 - [ ] Webhook sender: body, headers, signature vector test, 2xx success.
 - [ ] Endpoints of S 12 for integrations; secret once with `no-store`; renew.
 - [ ] Web: Instellingen → Koppelingen; rule action picker.
@@ -80,14 +95,14 @@ Files: `apps/common/outbound.py` (new), `apps/integrations/` (new app: models, s
 - [ ] `forwardDocument`: visibility, limits, size, history `forwarded`, audit `document_forwarded`.
 - [ ] Web: Instellingen → Mail (SMTP part), fixed recipients, letter dialog.
 
-### Task 7: Mail intake (slice 7, S 9.2–9.3; only after B5, B6, B8 and the validation)
+### Task 7: Mail intake (slice 7, S 9.2–9.3; only after B5, B6, B8, B13 and the validation)
 
 - [ ] Parser op `mail` with limits; fuzz-style tests on malformed MIME.
-- [ ] `MailSender`, `MailMessage`; `fetch_mail` round; DMARC header check; `client_id` uuid5; MOVE/COPY filing; refusals list.
+- [ ] `MailSender`, `MailMessage`; `fetch_mail` round; DMARC header check with `trusted_authserv_id` set only from the admin's test mail with its one-time code; `client_id` uuid5; MOVE/COPY filing; refusals list.
 - [ ] History origin `mail`; preset addressee through `organise`.
 - [ ] CI job `mail-proof`.
 - [ ] Web: Mail page intake part; Inbox empty-state lines (S 9.4).
 
 ## Order and coordination
 
-Tasks 1 and 2 are independent and can be built now. Task 3 gates 4–7. Task 7 waits for the owner's B5, B6, B8 and the user conversations of spec S 20.
+Tasks 1 and 2 are independent and can be built now. Task 3 gates 4–7. Task 7 waits for the owner's B5, B6, B8, B13 and the user conversations of spec S 20.
