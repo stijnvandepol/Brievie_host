@@ -32,4 +32,6 @@ regexes = [
   # Made-up settings of a one-off command's environment in tests/test_two_oneoff.py.
   '''^planted-s3-secret-0123456789$''',
   '''^planted-password-0123456789$''',
+  # A made-up integration secret in tests/integrations_support.py (export-integration S 5).
+  '''^sleutel-geheim-123$''',
 ]
