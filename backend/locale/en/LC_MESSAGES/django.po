@@ -2981,6 +2981,15 @@ msgstr "We can't read this rule."
 msgid "Deze regel staat uit. Zet hem eerst aan."
 msgstr "This rule is switched off. Switch it on first."
 
+#: apps/rules/services.py
+msgid "Kies minstens één brief."
+msgstr "Choose at least one letter."
+
+#: apps/rules/services.py
+#, python-format
+msgid "Je kunt een regel op hoogstens %(max)d brieven tegelijk toepassen."
+msgstr "You can apply a rule to at most %(max)d letters at once."
+
 #: apps/rules/templates.py
 msgid "Typ de naam van de afzender, zoals die op de brief staat."
 msgstr "Type the name of the sender as it appears on the letter."

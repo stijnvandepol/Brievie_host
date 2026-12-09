@@ -339,6 +339,71 @@ describe("rule editor", () => {
     expect(runs).toEqual([apkRule.id]);
   });
 
+  it("applies a saved rule to the ticked letters of the test result", async () => {
+    const second = {
+      ...documentSummary,
+      id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b5555",
+      sender: "Gemeente",
+    };
+    const posts: unknown[] = [];
+    server.use(
+      http.post(`${base}/rules/test`, () =>
+        HttpResponse.json({
+          total_count: 2,
+          checked_count: 2,
+          matched_count: 2,
+          documents: [documentSummary, second],
+        }),
+      ),
+      http.post(`${base}/rules/${apkRule.id}/run-on-documents`, async ({ request }) => {
+        posts.push(await request.json());
+        return HttpResponse.json({ queued: true }, { status: 202 });
+      }),
+      ...loggedInHandlers(),
+      ...ruleHandlers(),
+    );
+    const user = userEvent.setup();
+    renderApp(`/w/${workspace.id}/automatisering/${apkRule.id}`);
+    await screen.findByRole("textbox", { name: "Naam" });
+    await user.click(screen.getByRole("button", { name: "Test op bestaande post" }));
+    const first = await screen.findByRole("checkbox", { name: "Kies brief van Belastingdienst" });
+    expect(first).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Kies brief van Gemeente" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Toepassen op 2 gekozen brieven" })).toBeVisible();
+    await user.click(screen.getByRole("checkbox", { name: "Kies brief van Gemeente" }));
+    await user.click(screen.getByRole("button", { name: "Toepassen op 1 gekozen brief" }));
+    expect(
+      await screen.findByText("Bezig. Je ziet het resultaat bij de brieven zelf."),
+    ).toBeVisible();
+    expect(posts).toEqual([{ document_ids: [documentSummary.id] }]);
+  });
+
+  it("cannot apply chosen letters while the form differs from the saved rule", async () => {
+    server.use(
+      http.post(`${base}/rules/test`, () =>
+        HttpResponse.json({
+          total_count: 1,
+          checked_count: 1,
+          matched_count: 1,
+          documents: [documentSummary],
+        }),
+      ),
+      ...loggedInHandlers(),
+      ...ruleHandlers(),
+    );
+    const user = userEvent.setup();
+    renderApp(`/w/${workspace.id}/automatisering/${apkRule.id}`);
+    const name = await screen.findByRole("textbox", { name: "Naam" });
+    await user.type(name, " nieuw");
+    await user.click(screen.getByRole("button", { name: "Test op bestaande post" }));
+    expect(
+      await screen.findByText(
+        "Sla de regel op en zet hem aan om hem op gekozen brieven toe te passen.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
+  });
+
   it("does not offer to run a rule that is switched off", async () => {
     server.use(
       http.put(`${base}/rules/${apkRule.id}`, () =>

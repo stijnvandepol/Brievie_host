@@ -335,6 +335,7 @@ def test_a_lockout_row_says_where_it_came_from() -> None:
         ("sign_in_succeeded", {"via", "second_factor"}),
         ("sign_in_locked_out", {"via"}),
         ("session_ended", {"count", "reason"}),
+        ("rule_run", {"count"}),
     ],
 )
 def test_two_step_sign_in_codes_take_their_keys(code: str, keys: set[str]) -> None:
