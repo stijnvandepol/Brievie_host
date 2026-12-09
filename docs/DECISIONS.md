@@ -5053,4 +5053,31 @@ Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S),
   letters close with it, and the audit's `document_count` leaves them out. Accepted: it
   narrows sight, never widens it.
 
+### The grant API and the bookkeeping job (plan Tasks 8 and 9)
+
+- **An end is a moment (review M10).** `ends_at` is the moment access ends. A client that
+  picks a day sends the last moment of that day in Europe/Amsterdam (23:59:59), and every
+  display shows the day of `ends_at` there. The audit's `until` is that day.
+- **`updatePostGrant` keeps what is left out.** An empty `level` keeps the level; `ends_at`
+  left out of the body keeps the end, sent as null means "no end" (a gain: it needs the
+  preview of the change, `previewPostGrant` with `grant_id`).
+- **The list leaves out a grant whose end passed at once**, also before the job recorded
+  it; a paused grant is listed (`suspended`), so "Gepauzeerd na herstel" can be shown.
+- **`last_opened_at` is a moment only**: the receiver's latest opening of a live letter on
+  the person's name since the grant began (`documents.reading.last_opened_on_name`), shown
+  to the person and admins, never which letter.
+- **The job only keeps the books.** `record_ended_grants` (every quarter hour, one at a time)
+  and the nightly check end expired rows (audited `expired`), release task assignments and
+  remove running member exports. Sight itself closed at the database already.
+- **The batch questions ask the helpers once per member (re-review N3).** `grant_only_ids`
+  and `editors` read `brievie_my_post_ids`, `brievie_own_post_ids` and the other helpers in a
+  `MATERIALIZED` CTE per member, as `viewer_pairs_sql` does, not per letter.
+  `grant_only_ids` answers at once without a query over the letters when the member has no
+  grant sight at all (`has_grant_sight`), which is the common case. Both are measured in
+  `visibility-perf` (`task_flags_my_tasks`, `through_grant_my_tasks`; the admin export's
+  full pass `export_grant_only_ids` is measured and shown, not gated: an export is no list
+  of S 4.9.5) on a world with 25 grants and 5 future hulpen.
+- **`through_grant` on tasks (P3)** is the same question for the letters of the listed tasks
+  only; the app keeps those tasks out of the phone's calendar and widget.
+
 No new runtime dependency.

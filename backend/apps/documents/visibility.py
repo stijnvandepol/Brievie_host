@@ -1046,17 +1046,83 @@ def only_through_grant(document: Document) -> bool:
     return answer is not False
 
 
-def grant_only_ids(user_id: UUID) -> frozenset[UUID]:
-    """The letters of the current workspace that `user_id` sees only through someone's
-    grant (the question of `only_through_grant`, for every letter at once), as the system.
-    For what must never be kept: the admin's "Alles exporteren" (security review of
-    PR #124, I3). A database error is raised: the caller fails, it never widens."""
+def _columns_condition(*, my_ids: str, excluded: tuple[str, ...]) -> str:
+    """The policy's condition for the user in the row `u` (columns `uid`, `sees_all`,
+    `sorts`, the "my post" column `my_ids` names) and `c.covered`, as `_condition_for`
+    says it with the helper calls. The helpers run once per user in a MATERIALIZED `u`,
+    never once per letter (re-review of PR #124, N3; as `viewer_pairs_sql`)."""
+    return (
+        "COALESCE(("
+        + document_condition(
+            user="u.uid",
+            sees_all="u.sees_all",
+            my_ids=f"u.{my_ids}",
+            sorts="u.sorts",
+            covered="c.covered",
+            table="d",
+            reader_reasons_excluded=excluded,
+        )
+        + "), false)"
+    )
+
+
+# The helpers once per user (`x.uid`) and once for the workspace: the facts the batch
+# questions below ask the condition with. Fixed SQL.
+_USER_FACTS: Final = (
+    "u AS MATERIALIZED (SELECT x.uid,"
+    " public.brievie_sees_all_post(x.uid) AS sees_all,"
+    " public.brievie_my_post_ids(x.uid) AS my_ids,"
+    " public.brievie_own_post_ids(x.uid) AS own_ids,"
+    " public.brievie_actor_sorts_post(x.uid) AS sorts"
+    " FROM (SELECT DISTINCT pg_catalog.unnest(%s::uuid[]) AS uid) x),"
+    " c AS MATERIALIZED (SELECT public.brievie_covered_post_ids() AS covered)"
+)
+_ONLY_THROUGH_GRANT_COLUMNS: Final = (
+    f"({_columns_condition(my_ids='my_ids', excluded=_EMERGENCY)})"
+    f" AND NOT ({_columns_condition(my_ids='own_ids', excluded=(*_GRANT_REASONS, *_EMERGENCY))})"
+)
+_EDITABLE_COLUMNS: Final = _columns_condition(my_ids="own_ids", excluded=_READ_ONLY_REASONS)
+
+
+def has_grant_sight(user_id: UUID) -> bool:
+    """Whether a grant gives `user_id` anything in the current workspace now: a person in
+    their "my post" that is not their own, or an unexpired grant reader row. One query, as
+    the system. False means no letter is seen only through a grant, so the batch question
+    needs no pass over the letters."""
     with system_actor(), connection.cursor() as c:
         c.execute(
-            "SELECT d.id FROM public.documents_document d"  # noqa: S608 - fixed fragments
-            " CROSS JOIN (SELECT %s::uuid AS uid) u"
-            f" WHERE ({_SEEN_WITHOUT_EMERGENCY}) AND NOT ({_SEEN_AS_OWN})",
-            [user_id],
+            "SELECT EXISTS (SELECT pg_catalog.unnest(public.brievie_my_post_ids(%s))"
+            " EXCEPT SELECT pg_catalog.unnest(public.brievie_own_post_ids(%s)))"
+            " OR EXISTS (SELECT 1 FROM public.documents_documentreader r"
+            " WHERE r.user_id = %s AND r.reason = ANY(%s::text[])"
+            " AND (r.expires_at IS NULL OR r.expires_at > pg_catalog.now()))",
+            [user_id, user_id, user_id, list(_GRANT_REASONS)],
+        )
+        row = c.fetchone()
+    return bool(row and row[0])
+
+
+def grant_only_ids(user_id: UUID, document_ids: Collection[UUID] | None = None) -> frozenset[UUID]:
+    """The letters of the current workspace (or of `document_ids`) that `user_id` sees only
+    through someone's grant (the question of `only_through_grant`, for many letters at
+    once), as the system. For what must never be kept, the admin's "Alles exporteren"
+    (security review of PR #124, I3), and for `through_grant` on tasks. Without any grant
+    sight, no pass over the letters. A database error is raised: the caller fails, it never
+    widens."""
+    if document_ids is not None and not document_ids:
+        return frozenset()
+    if not has_grant_sight(user_id):
+        return frozenset()
+    among = "" if document_ids is None else " AND d.id = ANY(%s::uuid[])"
+    params: list[list[UUID]] = [[user_id]]
+    if document_ids is not None:
+        params.append(list(document_ids))
+    with system_actor(), connection.cursor() as c:
+        c.execute(
+            f"WITH {_USER_FACTS}"  # noqa: S608 - fixed fragments
+            " SELECT d.id FROM public.documents_document d CROSS JOIN u CROSS JOIN c"
+            f" WHERE ({_ONLY_THROUGH_GRANT_COLUMNS}){among}",
+            params,
         )
         return frozenset(row[0] for row in c.fetchall())
 
@@ -1065,17 +1131,19 @@ def editors(document_ids: Collection[UUID]) -> dict[UUID, frozenset[UUID]]:
     """Every current member who reads each letter by their own right (`editable_by`: not
     only through emergency access or a `see` grant), as the system. Who may be given a
     task, and keep it (security review of PR #124, I4). Not the role: the callers leave
-    out viewers themselves."""
+    out viewers themselves. The helpers run once per member (N3)."""
     seen = viewers(document_ids)
     pairs = [(d, u) for d, users in seen.items() for u in users]
     if not pairs:
         return {d: frozenset() for d in seen}
     with system_actor(), connection.cursor() as c:
         c.execute(
-            "SELECT d.id, u.uid FROM public.documents_document d"  # noqa: S608 - fixed
-            " JOIN unnest(%s::uuid[], %s::uuid[]) AS u(did, uid) ON u.did = d.id"
-            f" WHERE {_EDITABLE}",
-            [[d for d, _u in pairs], [u for _d, u in pairs]],
+            f"WITH {_USER_FACTS}"  # noqa: S608 - fixed fragments
+            " SELECT d.id, u.uid FROM public.documents_document d"
+            " JOIN pg_catalog.unnest(%s::uuid[], %s::uuid[]) AS p(did, uid) ON p.did = d.id"
+            " JOIN u ON u.uid = p.uid CROSS JOIN c"
+            f" WHERE {_EDITABLE_COLUMNS}",
+            [[u for _d, u in pairs], [d for d, _u in pairs], [u for _d, u in pairs]],
         )
         found: dict[UUID, set[UUID]] = {d: set() for d in seen}
         for document_id, user_id in c.fetchall():

@@ -36,6 +36,7 @@ def _one(membership: Membership, task: Task) -> TaskItemOut:
         flags=flags,
         today=today,
         snoozed=snooze.snoozed_until([task], membership.user_id, today).get(task.id),
+        through_grant=task.id in services.through_grant_ids(membership.user_id, [task]),
     )
 
 
@@ -59,9 +60,15 @@ def list_tasks(request: HttpRequest, workspace_id: UUID, status: str = "open") -
     can_edit = membership.has_role(Membership.Role.MEMBER)
     flags = assignment.flags_for_tasks(membership, tasks)
     own = snooze.snoozed_until(tasks, membership.user_id, today)
+    through = services.through_grant_ids(membership.user_id, tasks)
     return [
         task_item_out(
-            task, can_edit=can_edit, flags=flags[task.id], today=today, snoozed=own.get(task.id)
+            task,
+            can_edit=can_edit,
+            flags=flags[task.id],
+            today=today,
+            snoozed=own.get(task.id),
+            through_grant=task.id in through,
         )
         for task in tasks
     ]
@@ -99,7 +106,13 @@ def list_my_tasks(
         [item.task for item in result.items], membership.user_id, result.today
     )
     return my_tasks_out(
-        result, can_edit=membership.has_role(Membership.Role.MEMBER), flags=flags, snoozed=own
+        result,
+        can_edit=membership.has_role(Membership.Role.MEMBER),
+        flags=flags,
+        snoozed=own,
+        through_grant=services.through_grant_ids(
+            membership.user_id, [item.task for item in result.items]
+        ),
     )
 
 

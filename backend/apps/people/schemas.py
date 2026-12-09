@@ -141,3 +141,69 @@ class DepartmentMemberIn(InputSchema):
 
 class DepartmentMemberUpdateIn(InputSchema):
     is_lead: bool
+
+
+# --- toegang tot je post (spec 2026-12-09 S 6) --------------------------------------------
+
+
+class PostGrantOut(Schema):
+    """A grant: the person gives the member (`grantee`) sight of the post on their name."""
+
+    id: UUID
+    person_id: UUID
+    person_name: str
+    grantee_id: UUID
+    grantee_name: str
+    # "see" (meekijken) or "handle" (helpen). Show an unknown level as "see".
+    level: str
+    includes_private: bool = False
+    # The moment access ends (exclusive). A client that picks a day sends the last moment
+    # of that day in Europe/Amsterdam, and shows the day of `ends_at` there. Null: no end.
+    ends_at: datetime | None = None
+    # "person" (the person gave it) or "admin".
+    origin: str
+    # Paused after a restore ("Gepauzeerd na herstel"): gives no sight until renewed.
+    suspended: bool = False
+    # The receiver's latest opening of a letter on the person's name; filled for the
+    # person and admins only.
+    last_opened_at: datetime | None = None
+
+
+class PostGrantPreviewIn(InputSchema):
+    # A new grant: `person_id` and `grantee_id`. A change of an open grant: `grant_id`.
+    grant_id: UUID | None = None
+    person_id: UUID | None = None
+    grantee_id: UUID | None = None
+    level: str = Field(default="see", max_length=20)
+    # As `PostGrantOut.ends_at`; null: no end.
+    ends_at: datetime | None = None
+    includes_private: bool = False
+
+
+class PostGrantPreviewOut(Schema):
+    # What the receiver gains: kinds of post ("person:<id>").
+    categories: list[str]
+    # Letters on the person's name the caller sees: not private, and private.
+    letter_count: int
+    private_count: int
+    # Send back with `confirmed` to `createPostGrant` or `updatePostGrant`.
+    preview_token: str
+
+
+class PostGrantIn(InputSchema):
+    person_id: UUID
+    grantee_id: UUID
+    level: str = Field(default="see", max_length=20)
+    ends_at: datetime | None = None
+    includes_private: bool = False
+    confirmed: bool = False
+    preview_token: str = Field(default="", max_length=64)
+
+
+class PostGrantUpdateIn(InputSchema):
+    # Empty keeps the level.
+    level: str = Field(default="", max_length=20)
+    # Left out keeps the end; sent as null, the grant has no end.
+    ends_at: datetime | None = None
+    confirmed: bool = False
+    preview_token: str = Field(default="", max_length=64)

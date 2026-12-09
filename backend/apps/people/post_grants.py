@@ -26,7 +26,7 @@ from apps.accounts.models import User
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common.errors import ApiError
-from apps.documents import visibility
+from apps.documents import reading, visibility
 from apps.documents.models import Document
 from apps.people.models import Person, PostGrant
 from apps.tasks.assignment import release_unseeing_assignees
@@ -606,3 +606,179 @@ def record_ended(now: datetime) -> int:
             for user_id in receivers:
                 remove_member_exports(workspace_id, user_id)
     return ended
+
+
+# --- the API's side (spec 2026-12-09 S 6, plan Task 9) ------------------------------------
+
+
+@dataclass(frozen=True)
+class GrantView:
+    """A grant as `listPostGrants` shows it."""
+
+    id: UUID
+    person_id: UUID
+    person_name: str
+    grantee_id: UUID
+    grantee_name: str
+    level: str
+    includes_private: bool
+    ends_at: datetime | None
+    origin: str
+    suspended: bool
+    last_opened_at: datetime | None
+
+
+def _is_admin(membership: Membership) -> bool:
+    return membership.role == Membership.Role.ADMIN
+
+
+def _view(grant: PostGrant, viewer: Membership) -> GrantView:
+    shows_opening = _is_admin(viewer) or grant.person.user_id == viewer.user_id
+    return GrantView(
+        id=grant.id,
+        person_id=grant.person_id,
+        person_name=grant.person.display_name,
+        grantee_id=grant.grantee_id,
+        grantee_name=_member_name(grant.workspace_id, grant.grantee_id),
+        level=grant.level,
+        includes_private=grant.includes_private,
+        ends_at=grant.ends_at,
+        origin=grant.origin,
+        suspended=grant.suspended_at is not None,
+        last_opened_at=(
+            reading.last_opened_on_name(
+                grant.workspace_id, grant.grantee_id, grant.person_id, since=grant.created_at
+            )
+            if shows_opening
+            else None
+        ),
+    )
+
+
+def listing(membership: Membership) -> list[GrantView]:
+    """`listPostGrants`: the open grants the caller may read, as the caller (the table's
+    policy: given on their name, received, or all for an admin). A grant whose end passed
+    is left out also before the job recorded it. By person, then receiver."""
+    now = timezone.now()
+    grants = (
+        PostGrant.objects.filter(workspace_id=membership.workspace_id, ended_at__isnull=True)
+        .filter(models.Q(ends_at__isnull=True) | models.Q(ends_at__gt=now))
+        .select_related("person")
+        .order_by("person__display_name", "created_at", "id")
+    )
+    return [_view(grant, membership) for grant in grants]
+
+
+def _person(workspace: Workspace, person_id: UUID | None) -> Person:
+    person = (
+        Person.objects.filter(workspace=workspace, id=person_id).first()
+        if person_id is not None
+        else None
+    )
+    if person is None:
+        raise ApiError(404, "person_not_found", _("We kunnen deze persoon niet vinden."))
+    return person
+
+
+def _member(workspace: Workspace, user_id: UUID | None) -> User:
+    user = (
+        User.objects.filter(id=user_id, memberships__workspace=workspace).first()
+        if user_id is not None
+        else None
+    )
+    if user is None:
+        raise ApiError(404, "member_not_found", _("We kunnen dit lid niet vinden."))
+    return user
+
+
+def preview_request(
+    membership: Membership,
+    *,
+    grant_id: UUID | None,
+    person_id: UUID | None,
+    grantee_id: UUID | None,
+    level: str,
+    ends_at: datetime | None,
+    includes_private: bool,
+    actor: AuditActor,
+) -> GrantPreview:
+    """`previewPostGrant`: a new grant (person and receiver) or a change of an open one
+    (`grant_id`; renewing a paused grant is a change, ruling P8). Writes nothing."""
+    workspace = membership.workspace
+    if grant_id is not None:
+        grant = find(workspace, grant_id)
+        return preview_change(grant, level=level or grant.level, ends_at=ends_at, actor=actor)
+    return preview(
+        workspace=workspace,
+        person=_person(workspace, person_id),
+        grantee=_member(workspace, grantee_id),
+        level=level,
+        ends_at=ends_at,
+        includes_private=includes_private,
+        actor=actor,
+    )
+
+
+def create(
+    membership: Membership,
+    *,
+    person_id: UUID,
+    grantee_id: UUID,
+    level: str,
+    ends_at: datetime | None,
+    includes_private: bool,
+    confirmed: bool,
+    preview_token: str,
+    actor: AuditActor,
+    request: HttpRequest | None = None,
+) -> GrantView:
+    """`createPostGrant`: `give`, and the grant as the list shows it."""
+    workspace = membership.workspace
+    grant = give(
+        workspace=workspace,
+        person=_person(workspace, person_id),
+        grantee=_member(workspace, grantee_id),
+        level=level,
+        ends_at=ends_at,
+        includes_private=includes_private,
+        confirmed=confirmed,
+        preview_token=preview_token,
+        actor=actor,
+        request=request,
+    )
+    return _view(grant, membership)
+
+
+def update(
+    membership: Membership,
+    grant_id: UUID,
+    *,
+    level: str,
+    ends_at: datetime | None,
+    keep_end: bool,
+    confirmed: bool,
+    preview_token: str,
+    actor: AuditActor,
+) -> GrantView:
+    """`updatePostGrant`: an empty level keeps the level, `keep_end` the end (an end left
+    out of the request is not "no end")."""
+    grant = find(membership.workspace, grant_id)
+    changed = change(
+        grant,
+        level=level or grant.level,
+        ends_at=grant.ends_at if keep_end else ends_at,
+        confirmed=confirmed,
+        preview_token=preview_token,
+        actor=actor,
+    )
+    return _view(changed, membership)
+
+
+def end_request(membership: Membership, grant_id: UUID, *, actor: AuditActor) -> None:
+    """`endPostGrant`: the person, the receiver ("Ik stop met helpen") or an admin ends it,
+    each with their own reason; 404 `grant_not_found` for anybody else."""
+    grant = find(membership.workspace, grant_id)
+    reason = end_reason_for(grant, membership.user_id)
+    if not reason:
+        raise grant_not_found()
+    end(grant, reason=reason, actor=actor)

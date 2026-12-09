@@ -188,7 +188,7 @@ def test_list_leaves_out_a_grant_whose_end_passed() -> None:
 def test_last_opened_only_for_person_and_admin() -> None:
     o = office()
     grant = piet_gives_hans(o)
-    opened = timezone.now() - timedelta(hours=1)
+    opened = timezone.now()
     with as_actor(o.workspace, SYSTEM):
         DocumentReadMark.objects.create(
             workspace=o.workspace,
