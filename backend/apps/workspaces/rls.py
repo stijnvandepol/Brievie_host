@@ -189,6 +189,55 @@ def task_visibility_policy() -> migrations.RunSQL:
 
 TASK_SNOOZE_POLICY: Final = "task_snooze_own"
 
+# "Toegang tot je post" (spec 2026-12-09 S 5): who reads a grant, and that only the system
+# writes one. Restrictive, one per command, so the grantee cannot delete their own row.
+POST_GRANT_READ_POLICY: Final = "post_grant_read"
+POST_GRANT_INSERT_POLICY: Final = "post_grant_insert"
+POST_GRANT_UPDATE_POLICY: Final = "post_grant_update"
+POST_GRANT_DELETE_POLICY: Final = "post_grant_delete"
+
+_SYSTEM: Final = "(SELECT public.brievie_is_system())"
+_ACTOR_ID: Final = "(SELECT public.brievie_actor_id())"
+# The system; the receiver; the person the grant is on (their linked account); or an admin
+# of the grant's workspace. A policy on persons and memberships only, never on letters: the
+# letter policy reads this table (through `brievie_my_post_ids`), so no circle.
+POST_GRANT_READ_CONDITION: Final = (
+    f"{_SYSTEM}"  # noqa: S608 - fixed SQL, no input
+    f' OR "people_postgrant".grantee_id = {_ACTOR_ID}'
+    ' OR EXISTS (SELECT 1 FROM "people_person" p'
+    f' WHERE p.id = "people_postgrant".person_id AND p.user_id = {_ACTOR_ID})'
+    ' OR EXISTS (SELECT 1 FROM "workspaces_membership" m'
+    ' WHERE m.workspace_id = "people_postgrant".workspace_id'
+    f" AND m.user_id = {_ACTOR_ID} AND m.role = 'admin')"
+)
+
+
+def post_grant_policies() -> migrations.RunSQL:
+    """`people_postgrant`: read by `POST_GRANT_READ_CONDITION`, written by the system only
+    (the service enters `system_actor()` after its own authorisation)."""
+    table = '"people_postgrant"'
+    return migrations.RunSQL(
+        sql=[
+            f"CREATE POLICY {POST_GRANT_READ_POLICY} ON {table} AS RESTRICTIVE FOR SELECT"
+            f" USING ({POST_GRANT_READ_CONDITION})",
+            f"CREATE POLICY {POST_GRANT_INSERT_POLICY} ON {table} AS RESTRICTIVE FOR INSERT"
+            f" WITH CHECK ({_SYSTEM})",
+            f"CREATE POLICY {POST_GRANT_UPDATE_POLICY} ON {table} AS RESTRICTIVE FOR UPDATE"
+            f" USING ({_SYSTEM}) WITH CHECK ({_SYSTEM})",
+            f"CREATE POLICY {POST_GRANT_DELETE_POLICY} ON {table} AS RESTRICTIVE FOR DELETE"
+            f" USING ({_SYSTEM})",
+        ],
+        reverse_sql=[
+            f"DROP POLICY {name} ON {table}"
+            for name in (
+                POST_GRANT_READ_POLICY,
+                POST_GRANT_INSERT_POLICY,
+                POST_GRANT_UPDATE_POLICY,
+                POST_GRANT_DELETE_POLICY,
+            )
+        ],
+    )
+
 
 def restrict_to_visible_tasks(table: str) -> migrations.RunSQL:
     """A row of a task follows its task: visible, updatable and deletable only when the

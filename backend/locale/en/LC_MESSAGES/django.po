@@ -604,7 +604,7 @@ msgstr "Invitation accepted"
 msgid "Rol gewijzigd"
 msgstr "Role changed"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/people/models.py
 msgid "Lid verwijderd"
 msgstr "Member removed"
 
@@ -644,7 +644,7 @@ msgstr "Rule run by hand"
 msgid "Label verwijderd"
 msgstr "Label deleted"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/people/models.py
 msgid "Persoon verwijderd"
 msgstr "Person deleted"
 
@@ -2661,6 +2661,46 @@ msgstr "This person has no active account."
 #: apps/people/models.py
 msgid "Afdeling"
 msgstr "Department"
+
+#: apps/people/models.py
+msgid "Meekijken"
+msgstr "View"
+
+#: apps/people/models.py
+msgid "Helpen"
+msgstr "Help"
+
+#: apps/people/models.py
+msgid "De persoon zelf"
+msgstr "The person"
+
+#: apps/people/models.py
+msgid "Een beheerder"
+msgstr "An admin"
+
+#: apps/people/models.py
+msgid "Gestopt door de persoon"
+msgstr "Stopped by the person"
+
+#: apps/people/models.py
+msgid "Gestopt door wie toegang had"
+msgstr "Stopped by the one who had access"
+
+#: apps/people/models.py
+msgid "Gestopt door een beheerder"
+msgstr "Stopped by an admin"
+
+#: apps/people/models.py
+msgid "Einddatum voorbij"
+msgstr "End date passed"
+
+#: apps/people/models.py
+msgid "Persoon kreeg een eigen account"
+msgstr "The person got an account of their own"
+
+#: apps/people/models.py
+msgid "Back-up teruggezet"
+msgstr "Backup restored"
 
 #: apps/people/services.py
 msgid "Een BSN bewaren we nooit, dus het kan niet in een naam staan. Post herkennen we aan de naam, niet aan het BSN. Laat het nummer weg."
