@@ -77,7 +77,8 @@ container (sections 10-11), it designs the Docker Hub release and the website's 
 - Sign-in through SSO inside the iOS app (D 9.5 holds: pair from a web session).
 - A new install wizard with choices (R40 holds).
 - Brievie without a server (B9: questions only).
-- Writing to a NAS folder of a person's home (section 10.2) before the owner's NAS proves it.
+- A scan folder inside a person's home folder (section 10.2), and writing copies into one
+  (section 10.4) before the owner's NAS proves it.
 
 **Anti-goals** (would make this work a failure even if it runs)
 
@@ -91,6 +92,36 @@ container (sections 10-11), it designs the Docker Hub release and the website's 
 - A readable copy of a private letter in a folder the letter's readers do not own; a copy
   that stays on the NAS after the letter was trashed, purged or made private.
 - A Docker Hub tag that points at anything but the digest that was scanned and attested.
+
+## 2a. Constraints
+
+Everything in `CLAUDE.md` binds. The rules this design leans on most:
+
+- **Sign-in**: `begin_sign_in` is every way in and the only caller of `start_session`;
+  `start_session` refuses without a `SecondFactorPassed`; on the public route a sign-in needs
+  a confirmed factor (changed for SSO only as in 4.3, which needs the owner's yes, B3).
+- **Secrets**: the client secret is write-only and sealed, never logged or answered, like the
+  AI key; no token, code, password or group value in logs or error messages.
+- **Single writers**: roles only through `apps.workspaces.members`, account state only through
+  `apps.accounts.account_state`, department membership only through `apps.people.services`,
+  audit rows only through `apps.audit.services.record` (closed code list), and every writer
+  that narrows sight releases assignments (`tests/test_task_release_callers.py`).
+- **Data**: every new workspace table is a `WorkspaceModel` with RLS enabled and forced;
+  server tables (`SsoProvider`, `ExternalIdentity`) follow `UserSession`.
+- **API**: only under `/api/v1`, additive, typed, camelCase `operation_id`, `auth=None` said
+  out loud, every non-2xx an `ApiError`, nullable fields primitives with defaults, no
+  `anyOf`; administering endpoints `auth=session_auth`.
+- **Endpoints thin**, one service call; every mutating service in `transaction.atomic`; no
+  transaction open during a call to the provider (4.2).
+- **Files**: destructive file code only in a guarded module whose tests stay under
+  `tmp_path`; no host path in code (SPEC 11).
+- **Dependencies**: Authlib (B1) and Keycloak as a CI service each get a `DECISIONS.md` line;
+  a CI copy tool only if `imagetools` cannot copy (12.1).
+- **Texts**: Dutch B1 first, English through `make messages` / `pnpm extract`, terms from
+  the glossary ("Inloggen via organisatie" exists).
+- **Compose**: the 21-line file is not changed by anything here; optional items (`/archief`,
+  `extra_hosts`) are documented like `/scan` and `/backup`, and SELFHOST says "Niet getest"
+  on every Synology line until the owner's run.
 
 ## 3. Which identity options, and which not
 
@@ -156,8 +187,8 @@ D 9.2 named `GET /api/v1/auth/oidc/callback`. A redirect endpoint cannot answer 
   (`history.replaceState`), and posts them to **`completeSsoSignIn`**
   (`POST /api/v1/auth/sso/complete`, `auth=None`), which answers exactly like `login`: 200
   `UserOut`, 202 `SignInStepOut` (the code step, section 4.3), or an `ApiError`.
-- The page loads nothing from another host, and Caddy's `Referrer-Policy` keeps the query out
-  of any referrer. The code is single-use, bound to the PKCE verifier and to the `state` in
+- The page loads nothing from another host, and Caddy's `Referrer-Policy "same-origin"`
+  (`deploy/Caddyfile`) keeps the query out of any referrer to another site. The code is single-use, bound to the PKCE verifier and to the `state` in
   this browser's session; leaking it after use gives nothing.
 - **The token exchange runs outside any database transaction**: `completeSsoSignIn` is a
   non-atomic view; it reads the pending state, calls the provider (token endpoint, JWKS when
@@ -192,6 +223,17 @@ Entra decides per conditional-access policy. **Proposal (B3)**:
   route the existing requirement and grace rules apply.
 - `passed_by_sso` stays the only way a `SecondFactorPassed` of method `sso` is made, and is
   called only by `begin_sign_in` after that check. `sessions.PASSED_METHODS` keeps `sso`.
+- **`sessions._require_second_step` changes with it.** Today it refuses a session whose
+  method is `sso` unless the proof is of method `sso` (and the reverse; review of #52). Under
+  this rule an SSO session can also carry a `totp` or `recovery_code` proof, or
+  `passed_without_factor` on the home route. The check becomes: a proof of method `sso` only
+  for a session of method `sso` (kept), and a session of method `sso` accepts `sso`, `totp`,
+  `recovery_code` or `none` under the same factor and requirement checks as a password
+  session. A test pins both directions.
+- The two-step design's S 8 ("SSO sign-ins satisfy every requirement") is amended by this
+  section.
+- Today nothing calls `begin_sign_in` with `method=sso` (there is no SSO sign-in yet), so the
+  hook is dormant, not a live hole; this rule must be in place before slice 4 ships.
 - The `CLAUDE.md` line "On the public route ... a password sign-in needs a confirmed factor"
   becomes "a password or SSO sign-in" with the exception above; the change is listed for the
   build (section 13).
@@ -210,9 +252,9 @@ Everything that asks the password again today, and what replaces it:
 |---|---|
 | `login` | the unusable password never matches: the same 401 `invalid_credentials` and counting as a wrong password |
 | `reauthenticate` (`services.reauthenticate`, the 15-minute window of `sessions.REAUTHENTICATION_WINDOW`; needed by `createPairingCode` and the server-admin pages) | "Opnieuw inloggen via je organisatie": `startSsoSignIn` with purpose `reauthenticate` sends `prompt=login` and `max_age=0`; the callback must return the **same** linked identity (issuer and subject) as the session's user, and checks `auth_time` is within the last five minutes; then `mark_reauthenticated(with_second_factor=<4.3>)`. A different identity answers 403 `sso_other_account` and changes nothing |
-| `removeMySecondFactor` (`check_own_password`, via `second_factor_remove`) and `clearUserSecondFactor` (`user_actions`, via `second_factor_clear`) | the password field gets a default `""` (additive); an account without a usable password passes with a session reauthenticated through SSO within the last five minutes, plus the code as today |
+| `removeMySecondFactor` (`check_own_password`, via `second_factor_remove`) and `clearUserSecondFactor` (`user_actions`, via `second_factor_clear`) | the password field gets a default `""`; an account without a usable password passes with a session reauthenticated through SSO within the last five minutes, plus the code as today. A required input field becoming optional must still pass the contract test against `openapi_1b.json` / `openapi_1c.json` (to check at build; if it refuses, a new optional field `sso_reauthenticated: bool = False` instead) |
 | `changePassword` | not shown; the endpoint answers 409 `no_password` ("Je logt in via je organisatie. Je hebt bij Brievie geen wachtwoord.") |
-| Reset links (`createPasswordReset`, server admin only for private-post reasons) | still possible: a deliberate break-glass that gives the account a password. With "alleen via SSO" on, that password still signs in only a server admin (4.5). Audit as today |
+| Reset links (`createPasswordReset`; a server admin for anyone, a workspace admin only for a member of that workspace alone who reads no private post there, as SELFHOST says) | still possible: a deliberate break-glass that gives the account a password. With "alleen via SSO" on, that password still signs in only a server admin (4.5). Audit as today |
 
 An account that has both (it was linked from its account page, D 9.3 point 3) keeps its
 password; unlinking the identity (`unlinkMySsoIdentity`) is allowed only when a usable
@@ -228,11 +270,12 @@ password exists (409 `last_way_in` otherwise).
   successful "Test inloggen" by the same admin within the hour (ZW 6.5). The password of a
   server admin is then the only password left on the server; it gets the strongest guard.
 - On the server, through `docker compose exec brievie brievie-manage ...`: `reset_password`
-  and `set_server_admin` exist. **`clear_second_factor` exists as a management command but is
-  not in `apps.installer.manage_exec.COMMANDS`**, so a server admin who lost both phone and
-  recovery codes has no supported way back on a compose-only install. Add it (process `api`),
-  and add a new `sso_off` (switches `enabled` off, keeps every setting and link, audit row
-  with actor system). Both print Dutch sentences, never an address or a value.
+  and `set_server_admin` exist. `clear_second_factor` exists only as a one-off with Brievie
+  stopped (`docker compose run --rm brievie manage clear_second_factor ...`, SELFHOST: "
+  `brievie-manage` has no `clear_second_factor`"). That works, but stops the server for
+  everyone. Add it to `apps.installer.manage_exec.COMMANDS` (process `api`), and add a new
+  `sso_off` there (switches `enabled` off, keeps every setting and link, audit row with actor
+  system). Both print Dutch sentences, never an address or a value.
 - The sign-in page always keeps the small link "Inloggen met wachtwoord" while SSO is on.
 
 ### 4.6 Account state
@@ -309,8 +352,9 @@ ZW 6.2-6.4 hold, with one change and three precisions.
 
 ## 7. API sketch (additive, `/api/v1`)
 
-Server admin, `auth=session_auth`, a recent reauthentication and a passed second step
-(the existing guard of server settings):
+Server admin, `auth=session_auth`, a recent reauthentication (`sessions.recently_authenticated`)
+and, when the admin has a factor, a session that passed it (`session_passed_second_factor`):
+the guard `createRecoverySheet` and pairing already use:
 
 - `getSsoProvider` `GET /server/sso` → `SsoProviderOut` (every field of 4.1 except the
   secret; `has_client_secret`; `redirect_addresses: list[str]`; `problem: str = ""`).
@@ -449,12 +493,23 @@ folders; the warning text of ZW 8.5). What changes for one container:
 - **Removal follows the letter.** A copy is removed (if still Brievie's file) when the letter
   is trashed (restore writes it again), purged, made private for a folder that is not an
   addressee's, loses that addressee, or its person switches copies off (that last one only
-  through the explicit "Verwijder de kopieën die Brievie schreef", ZW 8.3). Removal goes only
-  through a guarded module `apps/documents/archive_copies.py` (judge the path as a pure
-  function first, `/archief` only, no links followed, hash checked), the pattern of
-  `export_files.py` and `page_files.py`; `apps.documents.purge` calls it before it removes the
-  pages; its tests create and remove files only under `tmp_path`. The retention hook
-  (`retention.check_removal`) treats a copy like the letter.
+  through the explicit "Verwijder de kopieën die Brievie schreef", ZW 8.3).
+- **Only the archiver touches `/archief`.** Trash runs in the api request and purge in the
+  worker and keeper; neither has `/archief` mounted, and neither should. So every removal is
+  a job on the archiver's `files` queue, enqueued in the same transaction as the change
+  (`remove_copies(document_id)`, ids only), and the file work happens in that job through one
+  guarded module `apps/documents/archive_copies.py` (judge the path as a pure function first,
+  `/archief` only, no links followed, hash checked), the pattern of `export_files.py` and
+  `page_files.py`; its tests create and remove files only under `tmp_path`.
+- **When that job cannot run or fails** (archiver down, NAS offline, a file changed by hand):
+  the `ArchiveCopy` row stays with `remove_pending` set, so the job retries hourly, and the
+  admins see it on the page ("2 kopieën konden niet weg. Brievie probeert het opnieuw.").
+  `ArchiveCopy` keeps the file's path and hash, not the letter, so a purge of the letter does
+  not stop the removal of its copy: the row outlives the letter until the file is gone or a
+  person confirms it was changed on purpose. A purge does not wait for the copy (the letter's
+  own data is gone either way); the page and `docs/PRIVACY.md` say that a copy can outlive a
+  purge by the time the NAS is unreachable. The retention hook (`retention.check_removal`)
+  enqueues the same job.
 - **Size**: L (service, queue, guarded module, copy and removal in every path that changes
   sight, the page, leak and erase tests, the NAS proof).
 
@@ -484,7 +539,7 @@ M). Each line is derived, not stored, except one marker, and links to the page t
 
 | Line | Derived from | Done when |
 |---|---|---|
-| Herstelblad bewaard | a new one-row server table `ServerMarks` with `recovery_sheet_downloaded_at` (written by the existing `createRecoverySheet`; nothing records it today) | downloaded once |
+| Herstelblad bewaard | the server audit row `recovery_sheet_viewed` that `createRecoverySheet` already writes | one row within the audit retention |
 | Back-up | the keeper's status (`/backup` mounted, repository initialised, last run) | a back-up succeeded |
 | App gekoppeld | the admin's devices | one device |
 | Mensen toegevoegd | persons and invitations of the workspace | at least one other person, or "Alleen ik" ticked |
@@ -493,7 +548,7 @@ M). Each line is derived, not stored, except one marker, and links to the page t
 | AI (optional) | `AISettings.mode` | shown as a choice, never "not done" |
 | Inloggen via organisatie (optional, Organisatie only) | `SsoProvider.enabled` | shown as a choice |
 
-One read endpoint `getSetupChecklist` (server admin, `session_auth`), booleans and counts
+Nothing new is stored. One read endpoint `getSetupChecklist` (server admin, `session_auth`), booleans and counts
 only. The checklist stays reachable from Instellingen until every required line is done.
 
 **Measure before promising.** Five people who never saw Brievie (two on a Synology, three on
@@ -599,7 +654,7 @@ No person names; roles only ("de beheerder", "wie de NAS beheert").
 To update at build (not in this document's commit): `CLAUDE.md` (the public-route line, the
 new single writers `apps/directory/sync.py` and `apps/documents/archive_copies.py`),
 `docs/DECISIONS.md` (Authlib with its version and the alternative, Keycloak as a CI service,
-the Docker Hub copy, the decisions of section 16), `docs/GLOSSARY.md` ("Inloggen via
+the Docker Hub copy, the answered "Besluiten voor Stijn"), `docs/GLOSSARY.md` ("Inloggen via
 organisatie" exists; add "archiefmap", "Groepen uit je organisatie"), `docs/SELFHOST.md`
 and `docs/PRIVACY.md` (archive copies, SSO data flow).
 
@@ -647,13 +702,34 @@ CI jobs:
 
 By hand: the owner's Synology (9.1, 10.4); Entra once before the site names it (ZW 6.8).
 
+## 15a. Migration and rollout
+
+- **Everything is off by default.** Without a filled-in "Inloggen via organisatie" page no
+  user sees anything of SSO; without a mapping no group changes anything; without an
+  `/archief` item the archiver idles; without the repository variable the release is
+  unchanged.
+- **Migrations add only**: new tables (`SsoProvider`, `ExternalIdentity`, `DirectoryMapping`,
+  later `ArchiveLink`, `ArchiveCopy`), one nullable field (`Device.reconfirm_by`), one choice
+  value (`UserSession.Via.SSO`) and audit codes (a migration like `0011_backup_requested_code`).
+  No existing row changes. The audit and `AIConsentEvent` revokes stay as they are.
+- **No compose revision change**: `BRIEVIE_COMPOSE_REVISION` stays `"3"`; nothing is required
+  in the file. The archiver is a new s6 service in the image, idle without `/archief`.
+- **The 4.3 rule ships with slice 4**, not before: until then no SSO sign-in exists.
+- **Back-ups**: the new tables are in the database back-up; the sealed client secret opens
+  only with the master key, as the AI key (the recovery sheet already carries that key).
+- **Docker Hub** takes effect at the first release after the owner set the variable and the
+  secrets; older versions are not copied back (a user on an older version keeps pulling from
+  ghcr, which the compose file names).
+- **iOS**: an app without the reconfirm message still gets a 401 and shows the existing
+  "sign in again" path; the new text comes with the next app release.
+
 ## 16. Build order (small slices that ship alone)
 
 Size: S about 5 tasks, M 10-15, L 25-30.
 
 | # | Slice | Size | Waits for |
 |---|---|---|---|
-| 1 | **Docker Hub copy** (12.1) | S | B7, the owner's secrets |
+| 1 | **Docker Hub copy** (12.1) | S | building: nothing; switching on: B7 and the owner's secrets and variable |
 | 2 | **Website Docker section** (12.2), site repository | S | 1 for the second name |
 | 3 | **SSO proof**: the Synology checklist on the owner's NAS, Authlib on Django 6.1 with `httpx` (nonce, custom CA, discovery), the Keycloak CI job skeleton | S | nothing (plan Task 1) |
 | 4 | **SSO sign-in** (D 9 with 4.1-4.7): `SsoProvider`, the page, "Controleren", start and complete, invite-first, linking, break-glass commands, 12-hour sessions, device re-confirm, audit | L | 3, B1, B3 |

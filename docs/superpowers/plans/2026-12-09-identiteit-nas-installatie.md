@@ -40,10 +40,10 @@
 
 ### Task 3: Setup checklist (slice 6, server and API)
 
-**Files:** a new model in `backend/apps/accounts/models.py` (`ServerMarks`, one row, the `SetupToken` singleton pattern) and its migration; `backend/apps/accounts/setup_checklist.py` (new, pure where possible); `backend/apps/accounts/api.py`; `createRecoverySheet` in `backend/apps/backup/api.py` and its service (writes `recovery_sheet_downloaded_at` once); tests; `docs/api/openapi.json`.
+**Files:** `backend/apps/accounts/setup_checklist.py` (new, pure where possible); `backend/apps/accounts/api.py`; tests; `docs/api/openapi.json`. No model and no migration: nothing new is stored.
 
 - [ ] Tests first: `getSetupChecklist` (`GET /api/v1/server/setup-checklist`, `auth=session_auth`, server admin, 403 `forbidden` otherwise, a device token 401) answers booleans and counts only: `recovery_sheet`, `backup` (from the keeper's status), `device_paired` (the caller's devices), `people` (persons or invitations besides the caller, in the caller's first workspace), `first_letter`, `scan_folder_mounted`, `scan_folder_on`, `ai_mode`, `sso_enabled` (false until slice 4). No names, no addresses, no paths. Each field has a default (iOS generator).
-- [ ] The marker is written by `createRecoverySheet`, once, in its existing transaction; no audit row (it is not an action on anybody).
+- [ ] `recovery_sheet` is true when a server audit row `recovery_sheet_viewed` exists (written today by `createRecoverySheet` in `backend/apps/backup/api.py`); read through the audit app's read functions, never by a new writer.
 - [ ] The derivations live in one function per line in `setup_checklist.py`; the endpoint calls one service function and returns.
 - [ ] `make openapi`; the contract test passes (additive only).
 - [ ] Commit: `feat(accounts): setup checklist from the server's state`.
