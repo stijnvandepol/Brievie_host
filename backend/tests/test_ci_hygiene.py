@@ -90,3 +90,20 @@ def test_zap_sql_injection_is_out_of_scope_for_the_sign_in_code_url_only() -> No
     assert not pattern.match(f"{base}/api/v1/auth/login")
     assert not pattern.match(f"{base}/api/v1/auth/login/code/extra")
     assert not pattern.match(f"{base}/api/v1/documents")
+
+
+# --- the patch bot's guard ---
+
+PATCH = (ROOT / ".github" / "workflows" / "postgres-patch.yml").read_text()
+
+
+def test_the_patch_guard_checks_out_the_base_and_fetches_the_head_by_sha_only() -> None:
+    guard = code(job(PATCH, "guard"))
+    assert "ref: ${{ github.event.pull_request.base.sha }}" in guard
+    assert 'git fetch --no-tags origin "$HEAD_SHA"' in guard
+    assert "refs/pull" not in PATCH
+    assert 'test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"' in guard
+    assert 'git diff --no-renames "$BASE_SHA...$HEAD_SHA"' in guard
+    assert "python3 .github/scripts/postgres-minor.py guard" in guard
+    assert "contents: read" in guard
+    assert "pull_request_target" not in PATCH

@@ -50,7 +50,6 @@ jobs:
     permissions:
       contents: read
     env:
-      PR: ${{ github.event.pull_request.number }}
       BASE_SHA: ${{ github.event.pull_request.base.sha }}
       HEAD_SHA: ${{ github.event.pull_request.head.sha }}
     steps:
@@ -62,7 +61,10 @@ jobs:
       - name: The diff of the pull request, and nothing else
         run: |
           set -euo pipefail
-          git fetch --no-tags origin "refs/pull/$PR/head"
+          # Fetch the commit by its sha (the job's own guard says it is the bot's, on this
+          # repository's branch), not the pull request's ref: the worktree stays the base
+          # commit's, only objects arrive, and the script below is the base's own.
+          git fetch --no-tags origin "$HEAD_SHA"
           test "$(git rev-parse FETCH_HEAD)" = "$HEAD_SHA"
           git diff --no-renames "$BASE_SHA...$HEAD_SHA" > "$RUNNER_TEMP/patch.diff"
           python3 .github/scripts/postgres-minor.py guard "$RUNNER_TEMP/patch.diff"
