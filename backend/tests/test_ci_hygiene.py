@@ -27,7 +27,7 @@ def code(text: str) -> str:
 def test_gitleaks_scans_the_whole_range_not_the_first_page_of_commits() -> None:
     secrets = job(CI, "secrets")
     body = code(secrets)
-    assert "gitleaks-action" not in CI  # it ended the range at the 30th commit of the pull request
+    assert "uses: gitleaks/" not in CI  # the action ended the range at the 30th commit
     assert "fetch-depth: 0" in body
     assert 'range=(--log-opts="$PR_BASE..$PR_HEAD")' in body
     assert 'range=(--log-opts="$PUSH_BEFORE..$PUSH_AFTER")' in body
