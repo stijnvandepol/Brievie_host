@@ -172,7 +172,12 @@ def test_the_seam_says_what_it_promises() -> None:
 # policy (`brievie_my_post_ids`), where its end and pause are predicates. No module reads
 # the grant table to decide sight on its own: that read would skip the seam and outlive
 # an end that passed without a job.
-GRANT_SQL: Final = {"workspaces/rls.py", "workspaces/visibility_sql.py"}
+GRANT_SQL: Final = {
+    "workspaces/rls.py",
+    "workspaces/visibility_sql.py",
+    # The restore check counts the table's policies (no sight is decided there).
+    "backup/verify.py",
+}
 GRANT_MODEL: Final = {"people/models.py", "people/post_grants.py"}
 _GRANT_TABLE: Final = re.compile(r"\bpeople_postgrant\b")
 

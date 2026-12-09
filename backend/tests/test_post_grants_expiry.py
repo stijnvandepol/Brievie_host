@@ -18,6 +18,7 @@ from decimal import Decimal
 from typing import Final
 
 import pytest
+from django.db import connection
 from django.test import Client
 from django.utils import timezone
 
@@ -41,6 +42,7 @@ class Scene:
     client: Client
     letter: Document
     twin: Document
+    trashed: Document
     task: Task
     pair: DuplicateCandidate
 
@@ -84,9 +86,23 @@ def _scene() -> Scene:
             number_overlap=Decimal("1.000"),
         )
         task = Task.objects.get(document=letter)
+        trashed = Document.objects.create(
+            workspace=o.workspace,
+            client_id=uuid.uuid4(),
+            page_count=1,
+            status=Document.Status.DONE,
+            addressee_ids=[o.persons["Piet"].id],
+            trashed_at=timezone.now() - timedelta(hours=1),
+            trashed_by=o.plain,
+        )
+        DocumentAddressee.objects.create(
+            workspace=o.workspace, document=trashed, person=o.persons["Piet"]
+        )
     client = Client()
     client.force_login(o.hr)
-    return Scene(o=o, client=client, letter=letter, twin=twin, task=task, pair=pair)
+    return Scene(
+        o=o, client=client, letter=letter, twin=twin, trashed=trashed, task=task, pair=pair
+    )
 
 
 def _ids(items: object) -> set[str]:
@@ -163,6 +179,18 @@ def _viewer_reasons(s: Scene) -> object:
         return s.o.hr.id in visibility.viewer_reasons(s.letter)
 
 
+def _trash(s: Scene) -> object:
+    response = s.client.get(f"{s.base}/trash")
+    assert response.status_code == 200, response.content
+    return str(s.trashed.id) in _ids(response.json()["items"])
+
+
+def _archive(s: Scene) -> object:
+    response = s.client.post(f"{s.base}/documents/archive", {}, content_type=JSON)
+    assert response.status_code == 200, response.content
+    return str(s.letter.id) in _ids(response.json())
+
+
 PATHS: Final[dict[str, Callable[[Scene], object]]] = {
     "list": _list,
     "counts": _counts,
@@ -177,10 +205,13 @@ PATHS: Final[dict[str, Callable[[Scene], object]]] = {
     "duplicates": _duplicates,
     "viewers": _viewers,
     "viewer_reasons": _viewer_reasons,
+    "trash": _trash,
+    "archive": _archive,
 }
-# Paths where the grant shows Piet's letter to Hans: during the grant the answer differs.
-# The counts, Mijn post and Mijn taken are about Hans's own post: the grant leaves them.
-SHOWN_BY_THE_GRANT: Final = frozenset(PATHS) - {"counts", "my_post", "my_tasks"}
+# Every path opens during the grant: the answer differs from the one before it. Mijn post,
+# Mijn taken and the counts read `brievie_my_post_ids` (through `member_facts`), so the
+# grant adds Piet's letter and task there too (spec 2026-12-09 S 4.7, "Post van ...").
+SHOWN_BY_THE_GRANT: Final = frozenset(PATHS)
 
 
 def _close(s: Scene, grant: PostGrant, how: str) -> None:
@@ -214,3 +245,17 @@ def test_expired_grant_closed_everywhere_without_job(path: str) -> None:
 @pytest.mark.parametrize("path", sorted(PATHS))
 def test_suspended_grant_closed_everywhere(path: str) -> None:
     _closed_everywhere(path, "suspended")
+
+
+def test_a_grant_ending_now_is_closed() -> None:
+    """The boundary: `ends_at` equal to `now()` (the transaction's start) is past; the arm
+    asks `ends_at > now()`, strictly."""
+    s = _scene()
+    grant = piet_gives_hans(s.o, ends_at=timezone.now() + timedelta(days=30))
+    assert _list(s)
+    with as_actor(s.o.workspace, SYSTEM), connection.cursor() as c:
+        c.execute(
+            "UPDATE people_postgrant SET ends_at = pg_catalog.now() WHERE id = %s", [grant.id]
+        )
+    assert not _list(s)
+    assert "own_piet" not in s.o.visible(s.o.hr.id)

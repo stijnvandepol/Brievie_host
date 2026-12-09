@@ -9,6 +9,7 @@ from datetime import date, timedelta
 from typing import TYPE_CHECKING, Final
 
 import pytest
+from django.db import DatabaseError
 from django.test import Client
 from django.utils import timezone
 
@@ -16,11 +17,12 @@ from apps.common import crypto
 from apps.common.errors import ApiError
 from apps.documents import services as document_services
 from apps.documents import visibility
-from apps.documents.member_export import member_document_ids
+from apps.documents.member_export import admin_document_ids, member_document_ids
 from apps.documents.models import Document, DocumentLabel
+from apps.tasks import assignment
 from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM
-from apps.workspaces.models import Workspace
+from apps.workspaces.models import Membership, Workspace
 from tests.post_grants_support import grant_raw, piet_gives_hans
 from tests.test_leak_document_operations import (
     DOCUMENT_OPERATION_CASES,
@@ -364,3 +366,59 @@ def test_only_through_grant_on_a_letter_not_done(status: str) -> None:
         document = Document.objects.get(id=letter.id)
         assert not visibility.only_through_grant(document)
         assert visibility.can_edit(document, o.plain)
+
+
+def test_admin_export_leaves_out_grant_only_letters() -> None:
+    """I3 and the export choice of plan Task 4: Anne (admin, "Beheerders lezen alle post"
+    off) reads Piet's post only through his grant; her "Alles exporteren" leaves it out,
+    as it leaves out emergency access. With the switch on she reads it by her own right."""
+    o = office()
+    grant_raw(o, person=o.persons["Piet"], grantee=o.admin)
+    letter = o.letters["own_piet"]
+    assert "own_piet" in o.visible(o.admin.id)
+    assert letter.id not in admin_document_ids(o.workspace.id, o.admin.id)
+    o.state(e=False, d=True, a=True)
+    assert letter.id in admin_document_ids(o.workspace.id, o.admin.id)
+
+
+def _piet_task(o: Office) -> Task:
+    with as_actor(o.workspace, SYSTEM):
+        return Task.objects.get(document=o.letters["own_piet"])
+
+
+def test_see_receiver_is_no_assignee() -> None:
+    """I4: someone who may only look is never offered a task to do."""
+    o = _hans_looks_along()
+    task = _piet_task(o)
+    piet = Membership.objects.select_related("workspace").get(workspace=o.workspace, user=o.plain)
+    with as_actor(o.workspace, o.plain.id):
+        names = {a.user_id for a in assignment.assignees(piet, task.id)}
+    assert o.plain.id in names
+    assert o.hr.id not in names
+    response = _client(o.plain).post(
+        f"/api/v1/workspaces/{o.workspace.id}/tasks/{task.id}/assign",
+        {"user_id": str(o.hr.id)},
+        content_type=JSON,
+    )
+    assert _code(response) == (422, "assignee_cannot_read"), response.content
+
+
+def test_assignment_to_a_see_receiver_is_released() -> None:
+    o = _hans_looks_along()
+    task = _piet_task(o)
+    with as_actor(o.workspace, SYSTEM):
+        Task.objects.filter(id=task.id).update(assigned_to=o.hr, assigned_by=o.plain)
+    with as_actor(o.workspace, SYSTEM):
+        assert assignment.release_unseeing_assignees(workspace_id=o.workspace.id) == 1
+        assert Task.objects.get(id=task.id).assigned_to_id is None
+
+
+def test_a_try_again_error_is_not_read_as_no(monkeypatch: pytest.MonkeyPatch) -> None:
+    """M5: two changes that met are "try again" (409 `try_again`), not "toegang van een
+    ander": the error is raised, never answered closed as a refusal."""
+    o = _hans_looks_along()
+    letter = o.letters["own_piet"]
+    monkeypatch.setattr(visibility, "_EDITABLE", "(1 / 0 = 1)")
+    monkeypatch.setattr(visibility, "is_try_again", lambda _error: True)
+    with as_actor(o.workspace, o.plain.id), pytest.raises(DatabaseError):
+        visibility.editable_by(letter.id, o.plain.id)

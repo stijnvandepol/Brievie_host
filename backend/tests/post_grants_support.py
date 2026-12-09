@@ -20,14 +20,19 @@ def grant_raw(
     level: str = PostGrant.Level.SEE,
     ends_at: datetime | None = None,
 ) -> PostGrant:
+    """As the services would give it: by the person themselves when linked, else by an
+    admin (Anne). The arm holds a grant only in that shape (security review of PR #124,
+    I1): a person's own grant while linked to its giver, an admin's while unlinked."""
     with as_actor(o.workspace, SYSTEM):
+        linked = person.user_id is not None
         return PostGrant.objects.create(
             workspace=o.workspace,
             person=person,
             grantee=grantee,
             level=level,
             ends_at=ends_at,
-            origin=PostGrant.Origin.PERSON,
+            granted_by_id=person.user_id if linked else o.admin.id,
+            origin=PostGrant.Origin.PERSON if linked else PostGrant.Origin.ADMIN,
         )
 
 
