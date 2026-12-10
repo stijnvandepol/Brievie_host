@@ -280,7 +280,7 @@ def test_autopilot_confirm_sends_nothing(world: Home, hook: Integration) -> None
 
 def test_a_manual_run_queues_as_the_member_who_ran_it(world: Home, hook: Integration) -> None:
     rule = sending_rule(world, hook)
-    document = make_document(world.workspace, "Uw factuur")
+    document = make_document(world.workspace, "Uw factuur", status="done")
     with workspace_context(world.workspace.id, actor=SYSTEM):
         Document.objects.filter(id=document.id).update(confirmed_by_ai=True)
     jobs.apply_rule_batch(world.workspace.id, rule.id, user_id=world.anne.id, after=None)
@@ -288,9 +288,20 @@ def test_a_manual_run_queues_as_the_member_who_ran_it(world: Home, hook: Integra
     assert (row.origin, row.started_by_id) == ("rule_run", world.anne.id)
 
 
+def test_a_manual_run_skips_a_letter_nobody_confirmed(world: Home, hook: Integration) -> None:
+    """Review of PR #129, N12: it goes by the confirm trigger once a person confirms it."""
+    rule = sending_rule(world, hook)
+    document = make_document(world.workspace, "Uw factuur", status="needs_review")
+    jobs.apply_rule_batch(world.workspace.id, rule.id, user_id=world.anne.id, after=None)
+    assert rows(world) == []
+    confirm(world, document)
+    [row] = rows(world)
+    assert row.origin == "rule"
+
+
 def test_a_rule_run_twice_queues_once(world: Home, hook: Integration) -> None:
     rule = sending_rule(world, hook)
-    make_document(world.workspace, "Uw factuur")
+    make_document(world.workspace, "Uw factuur", status="done")
     jobs.apply_rule_batch(world.workspace.id, rule.id, user_id=world.anne.id, after=None)
     jobs.apply_rule_batch(world.workspace.id, rule.id, user_id=world.anne.id, after=None)
     assert len(rows(world)) == 1
@@ -332,7 +343,7 @@ def test_a_manual_run_waits_five_minutes_while_its_integration_has_a_full_queue(
             origin="member",
             started_by=world.anne.id,
         )
-    make_document(world.workspace, "Nog een factuur")
+    make_document(world.workspace, "Nog een factuur", status="done")
     before = timezone.now()
     jobs.apply_rule_batch(world.workspace.id, rule.id, user_id=world.anne.id, after=None)
     assert len(rows(world)) == 1  # nothing more queued

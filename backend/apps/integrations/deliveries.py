@@ -346,6 +346,8 @@ def _sendable(document: Document | None, *, origin: str, private_confirmed: bool
     or an own document by a rule (on confirm or run by hand); a private letter by hand only
     after the second sentence.
 
+    A rule (on confirm or run by hand) sends only a confirmed (`done`) letter.
+
     A rule's delivery on confirm (origin `rule`) never sends a letter the autopilot
     confirmed (`confirmed_by_ai`): nothing leaves the server unless a person looked at the
     letter or a member ran the rule, so the autopilot notice promises nothing new (S 5.6,
@@ -355,12 +357,17 @@ def _sendable(document: Document | None, *, origin: str, private_confirmed: bool
     if document.status in (Document.Status.PROCESSING, Document.Status.FAILED):
         return False
     private = document.visibility == Document.Visibility.RESTRICTED
+    # A rule sends a confirmed letter only (review of PR #129, N6 and N12): one reopened
+    # since its confirm waits for the next, and a manual run skips a letter nobody checked
+    # yet (the confirm trigger sends it once a person confirms it).
+    if origin in (OutboundDelivery.Origin.RULE, OutboundDelivery.Origin.RULE_RUN) and (
+        private or document.kind != Document.Kind.LETTER or document.status != Document.Status.DONE
+    ):
+        return False
     if origin == OutboundDelivery.Origin.RULE:
-        return (
-            not private and document.kind == Document.Kind.LETTER and not document.confirmed_by_ai
-        )
+        return not document.confirmed_by_ai
     if origin == OutboundDelivery.Origin.RULE_RUN:
-        return not private and document.kind == Document.Kind.LETTER
+        return True
     return not private or private_confirmed
 
 

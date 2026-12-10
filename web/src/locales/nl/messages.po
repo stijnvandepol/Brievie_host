@@ -2707,6 +2707,10 @@ msgstr "Het herstelblad is gedownload."
 msgid "Het is dezelfde brief"
 msgstr "Het is dezelfde brief"
 
+#: src/routes/integrations.tsx
+msgid "Het oude geheim werkt meteen niet meer. Zet het nieuwe geheim daarna in je ontvanger."
+msgstr "Het oude geheim werkt meteen niet meer. Zet het nieuwe geheim daarna in je ontvanger."
+
 #: src/routes/server-external-access.tsx
 msgid "Het oude volume secrets-postgres uit versie 0.6 kan nog bestaan. Brievie gebruikt het niet meer; het bevat alleen een oud wachtwoord dat nergens meer opent. Je kunt het verwijderen."
 msgstr "Het oude volume secrets-postgres uit versie 0.6 kan nog bestaan. Brievie gebruikt het niet meer; het bevat alleen een oud wachtwoord dat nergens meer opent. Je kunt het verwijderen."
@@ -3356,6 +3360,10 @@ msgstr "Kopiëren lukt niet. Kopieer de link hierboven zelf."
 msgid "Kopiëren lukt niet. Kopieer de tekst hieronder zelf."
 msgstr "Kopiëren lukt niet. Kopieer de tekst hieronder zelf."
 
+#: src/routes/integrations.tsx
+msgid "Kopiëren lukt niet. Kopieer het geheim hierboven zelf."
+msgstr "Kopiëren lukt niet. Kopieer het geheim hierboven zelf."
+
 #: src/routes/scan-folder.tsx
 msgid "Koppel aan …"
 msgstr "Koppel aan …"
@@ -3971,6 +3979,10 @@ msgid "Nieuw geheim"
 msgstr "Nieuw geheim"
 
 #: src/routes/integrations.tsx
+msgid "Nieuw geheim voor {name}?"
+msgstr "Nieuw geheim voor {name}?"
+
+#: src/routes/integrations.tsx
 msgid "Nieuw geheim: {name}"
 msgstr "Nieuw geheim: {name}"
 
@@ -4315,6 +4327,14 @@ msgstr "Opgeslagen"
 #: src/routes/scan-folder.tsx
 msgid "Opgeslagen."
 msgstr "Opgeslagen."
+
+#: src/routes/integrations.tsx
+msgid "Opnieuw akkoord geven"
+msgstr "Opnieuw akkoord geven"
+
+#: src/routes/integrations.tsx
+msgid "Opnieuw akkoord geven: {name}"
+msgstr "Opnieuw akkoord geven: {name}"
 
 #: src/components/sign-in-code.tsx
 msgid "Opnieuw inloggen"

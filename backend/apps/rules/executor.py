@@ -154,6 +154,10 @@ def _send(
             return False
         origin, starter = OutboundDelivery.Origin.RULE, None
     elif trigger == RuleRun.Trigger.MANUAL and started_by is not None:
+        # A manual run sends only a confirmed letter (review of PR #129, N12): one nobody
+        # checked yet goes by the confirm trigger once a person confirms it.
+        if document.status != Document.Status.DONE:
+            return False
         origin, starter = OutboundDelivery.Origin.RULE_RUN, started_by
     else:
         return False

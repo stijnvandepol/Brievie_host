@@ -28,6 +28,7 @@ function hookServer(initial = [ticketsHook]) {
     tests: 0,
     renews: 0,
     deletes: [] as string[],
+    patches: [] as Body[],
   };
   server.use(
     ...loggedInHandlers(),
@@ -61,6 +62,13 @@ function hookServer(initial = [ticketsHook]) {
     http.post(`${base}/integrations/:id/renew-secret`, () => {
       state.renews += 1;
       return HttpResponse.json({ integration: ticketsHook, webhook_secret: SECRET });
+    }),
+    http.patch(`${base}/integrations/:id`, async ({ request }) => {
+      const body = (await request.json()) as Body;
+      state.patches.push(body);
+      const restarted = { ...state.list[0], state: "active", consent_in_force: true };
+      state.list = [restarted];
+      return HttpResponse.json({ integration: restarted, webhook_secret: "" });
     }),
     http.delete(`${base}/integrations/:id`, ({ params }) => {
       state.deletes.push(String(params.id));
@@ -155,8 +163,16 @@ describe("Koppelingen", () => {
     expect(await screen.findByText(/Brievie stuurt een test\./)).toBeVisible();
     expect(state.tests).toBe(1);
     await user.click(screen.getByRole("button", { name: "Nieuw geheim: Tickets" }));
+    // Asked first: the old secret stops at once (review of PR #129, N10).
+    const renewDialog = await screen.findByRole("alertdialog", {
+      name: "Nieuw geheim voor Tickets?",
+    });
+    expect(state.renews).toBe(0);
+    await user.click(within(renewDialog).getByRole("button", { name: "Nieuw geheim" }));
     expect(await screen.findByRole("textbox", { name: "Geheim" })).toHaveValue(SECRET);
     expect(state.renews).toBe(1);
+    await user.click(screen.getByRole("button", { name: "Klaar" }));
+    expect(screen.queryByRole("textbox", { name: "Geheim" })).not.toBeInTheDocument();
     await user.click(screen.getByRole("button", { name: "Verwijderen: Tickets" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Koppeling Tickets verwijderen?",
@@ -164,6 +180,34 @@ describe("Koppelingen", () => {
     await user.click(within(dialog).getByRole("button", { name: "Verwijderen" }));
     await waitFor(() => expect(state.deletes).toEqual([ticketsHook.id]));
     expect(await screen.findByText("Er zijn nog geen koppelingen.")).toBeVisible();
+  });
+
+  it("starts a paused webhook again only after the consent is given again", async () => {
+    const state = hookServer([{ ...ticketsHook, state: "paused", consent_in_force: false }]);
+    const user = userEvent.setup();
+    renderApp(path);
+    expect(await screen.findByRole("button", { name: "Test: Tickets" })).toBeDisabled();
+    await user.click(screen.getByRole("button", { name: "Opnieuw akkoord geven: Tickets" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Versturen naar tickets.kantoor.lan?",
+    });
+    expect(state.previews).toEqual([
+      {
+        kind: "webhook",
+        address: ticketsHook.address,
+        plain_http: false,
+        integration_id: ticketsHook.id,
+      },
+    ]);
+    const save = within(dialog).getByRole("button", { name: "Opslaan" });
+    expect(save).toBeDisabled();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Ik ga akkoord" }));
+    await user.click(save);
+    await waitFor(() => expect(state.patches).toEqual([{ consent_address: ticketsHook.address }]));
+    expect(await screen.findByRole("button", { name: "Test: Tickets" })).toBeEnabled();
+    expect(
+      screen.queryByRole("button", { name: "Opnieuw akkoord geven: Tickets" }),
+    ).not.toBeInTheDocument();
   });
 
   it("explains a failure, also when Brievie could not check its own addresses", async () => {

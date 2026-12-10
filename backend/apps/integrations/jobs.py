@@ -10,6 +10,7 @@ from procrastinate.jobs import Status
 
 from apps.integrations import webhook
 from apps.integrations.deliveries import (
+    SECRET_MISSING,
     CheckTarget,
     check_connection,
     requeue_lost,
@@ -35,6 +36,9 @@ def deliver(*, workspace_id: str, delivery_id: str) -> None:
 def _checker(target: CheckTarget) -> str:
     """One kind's test call (Paperless's `GET /api/` comes with slice 5)."""
     if target.kind == Integration.Kind.WEBHOOK:
+        # Never signed with an empty key (review of PR #129, N8), as `webhook.send`.
+        if not target.secret:
+            return SECRET_MISSING
         return webhook.send_test(
             address=target.address,
             secret=target.secret,

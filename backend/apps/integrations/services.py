@@ -10,7 +10,7 @@ certificate or secret. Nothing here calls out: a test is a `courier` job.
 """
 
 import secrets
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from typing import Final
 from uuid import UUID
 
@@ -45,7 +45,8 @@ class Saved:
     """The integration as stored, and its new webhook secret ("" when it did not change)."""
 
     integration: Integration
-    secret: str = ""
+    # Never in a repr or a debug page's locals (review of PR #129, N3).
+    secret: str = field(default="", repr=False)
 
 
 def sendable_kinds() -> frozenset[str]:
@@ -165,6 +166,9 @@ def preview(
         raise _error(IntegrationError("integration_kind_unknown"))
     target = _check(address, plain_http)
     current = get(workspace_id, integration_id) if integration_id is not None else None
+    if current is not None:
+        # The notice of the integration being changed, never another kind's (review N1).
+        kind = current.kind
     needs = (
         current is None
         or current.consented_address != address
@@ -305,9 +309,18 @@ def renew_secret(
     *, workspace_id: UUID, integration_id: UUID, user: User, actor: AuditActor
 ) -> Saved:
     """A new webhook secret; the old one stops at once (a delivery's next attempt signs
-    with the new one)."""
+    with the new one). An integration stopped because its secret no longer opened
+    (`broken`, `secret_missing`) works again: same address, same certificate, the consent
+    unchanged (review of PR #129, I1)."""
     with transaction.atomic():
-        current = get(workspace_id, integration_id)
+        # Locked, so a PATCH at the same time cannot be undone by the old values (review N4).
+        current = (
+            Integration.objects.select_for_update()
+            .filter(workspace_id=workspace_id, id=integration_id)
+            .first()
+        )
+        if current is None:
+            raise not_found()
         if current.kind != Integration.Kind.WEBHOOK:
             raise ApiError(
                 409,

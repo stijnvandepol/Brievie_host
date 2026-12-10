@@ -246,6 +246,17 @@ def _within_text_budget(documents: "models.QuerySet[Document]") -> list[Document
     return result
 
 
+def rule_sends(*, workspace: Workspace, rule_id: UUID) -> bool:
+    """Whether the stored rule has a `send_to` action (False for an unknown rule: the
+    operation itself then answers 404)."""
+    rule = Rule.objects.filter(workspace=workspace, id=rule_id).first()
+    return rule is not None and bool(definition.named_integration_ids(rule))
+
+
+def payload_sends(data: RuleIn) -> bool:
+    return any(action.type == SEND_TO for action in data.actions)
+
+
 def run_rule(*, workspace: Workspace, rule_id: UUID, actor: AuditActor) -> None:
     """Queue applying the rule to the workspace's existing documents."""
     with transaction.atomic():

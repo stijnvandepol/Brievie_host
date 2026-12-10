@@ -5133,3 +5133,36 @@ Export-integration spec S 5, S 7.3, S 8.1, S 12; plan Task 4. No new dependency.
 - **History** `sent_to` is written when the delivery is sent, not when queued: origin `rule`
   with the rule's name and no actor, or the member; `note` is the integration's name (the
   admin's word, BSN-masked), never its address.
+- **A rule that sends is the web's** (review of PR #129, I2). `createRule`, `updateRule` and
+  `runRule` answer 401 `web_session_required` to a device token when the rule in the request
+  or the stored rule has a `send_to` action: a paired phone or a stolen token cannot make,
+  change (also not to take the send out) or run a rule that sends letters away, as
+  `sendDocument` is session-only (S 12). A web session on the public route counts only after
+  the second step (`session_allowed`, in `SessionAuth`). A rule without `send_to` keeps the
+  device token, so nothing existing breaks; the operations stay open on the public route
+  (`OPEN_ON_PUBLIC_ROUTE`) and their contracts are unchanged (401 was already listed). The
+  check sits in the endpoint (`_sending_needs_the_web`), before the service.
+- **A new secret repairs a broken webhook** (review I1): `renewIntegrationSecret` on a webhook
+  stopped with `secret_missing` returns it to `active` with the consent unchanged (same
+  address, certificate and plain-http tick; `settings_service.configure` decides it). A paused
+  webhook starts again only by the consent given again: the page asks the preview for the
+  integration's own address and sends `consent_address` after "Ik ga akkoord", as the first
+  time. The preview of an existing integration uses its stored kind (N1).
+- **A rule sends a confirmed letter only** (review N6, N12): `_sendable` for origin `rule` and
+  `rule_run` requires `done`, and a manual run queues nothing for a letter nobody checked yet
+  (`needs_review`): that one goes by the confirm trigger once a person confirms it. A letter
+  reopened after its confirm waits for the next confirm (its delivery is skipped,
+  `no_longer_allowed`). A member's own "Versturen" keeps sending an unconfirmed letter.
+- **"At most one sent" lasts as long as the sent row** (review N11): `queue_delivery` dedupes
+  on `waiting` and `sent` rows, and `sweep_finished` removes sent rows after 30 days. A
+  re-confirm or a new run after that sends again; the receiver drops a repeat on its own
+  `delivery` only within one delivery. Accepted for slice 4: a re-send after a month is a
+  person's act (a confirm or a run). A slim sent marker is for later if receivers ask.
+- **The test codes tell a network's answers apart** (review N9): `last_test_code` says
+  `unreachable`, `timeout`, `tls_failed` or `server_error` for the address, so an
+  administrator can learn whether a private host and port answers. Accepted: each address
+  needs that administrator's recorded consent, the test is throttled (10 an hour per caller),
+  and an administrator of a home server can already reach that network. The codes stay,
+  because they are what makes "Test" useful.
+- **A test never signs with an empty key** (review N8): `jobs._checker` answers
+  `secret_missing` for a webhook without a secret, as `webhook.send` refuses.

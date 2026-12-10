@@ -383,8 +383,10 @@ The message is a `POST` with `Content-Type: application/json`:
 
 "Test" on the page sends `"event":"test"` without `letter` and `link`. Two headers come with it:
 
-- `Brievie-Delivery: <id>`: the same for every attempt of one delivery. A receiver that sees
-  an id again drops it (an attempt can be cut off after the receiver already took it).
+- `Brievie-Delivery: <id>`: the same for every attempt of one delivery, also in the body as
+  `delivery`. A receiver that sees an id again drops it (an attempt can be cut off after the
+  receiver already took it). Drop repeats on the body's `delivery`: the header is not signed,
+  so someone who saw one request could replay it with another header value.
 - `Brievie-Signature: t=<unix time>,v1=<hex>`, where `<hex>` is HMAC-SHA256 with the secret
   (the text shown once, as UTF-8) over `<t>.<body>`: the time, a dot and the exact bytes of
   the body. Check it before using anything, with a constant-time compare, and refuse a `t`
@@ -421,10 +423,10 @@ if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)
   throw new Error('signature does not match');
 }
 const message = JSON.parse(raw.toString('utf8'));
-return [{ json: { ...message, delivery: item.json.headers['brievie-delivery'] } }];
+return [{ json: message }]; // `delivery` comes from the signed body, never from a header
 ```
 
-3. Drop a repeat on `delivery` (for example with n8n's **Remove Duplicates** node across
+3. Drop a repeat on the body's `delivery` (for example with n8n's **Remove Duplicates** node across
    executions, or a lookup in your ticket system) before making a ticket.
 4. Make the ticket with the `link`; it opens the letter in Brievie for whoever may read it.
 

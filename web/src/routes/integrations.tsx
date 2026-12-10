@@ -173,7 +173,12 @@ function SecretOnce({ secret, onDone }: { secret: string; onDone: () => void }) 
     <section className="panel panel-pad" aria-labelledby="integration-secret">
       <h2 id="integration-secret">{t`Geheim van de webhook`}</h2>
       <MessageBar intent="warning">{t`Je ziet dit geheim maar één keer. Zet het nu in je ontvanger.`}</MessageBar>
-      <OneTimeLink link={secret} label={t`Geheim`} copyLabel={t`Kopieer`} />
+      <OneTimeLink
+        link={secret}
+        label={t`Geheim`}
+        copyLabel={t`Kopieer`}
+        failedText={t`Kopiëren lukt niet. Kopieer het geheim hierboven zelf.`}
+      />
       <Button className="button secondary" onPress={onDone}>
         {t`Klaar`}
       </Button>
@@ -221,15 +226,15 @@ function AddWebhook({
         },
       });
       if (error !== undefined || !data) throw new ApiFailure(error);
-      return data;
+      // Handed on, not kept in the mutation's result (review of PR #129, N10).
+      onSaved(data.webhook_secret);
     },
-    onSuccess: async (data) => {
+    onSuccess: async () => {
       setPreview(null);
       setName("");
       setAddress("");
       setPlainHttp(false);
       await queryClient.invalidateQueries({ queryKey: integrationsQuery(workspaceId).queryKey });
-      onSaved(data.webhook_secret);
     },
   });
   return (
@@ -320,6 +325,56 @@ function DeleteButton({ row, onConfirm }: { row: Integration; onConfirm: () => v
   );
 }
 
+/** "Nieuw geheim", after a yes: the old secret stops at once (review of PR #129, N10). */
+function RenewButton({
+  row,
+  isPending,
+  onConfirm,
+}: {
+  row: Integration;
+  isPending: boolean;
+  onConfirm: () => void;
+}) {
+  const [open, setOpen] = useState(false);
+  const name = row.name;
+  return (
+    <>
+      <Button
+        className="button secondary"
+        aria-label={t`Nieuw geheim: ${name}`}
+        isPending={isPending}
+        onPress={() => setOpen(true)}
+      >
+        {t`Nieuw geheim`}
+      </Button>
+      <ModalOverlay isOpen={open} onOpenChange={setOpen} isDismissable className="overlay">
+        <Modal className="modal">
+          <Dialog role="alertdialog" className="dialog">
+            <Heading slot="title" className="dialog-title">
+              {t`Nieuw geheim voor ${name}?`}
+            </Heading>
+            <p>{t`Het oude geheim werkt meteen niet meer. Zet het nieuwe geheim daarna in je ontvanger.`}</p>
+            <div className="dialog-actions">
+              <Button className="button secondary" onPress={() => setOpen(false)}>
+                {t`Annuleren`}
+              </Button>
+              <Button
+                className="button"
+                onPress={() => {
+                  onConfirm();
+                  setOpen(false);
+                }}
+              >
+                {t`Nieuw geheim`}
+              </Button>
+            </div>
+          </Dialog>
+        </Modal>
+      </ModalOverlay>
+    </>
+  );
+}
+
 function Row({
   workspaceId,
   row,
@@ -342,11 +397,44 @@ function Row({
         { params: { path } },
       );
       if (error !== undefined || !data) throw new ApiFailure(error);
+      onSecret(data.webhook_secret);
+    },
+    onSuccess: refresh,
+  });
+  // A paused integration (or one without consent) starts again only with the consent
+  // given again for its address (review of PR #129, I1), as the first time.
+  const [consent, setConsent] = useState<Preview | null>(null);
+  const ask = useMutation({
+    mutationFn: async () => {
+      const { data, error } = await api.POST(
+        "/api/v1/workspaces/{workspace_id}/integrations/preview",
+        {
+          params: { path: { workspace_id: workspaceId } },
+          body: {
+            kind: row.kind,
+            address: row.address,
+            plain_http: row.plain_http,
+            integration_id: row.id,
+          },
+        },
+      );
+      if (error !== undefined || !data) throw new ApiFailure(error);
       return data;
     },
-    onSuccess: async (data) => {
+    onSuccess: setConsent,
+  });
+  const agree = useMutation({
+    mutationFn: async (agreed: Preview) => {
+      const { data, error } = await api.PATCH(
+        "/api/v1/workspaces/{workspace_id}/integrations/{integration_id}",
+        { params: { path }, body: { consent_address: agreed.address } },
+      );
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      if (data.webhook_secret) onSecret(data.webhook_secret);
+    },
+    onSuccess: async () => {
+      setConsent(null);
       await refresh();
-      onSecret(data.webhook_secret);
     },
   });
   const test = useMutation({
@@ -371,6 +459,7 @@ function Row({
   });
   const name = row.name;
   const working = row.state === "active" && row.consent_in_force;
+  const needsConsent = row.state === "paused" || !row.consent_in_force;
   return (
     <li className="panel panel-pad" aria-labelledby={headingId}>
       <h3 id={headingId}>{name}</h3>
@@ -384,8 +473,18 @@ function Row({
         <MessageBar intent="warning">{t`Deze koppeling is gestopt omdat wie hem maakte geen beheerder meer is. Geef opnieuw akkoord om hem weer te laten werken.`}</MessageBar>
       ) : null}
       <Lines row={row} />
-      <ErrorAlert error={renew.error ?? test.error ?? remove.error} />
+      <ErrorAlert error={renew.error ?? test.error ?? remove.error ?? ask.error} />
       <div className="form-actions">
+        {needsConsent ? (
+          <Button
+            className="button"
+            aria-label={t`Opnieuw akkoord geven: ${name}`}
+            isPending={ask.isPending}
+            onPress={() => ask.mutate()}
+          >
+            {t`Opnieuw akkoord geven`}
+          </Button>
+        ) : null}
         <Button
           className="button secondary"
           aria-label={t`Test: ${name}`}
@@ -396,20 +495,31 @@ function Row({
           {t`Test`}
         </Button>
         {row.kind === "webhook" ? (
-          <Button
-            className="button secondary"
-            aria-label={t`Nieuw geheim: ${name}`}
-            isPending={renew.isPending}
-            onPress={() => renew.mutate()}
-          >
-            {t`Nieuw geheim`}
-          </Button>
+          <RenewButton row={row} isPending={renew.isPending} onConfirm={() => renew.mutate()} />
         ) : null}
         <DeleteButton row={row} onConfirm={() => remove.mutate()} />
       </div>
       <p role="status" aria-live="polite" className="status">
         {tested ? t`Brievie stuurt een test. Kijk zo meteen hier of hij lukte.` : ""}
       </p>
+      <ModalOverlay
+        isOpen={consent !== null}
+        onOpenChange={(open) => (open ? null : setConsent(null))}
+        isDismissable
+        className="overlay"
+      >
+        <Modal className="modal">
+          {consent ? (
+            <ConsentDialog
+              preview={consent}
+              isPending={agree.isPending}
+              error={agree.error}
+              onAgree={() => agree.mutate(consent)}
+              onClose={() => setConsent(null)}
+            />
+          ) : null}
+        </Modal>
+      </ModalOverlay>
     </li>
   );
 }

@@ -167,6 +167,17 @@ def configure(
         )
         if granted and consent_address != address:
             raise ConsentRequiredError()
+        # A new secret repairs what a secret that no longer opens broke (`secret_missing`,
+        # review of PR #129, I1). The consent stays: same address, same certificate, same tick.
+        repaired = (
+            not granted
+            and current is not None
+            and current.state == Integration.State.BROKEN
+            and bool(secret)
+            and current.address == address
+            and current.ca_pem == ca_pem.strip()
+            and current.plain_http == plain_http
+        )
         sealed: bytes | None
         if secret:
             sealed = crypto.seal(
@@ -186,6 +197,9 @@ def configure(
         row.consented_address = address
         if granted:
             row.owner_id = actor.user_id
+            row.state = Integration.State.ACTIVE
+            row.failure_code = ""
+        elif repaired:
             row.state = Integration.State.ACTIVE
             row.failure_code = ""
         row.save()
