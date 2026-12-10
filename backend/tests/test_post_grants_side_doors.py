@@ -236,6 +236,25 @@ def test_a_rule_making_it_private_after_the_end_keeps_no_former_helper() -> None
     assert "own_piet" not in o.visible(o.hr.id)
 
 
+def test_an_ordinary_scanner_keeps_a_done_letter_made_private() -> None:
+    """Pinned (fix wave of PR #128): a scanner without any grant keeps the letter when it
+    becomes private, also once it is done and confirmed."""
+    o = office()
+    letter = o.letters["own_piet"]
+    with as_actor(o.workspace, SYSTEM):
+        Document.objects.filter(id=letter.id).update(
+            scanned_by=o.sorter, status=Document.Status.DONE, confirmed_at=timezone.now()
+        )
+    with as_actor(o.workspace, o.plain.id):
+        document = Document.objects.get(id=letter.id)
+        visibility.make_private(document, actor=AuditActor.system(), origin="rule")
+    with as_actor(o.workspace, SYSTEM):
+        assert DocumentReader.objects.filter(
+            document=letter, user=o.sorter, reason=DocumentReader.Reason.SHARE
+        ).exists()
+    assert "own_piet" in o.visible(o.sorter.id)
+
+
 # --- M1 ------------------------------------------------------------------------------
 
 
