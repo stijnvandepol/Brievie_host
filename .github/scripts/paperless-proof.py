@@ -117,11 +117,17 @@ def token_for(user: str, password: str) -> str | None:
 
 
 def wait_until_up() -> None:
-    for _ in range(90):
+    for attempt in range(90):
         answer = call("GET", "/api/")
         if answer.status in (200, 401, 403):
             print(f"Paperless answers /api/ without a token with {answer.status}")
             return
+        if attempt % 10 == 0:
+            verdict = outbound.judge(BASE + "/api/", allow_plain_http=True)
+            print(
+                f"not yet: code {answer.code!r} status {answer.status}; verdict allowed "
+                f"{verdict.allowed} code {verdict.code!r} reason {verdict.reason!r}"
+            )
         time.sleep(4)
     print("Paperless did not answer within 6 minutes")
     sys.exit(1)
