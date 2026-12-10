@@ -436,9 +436,10 @@ Brievie can hand letters to a Paperless-ngx you run yourself, as an archive next
 An administrator adds it under Instellingen → Koppelingen with a name, the address and an API
 key, and agrees to the address; nothing goes before that.
 
-1. In Paperless, make a user for Brievie (for example `brievie`) with the rights to add
-   documents and to view and add correspondents, document types and tags. Without them a send
-   fails with "Paperless staat Brievie dit niet toe".
+1. In Paperless, make a user for Brievie (for example `brievie`) with these rights: view and
+   add documents; view and add correspondents, document types and tags; view tasks
+   (`PaperlessTask`, so Brievie sees when Paperless finished). Without them a send fails with
+   "Paperless staat Brievie dit niet toe". CI proves exactly this list.
 2. Sign in to Paperless as that user, open **My profile** and make an **API auth token**.
 3. In Brievie: Koppelingen → Paperless toevoegen. Brievie keeps the key sealed and never
    shows or logs it again. A new address needs the key again.

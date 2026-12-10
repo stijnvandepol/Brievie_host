@@ -5192,7 +5192,10 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
     object; a made object gets `matching_algorithm` 1 (any word) unless Brievie sends 0
     (none), which it does, so Paperless never auto-assigns Brievie's names to other files.
     Odd names (quotes, slashes, accents) round-trip.
-  - Rights: a user with view rights only gets 403 on a create and does not see the
+  - Rights: the client runs end to end as a user with only `add_document`, `view_document`,
+    view and add of correspondents, document types and tags, and `view_paperlesstask`
+    (without the last, `/api/tasks/` answers 403); SELFHOST lists exactly these.
+    A user with view rights only gets 403 on a create and does not see the
     administrator's objects; a user without `add_document` gets 403 on `post_document`. Both
     end in `paperless_forbidden` on the delivery and the integration's last failure (a
     401 is `unauthorized`, as for a webhook); neither stops the integration.

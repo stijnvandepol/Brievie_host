@@ -195,6 +195,8 @@ SELFHOST_RIGHTS = [
     "add_documenttype",
     "view_tag",
     "add_tag",
+    # Without it /api/tasks/ answers 403 (run of 10-12-2026): the poll could not see the task.
+    "view_paperlesstask",
 ]
 
 
