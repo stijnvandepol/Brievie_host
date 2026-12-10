@@ -242,4 +242,49 @@ describe("Toegang tot je post", () => {
       preview_token: "token-1",
     });
   });
+
+  it("a failed persons query says so instead of hiding the access given", async () => {
+    server.use(
+      http.get(`${base}/persons`, () =>
+        HttpResponse.json({ code: "server_error", message: "Dat lukte niet." }, { status: 500 }),
+      ),
+      ...grantHandlers([given]),
+    );
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    expect(await screen.findByText("Dat lukte niet.")).toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Toegang die jij gaf" })).toBeNull();
+  });
+
+  it("an outdated preview leaves the change dialog usable", async () => {
+    let previews = 0;
+    server.use(
+      http.patch(`${base}/post-grants/:grantId`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        const code = body.confirmed ? "preview_outdated" : "confirmation_required";
+        return HttpResponse.json({ code, message: `Fout ${code}.` }, { status: 409 });
+      }),
+      http.post(`${base}/post-grants/preview`, () => {
+        previews += 1;
+        return HttpResponse.json({
+          categories: [],
+          letter_count: 1,
+          private_count: 0,
+          preview_token: `token-${previews}`,
+        });
+      }),
+      ...grantHandlers([given]),
+    );
+    const u = userEvent.setup();
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    await u.click(within(block).getByRole("button", { name: "Wijzigen" }));
+    const dialog = await screen.findByRole("dialog", { name: "Toegang van Anne wijzigen" });
+    await u.click(within(dialog).getByRole("button", { name: "Opslaan" }));
+    await u.click(await within(dialog).findByRole("button", { name: "Bevestigen" }));
+    expect(await within(dialog).findByText("Fout preview_outdated.")).toBeInTheDocument();
+    expect(within(dialog).getByLabelText("Tot en met")).toBeEnabled();
+    await u.click(within(dialog).getByRole("button", { name: "Opslaan" }));
+    await within(dialog).findByRole("button", { name: "Bevestigen" });
+    expect(previews).toBe(2);
+  });
 });

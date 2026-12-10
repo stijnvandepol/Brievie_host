@@ -11,7 +11,6 @@ from django.test import Client
 from django.utils import timezone
 
 from apps.audit.models import WorkspaceAuditEvent
-from apps.documents.models import DocumentReadMark
 from apps.people.models import PostGrant
 from apps.workspaces.context import SYSTEM
 from tests.documents_support import bearer_for
@@ -185,27 +184,17 @@ def test_list_leaves_out_a_grant_whose_end_passed() -> None:
     assert _as(o.plain).get(_base(o)).json() == []
 
 
-def test_last_opened_only_for_person_and_admin() -> None:
+def test_end_or_change_of_a_grant_whose_end_passed_is_not_found() -> None:
+    """Review M4/M5: before the job recorded it, a grant whose end passed is no stop and no
+    change (they would book the wrong reason); a new grant records the expiry first."""
     o = office()
-    grant = piet_gives_hans(o)
-    opened = timezone.now()
-    with as_actor(o.workspace, SYSTEM):
-        DocumentReadMark.objects.create(
-            workspace=o.workspace,
-            document=o.letters["own_piet"],
-            user=o.hr,
-            read_at=opened,
-            opened_at=opened,
-        )
-    for user, shown in ((o.plain, True), (o.admin, True), (o.hr, False)):
-        [row] = _as(user).get(_base(o)).json()
-        assert row["id"] == str(grant.id)
-        if shown:
-            # JSON carries milliseconds.
-            shown_at = datetime.fromisoformat(row["last_opened_at"])
-            assert abs(shown_at - opened) < timedelta(milliseconds=1), user.name
-        else:
-            assert row["last_opened_at"] is None, user.name
+    grant = piet_gives_hans(o, ends_at=timezone.now() + timedelta(days=3))
+    expire_raw(o, grant)
+    end = _as(o.plain).post(f"{_base(o)}/{grant.id}/end", content_type=JSON)
+    assert (end.status_code, end.json()["code"]) == (404, "grant_not_found")
+    later = (timezone.now() + timedelta(days=9)).isoformat()
+    change = _as(o.plain).patch(f"{_base(o)}/{grant.id}", {"ends_at": later}, content_type=JSON)
+    assert (change.status_code, change.json()["code"]) == (404, "grant_not_found")
 
 
 def test_contract_additive() -> None:

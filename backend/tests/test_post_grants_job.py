@@ -202,3 +202,40 @@ def test_give_asks_the_giver_again_on_the_locked_person() -> None:
     assert raised.value.status == 403
     with as_actor(o.workspace, SYSTEM):
         assert not PostGrant.objects.exists()
+
+
+def test_job_keeps_a_finished_member_export() -> None:
+    """Review M1: only a running export ends with the grant (S 4.8); a finished one holds
+    no grant letter and stays, with its file."""
+    o = office()
+    grant = piet_gives_hans(o, ends_at=timezone.now() + timedelta(days=3))
+    with as_actor(o.workspace, SYSTEM):
+        ready = MemberExport.objects.create(
+            workspace=o.workspace,
+            user=o.hr,
+            status=MemberExport.Status.READY,
+            storage_path=f"exports/{o.workspace.id}/{uuid.uuid4()}.sealed",
+        )
+    expire_raw(o, grant)
+    post_grants.record_ended(timezone.now())
+    with as_actor(o.workspace, SYSTEM):
+        assert MemberExport.objects.filter(id=ready.id).exists()
+
+
+def test_member_removal_locks_all_its_grants_in_one_ordered_statement() -> None:
+    """Review M2: the grants the member received and gave are locked together, in id
+    order, before any is ended, as the job locks them: no two lock sets meet crosswise."""
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    o = office()
+    piet_gives_hans(o)
+    grant_raw(o, person=o.persons["Hans"], grantee=o.finance)
+    with CaptureQueriesContext(connection) as captured:
+        post_grants.end_for_member(o.workspace.id, o.hr.id)
+    locks = [q["sql"] for q in captured.captured_queries if "FOR UPDATE" in q["sql"]]
+    assert locks
+    first = locks[0]
+    assert '"grantee_id"' in first
+    assert '"granted_by_id"' in first
+    assert "ORDER BY" in first
