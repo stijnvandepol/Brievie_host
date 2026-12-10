@@ -222,6 +222,18 @@ msgstr "{minutesText} and {secondsText}"
 msgid "{name} kan daarna niet meer bij deze werkruimte. De post blijft hier. Taken van {name} hebben daarna niemand. Je kunt {name} later opnieuw uitnodigen."
 msgstr "{name} can no longer get into this workspace. The mail stays here. Tasks of {name} are then assigned to nobody. You can invite {name} again later."
 
+#: src/routes/post-access.tsx
+msgid "{name} kan je post bekijken tot {until}."
+msgstr "{name} can view your mail until {until}."
+
+#: src/routes/post-access.tsx
+msgid "{name} kan je post bekijken."
+msgstr "{name} can view your mail."
+
+#: src/routes/post-access.tsx
+msgid "{name} kan je post dan langer bekijken. Klopt dat?"
+msgstr "{name} can then view your mail for longer. Is that right?"
+
 #: src/routes/labels.tsx
 msgid "{name} wordt verwijderd en van {count} brieven gehaald. Dit kun je niet ongedaan maken."
 msgstr "{name} will be deleted and removed from {count} letters. You can't undo this."
@@ -237,6 +249,10 @@ msgstr "{name} will be deleted. You cannot undo this."
 #: src/routes/automations.tsx
 msgid "{name} wordt verwijderd. Wat de regel al heeft gedaan, blijft staan."
 msgstr "{name} will be deleted. What the rule has already done stays."
+
+#: src/routes/post-access.tsx
+msgid "{name} ziet je post dan niet meer."
+msgstr "{name} will no longer see your mail."
 
 #: src/components/letter-status.tsx
 msgid "{open} openstaand"
@@ -870,6 +886,7 @@ msgstr "Always on. Phones in your own network use this address."
 #: src/routes/automations.tsx
 #: src/routes/departments.tsx
 #: src/routes/labels.tsx
+#: src/routes/post-access.tsx
 #: src/routes/scan-folder.tsx
 #: src/routes/security.tsx
 #: src/routes/visibility.tsx
@@ -1134,6 +1151,7 @@ msgstr "Security"
 
 #: src/components/second-factor-setup.tsx
 #: src/routes/pair-app.tsx
+#: src/routes/post-access.tsx
 #: src/routes/recovery-sheet.tsx
 msgid "Bevestigen"
 msgstr "Confirm"
@@ -2434,6 +2452,10 @@ msgstr "Applies to letters the AI reads from now on. The letter itself stays as 
 msgid "Gemaakt door AI. Controleer of het klopt."
 msgstr "Made by AI. Check whether it is right."
 
+#: src/routes/post-access.tsx
+msgid "Gepauzeerd na herstel"
+msgstr "Paused after a restore"
+
 #: src/routes/duplicate.tsx
 msgid "Gescand op {when}"
 msgstr "Scanned on {when}"
@@ -2716,6 +2738,10 @@ msgstr "I have read this and I agree, also on behalf of everyone whose mail is i
 #: src/components/second-factor-setup.tsx
 msgid "Ik heb ze bewaard"
 msgstr "I have saved them"
+
+#: src/routes/post-access.tsx
+msgid "Ik stop met helpen"
+msgstr "Stop helping"
 
 #: src/routes/password-reset.tsx
 msgid "In deze link zit geen herstelcode. Open de link uit je bericht opnieuw."
@@ -3008,6 +3034,14 @@ msgstr "After this you can no longer reach {workspaceName}. The mail stays here 
 msgid "Je kunt de post van {name} een uur lang lezen, maar niets wijzigen. Dit komt in het logboek, de lezers zien het bij de brief en krijgen een melding."
 msgstr "You can read the post of {name} for one hour, but change nothing. This goes into the log; the readers see it with the letter and get a notice."
 
+#: src/routes/post-access.tsx
+msgid "Je kunt de post van {person} bekijken tot {until}."
+msgstr "You can view {person}'s mail until {until}."
+
+#: src/routes/post-access.tsx
+msgid "Je kunt de post van {person} bekijken."
+msgstr "You can view {person}'s mail."
+
 #: src/routes/inbox.tsx
 msgid "Je kunt deze brief niet meer openen."
 msgstr "You can no longer open this letter."
@@ -3087,6 +3121,10 @@ msgstr "You become a member: you can scan, check and organize mail."
 #: src/components/reset-link-dialog.tsx
 msgid "Je ziet de link maar één keer. Geldig tot {expires}."
 msgstr "You see the link only once. Valid until {expires}."
+
+#: src/routes/post-access.tsx
+msgid "Je ziet de post van {person} dan niet meer."
+msgstr "You will no longer see {person}'s mail."
 
 #: src/components/document-history.tsx
 #: src/components/share-dialog.tsx
@@ -3264,6 +3302,10 @@ msgstr "Let a scanner put letters in a folder on your NAS; Brievie takes them in
 msgid "Laat een scanner brieven in een map op je NAS zetten. Brievie haalt ze daar elke minuut op."
 msgstr "Let a scanner put letters in a folder on your NAS. Brievie takes them in from there every minute."
 
+#: src/routes/post-access.tsx
+msgid "Laat leeg voor geen einddatum."
+msgstr "Leave empty for no end date."
+
 #: src/routes/recovery-sheet.tsx
 msgid "Laat niemand de sleutel zien. Wie de sleutel en een back-up heeft, kan je documenten lezen."
 msgstr "Show the key to nobody. Whoever has the key and a backup can read your documents."
@@ -3275,6 +3317,10 @@ msgstr "Show which mail is lying too long"
 #: src/routes/sessions.tsx
 msgid "Laatst gebruikt"
 msgstr "Last used"
+
+#: src/routes/post-access.tsx
+msgid "Laatst geopend: {opened}."
+msgstr "Last opened: {opened}."
 
 #: src/routes/people-detail.tsx
 msgid "Laatst in de app"
@@ -4172,6 +4218,7 @@ msgstr "Send again: {name}"
 #: src/routes/departments.tsx
 #: src/routes/document.tsx
 #: src/routes/labels.tsx
+#: src/routes/post-access.tsx
 #: src/routes/rule-editor.tsx
 #: src/routes/scan-folder.tsx
 msgid "Opslaan"
@@ -4626,6 +4673,14 @@ msgstr "Set up your own Brievie server. You only do this once."
 msgid "Stop daarna met de volgende regels"
 msgstr "Stop here: skip the rules below"
 
+#: src/routes/post-access.tsx
+msgid "Stoppen"
+msgstr "Stop"
+
+#: src/routes/post-access.tsx
+msgid "Stoppen met helpen bij {person}?"
+msgstr "Stop helping {person}?"
+
 #: src/components/invite-dialog.tsx
 msgid "Stuur deze link, of laat de QR-code scannen. Je ziet de link maar één keer: sluit je dit venster, dan maak je een nieuwe."
 msgstr "Send this link, or let them scan the QR code. You see the link only once: if you close this window, you create a new one."
@@ -4788,6 +4843,22 @@ msgstr "Not done after all"
 msgid "Toch niet klaar: {description}"
 msgstr "Not done after all: {description}"
 
+#: src/routes/post-access.tsx
+msgid "Toegang die jij gaf"
+msgstr "Access you gave"
+
+#: src/routes/post-access.tsx
+msgid "Toegang die jij kreeg"
+msgstr "Access you received"
+
+#: src/routes/post-access.tsx
+msgid "Toegang van {name} stoppen?"
+msgstr "Stop {name}'s access?"
+
+#: src/routes/post-access.tsx
+msgid "Toegang van {name} wijzigen"
+msgstr "Change {name}'s access"
+
 #: src/components/upload-documents.tsx
 msgid "Toegevoegd. Brievie leest de brief nu."
 msgstr "Added. Brievie is reading the letter now."
@@ -4840,6 +4911,10 @@ msgstr "Until"
 #: src/components/document-details-form.tsx
 msgid "Tot deze datum kan niemand het voorgoed wissen. Leeg: geen datum."
 msgstr "Until this date nobody can delete it permanently. Empty: no date."
+
+#: src/routes/post-access.tsx
+msgid "Tot en met"
+msgstr "Up to and including"
 
 #: src/components/snooze-dialog.tsx
 msgid "Tot wanneer stel je dit uit?"
@@ -5600,6 +5675,7 @@ msgstr "Who sees which post"
 
 #: src/components/visibility-preview-dialog.tsx
 #: src/routes/labels.tsx
+#: src/routes/post-access.tsx
 #: src/routes/visibility.tsx
 msgid "Wijzigen"
 msgstr "Edit"
@@ -5707,8 +5783,8 @@ msgstr "How it is now"
 
 #. placeholder {0}: workspace.name
 #: src/routes/post-access.tsx
-msgid "Zo is het nu in {0}. Alleen een beheerder kan dit veranderen."
-msgstr "This is how it is now in {0}. Only an admin can change this."
+msgid "Zo is het nu in {0}. De instellingen verandert alleen een beheerder. Toegang tot je eigen post regel je hier zelf."
+msgstr "This is how it is now in {0}. Only an admin changes the settings. You manage access to your own mail here."
 
 #: src/routes/departments.tsx
 msgid "Zo staat de naam op brieven, bijvoorbeeld Afd. Financiën. Zet elke variant op een eigen regel."
