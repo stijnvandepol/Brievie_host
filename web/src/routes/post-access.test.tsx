@@ -1,15 +1,18 @@
-import { screen, within } from "@testing-library/react";
+import { fireEvent, screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import type { components } from "../api/schema";
 import {
   API,
+  annaPerson,
   asRole,
   HttpResponse,
   http,
   loggedInHandlers,
+  papa,
   renderApp,
   server,
+  user,
   workspace,
 } from "../test-utils";
 
@@ -65,6 +68,7 @@ describe("Wie kan mijn post zien?", () => {
       http.get(`${base}/post-access`, () =>
         HttpResponse.json({ sentences: ["Je post zien alleen jij en Finance."] }),
       ),
+      http.get(`${base}/post-grants`, () => HttpResponse.json([])),
       ...loggedInHandlers(),
     );
     const u = userEvent.setup();
@@ -90,5 +94,152 @@ describe("Wie kan mijn post zien?", () => {
     renderApp("/");
     expect(await screen.findByText("Organisatie")).toBeInTheDocument();
     expect(screen.queryByText(/Zakelijk/i)).toBeNull();
+  });
+});
+
+type Grant = components["schemas"]["PostGrantOut"];
+
+const anne = "9b2c1d3e-4f5a-4b6c-8d7e-0f1a2b3c4d55";
+
+// Anna gave Anne access to her post until 12 January (the last moment of that day in the
+// Netherlands); Papa gave Anna access to his.
+const given: Grant = {
+  id: "c1111111-1111-4111-8111-111111111111",
+  person_id: annaPerson.id,
+  person_name: "Anna",
+  grantee_id: anne,
+  grantee_name: "Anne",
+  level: "see",
+  includes_private: false,
+  ends_at: "2027-01-12T22:59:59Z",
+  origin: "person",
+  suspended: false,
+  last_opened_at: "2026-12-03T10:00:00Z",
+};
+const received: Grant = {
+  ...given,
+  id: "c2222222-2222-4222-8222-222222222222",
+  person_id: papa.id,
+  person_name: "Papa",
+  grantee_id: user.id,
+  grantee_name: "Anna",
+  ends_at: null,
+  last_opened_at: null,
+};
+// An admin's list holds every grant: one between two others is no line of Anna's.
+const others: Grant = {
+  ...given,
+  id: "c3333333-3333-4333-8333-333333333333",
+  person_id: papa.id,
+  person_name: "Papa",
+  grantee_name: "Bert",
+};
+
+function grantHandlers(grants: Grant[] = [given, received, others]) {
+  return [
+    asRole("admin", "business"),
+    http.get(`${base}/post-access`, () =>
+      HttpResponse.json({ sentences: ["Je post zien alleen jij en Anne."] }),
+    ),
+    http.get(`${base}/post-grants`, () => HttpResponse.json(grants)),
+    http.get(`${base}/persons`, () => HttpResponse.json([papa, annaPerson])),
+    ...loggedInHandlers(),
+  ];
+}
+
+describe("Toegang tot je post", () => {
+  it("lists the access Anna gave, with Wijzigen and Stoppen", async () => {
+    server.use(...grantHandlers());
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    expect(
+      within(block).getByText("Anne kan je post bekijken tot 12 januari."),
+    ).toBeInTheDocument();
+    expect(within(block).getByText("Laatst geopend: 3 december.")).toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "Wijzigen" })).toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "Stoppen" })).toBeInTheDocument();
+    expect(screen.queryByText(/Bert/)).toBeNull();
+  });
+
+  it("lists the access Anna got, with Ik stop met helpen", async () => {
+    server.use(...grantHandlers());
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij kreeg" });
+    expect(within(block).getByText("Je kunt de post van Papa bekijken.")).toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "Ik stop met helpen" })).toBeInTheDocument();
+  });
+
+  it("stopping asks once, then calls endPostGrant", async () => {
+    const ended: string[] = [];
+    server.use(
+      http.post(`${base}/post-grants/:grantId/end`, ({ params }) => {
+        ended.push(String(params.grantId));
+        return new HttpResponse(null, { status: 204 });
+      }),
+      ...grantHandlers(),
+    );
+    const u = userEvent.setup();
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    await u.click(within(block).getByRole("button", { name: "Stoppen" }));
+    const question = await screen.findByRole("alertdialog", { name: "Toegang van Anne stoppen?" });
+    expect(ended).toEqual([]);
+    await u.click(within(question).getByRole("button", { name: "Stoppen" }));
+    await vi.waitFor(() => expect(ended).toEqual([given.id]));
+  });
+
+  it("a paused grant says Gepauzeerd na herstel", async () => {
+    server.use(...grantHandlers([{ ...given, suspended: true }]));
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    expect(within(block).getByText("Gepauzeerd na herstel")).toBeInTheDocument();
+  });
+
+  it("a later end is confirmed after the preview, as the last moment of that day", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.patch(`${base}/post-grants/:grantId`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        bodies.push(body);
+        if (!body.confirmed) {
+          return HttpResponse.json(
+            { code: "confirmation_required", message: "Bevestig eerst." },
+            { status: 409 },
+          );
+        }
+        return HttpResponse.json({ ...given, ends_at: body.ends_at });
+      }),
+      http.post(`${base}/post-grants/preview`, () =>
+        HttpResponse.json({
+          categories: [`person:${annaPerson.id}`],
+          letter_count: 3,
+          private_count: 0,
+          preview_token: "token-1",
+        }),
+      ),
+      ...grantHandlers([given]),
+    );
+    const u = userEvent.setup();
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    await u.click(within(block).getByRole("button", { name: "Wijzigen" }));
+    const dialog = await screen.findByRole("dialog", { name: "Toegang van Anne wijzigen" });
+    fireEvent.change(within(dialog).getByLabelText("Tot en met"), {
+      target: { value: "2027-02-01" },
+    });
+    await u.click(within(dialog).getByRole("button", { name: "Opslaan" }));
+    expect(
+      await within(dialog).findByText("Anne kan je post dan langer bekijken. Klopt dat?"),
+    ).toBeInTheDocument();
+    await u.click(within(dialog).getByRole("button", { name: "Bevestigen" }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(2));
+    const end = "2027-02-01T22:59:59.000Z";
+    expect(bodies[0]).toEqual({ level: "", ends_at: end, confirmed: false, preview_token: "" });
+    expect(bodies[1]).toEqual({
+      level: "",
+      ends_at: end,
+      confirmed: true,
+      preview_token: "token-1",
+    });
   });
 });
