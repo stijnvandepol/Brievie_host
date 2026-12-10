@@ -249,6 +249,8 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "post_grant_created",
         "post_grant_changed",
         "post_grant_ended",
+        # Every open grant pauses after a restore (spec 2026-12-09 B13, plan Task 15).
+        "post_grant_suspended",
     }
 
 
