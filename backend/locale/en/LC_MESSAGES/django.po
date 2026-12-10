@@ -2109,6 +2109,10 @@ msgstr "%(person)s gave access until %(date)s"
 msgid "Dit mag je niet doen met toegang van een ander."
 msgstr "You can't do this with access someone gave you."
 
+#: apps/documents/visibility.py
+msgid "Deze brief wordt privé. Met toegang van een ander kun je hem niet nakijken: laat dit aan de persoon zelf."
+msgstr "This letter becomes private. With access someone gave you, you cannot review it: leave this to the person."
+
 #: apps/documents/visibility.py apps/people/post_grants.py apps/people/services.py apps/workspaces/members.py
 msgid "We kunnen dit lid niet vinden."
 msgstr "We can't find this member."
@@ -2116,10 +2120,6 @@ msgstr "We can't find this member."
 #: apps/documents/visibility.py
 msgid "Alleen iemand op wiens naam deze brief staat, kan hem weer voor iedereen zichtbaar maken."
 msgstr "Only someone this letter is addressed to can make it visible to everyone again."
-
-#: apps/documents/visibility.py
-msgid "Deze brief wordt privé. Met toegang van een ander kun je hem niet nakijken: laat dit aan de persoon zelf."
-msgstr "This letter becomes private. With access someone gave you, you cannot review it: leave this to the person."
 
 #: apps/documents/visibility.py
 msgid "Dan kun je deze brief zelf niet meer lezen."
