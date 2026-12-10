@@ -854,3 +854,24 @@ def note_opening(document: Document, user_id: UUID) -> None:
         grants = grants.filter(includes_private=True)
     with system_actor():
         grants.update(last_opened_through_at=now)
+
+
+def giving_accounts(document: Document, user_id: UUID) -> list[UUID]:
+    """The accounts of `document`'s persons who gave `user_id` an open grant (not ended,
+    not paused, the end not passed), read as the system. `tasks.assignment` asks it: a
+    helper may give a task only to themselves or to such a person."""
+    now = timezone.now()
+    with system_actor():
+        return [
+            uid
+            for uid in PostGrant.objects.filter(
+                workspace_id=document.workspace_id,
+                grantee_id=user_id,
+                person_id__in=document.addressee_ids,
+                ended_at__isnull=True,
+                suspended_at__isnull=True,
+            )
+            .filter(models.Q(ends_at__isnull=True) | models.Q(ends_at__gt=now))
+            .values_list("person__user_id", flat=True)
+            if uid is not None
+        ]

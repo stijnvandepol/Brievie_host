@@ -95,7 +95,10 @@ def _client(user: object) -> Client:
 
 def _code(response: "Response") -> tuple[int, str]:
     is_json = response.headers.get("Content-Type", "").startswith("application/json")
-    return response.status_code, str(response.json().get("code", "")) if is_json else ""
+    if not is_json or not response.content:
+        return response.status_code, ""
+    body = response.json()
+    return response.status_code, str(body.get("code", "")) if isinstance(body, dict) else ""
 
 
 def _helps(o: Office, grantee: User | None = None) -> PostGrant:
@@ -156,8 +159,12 @@ def test_handle_allows_reads_and_the_writes_of_helpen(operation: str) -> None:
     status, code = _code(response)
     assert status != 403, (operation, response.content)
     assert not code.startswith("grant_"), (operation, response.content)
-    if operation in ("confirmDocument", "setDocumentLabels", "handleDocument"):
+    if operation in ("confirmDocument", "setDocumentLabels"):
         assert status == 200, (operation, response.content)
+    if operation == "handleDocument":
+        # Past the grant check: the shared case sends no task ids, so the letter's open
+        # tasks answer `tasks_changed` (the same answer an addressee gets).
+        assert (status, code) in ((200, ""), (409, "tasks_changed")), response.content
     _nothing_kept(o, o.hr.id)
 
 
@@ -213,11 +220,27 @@ def test_handle_cannot_restore_or_purge(operation: str) -> None:
     o, _grant = _hans_helps()
     letter = _trashed(o)
     response = DOCUMENT_OPERATION_CASES[operation](_client(o.hr), _ids(o, letter), letter.id)
-    assert _code(response) == (403, "grant_not_allowed"), response.content
+    # Purging is an admin's (the role answers first, `forbidden`); restoring is refused by
+    # the grant.
+    expected = {"restoreDocument": "grant_not_allowed", "purgeDocument": "forbidden"}
+    assert _code(response) == (403, expected[operation]), response.content
     with as_actor(o.workspace, SYSTEM):
         stored = Document.objects.get(id=letter.id)
         assert stored.trashed_at is not None
         assert stored.purge_started_at is None
+
+
+def test_admin_helping_cannot_purge() -> None:
+    """An admin who sees the letter only through a `handle` grant may not purge it."""
+    o = office()
+    _helps(o, o.admin)
+    letter = _trashed(o)
+    response = DOCUMENT_OPERATION_CASES["purgeDocument"](
+        _client(o.admin), _ids(o, letter), letter.id
+    )
+    assert _code(response) in ((403, "grant_not_allowed"), (404, "document_not_found"))
+    with as_actor(o.workspace, SYSTEM):
+        assert Document.objects.get(id=letter.id).purge_started_at is None
 
 
 def _confirm(o: Office, letter: Document, **extra: object) -> "Response":

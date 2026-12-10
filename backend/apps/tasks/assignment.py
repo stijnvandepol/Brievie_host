@@ -34,7 +34,6 @@ from apps.accounts.models import User
 from apps.common.errors import ApiError
 from apps.documents import organise, visibility
 from apps.documents.models import Document, DocumentEvent, DocumentReader
-from apps.people.models import PostGrant
 from apps.tasks.models import Task
 from apps.tasks.services import TASK_RELATED, task_not_found
 from apps.workspaces.context import current_actor, system_actor
@@ -175,23 +174,12 @@ def assignees(membership: Membership, task_id: UUID) -> list[Assignee]:
 
 
 def _grant_givers(document: Document, user_id: UUID) -> list[UUID]:
-    """The accounts of the letter's persons who gave `user_id` an open grant, as the
-    system. For whom a helper may give a task to besides themselves."""
-    now = timezone.now()
-    with system_actor():
-        return [
-            uid
-            for uid in PostGrant.objects.filter(
-                workspace_id=document.workspace_id,
-                grantee_id=user_id,
-                person_id__in=document.addressee_ids,
-                ended_at__isnull=True,
-                suspended_at__isnull=True,
-            )
-            .filter(Q(ends_at__isnull=True) | Q(ends_at__gt=now))
-            .values_list("person__user_id", flat=True)
-            if uid is not None
-        ]
+    """The accounts of the letter's persons who gave `user_id` an open grant: for whom a
+    helper may give a task to besides themselves. Asked of the grant model's own module
+    (`tests/test_visibility_seams.py`); imported here because it imports this one."""
+    from apps.people.post_grants import giving_accounts
+
+    return giving_accounts(document, user_id)
 
 
 def assign(*, membership: Membership, user: User, task_id: UUID, assignee_id: UUID | None) -> Task:
