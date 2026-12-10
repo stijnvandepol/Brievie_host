@@ -142,6 +142,7 @@ function givenSentence(grant: Grant): string {
 function GivenGrant({ workspaceId, grant }: { workspaceId: string; grant: Grant }) {
   const queryClient = useQueryClient();
   const [editing, setEditing] = useState(false);
+  const [renewing, setRenewing] = useState(false);
   const name = grant.grantee_name;
   const opened = grant.last_opened_at ? dayText.format(new Date(grant.last_opened_at)) : "";
   return (
@@ -151,6 +152,12 @@ function GivenGrant({ workspaceId, grant }: { workspaceId: string; grant: Grant 
       {opened ? <span> {t`Laatst geopend: ${opened}.`}</span> : null}
       {grant.suspended ? <Badge intent="warning">{t`Gepauzeerd na herstel`}</Badge> : null}
       <span className="row-actions">
+        {/* After a restore the access is paused until the person confirms it again (B13). */}
+        {grant.suspended ? (
+          <Button className="button-text" onPress={() => setRenewing(true)}>
+            {t`Opnieuw bevestigen`}
+          </Button>
+        ) : null}
         <Button className="button-text" onPress={() => setEditing(true)}>
           {t`Wijzigen`}
         </Button>
@@ -173,6 +180,15 @@ function GivenGrant({ workspaceId, grant }: { workspaceId: string; grant: Grant 
         isOpen={editing}
         onOpenChange={setEditing}
       />
+      {grant.suspended ? (
+        <ChangeEndDialog
+          workspaceId={workspaceId}
+          grant={grant}
+          renew
+          isOpen={renewing}
+          onOpenChange={setRenewing}
+        />
+      ) : null}
     </li>
   );
 }
@@ -208,15 +224,19 @@ function ReceivedGrant({ workspaceId, grant }: { workspaceId: string; grant: Gra
 }
 
 /** "Wijzigen": another end, or none. A shorter end is saved at once; a later end or none
- * gives more, so the server asks for the preview first and the person confirms it. */
+ * gives more, so the server asks for the preview first and the person confirms it.
+ * "Opnieuw bevestigen" (`renew`) brings back access paused after a restore: always a gain,
+ * so it shows the preview first. */
 function ChangeEndDialog({
   workspaceId,
   grant,
+  renew = false,
   isOpen,
   onOpenChange,
 }: {
   workspaceId: string;
   grant: Grant;
+  renew?: boolean;
   isOpen: boolean;
   onOpenChange: (open: boolean) => void;
 }) {
@@ -236,11 +256,31 @@ function ChangeEndDialog({
     onOpenChange(open);
   };
 
+  const askPreview = async (endsAt: string | null) => {
+    const preview = await api.POST("/api/v1/workspaces/{workspace_id}/post-grants/preview", {
+      params: { path: { workspace_id: workspaceId } },
+      body: {
+        grant_id: grant.id,
+        level: "",
+        ends_at: endsAt,
+        includes_private: false,
+        preset: "",
+      },
+    });
+    if (preview.error !== undefined || !preview.data) throw new ApiFailure(preview.error);
+    setToken(preview.data.preview_token);
+    setCount(preview.data.letter_count);
+  };
+
   const save = async () => {
     const endsAt = day ? lastMomentOf(day) : null;
     setPending(true);
     setFailure(null);
     try {
+      if (renew && token === null) {
+        await askPreview(endsAt);
+        return;
+      }
       // An empty level keeps the level; an empty day is "no end" (`no_end`: null keeps it).
       const body = {
         level: "",
@@ -263,19 +303,7 @@ function ChangeEndDialog({
       }
       const failed = new ApiFailure(error);
       if (failed.code !== "confirmation_required" || token) throw failed;
-      const preview = await api.POST("/api/v1/workspaces/{workspace_id}/post-grants/preview", {
-        params: { path: { workspace_id: workspaceId } },
-        body: {
-          grant_id: grant.id,
-          level: "",
-          ends_at: endsAt,
-          includes_private: false,
-          preset: "",
-        },
-      });
-      if (preview.error !== undefined || !preview.data) throw new ApiFailure(preview.error);
-      setToken(preview.data.preview_token);
-      setCount(preview.data.letter_count);
+      await askPreview(endsAt);
     } catch (error) {
       // A refused confirmation (`preview_outdated`) starts over: the field opens again and
       // the next save asks for a fresh preview.
@@ -286,13 +314,19 @@ function ChangeEndDialog({
     }
   };
 
+  let submitLabel = renew ? t`Verder` : t`Opslaan`;
+  if (token) submitLabel = t`Bevestigen`;
+
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={close} isDismissable className="overlay">
       <Modal className="modal">
         <Dialog className="dialog">
           <Heading slot="title" className="dialog-title">
-            {t`Toegang van ${name} wijzigen`}
+            {renew ? t`Toegang van ${name} opnieuw bevestigen` : t`Toegang van ${name} wijzigen`}
           </Heading>
+          {renew ? (
+            <p>{t`Er is een back-up teruggezet. Daarom ziet ${name} je post nu niet.`}</p>
+          ) : null}
           <Form
             className="form"
             onSubmit={(event) => {
@@ -316,7 +350,11 @@ function ChangeEndDialog({
             {token ? (
               <>
                 <p>{previewSentence(name, count)}</p>
-                <p>{t`${name} kan je post dan langer bekijken. Klopt dat?`}</p>
+                <p>
+                  {renew
+                    ? t`${name} kan je post dan weer bekijken. Klopt dat?`
+                    : t`${name} kan je post dan langer bekijken. Klopt dat?`}
+                </p>
               </>
             ) : null}
             <ErrorAlert error={failure} />
@@ -325,7 +363,7 @@ function ChangeEndDialog({
                 {t`Annuleren`}
               </Button>
               <Button type="submit" className="button" isPending={pending}>
-                {token ? t`Bevestigen` : t`Opslaan`}
+                {submitLabel}
               </Button>
             </div>
           </Form>

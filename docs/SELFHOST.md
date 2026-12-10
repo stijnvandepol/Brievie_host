@@ -240,6 +240,14 @@ it has not expired). So after a restore:
   sets a new password, ends every session and revokes every phone and open reset link
   of that account.
 - Check the open invitations on **Leden** and revoke the ones nobody needs.
+- **Toegang tot post staat op pauze; laat elke persoon of een beheerder hem opnieuw
+  bevestigen.** Every access to post ("toegang tot je post") that was open in the back-up is
+  paused by the restore, also one that was stopped after that back-up was made: nobody sees
+  post through it until it is confirmed again. Each person does that on **Wie kan mijn post
+  zien?** (**Gepauzeerd na herstel**, then **Opnieuw bevestigen**), or stops it there. Today
+  only the person can confirm it again; a grant an admin gives comes later.
+- **Controleer de hulpen in Mensen.** A member removed after the back-up is a member again:
+  remove again everyone who should no longer help with someone's post.
 
 ## 9. Cleaning up loose files
 
