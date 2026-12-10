@@ -203,8 +203,10 @@ def create_document(
     `document_added`, the addressee list and readers at the scope's end, then (when asked)
     the private flip with the uploader as a reader. Nothing here widens who reads it."""
     with visibility.keep_own_access(document), visibility.addressee_scope(document):
-        organise.set_labels(document=document, label_ids=list(data.label_ids), actor=user)
+        # The persons before the labels: a Zorg label that makes the document private then
+        # knows them, so a helper of one of them is never kept (re-review 2 of PR #128, I1).
         organise.set_addressees(document=document, person_ids=list(data.person_ids), actor=user)
+        organise.set_labels(document=document, label_ids=list(data.label_ids), actor=user)
         organise.record_document_added(document, actor=user)
     if data.retain_until is not None:
         record_retention(document, actor=actor)

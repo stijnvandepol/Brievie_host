@@ -525,8 +525,9 @@ def retry_document_processing(
         " someone else (the caller no longer sees it), the answer has `can_read` false and"
         " holds the id and status only. A repeat of the same review answers the same."
         " Through someone's grant (helpen) the addressees and privacy stay the person's (403"
-        " `grant_not_allowed`), and a letter a rule or the Zorg label makes private is left"
-        " for the person (409 `grant_letter_private`)."
+        " `grant_not_allowed`), and a letter that becomes private in the confirm (chosen, the"
+        " Zorg label or a rule) while it is the person's is left for the person (409"
+        " `grant_letter_private`)."
     ),
 )
 def confirm_document(

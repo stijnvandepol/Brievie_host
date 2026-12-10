@@ -74,6 +74,9 @@ _NON_EMERGENCY = (
 class _Scopes(threading.local):
     def __init__(self) -> None:
         self.depth: dict[UUID, int] = {}
+        # Per letter inside `keep_own_access`: whether the caller saw it only through a
+        # grant when the block began (re-review 2 of PR #128, I3 and minor 2).
+        self.keeping: dict[UUID, bool] = {}
 
 
 _scopes = _Scopes()
@@ -99,6 +102,7 @@ def addressee_scope(document: Document) -> Iterator[None]:
             from apps.documents.reading import recompute_addressee_opened
 
             recompute_addressee_opened(document)
+            _drop_helper_keeps(document)
         recompute(document)
         _release_assignees(document.workspace_id, [document.id])
 
@@ -426,6 +430,81 @@ def _grant_not_allowed() -> ApiError:
     return ApiError(403, "grant_not_allowed", _("Dit mag je niet doen met toegang van een ander."))
 
 
+def _grant_letter_private() -> ApiError:
+    return ApiError(
+        409,
+        "grant_letter_private",
+        _(
+            "Deze brief wordt privé. Met toegang van een ander kun je hem niet "
+            "nakijken: laat dit aan de persoon zelf."
+        ),
+    )
+
+
+def _drop_helper_keeps(document: Document) -> None:
+    """A private letter that gets persons loses the shares `make_private` kept for someone
+    one of them ever gave a grant (re-review 2 of PR #128, I2b): private post never reaches
+    a helper. Only a kept share (`kept_as` not ""; a share somebody chose stays), only for
+    someone without another right (no addressee, department or "beheerd door" row), and of
+    an admin only the scanner's keep: what an admin made private herself stays hers. When
+    nobody else reads it, the letter stays private on its persons' names (an admin reaches
+    it through emergency access); it never becomes visible by this. At the end of the
+    outermost `addressee_scope`, as the system, before its `recompute`."""
+    from apps.people.post_grants import ever_granted
+
+    with system_actor():
+        if not document.addressee_ids or not _is_private(document):
+            return
+        kept = list(
+            DocumentShare.objects.filter(document=document)
+            .exclude(kept_as=DocumentShare.KeptAs.CHOSEN)
+            .values_list("user_id", "kept_as")
+        )
+        if not kept:
+            return
+        admins = set(
+            Membership.objects.filter(
+                workspace_id=document.workspace_id,
+                role=Membership.Role.ADMIN,
+                user_id__in=[user_id for user_id, _kept in kept],
+            ).values_list("user_id", flat=True)
+        )
+        own = {
+            user_id
+            for user_id, reason in desired_readers(document, private=True)
+            if reason != DocumentReader.Reason.SHARE
+        }
+        drop = sorted(
+            user_id
+            for user_id, kept_as in kept
+            if (user_id not in admins or kept_as == DocumentShare.KeptAs.SCANNER)
+            and user_id not in own
+            and ever_granted(document.workspace_id, user_id, document.addressee_ids)
+        )
+        if not drop:
+            return
+        names = dict(User.objects.filter(id__in=drop).values_list("id", "name"))
+        DocumentShare.objects.filter(document=document, user_id__in=drop).delete()
+        for user_id in drop:
+            _history(
+                document,
+                DocumentEvent.Kind.SHARE_REMOVED,
+                actor_id=None,
+                origin=DocumentEvent.Origin.SYSTEM,
+                person_name=names.get(user_id, ""),
+            )
+    for user_id in drop:
+        _audit_visibility(
+            document,
+            AuditActor.system(),
+            {
+                "visibility": Document.Visibility.RESTRICTED,
+                "share": "removed",
+                "member": names.get(user_id, ""),
+            },
+        )
+
+
 def _member_not_found() -> ApiError:
     return ApiError(404, "member_not_found", _("We kunnen dit lid niet vinden."))
 
@@ -553,20 +632,29 @@ def make_private(
         # Someone who reads the letter only through a grant never makes it private by hand
         # (spec 2026-12-09 S 4.3), and never becomes its reader when a rule or the Zorg
         # label does it during their request: a share would outlive the grant's end.
+        # Asked on the letter's links (`only_through_grant`), so a request that named the
+        # person a moment ago is judged on that person (re-review 2 of PR #128, I3).
         through_grant = isinstance(current, UUID) and only_through_grant(document)
         if through_grant and actor.user_id is not None:
+            # The letter became the person's in this same request (a confirm or an upload
+            # that names them): leave it for the person, with M9's answer (minor 2).
+            if _scopes.keeping.get(document.id) is False:
+                raise _grant_letter_private()
             raise _grant_not_allowed()
         wanted = set(share_user_ids)
         if wanted - _members(document.workspace_id, wanted):
             raise _member_not_found()
         extra = set(wanted)
+        kept: dict[UUID, str] = {}
         # The scanner keeps the letter, unless they scanned it as someone's helper (review
         # of PR #128, I2): private post never reaches a helper, also after the grant's end.
         scanner = document.scanned_by_id
         if scanner is not None and not scanned_as_helper(document, scanner):
             extra.add(scanner)
+            kept[scanner] = DocumentShare.KeptAs.SCANNER
         if isinstance(current, UUID) and not through_grant:
             extra.add(current)
+            kept[current] = DocumentShare.KeptAs.ACTOR
         extra &= _members(document.workspace_id, extra)
         if not desired_readers(document, extra_user_ids=extra, private=True):
             _private_skipped(document, actor=actor, origin=origin, rule=rule)
@@ -588,6 +676,10 @@ def make_private(
                     document=document,
                     user_id=user_id,
                     created_by_id=actor.user_id,
+                    # A share somebody chose stays theirs; a kept one says why.
+                    kept_as=""
+                    if user_id in wanted
+                    else kept.get(user_id, DocumentShare.KeptAs.CHOSEN),
                 )
                 for user_id in sorted(extra - known)
             )
@@ -809,17 +901,20 @@ def keep_own_access(document: Document) -> Iterator[None]:
     # A helper is never made a reader of a letter that becomes private (`make_private`):
     # say why, and keep it for the person (review of PR #128, M9).
     helping = before and only_through_grant(document)
-    yield
+    earlier = _scopes.keeping.get(document.id)
+    _scopes.keeping[document.id] = helping
+    try:
+        yield
+    finally:
+        if earlier is None:
+            _scopes.keeping.pop(document.id, None)
+        else:
+            _scopes.keeping[document.id] = earlier
     if before and _is_private(document) and not can_read(document.id):
-        if helping:
-            raise ApiError(
-                409,
-                "grant_letter_private",
-                _(
-                    "Deze brief wordt privé. Met toegang van een ander kun je hem niet "
-                    "nakijken: laat dit aan de persoon zelf."
-                ),
-            )
+        # Also when the request itself named a person who helped the caller (re-review 2
+        # of PR #128, I3): asked on the letter as it is now.
+        if helping or (isinstance(actor, UUID) and scanned_as_helper(document, actor)):
+            raise _grant_letter_private()
         raise ApiError(409, "would_lose_access", _("Dan kun je deze brief zelf niet meer lezen."))
 
 
@@ -1087,17 +1182,30 @@ _HELPED_FOR: Final = helped_for_sql(user="u.uid", table="d")
 _OWNS: Final = f"(({_OWN_NOT_SCANNING}) OR (({_SEEN_AS_OWN}) AND NOT ({_HELPED_FOR})))"
 
 
-def _ask(document_id: UUID, user_id: UUID, expression: str) -> bool | None:
+# The letter's row with `addressee_ids` read from its links: inside an `addressee_scope`
+# the column is synced only at its end (re-review 2 of PR #128, I3). Every column the
+# conditions name. Fixed SQL.
+_FRESH_ROW: Final = (
+    "(SELECT d0.id, d0.workspace_id, d0.visibility, d0.status, d0.scanned_by_id,"
+    " ARRAY(SELECT a.person_id FROM public.documents_documentaddressee a"
+    " WHERE a.document_id = d0.id ORDER BY a.person_id) AS addressee_ids"
+    " FROM public.documents_document d0 WHERE d0.id = %s)"
+)
+
+
+def _ask(document_id: UUID, user_id: UUID, expression: str, *, fresh: bool = False) -> bool | None:
     """One question about one letter and one user, in one query, as the system (the
     condition alone decides, for `user_id`). None when the letter is not there or the
     database fails: the caller fails closed. Its own savepoint, so a failure does not
     poison the caller's transaction."""
     try:
         with transaction.atomic(), system_actor(), connection.cursor() as c:
+            source = _FRESH_ROW if fresh else "public.documents_document"
+            params = [document_id, user_id, document_id] if fresh else [user_id, document_id]
             c.execute(
-                f"SELECT {expression} FROM public.documents_document d"  # noqa: S608 - fixed
+                f"SELECT {expression} FROM {source} d"  # noqa: S608 - fixed fragments
                 " CROSS JOIN (SELECT %s::uuid AS uid) u WHERE d.id = %s",
-                [user_id, document_id],
+                params,
             )
             row = c.fetchone()
     except DatabaseError as error:
@@ -1152,7 +1260,7 @@ def only_through_grant(document: Document) -> bool:
     actor = current_actor()
     if not isinstance(actor, UUID):
         return False
-    answer = _ask(document.id, actor, f"({_SEEN_WITHOUT_EMERGENCY}) AND NOT {_OWNS}")
+    answer = _ask(document.id, actor, f"({_SEEN_WITHOUT_EMERGENCY}) AND NOT {_OWNS}", fresh=True)
     return answer is not False
 
 
@@ -1171,7 +1279,7 @@ def scanned_as_helper(document: Document, user_id: UUID) -> bool:
 
     The persons are the column and the links: inside a confirm the column is synced only
     when its `addressee_scope` ends, the links at once (re-review of PR #128, I2)."""
-    from apps.people.post_grants import ever_granted
+    from apps.people.post_grants import ever_granted, ever_granted_any
 
     with system_actor():
         linked = set(
@@ -1179,7 +1287,17 @@ def scanned_as_helper(document: Document, user_id: UUID) -> bool:
                 "person_id", flat=True
             )
         )
-    persons = sorted(linked | set(document.addressee_ids))
+        persons = sorted(linked | set(document.addressee_ids))
+        if not persons:
+            # Nobody on it yet (the autopilot and the rules make a letter private before
+            # its persons): whoever ever got any grant here, an admin excepted, may have
+            # scanned it for the person (re-review 2 of PR #128, I2a).
+            admin = Membership.objects.filter(
+                workspace_id=document.workspace_id,
+                user_id=user_id,
+                role=Membership.Role.ADMIN,
+            ).exists()
+            return not admin and ever_granted_any(document.workspace_id, user_id)
     return ever_granted(document.workspace_id, user_id, persons)
 
 

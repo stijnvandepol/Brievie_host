@@ -5174,6 +5174,36 @@ No new runtime dependency.
   labels, so a confirm that names the person and makes the letter private (chosen, the
   Zorg label or a rule) does not miss the helper (re-review, I2). Any other scanner keeps
   the letter, as before.
+- **Private post never reaches a helper, by any route (second re-review of PR #128).**
+  - Every writer that sets persons and labels together sets the persons first (the
+    confirm, an own upload, a merge), so a Zorg label that makes the letter private knows
+    its persons. The autopilot already did; a rule plans its addressees as proposals once
+    it makes a letter private.
+  - `only_through_grant` is asked on the letter's links (the column is synced only at the
+    end of an `addressee_scope`), so a helper who confirms the person's letter, also one
+    who sorts the post, is never kept as its confirmer. When the letter becomes the
+    person's and private in the same request (confirm, upload), the answer is 409
+    `grant_letter_private`; a letter that was the person's already keeps 403
+    `grant_not_allowed` for a private-making by hand.
+  - A letter made private before any person is on it (the autopilot's Zorg, a rule, by
+    hand) keeps no scanner who ever got any grant in the workspace, an admin excepted. With
+    nobody to read it, it stays visible (ruling d); the confirm that names its persons
+    then makes it private when the Zorg label is on and its last visibility line says the
+    flip was skipped (never after someone made it visible again). A private rule does so
+    by running again at the confirm.
+  - `DocumentShare.kept_as` says why a share was made: "" chosen ("Delen met"), `scanner`
+    or `actor` kept by `make_private`. When a private letter gets persons (the end of an
+    `addressee_scope`), a kept share goes for someone one of them ever gave a grant and who
+    has no other right (addressee, department, "beheerd door"); of an admin only the
+    scanner's keep, never what she made private herself. A history line without an actor
+    and an audit row say so. When nobody else reads it, the letter stays private on its
+    persons' names (an admin reaches it through emergency access); it never becomes
+    visible by this.
+  - `set_addressees` judges the hand once, on the letter as it was, so the order of the
+    addressees does not change the answer.
+  - A side effect of "any grant ever": someone who once had a grant from a person, also an
+    ended `see` grant, can no longer correct or undo the addressees of a letter of that
+    person they scanned (403 `grant_not_allowed`); the person or an admin does it.
 - **Left for slice H:** the policy's scanner arm still lets a former helper read (and
   confirm, label, work on tasks of) a letter they scanned while it is not done: left in
   review at the end, or reopened by the person. Closing it needs the policy itself (for

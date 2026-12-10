@@ -271,17 +271,9 @@ def _lock_pair(
 
 
 def _unite(keep: Document, other: Document, user: User) -> None:
-    """Every label and addressee of `other` that `keep` lacks, through `organise`."""
-    have_labels = set(
-        DocumentLabel.objects.filter(document=keep).values_list("label_id", flat=True)
-    )
-    for link in (
-        DocumentLabel.objects.filter(document=other)
-        .exclude(label_id__in=have_labels)
-        .select_related("label")
-        .order_by("created_at", "id")
-    ):
-        organise.add_label(keep, link.label, actor=user, origin=DocumentEvent.Origin.MERGE)
+    """Every addressee and label of `other` that `keep` lacks, through `organise`. The
+    addressees first: a Zorg label that makes the letter private then knows its persons
+    (re-review 2 of PR #128, minor 4)."""
     have_persons = set(
         DocumentAddressee.objects.filter(document=keep).values_list("person_id", flat=True)
     )
@@ -294,6 +286,16 @@ def _unite(keep: Document, other: Document, user: User) -> None:
         organise.add_addressee(
             keep, person_link.person, actor=user, origin=DocumentEvent.Origin.MERGE
         )
+    have_labels = set(
+        DocumentLabel.objects.filter(document=keep).values_list("label_id", flat=True)
+    )
+    for link in (
+        DocumentLabel.objects.filter(document=other)
+        .exclude(label_id__in=have_labels)
+        .select_related("label")
+        .order_by("created_at", "id")
+    ):
+        organise.add_label(keep, link.label, actor=user, origin=DocumentEvent.Origin.MERGE)
 
 
 def _merge_tasks(keep: Document, other: Document, user: User, *, complete_twin_tasks: bool) -> None:

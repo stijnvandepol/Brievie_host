@@ -21,7 +21,9 @@ from apps.documents.models import (
     LETTER_TYPES,
     LIVE,
     Document,
+    DocumentAddressee,
     DocumentEvent,
+    DocumentLabel,
     DocumentSuggestion,
 )
 from apps.documents.schemas import ConfirmIn, TaskIn
@@ -211,10 +213,50 @@ def _write_confirmation(
             created_by_ai=by_ai,
             created_by=user,
         )
+    # A Zorg label that could not make the letter private for lack of readers (ruling d:
+    # the autopilot or a rule put it on before any person) does it now that the confirm
+    # names its persons (re-review 2 of PR #128, I2).
+    _care_privacy_now(document)
     if user is not None:
         _set_visibility(document, data.visibility, user)
     # After the confirmed choices, now with the confirmed sender and type.
     _rules_guarded(document)
+
+
+_VISIBILITY_KINDS = (
+    DocumentEvent.Kind.MADE_PRIVATE,
+    DocumentEvent.Kind.MADE_PUBLIC,
+    DocumentEvent.Kind.PRIVATE_SKIPPED,
+)
+
+
+def _care_privacy_now(document: Document) -> None:
+    """Make the letter private as the Zorg label meant: only when the label is on, care is
+    private, the letter is not private, has persons, and its last visibility line says the
+    flip was skipped (never after somebody made it visible again)."""
+    if not DocumentAddressee.objects.filter(document=document).exists():
+        return
+    if not DocumentLabel.objects.filter(
+        document=document, label__system_key=organise.ZORG
+    ).exists():
+        return
+    if not Workspace.objects.filter(id=document.workspace_id, care_is_private=True).exists():
+        return
+    with system_actor():
+        if Document.objects.filter(
+            id=document.id, visibility=Document.Visibility.RESTRICTED
+        ).exists():
+            return
+        last = (
+            DocumentEvent.objects.filter(document=document, kind__in=_VISIBILITY_KINDS)
+            .order_by("-created_at", "-id")
+            .values_list("kind", flat=True)
+            .first()
+        )
+    if last == DocumentEvent.Kind.PRIVATE_SKIPPED:
+        visibility.make_private(
+            document, actor=AuditActor.system(), origin=DocumentEvent.Origin.SYSTEM
+        )
 
 
 def _set_visibility(document: Document, wanted: str, user: User) -> None:

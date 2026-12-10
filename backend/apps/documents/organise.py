@@ -116,11 +116,14 @@ def set_addressees(
         if any(link.automatic and link.person_id not in persons for link in links):
             sync_automatic([document.id])
         for person_id in wanted:
+            # The hand was judged once above, on the letter as it was: a person added
+            # earlier in this loop does not change the answer (re-review 2, minor 1).
             add_addressee(
                 document,
                 persons[person_id],
                 actor=actor,
                 origin=_origin_for(person_id, origin, suggested_ids),
+                hand_checked=True,
             )
             suggestions.mark_accepted(document, _ADD_ADDRESSEE, person_id)
 
@@ -132,16 +135,18 @@ def add_addressee(
     actor: User | None,
     origin: str,
     rule: Rule | None = None,
+    hand_checked: bool = False,
 ) -> bool:
     """Put `person` on the document; False when they were already there.
 
-    `rule` is the rule that made the change (origin `rule`).
+    `rule` is the rule that made the change (origin `rule`). `hand_checked`: the caller
+    (`set_addressees`) already asked `_require_own_hand` once for the whole change.
     """
     _require_scope(document)
     with transaction.atomic():
         if DocumentAddressee.objects.filter(document=document, person=person).exists():
             return False
-        if actor is not None:
+        if actor is not None and not hand_checked:
             _require_own_hand(document)
         DocumentAddressee.objects.create(
             workspace_id=document.workspace_id,
