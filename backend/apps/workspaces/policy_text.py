@@ -19,6 +19,7 @@ from apps.workspaces.visibility_rules import (
     ALL,
     ALL_AS_ADMIN,
     DEPARTMENT,
+    GRANT,
     PERSON,
     UNASSIGNED,
     PolicySnapshot,
@@ -70,6 +71,10 @@ def category_phrase(category: str, snapshot: PolicySnapshot) -> str:
         }
     if kind == PERSON and item is not None:
         return _("post van %(person)s") % {"person": snapshot.person_names.get(item, "")}
+    if kind == GRANT and item is not None:
+        return _("post van %(person)s (met toegang)") % {
+            "person": snapshot.person_names.get(item, "")
+        }
     return category
 
 
@@ -153,6 +158,20 @@ def _managers(snapshot: PolicySnapshot) -> list[str]:
     ]
 
 
+def _grantees(facts: PolicyFacts) -> list[str]:
+    """ "Je gaf toegang tot je post aan Hans." for the viewer's own persons (spec
+    2026-12-09 S 4.1): who reads the viewer's post through a grant, now."""
+    snapshot = facts.snapshot
+    viewer = snapshot.member(facts.viewer_id) if facts.viewer_id is not None else None
+    if viewer is None:
+        return []
+    own = viewer.person_ids - viewer.managed_ids
+    names = [m.name for m in snapshot.members if m.granted_ids & own]
+    if not names:
+        return []
+    return [_("Je gaf toegang tot je post aan %(names)s.") % {"names": join_names(names)}]
+
+
 def _member(facts: PolicyFacts) -> list[str]:
     snapshot = facts.snapshot
     switches = snapshot.switches
@@ -207,6 +226,7 @@ def _member(facts: PolicyFacts) -> list[str]:
                 "beheert, dan ziet wie die post beheert hem ook."
             )
         )
+    lines += _grantees(facts)
     # Whatever the switches say: a private letter's readers (documents.visibility).
     lines.append(
         _(

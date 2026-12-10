@@ -330,6 +330,11 @@ msgid "Je ziet nu post zonder naam, om er een naam op te zetten. Dat heeft %(nam
 msgstr "You now see unnamed post, to put a name on it. %(name)s set this on %(date)s."
 
 #: apps/accounts/notices.py
+#, python-format
+msgid "%(person)s gaf je toegang: je ziet nu ook die post."
+msgstr "%(person)s gave you access: you now also see that post."
+
+#: apps/accounts/notices.py
 msgid "Je leest als beheerder niet meer alle post."
 msgstr "As an admin you no longer read all post."
 
@@ -346,6 +351,11 @@ msgstr "You no longer see the post for %(person)s."
 #: apps/accounts/notices.py
 msgid "Je ziet post zonder naam niet meer."
 msgstr "You no longer see unnamed post."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je ziet de post van %(person)s niet meer. De toegang is gestopt."
+msgstr "You no longer see the post for %(person)s. The access has stopped."
 
 #: apps/accounts/notices.py
 #, python-format
@@ -2077,6 +2087,16 @@ msgstr "shared with them"
 msgid "noodtoegang tot %(time)s"
 msgstr "emergency access until %(time)s"
 
+#: apps/documents/visibility.py
+#, python-format
+msgid "%(person)s gaf toegang"
+msgstr "%(person)s gave access"
+
+#: apps/documents/visibility.py
+#, python-format
+msgid "%(person)s gaf toegang tot %(date)s"
+msgstr "%(person)s gave access until %(date)s"
+
 #: apps/documents/visibility.py apps/people/post_grants.py apps/people/services.py apps/workspaces/members.py
 msgid "We kunnen dit lid niet vinden."
 msgstr "We can't find this member."
@@ -3501,6 +3521,11 @@ msgstr "post for %(person)s"
 
 #: apps/workspaces/policy_text.py
 #, python-format
+msgid "post van %(person)s (met toegang)"
+msgstr "post for %(person)s (with access)"
+
+#: apps/workspaces/policy_text.py
+#, python-format
 msgid "Tekst van brieven gaat naar %(supplier)s."
 msgstr "The text of letters goes to %(supplier)s."
 
@@ -3578,6 +3603,11 @@ msgstr "There is no backup yet."
 #, python-format
 msgid "%(member)s beheert de post van %(persons)s."
 msgstr "%(member)s manages the mail of %(persons)s."
+
+#: apps/workspaces/policy_text.py
+#, python-format
+msgid "Je gaf toegang tot je post aan %(names)s."
+msgstr "You gave %(names)s access to your mail."
 
 #: apps/workspaces/policy_text.py
 msgid "Iedereen in Brievie ziet alle post, behalve privé-post."

@@ -20,10 +20,12 @@ artifact directory, the node with the most time of its own is named in the repor
 `test_verdict` runs last and writes the report.
 """
 
+import functools
 import hashlib
 import json
 import os
 import platform
+import re
 import time
 from collections.abc import Callable, Iterator, Sequence
 from dataclasses import asdict
@@ -42,7 +44,9 @@ from apps.documents import services as documents
 from apps.documents.models import Document
 from apps.labels import services as labels
 from apps.people import services as people
+from apps.tasks import assignment
 from apps.tasks import services as tasks
+from apps.tasks.models import Task
 from apps.workspaces.models import Membership, Workspace
 from apps.workspaces.visibility_sql import viewer_groups_sql, viewer_pairs_sql
 from tests.perf import data
@@ -176,6 +180,12 @@ def _list(name: str, workspace: Workspace, world: PerfWorld, actor: UUID) -> Cal
     # The document lists take the member (the one visibility seam); fetched before timing.
     member = Membership.objects.select_related("workspace").get(workspace=workspace, user_id=actor)
 
+    # Mijn taken's tasks, fetched once and before timing: the questions below are asked
+    # about them, as the API asks them.
+    @functools.cache
+    def my_task_rows() -> list[Task]:
+        return [item.task for item in tasks.my_tasks(member).items]
+
     def found(q: str) -> list[Document]:
         result = search.search_documents(
             member, q=q, filters=search.SearchFilters(), limit=30, offset=0
@@ -246,7 +256,19 @@ def _list(name: str, workspace: Workspace, world: PerfWorld, actor: UUID) -> Cal
                 member, archive=documents.ArchiveFilters(archived=True, expiring=True)
             )
         ),
+        "task_flags_my_tasks": lambda: json.dumps(
+            sorted(
+                f"{task_id}:{int(f.can_take)}{int(f.can_hand_over)}{int(f.can_release)}"
+                for task_id, f in assignment.flags_for_tasks(member, my_task_rows()).items()
+            )
+        ),
+        "export_grant_only_ids": lambda: f"{len(visibility.grant_only_ids(actor))} letters",
+        "through_grant_my_tasks": lambda: (
+            f"{len(tasks.through_grant_ids(actor, my_task_rows()))} of {len(my_task_rows())}"
+        ),
     }
+    if name in ("task_flags_my_tasks", "through_grant_my_tasks"):
+        my_task_rows()
     return calls[name]
 
 
@@ -274,6 +296,9 @@ def _explain(sql: str, *, analyze: bool) -> tuple[str, dict[str, object]]:
     return text, top
 
 
+_SAVEPOINT: Final = re.compile(r"\s*(SAVEPOINT|RELEASE SAVEPOINT|ROLLBACK TO SAVEPOINT)\b", re.I)
+
+
 def _measure(
     call: Callable[[], str], label: str, *, explain: bool = True, runs: int = RUNS
 ) -> tuple[float, list[float], str, str, str]:
@@ -293,7 +318,10 @@ def _measure(
         call()
     sections = []
     slowest: tuple[float, str] = (-1.0, "")
-    for index, query in enumerate(captured.captured_queries, 1):
+    # A savepoint (`system_actor` opens one) is no statement to explain; the rest replay
+    # in order, so a query asked as the system is explained as the system.
+    statements = [q for q in captured.captured_queries if not _SAVEPOINT.match(q["sql"])]
+    for index, query in enumerate(statements, 1):
         text, top = _explain(query["sql"], analyze=True)
         execution = number(top, "Execution Time") + number(top, "Planning Time")
         own, node = dominant(top)

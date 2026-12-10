@@ -535,3 +535,12 @@ def _for_names(task: Task, names: dict[UUID, str], own: frozenset[UUID]) -> list
         return []
     found = [names[p] for p in task.document.addressee_ids if p in names and p not in own]
     return sorted(found, key=str.casefold)
+
+
+def through_grant_ids(user_id: UUID, tasks: Collection[Task]) -> frozenset[UUID]:
+    """The tasks whose letter `user_id` sees only through someone's grant (spec 2026-12-09
+    S 8.3, `through_grant`): the app keeps those out of the phone's calendar and widget.
+    One query without any grant sight; otherwise one over these letters only."""
+    letters = {t.document_id for t in tasks if t.document_id is not None}
+    through = visibility.grant_only_ids(user_id, letters)
+    return frozenset(t.id for t in tasks if t.document_id in through)

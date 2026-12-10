@@ -46,6 +46,7 @@ def test_postgrant_has_base_fields_and_workspace() -> None:
         "suspended_at",
         "suspended_reason",
         "suspension_recorded",
+        "last_opened_through_at",
     ):
         assert field in names, field
     assert PostGrant._meta.get_field("includes_private").default is False

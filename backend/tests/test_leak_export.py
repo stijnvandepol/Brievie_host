@@ -13,10 +13,12 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.documents import member_export
+from apps.documents.member_export import admin_document_ids, member_document_ids
 from apps.documents.models import DocumentReader, MemberExport
 from apps.people.models import Person
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Membership
+from tests.post_grants_support import grant_raw, piet_gives_hans
 from tests.visibility_support import Office, as_actor, office, restrict_raw
 
 
@@ -110,3 +112,24 @@ def test_export_job_for_a_member_who_left_writes_nothing() -> None:
     with as_actor(o.workspace, SYSTEM):
         Person.objects.filter(workspace=o.workspace, user=o.plain).update(user=None)
     assert member_export.member_document_ids(o.workspace.id, o.plain.id) == []
+
+
+# --- toegang tot je post (spec 2026-12-09 S 9, plan Task 9) --------------------------
+
+
+def test_member_export_leaves_out_grant_letters() -> None:
+    o = office()
+    piet_gives_hans(o)
+    assert "own_piet" in o.visible(o.hr.id)
+    ids = member_document_ids(o.workspace.id, o.hr.id)
+    assert o.letters["own_piet"].id not in ids
+
+
+def test_admin_export_leaves_out_grant_only_letters() -> None:
+    """Anne (admin, "Beheerders lezen alle post" off) gets Piet's grant: her "Alles
+    exporteren" never holds his letters; Piet's own export does."""
+    o = office()
+    grant_raw(o, person=o.persons["Piet"], grantee=o.admin)
+    assert "own_piet" in o.visible(o.admin.id)
+    assert o.letters["own_piet"].id not in admin_document_ids(o.workspace.id, o.admin.id)
+    assert o.letters["own_piet"].id in member_document_ids(o.workspace.id, o.plain.id)

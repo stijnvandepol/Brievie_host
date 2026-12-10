@@ -87,6 +87,7 @@ def edit_member(
     sorts_post: bool | None = None,
     person_ids: frozenset[uuid.UUID] | None = None,
     department_ids: frozenset[uuid.UUID] | None = None,
+    granted_ids: frozenset[uuid.UUID] | None = None,
 ) -> Callable[[PolicySnapshot], PolicySnapshot]:
     def edit(m: MemberFacts) -> MemberFacts:
         return MemberFacts(
@@ -96,6 +97,8 @@ def edit_member(
             sorts_post=m.sorts_post if sorts_post is None else sorts_post,
             person_ids=m.person_ids if person_ids is None else person_ids,
             department_ids=m.department_ids if department_ids is None else department_ids,
+            managed_ids=m.managed_ids,
+            granted_ids=m.granted_ids if granted_ids is None else granted_ids,
         )
 
     def apply(snapshot: PolicySnapshot) -> PolicySnapshot:
@@ -183,6 +186,9 @@ class Transition:
     reverse: str = ""
     # The audit codes the row writes (Task 39).
     audit: tuple[str, ...] = field(default_factory=tuple)
+    # The row tells who gains and loses with `sight_widened` / `sight_narrowed`. A grant's
+    # own notices are `post_grant_*` (plan Task 16): its rows send neither of these.
+    sight_notices: bool = True
 
 
 TRANSITIONS: Final[list[Transition]] = [
@@ -492,6 +498,69 @@ TRANSITIONS: Final[list[Transition]] = [
         audit=("workspace_setting_changed", "workspace_preset_applied"),
     ),
 ]
+
+# "Toegang tot je post" (spec 2026-12-09 S 11, plan Task 7): Piet gives Hans (HR) sight of
+# the post on his name. A grant gives Hans the person's post and takes nobody's away: it
+# never makes the person "covered", so no sorter loses anything by it.
+_PIET_FOR_HANS: Final = frozenset({person_id("Piet")})
+
+
+def _hans_sees_piet(state: State) -> Names:
+    """Hans, unless he sees Piet's post already (everyone sees all; Hans is no admin)."""
+    return frozenset() if state["e"] else frozenset({"Hans"})
+
+
+GRANT_TRANSITIONS: Final[list[Transition]] = [
+    Transition(
+        name="grant given",
+        start=_always,
+        apply_to_snapshot=edit_member("Hans", granted_ids=_PIET_FOR_HANS),
+        gains=_hans_sees_piet,
+        loses=_nobody,
+        confirm=lambda st: not st["e"],
+        reverse="grant ended",
+        audit=("post_grant_created",),
+        sight_notices=False,
+    ),
+    Transition(
+        name="grant changed",
+        start=_always,
+        setup=edit_member("Hans", granted_ids=_PIET_FOR_HANS),
+        apply_to_snapshot=_same,
+        gains=_nobody,
+        loses=_nobody,
+        confirm=_never,
+        audit=("post_grant_changed",),
+        sight_notices=False,
+    ),
+    Transition(
+        name="grant ended",
+        start=_always,
+        setup=edit_member("Hans", granted_ids=_PIET_FOR_HANS),
+        apply_to_snapshot=edit_member("Hans", granted_ids=frozenset()),
+        gains=_nobody,
+        loses=_hans_sees_piet,
+        confirm=_never,
+        narrowing=True,
+        reverse="grant given",
+        audit=("post_grant_ended",),
+        sight_notices=False,
+    ),
+    Transition(
+        # The end date passed and no job ran: closed all the same, with no audit row yet
+        # (the bookkeeping job writes it, plan Task 8).
+        name="grant expired",
+        start=_always,
+        setup=edit_member("Hans", granted_ids=_PIET_FOR_HANS),
+        apply_to_snapshot=edit_member("Hans", granted_ids=frozenset()),
+        gains=_nobody,
+        loses=_hans_sees_piet,
+        confirm=_never,
+        narrowing=True,
+        sight_notices=False,
+    ),
+]
+TRANSITIONS.extend(GRANT_TRANSITIONS)
 
 BY_NAME: Final = {t.name: t for t in TRANSITIONS}
 REVERSIBLE_TRANSITIONS: Final = [t for t in TRANSITIONS if t.reverse]

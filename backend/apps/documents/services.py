@@ -828,6 +828,10 @@ def document_out(document: Document, *, open_duplicate_count: int = 0) -> Docume
     flags = flags_for_actor(document.workspace_id, tasks)
     today = _today()
     own = snooze.snoozed_until(tasks, actor, today) if isinstance(actor, UUID) else {}
+    # Seen only through someone's grant: its tasks go to no phone calendar (S 8.3).
+    through_grant = (
+        bool(tasks) and isinstance(actor, UUID) and visibility.only_through_grant(document)
+    )
     reminder = next(
         (
             t.id
@@ -872,7 +876,10 @@ def document_out(document: Document, *, open_duplicate_count: int = 0) -> Docume
             )
             for e in document.extractions.order_by("group", "created_at", "id")
         ],
-        tasks=[_task_out(task, flags[task.id], today, own.get(task.id)) for task in tasks],
+        tasks=[
+            _task_out(task, flags[task.id], today, own.get(task.id), through_grant=through_grant)
+            for task in tasks
+        ],
         suggestions=[
             SuggestionOut(
                 id=s.id,
@@ -890,7 +897,14 @@ def document_out(document: Document, *, open_duplicate_count: int = 0) -> Docume
     )
 
 
-def _task_out(task: Task, flags: "TaskFlags", today: date, snoozed: date | None = None) -> TaskOut:
+def _task_out(
+    task: Task,
+    flags: "TaskFlags",
+    today: date,
+    snoozed: date | None = None,
+    *,
+    through_grant: bool = False,
+) -> TaskOut:
     return TaskOut(
         id=task.id,
         type=task.type,
@@ -911,6 +925,7 @@ def _task_out(task: Task, flags: "TaskFlags", today: date, snoozed: date | None 
         waiting_until=task.waiting_until,
         wait_over=task.waiting_until is not None and task.waiting_until <= today,
         snoozed_until=snoozed,
+        through_grant=through_grant,
     )
 
 

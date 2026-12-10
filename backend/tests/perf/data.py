@@ -48,6 +48,13 @@ OUTSIDE_DEPARTMENTS: Final = 5
 # account (2 % of all persons, at least one), so the managed-post arms are measured too.
 MANAGER: Final = 6
 MANAGED_PERCENT: Final = 2
+# Toegang tot je post (plan Task 9): the members whose persons give grants (from this
+# index on, each to one receiver), and how many of the grants go to the plain member;
+# the rest go to the future hulpen. Every `GRANT_EXPIRED_EVERY`th grant's end has passed
+# without the job having recorded it (the arm closes it at the database).
+GRANT_GIVERS_FROM: Final = 7
+GRANTS_TO_PLAIN: Final = 5
+GRANT_EXPIRED_EVERY: Final = 8
 
 
 @dataclass(frozen=True)
@@ -90,6 +97,10 @@ class Shape:
     unopened_percent: int = 3
     # "Ongelezen" starts this many days back for every member.
     unread_days: int = 90
+    # Future hulpen (slice H): plain members without a person, for now; and the open
+    # grants of "toegang tot je post" (spec 2026-12-09).
+    helpers: int = 5
+    grants: int = 25
 
 
 DEFAULT: Final = Shape()
@@ -700,6 +711,8 @@ def build(workspace_id: UUID, shape: Shape = DEFAULT, seed: int = SEED) -> PerfW
         ):
             c.execute(f'VACUUM (ANALYZE) "{table}"')
 
+    _grants(workspace_id, shape, users, persons, now)
+
     department_member = plan.department_member
     return PerfWorld(
         workspace_id=workspace_id,
@@ -710,3 +723,72 @@ def build(workspace_id: UUID, shape: Shape = DEFAULT, seed: int = SEED) -> PerfW
         plain_person_id=persons[PLAIN],
         own_person={users[m]: persons[m] for m in range(shape.members)},
     )
+
+
+def grant_pairs(shape: Shape) -> list[tuple[int, int | None]]:
+    """(giving member, receiving member or None for the n-th helper) per grant: the first
+    `GRANTS_TO_PLAIN` to the plain member, the rest spread over the helpers."""
+    pairs: list[tuple[int, int | None]] = []
+    for n in range(shape.grants):
+        giver = GRANT_GIVERS_FROM + n % (shape.members - GRANT_GIVERS_FROM)
+        pairs.append((giver, PLAIN if n < GRANTS_TO_PLAIN else None))
+    return pairs
+
+
+def _grants(
+    workspace_id: UUID, shape: Shape, users: list[UUID], persons: list[UUID], now: datetime
+) -> None:
+    """The helpers and the grants, as the system: each from a member's own person
+    (`granted_by` that member), made after the receiver joined."""
+    rng = random.Random(SEED + 2)  # noqa: S311 - test data, not a secret
+    helpers = _ids(rng, shape.helpers)
+    receivers: list[UUID] = []
+    for n, (_giver, receiver) in enumerate(grant_pairs(shape)):
+        receivers.append(users[receiver] if receiver is not None else helpers[n % len(helpers)])
+    givers = [giver for giver, _ in grant_pairs(shape)]
+    ends = [
+        now - timedelta(days=1)
+        if n % GRANT_EXPIRED_EVERY == GRANT_EXPIRED_EVERY - 1
+        else (None if n % 2 else now + timedelta(days=30 + n))
+        for n in range(shape.grants)
+    ]
+    with transaction.atomic(), connection.cursor() as c:
+        c.execute("SELECT set_config('brievie.workspace_id', %s, true)", [str(workspace_id)])
+        c.execute("SELECT set_config('brievie.actor', 'system', true)")
+        c.execute(
+            "INSERT INTO accounts_user (id, password, last_login, is_superuser, created_at,"
+            " updated_at, email, name, language, explanation_language, is_active,"
+            " is_server_admin)"
+            " SELECT u, '!', NULL, false, %s, %s, 'perf-hulp-' || n || '@example.test',"
+            " 'Hulp ' || n, 'nl', 'nl', true, false"
+            " FROM unnest(%s::uuid[]) WITH ORDINALITY AS t(u, n)",
+            [now, now, helpers],
+        )
+        c.execute(
+            "INSERT INTO workspaces_membership (id, created_at, updated_at, user_id,"
+            " workspace_id, role, sorts_post, unread_from)"
+            " SELECT gen_random_uuid(), %s, %s, u, %s, 'member', false, %s"
+            " FROM unnest(%s::uuid[]) AS t(u)",
+            [now, now, workspace_id, now, helpers],
+        )
+        c.execute(
+            "INSERT INTO people_postgrant (id, created_at, updated_at, workspace_id,"
+            " person_id, grantee_id, level, includes_private, ends_at, granted_by_id,"
+            " granted_by_name, origin, ended_at, end_reason, suspended_at, suspended_reason,"
+            " suspension_recorded)"
+            " SELECT gen_random_uuid(), %s, %s, %s, p, g, 'see', false, e, b, 'Lid', 'person',"
+            " NULL, '', NULL, '', true"
+            " FROM unnest(%s::uuid[], %s::uuid[], %s::timestamptz[], %s::uuid[]) AS t(p, g, e, b)",
+            [
+                now,
+                now,
+                workspace_id,
+                [persons[giver] for giver in givers],
+                receivers,
+                ends,
+                [users[giver] for giver in givers],
+            ],
+        )
+    with connection.cursor() as c:
+        for table in ("accounts_user", "workspaces_membership", "people_postgrant"):
+            c.execute(f'VACUUM (ANALYZE) "{table}"')
