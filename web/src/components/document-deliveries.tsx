@@ -12,8 +12,10 @@ import { ErrorAlert } from "./page";
 type Delivery = components["schemas"]["DeliveryOut"];
 type Target = components["schemas"]["SendTargetOut"];
 
-// While Paperless works on a letter, the page asks again now and then.
+// While Paperless works on a letter, the page asks again now and then; not after the
+// server's own last look at Paperless (10 minutes after sending), with some room.
 const ASK_AGAIN_MS = 15_000;
+const STOP_ASKING_AFTER_MS = 15 * 60_000;
 
 export const deliveriesQueryKey = (workspaceId: string, documentId: string) => [
   "workspaces",
@@ -23,8 +25,14 @@ export const deliveriesQueryKey = (workspaceId: string, documentId: string) => [
   "deliveries",
 ];
 
+function inPaperlessSoon(delivery: Delivery): boolean {
+  return delivery.kind === "paperless" && delivery.state === "sent" && !delivery.in_paperless;
+}
+
 function underWay(delivery: Delivery): boolean {
-  return delivery.state === "waiting" || (delivery.state === "sent" && !delivery.in_paperless);
+  if (delivery.state === "waiting") return true;
+  const since = Date.now() - new Date(delivery.finished_at ?? delivery.created_at).getTime();
+  return inPaperlessSoon(delivery) && since < STOP_ASKING_AFTER_MS;
 }
 
 /** The status line of one delivery (export-integration spec S 12). */
@@ -34,6 +42,7 @@ function statusText(delivery: Delivery): string {
     case "waiting":
       return t`Wacht om verstuurd te worden`;
     case "sent":
+      if (delivery.kind !== "paperless") return t`Verstuurd`;
       return delivery.in_paperless ? t`In Paperless` : t`Wordt verwerkt in Paperless`;
     case "skipped":
       return t`Niet verstuurd: ${failureText(code)}`;

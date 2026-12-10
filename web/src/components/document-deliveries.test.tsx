@@ -146,6 +146,19 @@ describe("Naar Paperless on the letter page", () => {
     expect(screen.getByRole("button", { name: "Opnieuw sturen" })).toBeInTheDocument();
   });
 
+  it("shows a rule's webhook delivery as sent, not as in Paperless", async () => {
+    server.use(
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+      listing(
+        [delivery("sent", { kind: "webhook", integration_id: null, integration_name: "Tickets" })],
+        [],
+      ),
+    );
+    renderApp(path);
+    expect(await screen.findByText("Tickets: Verstuurd")).toBeInTheDocument();
+  });
+
   it("links to the document in Paperless where the server gives the link", async () => {
     const link = "https://paperless.thuis.lan/documents/42/details";
     server.use(

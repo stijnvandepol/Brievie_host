@@ -109,7 +109,13 @@ def multipart(fields: list[tuple[str, str]], file_name: str, data: bytes) -> tup
 
 def token_for(user: str, password: str) -> str | None:
     body = f"username={quote(user)}&password={quote(password)}".encode()
-    answer = call("POST", "/api/token/", body=body, content_type="application/x-www-form-urlencoded")
+    for _ in range(4):
+        answer = call("POST", "/api/token/", body=body,
+                      content_type="application/x-www-form-urlencoded")  # fmt: skip
+        if answer.status != 429:
+            break
+        # A fact: Paperless throttles /api/token/ after a few calls a minute.
+        time.sleep(20)
     data = as_json(answer)
     if answer.status != 200 or not isinstance(data, dict) or "token" not in data:
         print(f"token for a user: status {answer.status}")
@@ -180,8 +186,21 @@ def first_row(data: object) -> dict[str, object]:
     return {}
 
 
-def client_proof(admin: str, limited_password: str, pdf: object) -> None:
-    """`apps.integrations.paperless_api` as the sender uses it, through the guard."""
+SELFHOST_RIGHTS = [
+    "add_document",
+    "view_document",
+    "view_correspondent",
+    "add_correspondent",
+    "view_documenttype",
+    "add_documenttype",
+    "view_tag",
+    "add_tag",
+]
+
+
+def client_proof(admin: str, tokens: dict[str, str | None], pdf: object) -> None:
+    """`apps.integrations.paperless_api` as the sender uses it, through the guard, as a
+    user with exactly the rights SELFHOST lists (not the superuser)."""
     from datetime import date
 
     from apps.integrations import paperless_api as api
@@ -189,7 +208,14 @@ def client_proof(admin: str, limited_password: str, pdf: object) -> None:
     def client(token: str) -> api.Client:
         return api.Client(address=BASE + "/", token=token, plain_http=True)
 
-    brievie = client(admin)
+    # Tokens are fetched once in main: /api/token/ answers 429 after a few calls.
+    own = tokens.get("proef-brievie")
+    check(own is not None, "client: Brievie's user gets a token")
+    if own is None:
+        return
+    for probe in ("/api/tasks/?page_size=1", "/api/documents/?page_size=1", "/api/tags/"):
+        fact(f"selfhost_rights_{probe}", call("GET", probe, token=own).status)
+    brievie = client(own)
     check(api.check(brievie) == "", "client: the test answers")
     check(api.check(client("0" * 40)) == outbound.UNAUTHORIZED,
           "client: a wrong token is unauthorized")  # fmt: skip
@@ -265,8 +291,9 @@ def client_proof(admin: str, limited_password: str, pdf: object) -> None:
             time.sleep(3)
         fact("client_same_file_state", str(state))
         fact("client_same_file_is_the_first", state.document_id == found.id)
-    viewer = token_for("proef-alleen-kijken", limited_password)
-    nobody = token_for("proef-niets", limited_password)
+    viewer = tokens.get("proef-alleen-kijken")
+    nobody = tokens.get("proef-niets")
+    check(viewer is not None and nobody is not None, "client: the limited users have tokens")
     if viewer is not None:
         refused = api.find_or_create(client(viewer), api.TAGS, "Niet toegestaan")
         check(refused.code == api.FORBIDDEN, "client: no right to make a tag is paperless_forbidden")
@@ -381,6 +408,8 @@ def main() -> None:
                          "view_correspondent", "add_correspondent", "view_documenttype",
                          "add_documenttype"]),
         ("proef-niets", ["view_tag"]),
+        # Exactly the rights SELFHOST tells an administrator to give Brievie's user.
+        ("proef-brievie", SELFHOST_RIGHTS),
     ):  # fmt: skip
         made = call(
             "POST",
@@ -397,6 +426,8 @@ def main() -> None:
     viewer = token_for("proef-alleen-kijken", limited_password)
     maker = token_for("proef-maken", limited_password)
     nobody = token_for("proef-niets", limited_password)
+    own = token_for("proef-brievie", limited_password)
+    tokens = {"proef-alleen-kijken": viewer, "proef-niets": nobody, "proef-brievie": own}
     check(viewer is not None and maker is not None and nobody is not None,
           "the limited users get tokens")  # fmt: skip
     if viewer is not None:
@@ -442,7 +473,7 @@ def main() -> None:
              "related_document", "duplicate_documents")})  # fmt: skip
 
     # --- Brievie's own client, end to end --------------------------------------------------
-    client_proof(admin, limited_password, pdf)
+    client_proof(admin, tokens, pdf)
 
     print()
     print("FACTS-JSON " + json.dumps(facts, ensure_ascii=False, sort_keys=True))

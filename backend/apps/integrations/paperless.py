@@ -26,7 +26,8 @@ The receiver's own dedupe: Paperless 3.5.1 keeps a second copy of a file posted 
 CI proof), so before handing the file over Brievie asks for a document with the file's
 SHA-256 (Paperless's `checksum`) and checks its metadata; one that is there already
 (an earlier attempt cut off mid-call, or the same file sent by hand) is taken as the
-document this delivery became, so a retry never makes a second one.
+document this delivery became. A retry while Paperless still consumes the first copy finds
+nothing yet and can make a second one (DECISIONS, slice 5).
 
 Logs carry ids and codes only: never a name, a title, an address, a token or a body.
 """

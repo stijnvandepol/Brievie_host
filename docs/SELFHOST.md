@@ -459,7 +459,8 @@ finished, "In Paperless" (an administrator gets a link) or why it failed.
 
 Tested against Paperless-ngx 3.5.1 (API version 10) in CI; another version may answer
 differently. Paperless itself keeps a second copy of the same file when it is posted twice;
-Brievie's checksum look-up prevents that for its own sends.
+Brievie's checksum look-up prevents that for its own sends once Paperless has finished the
+first copy (a retry while Paperless is still busy with it can still make a second one).
 
 ## 12. Not verified yet
 

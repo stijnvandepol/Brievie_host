@@ -5211,8 +5211,11 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
     document's `/metadata/` names the same `original_checksum`.
 - **Idempotency.** The receiver cannot carry Brievie's delivery id, so the sender looks the
   file up by its SHA-256 right before the hand-over and treats a hit as sent
-  (`remote_id` `doc:<n>`). A retry after an attempt that Paperless took but whose answer was
-  lost therefore does not make a second document.
+  (`remote_id` `doc:<n>`). The file is byte-identical on a retry (the original, or
+  `documents.pdf.write_pdf`, which writes no date or random id). Not closed: Paperless
+  consumes asynchronously, so a retry while the first copy still waits in Paperless's queue
+  finds nothing and posts a second copy. The first retry comes after a minute; a lost answer
+  to an accepted post is rare. Accepted for slice 5.
 - **The re-check before the hand-over** (review of PR #129, N7): `deliveries.recheck` runs in
   its own short transaction just before the file goes, after the names were looked up: the
   delivery still waits, the consent in force is still the one it was queued under at the same
