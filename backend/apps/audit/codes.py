@@ -83,6 +83,9 @@ class AuditCode(models.TextChoices):
     POST_GRANT_CREATED = "post_grant_created", _("Toegang tot post gegeven")
     POST_GRANT_CHANGED = "post_grant_changed", _("Toegang tot post gewijzigd")
     POST_GRANT_ENDED = "post_grant_ended", _("Toegang tot post beëindigd")
+    # Every open grant pauses when a back-up is restored (B13); written afterwards by the
+    # bookkeeping job, as the system (the restore step itself runs before any service).
+    POST_GRANT_SUSPENDED = "post_grant_suspended", _("Toegang tot post gepauzeerd")
 
 
 class ActorKind(models.TextChoices):
@@ -210,6 +213,8 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.POST_GRANT_CREATED: frozenset({"member", "level", "until", "private", "by"}),
     AuditCode.POST_GRANT_CHANGED: frozenset({"member", "level", "until"}),
     # reason: person, grantee, admin, expired, member_removed, person_deleted,
-    # person_activated.
+    # person_activated, person_unlinked.
     AuditCode.POST_GRANT_ENDED: frozenset({"member", "reason"}),
+    # reason: restore.
+    AuditCode.POST_GRANT_SUSPENDED: frozenset({"member", "reason"}),
 }

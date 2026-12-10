@@ -731,6 +731,10 @@ msgid "Toegang tot post beëindigd"
 msgstr "Access to mail ended"
 
 #: apps/audit/codes.py
+msgid "Toegang tot post gepauzeerd"
+msgstr "Access to mail paused"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
