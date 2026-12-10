@@ -54,6 +54,7 @@ function task(overrides: Partial<Item> = {}): Item {
     can_hand_over: true,
     can_release: false,
     wait_over: false,
+    through_grant: false,
     ...overrides,
   };
 }

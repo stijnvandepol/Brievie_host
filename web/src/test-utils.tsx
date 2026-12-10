@@ -287,6 +287,7 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
       can_hand_over: true,
       can_release: false,
       wait_over: false,
+      through_grant: false,
     },
   ],
   suggestions: [],
