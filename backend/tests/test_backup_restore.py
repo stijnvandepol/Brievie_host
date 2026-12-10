@@ -115,11 +115,15 @@ def no_database(monkeypatch: pytest.MonkeyPatch) -> list[str]:
         yield
         calls.append("unlock")
 
+    def mark(conninfo: str) -> None:
+        calls.append("mark")
+
     def close(conninfo: str) -> int:
         calls.append("close")
         return 2
 
     monkeypatch.setattr("apps.backup.restore.database_lock", lock)
+    monkeypatch.setattr("apps.backup.restore.mark_restoring", mark)
     monkeypatch.setattr("apps.backup.restore.close_interrupted_runs", close)
     return calls
 
@@ -154,8 +158,9 @@ def test_dump_is_piped_into_pg_restore_as_the_superuser(
     assert env["PGPASSWORD"] == SUPERUSER_PASSWORD
     assert env["PGHOST"] == "postgres"
     assert "RESTIC_PASSWORD" not in env
-    # The lock is held around the restore and the closing of the runs.
-    assert no_database == ["lock", "close", "unlock"]
+    # The lock is held around the mark, the restore and the closing of the runs; the mark
+    # comes before the load (review of PR #130, I2, tests/test_restore_incomplete.py).
+    assert no_database == ["lock", "mark", "close", "unlock"]
 
 
 def test_pg_restore_keeps_owners_and_restores_in_one_transaction() -> None:
@@ -258,12 +263,16 @@ def test_restore_database_closes_the_runs_of_the_restored_database(
     fake_restic: FakeBinary,
     pg_restore: FakeBinary,
     settings: Settings,
+    monkeypatch: pytest.MonkeyPatch,
 ) -> None:
     owner = django_settings.DATABASE_OWNER
     assert owner is not None
     settings.DATABASE_SUPERUSER = dict(owner)
     one_run(fake_restic)
     BackupRun.objects.create(kind="backup", status=BackupRun.Status.RUNNING)
+    # Only a superuser may mark a database (a setting of its own); the owner stands in here,
+    # so the mark is left out (tests/test_restore_incomplete.py sets it as the superuser).
+    monkeypatch.setattr("apps.backup.restore.mark_restoring", lambda conninfo: None)
 
     assert restore_database(run=None, dbname=str(connection.settings_dict["NAME"])) == 1
     assert not BackupRun.objects.filter(status__in=["queued", "running"]).exists()

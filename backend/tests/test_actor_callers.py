@@ -78,8 +78,9 @@ def _sources() -> dict[str, str]:
     return {str(p.relative_to(root)): p.read_text() for p in sorted(APPS.rglob("*.py"))}
 
 
-# Running as the system needs `system_actor` or `SYSTEM` from the context module.
-_CALLS = re.compile(r"system_actor\(|actor=SYSTEM")
+# Running as the system needs `system_actor` or `SYSTEM` from the context module, or (on a
+# connection that is not Django's) `raw_system_context_params`.
+_CALLS = re.compile(r"system_actor\(|actor=SYSTEM|raw_system_context_params\(")
 _IMPORTS = re.compile(r"from apps\.workspaces\.context import (\([^)]*\)|[^\n]*)")
 
 
@@ -110,3 +111,14 @@ def test_actor_setting_is_written_only_by_context() -> None:
         if "set_config(" in text and ("brievie.actor" in text or "ACTOR_SETTING" in text)
     }
     assert writers == {"apps/workspaces/context.py"}
+
+
+def test_the_raw_context_is_only_the_restore_step_s() -> None:
+    """Review of PR #130, minor 2: the actor for a connection that is not Django's is set
+    only by the restore step, and only to the system."""
+    users = {
+        name
+        for name, text in _sources().items()
+        if re.search(r"RAW_CONTEXT_SQL|raw_system_context_params", text)
+    }
+    assert users == {"apps/workspaces/context.py", "apps/backup/restore.py"}

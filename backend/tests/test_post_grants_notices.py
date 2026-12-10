@@ -12,7 +12,7 @@ from datetime import timedelta
 from django.utils import formats, timezone
 
 from apps.accounts.models import AccountNotice, User
-from apps.accounts.notices import NOTICE_ZONE, WORKSPACE_CODES, notice_message
+from apps.accounts.notices import NOTICE_ZONE, WORKSPACE_CODES, notice_message, notify
 from apps.audit.services import AuditActor
 from apps.documents.models import Extraction
 from apps.labels.models import Label
@@ -25,7 +25,13 @@ from tests.test_post_grants_service import _change, _end, _piet_gives_hans
 from tests.visibility_support import as_actor, office
 
 GRANT_NOTICES = frozenset(
-    {"post_grant_received", "post_grant_given", "post_grant_ending", "post_grant_ended"}
+    {
+        "post_grant_received",
+        "post_grant_given",
+        "post_grant_ending",
+        "post_grant_ended",
+        "post_grant_suspended",
+    }
 )
 GRANT_VALUES = frozenset({"person", "member", "level", "until"})
 
@@ -193,11 +199,18 @@ def test_notices_content_free() -> None:
     ends_at = timezone.now() + timedelta(days=2)
     grant = _piet_gives_hans(o, ends_at=ends_at)
     jobs.record_ended_grants(0)
+    # A restore pauses it (review of PR #130, minor 1): the pause's notices are checked too.
+    with as_actor(o.workspace, SYSTEM):
+        PostGrant.objects.filter(id=grant.id).update(
+            suspended_at=timezone.now(), suspended_reason="restore", suspension_recorded=False
+        )
+    jobs.record_ended_grants(0)
     _end(o, grant, o.admin)
     notices = list(AccountNotice.objects.filter(code__in=GRANT_NOTICES))
     assert {n.code for n in notices} == {
         "post_grant_received",
         "post_grant_ending",
+        "post_grant_suspended",
         "post_grant_ended",
     }
     with as_actor(o.workspace, SYSTEM):
@@ -224,3 +237,21 @@ def test_notice_only_in_its_workspace() -> None:
     for notice in notices:
         assert notice.workspace_id == o.workspace.id
         assert notice.workspace_id != other.id
+
+
+def test_the_person_side_is_read_from_the_key_not_from_an_empty_name() -> None:
+    """Review of PR #130, minor 3: a member without a person and without an account name
+    leaves `member` empty; the person's own notice still reads as the person's."""
+    o = office()
+    for code in ("post_grant_suspended", "post_grant_ended", "post_grant_ending"):
+        notify(
+            o.plain,
+            code,
+            actor_name="",
+            values={"member": "", "level": "see", "until": ""},
+            workspace_id=o.workspace.id,
+        )
+    for notice in _notices(o.plain):
+        text = notice_message(notice)
+        assert "je post" in text, (notice.code, text)
+        assert "de post van" not in text, (notice.code, text)

@@ -148,6 +148,9 @@ function grantHandlers(grants: Grant[] = [given, received, others]) {
   ];
 }
 
+const STOPPED_AFTER_BACKUP =
+  "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen.";
+
 describe("Toegang tot je post", () => {
   it("lists the access Anna gave, with Wijzigen and Stoppen", async () => {
     server.use(...grantHandlers());
@@ -233,6 +236,8 @@ describe("Toegang tot je post", () => {
     expect(
       within(dialog).getByText("Er is een back-up teruggezet. Daarom ziet Anne je post nu niet."),
     ).toBeInTheDocument();
+    // B13: the one question a restore depends on, before anything is lifted.
+    expect(within(dialog).getByText(STOPPED_AFTER_BACKUP)).toBeInTheDocument();
     await u.click(within(dialog).getByRole("button", { name: "Verder" }));
     // The preview first, nothing saved yet.
     expect(
@@ -255,6 +260,49 @@ describe("Toegang tot je post", () => {
       confirmed: true,
       preview_token: "token-1",
     });
+  });
+
+  it("Wijzigen on a paused grant asks the restore question, says weer", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.patch(`${base}/post-grants/:grantId`, async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({ ...given, suspended: false });
+      }),
+      http.post(`${base}/post-grants/preview`, () =>
+        HttpResponse.json({
+          categories: [`person:${annaPerson.id}`],
+          letter_count: 3,
+          private_count: 0,
+          preview_token: "token-1",
+        }),
+      ),
+      ...grantHandlers([{ ...given, suspended: true }]),
+    );
+    const u = userEvent.setup();
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    await u.click(within(block).getByRole("button", { name: "Wijzigen" }));
+    const dialog = await screen.findByRole("dialog", { name: "Toegang van Anne wijzigen" });
+    expect(
+      within(dialog).getByText("Er is een back-up teruggezet. Daarom ziet Anne je post nu niet."),
+    ).toBeInTheDocument();
+    expect(within(dialog).getByText(STOPPED_AFTER_BACKUP)).toBeInTheDocument();
+    // A shorter end too: a paused grant always comes back, so the preview comes first.
+    fireEvent.change(within(dialog).getByLabelText("Tot en met"), {
+      target: { value: "2026-12-20" },
+    });
+    await u.click(within(dialog).getByRole("button", { name: "Verder" }));
+    expect(
+      await within(dialog).findByText("Anne kan je post dan weer bekijken. Klopt dat?"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).queryByText("Anne kan je post dan langer bekijken. Klopt dat?"),
+    ).toBeNull();
+    expect(bodies).toEqual([]);
+    await u.click(within(dialog).getByRole("button", { name: "Bevestigen" }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ confirmed: true, preview_token: "token-1" });
   });
 
   it("only a paused grant offers Opnieuw bevestigen", async () => {

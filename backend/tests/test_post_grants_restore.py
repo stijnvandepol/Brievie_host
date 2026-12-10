@@ -25,9 +25,17 @@ from apps.people.models import PostGrant
 from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Membership
-from tests.post_grants_support import end_raw, grant_raw, piet_gives_hans, suspend_raw
+from tests.post_grants_support import (
+    end_raw,
+    expire_raw,
+    grant_raw,
+    piet_gives_hans,
+    suspend_raw,
+)
 from tests.test_post_grants_service import _change, _piet_gives_hans
 from tests.visibility_support import Office, as_actor, office
+
+STOPPED_AFTER_BACKUP = "Had je die toegang gestopt nadat de back-up gemaakt was?"
 
 
 def _stored(o: Office, grant: PostGrant) -> PostGrant:
@@ -126,6 +134,24 @@ def test_dump_without_postgrant_table_restores(owner_conninfo: str) -> None:
         assert suspend_restored_grants(conn) == 1
 
 
+@pytest.mark.django_db(transaction=True)
+def test_a_second_restore_pauses_and_tells_nothing_again(owner_conninfo: str) -> None:
+    """Review of PR #130, minor 4: a grant already paused (and recorded) keeps its pause
+    as it is, so the books and the notices are written once."""
+    o = office()
+    grant = piet_gives_hans(o)
+    close_interrupted_runs(owner_conninfo)
+    jobs.record_ended_grants(0)
+    first = _stored(o, grant).suspended_at
+    with psycopg.connect(owner_conninfo) as conn:
+        assert suspend_restored_grants(conn) == 0
+    jobs.record_ended_grants(0)
+    stored = _stored(o, grant)
+    assert (stored.suspended_at, stored.suspension_recorded) == (first, True)
+    assert len(_paused_rows(o)) == 1
+    assert AccountNotice.objects.filter(code="post_grant_suspended").count() == 2
+
+
 # --- the books afterwards (the job) -----------------------------------------------------
 
 
@@ -159,6 +185,8 @@ def test_job_records_suspension_once() -> None:
     assert to_piet.values == {"member": "Hans", "level": "see", "until": ""}
     assert "Piet" in notice_message(to_hans)
     assert "Hans" in notice_message(to_piet)
+    # B13 (review of PR #130, I1): the person is asked first whether they had stopped it.
+    assert STOPPED_AFTER_BACKUP in notice_message(to_piet)
 
 
 def test_nightly_check_records_suspension_too() -> None:
@@ -203,6 +231,30 @@ def test_ending_a_paused_grant_before_the_job_keeps_the_pause_in_the_books() -> 
             .values_list("code", flat=True)
         )
     assert codes == ["post_grant_suspended", "post_grant_ended"]
+
+
+def test_a_failing_pause_books_do_not_hold_up_the_ends(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Review of PR #130, minor 5: the quarter-hour job and the nightly check record the
+    ends whatever the pause's books do; the failure is raised afterwards."""
+    o = office()
+    grant = piet_gives_hans(o, ends_at=timezone.now() + timedelta(days=3))
+    expire_raw(o, grant)
+
+    def broken() -> int:
+        raise RuntimeError("the pause's books failed")
+
+    monkeypatch.setattr(post_grants, "record_suspended", broken)
+    with pytest.raises(RuntimeError):
+        jobs.record_ended_grants(0)
+    assert _stored(o, grant).end_reason == PostGrant.EndReason.EXPIRED
+
+    other = piet_gives_hans(o, ends_at=timezone.now() + timedelta(days=3))
+    expire_raw(o, other)
+    with pytest.raises(RuntimeError):
+        document_jobs.verify_visibility_job(0)
+    assert _stored(o, other).end_reason == PostGrant.EndReason.EXPIRED
 
 
 # --- renewing (P8) ----------------------------------------------------------------------
@@ -254,6 +306,28 @@ def test_renew_needs_preview_and_restores_sight() -> None:
     assert AccountNotice.objects.filter(user=o.hr, code="post_grant_received").count() == 1
     jobs.record_ended_grants(0)
     assert len(_paused_rows(o)) == 1
+
+
+def test_a_confirmed_shorter_end_of_a_paused_grant_also_brings_it_back() -> None:
+    """Decided (review of PR #130, I1): any confirmed change of a paused grant brings it
+    back, a shorter end too; it always needs the preview, and the web asks the restore
+    question first on both ways in."""
+    o = office()
+    grant = _piet_gives_hans(o, ends_at=timezone.now() + timedelta(days=30))
+    _restored(o, grant)
+    shorter = timezone.now() + timedelta(days=5)
+    with pytest.raises(ApiError) as caught:
+        _change(o, grant, ends_at=shorter)
+    assert (caught.value.status, caught.value.code) == (409, "confirmation_required")
+    with as_actor(o.workspace, o.plain.id):
+        found = post_grants.find(o.workspace, grant.id)
+        token = post_grants.preview_change(
+            found, level="see", ends_at=shorter, actor=AuditActor.for_user(o.plain)
+        ).token
+    _change(o, grant, ends_at=shorter, confirmed=True, token=token)
+    stored = _stored(o, grant)
+    assert stored.suspended_at is None
+    assert "own_piet" in o.visible(o.hr.id)
 
 
 def test_only_the_person_renews() -> None:
