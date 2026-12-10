@@ -96,6 +96,16 @@ async function openDialog() {
 }
 
 describe("Iemand toegang geven", () => {
+  it("Meekijken is open again once Vervanger is unticked", async () => {
+    server.use(...handlers("business"));
+    const { u, dialog } = await openDialog();
+    await u.click(within(dialog).getByRole("checkbox", { name: /Vervanger/ }));
+    const see = within(dialog).getByRole("radio", { name: "Meekijken" });
+    expect(see).toBeEnabled();
+    await u.click(see);
+    expect(see).toBeChecked();
+  });
+
   it("Thuis starts as Meekijken without an end, and the button says what happens", async () => {
     const previews: Record<string, unknown>[] = [];
     const created: Record<string, unknown>[] = [];
@@ -156,6 +166,8 @@ describe("Iemand toegang geven", () => {
     const { u, dialog } = await openDialog();
     expect(within(dialog).getByRole("checkbox", { name: /Vervanger/ })).toBeChecked();
     expect(within(dialog).getByRole("radio", { name: "Helpen" })).toBeChecked();
+    // A vervanger helps: Meekijken comes back only without Vervanger.
+    expect(within(dialog).getByRole("radio", { name: "Meekijken" })).toBeDisabled();
     expect(within(dialog).queryByRole("checkbox", { name: "Geen einddatum" })).toBeNull();
     const day = dayFromNow(14);
     expect(within(dialog).getByLabelText("Tot en met")).toHaveValue(day);

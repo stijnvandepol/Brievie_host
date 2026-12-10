@@ -1,0 +1,330 @@
+"""The side doors of helpen (review of PR #128): what a `handle` grant opens must not be
+passed on, made final or kept by another way in than the never-actions themselves.
+
+I1: a helper's confirm leaves addressee proposals open and the autopilot's addressee picks
+undoable. I2: a helper who scanned the letter gets no scanner's rights back (no reopen
+that restores them, no share, no reader row when the letter becomes private). M1: a
+vervanger helps. M4: "namens" only where the grant alone opens the letter. M9: a letter a
+rule makes private in a helper's confirm is left for the person, with a clear answer.
+"""
+
+from datetime import timedelta
+from typing import TYPE_CHECKING
+
+import pytest
+from django.test import Client
+from django.utils import timezone
+
+from apps.accounts.models import User
+from apps.audit.services import AuditActor
+from apps.common.errors import ApiError
+from apps.documents import visibility
+from apps.documents.models import (
+    Document,
+    DocumentAddressee,
+    DocumentReader,
+    DocumentShare,
+    DocumentSuggestion,
+)
+from apps.people import post_grants
+from apps.people.models import PostGrant
+from apps.workspaces.context import SYSTEM
+from tests.post_grants_support import expire_raw, grant_raw
+from tests.rules_support import make_rule, sender_contains
+from tests.visibility_support import Office, as_actor, office
+
+if TYPE_CHECKING:
+    from tests.helpers import Response
+
+JSON = "application/json"
+
+
+def _client(user: User) -> Client:
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+def _code(response: "Response") -> tuple[int, str]:
+    body = response.json() if response.content else {}
+    return response.status_code, str(body.get("code", "")) if isinstance(body, dict) else ""
+
+
+def _hans_helps(o: Office) -> PostGrant:
+    return grant_raw(
+        o,
+        person=o.persons["Piet"],
+        grantee=o.hr,
+        level=PostGrant.Level.HANDLE,
+        ends_at=timezone.now() + timedelta(days=14),
+    )
+
+
+def _url(o: Office, letter: Document, tail: str = "") -> str:
+    return f"/api/v1/workspaces/{o.workspace.id}/documents/{letter.id}{tail}"
+
+
+def _confirm(o: Office, letter: Document, user: User, **extra: object) -> "Response":
+    body: dict[str, object] = {
+        "sender": "Gemeente",
+        "document_type": "",
+        "summary": "",
+        "summary_by_ai": False,
+        "tasks": [],
+        **extra,
+    }
+    return _client(user).post(_url(o, letter, "/confirm"), body, content_type=JSON)
+
+
+def _nothing_kept_by_hans(o: Office, letter: Document) -> None:
+    with as_actor(o.workspace, SYSTEM):
+        assert not DocumentShare.objects.filter(document=letter, user=o.hr).exists()
+        assert not DocumentReader.objects.filter(document=letter, user=o.hr).exists()
+
+
+# --- I1 ------------------------------------------------------------------------------
+
+
+def _automatic_piet_and_a_proposal_for_jan(o: Office) -> tuple[Document, DocumentSuggestion]:
+    letter = o.letters["own_piet"]
+    with as_actor(o.workspace, SYSTEM):
+        Document.objects.filter(id=letter.id).update(status=Document.Status.NEEDS_REVIEW)
+        DocumentAddressee.objects.filter(document=letter).update(automatic=True)
+        proposal = DocumentSuggestion.objects.create(
+            workspace=o.workspace,
+            document=letter,
+            action=DocumentSuggestion.Action.ADD_ADDRESSEE,
+            person=o.persons["Jan"],
+            origin="ai",
+            confidence="0.700",
+        )
+    return letter, proposal
+
+
+def test_helper_confirm_leaves_addressee_proposals_and_automatic_picks() -> None:
+    o = office()
+    _hans_helps(o)
+    letter, proposal = _automatic_piet_and_a_proposal_for_jan(o)
+    response = _confirm(
+        o,
+        letter,
+        o.hr,
+        sets_organisation=True,
+        label_ids=[],
+        addressee_ids=[str(o.persons["Piet"].id)],
+    )
+    assert response.status_code == 200, response.content
+    with as_actor(o.workspace, SYSTEM):
+        assert Document.objects.get(id=letter.id).status == Document.Status.DONE
+        proposal.refresh_from_db()
+        assert proposal.state == DocumentSuggestion.State.OPEN
+        link = DocumentAddressee.objects.get(document=letter, person=o.persons["Piet"])
+        assert link.automatic
+        assert Document.objects.get(id=letter.id).has_automatic_link
+
+
+def test_the_persons_own_confirm_still_settles_the_addressees() -> None:
+    """Unchanged for everyone else: Piet's own confirm says no to the open proposal and
+    makes the pick his."""
+    o = office()
+    _hans_helps(o)
+    letter, proposal = _automatic_piet_and_a_proposal_for_jan(o)
+    response = _confirm(
+        o,
+        letter,
+        o.plain,
+        sets_organisation=True,
+        label_ids=[],
+        addressee_ids=[str(o.persons["Piet"].id)],
+    )
+    assert response.status_code == 200, response.content
+    with as_actor(o.workspace, SYSTEM):
+        proposal.refresh_from_db()
+        assert proposal.state == DocumentSuggestion.State.DISMISSED
+        link = DocumentAddressee.objects.get(document=letter, person=o.persons["Piet"])
+        assert not link.automatic
+
+
+# --- I2 ------------------------------------------------------------------------------
+
+
+def _hans_scanned_and_the_autopilot_confirmed(o: Office) -> Document:
+    letter = o.letters["own_piet"]
+    with as_actor(o.workspace, SYSTEM):
+        Document.objects.filter(id=letter.id).update(
+            scanned_by=o.hr, confirmed_by_ai=True, confirmed_at=timezone.now()
+        )
+    return letter
+
+
+def test_helper_scan_autopilot_reopen_share_chain_ends_with_the_grant() -> None:
+    """Scan as vervanger, the autopilot confirms, then: no reopen that gives the scanner
+    back, no share, no addressees, no trash, nothing kept; the end closes it."""
+    o = office()
+    grant = _hans_helps(o)
+    letter = _hans_scanned_and_the_autopilot_confirmed(o)
+    hans = _client(o.hr)
+    reopened = hans.post(_url(o, letter, "/reopen"))
+    assert _code(reopened) == (403, "grant_not_allowed"), reopened.content
+    with as_actor(o.workspace, SYSTEM):
+        assert Document.objects.get(id=letter.id).status == Document.Status.DONE
+    shared = hans.put(
+        _url(o, letter, "/visibility"),
+        {"visibility": "workspace", "shared_user_ids": [str(o.hr.id)]},
+        content_type=JSON,
+    )
+    assert _code(shared) == (403, "grant_not_allowed"), shared.content
+    addressees = hans.put(
+        _url(o, letter, "/addressees"),
+        {"person_ids": [str(o.persons["Hans"].id)]},
+        content_type=JSON,
+    )
+    assert _code(addressees) == (403, "grant_not_allowed"), addressees.content
+    trashed = hans.post(_url(o, letter, "/trash"), {}, content_type=JSON)
+    assert _code(trashed) == (403, "grant_not_allowed"), trashed.content
+    _nothing_kept_by_hans(o, letter)
+    expire_raw(o, grant)
+    assert "own_piet" not in o.visible(o.hr.id)
+
+
+def test_a_helper_who_scanned_a_letter_back_in_review_has_no_scanner_rights() -> None:
+    """Back in review (the person reopened it), the helper who scanned it is still only a
+    helper: the never-actions answer 403 and nothing is kept."""
+    o = office()
+    _hans_helps(o)
+    letter = _hans_scanned_and_the_autopilot_confirmed(o)
+    with as_actor(o.workspace, SYSTEM):
+        Document.objects.filter(id=letter.id).update(status=Document.Status.NEEDS_REVIEW)
+    with as_actor(o.workspace, o.hr.id):
+        assert visibility.only_through_grant(Document.objects.get(id=letter.id))
+    shared = _client(o.hr).put(
+        _url(o, letter, "/visibility"),
+        {"visibility": "restricted", "shared_user_ids": [str(o.hr.id)]},
+        content_type=JSON,
+    )
+    assert _code(shared) == (403, "grant_not_allowed"), shared.content
+    _nothing_kept_by_hans(o, letter)
+
+
+def test_the_person_making_it_private_keeps_no_helper_scanner() -> None:
+    o = office()
+    grant = _hans_helps(o)
+    letter = _hans_scanned_and_the_autopilot_confirmed(o)
+    response = _client(o.plain).put(
+        _url(o, letter, "/visibility"),
+        {"visibility": "restricted", "shared_user_ids": []},
+        content_type=JSON,
+    )
+    assert response.status_code == 200, response.content
+    _nothing_kept_by_hans(o, letter)
+    assert "own_piet" not in o.visible(o.hr.id)
+    expire_raw(o, grant)
+    assert "own_piet" not in o.visible(o.hr.id)
+
+
+def test_a_done_letter_made_private_opens_to_no_former_scanner() -> None:
+    """Scanning gives sight while the letter is in review only; once done, making it
+    private does not make its former scanner a reader (also without a grant)."""
+    o = office()
+    letter = o.letters["own_piet"]
+    with as_actor(o.workspace, SYSTEM):
+        Document.objects.filter(id=letter.id).update(scanned_by=o.sorter)
+    with as_actor(o.workspace, o.plain.id):
+        document = Document.objects.get(id=letter.id)
+        visibility.make_private(document, actor=AuditActor.system(), origin="rule")
+    with as_actor(o.workspace, SYSTEM):
+        assert not DocumentReader.objects.filter(document=letter, user=o.sorter).exists()
+
+
+# --- M1 ------------------------------------------------------------------------------
+
+
+def test_a_substitute_helps() -> None:
+    o = office()
+    ends_at = timezone.now() + timedelta(days=14)
+    actor = AuditActor.for_user(o.plain)
+    with as_actor(o.workspace, o.plain.id), pytest.raises(ApiError) as caught:
+        post_grants.preview(
+            workspace=o.workspace,
+            person=o.persons["Piet"],
+            grantee=o.hr,
+            level=PostGrant.Level.SEE,
+            ends_at=ends_at,
+            includes_private=False,
+            actor=actor,
+            preset=PostGrant.Preset.SUBSTITUTE,
+        )
+    assert (caught.value.status, caught.value.code) == (422, "validation_error")
+    grant = grant_raw(
+        o,
+        person=o.persons["Piet"],
+        grantee=o.hr,
+        level=PostGrant.Level.HANDLE,
+        ends_at=ends_at,
+    )
+    with as_actor(o.workspace, SYSTEM):
+        PostGrant.objects.filter(id=grant.id).update(preset=PostGrant.Preset.SUBSTITUTE)
+        grant.refresh_from_db()
+    with as_actor(o.workspace, o.plain.id), pytest.raises(ApiError) as lowered:
+        post_grants.change(
+            grant,
+            level=PostGrant.Level.SEE,
+            ends_at=grant.ends_at,
+            confirmed=False,
+            preview_token="",
+            actor=actor,
+        )
+    assert (lowered.value.status, lowered.value.code) == (422, "validation_error")
+    with as_actor(o.workspace, SYSTEM):
+        assert PostGrant.objects.get(id=grant.id).level == PostGrant.Level.HANDLE
+
+
+# --- M4 ------------------------------------------------------------------------------
+
+
+def test_namens_only_where_the_grant_alone_opens_the_letter() -> None:
+    """A private letter Hans reads through a share, on Piet who gave him a grant: his line
+    is his own, never "namens Piet"."""
+    o = office()
+    _hans_helps(o)
+    letter = o.letters["own_piet"]
+    with as_actor(o.workspace, SYSTEM):
+        DocumentShare.objects.create(workspace=o.workspace, document=letter, user=o.hr)
+    with as_actor(o.workspace, o.plain.id):
+        visibility.make_private(
+            Document.objects.get(id=letter.id), actor=AuditActor.system(), origin="rule"
+        )
+    with as_actor(o.workspace, SYSTEM):
+        document = Document.objects.get(id=letter.id)
+        assert document.visibility == Document.Visibility.RESTRICTED
+    with as_actor(o.workspace, o.hr.id):
+        assert visibility.opened_by_grant(document, o.hr.id) is None
+
+
+# --- M9 ------------------------------------------------------------------------------
+
+
+def test_a_helpers_confirm_of_a_letter_a_rule_makes_private_is_left_for_the_person() -> None:
+    o = office()
+    _hans_helps(o)
+    make_rule(
+        o.workspace,
+        sender_contains("Gemeente"),
+        actions=[("make_private", None, None)],
+        mode="auto",
+    )
+    letter = o.letters["own_piet"]
+    with as_actor(o.workspace, SYSTEM):
+        Document.objects.filter(id=letter.id).update(status=Document.Status.NEEDS_REVIEW)
+    response = _confirm(o, letter, o.hr)
+    assert _code(response) == (409, "grant_letter_private"), response.content
+    with as_actor(o.workspace, SYSTEM):
+        stored = Document.objects.get(id=letter.id)
+        assert stored.status == Document.Status.NEEDS_REVIEW
+        assert stored.visibility == Document.Visibility.WORKSPACE
+    _nothing_kept_by_hans(o, letter)
+    # Piet confirms it himself: it becomes private and stays his.
+    mine = _confirm(o, letter, o.plain)
+    assert mine.status_code == 200, mine.content
+    with as_actor(o.workspace, SYSTEM):
+        assert Document.objects.get(id=letter.id).visibility == Document.Visibility.RESTRICTED
