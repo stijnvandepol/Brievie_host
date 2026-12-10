@@ -3809,6 +3809,14 @@ msgstr "Emergency access is off."
 msgid "Wie de server zelf beheert, kan technisch bij alle gegevens. Dat is %(names)s."
 msgstr "Whoever manages the server itself can technically reach all data. That is %(names)s."
 
+#: apps/workspaces/services.py
+msgid "Gebruik in de naam geen onzichtbare tekens en geen nieuwe regel."
+msgstr "Do not use invisible characters or a new line in the name."
+
+#: apps/workspaces/services.py
+msgid "Je hebt al een werkruimte met deze naam. Kies een andere naam."
+msgstr "You already have a workspace with this name. Choose another name."
+
 #: apps/workspaces/settings_service.py
 msgid "Dit kan alleen in een organisatie."
 msgstr "This is only possible in an organisation."

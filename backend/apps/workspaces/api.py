@@ -55,6 +55,9 @@ OPTIONAL_RENEW_BODY: RenewInvitationIn = ninja_params.Body(default=None)
 INVITATION_LINKS = CallerThrottle("invitation_link", "30/10m", per_path=False)
 # Opening and accepting share one count per client address.
 INVITATION_TRIES = ClientAddressThrottle("invitation", "20/10m")
+# A script loop or a stuck retry cannot fill the switcher: each workspace brings a key, a
+# person and the whole start set.
+WORKSPACES_MADE = CallerThrottle("workspace_create", "10/h", per_path=False)
 DEAD_LINK = (
     " 400 invitation_invalid for an unknown, used, expired or revoked link, or one whose"
     " maker is no admin of the workspace any more (one sentence for all)."
@@ -73,14 +76,24 @@ def list_workspaces(request: HttpRequest) -> list[WorkspaceOut]:
 
 @router.post(
     "/workspaces",
-    response={201: WorkspaceOut, **SESSION_WRITE_ERRORS, **BODY_ERRORS},
+    response={
+        201: WorkspaceOut,
+        409: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
     auth=session_auth,
+    throttle=WORKSPACES_MADE,
     description=WEB_SESSION_ONLY
     + " For server admins only: another account answers 403 forbidden. Makes a workspace"
     " with the values of its kind (home: Thuis, business: Organisatie), its own data key and"
     " the start set of labels; the caller becomes its admin. With two-step verification on,"
     " only a session that passed the code (403 second_factor_session_required). A blank"
-    " name answers 422. Written to the server log as workspace_created.",
+    " name, or one with a new line or an invisible character, answers 422; runs of spaces"
+    " become one. 409 workspace_name_taken when the caller already belongs to a workspace"
+    " of that name (any capitals). At most 10 per caller per hour (429 too_many_attempts)."
+    " Written to the server log as workspace_created.",
     operation_id="createWorkspace",
 )
 def create_workspace(request: HttpRequest, payload: WorkspaceIn) -> Status[WorkspaceOut]:

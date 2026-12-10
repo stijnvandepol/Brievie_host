@@ -1,3 +1,4 @@
+import unicodedata
 from collections.abc import Sequence
 from uuid import UUID
 
@@ -67,6 +68,26 @@ def create_workspace_without_admin(*, name: str, kind: str) -> Workspace:
     return workspace
 
 
+# Control characters (new lines, tabs), format characters (zero-width, bidi controls, a
+# byte-order mark) and the line and paragraph separators: they make a name look empty,
+# reordered or split in the switcher, the log and an invitation.
+_INVISIBLE_CATEGORIES = frozenset({"Cc", "Cf", "Zl", "Zp"})
+
+
+def clean_workspace_name(name: str) -> str:
+    """A workspace name as typed in the web: no invisible character and no new line
+    (422), runs of spaces as one space, not blank (422)."""
+    if any(unicodedata.category(char) in _INVISIBLE_CATEGORIES for char in name):
+        raise ValidationError(
+            _("Gebruik in de naam geen onzichtbare tekens en geen nieuwe regel."),
+            code="invalid",
+        )
+    cleaned = " ".join(name.split())
+    if not cleaned:
+        raise ValidationError(_("Geef de werkruimte een naam."), code="required")
+    return cleaned
+
+
 def create_workspace_as_server_admin(request: HttpRequest, *, name: str, kind: str) -> Membership:
     """`createWorkspace` (spec 2026-12-09 S 14 item 1, B12): the caller, a server admin,
     makes a workspace with the kind's values, its key and the start set, as setup and
@@ -86,13 +107,19 @@ def create_workspace_as_server_admin(request: HttpRequest, *, name: str, kind: s
             "second_factor_session_required",
             _("Log opnieuw in met je code om dit te doen."),
         )
-    name = name.strip()
-    if not name:
-        raise ValidationError(_("Geef de werkruimte een naam."), code="required")
+    name = clean_workspace_name(name)
     with transaction.atomic():
         admin = next((a for a in lock_active_server_admins() if a.id == caller.id), None)
         if admin is None:
             raise ApiError(403, "forbidden", _("Alleen een serverbeheerder mag dit doen."))
+        # A retry after a time-out makes no second "Werk": the lock above runs two calls
+        # of the same admin one after the other, so the second sees the first's workspace.
+        if Workspace.objects.filter(memberships__user=admin, name__iexact=name).exists():
+            raise ApiError(
+                409,
+                "workspace_name_taken",
+                _("Je hebt al een werkruimte met deze naam. Kies een andere naam."),
+            )
         workspace = create_workspace(name=name, kind=kind, admin=admin)
         record(
             AuditCode.WORKSPACE_CREATED,

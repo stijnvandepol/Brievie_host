@@ -823,7 +823,7 @@ export interface paths {
         put?: never;
         /**
          * Create Workspace
-         * @description Web session only: a bearer token answers 401 not_authenticated. For server admins only: another account answers 403 forbidden. Makes a workspace with the values of its kind (home: Thuis, business: Organisatie), its own data key and the start set of labels; the caller becomes its admin. With two-step verification on, only a session that passed the code (403 second_factor_session_required). A blank name answers 422. Written to the server log as workspace_created.
+         * @description Web session only: a bearer token answers 401 not_authenticated. For server admins only: another account answers 403 forbidden. Makes a workspace with the values of its kind (home: Thuis, business: Organisatie), its own data key and the start set of labels; the caller becomes its admin. With two-step verification on, only a session that passed the code (403 second_factor_session_required). A blank name, or one with a new line or an invisible character, answers 422; runs of spaces become one. 409 workspace_name_taken when the caller already belongs to a workspace of that name (any capitals). At most 10 per caller per hour (429 too_many_attempts). Written to the server log as workspace_created.
          */
         post: operations["createWorkspace"];
         delete?: never;
@@ -9479,6 +9479,15 @@ export interface operations {
                     "application/json": components["schemas"]["ErrorOut"];
                 };
             };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
             /** @description Content Too Large */
             413: {
                 headers: {
@@ -9499,6 +9508,15 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

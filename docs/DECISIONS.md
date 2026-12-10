@@ -5360,3 +5360,19 @@ No new runtime dependency.
   scheiden binnen je organisatie? Maak afdelingen." above the form, reuses the setup's two
   kind cards and name field, and after creating refreshes the workspace list before it opens
   the new workspace's Mijn post, so the switcher shows it at once.
+- **After the review of PR #132.**
+  - *Throttle:* `createWorkspace` allows 10 per caller per hour (`CallerThrottle`
+    `workspace_create`, `10/h`, one count per caller). The 11th gets 429 `too_many_attempts`.
+    Each workspace brings a key, a person and the whole start set, so a script loop or a stuck
+    retry must not fill the switcher. Ten an hour is far above what a server admin needs.
+  - *Name:* `services.clean_workspace_name` refuses every control, format, line-separator and
+    paragraph-separator character (Unicode Cc, Cf, Zl, Zp: new lines, tabs, zero-width, bidi
+    controls, a byte-order mark) with 422 "Gebruik in de naam geen onzichtbare tekens en geen
+    nieuwe regel." It turns runs of spaces (also a no-break space) into one. Emoji built
+    with a zero-width joiner are refused too; plain emoji and accents stay. Only the web
+    path checks this. Setup and `manage.py create_workspace` keep `strip()`, unchanged.
+  - *Same name twice:* 409 `workspace_name_taken` when the caller already belongs to a
+    workspace of that name (any capitals, after cleaning). The check runs under
+    `lock_active_server_admins`, so two calls of the same admin (a retry after a time-out)
+    run one after the other and the second sees the first. Another admin may use the same
+    name: the switcher only shows a member's own workspaces.
