@@ -233,14 +233,21 @@ def test_the_version_is_pinned_in_every_call() -> None:
 
 
 def test_a_checksum_finds_a_document_paperless_holds() -> None:
-    fake = FakePaperless(checksums={"0" * 32: 12})
-    assert paperless_api.find_document(client(fake), "0" * 32) == Found(12)
-    assert paperless_api.find_document(client(fake), "1" * 32) == Found()
+    fake = FakePaperless(checksums={"0" * 64: 12})
+    assert paperless_api.find_document(client(fake), "0" * 64) == Found(12)
+    assert paperless_api.find_document(client(fake), "1" * 64) == Found()
+
+
+def test_a_filter_paperless_ignores_finds_nothing() -> None:
+    """Were `checksum__iexact` ignored, every document would come back: the metadata says no."""
+    fake = FakePaperless(checksums={"2" * 64: 5}, ignore_checksum_filter=True)
+    assert paperless_api.find_document(client(fake), "3" * 64) == Found()
+    assert fake.calls[-1].path.endswith("/api/documents/5/metadata/")
 
 
 def test_only_well_formed_ids_reach_a_url() -> None:
     fake = FakePaperless()
-    with pytest.raises(ValueError, match="MD5"):
+    with pytest.raises(ValueError, match="SHA-256"):
         paperless_api.find_document(client(fake), "../../x")
     with pytest.raises(ValueError, match="task"):
         paperless_api.task_state(client(fake), "1&x=2")

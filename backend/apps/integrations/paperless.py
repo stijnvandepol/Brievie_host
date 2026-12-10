@@ -22,8 +22,9 @@ as correspondent; the type in Dutch; the labels and the tag "brievie" as tags. N
 summary, the text, the tasks or the persons. The file is read through the same seams as a
 download (`intake.services.read_original`, `documents.services.read_page`), as the member.
 
-The receiver's own dedupe: Paperless refuses a file it already holds. Before handing the
-file over, Brievie asks for a document with the file's checksum; one that is there already
+The receiver's own dedupe: Paperless 3.5.1 keeps a second copy of a file posted twice (the
+CI proof), so before handing the file over Brievie asks for a document with the file's
+SHA-256 (Paperless's `checksum`) and checks its metadata; one that is there already
 (an earlier attempt cut off mid-call, or the same file sent by hand) is taken as the
 document this delivery became, so a retry never makes a second one.
 
@@ -265,8 +266,8 @@ def send(
             return Outcome(found.code)
         if found.id is not None and found.id not in tags:
             tags.append(found.id)
-    md5 = hashlib.md5(letter.data, usedforsecurity=False).hexdigest()
-    there = paperless_api.find_document(client, md5)
+    checksum = hashlib.sha256(letter.data).hexdigest()
+    there = paperless_api.find_document(client, checksum)
     if there.code:
         return Outcome(there.code)
     if there.id is not None:

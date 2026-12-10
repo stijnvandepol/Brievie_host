@@ -23,7 +23,7 @@ class Seen:
 
 @dataclass
 class FakePaperless:
-    """Names by kind (`{"tags": {"Belasting": 3}}`), documents by MD5, and the answers to
+    """Names by kind (`{"tags": {"Belasting": 3}}`), documents by SHA-256, and the answers to
     change: `refuse` a path prefix with a status; `before` runs a hook before a call to a
     path prefix (a change made "at the same time")."""
 
@@ -31,6 +31,8 @@ class FakePaperless:
         default_factory=lambda: {"correspondents": {}, "document_types": {}, "tags": {}}
     )
     checksums: dict[str, int] = field(default_factory=dict)
+    # As a Paperless that does not know the checksum filter: every document answers.
+    ignore_checksum_filter: bool = False
     refuse: dict[str, int] = field(default_factory=dict)
     before: dict[str, Callable[[], object]] = field(default_factory=dict)
     task_answer: object = field(default_factory=lambda: TASK_ID)
@@ -60,10 +62,18 @@ class FakePaperless:
         if match:
             return self._names(match.group(1), seen)
         if parts.path.endswith("/api/documents/") and method == "GET":
-            md5 = seen.query.get("checksum__iexact", [""])[0].lower()
-            found = self.checksums.get(md5)
-            rows = [{"id": found}] if found is not None else []
+            wanted = seen.query.get("checksum__iexact", [""])[0].lower()
+            if self.ignore_checksum_filter:
+                rows = [{"id": number} for number in self.checksums.values()]
+            else:
+                found = self.checksums.get(wanted)
+                rows = [{"id": found}] if found is not None else []
             return self._json({"count": len(rows), "results": rows})
+        meta = re.search(r"/api/documents/(\d+)/metadata/$", parts.path)
+        if meta:
+            number = int(meta.group(1))
+            held = [value for value, n in self.checksums.items() if n == number]
+            return self._json({"original_checksum": held[0] if held else ""})
         if parts.path.endswith("/api/documents/post_document/"):
             return self._json(self.task_answer)
         return outbound.Answer("rejected", 404)

@@ -133,7 +133,9 @@ describe("Naar Paperless on the letter page", () => {
     );
     renderApp(path);
     const list = await screen.findByRole("list", { name: "Waar deze brief heen ging" });
-    const lines = within(list).getAllByRole("listitem").map((item) => item.textContent);
+    const lines = within(list)
+      .getAllByRole("listitem")
+      .map((item) => item.textContent);
     expect(lines).toEqual([
       "Archief: In Paperless",
       "Archief: Versturen mislukt: Paperless kon het bestand niet verwerken.",

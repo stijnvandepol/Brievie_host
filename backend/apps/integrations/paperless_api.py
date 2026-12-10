@@ -203,20 +203,30 @@ def find_or_create(client: Client, kind: str, name: str) -> Found:
     return Found(made) if isinstance(made, int) else Found(code=UNEXPECTED)
 
 
-def find_document(client: Client, md5: str) -> Found:
-    """A document Paperless already holds with exactly this file (its MD5 checksum)."""
-    if not re.fullmatch(r"[0-9a-f]{32}", md5):
-        raise ValueError("Not an MD5 checksum.")
-    answer = client.call("GET", f"/api/documents/?checksum__iexact={md5}&fields=id")
+def find_document(client: Client, sha256: str) -> Found:
+    """A document Paperless already holds with exactly this file. Paperless 3.5.1 keeps the
+    original's SHA-256 as `checksum` and filters on `checksum__iexact`; an unknown filter
+    would be ignored (every document answered), so a hit counts only when the document's
+    own `original_checksum` (its metadata) is this one."""
+    if not re.fullmatch(r"[0-9a-f]{64}", sha256):
+        raise ValueError("Not a SHA-256 checksum.")
+    answer = client.call("GET", f"/api/documents/?checksum__iexact={sha256}&fields=id")
     code = _code(answer)
     if code:
         return Found(code=code)
     data = _json(answer)
     if not isinstance(data, dict):
         return Found(code=UNEXPECTED)
-    for row in _rows(data):
+    for row in _rows(data)[:1]:
         found_id = row.get("id")
-        if isinstance(found_id, int):
+        if not isinstance(found_id, int) or isinstance(found_id, bool):
+            continue
+        meta = client.call("GET", f"/api/documents/{found_id}/metadata/")
+        code = _code(meta)
+        if code:
+            return Found(code=code)
+        details = _json(meta)
+        if isinstance(details, dict) and details.get("original_checksum") == sha256:
             return Found(found_id)
     return Found()
 

@@ -166,7 +166,7 @@ def test_a_file_paperless_holds_already_is_not_handed_over_again(
 ) -> None:
     import hashlib
 
-    fake.checksums[hashlib.md5(PDF, usedforsecurity=False).hexdigest()] = 77
+    fake.checksums[hashlib.sha256(PDF).hexdigest()] = 77
     queued = queue(world, box, letter(world.workspace))
     assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "sent"
     assert fake.posted() == []

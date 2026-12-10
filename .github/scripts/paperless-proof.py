@@ -252,9 +252,9 @@ def client_proof(admin: str, limited_password: str, pdf: object) -> None:
             ids = [r.get("id") for r in got.get("results", []) if isinstance(r, dict)] \
                 if isinstance(got, dict) else got  # fmt: skip
             fact(f"lookup_{flt}_{name}", ids)
-    found = api.find_document(brievie, md5)
+    found = api.find_document(brievie, sha256)
     check(found.id == state.document_id, "client: the checksum finds the document")
-    check(api.find_document(brievie, "0" * 32).id is None, "client: another checksum finds none")
+    check(api.find_document(brievie, "0" * 64).id is None, "client: another checksum finds none")
     # The same file again: what Paperless does with it, through the client.
     second = api.post_document(brievie, letter, boundary="brievie-" + uuid.uuid4().hex)
     if isinstance(second, str):

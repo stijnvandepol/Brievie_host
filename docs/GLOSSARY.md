@@ -156,6 +156,9 @@ the translation. Add a line before introducing a new domain term.
 | Koppelingen (pagina) | integrations page (`/w/<id>/instellingen/koppelingen`, `listIntegrations`) |
 | Versturen naar (regelactie) | rule action `send_to` (`integration_id`); history `sent_to` |
 | geheim (van een webhook) | webhook secret (`webhook_secret`, shown once; header `Brievie-Signature`) |
+| Naar Paperless (op de briefpagina) | `sendDocument` (origin `member`, `private_confirmed`); list `listDocumentDeliveries` |
+| API-sleutel (van Paperless) | Paperless token (`IntegrationIn.token`, write-only, sealed; never answered) |
+| Wordt verwerkt in Paperless | a `sent` Paperless delivery whose task is not done (`remote_id` `task:<id>`; done: `doc:<n>`) |
 
 ## English in the interface
 
@@ -190,6 +193,8 @@ the request that creates the workspace and keep that name.
 | Koppeling / Koppelingen | Connection / Connections | Settings page and audit log. "Webhook" stays "webhook". |
 | Versturen naar | Send to | The rule action; history "Rule X sent this letter to Tickets". |
 | Geheim (webhook) | Secret | "You see this secret only once." |
+| Naar Paperless / Opnieuw sturen | To Paperless / Send again | Letter page. "Paperless" and "Paperless-ngx" stay as they are. |
+| API-sleutel van Paperless | Paperless API key | Koppelingen. |
 | Loopt af / Verlopen | Expiring / Expired | |
 | Verloopt (taak) | Expires | The task an end date becomes. |
 | Alles exporteren / Mijn archief exporteren | Export everything / Export my archive | Admin / member. |
