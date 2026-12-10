@@ -705,13 +705,16 @@ class DocumentShare(WorkspaceModel):
     class KeptAs(models.TextChoices):
         """Why `make_private` made the share (re-review 2 of PR #128, I2): "" somebody chose
         it ("Delen met"); `scanner` or `actor` the letter's scanner or the member whose
-        request made it private was kept as a reader. Only a kept share is taken away when a
-        person who once helped its holder is named on the letter."""
+        request made it private was kept as a reader; `admin` an admin reads it because a
+        helper was left out and nobody else could. Only a `scanner` or `actor` share is
+        taken away when a person who once helped its holder is named on the letter."""
 
         # Internal values, never shown: the labels are the names.
         CHOSEN = ""
         SCANNER = "scanner"
         ACTOR = "actor"
+        # Nobody else could read it once a helper was left out: the admins do.
+        ADMIN = "admin"
 
     # Set once, when the share is made; never changed. A database default '' as well.
     kept_as = models.CharField(max_length=20, choices=KeptAs.choices, blank=True, default="")

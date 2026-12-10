@@ -527,7 +527,8 @@ def retry_document_processing(
         " Through someone's grant (helpen) the addressees and privacy stay the person's (403"
         " `grant_not_allowed`), and a letter that becomes private in the confirm (chosen, the"
         " Zorg label or a rule) while it is the person's is left for the person (409"
-        " `grant_letter_private`)."
+        " `grant_letter_private`), unless the caller scanned it: then it is handed over to"
+        " the person (`can_read` false)."
     ),
 )
 def confirm_document(

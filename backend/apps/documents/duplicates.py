@@ -277,14 +277,23 @@ def _unite(keep: Document, other: Document, user: User) -> None:
     have_persons = set(
         DocumentAddressee.objects.filter(document=keep).values_list("person_id", flat=True)
     )
-    for person_link in (
+    to_add = list(
         DocumentAddressee.objects.filter(document=other)
         .exclude(person_id__in=have_persons)
         .select_related("person")
         .order_by("created_at", "id")
-    ):
+    )
+    if to_add:
+        # The hand judged once, on `keep` as it was: the order of the persons does not
+        # change the answer (re-review 3, minor 5).
+        organise.require_own_hand(keep)
+    for person_link in to_add:
         organise.add_addressee(
-            keep, person_link.person, actor=user, origin=DocumentEvent.Origin.MERGE
+            keep,
+            person_link.person,
+            actor=user,
+            origin=DocumentEvent.Origin.MERGE,
+            hand_checked=True,
         )
     have_labels = set(
         DocumentLabel.objects.filter(document=keep).values_list("label_id", flat=True)

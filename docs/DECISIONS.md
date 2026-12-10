@@ -5180,27 +5180,43 @@ No new runtime dependency.
     its persons. The autopilot already did; a rule plans its addressees as proposals once
     it makes a letter private.
   - `only_through_grant` is asked on the letter's links (the column is synced only at the
-    end of an `addressee_scope`), so a helper who confirms the person's letter, also one
-    who sorts the post, is never kept as its confirmer. When the letter becomes the
-    person's and private in the same request (confirm, upload), the answer is 409
-    `grant_letter_private`; a letter that was the person's already keeps 403
-    `grant_not_allowed` for a private-making by hand.
-  - A letter made private before any person is on it (the autopilot's Zorg, a rule, by
-    hand) keeps no scanner who ever got any grant in the workspace, an admin excepted. With
-    nobody to read it, it stays visible (ruling d); the confirm that names its persons
-    then makes it private when the Zorg label is on and its last visibility line says the
-    flip was skipped (never after someone made it visible again). A private rule does so
-    by running again at the confirm.
-  - `DocumentShare.kept_as` says why a share was made: "" chosen ("Delen met"), `scanner`
-    or `actor` kept by `make_private`. When a private letter gets persons (the end of an
-    `addressee_scope`), a kept share goes for someone one of them ever gave a grant and who
-    has no other right (addressee, department, "beheerd door"); of an admin only the
-    scanner's keep, never what she made private herself. A history line without an actor
-    and an audit row say so. When nobody else reads it, the letter stays private on its
-    persons' names (an admin reaches it through emergency access); it never becomes
-    visible by this.
+    end of an `addressee_scope`). Where everyone sees all post (Thuis) nobody is "only
+    through a grant", so `make_private` also treats as a helper a non-admin whom a person
+    on the letter ever gave a grant, unless the letter is on their own person, department
+    or managed person (`visibility.helper_of`; third re-review). A helper never makes the
+    person's letter private by hand (403 `grant_not_allowed`; 409 `grant_letter_private`
+    when the same request made it the person's: a confirm or an upload), and is never
+    kept as its reader when a label, a rule or the confirm's retry makes it private (the
+    flip is the system's; `set_document_visibility` adds back only whom `make_private`
+    kept). The order of the requests does not change the outcome.
+  - **Ruling of the third re-review (replaces "no scanner with any grant on a letter
+    without persons"):** a letter made private before any person is on it keeps its
+    scanner as its reader, also a helper: private stays private, nobody else in the
+    household sees it. The scanner's share goes only when a person who ever gave them a
+    grant is named on the letter.
+  - **The hand-over.** A confirm by the letter's scanner who helped its person, that names
+    the person (or makes the letter private once it is theirs), hands the letter over:
+    the person reads it, the scanner keeps nothing, and the confirm succeeds with
+    `can_read` false; also for an admin who once helped. 409 `grant_letter_private` stays
+    for a helper who is not the scanner.
+  - The confirm that names the persons makes a Zorg letter private when the label is on,
+    care is private, and the last visibility line says the flip was skipped (never after
+    someone made it visible again); it tries only when someone would read it, so a
+    letter on a person without an account gets no repeated `private_skipped` lines.
+  - `DocumentShare.kept_as` says why a share was made: "" chosen ("Delen met"),
+    `scanner` or `actor` kept by `make_private`, `admin` (see below). When a private
+    letter gets persons (the end of an `addressee_scope`), a `scanner` or `actor` share
+    goes for someone one of them ever gave a grant and who has no other right (addressee,
+    department, "beheerd door"); of an admin only the scanner's keep, never what she made
+    private herself. A history line without an actor and an audit row say so. A kept share
+    that somebody else sends again in "Delen met" becomes chosen (one's own does not).
+  - **Never nobody's.** When a helper is left out (or their keep goes) and nobody else
+    would read the letter (a person without an account and no manager; Thuis has emergency
+    access off), the workspace's admins read it (`kept_as=admin` shares). It never becomes
+    visible to the household by this, and never unreadable.
   - `set_addressees` judges the hand once, on the letter as it was, so the order of the
     addressees does not change the answer.
+  - A merge judges the hand once too, before it adds `other`'s persons.
   - A side effect of "any grant ever": someone who once had a grant from a person, also an
     ended `see` grant, can no longer correct or undo the addressees of a letter of that
     person they scanned (403 `grant_not_allowed`); the person or an admin does it.

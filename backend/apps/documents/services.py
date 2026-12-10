@@ -1264,18 +1264,21 @@ def set_document_visibility(
                 )
                 if made == "made_private":
                     # An earlier share not sent again ends here: nobody stays a reader
-                    # silently (security review of PR #40). The scanner and the caller
-                    # keep the shares `make_private` gave them.
-                    keep = set(shared_user_ids) | {user.id}
-                    scanner = document.scanned_by_id
-                    if scanner is not None and not visibility.scanned_as_helper(document, scanner):
-                        keep.add(scanner)
+                    # silently (security review of PR #40). Whoever `make_private` kept
+                    # (the scanner, the caller, the admins) keeps that share, as kept; a
+                    # helper it left out is never added back (re-review 3 of PR #128, I1).
+                    keep = set(shared_user_ids) | visibility.kept_share_ids(document)
                     members = set(
                         Membership.objects.filter(
                             workspace=workspace, user_id__in=keep
                         ).values_list("user_id", flat=True)
                     )
-                    visibility.set_shares(document, user_ids=keep & members, actor=actor)
+                    visibility.set_shares(
+                        document,
+                        user_ids=keep & members,
+                        actor=actor,
+                        chosen_ids=shared_user_ids,
+                    )
             else:
                 visibility.set_shares(document, user_ids=shared_user_ids, actor=actor)
         else:

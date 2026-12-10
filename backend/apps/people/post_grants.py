@@ -890,14 +890,6 @@ def giving_accounts(document: Document, user_id: UUID) -> list[UUID]:
         ]
 
 
-def ever_granted_any(workspace_id: UUID, user_id: UUID) -> bool:
-    """Whether anyone in the workspace ever gave `user_id` a grant, open, paused or ended,
-    as the system. Only to take something away (`visibility.scanned_as_helper` on a letter
-    without persons yet; re-review 2 of PR #128, I2a)."""
-    with system_actor():
-        return PostGrant.objects.filter(workspace_id=workspace_id, grantee_id=user_id).exists()
-
-
 def ever_granted(workspace_id: UUID, user_id: UUID, person_ids: Sequence[UUID]) -> bool:
     """Whether one of `person_ids` gave `user_id` a grant, open, paused or ended, as the
     system. Only to take something away (`visibility.scanned_as_helper`): a scanner who

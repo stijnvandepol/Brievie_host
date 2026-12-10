@@ -32,7 +32,7 @@ from apps.pipeline.validation import dates_in, quote_in_text
 from apps.rules import triggers
 from apps.tasks import letter_sync
 from apps.tasks.models import Task
-from apps.workspaces.context import system_actor
+from apps.workspaces.context import current_actor, system_actor
 from apps.workspaces.locks import lock_own_membership
 from apps.workspaces.models import Workspace
 
@@ -140,7 +140,11 @@ def _store_confirmation(
     # A private letter the confirmer would lose by its addressees is a 409 (PB ruling c);
     # handing over a letter that is not private is allowed (`can_read` false).
     reviewed_as = document.status
-    with visibility.keep_own_access(document), visibility.addressee_scope(document):
+    # The scanner who helped the person hands the letter over (re-review 3 of PR #128).
+    with (
+        visibility.keep_own_access(document, hand_over=True),
+        visibility.addressee_scope(document),
+    ):
         _write_confirmation(document, data, user=user, by_ai=by_ai)
     with system_actor():
         document.status = Document.Status.DONE
@@ -253,10 +257,15 @@ def _care_privacy_now(document: Document) -> None:
             .values_list("kind", flat=True)
             .first()
         )
-    if last == DocumentEvent.Kind.PRIVATE_SKIPPED:
-        visibility.make_private(
-            document, actor=AuditActor.system(), origin=DocumentEvent.Origin.SYSTEM
-        )
+    if last != DocumentEvent.Kind.PRIVATE_SKIPPED:
+        return
+    # Nobody would read it still (a person without an account, no confirmer who may keep
+    # it): no new attempt and no repeated line (re-review 3, minor 3).
+    current = current_actor()
+    confirmer_keeps = isinstance(current, UUID) and not visibility.helper_of(document, current)
+    if not confirmer_keeps and not visibility.desired_readers(document, private=True):
+        return
+    visibility.make_private(document, actor=AuditActor.system(), origin=DocumentEvent.Origin.SYSTEM)
 
 
 def _set_visibility(document: Document, wanted: str, user: User) -> None:

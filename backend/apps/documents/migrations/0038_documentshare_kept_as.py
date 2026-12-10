@@ -20,7 +20,12 @@ class Migration(migrations.Migration):
             name="kept_as",
             field=models.CharField(
                 blank=True,
-                choices=[("", "Chosen"), ("scanner", "Scanner"), ("actor", "Actor")],
+                choices=[
+                    ("", "Chosen"),
+                    ("scanner", "Scanner"),
+                    ("actor", "Actor"),
+                    ("admin", "Admin"),
+                ],
                 default="",
                 max_length=20,
             ),
