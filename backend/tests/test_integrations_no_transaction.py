@@ -107,4 +107,8 @@ def test_two_queuings_at_once_make_one_delivery(monkeypatch: pytest.MonkeyPatch)
     assert sorted(results) == [False, True]
     with workspace_context(world.workspace.id, actor=SYSTEM):
         assert OutboundDelivery.objects.filter(document_id=document.id).count() == 1
-    assert ProcrastinateJob.objects.filter(task_name="deliver").count() == 1
+    # Procrastinate's table is not flushed between transactional tests: count this one's.
+    jobs = ProcrastinateJob.objects.filter(
+        task_name="deliver", args__workspace_id=str(world.workspace.id)
+    )
+    assert jobs.count() == 1

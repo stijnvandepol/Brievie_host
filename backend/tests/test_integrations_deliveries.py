@@ -145,7 +145,8 @@ def test_the_same_letter_twice_is_queued_once_unless_asked_again(
     world: Home, hook: Integration
 ) -> None:
     document = letter(world.workspace)
-    queue(world, hook, document, by=None)
+    first = queue(world, hook, document, by=None)
+    assert run_delivery(world.workspace.id, first.id, senders=senders(Recorder())) == "sent"
     with workspace_context(world.workspace.id, actor=world.anne.id):
         twice = deliveries.queue_delivery(
             workspace_id=world.workspace.id,
