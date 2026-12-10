@@ -216,6 +216,10 @@ msgstr "Access to mail ending"
 msgid "Toegang tot post gestopt"
 msgstr "Access to mail stopped"
 
+#: apps/accounts/models.py apps/audit/codes.py
+msgid "Toegang tot post gepauzeerd"
+msgstr "Access to mail paused"
+
 #: apps/accounts/notices.py
 #, python-format
 msgid "%(name)s heeft op %(date)s een herstellink voor je wachtwoord gemaakt."
@@ -347,6 +351,11 @@ msgstr "Your access to the mail of %(person)s has stopped."
 
 #: apps/accounts/notices.py
 #, python-format
+msgid "Er is een back-up teruggezet. Daarom staat je toegang tot de post van %(person)s op pauze, tot %(person)s hem opnieuw bevestigt."
+msgstr "A back-up was restored. So your access to the mail of %(person)s is paused until %(person)s confirms it again."
+
+#: apps/accounts/notices.py
+#, python-format
 msgid "Je kunt als beheerder nu alle post zien die niet privé is. Dat heeft %(name)s op %(date)s ingesteld."
 msgstr "As an admin you can now see all post that is not private. %(name)s set this on %(date)s."
 
@@ -462,6 +471,11 @@ msgstr "%(name)s stopped the access of %(member)s to your mail."
 #, python-format
 msgid "De toegang van %(member)s tot je post is gestopt: de einddatum is voorbij."
 msgstr "The access of %(member)s to your mail has stopped: the end date has passed."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Er is een back-up teruggezet. Daarom staat de toegang van %(member)s tot je post op pauze. Bevestig hem opnieuw bij Wie kan mijn post zien?, of stop hem."
+msgstr "A back-up was restored. So the access of %(member)s to your mail is paused. Confirm it again under Who can see my post?, or stop it."
 
 #: apps/accounts/passwords.py
 #, python-format
@@ -825,10 +839,6 @@ msgstr "Access to mail changed"
 #: apps/audit/codes.py
 msgid "Toegang tot post beëindigd"
 msgstr "Access to mail ended"
-
-#: apps/audit/codes.py
-msgid "Toegang tot post gepauzeerd"
-msgstr "Access to mail paused"
 
 #: apps/audit/codes.py
 msgid "Gebruiker"

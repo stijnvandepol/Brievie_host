@@ -1,5 +1,5 @@
-"""The account notices of "toegang tot je post" (spec 2026-12-09 S 7; plan Task 16).
-Choices only."""
+"""The account notices of "toegang tot je post" (spec 2026-12-09 S 7; plan Tasks 16 and
+17). Choices only."""
 
 from django.db import migrations, models
 
@@ -47,6 +47,7 @@ class Migration(migrations.Migration):
                     ("post_grant_given", "Toegang tot je post gegeven"),
                     ("post_grant_ending", "Toegang tot post loopt af"),
                     ("post_grant_ended", "Toegang tot post gestopt"),
+                    ("post_grant_suspended", "Toegang tot post gepauzeerd"),
                 ],
                 max_length=40,
             ),

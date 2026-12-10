@@ -96,6 +96,10 @@ MESSAGES: dict[str, Promise] = {
     Code.POST_GRANT_GIVEN: _("%(name)s laat %(member)s meekijken met je post."),
     Code.POST_GRANT_ENDING: _("Je toegang tot de post van %(person)s stopt op %(until)s."),
     Code.POST_GRANT_ENDED: _("Je toegang tot de post van %(person)s is gestopt."),
+    Code.POST_GRANT_SUSPENDED: _(
+        "Er is een back-up teruggezet. Daarom staat je toegang tot de post van %(person)s op "
+        "pauze, tot %(person)s hem opnieuw bevestigt."
+    ),
 }
 
 # Notices about sight say which kind of post (`category`, visibility_rules): one sentence
@@ -171,6 +175,13 @@ GRANT_MESSAGES: dict[str, dict[str, Promise]] = {
             "De toegang van %(member)s tot je post is gestopt: de einddatum is voorbij."
         ),
     },
+    Code.POST_GRANT_SUSPENDED: {
+        "receiver": MESSAGES[Code.POST_GRANT_SUSPENDED],
+        "person": _(
+            "Er is een back-up teruggezet. Daarom staat de toegang van %(member)s tot je post "
+            "op pauze. Bevestig hem opnieuw bij Wie kan mijn post zien?, of stop hem."
+        ),
+    },
 }
 
 
@@ -231,6 +242,7 @@ NOTICE_VALUE_KEYS: Final[dict[str, frozenset[str]]] = {
     Code.POST_GRANT_GIVEN: frozenset({"person", "member", "level", "until"}),
     Code.POST_GRANT_ENDING: frozenset({"person", "member", "level", "until"}),
     Code.POST_GRANT_ENDED: frozenset({"person", "member", "level", "until"}),
+    Code.POST_GRANT_SUSPENDED: frozenset({"person", "member", "level", "until"}),
 }
 
 
@@ -251,6 +263,7 @@ WORKSPACE_CODES: Final = frozenset(
         Code.POST_GRANT_GIVEN,
         Code.POST_GRANT_ENDING,
         Code.POST_GRANT_ENDED,
+        Code.POST_GRANT_SUSPENDED,
     }
 )
 

@@ -222,6 +222,8 @@ class AccountNotice(BaseModel):
         POST_GRANT_GIVEN = "post_grant_given", _("Toegang tot je post gegeven")
         POST_GRANT_ENDING = "post_grant_ending", _("Toegang tot post loopt af")
         POST_GRANT_ENDED = "post_grant_ended", _("Toegang tot post gestopt")
+        # Paused after a restore (B13): both sides, until the person confirms it again.
+        POST_GRANT_SUSPENDED = "post_grant_suspended", _("Toegang tot post gepauzeerd")
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notices")
     code = models.CharField(max_length=40, choices=Code.choices)

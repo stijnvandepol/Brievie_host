@@ -21,11 +21,20 @@ logger = logging.getLogger(__name__)
 # Every worker defers every periodic task; the queueing lock keeps at most one waiting.
 @app.task(name="record_ended_grants", queue=QUEUE, queueing_lock="record_ended_grants")
 def record_ended_grants(timestamp: int) -> None:
-    """Every 15 minutes: end and record every grant whose end passed, and tell both sides
-    of a grant that ends within three days (as the system)."""
+    """Every 15 minutes, as the system: record every grant a restore paused, end and
+    record every grant whose end passed, and tell both sides of a grant that ends within
+    three days."""
     from apps.people import post_grants
 
+    # A pause after a restore first: a paused grant whose end passed is recorded paused,
+    # then ended.
+    paused = post_grants.record_suspended()
     now = timezone.now()
     ended = post_grants.record_ended(now)
     told = post_grants.send_ending_notices(now)
-    logger.info("Recorded %d post grants whose end passed; %d ending soon told", ended, told)
+    logger.info(
+        "Recorded %d post grants paused by a restore, %d whose end passed; %d ending soon told",
+        paused,
+        ended,
+        told,
+    )
