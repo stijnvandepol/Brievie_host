@@ -499,25 +499,41 @@ def requeue_lost(*, now: datetime | None = None, limit: int = REQUEUE_BATCH) -> 
         if requeued >= limit:
             break
         with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
-            candidates = list(
+            # Ids only (a waiting queue is at most `QUEUE_FULL_AT` per integration), oldest
+            # first; those with a live job are left out before the round's limit applies.
+            overdue = [
+                str(i)
+                for i in OutboundDelivery.objects.filter(
+                    state=OutboundDelivery.State.WAITING, next_attempt_at__lt=cutoff
+                )
+                .order_by("next_attempt_at", "id")
+                .values_list("id", flat=True)
+            ]
+            lost: list[str] = []
+            for start in range(0, len(overdue), 500):
+                chunk = overdue[start : start + 500]
+                live = set(
+                    ProcrastinateJob.objects.filter(
+                        task_name="deliver",
+                        status__in=("todo", "doing"),
+                        args__delivery_id__in=chunk,
+                    ).values_list("args__delivery_id", flat=True)
+                )
+                lost += [i for i in chunk if i not in live]
+                if len(lost) >= limit - requeued:
+                    break
+            chosen = (
                 OutboundDelivery.objects.select_for_update(skip_locked=True)
-                .filter(state=OutboundDelivery.State.WAITING, next_attempt_at__lt=cutoff)
-                .order_by("next_attempt_at")
-                .values_list("id", flat=True)[: limit - requeued]
+                .filter(
+                    id__in=lost[: limit - requeued],
+                    state=OutboundDelivery.State.WAITING,
+                    next_attempt_at__lt=cutoff,
+                )
+                .values_list("id", flat=True)
             )
-            if not candidates:
-                continue
-            live = set(
-                ProcrastinateJob.objects.filter(
-                    task_name="deliver",
-                    status__in=("todo", "doing"),
-                    args__delivery_id__in=[str(i) for i in candidates],
-                ).values_list("args__delivery_id", flat=True)
-            )
-            for delivery_id in candidates:
-                if str(delivery_id) not in live:
-                    _defer(workspace_id, delivery_id, None)
-                    requeued += 1
+            for delivery_id in chosen:
+                _defer(workspace_id, delivery_id, None)
+                requeued += 1
     if requeued:
         logger.warning("Gave %s waiting deliveries a new job.", requeued)
     return requeued
