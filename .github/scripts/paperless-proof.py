@@ -166,7 +166,8 @@ def poll(token: str, task: str, *, seconds: int = 240) -> object:
         rows = data.get("results") if isinstance(data, dict) else data
         if isinstance(rows, list) and rows:
             row = rows[0]
-            if isinstance(row, dict) and row.get("status") in ("SUCCESS", "FAILURE", "REVOKED"):
+            status = str(row.get("status") or "").casefold() if isinstance(row, dict) else ""
+            if status in ("success", "failure", "revoked"):
                 return data
         time.sleep(3)
     return last
@@ -177,6 +178,105 @@ def first_row(data: object) -> dict[str, object]:
     if isinstance(rows, list) and rows and isinstance(rows[0], dict):
         return rows[0]
     return {}
+
+
+def client_proof(admin: str, limited_password: str, pdf: object) -> None:
+    """`apps.integrations.paperless_api` as the sender uses it, through the guard."""
+    from datetime import date
+
+    from apps.integrations import paperless_api as api
+
+    def client(token: str) -> api.Client:
+        return api.Client(address=BASE + "/", token=token, plain_http=True)
+
+    brievie = client(admin)
+    check(api.check(brievie) == "", "client: the test answers")
+    check(api.check(client("0" * 40)) == outbound.UNAUTHORIZED,
+          "client: a wrong token is unauthorized")  # fmt: skip
+    first = api.find_or_create(brievie, api.CORRESPONDENTS, "Brievie Proef B.V.")
+    again = api.find_or_create(brievie, api.CORRESPONDENTS, "brievie proef b.v.")
+    check(first.id is not None and first.id == again.id,
+          "client: a name is made once and found again in another case")  # fmt: skip
+    made = as_json(call("GET", f"/api/correspondents/{first.id}/", token=admin))
+    check(isinstance(made, dict) and made.get("matching_algorithm") == 0,
+          "client: a made name matches nothing automatically")  # fmt: skip
+    kind = api.find_or_create(brievie, api.DOCUMENT_TYPES, "Aanslag")
+    tags = [api.find_or_create(brievie, api.TAGS, name) for name in ("Belasting", "brievie")]
+    check(kind.id is not None and all(t.id is not None for t in tags), "client: type and tags")
+    data = pdf.pdf(f"Brievie client {uuid.uuid4().hex}")  # type: ignore[attr-defined]
+    letter = api.Letter(
+        data=data,
+        content_type="application/pdf",
+        file_name="brievie-proef.pdf",
+        title="Brievie Proef B.V. \u2013 9 december 2026",
+        created=date(2026, 12, 9),
+        correspondent=first.id,
+        document_type=kind.id,
+        tags=[t.id for t in tags if t.id is not None],
+    )
+    task = api.post_document(brievie, letter, boundary="brievie-" + uuid.uuid4().hex)
+    check(isinstance(task, str), "client: the file is handed over, a task id comes back")
+    if not isinstance(task, str):
+        fact("client_post", str(task))
+        return
+    state = api.TaskState()
+    for _ in range(60):
+        state = api.task_state(brievie, task)
+        if state.done or state.failed or state.code:
+            break
+        time.sleep(3)
+    fact("client_task_state", str(state))
+    check(state.done and state.document_id is not None, "client: the task names the document")
+    if state.document_id is None:
+        return
+    doc = as_json(call("GET", f"/api/documents/{state.document_id}/", token=admin))
+    if isinstance(doc, dict):
+        fact("client_document", {k: doc.get(k) for k in ("title", "created", "correspondent",
+             "document_type", "tags", "owner")})  # fmt: skip
+        check(doc.get("title") == letter.title, "client: the title")
+        check(str(doc.get("created", "")).startswith("2026-12-09"), "client: the letter's date")
+        check(doc.get("correspondent") == first.id, "client: the correspondent")
+        check(doc.get("document_type") == kind.id, "client: the type")
+        check(sorted(doc.get("tags") or []) == sorted(letter.tags), "client: the tags")
+    md5 = hashlib.md5(data).hexdigest()  # noqa: S324 - Paperless's own checksum
+    found = api.find_document(brievie, md5)
+    check(found.id == state.document_id, "client: the checksum finds the document")
+    check(api.find_document(brievie, "0" * 32).id is None, "client: another checksum finds none")
+    # The same file again: what Paperless does with it, through the client.
+    second = api.post_document(brievie, letter, boundary="brievie-" + uuid.uuid4().hex)
+    if isinstance(second, str):
+        for _ in range(60):
+            state = api.task_state(brievie, second)
+            if state.done or state.failed or state.code:
+                break
+            time.sleep(3)
+        fact("client_same_file_state", str(state))
+        fact("client_same_file_is_the_first", state.document_id == found.id)
+    viewer = token_for("proef-alleen-kijken", limited_password)
+    nobody = token_for("proef-niets", limited_password)
+    if viewer is not None:
+        refused = api.find_or_create(client(viewer), api.TAGS, "Niet toegestaan")
+        check(refused.code == api.FORBIDDEN, "client: no right to make a tag is paperless_forbidden")
+    if nobody is not None:
+        refused_post = api.post_document(client(nobody), letter,
+                                         boundary="brievie-" + uuid.uuid4().hex)  # fmt: skip
+        check(isinstance(refused_post, api.Found) and refused_post.code == api.FORBIDDEN,
+              "client: no right to add a document is paperless_forbidden")  # fmt: skip
+    broken = api.post_document(
+        brievie,
+        api.Letter(data=b"%PDF-1.4 kapot", content_type="application/pdf", file_name="k.pdf",
+                   title="Kapot", created=None, correspondent=None, document_type=None, tags=[]),
+        boundary="brievie-" + uuid.uuid4().hex,
+    )  # fmt: skip
+    if isinstance(broken, str):
+        for _ in range(60):
+            state = api.task_state(brievie, broken)
+            if state.done or state.failed or state.code:
+                break
+            time.sleep(3)
+        fact("client_broken_state", str(state))
+        check(state.failed and state.code == api.CONSUME_FAILED,
+              "client: a file Paperless cannot read is paperless_consume_failed")  # fmt: skip
 
 
 def main() -> None:
@@ -307,95 +407,29 @@ def main() -> None:
         fact("nobody_post_document_status", answer.status)
         fact("nobody_api_root_status", call("GET", "/api/", token=nobody).status)
 
-    # --- post a document, poll its task, read it back --------------------------------------
-    ids: dict[str, int] = {}
-    for kind in ("correspondents", "document_types", "tags"):
-        answer = call("GET", f"/api/{kind}/?name__iexact=Gemeente%20Proef", token=admin)
-        row = first_row(as_json(answer))
-        if isinstance(row.get("id"), int):
-            ids[kind] = int(str(row["id"]))
-    second = as_json(create(admin, "tags", "brievie"))
-    second_id = second.get("id") if isinstance(second, dict) else None
+    # --- the task of a document, of the same file again, of a broken file (raw) -----------
     data = pdf.pdf(f"Brievie proef {uuid.uuid4().hex}")
-    md5 = hashlib.md5(data).hexdigest()  # noqa: S324 - Paperless's own checksum
-    fields = [
-        ("title", "Gemeente Proef - 9 december 2026"),
-        ("created", "2026-12-09"),
-        ("correspondent", str(ids.get("correspondents", ""))),
-        ("document_type", str(ids.get("document_types", ""))),
-        ("tags", str(ids.get("tags", ""))),
-        ("tags", str(second_id or "")),
-    ]
-    body, content_type = multipart(fields, "brief.pdf", data)
-    posted = call(
-        "POST", "/api/documents/post_document/", token=admin, body=body, content_type=content_type
-    )
-    fact("post_document_status", posted.status)
-    task = as_json(posted)
-    fact("post_document_body_shape", shape(task))
-    task_id = task if isinstance(task, str) else (task.get("task_id") if isinstance(task, dict) else None)
-    check(isinstance(task_id, str), "post_document answers a task id")
-    for version in (9, 10):
-        answer = call("GET", f"/api/tasks/?task_id={quote(str(task_id))}", token=admin,
-                      version=version)  # fmt: skip
-        fact(f"tasks_v{version}_status", answer.status)
-        fact(f"tasks_v{version}_shape_now", shape(as_json(answer)))
-    done = poll(admin, str(task_id))
-    row = first_row(done)
-    fact("task_shape_done", shape(done))
-    fact("task_status", row.get("status"))
-    fact("task_related_document", row.get("related_document"))
-    fact("task_result_text", str(row.get("result"))[:300])
-    document_id = row.get("related_document")
-    if document_id is not None:
-        read = call("GET", f"/api/documents/{document_id}/", token=admin)
-        doc = as_json(read)
-        fact("document_read_status", read.status)
-        if isinstance(doc, dict):
-            fact("document_title", doc.get("title"))
-            fact("document_created", doc.get("created"))
-            fact("document_correspondent_matches", doc.get("correspondent") == ids.get("correspondents"))
-            fact("document_type_matches", doc.get("document_type") == ids.get("document_types"))
-            fact("document_tags", sorted(doc.get("tags") or []))
-            fact("document_tags_expected", sorted(i for i in (ids.get("tags"), second_id) if i))
-            fact("document_owner_set", doc.get("owner") is not None)
-        fact("checksum_lookup", count(admin, "documents", f"checksum__iexact={md5}"))
-        fact("checksum_lookup_upper", count(admin, "documents", f"checksum__iexact={md5.upper()}"))
-        fact("checksum_lookup_other", count(admin, "documents", "checksum__iexact=" + "0" * 32))
-        if viewer is not None:
-            fact("viewer_checksum_lookup", count(viewer, "documents", f"checksum__iexact={md5}"))
+    body, content_type = multipart([("title", "Rauw")], "rauw.pdf", data)
+    raw_task = as_json(call("POST", "/api/documents/post_document/", token=admin, body=body,
+                            content_type=content_type))  # fmt: skip
+    for label, payload in (("first", data), ("same_file", data), ("broken", b"%PDF-1.4 kapot")):
+        if label != "first":
+            body, content_type = multipart([("title", label)], f"{label}.pdf", payload)
+            raw_task = as_json(call("POST", "/api/documents/post_document/", token=admin,
+                                    body=body, content_type=content_type))  # fmt: skip
+        if not isinstance(raw_task, str):
+            fact(f"raw_{label}_post", shape(raw_task))
+            continue
+        row = first_row(poll(admin, raw_task))
+        fact(f"raw_{label}_task", {k: row.get(k) for k in ("status", "result_data",
+             "related_document_ids", "task_type", "status_display")})  # fmt: skip
+        v9 = first_row(as_json(call("GET", f"/api/tasks/?task_id={raw_task}", token=admin,
+                                    version=9)))  # fmt: skip
+        fact(f"raw_{label}_task_v9", {k: v9.get(k) for k in ("status", "result",
+             "related_document", "duplicate_documents")})  # fmt: skip
 
-    # --- the same file again -------------------------------------------------------------------
-    body, content_type = multipart([("title", "Nog een keer")], "brief.pdf", data)
-    again = call(
-        "POST", "/api/documents/post_document/", token=admin, body=body, content_type=content_type
-    )
-    fact("duplicate_post_status", again.status)
-    duplicate_task = as_json(again)
-    fact("duplicate_post_body_shape", shape(duplicate_task))
-    if isinstance(duplicate_task, str):
-        done = poll(admin, duplicate_task)
-        row = first_row(done)
-        fact("duplicate_task_status", row.get("status"))
-        fact("duplicate_task_related_document", row.get("related_document"))
-        fact("duplicate_task_result_text", str(row.get("result"))[:300])
-    # An unknown task id.
-    fact("unknown_task", shape(as_json(call("GET", f"/api/tasks/?task_id={uuid.uuid4()}", token=admin))))
-    # A file Paperless cannot read.
-    body, content_type = multipart([("title", "Kapot")], "kapot.pdf", b"%PDF-1.4 not really")
-    broken = call(
-        "POST", "/api/documents/post_document/", token=admin, body=body, content_type=content_type
-    )
-    fact("broken_post_status", broken.status)
-    broken_task = as_json(broken)
-    if isinstance(broken_task, str):
-        row = first_row(poll(admin, broken_task))
-        fact("broken_task_status", row.get("status"))
-        fact("broken_task_result_text", str(row.get("result"))[:300])
-    # A created date with a time, and a bad date.
-    body, content_type = multipart([("created", "niet-een-datum")], "x.pdf", pdf.pdf("datum"))
-    fact("bad_created_status", call("POST", "/api/documents/post_document/", token=admin,
-                                    body=body, content_type=content_type).status)  # fmt: skip
+    # --- Brievie's own client, end to end --------------------------------------------------
+    client_proof(admin, limited_password, pdf)
 
     print()
     print("FACTS-JSON " + json.dumps(facts, ensure_ascii=False, sort_keys=True))
