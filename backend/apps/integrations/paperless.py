@@ -403,8 +403,16 @@ def confirm(
                     last_failure_code=delivery.failure_code, last_failure_at=now, updated_at=now
                 )
             logger.info("Delivery %s: %s", delivery_id, delivery.failure_code)
-        elif round_number + 1 < len(CONFIRM_AFTER):
-            _defer_confirm(workspace_id, delivery_id, round_number + 1)
+        else:
+            if state.code and delivery.integration_id is not None:
+                # Paperless would not say (e.g. no right to view tasks): the administrator
+                # sees why on Koppelingen; the delivery itself was handed over and stays sent.
+                Integration.objects.filter(id=delivery.integration_id).update(
+                    last_failure_code=state.code, last_failure_at=now, updated_at=now
+                )
+                logger.info("Delivery %s: poll %s", delivery_id, state.code)
+            if round_number + 1 < len(CONFIRM_AFTER):
+                _defer_confirm(workspace_id, delivery_id, round_number + 1)
         return delivery.state
 
 

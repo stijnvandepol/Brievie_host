@@ -348,6 +348,17 @@ def test_a_task_still_running_is_asked_again_twice_then_left(
     assert delivery(world.workspace, row.id).state == "sent"
 
 
+def test_a_poll_paperless_refuses_shows_on_the_integration(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    """A token without the right to view tasks: the letter stays sent, the page says why."""
+    row = sent_row(world, box, fake)
+    refused = paperless_api.TaskState(code="paperless_forbidden")
+    assert paperless.confirm(world.workspace.id, row.id, 0, ask=answers(refused)) == "sent"
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        assert Integration.objects.get(id=box.id).last_failure_code == "paperless_forbidden"
+
+
 def test_no_poll_without_the_consent(world: Home, box: Integration, fake: FakePaperless) -> None:
     row = sent_row(world, box, fake)
     with workspace_context(world.workspace.id, actor=SYSTEM):
