@@ -48,9 +48,7 @@ describe("new workspace", () => {
     server.use(...loggedInHandlers());
     renderApp("/koppel-app");
     const menu = await openAccountMenu();
-    expect(
-      within(menu).queryByRole("link", { name: "Nieuwe werkruimte" }),
-    ).not.toBeInTheDocument();
+    expect(within(menu).queryByRole("link", { name: "Nieuwe werkruimte" })).not.toBeInTheDocument();
   });
 
   it("is not opened by a member who is no server admin", async () => {
