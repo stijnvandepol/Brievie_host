@@ -216,14 +216,16 @@ def make_private(world: Home, document: Document) -> None:
 def test_private_after_queue_is_skipped(world: Home, box: Integration, fake: FakePaperless) -> None:
     """Review focus 2: a rule queued the letter, then somebody made it private. Before the
     job's first check, and between that check and the hand-over: skipped, never sent."""
-    before = letter(world.workspace)
+    before = letter(world.workspace, scanned_by=world.anne)
     queued = queue(world, box, before, origin=OutboundDelivery.Origin.RULE)
     make_private(world, before)
-    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "skipped"
-    assert delivery(world.workspace, queued.id).failure_code == "no_longer_allowed"
+    # Skipped by the job's first check: nothing to send ("").
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == ""
+    row = delivery(world.workspace, queued.id)
+    assert (row.state, row.failure_code) == ("skipped", "no_longer_allowed")
     assert fake.calls == []
 
-    during = described(world, letter(world.workspace))
+    during = described(world, letter(world.workspace, scanned_by=world.anne))
     queued = queue(world, box, during, origin=OutboundDelivery.Origin.RULE)
     # Made private while the sender looks the names up in Paperless.
     fake.before["/api/tags/"] = lambda: make_private(world, during)
@@ -244,7 +246,8 @@ def test_a_private_letter_goes_by_the_members_own_confirmed_button(
     assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "sent"
     unconfirmed = private_letter(world.workspace, scanned_by=world.bob)
     queued = queue(world, box, unconfirmed)
-    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "skipped"
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == ""
+    assert delivery(world.workspace, queued.id).state == "skipped"
 
 
 def test_trashed_between_check_and_hand_over_is_skipped(
