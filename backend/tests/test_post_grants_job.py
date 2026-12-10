@@ -231,7 +231,7 @@ def test_member_removal_locks_all_its_grants_in_one_ordered_statement() -> None:
     o = office()
     piet_gives_hans(o)
     grant_raw(o, person=o.persons["Hans"], grantee=o.finance)
-    with CaptureQueriesContext(connection) as captured:
+    with as_actor(o.workspace, SYSTEM), CaptureQueriesContext(connection) as captured:
         post_grants.end_for_member(o.workspace.id, o.hr.id)
     locks = [q["sql"] for q in captured.captured_queries if "FOR UPDATE" in q["sql"]]
     assert locks
