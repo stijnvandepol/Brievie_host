@@ -144,21 +144,26 @@ def test_update_keeps_an_end_left_out_and_needs_a_preview_for_more() -> None:
     created = _give(o, ends_at=first)
     piet = _as(o.plain)
     url = f"{_base(o)}/{created['id']}"
-    # Only the level sent: the end stays (left out is not "no end").
-    kept = piet.patch(url, {"level": ""}, content_type=JSON)
-    assert kept.status_code == 200, kept.json()
-    assert kept.json()["ends_at"] is not None
+    # Only the level sent, or the end sent as null: the end stays. "No end" is said with
+    # `no_end` (review of PR #126, M6: a generated client cannot tell left out from null).
+    for body in ({"level": ""}, {"ends_at": None}):
+        kept = piet.patch(url, body, content_type=JSON)
+        assert kept.status_code == 200, kept.json()
+        assert kept.json()["ends_at"] is not None
     # A shorter end needs nothing.
     shorter = (first - timedelta(days=5)).isoformat()
     assert piet.patch(url, {"ends_at": shorter}, content_type=JSON).status_code == 200
+    # Both at once is no question.
+    both = piet.patch(url, {"ends_at": shorter, "no_end": True}, content_type=JSON)
+    assert (both.status_code, both.json()["code"]) == (422, "validation_error")
     # No end is more: the preview of the change first.
-    more = piet.patch(url, {"ends_at": None}, content_type=JSON)
+    more = piet.patch(url, {"no_end": True}, content_type=JSON)
     assert (more.status_code, more.json()["code"]) == (409, "confirmation_required")
     preview = _preview(piet, o, grant_id=created["id"], ends_at=None)
     assert preview.status_code == 200, preview.json()
     done = piet.patch(
         url,
-        {"ends_at": None, "confirmed": True, "preview_token": preview.json()["preview_token"]},
+        {"no_end": True, "confirmed": True, "preview_token": preview.json()["preview_token"]},
         content_type=JSON,
     )
     assert done.status_code == 200, done.json()
@@ -227,3 +232,41 @@ def test_contract_additive() -> None:
     for field in ("ends_at", "last_opened_at"):
         assert field not in out["required"]
         assert out["properties"][field]["type"] == ["string", "null"]
+
+
+def test_a_substitute_is_given_and_listed_with_its_preset() -> None:
+    """Task 14: the dialog's preset "Vervanger" is stored and listed; its end is capped at
+    90 days from now, also when renewed."""
+    o = office()
+    piet = _as(o.plain)
+    end = (timezone.now() + timedelta(days=14)).isoformat()
+    body: dict[str, object] = {
+        "person_id": str(o.persons["Piet"].id),
+        "grantee_id": str(o.hr.id),
+        "level": "handle",
+        "ends_at": end,
+        "preset": "substitute",
+    }
+    preview = _preview(piet, o, **body)
+    assert preview.status_code == 200, preview.json()
+    created = piet.post(
+        _base(o),
+        {**body, "confirmed": True, "preview_token": preview.json()["preview_token"]},
+        content_type=JSON,
+    )
+    assert created.status_code == 201, created.json()
+    assert (created.json()["preset"], created.json()["level"]) == ("substitute", "handle")
+    listed = piet.get(_base(o)).json()
+    assert [g["preset"] for g in listed] == ["substitute"]
+    url = f"{_base(o)}/{created.json()['id']}"
+    longer = (timezone.now() + timedelta(days=120)).isoformat()
+    too_long = piet.patch(url, {"ends_at": longer}, content_type=JSON)
+    assert (too_long.status_code, too_long.json()["code"]) == (422, "grant_too_long")
+    no_end = piet.patch(url, {"no_end": True}, content_type=JSON)
+    assert (no_end.status_code, no_end.json()["code"]) == (422, "grant_end_required")
+
+
+def test_a_grant_without_preset_lists_an_empty_one() -> None:
+    o = office()
+    _give(o, ends_at=timezone.now() + timedelta(days=10))
+    assert [g["preset"] for g in _as(o.plain).get(_base(o)).json()] == [""]

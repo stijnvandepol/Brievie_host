@@ -34,6 +34,7 @@ def _preview(
     ends_at: datetime | None = None,
     level: str = "see",
     includes_private: bool = False,
+    preset: str = "",
 ) -> post_grants.GrantPreview:
     with as_actor(o.workspace, by.id):
         return post_grants.preview(
@@ -44,6 +45,7 @@ def _preview(
             ends_at=ends_at,
             includes_private=includes_private,
             actor=_actor(by),
+            preset=preset,
         )
 
 
@@ -58,6 +60,7 @@ def _give(
     includes_private: bool = False,
     confirmed: bool = True,
     token: str | None = None,
+    preset: str = "",
 ) -> PostGrant:
     if token is None:
         token = _preview(
@@ -68,6 +71,7 @@ def _give(
             ends_at=ends_at,
             level=level,
             includes_private=includes_private,
+            preset=preset,
         ).token
     with as_actor(o.workspace, by.id):
         return post_grants.give(
@@ -81,6 +85,7 @@ def _give(
             preview_token=token,
             actor=_actor(by),
             request=None,
+            preset=preset,
         )
 
 
@@ -403,3 +408,92 @@ def test_audit_row_holds_no_letter_data() -> None:
         text = repr(row.values) + row.target_name
         for forbidden in ("Afzender", "Betalen", "Post", "kantoor", *letters):
             assert forbidden not in text, (row.code, forbidden)
+
+
+# --- the vervanger (plan Task 14, B5) ---------------------------------------------------
+
+
+def _substitute(o: Office, ends_at: datetime | None) -> PostGrant:
+    return _give(
+        o,
+        by=o.plain,
+        person=o.persons["Piet"],
+        grantee=o.hr,
+        level="handle",
+        ends_at=ends_at,
+        preset="substitute",
+    )
+
+
+def test_substitute_requires_end_at_most_90_days() -> None:
+    o = office()
+    for ends_at, code in (
+        (None, "grant_end_required"),
+        (timezone.now() + timedelta(days=91), "grant_too_long"),
+    ):
+        with pytest.raises(ApiError) as caught:
+            _substitute(o, ends_at)
+        assert _code(caught) == (422, code)
+    with as_actor(o.workspace, SYSTEM):
+        assert not PostGrant.objects.exists()
+    grant = _substitute(o, timezone.now() + timedelta(days=89))
+    assert (grant.preset, grant.level) == ("substitute", "handle")
+    # The audit row keeps the keys of S 7 only: the preset is no audit value.
+    created = [r for r in _rows(o) if r.code == AuditCode.POST_GRANT_CREATED][-1]
+    assert "preset" not in created.values
+
+
+def test_substitute_renewal_is_capped_from_now() -> None:
+    o = office()
+    grant = _substitute(o, timezone.now() + timedelta(days=30))
+    for ends_at, code in (
+        (None, "grant_end_required"),
+        (timezone.now() + timedelta(days=100), "grant_too_long"),
+    ):
+        with as_actor(o.workspace, o.plain.id), pytest.raises(ApiError) as caught:
+            post_grants.change(
+                grant,
+                level="handle",
+                ends_at=ends_at,
+                confirmed=True,
+                preview_token="x",
+                actor=_actor(o.plain),
+            )
+        assert _code(caught) == (422, code)
+    with as_actor(o.workspace, SYSTEM):
+        grant.refresh_from_db()
+    assert grant.preset == "substitute"
+
+
+def test_unknown_preset_refused() -> None:
+    o = office()
+    with pytest.raises(ApiError) as caught:
+        _preview(o, by=o.plain, person=o.persons["Piet"], grantee=o.hr, preset="boss")
+    assert _code(caught) == (422, "validation_error")
+
+
+def test_the_preset_is_part_of_the_confirmation() -> None:
+    o = office()
+    ends_at = timezone.now() + timedelta(days=14)
+    token = _preview(
+        o, by=o.plain, person=o.persons["Piet"], grantee=o.hr, level="handle", ends_at=ends_at
+    ).token
+    with pytest.raises(ApiError) as caught:
+        _give(
+            o,
+            by=o.plain,
+            person=o.persons["Piet"],
+            grantee=o.hr,
+            level="handle",
+            ends_at=ends_at,
+            preset="substitute",
+            token=token,
+        )
+    assert _code(caught) == (409, "preview_outdated")
+
+
+def test_a_grant_between_members_may_have_no_end() -> None:
+    """Thuis: "Meekijken" without an end date between full members (B5)."""
+    o = office()
+    grant = _give(o, by=o.plain, person=o.persons["Piet"], grantee=o.hr)
+    assert (grant.preset, grant.ends_at) == ("", None)
