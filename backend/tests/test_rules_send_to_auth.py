@@ -89,7 +89,7 @@ def test_a_device_token_cannot_change_or_run_a_rule_that_sends(
     refused(
         client.put(rules_url(world, f"/{rule.id}"), body(None), content_type=JSON, headers=headers)
     )
-    refused(client.post(rules_url(world, f"/{rule.id}/run"), headers=headers))
+    refused(client.post(rules_url(world, f"/{rule.id}/run"), content_type=JSON, headers=headers))
     # Nor to add a send to a rule that had none.
     plain = make_rule(
         world.workspace, text_word("brief"), actions=[("make_private", None, None)], mode="auto"
@@ -97,7 +97,12 @@ def test_a_device_token_cannot_change_or_run_a_rule_that_sends(
     refused(
         client.put(rules_url(world, f"/{plain.id}"), body(hook), content_type=JSON, headers=headers)
     )
-    assert client.post(rules_url(world, f"/{plain.id}/run"), headers=headers).status_code == 202
+    assert (
+        client.post(
+            rules_url(world, f"/{plain.id}/run"), content_type=JSON, headers=headers
+        ).status_code
+        == 202
+    )
 
 
 # --- a web session ------------------------------------------------------------------------------
@@ -112,7 +117,7 @@ def test_a_web_session_at_home_makes_changes_and_runs_a_rule_that_sends(
     rule_id = made.json()["id"]
     changed = client.put(rules_url(world, f"/{rule_id}"), body(hook), content_type=JSON)
     assert changed.status_code == 200
-    assert client.post(rules_url(world, f"/{rule_id}/run")).status_code == 202
+    assert client.post(rules_url(world, f"/{rule_id}/run"), content_type=JSON).status_code == 202
 
 
 @pytest.fixture
@@ -136,7 +141,12 @@ def test_on_the_public_route_only_a_session_that_passed_the_second_step(
     response = client.post(rules_url(world), body(hook), content_type=JSON, headers=PUBLIC)
     assert response.status_code == 201
     rule_id = response.json()["id"]
-    assert client.post(rules_url(world, f"/{rule_id}/run"), headers=PUBLIC).status_code == 202
+    assert (
+        client.post(
+            rules_url(world, f"/{rule_id}/run"), content_type=JSON, headers=PUBLIC
+        ).status_code
+        == 202
+    )
 
 
 @pytest.mark.usefixtures("outside")
@@ -146,4 +156,4 @@ def test_on_the_public_route_a_device_token_still_cannot(
     rule = sending_rule(world, hook)
     headers = {**bearer_for(world.anne), **PUBLIC}
     refused(client.post(rules_url(world), body(hook), content_type=JSON, headers=headers))
-    refused(client.post(rules_url(world, f"/{rule.id}/run"), headers=headers))
+    refused(client.post(rules_url(world, f"/{rule.id}/run"), content_type=JSON, headers=headers))
