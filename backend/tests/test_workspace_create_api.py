@@ -7,8 +7,10 @@ import logging
 
 import pytest
 from django.contrib.sessions.middleware import SessionMiddleware
+from django.db import connection
 from django.http import HttpResponse
 from django.test import Client, RequestFactory
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from pytest_django import Settings
 
@@ -90,6 +92,19 @@ def test_switched_off_server_admin_403() -> None:
 
     assert (r.status_code, r.json()["code"]) == (403, "forbidden")
     assert not Workspace.objects.filter(name="Werk").exists()
+
+
+def test_the_right_is_read_under_the_server_admin_lock() -> None:
+    client = as_user(server_admin())
+
+    with CaptureQueriesContext(connection) as queries:
+        assert post_json(client, URL, BODY).status_code == 201
+
+    sql = [q["sql"] for q in queries.captured_queries]
+    lock = next(i for i, q in enumerate(sql) if '"accounts_user"' in q and "FOR NO KEY UPDATE" in q)
+    made = 'INSERT INTO "workspaces_workspace"'
+    insert = next(i for i, q in enumerate(sql) if q.startswith(made))
+    assert lock < insert
 
 
 def test_no_session_401() -> None:
