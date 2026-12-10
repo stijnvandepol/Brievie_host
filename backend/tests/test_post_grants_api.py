@@ -129,8 +129,10 @@ def test_give_needs_the_preview_and_refuses_self() -> None:
     assert (stale.status_code, stale.json()["code"]) == (409, "preview_outdated")
     self_grant = _preview(piet, o, person_id=str(o.persons["Piet"].id), grantee_id=str(o.plain.id))
     assert (self_grant.status_code, self_grant.json()["code"]) == (409, "cannot_grant_self")
-    handle = _preview(piet, o, **body, level="handle")
-    assert (handle.status_code, handle.json()["code"]) == (422, "grant_level_unavailable")
+    # Helpen is open since slice V (plan Task 12); private post still waits (P10).
+    assert _preview(piet, o, **body, level="handle").status_code == 200
+    private = _preview(piet, o, **body, includes_private=True)
+    assert (private.status_code, private.json()["code"]) == (422, "grant_level_unavailable")
     # Only the person gives access to their post.
     admin = _preview(_as(o.admin), o, **body)
     assert admin.status_code == 403

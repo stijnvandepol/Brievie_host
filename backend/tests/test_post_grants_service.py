@@ -119,9 +119,11 @@ def test_person_gives_see_grant() -> None:
         assert list(post_grants.active_for(o.persons["Piet"])) == [grant]
 
 
-def test_handle_and_private_post_wait_for_their_slices() -> None:
+def test_private_post_waits_for_its_slice() -> None:
+    """Ruling P10: `grant_level_unavailable` stays for private post only; `handle` came with
+    slice V (plan Task 12), for either level."""
     o = office()
-    for level, private in (("handle", False), ("see", True)):
+    for level in ("see", "handle"):
         with pytest.raises(ApiError) as caught:
             _give(
                 o,
@@ -129,12 +131,28 @@ def test_handle_and_private_post_wait_for_their_slices() -> None:
                 person=o.persons["Piet"],
                 grantee=o.hr,
                 level=level,
-                includes_private=private,
+                includes_private=True,
                 token="x",
             )
         assert _code(caught) == (422, "grant_level_unavailable")
     with as_actor(o.workspace, SYSTEM):
         assert not PostGrant.objects.exists()
+
+
+def test_person_gives_handle_grant() -> None:
+    o = office()
+    grant = _give(
+        o,
+        by=o.plain,
+        person=o.persons["Piet"],
+        grantee=o.hr,
+        level="handle",
+        ends_at=timezone.now() + IN_A_MONTH,
+    )
+    assert grant.level == "handle"
+    assert "own_piet" in o.visible(o.hr.id)
+    created = [r for r in _rows(o) if r.code == AuditCode.POST_GRANT_CREATED]
+    assert created[-1].values["level"] == "handle"
 
 
 def test_end_in_the_past_refused() -> None:
