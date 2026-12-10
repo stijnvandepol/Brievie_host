@@ -48,6 +48,7 @@ from apps.common import crypto
 from apps.common.layout import supervised
 from apps.installer import ownership
 from apps.workspaces import visibility_sql
+from apps.workspaces.context import RAW_CONTEXT_SQL, SYSTEM, raw_context_params
 
 logger = logging.getLogger(__name__)
 
@@ -637,7 +638,7 @@ def suspend_restored_grants(conn: psycopg.Connection[TupleRow]) -> int:
         return 0
     suspended = 0
     for (workspace_id,) in conn.execute(visibility_sql.GRANT_WORKSPACES).fetchall():
-        conn.execute(visibility_sql.GRANT_SYSTEM_CONTEXT, [str(workspace_id)])
+        conn.execute(RAW_CONTEXT_SQL, raw_context_params(workspace_id, SYSTEM))
         suspended += conn.execute(visibility_sql.SUSPEND_OPEN_GRANTS, [workspace_id]).rowcount
     return suspended
 

@@ -276,12 +276,9 @@ def ever_granted_any_sql(user: str) -> str:
 #
 # A dump of a Brievie without grants (0.7.0) has no table: nothing to pause.
 GRANT_TABLE_PRESENT: Final = "SELECT pg_catalog.to_regclass('public.people_postgrant') IS NOT NULL"
-# Per workspace, as the system: the table's policies bind every role but a superuser.
+# Per workspace, as the system (`context.RAW_CONTEXT_SQL`): the table's policies bind
+# every role but a superuser.
 GRANT_WORKSPACES: Final = "SELECT w.id FROM public.workspaces_workspace w ORDER BY w.id"
-GRANT_SYSTEM_CONTEXT: Final = (
-    "SELECT pg_catalog.set_config('brievie.workspace_id', %s, true),"
-    " pg_catalog.set_config('brievie.actor', 'system', true)"
-)
 SUSPEND_OPEN_GRANTS: Final = (
     "UPDATE public.people_postgrant SET suspended_at = pg_catalog.now(),"
     " suspended_reason = 'restore', suspension_recorded = false,"

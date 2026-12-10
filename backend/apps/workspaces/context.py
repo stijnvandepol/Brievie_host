@@ -23,6 +23,18 @@ def _actor_value(actor: Actor) -> str:
     raise ValueError(f"Not an actor: {actor!r}")
 
 
+# The restore step's own connection, before any service starts (no Django connection):
+# the same two settings, local to its transaction (backup.restore.suspend_restored_grants).
+RAW_CONTEXT_SQL: Final = (
+    "SELECT pg_catalog.set_config(%s, %s, true), pg_catalog.set_config(%s, %s, true)"
+)
+
+
+def raw_context_params(workspace_id: UUID, actor: Actor) -> list[str]:
+    """The parameters of `RAW_CONTEXT_SQL` for one workspace and one actor."""
+    return [SETTING_NAME, str(workspace_id), ACTOR_SETTING, _actor_value(actor)]
+
+
 def _current_settings() -> tuple[str, str]:
     with connection.cursor() as c:
         c.execute(

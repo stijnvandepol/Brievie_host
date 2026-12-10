@@ -67,6 +67,9 @@ ALLOWED_SYSTEM_CALLERS = {
     # Toegang tot je post: only the system writes a grant (the table's policy), after the
     # service checked who may (spec 2026-12-09 S 5).
     "apps/people/post_grants.py",
+    # After a restore every open grant pauses, per workspace as the system, on the restore
+    # step's own connection before any service starts (spec 2026-12-09 B13, plan Task 17).
+    "apps/backup/restore.py",
 }
 
 
