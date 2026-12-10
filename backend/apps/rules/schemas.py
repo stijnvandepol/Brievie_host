@@ -17,11 +17,14 @@ class RuleConditionSchema(InputSchema):
 
 
 class RuleActionSchema(InputSchema):
-    # add_label (with label_id), add_addressee (with person_id), or make_private ("privé
-    # maken", neither; only in a rule with mode auto). Send an unknown type back unchanged.
+    # add_label (with label_id), add_addressee (with person_id), make_private ("privé
+    # maken", neither; only in a rule with mode auto), or send_to ("versturen naar", with
+    # integration_id: an active integration; only in a rule with mode auto). Send an
+    # unknown type back unchanged.
     type: str
     label_id: UUID | None = None
     person_id: UUID | None = None
+    integration_id: UUID | None = None
 
 
 class RuleIn(InputSchema):
@@ -76,6 +79,7 @@ class RuleOut(Schema):
                 type=_text(item.get("type")),
                 label_id=_uuid(item.get("label_id")),
                 person_id=_uuid(item.get("person_id")),
+                integration_id=_uuid(item.get("integration_id")),
             )
             for item in _items(obj, "actions")
         ]

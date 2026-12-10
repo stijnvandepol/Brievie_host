@@ -25,9 +25,13 @@ OPERATORS: Mapping[str, frozenset[str]] = {
     "source": frozenset({"is"}),
 }
 
-ACTIONS = frozenset({"add_label", "add_addressee", "make_private"})
+ACTIONS = frozenset({"add_label", "add_addressee", "make_private", "send_to"})
 # "privé maken": no target; only in an automatic rule (format version 1, PB T19).
 MAKE_PRIVATE = "make_private"
+# "Stuur naar ...": the target is an integration; only in an automatic rule, never a
+# proposal, never for a private letter (export-integration spec S 8.1). The engine only
+# plans it; the executor decides per trigger whether it becomes a delivery.
+SEND_TO = "send_to"
 
 
 @dataclass(frozen=True)
@@ -40,7 +44,7 @@ class Condition:
 @dataclass(frozen=True)
 class Action:
     type: str
-    # None only for `make_private`.
+    # None only for `make_private`; an integration id for `send_to`.
     target_id: UUID | None
 
 
@@ -216,6 +220,8 @@ def evaluate(facts: DocumentFacts, rules: Sequence[RuleSpec]) -> Evaluation:
     matched: list[UUID] = []
     planned: list[PlannedAction] = []
     restricted = facts.restricted
+    # Integrations this run already plans to send to: once each, whichever rule asks.
+    sending: set[UUID] = set()
     for rule in rules:
         holds, quote = _matches(rule, facts, phrases, hoped)
         if not holds:
@@ -239,6 +245,22 @@ def evaluate(facts: DocumentFacts, rules: Sequence[RuleSpec]) -> Evaluation:
                         )
                     )
                     restricted = True
+                continue
+            if action.type == SEND_TO:
+                # Never a proposal, never a private letter (nor one this run made private).
+                target = action.target_id
+                if auto and not restricted and target is not None and target not in sending:
+                    planned.append(
+                        PlannedAction(
+                            rule_id=rule.id,
+                            rule_name=rule.name,
+                            action=SEND_TO,
+                            target_id=target,
+                            mode="auto",
+                            quote=quote,
+                        )
+                    )
+                    sending.add(target)
                 continue
             target = action.target_id
             if target is None:

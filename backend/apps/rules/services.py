@@ -20,7 +20,7 @@ from apps.labels.models import Label
 from apps.people.models import Person
 from apps.rules import definition, jobs
 from apps.rules.engine import Condition, evaluate
-from apps.rules.facts import facts_for_many
+from apps.rules.facts import facts_for_many, sending_integration_ids
 from apps.rules.models import Rule, RuleRun
 from apps.rules.schemas import RuleIn, RuleTestOut
 from apps.rules.templates import RuleTemplate, rule_templates
@@ -90,7 +90,9 @@ def _fill(rule: Rule, workspace: Workspace, data: RuleIn, *, any_person: bool = 
     if data.mode not in Rule.Mode.values:
         raise _invalid(_("Kies of de regel een voorstel doet of het zelf doet."))
     conditions = [Condition(field=c.field, op=c.op, value=c.value) for c in data.conditions]
-    actions: list[definition.ActionIn] = [(a.type, a.label_id, a.person_id) for a in data.actions]
+    actions: list[definition.ActionIn] = [
+        (a.type, a.label_id, a.person_id, a.integration_id) for a in data.actions
+    ]
     persons = dict(Person.objects.filter(workspace=workspace).values_list("id", "archived_at"))
     already_named = definition.named_ids(rule)[1]
     allowed = {
@@ -107,6 +109,8 @@ def _fill(rule: Rule, workspace: Workspace, data: RuleIn, *, any_person: bool = 
         person_ids=allowed,
         archived_person_ids=set(persons) - allowed,
         mode=data.mode,
+        integration_ids=sending_integration_ids(workspace.id),
+        kept_integration_ids=definition.named_integration_ids(rule),
     )
     rule.name = name
     rule.active = data.active
