@@ -92,8 +92,12 @@ def test_one_restore_gives_before_the_second_back_up_and_checks_after_the_restor
     start = CI.index("\n  one-restore:\n")
     block = CI[start : CI.index("\n  dast:\n", start)]
     given = block.index(".github/scripts/restore-grant.py")
+    # The check first proves the grant gives sight before the back-up, so "no sight" after
+    # the restore is not vacuous.
+    before = block.index(".github/scripts/restore-grant-check.py", given)
     backup = block.index("run-as keeper python manage.py backup\n", given)
     restored = block.index("Restore over the data with the three lines")
-    checked = block.index(".github/scripts/restore-grant-check.py")
-    assert given < backup < restored < checked
-    assert '{"grants":1,"paused":1,"open_sight":0}' in block
+    after = block.index(".github/scripts/restore-grant-check.py", restored)
+    assert given < before < backup < restored < after
+    assert block.index('{"grants":1,"paused":0,"open_sight":1}') < backup
+    assert block.index('{"grants":1,"paused":1,"open_sight":0}') > restored

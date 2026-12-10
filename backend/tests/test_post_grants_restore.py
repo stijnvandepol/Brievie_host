@@ -113,6 +113,8 @@ def test_dump_without_postgrant_table_restores(owner_conninfo: str) -> None:
     """A 0.7.0 dump has no grant table (the migration adds it after the restore): the step
     pauses nothing and does not fail. The one-restore CI job restores such a dump for real."""
     with psycopg.connect(owner_conninfo) as conn:
+        # A lock that waits fails in seconds, never the shard's whole run.
+        conn.execute("SET LOCAL lock_timeout = '5s'")
         conn.execute("ALTER TABLE people_postgrant RENAME TO people_postgrant_hidden")
         try:
             assert suspend_restored_grants(conn) == 0

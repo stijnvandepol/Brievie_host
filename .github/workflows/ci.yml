@@ -2188,6 +2188,11 @@ jobs:
           docker compose exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
             -c "$(cat .github/scripts/restore-grant.py)" | grep '^{"grant"' > "$RUNNER_TEMP/grant.json"
           test -n "$(jq -r .grant "$RUNNER_TEMP/grant.json")"
+          # Before the back-up the grant is open and gives sight (so the check below can fail).
+          docker compose exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-grant-check.py)" | grep '^{"grants"' > "$RUNNER_TEMP/grant-before.json"
+          cat "$RUNNER_TEMP/grant-before.json"
+          test "$(jq -c . "$RUNNER_TEMP/grant-before.json")" = '{"grants":1,"paused":0,"open_sight":1}'
           docker compose exec -T brievie /app/deploy/brievie/run-as keeper python manage.py backup
           docker compose exec -T brievie brievie-manage backup_status
       - name: A restore while brievie runs is refused by the lock and changes nothing
