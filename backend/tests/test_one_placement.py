@@ -66,6 +66,8 @@ def test_the_table_is_the_spec() -> None:
     assert PROCESS_FILES["api"] == ("secret_key", "master_key", "backup_password")
     assert PROCESS_FILES["worker"] == ("secret_key", "master_key")
     assert PROCESS_FILES["intake"] == ("secret_key", "master_key")
+    # Export-integration S 5.1: it opens pages to send and seals mail attachments.
+    assert PROCESS_FILES["courier"] == ("secret_key", "master_key")
     assert PROCESS_FILES["keeper"] == ("secret_key", "backup_password")
     assert PROCESS_FILES["init"] == ("secret_key",)
     for process in ("caddy", "parser", "publish"):
@@ -83,7 +85,7 @@ def test_who_holds_what_never_crosses_the_lines_of_the_spec() -> None:
     assert "master_key" not in PROCESS_FILES["keeper"]
     assert not {"master_key", "backup_password"} & set(PROCESS_FILES["init"])
     holders = {p for p, names in PROCESS_FILES.items() if "master_key" in names}
-    assert holders == {"api", "worker", "intake"}
+    assert holders == {"api", "worker", "intake", "courier"}
     # installation_id is the data's, not a process's key.
     assert all("installation_id" not in names for names in PROCESS_FILES.values())
 

@@ -1716,7 +1716,7 @@ msgstr "Scan"
 msgid "Upload"
 msgstr "Upload"
 
-#: apps/documents/models.py
+#: apps/documents/models.py apps/integrations/models.py
 msgid "Mail"
 msgstr "Email"
 
@@ -2551,6 +2551,46 @@ msgstr "This letter has no original file."
 #: apps/intake/services.py
 msgid "Het originele bestand van deze brief is niet te lezen."
 msgstr "The original file of this letter cannot be read."
+
+#: apps/integrations/models.py
+msgid "Paperless"
+msgstr "Paperless"
+
+#: apps/integrations/models.py
+msgid "Webhook"
+msgstr "Webhook"
+
+#: apps/integrations/models.py
+msgid "Werkt"
+msgstr "Working"
+
+#: apps/integrations/models.py
+msgid "Gestopt"
+msgstr "Stopped"
+
+#: apps/integrations/models.py
+msgid "Werkt niet"
+msgstr "Not working"
+
+#: apps/integrations/models.py
+msgid "Wacht"
+msgstr "Waiting"
+
+#: apps/integrations/models.py
+msgid "Verstuurd"
+msgstr "Sent"
+
+#: apps/integrations/models.py
+msgid "Mislukt"
+msgstr "Failed"
+
+#: apps/integrations/models.py
+msgid "Opgegeven"
+msgstr "Given up"
+
+#: apps/integrations/models.py
+msgid "Overgeslagen"
+msgstr "Skipped"
 
 #: apps/labels/presets.py
 msgid "Belastingdienst"

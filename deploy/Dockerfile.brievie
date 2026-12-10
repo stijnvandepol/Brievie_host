@@ -65,7 +65,7 @@ RUN set -eu \
     && for entry in "data:$DATA_GID" "web:$WEB_GID" "parse:$PARSE_GID" "authority:$AUTHORITY_GID"; do \
         groupadd --system --gid "${entry#*:}" "${entry%%:*}"; \
     done \
-    && for entry in "api:$API" "worker:$WORKER" "intake:$INTAKE" "caddy:$CADDY" "parser:$PARSER" "init:$INIT"; do \
+    && for entry in "api:$API" "worker:$WORKER" "intake:$INTAKE" "caddy:$CADDY" "parser:$PARSER" "init:$INIT" "courier:$COURIER"; do \
         groupadd --system --gid "${entry#*:}" "${entry%%:*}" \
         && useradd --system --uid "${entry#*:}" --gid "${entry#*:}" --no-create-home \
             --home-dir /nonexistent --shell /usr/sbin/nologin "${entry%%:*}"; \
@@ -93,7 +93,7 @@ RUN set -eu \
     && useradd --uid "$POSTGRES" --gid "$POSTGRES" --no-create-home --home-dir /var/lib/postgresql \
         --shell /usr/sbin/nologin postgres \
     && groupadd --system --gid "$DB_GID" db \
-    && for user in keeper api worker intake init; do usermod --append --groups db "$user"; done \
+    && for user in keeper api worker intake init courier; do usermod --append --groups db "$user"; done \
     && for tool in setpriv flock; do command -v "$tool" >/dev/null || { echo "$tool missing" >&2; exit 1; }; done
 
 # Exactly en_US.UTF-8 and nothing else (not locales-all): a 0.6.0 cluster was made by the

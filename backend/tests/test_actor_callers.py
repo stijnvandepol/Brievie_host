@@ -62,6 +62,10 @@ ALLOWED_SYSTEM_CALLERS = {
     "apps/documents/migrations/0024_letter_status.py",
     # The same statement once more, joining no task of an own document (archive AR7).
     "apps/documents/migrations/0030_letter_facts_letters_only.py",
+    # The outbox (export-integration S 5.5): a delivery follows its letter, so its row is
+    # locked and written as the system; whether the member (or the owner) still reads the
+    # letter is asked as them through `visible_documents` (S 5.6).
+    "apps/integrations/deliveries.py",
     # Fills the derived automatic flag of every letter (documents/0014).
     "apps/documents/migrations/0014_document_has_automatic_link.py",
 }

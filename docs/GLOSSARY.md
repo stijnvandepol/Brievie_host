@@ -149,6 +149,10 @@ the translation. Add a line before introducing a new domain term.
 | Scanmap | scan folder (`ScanFolderSettings`, `apps.intake.scan_folder`; env `BRIEVIE_SCAN_DIR`; never "inbox", which is Te doen/Inbox) |
 | map per persoon / afdeling | scan subfolder (`ScanFolder`) |
 | mislukt (map) | `mislukt/`, the folder of refused files (`scan_rules.RESERVED`) |
+| koppeling | integration (`Integration`, `apps.integrations`) |
+| levering (wat naar een koppeling gaat) | delivery (`OutboundDelivery`, job `deliver`) |
+| toestemming voor een adres | outbound consent (`OutboundConsentEvent`, `Integration.consented_address`) |
+| courier (het proces dat naar buiten belt) | `courier` (s6 service, uid 10008, queues `outbound` and `mail`) |
 
 ## English in the interface
 

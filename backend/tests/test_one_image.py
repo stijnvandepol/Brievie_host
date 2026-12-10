@@ -154,7 +154,7 @@ def test_ids_equal() -> None:
     values = read_ids()
     expected: dict[str, str] = {}
     for name in (
-        "KEEPER", "API", "WORKER", "INTAKE", "CADDY", "PARSER", "INIT",
+        "KEEPER", "API", "WORKER", "INTAKE", "CADDY", "PARSER", "INIT", "COURIER",
         "DATA_GID", "WEB_GID", "PARSE_GID", "AUTHORITY_GID", "DB_GID", "POSTGRES",
     ):  # fmt: skip
         expected[name] = str(getattr(ids, name))
@@ -176,6 +176,7 @@ def test_the_processes_are_the_rows_of_the_spec() -> None:
         "caddy": (10005, 10005, (10011,)),
         "parser": (10006, 10006, ()),
         "init": (10007, 10007, (10014,)),
+        "courier": (10008, 10008, (10010, 10012, 10014)),
         "publish": (10005, 10005, (10013,)),
         "postgres": (999, 999, ()),
     }
@@ -186,7 +187,7 @@ def test_the_processes_are_the_rows_of_the_spec() -> None:
     # S 5.1: exactly these may open the socket; postgres itself, caddy, publish and the
     # parser are not in `db`.
     members = {name for name, row in ids.PROCESSES.items() if ids.DB_GID in row.groups}
-    assert members == {"keeper", "api", "worker", "intake", "init"}
+    assert members == {"keeper", "api", "worker", "intake", "init", "courier"}
 
 
 # --- PostgreSQL in the image (plan T2, S 4) ---
@@ -269,7 +270,10 @@ def test_postgres_uid_is_999_before_install() -> None:
     assert 'getent passwd "$POSTGRES"' in block
     assert 'getent group "$POSTGRES"' in block
     assert 'groupadd --system --gid "$DB_GID" db' in block
-    assert "for user in keeper api worker intake init; do usermod --append --groups db" in block
+    assert (
+        "for user in keeper api worker intake init courier; do usermod --append --groups db"
+        in block
+    )
     # No package makes a cluster: the server's own configuration is the image's.
     install = "\n".join(lines)
     assert (
@@ -488,7 +492,7 @@ def test_the_scan_job_proves_the_share_is_intakes_alone() -> None:
     assert 'SCAN_GID: "100"' in block
     assert "sudo chown -R 20000:100" in block
     scan = ONE_CHECK.split("\nscan() {", 1)[1].split("\n}\n", 1)[0]
-    for name in ("intake", "api", "worker", "caddy", "parser"):
+    for name in ("intake", "api", "worker", "courier", "caddy", "parser"):
         assert f'"{name}"' in scan, name
     assert "EACCES" in scan
 

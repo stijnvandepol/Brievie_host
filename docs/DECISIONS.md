@@ -4950,3 +4950,123 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
+
+## 2026-12: the in/out layer, slice 3 (outbound base)
+
+Export-integration spec S 5, plan Task 3. No endpoint, no screen: the guard, the consent and
+delivery tables, the `deliver` job skeleton and the `courier` process.
+
+- **httpcore becomes a direct import, pinned `>=1.0.9,<1.1`.** It was already installed (httpx
+  depends on it). `apps.common.outbound` drives `httpcore.ConnectionPool` with its own
+  `NetworkBackend` (`PinnedBackend`) instead of httpx: httpx 0.28's `HTTPTransport` takes no
+  network backend, and swapping its private `_pool` would break silently on an update.
+  httpcore reads no proxy variable from the environment (httpx's `trust_env` does), so a
+  `HTTPS_PROXY` cannot send a call past the judge. The pin keeps the minor version the CI job
+  `outbound-pin` proved; a new minor is a new proof.
+- **The pin, proven first.** `PinnedBackend.connect_tcp` dials the judged address for the one
+  judged origin (name and port) and refuses any other origin and any unix socket; httpcore
+  starts TLS on that connection with the origin's name as `server_hostname`, so SNI and the
+  certificate check use the name. `outbound-pin` proves it on a runner: the name resolves to
+  an unroutable decoy (192.0.2.10 in /etc/hosts), the server on 127.0.0.1 sees SNI and Host
+  with the name, the same server with a certificate for another name fails, the system bundle
+  does not trust the throwaway CA, a 302 is not followed, a 1 MiB answer is cut at 64 KiB and a
+  server that drips a byte every half second ends at the call's deadline. The fallback of
+  S 5.2 (a socket of our own) was not needed.
+- **One deadline for the whole call.** httpcore's timeouts are per read or write; each read and
+  write of a pinned connection gets the time left until the call's end (60 s), so a dripping
+  receiver cannot hold a `courier` slot.
+- **`judge_address` allows only what is global or one of the private ranges** (10/8,
+  172.16/12, 192.168/16, CGNAT 100.64/10, fc00::/7); everything else that is not globally
+  routable is refused, besides the named refusals of S 5.2. 6to4 and Teredo addresses are
+  refused whole (they tunnel to an IPv4 address the judge cannot see); IPv4-mapped and NAT64
+  (64:ff9b::/96) addresses are judged as the IPv4 address inside. A scoped IPv6 answer is
+  refused. When the container's own addresses cannot be read (`/proc/net`), every call is
+  refused (fail closed).
+- **A 4xx other than 401, 403, 413 and 429 is `rejected`**, a failure code the spec's list
+  lacks; it gives up at once.
+- **A process of its own, `courier` (uid 10008, groups `data`, `parse`, `db`).** It runs
+  Procrastinate's queues `outbound` and `mail` and nothing else, so a receiver that waits 60 s
+  never holds up a letter's processing (S 5.1). `data` to open pages to send, `parse` for the
+  mail rounds of a later slice, `db` for the socket as `brievie_app` (peer map line). No scan
+  group, no back-up password; key files `secret_key` and `master_key` (it opens a sealed
+  integration secret). Its environment list is `BRIEVIE_COMPOSE_REVISION` and
+  `BRIEVIE_HOSTNAME` only. No compose change: the one-container image starts it under s6
+  (`timeout-kill` 10 s, like intake). The compose-era `restore_install` stop command names
+  the nine services and is not changed; the one-container restore stops the whole container.
+  Its memory use on a NAS is not measured yet.
+- **Consent per address, written only by `apps.integrations.settings_service.configure`**
+  (a grep test). `Integration.consented_address` is the address the admin agreed to; a call
+  goes only while it equals `address`. The history `OutboundConsentEvent` keeps host, port and
+  the SHA-256 of the full address, never the address itself (a path or query may hold a
+  token); it has no foreign key but the workspace, so removing an integration or a user keeps
+  the history, and `brievie_app` may not UPDATE, DELETE or TRUNCATE it (migration REVOKE,
+  tested as that role, like `AIConsentEvent`).
+- **An integration secret is sealed with its kind, workspace, id and address in the AAD**
+  (`paperless-secret-v1|` or `webhook-secret-v1|`, then the three joined by `|`), so it opens
+  only for the address it was given for; a new address drops the stored secret.
+- **A delivery follows its letter.** `OutboundDelivery` carries the document's visibility
+  policies (`restrict_to_visible_documents`) and is removed with the letter. Its row is locked
+  and written as the system (`tests/test_actor_callers.py` names the module); whether the
+  member who started it, or the owner for a rule, still reads the letter is asked as that
+  person through `visible_documents` at the moment of sending (S 5.6). A rule never sends a
+  private letter or an own document; a member's private letter goes only with the second
+  sentence confirmed. An owner who is no longer an admin pauses the integration
+  (`owner_not_admin`).
+- **Retries, a ruling: seven attempts in all** (the first, then after 1, 5, 15, 60, 240
+  minutes and 12 hours), only for a code that can heal (`unreachable`, `timeout`,
+  `server_error`, `rate_limited`, `interrupted`, `own_addresses_unknown`). The spec's "6
+  attempts (1, 5, 15, 60, 240 min, then 12 h)" lists six delays; each delay is followed by an
+  attempt, so the six are retries after the first. An automatic delivery that meets 1000
+  waiting for its integration is recorded as `gave_up` with `queue_full` (visible in the log
+  of deliveries), not silently dropped. Finished rows go after 30 days.
+- **An attempt is counted before the call** (review of PR #127, I1). `prepare` counts it and
+  sets `started_at` in its own short transaction; `finish` clears it. A row still marked when
+  a job finds it again was interrupted (a stop with its 10 s `timeout-kill`, an OOM, a
+  restart): that attempt is recorded as `interrupted`, which heals, so the next one waits its
+  delay and the seven-attempt cap holds. The receiver may have the interrupted one; the
+  senders (slices 4, 5) carry the delivery id so it can drop a repeat.
+- **One waiting delivery per letter and way out** (review of PR #127, I2): a partial unique
+  index on (integration, document, kind) where `state = 'waiting'`, and `queue_delivery` takes
+  a transaction-level advisory lock on the same three before its check, so two queuings at
+  once (a rule run and the confirm trigger, a double click) make one row; the loser's
+  `IntegrityError` reads as "already queued". "Opnieuw sturen" adds a row only when none waits.
+- **A delivery whose job was lost gets a new one** (re-review of PR #127, N1; the old M8).
+  The periodic job `requeue_lost_deliveries` (every 15 minutes, queue `outbound`, at most 200
+  rows a round, one short transaction per workspace, rows locked `skip_locked`) gives a new
+  `deliver` job to a `waiting` row that was due more than 30 minutes ago and has no `deliver`
+  job `todo` or `doing` (a job that failed outside the call, e.g. `finish` during a database
+  restart). The new job goes through `prepare`: a row still marked `started_at` is recorded
+  as `interrupted`, so nothing is sent twice by the sweep and the seven-attempt cap holds.
+  Procrastinate's stalled jobs stay `retry_stalled_courier_jobs`'s.
+- **"Already queued" means exactly that** (N2): an `IntegrityError` on queuing is swallowed
+  only when a waiting row for the same integration, letter and kind is there; any other is
+  raised. **A delivery is always queued for an integration** (N3): the column stays nullable
+  for what a removed integration leaves behind (and slice 6's mail, which brings its
+  recipient into the key), and `queue_delivery` refuses a null one, so the unique index's
+  null-as-distinct never matters.
+- **Framing headers are the client's alone**: Host, Content-Length, Connection,
+  Transfer-Encoding, Expect, Upgrade and TE from a caller are dropped in any case
+  (`outbound.request_headers`). `own_addresses_unknown` logs one error line per process per
+  hour, not one per attempt.
+- **A rule never sends what the autopilot confirmed** (S 5.6; review of PR #127, I3): the
+  job's last check skips (`no_longer_allowed`) a rule's delivery (`started_by` null) of a
+  letter with `confirmed_by_ai`. A member's button or manual rule run records the member and
+  still sends it.
+- **A stored secret that does not open stops the delivery** (`secret_missing`, the
+  integration marked `broken`); nothing goes with an empty secret.
+- **Own addresses unknown is loud.** When `/proc/net` cannot be read, every call is refused
+  with `own_addresses_unknown` (it heals: retried) and an error line without the address;
+  `one-check.sh stack` proves the courier uid can read them.
+- **Known limits, accepted for now** (review of PR #127): name resolution has no own timeout
+  (the resolver's retries come before the call's 60 s); the docker gateway and the NAS's LAN
+  address are private and so allowed, though they can reach Brievie's own published port
+  (senders fix the payload, admin only); failure codes tell an admin whether a host or port
+  answers (no bodies are ever shown); a change of `ca_pem` needs no new consent (to be audited
+  with the endpoints of Task 4).
+- **No transaction open during the call.** `run_delivery` reads in one short transaction,
+  calls outside any, and writes the outcome in another; it raises when called inside an
+  atomic block (a transactional test proves both).
+- **Left for later slices**: the endpoints, audit codes and notice text (Task 4), the real
+  Paperless and webhook senders (`SENDERS` is empty, so a delivery of a kind without one gives
+  up as `unsupported`), the mail columns (Task 6) and a setting that closes the private
+  ranges server-wide (the judge has the switch, `allow_private`; nothing sets it yet).
