@@ -31,6 +31,7 @@ function event(id: number, overrides: Partial<Event>): Event {
     rule_name: "",
     label_name: "",
     person_name: "",
+    on_behalf_of_name: "",
     can_undo: false,
     undone: false,
     related_document_id: other,
@@ -171,5 +172,34 @@ describe("history of an own document (archive)", () => {
     expect(
       screen.getByText("Brievie zette een herinnering in Mijn taken: geldig tot 12 mrt 2031"),
     ).toBeVisible();
+  });
+});
+
+describe("namens", () => {
+  it("a change through someone's access names the person", async () => {
+    server.use(
+      withEvents([
+        event(1, {
+          kind: "task_completed",
+          actor_name: "Anne",
+          on_behalf_of_name: "Mama",
+          related_document_id: null,
+        }),
+        event(2, {
+          kind: "label_added",
+          label_name: "Zorg",
+          actor_name: "Anne",
+          on_behalf_of_name: "Mama",
+          related_document_id: null,
+        }),
+        event(3, { kind: "task_completed", actor_name: "Bram", related_document_id: null }),
+      ]),
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+    );
+    renderApp(path);
+    expect(await screen.findByText("Anne namens Mama rondde een taak af")).toBeInTheDocument();
+    expect(screen.getByText("Anne namens Mama zette het label Zorg erop")).toBeInTheDocument();
+    expect(screen.getByText("Bram rondde een taak af")).toBeInTheDocument();
   });
 });
