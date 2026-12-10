@@ -5091,3 +5091,39 @@ Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S),
   only; the app keeps those tasks out of the phone's calendar and widget.
 
 No new runtime dependency.
+
+### Helpen: what a `handle` grant may change (plan Task 12)
+
+- **"May edit" is `brievie_handle_post_ids`.** It is the text of `brievie_my_post_ids` with one
+  more predicate on the grant arm (`g.level = 'handle'`), so the end, the pause and the walls
+  are never a second copy (a test compares the two texts). No policy calls it; the restore
+  check knows it from `workspaces.0012`. `can_edit`, `require_editable` and the batch
+  `editors` use it; `only_through_grant`, `grant_only_ids` and `through_grant` stay on
+  `brievie_own_post_ids`. P10's `grant_level_unavailable` stays for private post only.
+- **The allowed list of S 4.3 is closed.** Through a grant a helper may: confirm the review
+  (sender, type, date, summary, tasks, labels; the same addressees again), take the AI's
+  confirmation back (`reopenDocument`), "Brief afhandelen", set labels, take or say no to a
+  label proposal, undo a rule's label, work the tasks (complete, reopen, wait, date, snooze),
+  and scan for the person. Everything else on the letter answers 403 `grant_not_allowed`:
+  addressees (also in a confirm, an undo, a proposal said yes or no to, a new person),
+  private or public (also in a confirm), "Delen met", trash, restore, purge, AI retry,
+  "Bewaren tot" and an own document's details, and both duplicate choices (a merge trashes
+  a letter and moves addressees; "two letters" is for good). A `see` receiver keeps
+  `grant_read_only` first: the read-only check runs before the new ones.
+- **The writers ask it too, not only the endpoints.** `organise.set_addressees`,
+  `add_addressee` (by a hand, not a rule or the autopilot) and the addressee undo,
+  `visibility.make_public` and `set_shares` refuse through a grant. `make_private` refuses a
+  hand through a grant (the Zorg label by hand included: the whole label change is
+  refused), and when a rule or the Zorg label makes the letter private during a helper's
+  request (actor: the system) the helper is not made its reader and the flip is the
+  system's: the letter closes for them. So no share or reader row outlives a grant's end.
+- **A task goes only to the helper or to the person's account.** Through a grant,
+  `assignTask` answers 403 `grant_not_allowed` for any other member, an admin's right to
+  take someone's task does not come with the grant, and `listTaskAssignees` offers only
+  those two. A helper is an editor, so the person may give them a task.
+- **The role still caps.** A `viewer` with `handle` reads only (the endpoints' role checks;
+  `can_edit` says no).
+- **The spec's closed list of end reasons gains `person_unlinked`** (review of PR #126, M12):
+  the person was unlinked from the account that gave the grant, or the giver left. It is a
+  `PostGrant.EndReason` since b1 (`people.0008`); the spec file is not in this repository,
+  so this line is where its list is completed.

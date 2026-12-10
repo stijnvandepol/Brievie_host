@@ -20,7 +20,7 @@ rights.
 import logging
 import threading
 from collections.abc import Collection, Iterator, Sequence
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from typing import TYPE_CHECKING, Final, Literal
@@ -415,6 +415,10 @@ def _grant_reason(person: str, ends_at: datetime | None) -> str:
 MakePrivateResult = Literal["made_private", "already_private", "nobody_could_read"]
 
 
+def _grant_not_allowed() -> ApiError:
+    return ApiError(403, "grant_not_allowed", _("Dit mag je niet doen met toegang van een ander."))
+
+
 def _member_not_found() -> ApiError:
     return ApiError(404, "member_not_found", _("We kunnen dit lid niet vinden."))
 
@@ -485,14 +489,20 @@ def make_private(
         if _is_private(document):
             document.visibility = Document.Visibility.RESTRICTED
             return "already_private"
+        current = current_actor()
+        # Someone who reads the letter only through a grant never makes it private by hand
+        # (spec 2026-12-09 S 4.3), and never becomes its reader when a rule or the Zorg
+        # label does it during their request: a share would outlive the grant's end.
+        through_grant = isinstance(current, UUID) and only_through_grant(document)
+        if through_grant and actor.user_id is not None:
+            raise _grant_not_allowed()
         wanted = set(share_user_ids)
         if wanted - _members(document.workspace_id, wanted):
             raise _member_not_found()
         extra = set(wanted)
         if document.scanned_by_id is not None:
             extra.add(document.scanned_by_id)
-        current = current_actor()
-        if isinstance(current, UUID):
+        if isinstance(current, UUID) and not through_grant:
             extra.add(current)
         extra &= _members(document.workspace_id, extra)
         if not desired_readers(document, extra_user_ids=extra, private=True):
@@ -519,10 +529,12 @@ def make_private(
                 for user_id in sorted(extra - known)
             )
             recompute(document, private=True)
-        # As the current actor: 42501 when they would not read it afterwards.
-        flipped = Document.objects.filter(id=document.id).update(
-            visibility=Document.Visibility.RESTRICTED, updated_at=timezone.now()
-        )
+        # As the current actor: 42501 when they would not read it afterwards. Through a
+        # grant the actor is meant to lose it: the flip is the system's.
+        with system_actor() if through_grant else nullcontext():
+            flipped = Document.objects.filter(id=document.id).update(
+                visibility=Document.Visibility.RESTRICTED, updated_at=timezone.now()
+            )
         if flipped != 1:
             raise RuntimeError("make_private ran as an actor who does not see the letter.")
         document.visibility = Document.Visibility.RESTRICTED
@@ -631,6 +643,8 @@ def make_public(document: Document, *, actor: AuditActor, user_id: UUID) -> bool
     with transaction.atomic():
         if not _is_private(document):
             return False
+        if only_through_grant(document):
+            raise _grant_not_allowed()
         if not can_make_public(document, user_id):
             raise ApiError(
                 403,
@@ -687,6 +701,8 @@ def set_shares(document: Document, *, user_ids: Collection[UUID], actor: AuditAc
             names = dict(User.objects.filter(id__in=wanted | current).values_list("id", "name"))
             added = sorted(wanted - current)
             removed = sorted(current - wanted)
+            if (added or removed) and only_through_grant(document):
+                raise _grant_not_allowed()
             for user_id in added:
                 DocumentShare.objects.create(
                     workspace_id=document.workspace_id,
@@ -963,10 +979,10 @@ def _condition_for(*, my_ids_function: str, excluded: tuple[str, ...]) -> str:
     )
 
 
-# May edit: own post (no grant at all; slice V adds `handle` grants), without the reader
-# rows that only read.
+# May edit: own post and the post of persons who gave a `handle` grant (spec 2026-12-09
+# S 4.3, plan Task 12), never a `see` grant, without the reader rows that only read.
 _EDITABLE: Final = _condition_for(
-    my_ids_function="brievie_own_post_ids", excluded=_READ_ONLY_REASONS
+    my_ids_function="brievie_handle_post_ids", excluded=_READ_ONLY_REASONS
 )
 # Sees it without emergency access, grants included.
 _SEEN_WITHOUT_EMERGENCY: Final = _condition_for(
@@ -1003,10 +1019,11 @@ def _ask(document_id: UUID, user_id: UUID, expression: str) -> bool | None:
 
 
 def editable_by(document_id: UUID, user_id: UUID) -> bool:
-    """Whether `user_id` reads the letter by their own rights (spec 2026-12-09 S 4.3): the
-    policy's condition with `brievie_own_post_ids` and without the reader rows that only
-    read (`grant_see`, `emergency`). Not the role (`can_edit` adds it). False on any
-    database error."""
+    """Whether `user_id` may change the letter (spec 2026-12-09 S 4.3): the policy's
+    condition with `brievie_handle_post_ids` (own post and `handle` grants, never `see`)
+    and without the reader rows that only read (`grant_see`, `emergency`). Not the role
+    (`can_edit` adds it), and not what a grant never allows (`require_not_through_grant`).
+    False on any database error."""
     return _ask(document_id, user_id, _EDITABLE) is True
 
 
@@ -1073,6 +1090,7 @@ _USER_FACTS: Final = (
     " public.brievie_sees_all_post(x.uid) AS sees_all,"
     " public.brievie_my_post_ids(x.uid) AS my_ids,"
     " public.brievie_own_post_ids(x.uid) AS own_ids,"
+    " public.brievie_handle_post_ids(x.uid) AS handle_ids,"
     " public.brievie_actor_sorts_post(x.uid) AS sorts"
     " FROM (SELECT DISTINCT pg_catalog.unnest(%s::uuid[]) AS uid) x),"
     " c AS MATERIALIZED (SELECT public.brievie_covered_post_ids() AS covered)"
@@ -1081,7 +1099,7 @@ _ONLY_THROUGH_GRANT_COLUMNS: Final = (
     f"({_columns_condition(my_ids='my_ids', excluded=_EMERGENCY)})"
     f" AND NOT ({_columns_condition(my_ids='own_ids', excluded=(*_GRANT_REASONS, *_EMERGENCY))})"
 )
-_EDITABLE_COLUMNS: Final = _columns_condition(my_ids="own_ids", excluded=_READ_ONLY_REASONS)
+_EDITABLE_COLUMNS: Final = _columns_condition(my_ids="handle_ids", excluded=_READ_ONLY_REASONS)
 
 
 def has_grant_sight(user_id: UUID) -> bool:
@@ -1158,9 +1176,7 @@ def require_not_through_grant(document: Document) -> None:
     addressees, no trash or purge, no AI retry. What a grant opens is never passed on or
     kept after its end. Called before `require_editable` by every such action."""
     if only_through_grant(document):
-        raise ApiError(
-            403, "grant_not_allowed", _("Dit mag je niet doen met toegang van een ander.")
-        )
+        raise _grant_not_allowed()
 
 
 def require_editable(document: Document) -> None:

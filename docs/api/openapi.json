@@ -18701,7 +18701,7 @@
         ]
       },
       "post": {
-        "description": "Web session only. The person gives a member sight of the post on their name, read-only (`see`). Needs `confirmed` and the token of `previewPostGrant` (409 `confirmation_required`, `preview_outdated`); 409 `grant_exists` for an open grant to the same member; the errors of `previewPostGrant`. One audit row.",
+        "description": "Web session only. The person gives a member sight of the post on their name, read-only (`see`) or helping (`handle`). Needs `confirmed` and the token of `previewPostGrant` (409 `confirmation_required`, `preview_outdated`); 409 `grant_exists` for an open grant to the same member; the errors of `previewPostGrant`. One audit row.",
         "operationId": "createPostGrant",
         "parameters": [
           {
@@ -18830,7 +18830,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/post-grants/preview": {
       "post": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. What the receiver would see: for a new grant `person_id` and `grantee_id`, for a change of an open grant `grant_id` (renewing a paused grant too). The person gives access to their own post only (403 `forbidden`); 409 `cannot_grant_self`, `grant_on_department`; 404 `person_not_found`, `member_not_found`, `grant_not_found`; 422 `grant_level_unavailable` (helpen and private post come later), `validation_error` (an end in the past). Writes nothing.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. What the receiver would see: for a new grant `person_id` and `grantee_id`, for a change of an open grant `grant_id` (renewing a paused grant too). The person gives access to their own post only (403 `forbidden`); 409 `cannot_grant_self`, `grant_on_department`; 404 `person_not_found`, `member_not_found`, `grant_not_found`; 422 `grant_level_unavailable` (private post comes later), `validation_error` (an end in the past). Writes nothing.",
         "operationId": "previewPostGrant",
         "parameters": [
           {

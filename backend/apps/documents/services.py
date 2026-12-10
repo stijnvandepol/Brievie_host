@@ -1086,6 +1086,8 @@ def dismiss_new_person_suggestion(
     """Say no to a proposed new person; the name is not proposed on this letter again."""
     with transaction.atomic():
         document = _lock_for_organising(workspace, document_id)
+        # Who the letter is for stays the person's (spec 2026-12-09 S 4.3).
+        visibility.require_not_through_grant(document)
         new_persons.dismiss(document, suggestion_id)
     return document
 
@@ -1095,6 +1097,9 @@ def dismiss_suggestion(*, workspace: Workspace, document_id: UUID, suggestion_id
     with transaction.atomic():
         document = _lock_for_organising(workspace, document_id)
         suggestion = _suggestion(document, suggestion_id)
+        if suggestion.person is not None:
+            # An addressee proposal said no to stays no: never through someone's grant.
+            visibility.require_not_through_grant(document)
         if suggestion.state == DocumentSuggestion.State.OPEN:
             suggestions.mark_dismissed(
                 document, suggestion.action, suggestions.target_id_of(suggestion)

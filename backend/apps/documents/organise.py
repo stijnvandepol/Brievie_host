@@ -94,6 +94,8 @@ def set_addressees(
             .order_by("created_at", "id")
         )
         current = {link.person_id for link in links}
+        if actor is not None and current != set(wanted):
+            _require_own_hand(document)
         if any(persons[i].archived_at is not None for i in wanted if i not in current):
             raise ApiError(
                 422,
@@ -139,6 +141,8 @@ def add_addressee(
     with transaction.atomic():
         if DocumentAddressee.objects.filter(document=document, person=person).exists():
             return False
+        if actor is not None:
+            _require_own_hand(document)
         DocumentAddressee.objects.create(
             workspace_id=document.workspace_id,
             document=document,
@@ -380,6 +384,7 @@ def undo_event(*, document: Document, event_id: UUID, actor: User) -> None:
         )
         if person_id is None or person_link is None or _taken_over(event, person_link.automatic):
             raise _not_undoable()
+        _require_own_hand(document)
         _require_scope(document)
         person_link.delete()
         sync_automatic([document.id])
@@ -392,6 +397,14 @@ def undo_event(*, document: Document, event_id: UUID, actor: User) -> None:
             undoes=event,
         )
         suggestions.mark_dismissed(document, _ADD_ADDRESSEE, person_id)
+
+
+def _require_own_hand(document: Document) -> None:
+    """A member's hand changes the addressees, which decide who reads the letter: never
+    through someone's grant (403 `grant_not_allowed`, spec 2026-12-09 S 4.3). Asked here,
+    at the writer, so no endpoint can forget it; a rule or the autopilot (no actor) is not
+    a hand."""
+    visibility.require_not_through_grant(document)
 
 
 def _require_scope(document: Document) -> None:

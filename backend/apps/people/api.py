@@ -422,7 +422,7 @@ def list_post_grants(request: HttpRequest, workspace_id: UUID) -> list[PostGrant
         "grant `grant_id` (renewing a paused grant too). The person gives access to their "
         "own post only (403 `forbidden`); 409 `cannot_grant_self`, `grant_on_department`; "
         "404 `person_not_found`, `member_not_found`, `grant_not_found`; 422 "
-        "`grant_level_unavailable` (helpen and private post come later), `validation_error` "
+        "`grant_level_unavailable` (private post comes later), `validation_error` "
         "(an end in the past). Writes nothing."
     ),
 )
@@ -462,9 +462,10 @@ def preview_post_grant(
     operation_id="createPostGrant",
     description=(
         "Web session only. The person gives a member sight of the post on their name, "
-        "read-only (`see`). Needs `confirmed` and the token of `previewPostGrant` (409 "
-        "`confirmation_required`, `preview_outdated`); 409 `grant_exists` for an open grant "
-        "to the same member; the errors of `previewPostGrant`. One audit row."
+        "read-only (`see`) or helping (`handle`). Needs `confirmed` and the token of "
+        "`previewPostGrant` (409 `confirmation_required`, `preview_outdated`); 409 "
+        "`grant_exists` for an open grant to the same member; the errors of "
+        "`previewPostGrant`. One audit row."
     ),
 )
 def create_post_grant(

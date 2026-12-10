@@ -96,6 +96,12 @@ def confirm_document(
         if document is None:
             raise ApiError(404, "document_not_found", _("We kunnen dit document niet vinden."))
         visibility.require_editable(document)
+        # Helpen confirms the review fields, labels and tasks; the addressees and private or
+        # public stay the person's (spec 2026-12-09 S 4.3). The writers ask it again.
+        if data.visibility or (
+            data.sets_organisation and set(data.addressee_ids) != set(document.addressee_ids)
+        ):
+            visibility.require_not_through_grant(document)
         # An own document is never reviewed: its uploader named it (archive spec S 6.2).
         if document.status not in _REVIEWABLE or document.kind != Document.Kind.LETTER:
             raise ApiError(

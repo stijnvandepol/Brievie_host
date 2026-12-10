@@ -250,6 +250,8 @@ def _locked_for_edit(
     if role == Membership.Role.VIEWER and not overrides:
         raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
     visibility.require_editable(document)
+    # "Bewaren tot" and an own document's details are the person's (spec 2026-12-09 S 4.3).
+    visibility.require_not_through_grant(document)
     return document
 
 

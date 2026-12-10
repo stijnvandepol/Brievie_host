@@ -109,6 +109,15 @@ _OWN_POST_IDS: Final = _MY_POST_IDS_0009.replace(
     "public.brievie_my_post_ids(", "public.brievie_own_post_ids(", 1
 )
 
+# "May edit" (spec 2026-12-09 S 4.3, plan Task 12): the user's own post and the post of the
+# persons who gave them a `handle` grant ("helpen"), never a `see` grant. The text of
+# `brievie_my_post_ids` with one more predicate on the grant arm, so the end, the pause and
+# the walls are the same text, never a second copy. No policy calls it.
+_HANDLE_GRANT_ARM: Final = "g.ended_at IS NULL AND g.suspended_at IS NULL"
+_HANDLE_POST_IDS: Final = _MY_POST_IDS.replace(
+    "public.brievie_my_post_ids(", "public.brievie_handle_post_ids(", 1
+).replace(_HANDLE_GRANT_ARM, f"{_HANDLE_GRANT_ARM} AND g.level = 'handle'", 1)
+
 # Arm 4: addressees somebody reads through: persons with an account, and departments
 # with members while departments are on. As created by workspaces/0007.
 _COVERED_POST_IDS_0007: Final = f"""CREATE FUNCTION public.brievie_covered_post_ids() RETURNS uuid[]
@@ -199,6 +208,19 @@ def grant_functions_sql() -> list[str]:
 def grant_functions_reverse_sql() -> list[str]:
     """Back to the text of workspaces/0009; `brievie_own_post_ids` goes (no policy uses it)."""
     return [_or_replace(_MY_POST_IDS_0009), DROP_OWN_POST_IDS]
+
+
+DROP_HANDLE_POST_IDS: Final = "DROP FUNCTION public.brievie_handle_post_ids(uuid)"
+
+
+def handle_functions_sql() -> list[str]:
+    """workspaces/0012: the new `brievie_handle_post_ids` ("may edit", level `handle`)."""
+    return [_HANDLE_POST_IDS]
+
+
+def handle_functions_reverse_sql() -> list[str]:
+    """Back to 0011: the function goes (no policy uses it)."""
+    return [DROP_HANDLE_POST_IDS]
 
 
 # Per member of the current workspace: the persons whose post the member sees only through

@@ -262,6 +262,9 @@ def _lock_pair(
         raise duplicate_not_found()
     for letter in letters.values():
         visibility.require_editable(letter)
+        # A merge trashes a letter and moves addressees, "two letters" decides for good:
+        # neither through someone's grant (spec 2026-12-09 S 4.3).
+        visibility.require_not_through_grant(letter)
     if candidate.state != DuplicateCandidate.State.OPEN:
         raise duplicate_not_open()
     return candidate, letters

@@ -5,9 +5,9 @@ grant itself is an arm of the letter policy (`brievie_my_post_ids`), with its en
 predicate, so this module never decides sight: it checks who may do what, writes the row
 as the system and writes the audit row. Nothing here logs a name, a letter or a reason.
 
-Slice G (plan Task 5): the giver is the person themselves (signed in, linked to the
-person), the receiver a member, the level `see`. `handle` and private post answer 422
-`grant_level_unavailable` until the slices that allow them (ruling P10).
+The giver is the person themselves (signed in, linked to the person), the receiver a member,
+the level `see` (meekijken) or, since slice V (plan Task 12), `handle` (helpen). Private post
+answers 422 `grant_level_unavailable` until the slice that allows it (ruling P10).
 """
 
 import json
@@ -102,8 +102,8 @@ def _until(ends_at: datetime | None) -> str:
 def _check_level(level: str, includes_private: bool) -> None:
     if level not in PostGrant.Level.values:
         raise ApiError(422, "validation_error", _("Kies meekijken of helpen."))
-    # Slice G: looking along only, never private post (ruling P10).
-    if level != PostGrant.Level.SEE or includes_private:
+    # Private post waits for its slice (ruling P10); `handle` is here since slice V.
+    if includes_private:
         raise _level_unavailable()
 
 
