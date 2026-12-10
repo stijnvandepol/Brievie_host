@@ -4,6 +4,7 @@ application's role, and a secret opens only for its workspace, integration and a
 
 import hashlib
 import importlib
+import logging
 import re
 from pathlib import Path
 
@@ -333,3 +334,27 @@ def test_the_consent_history_has_no_foreign_key_but_its_workspace() -> None:
             [TABLE],
         )
         assert [row[0] for row in c.fetchall()] == ["workspaces_workspace"]
+
+
+def test_no_secret_leaves(ws_a: Workspace, caplog: pytest.LogCaptureFixture) -> None:
+    """The review's case 4 for this slice (no endpoint yet): the secret is in no log line,
+    no stored field in the clear and no consent row; the address's path is in no row either."""
+    address = "https://paperless.thuis.lan/api/?token=pad-geheim"
+    with caplog.at_level(logging.DEBUG):
+        integration = make(ws_a, address=address)
+    assert TOKEN not in caplog.text
+    assert "pad-geheim" not in caplog.text
+    assert integration.sealed_secret is not None
+    assert TOKEN.encode() not in bytes(integration.sealed_secret)
+    stored = [
+        str(getattr(integration, field.attname))
+        for field in Integration._meta.concrete_fields
+        if field.attname != "sealed_secret"
+    ]
+    assert not any(TOKEN in value for value in stored)
+    assert TOKEN not in repr(integration)
+    for event in events(ws_a):
+        values = [
+            str(getattr(event, f.attname)) for f in OutboundConsentEvent._meta.concrete_fields
+        ]
+        assert not any(TOKEN in value or "pad-geheim" in value for value in values)

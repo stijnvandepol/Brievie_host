@@ -310,3 +310,25 @@ def test_the_tls_context_verifies_the_name() -> None:
     context = outbound.tls_context()
     assert context.check_hostname
     assert context.verify_mode.name == "CERT_REQUIRED"
+
+
+def test_judge_address_table() -> None:
+    """The review's case 1: the container itself, loopback, the metadata address and a name
+    that would answer loopback on a second lookup never get a connection."""
+    for url, resolved in (
+        ("https://127.0.0.1:8443/", ["127.0.0.1"]),
+        ("https://172.18.0.5/", ["172.18.0.5"]),
+        ("https://brievie.thuis.lan/", ["fd00:18::5"]),
+        ("http://169.254.169.254/latest/meta-data/", ["169.254.169.254"]),
+    ):
+        verdict = judge_address(url, resolved, OWN, allow_plain_http=True)
+        assert verdict.code == REFUSED, url
+        answer = outbound.pinned_request(verdict, "GET", url)
+        assert (answer.code, answer.status) == (outbound.REFUSED_ADDRESS, 0), url
+    # Rebinding: the name is looked up once; the call dials that answer, never a second one.
+    answers = iter([["93.184.215.14"], ["127.0.0.1"]])
+    verdict = outbound.judge(
+        "https://rebind.example/", resolver=lambda host, port: next(answers), own=lambda: OWN
+    )
+    assert (verdict.allowed, verdict.address) == (True, "93.184.215.14")
+    assert next(answers) == ["127.0.0.1"]  # the second answer was never asked for
