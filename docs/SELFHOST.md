@@ -216,7 +216,10 @@ certificate authority.
 
 **If a restore stops halfway** (a power cut), the data may be half replaced. Do not start
 Brievie: run the same restore again, with the same back-up (give its run id). This case is
-not proven (section 12).
+not proven (section 12). A restore that stopped after the database was loaded leaves a mark
+on it, and Brievie refuses to start until the restore has run again to the end ("Het
+herstel van een back-up is niet afgemaakt"): until then the access to post it brought back
+is not paused yet.
 
 ## 8. After a restore
 
@@ -240,6 +243,14 @@ it has not expired). So after a restore:
   sets a new password, ends every session and revokes every phone and open reset link
   of that account.
 - Check the open invitations on **Leden** and revoke the ones nobody needs.
+- **Toegang tot post staat op pauze; laat elke persoon of een beheerder hem opnieuw
+  bevestigen.** Every access to post ("toegang tot je post") that was open in the back-up is
+  paused by the restore, also one that was stopped after that back-up was made: nobody sees
+  post through it until it is confirmed again. Each person does that on **Wie kan mijn post
+  zien?** (**Gepauzeerd na herstel**, then **Opnieuw bevestigen**), or stops it there. Today
+  only the person can confirm it again; a grant an admin gives comes later.
+- **Controleer de hulpen in Mensen.** A member removed after the back-up is a member again:
+  remove again everyone who should no longer help with someone's post.
 
 ## 9. Cleaning up loose files
 

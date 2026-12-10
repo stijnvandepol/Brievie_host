@@ -200,6 +200,26 @@ msgstr "Admins read all post"
 msgid "Iemand gaf zichzelf toegang"
 msgstr "Someone gave themselves access"
 
+#: apps/accounts/models.py
+msgid "Toegang tot post gekregen"
+msgstr "Access to mail received"
+
+#: apps/accounts/models.py
+msgid "Toegang tot je post gegeven"
+msgstr "Access to your mail given"
+
+#: apps/accounts/models.py
+msgid "Toegang tot post loopt af"
+msgstr "Access to mail ending"
+
+#: apps/accounts/models.py
+msgid "Toegang tot post gestopt"
+msgstr "Access to mail stopped"
+
+#: apps/accounts/models.py apps/audit/codes.py
+msgid "Toegang tot post gepauzeerd"
+msgstr "Access to mail paused"
+
 #: apps/accounts/notices.py
 #, python-format
 msgid "%(name)s heeft op %(date)s een herstellink voor je wachtwoord gemaakt."
@@ -311,6 +331,31 @@ msgstr "%(name)s gave themselves access to unnamed post."
 
 #: apps/accounts/notices.py
 #, python-format
+msgid "Je kunt nu meekijken met de post van %(person)s."
+msgstr "You can now view the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s meekijken met je post."
+msgstr "%(name)s lets %(member)s view your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s stopt op %(until)s."
+msgstr "Your access to the mail of %(person)s stops on %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s is gestopt."
+msgstr "Your access to the mail of %(person)s has stopped."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Er is een back-up teruggezet. Daarom staat je toegang tot de post van %(person)s op pauze, tot %(person)s hem opnieuw bevestigt."
+msgstr "A back-up was restored. So your access to the mail of %(person)s is paused until %(person)s confirms it again."
+
+#: apps/accounts/notices.py
+#, python-format
 msgid "Je kunt als beheerder nu alle post zien die niet privé is. Dat heeft %(name)s op %(date)s ingesteld."
 msgstr "As an admin you can now see all post that is not private. %(name)s set this on %(date)s."
 
@@ -366,6 +411,71 @@ msgstr "%(name)s gave themselves access to the post for %(department)s."
 #, python-format
 msgid "%(name)s heeft zichzelf toegang gegeven tot de post van %(person)s."
 msgstr "%(name)s gave themselves access to the post for %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu meekijken met de post van %(person)s, tot %(until)s."
+msgstr "You can now view the mail of %(person)s, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu helpen met de post van %(person)s."
+msgstr "You can now help with the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu helpen met de post van %(person)s, tot %(until)s."
+msgstr "You can now help with the mail of %(person)s, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s meekijken met je post, tot %(until)s."
+msgstr "%(name)s lets %(member)s view your mail, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s helpen met je post."
+msgstr "%(name)s lets %(member)s help with your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s helpen met je post, tot %(until)s."
+msgstr "%(name)s lets %(member)s help with your mail, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post stopt op %(until)s."
+msgstr "The access of %(member)s to your mail stops on %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft je toegang tot de post van %(person)s gestopt."
+msgstr "%(name)s stopped your access to the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s is gestopt: de einddatum is voorbij."
+msgstr "Your access to the mail of %(person)s has stopped: the end date has passed."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post is gestopt."
+msgstr "The access of %(member)s to your mail has stopped."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft de toegang van %(member)s tot je post gestopt."
+msgstr "%(name)s stopped the access of %(member)s to your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post is gestopt: de einddatum is voorbij."
+msgstr "The access of %(member)s to your mail has stopped: the end date has passed."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Er is een back-up teruggezet. Daarom staat de toegang van %(member)s tot je post op pauze. Had je die toegang gestopt nadat de back-up gemaakt was? Stop hem dan opnieuw op de pagina Wie kan mijn post zien. Anders kun je hem daar opnieuw bevestigen."
+msgstr "A back-up was restored. So the access of %(member)s to your mail is paused. Had you stopped that access after the back-up was made? Then stop it again on the page Who can see my post. Otherwise you can confirm it again there."
 
 #: apps/accounts/passwords.py
 #, python-format
@@ -2316,6 +2426,10 @@ msgstr "The database stays read-only. Put the version in the compose file back t
 #: apps/installer/prepare.py
 msgid "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
 msgstr "Set BRIEVIE_HOSTNAME to the name or IP address your iPhone uses to reach this server, for example mynas.local. Nothing has changed."
+
+#: apps/installer/prepare.py
+msgid "Het herstel van een back-up is niet afgemaakt. Start Brievie nog niet: typ hetzelfde herstelcommando opnieuw, met dezelfde back-up, en wacht tot het herstel gelukt is. Er is niets veranderd."
+msgstr "A restore of a back-up did not finish. Do not start Brievie yet: type the same restore command again, with the same back-up, and wait until the restore has succeeded. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."

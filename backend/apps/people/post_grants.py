@@ -23,7 +23,7 @@ from django.utils import timezone
 from django.utils.crypto import constant_time_compare
 from django.utils.translation import gettext as _
 
-from apps.accounts.models import User
+from apps.accounts.models import AccountNotice, User
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common.errors import ApiError
@@ -201,15 +201,21 @@ def _give_key(
 
 
 def _change_grant_key(grant: PostGrant, level: str, ends_at: datetime | None) -> str:
-    """The change and the state it starts from, so a token for an older state is outdated."""
-    return _change_key(
-        kind="change",
-        grant=grant.id,
-        level_was=grant.level,
-        until_was=grant.ends_at.isoformat() if grant.ends_at else "",
-        level=level,
-        until=ends_at.isoformat() if ends_at else "",
-    )
+    """The change and the state it starts from, so a token for an older state is outdated.
+    A paused grant's renewal is its own change: a token from before the pause confirms
+    nothing after it (P8)."""
+    values: dict[str, object] = {
+        "kind": "change",
+        "grant": grant.id,
+        "level_was": grant.level,
+        "until_was": grant.ends_at.isoformat() if grant.ends_at else "",
+        "level": level,
+        "until": ends_at.isoformat() if ends_at else "",
+    }
+    # Only a pause changes the key: a token for an unpaused grant stays as it was.
+    if grant.suspended_at is not None:
+        values["paused_at"] = grant.suspended_at.isoformat()
+    return _change_key(**values)
 
 
 def _token(workspace: Workspace, actor: AuditActor, change: str) -> str:
@@ -293,6 +299,54 @@ def preview_change(
         private_count=private,
         token=_token(workspace, actor, _change_grant_key(grant, level, ends_at)),
     )
+
+
+# --- notices (spec 2026-12-09 S 7, plan Task 16) -----------------------------------------
+
+
+def _is_member(workspace_id: UUID, user_id: UUID | None) -> bool:
+    return (
+        user_id is not None
+        and Membership.objects.filter(workspace_id=workspace_id, user_id=user_id).exists()
+    )
+
+
+def _tell(
+    grant: PostGrant,
+    code: str,
+    *,
+    receiver: bool,
+    person: bool,
+    actor: AuditActor | None = None,
+    until: str | None = None,
+) -> None:
+    """Leave the receiver (`receiver`) and the person's account (`person`) a content-free
+    notice about `grant`, in its workspace: the receiver's names the person, the person's
+    names the receiver. Never to whoever did it, nor to someone no longer a member. The
+    actor is named only when it is neither side (an admin); an empty name is the system or
+    one of the two, whom the sentence names already."""
+    # Imported here: the notices import the account services, which import this app.
+    from apps.accounts.notices import notify
+
+    person_user = grant.person.user_id
+    actor_id = actor.user_id if actor is not None else None
+    named = actor.name if actor is not None and actor_id not in (None, grant.grantee_id) else ""
+    if actor_id is not None and actor_id == person_user:
+        named = ""
+    shared = {"level": grant.level, "until": _until(grant.ends_at) if until is None else until}
+    recipients: list[tuple[UUID, dict[str, str]]] = []
+    if receiver:
+        recipients.append((grant.grantee_id, {"person": grant.person.display_name, **shared}))
+    if person and person_user is not None:
+        member = _member_name(grant.workspace_id, grant.grantee_id)
+        recipients.append((person_user, {"member": member, **shared}))
+    for user_id, values in recipients:
+        if user_id == actor_id or not _is_member(grant.workspace_id, user_id):
+            continue
+        user = User.objects.filter(id=user_id).first()
+        if user is None:
+            continue
+        notify(user, code, actor_name=named, values=values, workspace_id=grant.workspace_id)
 
 
 # --- give, change, end ------------------------------------------------------------------
@@ -405,6 +459,13 @@ def give(
                 "by": PostGrant.Origin.PERSON,
             },
         )
+        _tell(
+            grant,
+            AccountNotice.Code.POST_GRANT_RECEIVED,
+            receiver=True,
+            person=False,
+            actor=actor,
+        )
     return grant
 
 
@@ -440,6 +501,9 @@ def _locked(grant: PostGrant) -> PostGrant:
 
 
 def _gives_more(grant: PostGrant, level: str, ends_at: datetime | None) -> bool:
+    # Renewing a paused grant gives sight back: a gain, whatever the level and end (P8).
+    if grant.suspended_at is not None:
+        return True
     if _LEVEL_RANK[PostGrant.Level(level)] > _LEVEL_RANK[PostGrant.Level(grant.level)]:
         return True
     if ends_at is None:
@@ -458,7 +522,8 @@ def change(
 ) -> PostGrant:
     """The person changes the level or the end (S 6, `updatePostGrant`). A shorter end or
     a lower level needs no confirmation; a later end, no end or a higher level is a gain and
-    needs the preview again. Nothing changed writes nothing. One audit row
+    needs the preview again, as does renewing a grant paused after a restore, which clears
+    the pause (B13, P8; only the person renews). Nothing changed writes nothing. One audit row
     `post_grant_changed`; a lower level releases what the receiver may no longer do."""
     workspace = grant.workspace
     _check_level(level, grant.includes_private)
@@ -470,9 +535,10 @@ def change(
         # A vervanger's renewal is capped from now, as its giving was (B5).
         if ends_at != locked.ends_at:
             _check_preset(locked.preset, ends_at)
-        if locked.level == level and locked.ends_at == ends_at:
+        if locked.level == level and locked.ends_at == ends_at and locked.suspended_at is None:
             return locked
-        if _gives_more(locked, level, ends_at):
+        gives_more = _gives_more(locked, level, ends_at)
+        if gives_more:
             _require_confirmation(
                 workspace,
                 actor,
@@ -481,10 +547,23 @@ def change(
                 preview_token=preview_token,
             )
         lowered = _LEVEL_RANK[PostGrant.Level(level)] < _LEVEL_RANK[PostGrant.Level(locked.level)]
+        # A renewal before the job wrote the pause's books writes them first.
+        _record_suspension(locked)
         locked.level = level
         locked.ends_at = ends_at
+        locked.suspended_at = None
+        locked.suspended_reason = ""
         with system_actor():
-            locked.save(update_fields=["level", "ends_at", "updated_at"])
+            locked.save(
+                update_fields=[
+                    "level",
+                    "ends_at",
+                    "suspended_at",
+                    "suspended_reason",
+                    "suspension_recorded",
+                    "updated_at",
+                ]
+            )
         record(
             AuditCode.POST_GRANT_CHANGED,
             actor=actor,
@@ -498,6 +577,15 @@ def change(
         )
         if lowered:
             release_unseeing_assignees(workspace_id=workspace.id)
+        if gives_more:
+            # The receiver gets more (a later or no end, a higher level): told as at giving.
+            _tell(
+                locked,
+                AccountNotice.Code.POST_GRANT_RECEIVED,
+                receiver=True,
+                person=False,
+                actor=actor,
+            )
     return locked
 
 
@@ -549,7 +637,8 @@ def end(grant: PostGrant, *, reason: str, actor: AuditActor) -> None:
 
 def _end_rows(grants: "models.QuerySet[PostGrant]", *, reason: str, actor: AuditActor) -> int:
     """End these open grants now, as the caller decided (run as the system), one audit row
-    `post_grant_ended` each. No release: the caller releases once. The number ended."""
+    `post_grant_ended` and the notices to both sides each. No release: the caller releases
+    once. The number ended."""
     rows = list(
         grants.filter(ended_at__isnull=True)
         .select_for_update(of=("self",))
@@ -558,9 +647,11 @@ def _end_rows(grants: "models.QuerySet[PostGrant]", *, reason: str, actor: Audit
     )
     now = timezone.now()
     for grant in rows:
+        # A pause the job had not written into the books yet comes first.
+        _record_suspension(grant)
         grant.ended_at = now
         grant.end_reason = reason
-        grant.save(update_fields=["ended_at", "end_reason", "updated_at"])
+        grant.save(update_fields=["ended_at", "end_reason", "suspension_recorded", "updated_at"])
         record(
             AuditCode.POST_GRANT_ENDED,
             actor=actor,
@@ -570,6 +661,15 @@ def _end_rows(grants: "models.QuerySet[PostGrant]", *, reason: str, actor: Audit
                 "member": _member_name(grant.workspace_id, grant.grantee_id),
                 "reason": reason,
             },
+        )
+        # Both sides learn it; an expiry says so with its end date.
+        _tell(
+            grant,
+            AccountNotice.Code.POST_GRANT_ENDED,
+            receiver=True,
+            person=True,
+            actor=actor if actor.user_id is not None else None,
+            until=_until(grant.ends_at) if reason == PostGrant.EndReason.EXPIRED else "",
         )
     return len(rows)
 
@@ -669,6 +769,138 @@ def record_ended(now: datetime) -> int:
             for user_id in receivers:
                 remove_running_member_exports(workspace_id, user_id)
     return ended
+
+
+def _record_suspension(grant: PostGrant) -> bool:
+    """Write the books of a pause the restore step set (ruling P4): one audit row
+    `post_grant_suspended`, as the system, and `suspension_recorded` set on the instance
+    (the caller saves it). Nothing when there is none to write. Whether it wrote one."""
+    if grant.suspension_recorded:
+        return False
+    grant.suspension_recorded = True
+    if grant.suspended_at is None:
+        return False
+    record(
+        AuditCode.POST_GRANT_SUSPENDED,
+        actor=AuditActor.system(),
+        target=AuditTarget(TargetKind.PERSON, grant.person_id, grant.person.display_name),
+        workspace_id=grant.workspace_id,
+        values={
+            "member": _member_name(grant.workspace_id, grant.grantee_id),
+            "reason": grant.suspended_reason or PostGrant.SuspendedReason.RESTORE,
+        },
+    )
+    return True
+
+
+def record_suspended() -> int:
+    """The books of the grants a restore paused (spec 2026-12-09 B13, plan Task 17), as the
+    system: per workspace, in its own short transaction, every grant with
+    `suspension_recorded = false` gets its audit row `post_grant_suspended` and, while it is
+    still open, a notice to both sides; the receiver's assignments on letters they no longer
+    read are released and their running exports end. Never decides sight: the arm closed the
+    grant when the restore paused it. Idempotent. The number recorded."""
+    from apps.documents.member_export import remove_running_member_exports
+    from apps.workspaces.context import SYSTEM, workspace_context
+
+    recorded = 0
+    for workspace_id in Workspace.objects.order_by("id").values_list("id", flat=True):
+        with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
+            rows = list(
+                PostGrant.objects.filter(workspace_id=workspace_id, suspension_recorded=False)
+                .select_for_update(of=("self",))
+                .select_related("person")
+                .order_by("id")
+            )
+            if not rows:
+                continue
+            now = timezone.now()
+            receivers: set[UUID] = set()
+            for grant in rows:
+                if _record_suspension(grant):
+                    recorded += 1
+                    receivers.add(grant.grantee_id)
+                    # A grant that is over (its end passed) is told it ended, not asked to
+                    # be confirmed again.
+                    if grant.ended_at is None and (grant.ends_at is None or grant.ends_at > now):
+                        _tell(
+                            grant,
+                            AccountNotice.Code.POST_GRANT_SUSPENDED,
+                            receiver=True,
+                            person=True,
+                        )
+                grant.save(update_fields=["suspension_recorded", "updated_at"])
+            release_unseeing_assignees(workspace_id=workspace_id)
+            for user_id in sorted(receivers, key=str):
+                remove_running_member_exports(workspace_id, user_id)
+    return recorded
+
+
+@dataclass(frozen=True)
+class Books:
+    """What one round of the grants' books wrote: counts only."""
+
+    paused: int
+    ended: int
+    told: int
+
+
+def keep_books(now: datetime, *, tell_ending: bool) -> Books:
+    """The books of the grants as the system: the pauses a restore left, the ends that
+    passed and (`tell_ending`) the notices of an end within three days. A failure of the
+    pauses' books does not hold up the ends' (review of PR #130, minor 5): those go first
+    on their own (`record_ended` writes an unrecorded pause before the end), and the
+    failure is raised afterwards, so the job still fails and runs again. Sight never waits
+    for either: the arm reads the pause and the end itself."""
+    failure: Exception | None = None
+    paused = 0
+    try:
+        paused = record_suspended()
+    except Exception as error:  # noqa: BLE001 - raised again below, after the ends
+        failure = error
+    ended = record_ended(now)
+    told = send_ending_notices(now) if tell_ending else 0
+    if failure is not None:
+        raise failure
+    return Books(paused=paused, ended=ended, told=told)
+
+
+# Three days before an end date, both sides are told (spec 2026-12-09 S 4.8).
+ENDING_NOTICE_BEFORE = timedelta(days=3)
+
+
+def send_ending_notices(now: datetime) -> int:
+    """Tell both sides of every open, unpaused grant whose end falls within three days of
+    `now` that it stops then (`post_grant_ending`), as the system, once per grant and end
+    date: a new end date sends a new one (plan Task 16). Per workspace in its own short
+    transaction. The number of grants told."""
+    from apps.workspaces.context import SYSTEM, workspace_context
+
+    told = 0
+    for workspace_id in Workspace.objects.order_by("id").values_list("id", flat=True):
+        with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
+            due = list(
+                PostGrant.objects.filter(
+                    workspace_id=workspace_id,
+                    ended_at__isnull=True,
+                    suspended_at__isnull=True,
+                    ends_at__gt=now,
+                    ends_at__lte=now + ENDING_NOTICE_BEFORE,
+                )
+                .filter(
+                    models.Q(ending_notice_for__isnull=True)
+                    | ~models.Q(ending_notice_for=models.F("ends_at"))
+                )
+                .select_for_update(of=("self",))
+                .select_related("person")
+                .order_by("id")
+            )
+            for grant in due:
+                _tell(grant, AccountNotice.Code.POST_GRANT_ENDING, receiver=True, person=True)
+                grant.ending_notice_for = grant.ends_at
+                grant.save(update_fields=["ending_notice_for", "updated_at"])
+            told += len(due)
+    return told
 
 
 # --- the API's side (spec 2026-12-09 S 6, plan Task 9) ------------------------------------

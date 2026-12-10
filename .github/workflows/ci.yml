@@ -2180,9 +2180,19 @@ jobs:
             echo "$bad" >&2
             exit 1
           fi
-      - name: It backs up again without handwork, as the keeper
+      - name: It backs up again without handwork, as the keeper (with a grant to post open)
         run: |
           set -euo pipefail
+          # Toegang tot je post (plan Task 17): this back-up holds an open grant; the restore
+          # over the data below must bring it back paused, with no sight.
+          docker compose exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-grant.py)" | grep '^{"grant"' > "$RUNNER_TEMP/grant.json"
+          test -n "$(jq -r .grant "$RUNNER_TEMP/grant.json")"
+          # Before the back-up the grant is open and gives sight (so the check below can fail).
+          docker compose exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-grant-check.py)" | grep '^{"grants"' > "$RUNNER_TEMP/grant-before.json"
+          cat "$RUNNER_TEMP/grant-before.json"
+          test "$(jq -c . "$RUNNER_TEMP/grant-before.json")" = '{"grants":1,"paused":0,"open_sight":1}'
           docker compose exec -T brievie /app/deploy/brievie/run-as keeper python manage.py backup
           docker compose exec -T brievie brievie-manage backup_status
       - name: A restore while brievie runs is refused by the lock and changes nothing
@@ -2213,6 +2223,13 @@ jobs:
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/replace.log"
           .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: The grant in that back-up came back paused, with no sight (B13)
+        run: |
+          set -euo pipefail
+          docker compose exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-grant-check.py)" | grep '^{"grants"' > "$RUNNER_TEMP/grant-check.json"
+          cat "$RUNNER_TEMP/grant-check.json"
+          test "$(jq -c . "$RUNNER_TEMP/grant-check.json")" = '{"grants":1,"paused":1,"open_sight":0}'
       - name: The way back after a migration releases the claim, matched exactly
         run: |
           set -euo pipefail

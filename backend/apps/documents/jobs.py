@@ -73,12 +73,16 @@ def verify_visibility_job(timestamp: int) -> None:
         "Letter status check: the task facts of %d letters differed",
         facts_fixed,
     )
-    # Toegang tot je post (spec 2026-12-09 S 10): the books of grants whose end passed,
-    # also when the quarter-hour job did not run. Counts only.
+    # Toegang tot je post (spec 2026-12-09 S 10): the books of grants a restore paused and
+    # of grants whose end passed, also when the quarter-hour job did not run. Counts only.
     from apps.people import post_grants
 
-    grants_ended = post_grants.record_ended(timezone.now())
-    logger.info("Post grant check: %d grants whose end passed recorded", grants_ended)
+    books = post_grants.keep_books(timezone.now(), tell_ending=False)
+    logger.info(
+        "Post grant check: %d grants paused by a restore, %d whose end passed recorded",
+        books.paused,
+        books.ended,
+    )
 
 
 @app.periodic(cron="10 4 * * *")

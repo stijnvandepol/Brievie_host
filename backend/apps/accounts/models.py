@@ -216,6 +216,14 @@ class AccountNotice(BaseModel):
         # An admin gave themselves sight (S 4.7): the department's members, or the other
         # admins, are told.
         SELF_GRANT = "self_grant", _("Iemand gaf zichzelf toegang")
+        # Toegang tot je post (spec 2026-12-09 S 7): to the receiver, to the person when an
+        # admin gave or changed it, to both three days before the end and at the end.
+        POST_GRANT_RECEIVED = "post_grant_received", _("Toegang tot post gekregen")
+        POST_GRANT_GIVEN = "post_grant_given", _("Toegang tot je post gegeven")
+        POST_GRANT_ENDING = "post_grant_ending", _("Toegang tot post loopt af")
+        POST_GRANT_ENDED = "post_grant_ended", _("Toegang tot post gestopt")
+        # Paused after a restore (B13): both sides, until the person confirms it again.
+        POST_GRANT_SUSPENDED = "post_grant_suspended", _("Toegang tot post gepauzeerd")
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notices")
     code = models.CharField(max_length=40, choices=Code.choices)

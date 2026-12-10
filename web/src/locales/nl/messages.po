@@ -238,6 +238,10 @@ msgstr "{name} kan je post bekijken."
 msgid "{name} kan je post dan langer bekijken. Klopt dat?"
 msgstr "{name} kan je post dan langer bekijken. Klopt dat?"
 
+#: src/routes/post-access.tsx
+msgid "{name} kan je post dan weer bekijken. Klopt dat?"
+msgstr "{name} kan je post dan weer bekijken. Klopt dat?"
+
 #: src/routes/labels.tsx
 msgid "{name} wordt verwijderd en van {count} brieven gehaald. Dit kun je niet ongedaan maken."
 msgstr "{name} wordt verwijderd en van {count} brieven gehaald. Dit kun je niet ongedaan maken."
@@ -2194,6 +2198,10 @@ msgstr "Er ging iets mis"
 msgid "Er is al een sleutel opgeslagen. Laat dit leeg om die te houden."
 msgstr "Er is al een sleutel opgeslagen. Laat dit leeg om die te houden."
 
+#: src/routes/post-access.tsx
+msgid "Er is een back-up teruggezet. Daarom ziet {name} je post nu niet."
+msgstr "Er is een back-up teruggezet. Daarom ziet {name} je post nu niet."
+
 #: src/routes/server-external-access.tsx
 msgid "Er is een eigen tunnel of reverse proxy ingesteld, maar geen BRIEVIE_PUBLIC_HOSTNAME. Zet de publieke naam, zoals brievie.voorbeeld.nl."
 msgstr "Er is een eigen tunnel of reverse proxy ingesteld, maar geen BRIEVIE_PUBLIC_HOSTNAME. Zet de publieke naam, zoals brievie.voorbeeld.nl."
@@ -2538,6 +2546,10 @@ msgstr "Groepen staan uit."
 #: src/routes/backup.tsx
 msgid "Grootte"
 msgstr "Grootte"
+
+#: src/routes/post-access.tsx
+msgid "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen."
+msgstr "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen."
 
 #: src/routes/invitation.tsx
 msgid "Heb je al een account?"
@@ -4252,6 +4264,10 @@ msgstr "Opgeslagen"
 msgid "Opgeslagen."
 msgstr "Opgeslagen."
 
+#: src/routes/post-access.tsx
+msgid "Opnieuw bevestigen"
+msgstr "Opnieuw bevestigen"
+
 #: src/components/sign-in-code.tsx
 msgid "Opnieuw inloggen"
 msgstr "Opnieuw inloggen"
@@ -4926,6 +4942,10 @@ msgid "Toegang die jij kreeg"
 msgstr "Toegang die jij kreeg"
 
 #: src/routes/post-access.tsx
+msgid "Toegang van {name} opnieuw bevestigen"
+msgstr "Toegang van {name} opnieuw bevestigen"
+
+#: src/routes/post-access.tsx
 msgid "Toegang van {name} stoppen?"
 msgstr "Toegang van {name} stoppen?"
 
@@ -5249,6 +5269,7 @@ msgid "Verdeelt post: {0}"
 msgstr "Verdeelt post: {0}"
 
 #: src/components/grant-dialog.tsx
+#: src/routes/post-access.tsx
 #: src/routes/security.tsx
 #: src/routes/visibility.tsx
 msgid "Verder"

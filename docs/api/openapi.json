@@ -18986,7 +18986,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/post-grants/{grant_id}": {
       "patch": {
-        "description": "Web session only, the person. An empty `level` keeps the level; `ends_at` left out or null keeps the end, `no_end` true removes it (422 `validation_error` with both). A vervanger (`preset` substitute) keeps an end of at most 90 days from now (422 `grant_end_required`, `grant_too_long`). A shorter end or a lower level needs no confirmation; a later end, no end or a higher level needs the token of `previewPostGrant` with `grant_id` (409 `confirmation_required`, `preview_outdated`). 404 `grant_not_found`.",
+        "description": "Web session only, the person. An empty `level` keeps the level; `ends_at` left out or null keeps the end, `no_end` true removes it (422 `validation_error` with both). A vervanger (`preset` substitute) keeps an end of at most 90 days from now (422 `grant_end_required`, `grant_too_long`). A shorter end or a lower level needs no confirmation; a later end, no end or a higher level needs the token of `previewPostGrant` with `grant_id` (409 `confirmation_required`, `preview_outdated`), and so does every change of a grant paused after a restore (`suspended`): a confirmed change brings it back. 404 `grant_not_found`.",
         "operationId": "updatePostGrant",
         "parameters": [
           {
