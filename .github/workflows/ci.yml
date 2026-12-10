@@ -349,6 +349,57 @@ jobs:
           PIN_DECOY: 192.0.2.10
         run: uv run python ../.github/scripts/outbound-pin.py
 
+  # What a real Paperless-ngx answers (export-integration plan Task 5, spec S 7.2 and S 17):
+  # name filters, create rights, a duplicate file, the consumption task. Paperless-ngx and
+  # Redis run as containers pinned by index digest (CI only, DECISIONS); every request goes
+  # through Brievie's own guarded call, to the container's private address under the http
+  # tick. The throwaway administrator's password is made per run and masked.
+  paperless-proof:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    defaults:
+      run:
+        shell: bash
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: astral-sh/setup-uv@1db35dd8eee11c5894872e0b383ae6c406cf738d # v10.4.0
+        with:
+          version: "0.13.8"
+      - run: uv sync --frozen
+      - name: Start Paperless-ngx and Redis
+        run: |
+          set -euo pipefail
+          password=$(openssl rand -hex 24)
+          key=$(openssl rand -hex 48)
+          for value in "$password" "$key"; do echo "::add-mask::$value"; done
+          echo "PAPERLESS_PROOF_PASSWORD=$password" >> "$GITHUB_ENV"
+          docker network create paperless-proof
+          docker run -d --name proof-redis --network paperless-proof \
+            redis:8.4.0-alpine@sha256:4eec4565e45aa0b3966554c866bc73211e281b0b3d89fe9a33c982e6faca809d
+          docker run -d --name proof-paperless --network paperless-proof \
+            -e PAPERLESS_REDIS=redis://proof-redis:6379 \
+            -e PAPERLESS_SECRET_KEY="$key" \
+            -e PAPERLESS_ADMIN_USER=proof-admin \
+            -e PAPERLESS_ADMIN_PASSWORD="$password" \
+            -e PAPERLESS_OCR_LANGUAGE=eng \
+            ghcr.io/paperless-ngx/paperless-ngx:3.5.1@sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9
+          address=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' proof-paperless)
+          echo "PAPERLESS_PROOF_URL=http://$address:8000" >> "$GITHUB_ENV"
+      - name: The facts, through the guarded call
+        env:
+          PAPERLESS_PROOF_USER: proof-admin
+        run: uv run python ../.github/scripts/paperless-proof.py
+      - name: Paperless's own log on failure
+        if: ${{ failure() }}
+        run: docker logs --tail 200 proof-paperless
+      - name: Remove the containers
+        if: ${{ always() }}
+        run: docker rm -f proof-paperless proof-redis || true
+
   # The dependency audits alone, for the scheduled and manual runs: the lock files stay
   # the same, the advisories do not. On pull requests and pushes the same commands run
   # inside `backend` and `web`, which are the required checks.
