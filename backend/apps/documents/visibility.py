@@ -423,6 +423,55 @@ def _member_not_found() -> ApiError:
     return ApiError(404, "member_not_found", _("We kunnen dit lid niet vinden."))
 
 
+# Origins of a change a member made by hand: only those can be "namens" someone.
+_BY_HAND: Final = (
+    DocumentEvent.Origin.USER,
+    DocumentEvent.Origin.SUGGESTION,
+    DocumentEvent.Origin.UNDO,
+)
+
+
+def opened_by_grant(document: Document, user_id: UUID) -> Person | None:
+    """The person whose grant opened the letter to `user_id` (spec 2026-12-09 S 4.4): a
+    person among its addressees that the grant arm gives the user (`brievie_my_post_ids`
+    minus `brievie_own_post_ids`, so the end, the pause and the walls are the arm's), while
+    the user is no addressee and manages none (no overlap with their own post). Of two, the
+    first by name. None otherwise. One query, as the system; for words only, never sight."""
+    with system_actor(), connection.cursor() as c:
+        c.execute(
+            "SELECT p.id FROM public.documents_document d"
+            " JOIN public.people_person p ON p.id = ANY(d.addressee_ids)"
+            " WHERE d.id = %s"
+            " AND NOT d.addressee_ids OPERATOR(pg_catalog.&&) public.brievie_own_post_ids(%s)"
+            " AND p.id = ANY(ARRAY(SELECT pg_catalog.unnest(public.brievie_my_post_ids(%s))"
+            " EXCEPT SELECT pg_catalog.unnest(public.brievie_own_post_ids(%s))))"
+            " ORDER BY p.display_name, p.id LIMIT 1",
+            [document.id, user_id, user_id, user_id],
+        )
+        row = c.fetchone()
+        if row is None:
+            return None
+        return Person.objects.filter(id=row[0]).first()
+
+
+def new_event(document: Document, **fields: object) -> DocumentEvent:
+    """The one writer of a letter's history line (`tests/test_post_grants_on_behalf.py`
+    holds it to that). A change a member made by hand on a letter a grant opened to them
+    names the person ("Anne namens Mama"); the actor stays the member, and a line without
+    an actor (a rule, the system) names nobody."""
+    actor = fields.get("actor")
+    actor_id = actor.id if isinstance(actor, User) else fields.get("actor_id")
+    origin = fields.get("origin", DocumentEvent.Origin.USER)
+    if isinstance(actor_id, UUID) and origin in _BY_HAND and "on_behalf_of" not in fields:
+        person = opened_by_grant(document, actor_id)
+        if person is not None:
+            fields["on_behalf_of"] = person
+            fields["on_behalf_of_name"] = person.display_name
+    return DocumentEvent.objects.create(
+        workspace_id=document.workspace_id, document=document, **fields
+    )
+
+
 def _history(
     document: Document,
     kind: str,
@@ -436,9 +485,8 @@ def _history(
 ) -> None:
     """A line in the letter's history about who reads it (no label or addressee change:
     those are `organise`'s)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    new_event(
+        document,
         kind=kind,
         origin=origin,
         actor_id=actor_id,

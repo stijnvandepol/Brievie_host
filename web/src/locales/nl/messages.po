@@ -130,6 +130,10 @@ msgstr "{0} wordt verwijderd, met wie erin zit. Dit kun je niet ongedaan maken."
 msgid "{0}, herinnering {1} dagen vooraf"
 msgstr "{0}, herinnering {1} dagen vooraf"
 
+#: src/components/document-history.tsx
+msgid "{actor} namens {onBehalf}"
+msgstr "{actor} namens {onBehalf}"
+
 #: src/routes/automations.tsx
 msgid "{applied} keer toegepast, {proposed} keer voorgesteld"
 msgstr "{applied} keer toegepast, {proposed} keer voorgesteld"

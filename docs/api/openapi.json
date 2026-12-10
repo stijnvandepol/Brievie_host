@@ -1007,6 +1007,11 @@
             "title": "Note",
             "type": "string"
           },
+          "on_behalf_of_name": {
+            "default": "",
+            "title": "On Behalf Of Name",
+            "type": "string"
+          },
           "on_date": {
             "format": "date",
             "title": "On Date",

@@ -130,6 +130,10 @@ msgstr "{0} is deleted, with who is in it. You cannot undo this."
 msgid "{0}, herinnering {1} dagen vooraf"
 msgstr "{0}, reminder {1} days ahead"
 
+#: src/components/document-history.tsx
+msgid "{actor} namens {onBehalf}"
+msgstr "{actor} for {onBehalf}"
+
 #: src/routes/automations.tsx
 msgid "{applied} keer toegepast, {proposed} keer voorgesteld"
 msgstr "Applied {applied} times, suggested {proposed} times"

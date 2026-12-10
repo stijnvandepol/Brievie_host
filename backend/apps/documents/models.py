@@ -567,7 +567,15 @@ class DocumentLabel(WorkspaceModel):
 class DocumentEvent(WorkspaceModel):
     """One change in a document's history. Names are copied so they outlive a delete."""
 
-    same_workspace_fields = ("document", "person", "label", "rule", "undoes", "related_document")
+    same_workspace_fields = (
+        "document",
+        "person",
+        "label",
+        "rule",
+        "undoes",
+        "related_document",
+        "on_behalf_of",
+    )
 
     class Kind(models.TextChoices):
         LABEL_ADDED = "label_added"
@@ -667,6 +675,14 @@ class DocumentEvent(WorkspaceModel):
     )
     # The day an event names (`task_waiting`: until when).
     on_date = models.DateField(null=True, blank=True)
+    # "Namens" (spec 2026-12-09 S 4.4): the person whose grant opened the letter to the
+    # actor when they made the change ("Anne namens Mama"). A mention only: the actor stays
+    # the member. Written only by `visibility.new_event`; the name is a copy, like
+    # `person_name`. Also a database default '' (migration 0037) for raw inserts.
+    on_behalf_of = models.ForeignKey(
+        "people.Person", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    on_behalf_of_name = models.TextField(blank=True, default="")
 
     class Meta:
         ordering: ClassVar[list[str]] = ["-created_at", "-id"]

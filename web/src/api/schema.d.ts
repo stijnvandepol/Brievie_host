@@ -3331,6 +3331,11 @@ export interface components {
              */
             note: string;
             /**
+             * On Behalf Of Name
+             * @default
+             */
+            on_behalf_of_name: string;
+            /**
              * On Date
              * Format: date
              */

@@ -473,9 +473,8 @@ def record_confirmed(
     document: Document, *, actor: User | None, origin: str = DocumentEvent.Origin.USER
 ) -> None:
     """The history line for a confirmed review (the AI's has origin `ai` and no actor)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.CONFIRMED,
         origin=origin,
         actor=actor,
@@ -484,9 +483,8 @@ def record_confirmed(
 
 def record_reopened(document: Document, *, actor: User) -> None:
     """The history line for taking the AI's confirmation back."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.REOPENED,
         origin=DocumentEvent.Origin.USER,
         actor=actor,
@@ -553,9 +551,8 @@ def record_details_changed(
 ) -> None:
     """One detail of an own document changed: the field's name in `note`, a new date in
     `on_date`; never its title or text (letter content stays out of the history's words)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.DETAILS_CHANGED,
         origin=DocumentEvent.Origin.USER,
         actor=actor,
@@ -609,9 +606,8 @@ def _write_event(
     person_name: str = "",
     on_date: date | None = None,
 ) -> None:
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=kind,
         origin=origin,
         actor=actor,

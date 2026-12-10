@@ -49,6 +49,7 @@ function event(kind: string, extra: Partial<Event> = {}): Event {
     can_undo: false,
     undone: false,
     note: "",
+    on_behalf_of_name: "",
     ...extra,
   };
 }
