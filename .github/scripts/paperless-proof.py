@@ -119,8 +119,9 @@ def token_for(user: str, password: str) -> str | None:
 def wait_until_up() -> None:
     for attempt in range(90):
         answer = call("GET", "/api/")
-        if answer.status in (200, 401, 403):
-            print(f"Paperless answers /api/ without a token with {answer.status}")
+        if answer.status:
+            # Any answer: Paperless is up (without a token /api/ redirects, a fact below).
+            fact("api_root_without_token", {"status": answer.status, "code": answer.code})
             return
         if attempt % 10 == 0:
             verdict = outbound.judge(BASE + "/api/", allow_plain_http=True)
