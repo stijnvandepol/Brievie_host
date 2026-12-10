@@ -46,9 +46,9 @@ from apps.backup.queue import settle_restored_queue
 from apps.backup.services import INSTALLATION_ID_NAME, location_secrets
 from apps.common import crypto
 from apps.common.layout import supervised
-from apps.installer import ownership
+from apps.installer import freeze, ownership
 from apps.workspaces import visibility_sql
-from apps.workspaces.context import RAW_CONTEXT_SQL, SYSTEM, raw_context_params
+from apps.workspaces.context import RAW_CONTEXT_SQL, raw_system_context_params
 
 logger = logging.getLogger(__name__)
 
@@ -638,7 +638,7 @@ def suspend_restored_grants(conn: psycopg.Connection[TupleRow]) -> int:
         return 0
     suspended = 0
     for (workspace_id,) in conn.execute(visibility_sql.GRANT_WORKSPACES).fetchall():
-        conn.execute(RAW_CONTEXT_SQL, raw_context_params(workspace_id, SYSTEM))
+        conn.execute(RAW_CONTEXT_SQL, raw_system_context_params(workspace_id))
         suspended += conn.execute(visibility_sql.SUSPEND_OPEN_GRANTS, [workspace_id]).rowcount
     return suspended
 
@@ -665,6 +665,9 @@ def close_interrupted_runs(conninfo: str) -> int:
             closed = cursor.rowcount
             settled = settle_restored_queue(conn)
             paused = suspend_restored_grants(conn)
+            # Last, in the same transaction: only a database whose grants are paused may
+            # start again (`prepare.judge`, review of PR #130, I2).
+            freeze.clear_restoring(conn)
             logger.info(
                 "Restore: %s runs closed; queue: %s back-up jobs failed, %s jobs requeued;"
                 " %s grants to post paused",
@@ -678,18 +681,32 @@ def close_interrupted_runs(conninfo: str) -> int:
         raise BackupError("restore_failed") from None
 
 
+def mark_restoring(conninfo: str) -> None:
+    """Before anything is loaded, as the superuser: until `close_interrupted_runs` paused
+    every grant the dump brings back, no start serves this database (`freeze.RESTORING`,
+    review of PR #130, I2)."""
+    try:
+        with psycopg.connect(conninfo, autocommit=True) as conn:
+            freeze.mark_restoring(conn)
+    except psycopg.Error:
+        raise BackupError("restore_failed") from None
+
+
 def restore_database(*, run: str | None, dbname: str = "brievie") -> int:
     """Load the run's dump into the empty database `dbname`; returns the runs closed.
 
     `restic dump | pg_restore` as the superuser, under the back-up lock of `dbname`
     (held on a connection of its own: the default connection's database is the one
-    being replaced). The dump is never on disk.
+    being replaced). The dump is never on disk. The database carries the mark of a restore
+    that did not finish (`freeze.RESTORING`) from before the load until the grants are
+    paused.
     """
     repository = destination.configured_repository()
     password = destination.backup_password()
     found = find_run(repository, password, run)
     conninfo = superuser_conninfo(dbname=dbname)
     with database_lock(conninfo):
+        mark_restoring(conninfo)
         _dump_through(
             repository,
             password,

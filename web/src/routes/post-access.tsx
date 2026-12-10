@@ -225,8 +225,9 @@ function ReceivedGrant({ workspaceId, grant }: { workspaceId: string; grant: Gra
 
 /** "Wijzigen": another end, or none. A shorter end is saved at once; a later end or none
  * gives more, so the server asks for the preview first and the person confirms it.
- * "Opnieuw bevestigen" (`renew`) brings back access paused after a restore: always a gain,
- * so it shows the preview first. */
+ * "Opnieuw bevestigen" (`renew`) brings back access paused after a restore. On a paused grant
+ * both ways bring it back: always a gain, so both show the preview first, say it comes back
+ * ("weer", never "langer") and ask whether the person had stopped it after the back-up (B13). */
 function ChangeEndDialog({
   workspaceId,
   grant,
@@ -244,6 +245,7 @@ function ChangeEndDialog({
   const fieldId = useId();
   const name = grant.grantee_name;
   const substitute = grant.preset === "substitute";
+  const paused = renew || grant.suspended;
   const [day, setDay] = useState(grant.ends_at ? amsterdamDay(grant.ends_at) : "");
   const [token, setToken] = useState<string | null>(null);
   const [count, setCount] = useState(0);
@@ -277,7 +279,7 @@ function ChangeEndDialog({
     setPending(true);
     setFailure(null);
     try {
-      if (renew && token === null) {
+      if (paused && token === null) {
         await askPreview(endsAt);
         return;
       }
@@ -314,7 +316,7 @@ function ChangeEndDialog({
     }
   };
 
-  let submitLabel = renew ? t`Verder` : t`Opslaan`;
+  let submitLabel = paused ? t`Verder` : t`Opslaan`;
   if (token) submitLabel = t`Bevestigen`;
 
   return (
@@ -324,8 +326,13 @@ function ChangeEndDialog({
           <Heading slot="title" className="dialog-title">
             {renew ? t`Toegang van ${name} opnieuw bevestigen` : t`Toegang van ${name} wijzigen`}
           </Heading>
-          {renew ? (
-            <p>{t`Er is een back-up teruggezet. Daarom ziet ${name} je post nu niet.`}</p>
+          {paused ? (
+            <>
+              <p>{t`Er is een back-up teruggezet. Daarom ziet ${name} je post nu niet.`}</p>
+              <p>
+                {t`Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen.`}
+              </p>
+            </>
           ) : null}
           <Form
             className="form"
@@ -351,7 +358,7 @@ function ChangeEndDialog({
               <>
                 <p>{previewSentence(name, count)}</p>
                 <p>
-                  {renew
+                  {paused
                     ? t`${name} kan je post dan weer bekijken. Klopt dat?`
                     : t`${name} kan je post dan langer bekijken. Klopt dat?`}
                 </p>

@@ -474,8 +474,8 @@ msgstr "The access of %(member)s to your mail has stopped: the end date has pass
 
 #: apps/accounts/notices.py
 #, python-format
-msgid "Er is een back-up teruggezet. Daarom staat de toegang van %(member)s tot je post op pauze. Bevestig hem opnieuw bij Wie kan mijn post zien?, of stop hem."
-msgstr "A back-up was restored. So the access of %(member)s to your mail is paused. Confirm it again under Who can see my post?, or stop it."
+msgid "Er is een back-up teruggezet. Daarom staat de toegang van %(member)s tot je post op pauze. Had je die toegang gestopt nadat de back-up gemaakt was? Stop hem dan opnieuw op de pagina Wie kan mijn post zien. Anders kun je hem daar opnieuw bevestigen."
+msgstr "A back-up was restored. So the access of %(member)s to your mail is paused. Had you stopped that access after the back-up was made? Then stop it again on the page Who can see my post. Otherwise you can confirm it again there."
 
 #: apps/accounts/passwords.py
 #, python-format
@@ -2426,6 +2426,10 @@ msgstr "The database stays read-only. Put the version in the compose file back t
 #: apps/installer/prepare.py
 msgid "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
 msgstr "Set BRIEVIE_HOSTNAME to the name or IP address your iPhone uses to reach this server, for example mynas.local. Nothing has changed."
+
+#: apps/installer/prepare.py
+msgid "Het herstel van een back-up is niet afgemaakt. Start Brievie nog niet: typ hetzelfde herstelcommando opnieuw, met dezelfde back-up, en wacht tot het herstel gelukt is. Er is niets veranderd."
+msgstr "A restore of a back-up did not finish. Do not start Brievie yet: type the same restore command again, with the same back-up, and wait until the restore has succeeded. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."

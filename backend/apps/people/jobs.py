@@ -26,15 +26,11 @@ def record_ended_grants(timestamp: int) -> None:
     three days."""
     from apps.people import post_grants
 
-    # A pause after a restore first: a paused grant whose end passed is recorded paused,
-    # then ended.
-    paused = post_grants.record_suspended()
-    now = timezone.now()
-    ended = post_grants.record_ended(now)
-    told = post_grants.send_ending_notices(now)
+    # A paused grant whose end passed is recorded paused, then ended.
+    books = post_grants.keep_books(timezone.now(), tell_ending=True)
     logger.info(
         "Recorded %d post grants paused by a restore, %d whose end passed; %d ending soon told",
-        paused,
-        ended,
-        told,
+        books.paused,
+        books.ended,
+        books.told,
     )

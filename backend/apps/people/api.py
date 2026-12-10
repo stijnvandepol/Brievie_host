@@ -513,7 +513,8 @@ def create_post_grant(
         "`grant_end_required`, `grant_too_long`). A shorter end or a lower level needs no "
         "confirmation; a later end, no end or a higher level needs the token of "
         "`previewPostGrant` with `grant_id` (409 `confirmation_required`, "
-        "`preview_outdated`). 404 `grant_not_found`."
+        "`preview_outdated`), and so does every change of a grant paused after a restore "
+        "(`suspended`): a confirmed change brings it back. 404 `grant_not_found`."
     ),
 )
 def update_post_grant(

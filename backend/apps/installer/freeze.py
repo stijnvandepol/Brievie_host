@@ -19,6 +19,37 @@ SETTING = "default_transaction_read_only"
 MIGRATING = "brievie.migrating"
 
 
+# A restore is filling the database (review of PR #130, I2; spec 2026-12-09 B13): set before
+# the dump is loaded, removed only by the transaction that pauses every grant to post the
+# dump brought back (`apps.backup.restore.close_interrupted_runs`). A setting of the
+# database, so it is outside the dump and outlives a load that was killed. While it is set
+# every start refuses (`prepare.judge`, `restore_incomplete`): a half-done restore never
+# serves the dump's grants.
+RESTORING = "brievie.restoring"
+
+
+def mark_restoring(conn: Connection) -> None:
+    """On the database being restored, as the superuser, before anything is loaded."""
+    conn.execute(
+        sql.SQL("ALTER DATABASE {} SET brievie.restoring = 'on'").format(
+            sql.Identifier(conn.info.dbname)
+        )
+    )
+
+
+def clear_restoring(conn: Connection) -> None:
+    """In the caller's transaction, after the pause: the mark goes only with it. A session
+    sees the database's settings from its start, so a database never marked has nothing to
+    reset (and the owner role of the tests needs no right to)."""
+    row = conn.execute("SELECT current_setting('brievie.restoring', true)").fetchone()
+    if row is not None and row[0] == "on":
+        conn.execute(
+            sql.SQL("ALTER DATABASE {} RESET brievie.restoring").format(
+                sql.Identifier(conn.info.dbname)
+            )
+        )
+
+
 def freeze(connect: Connect, names: Names) -> None:
     with connect("postgres") as server:
         server.execute(
@@ -71,6 +102,12 @@ def is_migrating(connect: Connect, names: Names) -> bool:
     return f"{MIGRATING}='on'" in _settings(connect, names) or f"{MIGRATING}=on" in _settings(
         connect, names
     )
+
+
+def is_restoring(connect: Connect, names: Names) -> bool:
+    """Whether a restore of the database did not finish (`mark_restoring`)."""
+    found = _settings(connect, names)
+    return f"{RESTORING}='on'" in found or f"{RESTORING}=on" in found
 
 
 # What any session of the database sees of the mark (ALTER DATABASE ... SET applies to every

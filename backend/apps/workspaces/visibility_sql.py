@@ -272,7 +272,9 @@ def ever_granted_any_sql(user: str) -> str:
 # The restore step runs these on its own connection, right after `pg_restore` and before
 # any service starts, in one transaction with closing the runs. The arm reads
 # `suspended_at`, so sight closes at once; the audit row and the notices follow from the
-# bookkeeping job (`suspension_recorded = false`). Only takes sight away.
+# bookkeeping job (`suspension_recorded = false`). Only takes sight away. A grant the dump
+# holds paused already keeps its pause as it is (and its books), so a second restore writes
+# no second audit row and sends no second notice (review of PR #130, minor 4).
 #
 # A dump of a Brievie without grants (0.7.0) has no table: nothing to pause.
 GRANT_TABLE_PRESENT: Final = "SELECT pg_catalog.to_regclass('public.people_postgrant') IS NOT NULL"
@@ -283,7 +285,7 @@ SUSPEND_OPEN_GRANTS: Final = (
     "UPDATE public.people_postgrant SET suspended_at = pg_catalog.now(),"
     " suspended_reason = 'restore', suspension_recorded = false,"
     " updated_at = pg_catalog.now()"
-    " WHERE workspace_id = %s AND ended_at IS NULL"
+    " WHERE workspace_id = %s AND ended_at IS NULL AND suspended_at IS NULL"
 )
 
 

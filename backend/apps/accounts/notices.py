@@ -179,7 +179,9 @@ GRANT_MESSAGES: dict[str, dict[str, Promise]] = {
         "receiver": MESSAGES[Code.POST_GRANT_SUSPENDED],
         "person": _(
             "Er is een back-up teruggezet. Daarom staat de toegang van %(member)s tot je post "
-            "op pauze. Bevestig hem opnieuw bij Wie kan mijn post zien?, of stop hem."
+            "op pauze. Had je die toegang gestopt nadat de back-up gemaakt was? Stop hem dan "
+            "opnieuw op de pagina Wie kan mijn post zien. Anders kun je hem daar opnieuw "
+            "bevestigen."
         ),
     },
 }
@@ -190,7 +192,9 @@ def _grant_variant(code: str, values: Mapping[str, str]) -> str:
     if code in (Code.POST_GRANT_RECEIVED, Code.POST_GRANT_GIVEN):
         level = values["level"] or "see"
         return f"{level}_until" if values["until"] else level
-    side = "person" if values["member"] else "receiver"
+    # The receiver's notice names the person, the person's names the member: read from the
+    # key, as a member's name can be empty (review of PR #130, minor 3).
+    side = "receiver" if "person" in values else "person"
     if code == Code.POST_GRANT_ENDED:
         if values["name"]:
             return f"{side}_by"

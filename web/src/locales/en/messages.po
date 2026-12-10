@@ -2547,6 +2547,10 @@ msgstr "Groups are off."
 msgid "Grootte"
 msgstr "Size"
 
+#: src/routes/post-access.tsx
+msgid "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen."
+msgstr "Had you stopped this access after the back-up was made? Then choose Cancel, and then Stop."
+
 #: src/routes/invitation.tsx
 msgid "Heb je al een account?"
 msgstr "Already have an account?"

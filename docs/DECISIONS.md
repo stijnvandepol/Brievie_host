@@ -5271,8 +5271,9 @@ No new runtime dependency.
   (`suspension_recorded`): the job, the nightly check, a renewal or an end that comes
   first. A grant that is paused and whose end passed is recorded paused, then ended.
 - **P4: the restore pauses, the job records.** `close_interrupted_runs` runs
-  `suspend_restored_grants` in its own transaction, right after `pg_restore`, before any
-  service: per workspace with `brievie.workspace_id` and the actor `system` set, so it
+  `suspend_restored_grants` right after `pg_restore`, before any service, in one transaction
+  with closing the runs and settling the queue (not the load's: `pg_restore
+  --single-transaction` commits on its own). Per workspace with `brievie.workspace_id` and the actor `system` set, so it
   works for the restore's superuser and for the table's owner alike (the forced RLS binds
   the owner). The SQL lives in the seam module (`visibility_sql.SUSPEND_OPEN_GRANTS`); a
   dump without `people_postgrant` (`to_regclass` is null) pauses nothing. The function
@@ -5294,3 +5295,41 @@ No new runtime dependency.
   four codes; a pause is neither an end nor a gift). `post_grant_given` has no sender yet:
   only the person gives and changes until the admin's grant (Task 23).
 - **No web change for notices:** the web shows the server's sentence per workspace.
+
+### Fail closed after a restore, and the fixes of the review of PR #130
+
+- **I2: a restore that did not finish never serves.** Chosen: a mark of the database
+  (`ALTER DATABASE ... SET brievie.restoring = 'on'`, `apps.installer.freeze`), set by
+  `restore_database` before `pg_restore` starts and reset by `close_interrupted_runs` in
+  the transaction that pauses the grants, as its last statement. Every start refuses while
+  it is set: `prepare.judge` reads it with the database's state, before the gate and before
+  anything changes (`refused:restore_incomplete`, a Dutch sentence that says to type the
+  same restore command again). Why this one: a setting of the database is outside the
+  dump and outlives a killed one-off, a dropped connection or a queue that cannot be
+  settled; it needs no file in a volume (the three layouts mount different ones) and no
+  change to `pg_restore`. The load and the pause in one transaction (option b) cannot be
+  had: `pg_restore --single-transaction` commits by itself and takes no statement after the
+  dump. Every layout starts through `prepare_server` (`init`, or the supervisor's check in
+  one container), so one check covers them; `one-gate` proves it in one container
+  (`restore_incomplete` leg), `tests/test_restore_incomplete.py` the failure between load
+  and pause, the retry that clears it, and a load killed half way. A retry is the same
+  restore (`--replace` drops and refills the database, marked again). The hersteltest's
+  scratch database gets the mark too and is dropped. `thaw` leaves it alone.
+- **I1: both ways into a paused grant ask the restore question.** "Opnieuw bevestigen" and
+  "Wijzigen" on a paused grant open the preview first, say the helper can view the post
+  "weer" (never "langer") and ask "Had je deze toegang gestopt nadat de back-up gemaakt
+  was? Kies dan Annuleren en daarna Stoppen."; the person's pause notice asks the same.
+  Any confirmed change of a paused grant brings it back, a shorter end or a lower level
+  too (tested): the person confirmed the preview, and a paused grant is never changed
+  without it. The `updatePostGrant` description says so.
+- **Minor rulings.** A second restore leaves a grant the dump holds paused as it is
+  (`suspended_at IS NULL` in `SUSPEND_OPEN_GRANTS`): one audit row, one pair of notices.
+  `post_grants.keep_books` records the ends (and the ending notices) even when the
+  pauses' books fail, then raises that failure, so the job fails and runs again. The
+  notice side is read from the stored key (`person` for the receiver), not from a name that
+  can be empty. The raw context helper is `raw_system_context_params(workspace_id)`: the
+  system only, and `tests/test_actor_callers.py` allows `RAW_CONTEXT_SQL` in `context.py`
+  and `backup/restore.py` alone. Not changed: the receiver's row reads "Je kunt de post van
+  X bekijken" next to the badge "Gepauzeerd na herstel" (B3's sentence; the badge says it).
+  Release: the pause ships with the first grants, so PRs #126, #128 and #130 are released
+  together (P9).

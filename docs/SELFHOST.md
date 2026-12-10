@@ -216,7 +216,10 @@ certificate authority.
 
 **If a restore stops halfway** (a power cut), the data may be half replaced. Do not start
 Brievie: run the same restore again, with the same back-up (give its run id). This case is
-not proven (section 12).
+not proven (section 12). A restore that stopped after the database was loaded leaves a mark
+on it, and Brievie refuses to start until the restore has run again to the end ("Het
+herstel van een back-up is niet afgemaakt"): until then the access to post it brought back
+is not paused yet.
 
 ## 8. After a restore
 

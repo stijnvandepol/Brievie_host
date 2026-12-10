@@ -836,6 +836,35 @@ def record_suspended() -> int:
     return recorded
 
 
+@dataclass(frozen=True)
+class Books:
+    """What one round of the grants' books wrote: counts only."""
+
+    paused: int
+    ended: int
+    told: int
+
+
+def keep_books(now: datetime, *, tell_ending: bool) -> Books:
+    """The books of the grants as the system: the pauses a restore left, the ends that
+    passed and (`tell_ending`) the notices of an end within three days. A failure of the
+    pauses' books does not hold up the ends' (review of PR #130, minor 5): those go first
+    on their own (`record_ended` writes an unrecorded pause before the end), and the
+    failure is raised afterwards, so the job still fails and runs again. Sight never waits
+    for either: the arm reads the pause and the end itself."""
+    failure: Exception | None = None
+    paused = 0
+    try:
+        paused = record_suspended()
+    except Exception as error:  # noqa: BLE001 - raised again below, after the ends
+        failure = error
+    ended = record_ended(now)
+    told = send_ending_notices(now) if tell_ending else 0
+    if failure is not None:
+        raise failure
+    return Books(paused=paused, ended=ended, told=told)
+
+
 # Three days before an end date, both sides are told (spec 2026-12-09 S 4.8).
 ENDING_NOTICE_BEFORE = timedelta(days=3)
 

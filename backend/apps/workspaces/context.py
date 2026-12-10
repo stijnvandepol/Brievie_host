@@ -30,9 +30,11 @@ RAW_CONTEXT_SQL: Final = (
 )
 
 
-def raw_context_params(workspace_id: UUID, actor: Actor) -> list[str]:
-    """The parameters of `RAW_CONTEXT_SQL` for one workspace and one actor."""
-    return [SETTING_NAME, str(workspace_id), ACTOR_SETTING, _actor_value(actor)]
+def raw_system_context_params(workspace_id: UUID) -> list[str]:
+    """The parameters of `RAW_CONTEXT_SQL` for one workspace, as the system: the only actor
+    a connection outside Django runs as (review of PR #130, minor 2;
+    tests/test_actor_callers.py lists who calls it)."""
+    return [SETTING_NAME, str(workspace_id), ACTOR_SETTING, SYSTEM]
 
 
 def _current_settings() -> tuple[str, str]:

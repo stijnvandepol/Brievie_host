@@ -2547,6 +2547,10 @@ msgstr "Groepen staan uit."
 msgid "Grootte"
 msgstr "Grootte"
 
+#: src/routes/post-access.tsx
+msgid "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen."
+msgstr "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen."
+
 #: src/routes/invitation.tsx
 msgid "Heb je al een account?"
 msgstr "Heb je al een account?"

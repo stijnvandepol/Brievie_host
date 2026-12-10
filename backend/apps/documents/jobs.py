@@ -77,12 +77,11 @@ def verify_visibility_job(timestamp: int) -> None:
     # of grants whose end passed, also when the quarter-hour job did not run. Counts only.
     from apps.people import post_grants
 
-    grants_paused = post_grants.record_suspended()
-    grants_ended = post_grants.record_ended(timezone.now())
+    books = post_grants.keep_books(timezone.now(), tell_ending=False)
     logger.info(
         "Post grant check: %d grants paused by a restore, %d whose end passed recorded",
-        grants_paused,
-        grants_ended,
+        books.paused,
+        books.ended,
     )
 
 
