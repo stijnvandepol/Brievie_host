@@ -210,7 +210,8 @@ def make_private(world: Home, document: Document) -> None:
         result = visibility.make_private(
             Document.objects.get(id=document.id), actor=AuditActor.system(), origin="user"
         )
-    assert result == "made_private"
+    # The hook runs before every tag look-up: the second time it is private already.
+    assert result in ("made_private", "already_private")
 
 
 def test_private_after_queue_is_skipped(world: Home, box: Integration, fake: FakePaperless) -> None:
