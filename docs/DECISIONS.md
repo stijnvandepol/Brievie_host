@@ -5059,8 +5059,10 @@ Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S),
   picks a day sends the last moment of that day in Europe/Amsterdam (23:59:59), and every
   display shows the day of `ends_at` there. The audit's `until` is that day.
 - **`updatePostGrant` keeps what is left out.** An empty `level` keeps the level; `ends_at`
-  left out of the body keeps the end, sent as null means "no end" (a gain: it needs the
-  preview of the change, `previewPostGrant` with `grant_id`).
+  left out of the body or sent as null keeps the end, and `no_end: true` (default false)
+  says "no end" (a gain: it needs the preview of the change, `previewPostGrant` with
+  `grant_id`). Both at once is 422 `validation_error`. (Review of PR #126, M6, done in b3:
+  first null meant "no end", which a generated client cannot tell from left out.)
 - **The list leaves out a grant whose end passed at once**, also before the job recorded
   it; a paused grant is listed (`suspended`), so "Gepauzeerd na herstel" can be shown.
 - **"Laatst geopend" is its own moment per grant (review of PR #126, I1).**
@@ -5127,3 +5129,22 @@ No new runtime dependency.
   the person was unlinked from the account that gave the grant, or the giver left. It is a
   `PostGrant.EndReason` since b1 (`people.0008`); the spec file is not in this repository,
   so this line is where its list is completed.
+
+### "Namens" and the vervanger (plan Tasks 13 and 14)
+
+- **"Namens" is a mention, never an actor.** `DocumentEvent.on_behalf_of` (and its name, a
+  copy) is set only by `visibility.new_event`, the one writer of a history line (an AST test
+  holds the rest of the code to it; the duplicate merge's `bulk_create` keeps no actor of a
+  helper). It is set for a change by hand (`user`, `suggestion`, `undo`) of a member who is
+  no addressee and manages none, on a letter a grant opens to them
+  (`visibility.opened_by_grant`: the grant arm's own SQL, so the end and the pause hold); on
+  two granted addressees the first by name. The actor stays the member; a rule's or the
+  system's line names nobody, and no audit row carries it. The web shows "Anne namens Mama
+  rondde een taak af": the actor's part of the existing line, not the plan's literal
+  "Anne namens Mama: taak afgerond", so every kind of line reads the same.
+- **The server knows a vervanger by `PostGrant.preset`** (plan Task 14, Step 1): `""` or
+  `substitute`, sent by the dialog at giving, part of the confirmation token, never changed
+  afterwards and no audit value (S 7's keys). A vervanger needs an end (422
+  `grant_end_required`) of at most 90 days from the moment of giving or renewing (422
+  `grant_too_long`); the cap is not a guess from the workspace kind. Without a preset a
+  grant between full members may have no end (B5, Thuis).

@@ -12,7 +12,7 @@ answers 422 `grant_level_unavailable` until the slice that allows it (ruling P10
 
 import json
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from uuid import UUID
 from zoneinfo import ZoneInfo
 
@@ -43,6 +43,8 @@ from apps.workspaces.visibility_settings import (
 # The day an end falls on, in the audit row, is a day in the Netherlands.
 _ZONE = ZoneInfo("Europe/Amsterdam")
 _LEVEL_RANK = {PostGrant.Level.SEE: 0, PostGrant.Level.HANDLE: 1}
+# The longest end of a vervanger, from the moment of giving or renewing (B5).
+SUBSTITUTE_LONGEST = timedelta(days=90)
 # Ended by someone who may: the person, the receiver, an admin. The others are the system's.
 _BY_PEOPLE = frozenset(
     {PostGrant.EndReason.PERSON, PostGrant.EndReason.GRANTEE, PostGrant.EndReason.ADMIN}
@@ -113,6 +115,23 @@ def _check_end(ends_at: datetime | None) -> None:
         raise ApiError(422, "validation_error", _("Kies een einddatum in de toekomst."))
 
 
+def _check_preset(preset: str, ends_at: datetime | None) -> None:
+    """A vervanger (`substitute`) has an end, at most 90 days from now, at giving and at
+    every renewal (B5, plan Task 14): 422 `grant_end_required`, `grant_too_long`."""
+    if preset not in ("", *PostGrant.Preset.values):
+        raise ApiError(422, "validation_error", _("Kies meekijken, helpen of vervanger."))
+    if preset != PostGrant.Preset.SUBSTITUTE:
+        return
+    if ends_at is None:
+        raise ApiError(
+            422, "grant_end_required", _("Kies een einddatum: een vervanging stopt altijd.")
+        )
+    if ends_at > timezone.now() + SUBSTITUTE_LONGEST:
+        raise ApiError(
+            422, "grant_too_long", _("Een vervanger kan hoogstens 90 dagen toegang krijgen.")
+        )
+
+
 def _giver_person(workspace: Workspace, person: Person, actor: AuditActor) -> None:
     """Only the person gives access to the post on their own name (S 4.5). A department
     gets no grant: its members see its post already (409 `grant_on_department`)."""
@@ -152,16 +171,25 @@ def _change_key(**values: object) -> str:
 
 
 def _give_key(
-    person: Person, grantee: User, level: str, ends_at: datetime | None, includes_private: bool
+    person: Person,
+    grantee: User,
+    level: str,
+    ends_at: datetime | None,
+    includes_private: bool,
+    preset: str = "",
 ) -> str:
-    return _change_key(
-        kind="give",
-        person=person.id,
-        grantee=grantee.id,
-        level=level,
-        until=ends_at.isoformat() if ends_at else "",
-        private=includes_private,
-    )
+    values: dict[str, object] = {
+        "kind": "give",
+        "person": person.id,
+        "grantee": grantee.id,
+        "level": level,
+        "until": ends_at.isoformat() if ends_at else "",
+        "private": includes_private,
+    }
+    # Only a preset changes the key: a token for a grant without one stays as it was.
+    if preset:
+        values["preset"] = preset
+    return _change_key(**values)
 
 
 def _change_grant_key(grant: PostGrant, level: str, ends_at: datetime | None) -> str:
@@ -218,11 +246,13 @@ def preview(
     ends_at: datetime | None,
     includes_private: bool,
     actor: AuditActor,
+    preset: str = "",
 ) -> GrantPreview:
     """What `grantee` will see when the person gives this grant, and the token that
     confirms exactly this grant (`give`). Writes nothing. The same checks as `give`."""
     _check_level(level, includes_private)
     _check_end(ends_at)
+    _check_preset(preset, ends_at)
     _giver_person(workspace, person, actor)
     _receiver(workspace, grantee, actor)
     letters, private = _letter_counts(workspace, person, actor)
@@ -231,7 +261,7 @@ def preview(
         letter_count=letters,
         private_count=private,
         token=_token(
-            workspace, actor, _give_key(person, grantee, level, ends_at, includes_private)
+            workspace, actor, _give_key(person, grantee, level, ends_at, includes_private, preset)
         ),
     )
 
@@ -243,6 +273,7 @@ def preview_change(
     workspace = grant.workspace
     _check_level(level, grant.includes_private)
     _check_end(ends_at)
+    _check_preset(grant.preset, ends_at)
     person = Person.objects.get(id=grant.person_id)
     _giver_person(workspace, person, actor)
     letters, private = _letter_counts(workspace, person, actor)
@@ -290,15 +321,17 @@ def give(
     preview_token: str,
     actor: AuditActor,
     request: HttpRequest | None = None,
+    preset: str = "",
 ) -> PostGrant:
     """The person gives `grantee` sight of the post on their name (S 4.5). Every gain is
     previewed and confirmed (409 `confirmation_required`, `preview_outdated`). 409
     `grant_exists` for an open grant to the same member ("wijzig die"). One audit row
-    `post_grant_created`. `request` is kept for the private-post slice (the password typed
-    again, B6)."""
+    `post_grant_created` (the preset is no audit value: S 7's keys only). `request` is kept
+    for the private-post slice (the password typed again, B6)."""
     del request  # Private post (B6) needs it; slice G refuses private post above.
     _check_level(level, includes_private)
     _check_end(ends_at)
+    _check_preset(preset, ends_at)
     with transaction.atomic():
         _giver_person(workspace, person, actor)
         _receiver(workspace, grantee, actor)
@@ -328,7 +361,7 @@ def give(
         _require_confirmation(
             workspace,
             actor,
-            _give_key(person, grantee, level, ends_at, includes_private),
+            _give_key(person, grantee, level, ends_at, includes_private, preset),
             confirmed=confirmed,
             preview_token=preview_token,
         )
@@ -344,6 +377,7 @@ def give(
                     granted_by_id=actor.user_id,
                     granted_by_name=actor.name,
                     origin=PostGrant.Origin.PERSON,
+                    preset=preset,
                 )
         except IntegrityError:
             raise _grant_exists(workspace.id, grantee) from None
@@ -421,6 +455,9 @@ def change(
     with transaction.atomic():
         locked = _locked(grant)
         _giver_person(workspace, locked.person, actor)
+        # A vervanger's renewal is capped from now, as its giving was (B5).
+        if ends_at != locked.ends_at:
+            _check_preset(locked.preset, ends_at)
         if locked.level == level and locked.ends_at == ends_at:
             return locked
         if _gives_more(locked, level, ends_at):
@@ -640,6 +677,7 @@ class GrantView:
     origin: str
     suspended: bool
     last_opened_at: datetime | None
+    preset: str = ""
 
 
 def _is_admin(membership: Membership) -> bool:
@@ -660,6 +698,7 @@ def _view(grant: PostGrant, viewer: Membership) -> GrantView:
         origin=grant.origin,
         suspended=grant.suspended_at is not None,
         last_opened_at=grant.last_opened_through_at if shows_opening else None,
+        preset=grant.preset,
     )
 
 
@@ -709,9 +748,11 @@ def preview_request(
     ends_at: datetime | None,
     includes_private: bool,
     actor: AuditActor,
+    preset: str = "",
 ) -> GrantPreview:
     """`previewPostGrant`: a new grant (person and receiver) or a change of an open one
-    (`grant_id`; renewing a paused grant is a change, ruling P8). Writes nothing."""
+    (`grant_id`; renewing a paused grant is a change, ruling P8; its preset stays). Writes
+    nothing."""
     workspace = membership.workspace
     if grant_id is not None:
         grant = find(workspace, grant_id)
@@ -724,6 +765,7 @@ def preview_request(
         ends_at=ends_at,
         includes_private=includes_private,
         actor=actor,
+        preset=preset,
     )
 
 
@@ -739,6 +781,7 @@ def create(
     preview_token: str,
     actor: AuditActor,
     request: HttpRequest | None = None,
+    preset: str = "",
 ) -> GrantView:
     """`createPostGrant`: `give`, and the grant as the list shows it."""
     workspace = membership.workspace
@@ -753,6 +796,7 @@ def create(
         preview_token=preview_token,
         actor=actor,
         request=request,
+        preset=preset,
     )
     return _view(grant, membership)
 

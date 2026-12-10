@@ -2229,7 +2229,7 @@ export interface paths {
         put?: never;
         /**
          * Preview Post Grant
-         * @description Web session only: a bearer token answers 401 not_authenticated. What the receiver would see: for a new grant `person_id` and `grantee_id`, for a change of an open grant `grant_id` (renewing a paused grant too). The person gives access to their own post only (403 `forbidden`); 409 `cannot_grant_self`, `grant_on_department`; 404 `person_not_found`, `member_not_found`, `grant_not_found`; 422 `grant_level_unavailable` (private post comes later), `validation_error` (an end in the past). Writes nothing.
+         * @description Web session only: a bearer token answers 401 not_authenticated. What the receiver would see: for a new grant `person_id` and `grantee_id`, for a change of an open grant `grant_id` (renewing a paused grant too). The person gives access to their own post only (403 `forbidden`); 409 `cannot_grant_self`, `grant_on_department`; 404 `person_not_found`, `member_not_found`, `grant_not_found`; 422 `grant_level_unavailable` (private post comes later), `validation_error` (an end in the past, an unknown preset), `grant_end_required` and `grant_too_long` (`preset` substitute, a vervanger: an end at most 90 days from now). Writes nothing.
          */
         post: operations["previewPostGrant"];
         delete?: never;
@@ -2253,7 +2253,7 @@ export interface paths {
         head?: never;
         /**
          * Update Post Grant
-         * @description Web session only, the person. An empty `level` keeps the level; `ends_at` left out keeps the end, sent as null means no end. A shorter end or a lower level needs no confirmation; a later end, no end or a higher level needs the token of `previewPostGrant` with `grant_id` (409 `confirmation_required`, `preview_outdated`). 404 `grant_not_found`.
+         * @description Web session only, the person. An empty `level` keeps the level; `ends_at` left out or null keeps the end, `no_end` true removes it (422 `validation_error` with both). A vervanger (`preset` substitute) keeps an end of at most 90 days from now (422 `grant_end_required`, `grant_too_long`). A shorter end or a lower level needs no confirmation; a later end, no end or a higher level needs the token of `previewPostGrant` with `grant_id` (409 `confirmation_required`, `preview_outdated`). 404 `grant_not_found`.
          */
         patch: operations["updatePostGrant"];
         trace?: never;
@@ -5245,6 +5245,11 @@ export interface components {
              */
             person_id: string;
             /**
+             * Preset
+             * @default
+             */
+            preset: string;
+            /**
              * Preview Token
              * @default
              */
@@ -5294,6 +5299,11 @@ export interface components {
             /** Person Name */
             person_name: string;
             /**
+             * Preset
+             * @default
+             */
+            preset: string;
+            /**
              * Suspended
              * @default false
              */
@@ -5331,6 +5341,11 @@ export interface components {
              * Format: uuid
              */
             person_id?: string | null;
+            /**
+             * Preset
+             * @default
+             */
+            preset: string;
         };
         /** PostGrantPreviewOut */
         PostGrantPreviewOut: {
@@ -5360,6 +5375,11 @@ export interface components {
              * @default
              */
             level: string;
+            /**
+             * No End
+             * @default false
+             */
+            no_end: boolean;
             /**
              * Preview Token
              * @default
