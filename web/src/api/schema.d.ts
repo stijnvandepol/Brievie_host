@@ -821,7 +821,11 @@ export interface paths {
         /** List Workspaces */
         get: operations["listWorkspaces"];
         put?: never;
-        post?: never;
+        /**
+         * Create Workspace
+         * @description Web session only: a bearer token answers 401 not_authenticated. For server admins only: another account answers 403 forbidden. Makes a workspace with the values of its kind (home: Thuis, business: Organisatie), its own data key and the start set of labels; the caller becomes its admin. With two-step verification on, only a session that passed the code (403 second_factor_session_required). A blank name, or one with a new line or an invisible character, answers 422; runs of spaces become one. 409 workspace_name_taken when the caller already belongs to a workspace of that name (any capitals). At most 10 per caller per hour (429 too_many_attempts). Written to the server log as workspace_created.
+         */
+        post: operations["createWorkspace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -6724,6 +6728,20 @@ export interface components {
              */
             until?: string | null;
         };
+        /**
+         * WorkspaceIn
+         * @description A new workspace (`createWorkspace`): its name and kind (`home` Thuis, `business`
+         *     Organisatie), whose values it starts with.
+         */
+        WorkspaceIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "home" | "business";
+            /** Name */
+            name: string;
+        };
         /** WorkspaceOut */
         WorkspaceOut: {
             /**
@@ -9403,6 +9421,102 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    createWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

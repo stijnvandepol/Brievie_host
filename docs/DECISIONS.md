@@ -4985,7 +4985,9 @@ Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S),
 ### Earlier rulings
 
 - **R43 is withdrawn** (B1): delegation is no longer "later".
-- **R40 changes** (B12): filled in by the task that adds `createWorkspace` in the web.
+- **R40 changes** (B12): a server admin may make a workspace in the web as well as with
+  `manage.py create_workspace` (`createWorkspace`, Tasks 19 and 20; see "A new workspace in
+  the web" below). The kind's values stay as R40 set them.
 
 ### Plan rulings (P)
 
@@ -5333,3 +5335,44 @@ No new runtime dependency.
   X bekijken" next to the badge "Gepauzeerd na herstel" (B3's sentence; the badge says it).
   Release: the pause ships with the first grants, so PRs #126, #128 and #130 are released
   together (P9).
+
+### A new workspace in the web (plan Tasks 19 and 20, B12)
+
+- **`createWorkspace`** (POST `/api/v1/workspaces`, `auth=session_auth`: a device token gets
+  401; on the public route only a session that passed the second step, through
+  `session_allowed`). `apps.workspaces.services.create_workspace_as_server_admin` checks the
+  second step first (`has_factor` without `session_passed_second_factor`: 403
+  `second_factor_session_required`), then, in one transaction, takes
+  `lock_active_server_admins` and requires the caller among the active server admins (403
+  `forbidden`), so a switch-off of server-admin rights running at the same time is either
+  before or after, never half. It reuses `create_workspace` (the kind's values of R40, the
+  workspace's own data key, the admin's person, the start set of labels), exactly what setup
+  and the command make, and writes the server audit row `workspace_created` (`kind`), with
+  the caller as actor (the command records the system). A blank name answers 422 with the
+  command's sentence. No new error code, no new audit code, no new dependency.
+- **The answer is `WorkspaceOut`** (`role` `admin`), the shape of `listWorkspaces`, so the
+  switcher needs no new type. No colour and no phone for one workspace (S 14 items 2 and 3):
+  not decided, so not built.
+- **Where it lives in the web.** There is no single server page: the server admin's items
+  sit in the account menu (Serverlogboek, Back-up, Herstelblad, Van buiten bereikbaar). "Nieuwe
+  werkruimte" joins them, as the page `/server/nieuwe-werkruimte` (server admins only; the
+  route sends anyone else to the start). The page carries B12's sentence "Wil je post
+  scheiden binnen je organisatie? Maak afdelingen." above the form, reuses the setup's two
+  kind cards and name field, and after creating refreshes the workspace list before it opens
+  the new workspace's Mijn post, so the switcher shows it at once.
+- **After the review of PR #132.**
+  - *Throttle:* `createWorkspace` allows 10 per caller per hour (`CallerThrottle`
+    `workspace_create`, `10/h`, one count per caller). The 11th gets 429 `too_many_attempts`.
+    Each workspace brings a key, a person and the whole start set, so a script loop or a stuck
+    retry must not fill the switcher. Ten an hour is far above what a server admin needs.
+  - *Name:* `services.clean_workspace_name` refuses every control, format, line-separator and
+    paragraph-separator character (Unicode Cc, Cf, Zl, Zp: new lines, tabs, zero-width, bidi
+    controls, a byte-order mark) with 422 "Gebruik in de naam geen onzichtbare tekens en geen
+    nieuwe regel." It turns runs of spaces (also a no-break space) into one. Emoji built
+    with a zero-width joiner are refused too; plain emoji and accents stay. Only the web
+    path checks this. Setup and `manage.py create_workspace` keep `strip()`, unchanged.
+  - *Same name twice:* 409 `workspace_name_taken` when the caller already belongs to a
+    workspace of that name (any capitals, after cleaning). The check runs under
+    `lock_active_server_admins`, so two calls of the same admin (a retry after a time-out)
+    run one after the other and the second sees the first. Another admin may use the same
+    name: the switcher only shows a member's own workspaces.
