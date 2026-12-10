@@ -87,6 +87,17 @@ def test_a_back_up_from_before_own_post_ids_is_not_checked_for_it() -> None:
     assert privacy_problems(_conn()) == []
 
 
+def test_restore_without_handle_post_ids_fails() -> None:
+    _run("DROP FUNCTION public.brievie_handle_post_ids(uuid)")
+    assert privacy_problems(_conn()) == [FUNCTIONS]
+
+
+def test_a_back_up_from_before_handle_post_ids_is_not_checked_for_it() -> None:
+    _run("DELETE FROM django_migrations WHERE app = 'workspaces' AND name = '0012_handle_post_ids'")
+    _run("DROP FUNCTION public.brievie_handle_post_ids(uuid)")
+    assert privacy_problems(_conn()) == []
+
+
 @pytest.mark.parametrize(
     "policy", ["post_grant_read", "post_grant_insert", "post_grant_update", "post_grant_delete"]
 )

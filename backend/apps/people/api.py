@@ -1,10 +1,12 @@
 from uuid import UUID
 
 from django.http import HttpRequest
+from django.utils.translation import gettext as _
 from ninja import Router, Status
 
 from apps.accounts.auth import session_auth
 from apps.audit.services import actor_from_request
+from apps.common.errors import ApiError
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.people import post_grants, services
 from apps.people.models import Person
@@ -384,6 +386,7 @@ def _grant_out(view: post_grants.GrantView) -> PostGrantOut:
         origin=view.origin,
         suspended=view.suspended,
         last_opened_at=view.last_opened_at,
+        preset=view.preset,
     )
 
 
@@ -422,8 +425,10 @@ def list_post_grants(request: HttpRequest, workspace_id: UUID) -> list[PostGrant
         "grant `grant_id` (renewing a paused grant too). The person gives access to their "
         "own post only (403 `forbidden`); 409 `cannot_grant_self`, `grant_on_department`; "
         "404 `person_not_found`, `member_not_found`, `grant_not_found`; 422 "
-        "`grant_level_unavailable` (helpen and private post come later), `validation_error` "
-        "(an end in the past). Writes nothing."
+        "`grant_level_unavailable` (private post comes later), `validation_error` "
+        "(an end in the past, an unknown preset), `grant_end_required` and `grant_too_long` "
+        "(`preset` substitute, a vervanger: an end at most 90 days from now). Writes "
+        "nothing."
     ),
 )
 def preview_post_grant(
@@ -439,6 +444,7 @@ def preview_post_grant(
         ends_at=payload.ends_at,
         includes_private=payload.includes_private,
         actor=actor_from_request(request),
+        preset=payload.preset,
     )
     return PostGrantPreviewOut(
         categories=result.categories,
@@ -462,9 +468,10 @@ def preview_post_grant(
     operation_id="createPostGrant",
     description=(
         "Web session only. The person gives a member sight of the post on their name, "
-        "read-only (`see`). Needs `confirmed` and the token of `previewPostGrant` (409 "
-        "`confirmation_required`, `preview_outdated`); 409 `grant_exists` for an open grant "
-        "to the same member; the errors of `previewPostGrant`. One audit row."
+        "read-only (`see`) or helping (`handle`). Needs `confirmed` and the token of "
+        "`previewPostGrant` (409 `confirmation_required`, `preview_outdated`); 409 "
+        "`grant_exists` for an open grant to the same member; the errors of "
+        "`previewPostGrant`. One audit row."
     ),
 )
 def create_post_grant(
@@ -482,6 +489,7 @@ def create_post_grant(
         preview_token=payload.preview_token,
         actor=actor_from_request(request),
         request=request,
+        preset=payload.preset,
     )
     return Status(201, _grant_out(view))
 
@@ -500,7 +508,9 @@ def create_post_grant(
     operation_id="updatePostGrant",
     description=(
         "Web session only, the person. An empty `level` keeps the level; `ends_at` left out "
-        "keeps the end, sent as null means no end. A shorter end or a lower level needs no "
+        "or null keeps the end, `no_end` true removes it (422 `validation_error` with both). "
+        "A vervanger (`preset` substitute) keeps an end of at most 90 days from now (422 "
+        "`grant_end_required`, `grant_too_long`). A shorter end or a lower level needs no "
         "confirmation; a later end, no end or a higher level needs the token of "
         "`previewPostGrant` with `grant_id` (409 `confirmation_required`, "
         "`preview_outdated`). 404 `grant_not_found`."
@@ -510,12 +520,14 @@ def update_post_grant(
     request: HttpRequest, workspace_id: UUID, grant_id: UUID, payload: PostGrantUpdateIn
 ) -> PostGrantOut:
     membership = workspace_member(request, workspace_id)
+    if payload.no_end and payload.ends_at is not None:
+        raise ApiError(422, "validation_error", _("Kies een einddatum of geen einddatum."))
     view = post_grants.update(
         membership,
         grant_id,
         level=payload.level,
         ends_at=payload.ends_at,
-        keep_end="ends_at" not in payload.model_fields_set,
+        keep_end=payload.ends_at is None and not payload.no_end,
         confirmed=payload.confirmed,
         preview_token=payload.preview_token,
         actor=actor_from_request(request),

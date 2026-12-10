@@ -134,8 +134,10 @@ def restore_document(
             if live is None:
                 raise _not_found()
             return live
-        # Emergency access reads a letter in the trash, never restores it.
+        # Emergency access reads a letter in the trash, never restores it; nor does a
+        # grant (spec 2026-12-09 S 4.3: the trash is the person's).
         visibility.require_editable(document)
+        visibility.require_not_through_grant(document)
         document.trashed_at = None
         document.trashed_by = None
         document.save(update_fields=["trashed_at", "trashed_by", "updated_at"])

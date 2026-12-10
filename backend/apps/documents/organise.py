@@ -94,6 +94,8 @@ def set_addressees(
             .order_by("created_at", "id")
         )
         current = {link.person_id for link in links}
+        if actor is not None and current != set(wanted):
+            require_own_hand(document)
         if any(persons[i].archived_at is not None for i in wanted if i not in current):
             raise ApiError(
                 422,
@@ -114,11 +116,14 @@ def set_addressees(
         if any(link.automatic and link.person_id not in persons for link in links):
             sync_automatic([document.id])
         for person_id in wanted:
+            # The hand was judged once above, on the letter as it was: a person added
+            # earlier in this loop does not change the answer (re-review 2, minor 1).
             add_addressee(
                 document,
                 persons[person_id],
                 actor=actor,
                 origin=_origin_for(person_id, origin, suggested_ids),
+                hand_checked=True,
             )
             suggestions.mark_accepted(document, _ADD_ADDRESSEE, person_id)
 
@@ -130,15 +135,19 @@ def add_addressee(
     actor: User | None,
     origin: str,
     rule: Rule | None = None,
+    hand_checked: bool = False,
 ) -> bool:
     """Put `person` on the document; False when they were already there.
 
-    `rule` is the rule that made the change (origin `rule`).
+    `rule` is the rule that made the change (origin `rule`). `hand_checked`: the caller
+    (`set_addressees`) already asked `require_own_hand` once for the whole change.
     """
     _require_scope(document)
     with transaction.atomic():
         if DocumentAddressee.objects.filter(document=document, person=person).exists():
             return False
+        if actor is not None and not hand_checked:
+            require_own_hand(document)
         DocumentAddressee.objects.create(
             workspace_id=document.workspace_id,
             document=document,
@@ -380,6 +389,7 @@ def undo_event(*, document: Document, event_id: UUID, actor: User) -> None:
         )
         if person_id is None or person_link is None or _taken_over(event, person_link.automatic):
             raise _not_undoable()
+        require_own_hand(document)
         _require_scope(document)
         person_link.delete()
         sync_automatic([document.id])
@@ -394,6 +404,14 @@ def undo_event(*, document: Document, event_id: UUID, actor: User) -> None:
         suggestions.mark_dismissed(document, _ADD_ADDRESSEE, person_id)
 
 
+def require_own_hand(document: Document) -> None:
+    """A member's hand changes the addressees, which decide who reads the letter: never
+    through someone's grant (403 `grant_not_allowed`, spec 2026-12-09 S 4.3). Asked here,
+    at the writer, so no endpoint can forget it; a rule or the autopilot (no actor) is not
+    a hand."""
+    visibility.require_not_through_grant(document)
+
+
 def _require_scope(document: Document) -> None:
     """Addressees change only inside `visibility.addressee_scope`, whose end syncs
     `addressee_ids` and the readers (P3): no caller can forget it."""
@@ -406,18 +424,21 @@ def _taken_over(event: DocumentEvent, automatic: bool) -> bool:
     return event.origin in AUTOMATIC_ORIGINS and not automatic
 
 
-def confirm_automatic_links(document: Document) -> None:
+def confirm_automatic_links(document: Document, *, addressees: bool = True) -> None:
     """A person confirmed the document's labels and addressees: none is automatic any more.
 
     Only for a person's confirm that sets the organisation; a hand edit leaves the flag.
+    `addressees` False (a helper's confirm, through a grant) leaves the addressee links:
+    the person can still undo the autopilot's pick.
     """
     now = timezone.now()
     DocumentLabel.objects.filter(document=document, automatic=True).update(
         automatic=False, updated_at=now
     )
-    DocumentAddressee.objects.filter(document=document, automatic=True).update(
-        automatic=False, updated_at=now
-    )
+    if addressees:
+        DocumentAddressee.objects.filter(document=document, automatic=True).update(
+            automatic=False, updated_at=now
+        )
     sync_automatic([document.id])
 
 
@@ -460,9 +481,8 @@ def record_confirmed(
     document: Document, *, actor: User | None, origin: str = DocumentEvent.Origin.USER
 ) -> None:
     """The history line for a confirmed review (the AI's has origin `ai` and no actor)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.CONFIRMED,
         origin=origin,
         actor=actor,
@@ -471,9 +491,8 @@ def record_confirmed(
 
 def record_reopened(document: Document, *, actor: User) -> None:
     """The history line for taking the AI's confirmation back."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.REOPENED,
         origin=DocumentEvent.Origin.USER,
         actor=actor,
@@ -540,9 +559,8 @@ def record_details_changed(
 ) -> None:
     """One detail of an own document changed: the field's name in `note`, a new date in
     `on_date`; never its title or text (letter content stays out of the history's words)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.DETAILS_CHANGED,
         origin=DocumentEvent.Origin.USER,
         actor=actor,
@@ -596,9 +614,8 @@ def _write_event(
     person_name: str = "",
     on_date: date | None = None,
 ) -> None:
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=kind,
         origin=origin,
         actor=actor,

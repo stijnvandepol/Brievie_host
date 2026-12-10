@@ -179,6 +179,20 @@ function OpenTasks({
   // The parked tasks (waiting, snoozed) do not make a list: "geen open taken" counts without them.
   const active = items.filter((task) => task.group !== "waiting" && task.group !== "snoozed");
   const pickUpItems = pickUp.data?.items ?? [];
+  // Tasks on post someone gave access to: grouped per person ("Voor Mama"), outside the date
+  // groups, in my own scope only (spec 2026-12-09 S 8.1). A waiting or snoozed one stays in
+  // its parked group, so no task is listed twice.
+  const forOthers = new Map<string, TaskItem[]>();
+  const own: TaskItem[] = [];
+  for (const task of items) {
+    const names = (task.for_names ?? []).join(", ");
+    const parked = task.group === "waiting" || task.group === "snoozed";
+    if (scope === "mine" && task.through_grant && names && !parked) {
+      forOthers.set(names, [...(forOthers.get(names) ?? []), task]);
+    } else {
+      own.push(task);
+    }
+  }
   return (
     <>
       <p className="visually-hidden" role="status" aria-live="polite">
@@ -200,13 +214,22 @@ function OpenTasks({
         </EmptyState>
       ) : null}
       {GROUPS.map((group: TaskGroup) => {
-        const inGroup = items.filter((task) => task.group === group);
+        const inGroup = own.filter((task) => task.group === group);
         if (inGroup.length === 0) return null;
         const title = groupTitle(group);
         return (
           <section key={group} className="task-group" aria-label={title}>
             <GroupHeading title={title} count={inGroup.length} />
             <ul className="task-rows">{inGroup.map((task) => row(task))}</ul>
+          </section>
+        );
+      })}
+      {[...forOthers].map(([others, tasks]) => {
+        const title = t`Voor ${others}`;
+        return (
+          <section key={others} className="task-group" aria-label={title}>
+            <GroupHeading title={title} count={tasks.length} />
+            <ul className="task-rows">{tasks.map((task) => row(task))}</ul>
           </section>
         );
       })}

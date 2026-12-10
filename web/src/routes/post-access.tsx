@@ -1,5 +1,5 @@
 import { t } from "@lingui/core/macro";
-import { type QueryClient, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { createRoute } from "@tanstack/react-router";
 import { useId, useState } from "react";
 import { Button, Dialog, Form, Heading, Modal, ModalOverlay } from "react-aria-components";
@@ -7,61 +7,13 @@ import { ApiFailure, api } from "../api/client";
 import { meQuery, personsQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { ConfirmAction } from "../components/confirm-dialog";
+import { GrantDialog, previewSentence, refreshGrants } from "../components/grant-dialog";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { Badge, Loading } from "../components/ui";
-import { dateFormat } from "../format";
+import { amsterdamDay, dayText, lastMomentOf } from "../grant-days";
 import { workspaceRoute } from "./workspace";
 
 type Grant = components["schemas"]["PostGrantOut"];
-
-const ZONE = "Europe/Amsterdam";
-// "12 januari": an end and an opening are shown as their day in the Netherlands (M10).
-const dayText = dateFormat({ day: "numeric", month: "long", timeZone: ZONE });
-
-/** The day of `moment` in the Netherlands, as a date field wants it ("2027-01-12"). */
-function amsterdamDay(moment: string): string {
-  return new Intl.DateTimeFormat("en-CA", { timeZone: ZONE }).format(new Date(moment));
-}
-
-// The wall clock in the Netherlands, to find the offset of a moment there.
-const WALL_CLOCK = new Intl.DateTimeFormat("en-GB", {
-  timeZone: ZONE,
-  hourCycle: "h23",
-  year: "numeric",
-  month: "2-digit",
-  day: "2-digit",
-  hour: "2-digit",
-  minute: "2-digit",
-  second: "2-digit",
-});
-
-/** The last moment of `day` ("2027-01-12") in the Netherlands, as the server takes an end:
- * access ends after that whole day (review M10). */
-function lastMomentOf(day: string): string {
-  const [year = 0, month = 1, date = 1] = day.split("-").map(Number);
-  const guess = Date.UTC(year, month - 1, date, 23, 59, 59);
-  const parts = WALL_CLOCK.formatToParts(new Date(guess));
-  function part(type: Intl.DateTimeFormatPartTypes): number {
-    return Number(parts.find((p) => p.type === type)?.value ?? 0);
-  }
-  const wall = Date.UTC(
-    part("year"),
-    part("month") - 1,
-    part("day"),
-    part("hour"),
-    part("minute"),
-    part("second"),
-  );
-  return new Date(guess - (wall - guess)).toISOString();
-}
-
-async function refreshGrants(queryClient: QueryClient, workspaceId: string) {
-  await Promise.all(
-    ["post-grants", "post-access", "documents"].map((key) =>
-      queryClient.invalidateQueries({ queryKey: ["workspaces", workspaceId, key] }),
-    ),
-  );
-}
 
 async function endGrant(workspaceId: string, grantId: string) {
   const { error } = await api.POST("/api/v1/workspaces/{workspace_id}/post-grants/{grant_id}/end", {
@@ -102,14 +54,16 @@ function PostAccessPage() {
           </ul>
         </section>
       ) : null}
-      <GrantBlocks workspaceId={workspace.id} />
+      <GrantBlocks workspaceId={workspace.id} kind={workspace.kind} />
     </Shell>
   );
 }
 
 /** The grants the caller gave (on their own person) and got. An admin's list holds every
- * grant: only the caller's own are shown here. */
-function GrantBlocks({ workspaceId }: { workspaceId: string }) {
+ * grant: only the caller's own are shown here. "Iemand toegang geven" is there for anyone
+ * with a person of their own, also before they gave any. */
+function GrantBlocks({ workspaceId, kind }: { workspaceId: string; kind: string }) {
+  const [giving, setGiving] = useState(false);
   const me = useQuery(meQuery);
   const grants = useQuery({
     queryKey: ["workspaces", workspaceId, "post-grants"],
@@ -121,10 +75,7 @@ function GrantBlocks({ workspaceId }: { workspaceId: string }) {
       return data;
     },
   });
-  const persons = useQuery({
-    ...personsQuery(workspaceId),
-    enabled: (grants.data?.length ?? 0) > 0,
-  });
+  const persons = useQuery(personsQuery(workspaceId));
   const userId = me.data?.id;
   if (grants.error) return <ErrorAlert error={grants.error} />;
   // Without the persons the grants given cannot be told apart: say so, never hide them.
@@ -134,16 +85,35 @@ function GrantBlocks({ workspaceId }: { workspaceId: string }) {
   const own = new Set(mine.map((p) => p.id));
   const given = grants.data.filter((g) => own.has(g.person_id) && g.grantee_id !== userId);
   const received = grants.data.filter((g) => g.grantee_id === userId);
+  const ownPerson = mine[0];
   return (
     <>
-      {given.length > 0 ? (
+      {ownPerson || given.length > 0 ? (
         <section className="panel panel-pad" aria-labelledby="grants-given">
           <h2 id="grants-given">{t`Toegang die jij gaf`}</h2>
-          <ul className="sentence-list">
-            {given.map((grant) => (
-              <GivenGrant key={grant.id} workspaceId={workspaceId} grant={grant} />
-            ))}
-          </ul>
+          {given.length > 0 ? (
+            <ul className="sentence-list">
+              {given.map((grant) => (
+                <GivenGrant key={grant.id} workspaceId={workspaceId} grant={grant} />
+              ))}
+            </ul>
+          ) : (
+            <p className="muted">{t`Je hebt nog niemand toegang tot je post gegeven.`}</p>
+          )}
+          {ownPerson ? (
+            <>
+              <Button className="button secondary" onPress={() => setGiving(true)}>
+                {t`Iemand toegang geven`}
+              </Button>
+              <GrantDialog
+                workspaceId={workspaceId}
+                kind={kind}
+                personId={ownPerson.id}
+                isOpen={giving}
+                onOpenChange={setGiving}
+              />
+            </>
+          ) : null}
         </section>
       ) : null}
       {received.length > 0 ? (
@@ -177,6 +147,7 @@ function GivenGrant({ workspaceId, grant }: { workspaceId: string; grant: Grant 
   return (
     <li>
       <span>{givenSentence(grant)}</span>
+      {grant.preset === "substitute" ? <Badge>{t`Vervanger`}</Badge> : null}
       {opened ? <span> {t`Laatst geopend: ${opened}.`}</span> : null}
       {grant.suspended ? <Badge intent="warning">{t`Gepauzeerd na herstel`}</Badge> : null}
       <span className="row-actions">
@@ -252,8 +223,10 @@ function ChangeEndDialog({
   const queryClient = useQueryClient();
   const fieldId = useId();
   const name = grant.grantee_name;
+  const substitute = grant.preset === "substitute";
   const [day, setDay] = useState(grant.ends_at ? amsterdamDay(grant.ends_at) : "");
   const [token, setToken] = useState<string | null>(null);
+  const [count, setCount] = useState(0);
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Error | null>(null);
 
@@ -268,10 +241,11 @@ function ChangeEndDialog({
     setPending(true);
     setFailure(null);
     try {
-      // An empty level keeps the level; the end is always sent (left out keeps it).
+      // An empty level keeps the level; an empty day is "no end" (`no_end`: null keeps it).
       const body = {
         level: "",
         ends_at: endsAt,
+        no_end: endsAt === null,
         confirmed: token !== null,
         preview_token: token ?? "",
       };
@@ -291,10 +265,17 @@ function ChangeEndDialog({
       if (failed.code !== "confirmation_required" || token) throw failed;
       const preview = await api.POST("/api/v1/workspaces/{workspace_id}/post-grants/preview", {
         params: { path: { workspace_id: workspaceId } },
-        body: { grant_id: grant.id, level: "", ends_at: endsAt, includes_private: false },
+        body: {
+          grant_id: grant.id,
+          level: "",
+          ends_at: endsAt,
+          includes_private: false,
+          preset: "",
+        },
       });
       if (preview.error !== undefined || !preview.data) throw new ApiFailure(preview.error);
       setToken(preview.data.preview_token);
+      setCount(preview.data.letter_count);
     } catch (error) {
       // A refused confirmation (`preview_outdated`) starts over: the field opens again and
       // the next save asks for a fresh preview.
@@ -325,12 +306,19 @@ function ChangeEndDialog({
                 id={fieldId}
                 type="date"
                 value={day}
+                required={substitute}
                 disabled={token !== null}
                 onChange={(event) => setDay(event.target.value)}
               />
-              <p className="muted">{t`Laat leeg voor geen einddatum.`}</p>
+              {/* A vervanger always stops (B5): no "no end" for it. */}
+              {substitute ? null : <p className="muted">{t`Laat leeg voor geen einddatum.`}</p>}
             </div>
-            {token ? <p>{t`${name} kan je post dan langer bekijken. Klopt dat?`}</p> : null}
+            {token ? (
+              <>
+                <p>{previewSentence(name, count)}</p>
+                <p>{t`${name} kan je post dan langer bekijken. Klopt dat?`}</p>
+              </>
+            ) : null}
             <ErrorAlert error={failure} />
             <div className="dialog-actions">
               <Button className="button secondary" onPress={() => close(false)}>

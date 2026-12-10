@@ -491,6 +491,9 @@ class DocumentEventOut(Schema):
     note: str = ""
     # The day a line names: until when a task waits for a reply (`task_waiting`).
     on_date: date | None = None
+    # "Namens" (spec 2026-12-09 S 4.4): the person whose access the actor used ("Anne namens
+    # Mama: ..."); empty when the actor acted by their own right. Never an actor.
+    on_behalf_of_name: str = ""
 
     @staticmethod
     def resolve_actor_name(obj: DocumentEvent) -> str:

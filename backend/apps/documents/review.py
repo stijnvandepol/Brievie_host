@@ -21,7 +21,9 @@ from apps.documents.models import (
     LETTER_TYPES,
     LIVE,
     Document,
+    DocumentAddressee,
     DocumentEvent,
+    DocumentLabel,
     DocumentSuggestion,
 )
 from apps.documents.schemas import ConfirmIn, TaskIn
@@ -30,7 +32,7 @@ from apps.pipeline.validation import dates_in, quote_in_text
 from apps.rules import triggers
 from apps.tasks import letter_sync
 from apps.tasks.models import Task
-from apps.workspaces.context import system_actor
+from apps.workspaces.context import current_actor, system_actor
 from apps.workspaces.locks import lock_own_membership
 from apps.workspaces.models import Workspace
 
@@ -96,6 +98,12 @@ def confirm_document(
         if document is None:
             raise ApiError(404, "document_not_found", _("We kunnen dit document niet vinden."))
         visibility.require_editable(document)
+        # Helpen confirms the review fields, labels and tasks; the addressees and private or
+        # public stay the person's (spec 2026-12-09 S 4.3). The writers ask it again.
+        if data.visibility or (
+            data.sets_organisation and set(data.addressee_ids) != set(document.addressee_ids)
+        ):
+            visibility.require_not_through_grant(document)
         # An own document is never reviewed: its uploader named it (archive spec S 6.2).
         if document.status not in _REVIEWABLE or document.kind != Document.Kind.LETTER:
             raise ApiError(
@@ -132,7 +140,11 @@ def _store_confirmation(
     # A private letter the confirmer would lose by its addressees is a 409 (PB ruling c);
     # handing over a letter that is not private is allowed (`can_read` false).
     reviewed_as = document.status
-    with visibility.keep_own_access(document), visibility.addressee_scope(document):
+    # The scanner who helped the person hands the letter over (re-review 3 of PR #128).
+    with (
+        visibility.keep_own_access(document, hand_over=True),
+        visibility.addressee_scope(document),
+    ):
         _write_confirmation(document, data, user=user, by_ai=by_ai)
     with system_actor():
         document.status = Document.Status.DONE
@@ -205,10 +217,57 @@ def _write_confirmation(
             created_by_ai=by_ai,
             created_by=user,
         )
+    # A Zorg label that could not make the letter private for lack of readers (ruling d:
+    # the autopilot or a rule put it on before any person) does it now that the confirm
+    # names its persons (re-review 2 of PR #128, I2).
+    _care_privacy_now(document)
     if user is not None:
         _set_visibility(document, data.visibility, user)
     # After the confirmed choices, now with the confirmed sender and type.
     _rules_guarded(document)
+
+
+_VISIBILITY_KINDS = (
+    DocumentEvent.Kind.MADE_PRIVATE,
+    DocumentEvent.Kind.MADE_PUBLIC,
+    DocumentEvent.Kind.PRIVATE_SKIPPED,
+)
+
+
+def _care_privacy_now(document: Document) -> None:
+    """Make the letter private as the Zorg label meant: only when the label is on, care is
+    private, the letter is not private, has persons, and its last visibility line says the
+    flip was skipped (never after somebody made it visible again)."""
+    if not DocumentAddressee.objects.filter(document=document).exists():
+        return
+    if not DocumentLabel.objects.filter(
+        document=document, label__system_key=organise.ZORG
+    ).exists():
+        return
+    if not Workspace.objects.filter(id=document.workspace_id, care_is_private=True).exists():
+        return
+    with system_actor():
+        if Document.objects.filter(
+            id=document.id, visibility=Document.Visibility.RESTRICTED
+        ).exists():
+            return
+        last = (
+            DocumentEvent.objects.filter(document=document, kind__in=_VISIBILITY_KINDS)
+            .order_by("-created_at", "-id")
+            .values_list("kind", flat=True)
+            .first()
+        )
+    if last != DocumentEvent.Kind.PRIVATE_SKIPPED:
+        return
+    # Nobody would read it still (a person without an account, nobody signed in): no new
+    # attempt and no repeated line (re-review 3, minor 3). A signed-in confirmer leaves it
+    # to `make_private`: it keeps them, or hands a helper's letter to the admins (re-review
+    # 4, minor 1).
+    if not isinstance(current_actor(), UUID) and not visibility.desired_readers(
+        document, private=True
+    ):
+        return
+    visibility.make_private(document, actor=AuditActor.system(), origin=DocumentEvent.Origin.SYSTEM)
 
 
 def _set_visibility(document: Document, wanted: str, user: User) -> None:
@@ -267,23 +326,31 @@ def _set_organisation(document: Document, data: ConfirmIn, user: User) -> None:
     """Labels and addressees become the confirmed lists; the proposals not taken are
     dismissed. A change the user took from an open proposal gets origin `suggestion`.
     Every link that stays loses its `automatic` mark: the person confirmed it."""
+    # Through a grant the addressees stay the person's (review of PR #128, I1): a helper's
+    # confirm neither says no to an addressee proposal for good nor makes the autopilot's
+    # addressee pick final. Labels are the helper's to confirm.
+    through_grant = visibility.only_through_grant(document)
     open_rows = DocumentSuggestion.objects.filter(
         document=document, state=DocumentSuggestion.State.OPEN
     )
     proposed_labels = {s.label_id for s in open_rows if s.label_id is not None}
     proposed_persons = {s.person_id for s in open_rows if s.person_id is not None}
-    organise.set_labels(
-        document=document, label_ids=data.label_ids, actor=user, suggested_ids=proposed_labels
-    )
+    # The addressees before the labels: a Zorg label that makes the letter private then
+    # knows its persons, so a scanner who helped one of them is not kept as its reader
+    # (re-review of PR #128, I2).
     organise.set_addressees(
         document=document,
         person_ids=data.addressee_ids,
         actor=user,
         suggested_ids=proposed_persons,
     )
-    open_rows.update(state=DocumentSuggestion.State.DISMISSED)
+    organise.set_labels(
+        document=document, label_ids=data.label_ids, actor=user, suggested_ids=proposed_labels
+    )
+    dismissed = open_rows.filter(person__isnull=True) if through_grant else open_rows
+    dismissed.update(state=DocumentSuggestion.State.DISMISSED)
     # The person confirmed what stays: it is no longer the autopilot's.
-    organise.confirm_automatic_links(document)
+    organise.confirm_automatic_links(document, addressees=not through_grant)
 
 
 def _stored_tasks(data: ConfirmIn, document: Document) -> list[_StoredTask]:

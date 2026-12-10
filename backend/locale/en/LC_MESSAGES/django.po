@@ -2040,6 +2040,14 @@ msgid "Dit document hoeft niet opnieuw verwerkt te worden."
 msgstr "This document does not need to be processed again."
 
 #: apps/documents/services.py
+msgid "Je hebt deze brief gescand met toegang van een ander. Opnieuw controleren laat je aan de persoon zelf."
+msgstr "You scanned this letter with someone else's access. Leave checking it again to that person."
+
+#: apps/documents/services.py
+msgid "Iemand anders heeft deze brief gescand en zou hem dan weer zien. Met toegang van een ander kan dat niet: laat dit aan de persoon zelf."
+msgstr "Someone else scanned this letter and would see it again. You can't do that with someone else's access: leave this to that person."
+
+#: apps/documents/services.py
 msgid "Dit document kun je niet opnieuw controleren."
 msgstr "You can't check this document again."
 
@@ -2097,6 +2105,14 @@ msgstr "%(person)s gave access"
 msgid "%(person)s gaf toegang tot %(date)s"
 msgstr "%(person)s gave access until %(date)s"
 
+#: apps/documents/visibility.py apps/tasks/assignment.py
+msgid "Dit mag je niet doen met toegang van een ander."
+msgstr "You can't do this with access someone gave you."
+
+#: apps/documents/visibility.py
+msgid "Deze brief wordt privé. Met toegang van een ander kun je hem niet nakijken: laat dit aan de persoon zelf."
+msgstr "This letter becomes private. With access someone gave you, you cannot review it: leave this to the person."
+
 #: apps/documents/visibility.py apps/people/post_grants.py apps/people/services.py apps/workspaces/members.py
 msgid "We kunnen dit lid niet vinden."
 msgstr "We can't find this member."
@@ -2117,10 +2133,6 @@ msgstr "Emergency access is off in this workspace."
 #, python-format
 msgid "Geef een reden van %(min)d tot %(max)d tekens."
 msgstr "Give a reason of %(min)d to %(max)d characters."
-
-#: apps/documents/visibility.py
-msgid "Dit mag je niet doen met toegang van een ander."
-msgstr "You can't do this with access someone gave you."
 
 #: apps/documents/visibility.py
 msgid "Met noodtoegang kun je deze brief alleen lezen."
@@ -2698,6 +2710,10 @@ msgstr "Choose a status from the list."
 msgid "Deze persoon heeft geen actief account."
 msgstr "This person has no active account."
 
+#: apps/people/api.py
+msgid "Kies een einddatum of geen einddatum."
+msgstr "Choose an end date or no end date."
+
 #: apps/people/models.py
 msgid "Afdeling"
 msgstr "Department"
@@ -2746,6 +2762,10 @@ msgstr "Person unlinked"
 msgid "Back-up teruggezet"
 msgstr "Backup restored"
 
+#: apps/people/models.py
+msgid "Vervanger"
+msgstr "Substitute"
+
 #: apps/people/post_grants.py
 msgid "We kunnen deze toegang niet vinden."
 msgstr "We can't find this access."
@@ -2761,6 +2781,22 @@ msgstr "Choose view or help."
 #: apps/people/post_grants.py
 msgid "Kies een einddatum in de toekomst."
 msgstr "Choose an end date in the future."
+
+#: apps/people/post_grants.py
+msgid "Kies meekijken, helpen of vervanger."
+msgstr "Choose view, help or substitute."
+
+#: apps/people/post_grants.py
+msgid "Kies een einddatum: een vervanging stopt altijd."
+msgstr "Choose an end date: standing in for someone always stops."
+
+#: apps/people/post_grants.py
+msgid "Een vervanger kan hoogstens 90 dagen toegang krijgen."
+msgstr "A substitute can get access for 90 days at most."
+
+#: apps/people/post_grants.py
+msgid "Een vervanger helpt: kies Helpen als niveau."
+msgstr "A substitute helps: choose Help as the level."
 
 #: apps/people/post_grants.py
 msgid "Een afdeling geeft geen toegang. Wie in de afdeling zit, ziet de post al."

@@ -5059,8 +5059,10 @@ Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S),
   picks a day sends the last moment of that day in Europe/Amsterdam (23:59:59), and every
   display shows the day of `ends_at` there. The audit's `until` is that day.
 - **`updatePostGrant` keeps what is left out.** An empty `level` keeps the level; `ends_at`
-  left out of the body keeps the end, sent as null means "no end" (a gain: it needs the
-  preview of the change, `previewPostGrant` with `grant_id`).
+  left out of the body or sent as null keeps the end, and `no_end: true` (default false)
+  says "no end" (a gain: it needs the preview of the change, `previewPostGrant` with
+  `grant_id`). Both at once is 422 `validation_error`. (Review of PR #126, M6, done in b3:
+  first null meant "no end", which a generated client cannot tell from left out.)
 - **The list leaves out a grant whose end passed at once**, also before the job recorded
   it; a paused grant is listed (`suspended`), so "Gepauzeerd na herstel" can be shown.
 - **"Laatst geopend" is its own moment per grant (review of PR #126, I1).**
@@ -5091,3 +5093,173 @@ Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S),
   only; the app keeps those tasks out of the phone's calendar and widget.
 
 No new runtime dependency.
+
+### Helpen: what a `handle` grant may change (plan Task 12)
+
+- **"May edit" is `brievie_handle_post_ids`.** It is the text of `brievie_my_post_ids` with one
+  more predicate on the grant arm (`g.level = 'handle'`), so the end, the pause and the walls
+  are never a second copy (a test compares the two texts). No policy calls it; the restore
+  check knows it from `workspaces.0012`. `can_edit`, `require_editable` and the batch
+  `editors` use it; `only_through_grant`, `grant_only_ids` and `through_grant` stay on
+  `brievie_own_post_ids`. P10's `grant_level_unavailable` stays for private post only.
+- **The allowed list of S 4.3 is closed.** Through a grant a helper may: confirm the review
+  (sender, type, date, summary, tasks, labels; the same addressees again), take the AI's
+  confirmation back (`reopenDocument`), "Brief afhandelen", set labels, take or say no to a
+  label proposal, undo a rule's label, work the tasks (complete, reopen, wait, date, snooze),
+  and scan for the person. Everything else on the letter answers 403 `grant_not_allowed`:
+  addressees (also in a confirm, an undo, a proposal said yes or no to, a new person),
+  private or public (also in a confirm), "Delen met", trash, restore, purge, AI retry,
+  "Bewaren tot" and an own document's details, and both duplicate choices (a merge trashes
+  a letter and moves addressees; "two letters" is for good). A `see` receiver keeps
+  `grant_read_only` first: the read-only check runs before the new ones.
+- **The writers ask it too, not only the endpoints.** `organise.set_addressees`,
+  `add_addressee` (by a hand, not a rule or the autopilot) and the addressee undo,
+  `visibility.make_public` and `set_shares` refuse through a grant. `make_private` refuses a
+  hand through a grant (the Zorg label by hand included: the whole label change is
+  refused), and when a rule or the Zorg label makes the letter private during a helper's
+  request (actor: the system) the helper is not made its reader and the flip is the
+  system's: the letter closes for them. So no share or reader row outlives a grant's end.
+- **A task goes only to the helper or to the person's account.** Through a grant,
+  `assignTask` answers 403 `grant_not_allowed` for any other member, an admin's right to
+  take someone's task does not come with the grant, and `listTaskAssignees` offers only
+  those two. A helper is an editor, so the person may give them a task.
+- **The role still caps.** A `viewer` with `handle` reads only (the endpoints' role checks;
+  `can_edit` says no).
+- **The spec's closed list of end reasons gains `person_unlinked`** (review of PR #126, M12):
+  the person was unlinked from the account that gave the grant, or the giver left. It is a
+  `PostGrant.EndReason` since b1 (`people.0008`); the spec file is not in this repository,
+  so this line is where its list is completed.
+
+### "Namens" and the vervanger (plan Tasks 13 and 14)
+
+- **"Namens" is a mention, never an actor.** `DocumentEvent.on_behalf_of` (and its name, a
+  copy) is set only by `visibility.new_event`, the one writer of a history line (an AST test
+  holds the rest of the code to it; the duplicate merge's `bulk_create` keeps no actor of a
+  helper). It is set for a change by hand (`user`, `suggestion`, `undo`) of a member who is
+  no addressee and manages none, on a letter a grant opens to them
+  (`visibility.opened_by_grant`: the grant arm's own SQL, so the end and the pause hold); on
+  two granted addressees the first by name. The actor stays the member; a rule's or the
+  system's line names nobody, and no audit row carries it. The web shows "Anne namens Mama
+  rondde een taak af": the actor's part of the existing line, not the plan's literal
+  "Anne namens Mama: taak afgerond", so every kind of line reads the same.
+- **The server knows a vervanger by `PostGrant.preset`** (plan Task 14, Step 1): `""` or
+  `substitute`, sent by the dialog at giving, part of the confirmation token, never changed
+  afterwards and no audit value (S 7's keys). A vervanger needs an end (422
+  `grant_end_required`) of at most 90 days from the moment of giving or renewing (422
+  `grant_too_long`); the cap is not a guess from the workspace kind. Without a preset a
+  grant between full members may have no end (B5, Thuis).
+
+### After the review of PR #128 (helpen's side doors)
+
+- **I1: a helper's confirm leaves the addressees the person's.** Through a grant,
+  `sets_organisation` with the same addressees confirms the letter and its labels, but
+  leaves open addressee proposals open (only label proposals are said no to) and keeps
+  `automatic` on the addressee links, so the person can still undo the autopilot's pick.
+  Everyone else's confirm is unchanged.
+- **I2: scanning gives a helper no scanner's rights, also after the grant's end.**
+  `only_through_grant` counts "scanned it, not done yet" as one's own only for someone whom
+  none of the letter's persons ever gave a grant (`_OWNS` with `_HELPED_FOR`: open, paused
+  or ended, any level; also in the batch `grant_only_ids` and `has_grant_sight`, so a
+  former helper's "Alles exporteren" leaves such a letter out). One definition everywhere,
+  the same as `make_private`'s (`scanned_as_helper`); a colleague who once had a `see`
+  grant from the person counts too (re-review of PR #128, I1 and minor 3). A helper who scans for the person keeps the
+  review (confirm, labels, tasks; addressees while none is the person's yet), never the
+  never-actions. `reopenDocument` through a grant answers 403 `grant_not_allowed` when the
+  scanner would see the letter again by scanning alone (the scanner arm would outlive the
+  grant); the message says whether the caller or someone else scanned it. `make_private`
+  and "Privé maken" never keep as a reader a scanner who holds or held a grant from one of
+  the letter's persons (`post_grants.ever_granted`, read only to take away): private post
+  never reaches a helper, also after the grant's end. The persons are read from the
+  addressee links as well as the column, and a confirm sets the addressees before the
+  labels, so a confirm that names the person and makes the letter private (chosen, the
+  Zorg label or a rule) does not miss the helper (re-review, I2). Any other scanner keeps
+  the letter, as before.
+- **Private post never reaches a helper, by any route (second re-review of PR #128).**
+  - Every writer that sets persons and labels together sets the persons first (the
+    confirm, an own upload, a merge), so a Zorg label that makes the letter private knows
+    its persons. The autopilot already did; a rule plans its addressees as proposals once
+    it makes a letter private.
+  - `only_through_grant` is asked on the letter's links (the column is synced only at the
+    end of an `addressee_scope`). Where everyone sees all post (Thuis) nobody is "only
+    through a grant", so `make_private` also treats as a helper a non-admin whom a person
+    on the letter ever gave a grant, unless the letter is on their own person, department
+    or managed person (`visibility.helper_of`; third re-review). A helper never makes the
+    person's letter private by hand (403 `grant_not_allowed`; 409 `grant_letter_private`
+    when the same request made it the person's: a confirm or an upload), and is never
+    kept as its reader when a label, a rule or the confirm's retry makes it private (the
+    flip is the system's; `set_document_visibility` adds back only whom `make_private`
+    kept). The order of the requests does not change the outcome.
+  - **Ruling of the third re-review (replaces "no scanner with any grant on a letter
+    without persons"):** a letter made private before any person is on it keeps its
+    scanner as its reader, also a helper: private stays private, nobody else in the
+    household sees it. The scanner's share goes only when a person who ever gave them a
+    grant is named on the letter.
+  - **The hand-over.** A confirm by the letter's scanner who helped its person, that names
+    the person (or makes the letter private once it is theirs), hands the letter over:
+    the person reads it, the scanner keeps nothing, and the confirm succeeds with
+    `can_read` false; also for an admin who once helped. 409 `grant_letter_private` stays
+    for a helper who is not the scanner.
+  - The confirm that names the persons makes a Zorg letter private when the label is on,
+    care is private, and the last visibility line says the flip was skipped (never after
+    someone made it visible again); it tries only when someone would read it, so a
+    letter on a person without an account gets no repeated `private_skipped` lines.
+  - `DocumentShare.kept_as` says why a share was made: "" chosen ("Delen met"),
+    `scanner` or `actor` kept by `make_private`, `admin` (see below). When a private
+    letter gets persons (the end of an `addressee_scope`), a `scanner` or `actor` share
+    goes for someone one of them ever gave a grant and who has no other right (addressee,
+    department, "beheerd door"); of an admin only the scanner's keep, never what she made
+    private herself. A history line without an actor and an audit row say so. A kept share
+    stays a keep when "Delen met" only sends it again (the dialog sends every current share
+    back, so that is no choice; re-review 4, I1). Only a share the save adds is chosen: to
+    let a helper keep the letter for good, untick and tick them again (with history and
+    audit lines). Over-dropping fails closed.
+  - **Never nobody's.** When a helper is left out (or their keep goes) and nobody else
+    would read the letter (a person without an account and no manager; Thuis has emergency
+    access off), the workspace's admins read it (`kept_as=admin` shares). It never becomes
+    visible to the household by this, and never unreadable: also the admin whose own keep
+    just went gets the letter back as an admin (re-review 4, I2).
+  - The confirm's retry of a skipped Zorg flip is skipped again only when nobody is
+    signed in and nobody would read it. A signed-in confirmer leaves it to `make_private`:
+    it keeps them, or (a helper) leaves them out, and the confirm answers 409
+    `grant_letter_private` unless they scanned it.
+  - **A helper never shares the person's letter with himself** ("Delen met", 403
+    `grant_not_allowed`; in Thuis he sees a visible letter anyway, but the share would
+    outlive the grant). Putting his own person on the letter as a co-addressee stays a
+    member's right: then he is no helper of that letter.
+  - **The scanner's hand on a letter that is already the person's: office and Thuis
+    differ.** In the office the confirm answers 403 `grant_not_allowed` up front (the
+    letter is his only through the grant). In Thuis he sees it as a household member, so
+    `visibility:"restricted"` hands it over (200, `can_read` false). It only narrows sight,
+    and the person can make it visible again; accepted.
+  - **An admin who once helped: the order of the requests can matter.** With the Zorg
+    label first (the autopilot) her `scanner` keep goes when the person is named and she
+    reads it only as an admin if nobody else would. With Zorg and the person in one confirm
+    of her own she is kept as `actor`, the rule for every member who makes a letter private
+    herself. Accepted: it is the general actor rule, nothing extra for a helper.
+  - **A hand-over where the person is never named** keeps the helper-scanner as the only
+    reader, without a notice. That is the ruled residual of "the scanner keeps it until
+    the person is named": he held the paper, so he gains nothing.
+  - Accepting the person's chip on a private letter hands it over silently (no
+    `keep_own_access`; the answer is built for a letter he no longer reads). UX only, no
+    leak.
+  - `set_addressees` judges the hand once, on the letter as it was, so the order of the
+    addressees does not change the answer.
+  - A merge judges the hand once too, before it adds `other`'s persons.
+  - A side effect of "any grant ever": someone who once had a grant from a person, also an
+    ended `see` grant, can no longer correct or undo the addressees of a letter of that
+    person they scanned (403 `grant_not_allowed`); the person or an admin does it.
+- **Left for slice H:** the policy's scanner arm still lets a former helper read (and
+  confirm, label, work on tasks of) a letter they scanned while it is not done: left in
+  review at the end, or reopened by the person. Closing it needs the policy itself (for
+  example a `brievie_granted_ever_person_ids(uid)` in the scanner arm), a migration and a
+  visibility-perf run.
+- **M9: a letter a rule or the Zorg label makes private in a helper's confirm** is left for
+  the person: 409 `grant_letter_private`, nothing stored (before: 409 `would_lose_access`).
+- **M1: a vervanger helps.** `preset=substitute` needs level `handle` at giving and at a
+  change (422 `validation_error`); the dialog locks Helpen while Vervanger is ticked.
+- **M2: the 90-day cap holds for the preset only.** A `handle` grant without a preset may
+  have no end between full members (B5); the hulp's cap (slice H) is derived from
+  `is_helper`, never from a client's field.
+- **M4: "namens" only where the grant alone opens the letter** (`opened_by_grant` asks
+  `only_through_grant`'s question and `visibility = 'workspace'`).
+- **M7:** `post_grants.giving_accounts` counts `handle` grants only.

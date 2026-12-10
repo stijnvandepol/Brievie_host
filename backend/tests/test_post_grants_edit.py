@@ -279,6 +279,8 @@ def test_can_edit_fails_closed_on_error(monkeypatch: pytest.MonkeyPatch) -> None
     letter = o.letters["own_piet"]
     monkeypatch.setattr(visibility, "_EDITABLE", "(1 / 0 = 1)")
     monkeypatch.setattr(visibility, "_SEEN_AS_OWN", "(1 / 0 = 1)")
+    # The own question of `only_through_grant` (review of PR #128, I2) fails the same way.
+    monkeypatch.setattr(visibility, "_OWNS", "(1 / 0 = 1)")
     with as_actor(o.workspace, o.plain.id):
         document = Document.objects.get(id=letter.id)
         assert not visibility.can_edit(document, o.plain)
