@@ -101,10 +101,10 @@ def test_give_list_and_end_through_the_api() -> None:
         assert [g["id"] for g in listed] == [created["id"]], user.name
     assert _as(o.finance).get(_base(o)).json() == []
     # Another member cannot end it.
-    other = _as(o.finance).post(f"{_base(o)}/{created['id']}/end")
+    other = _as(o.finance).post(f"{_base(o)}/{created['id']}/end", content_type=JSON)
     assert (other.status_code, other.json()["code"]) == (404, "grant_not_found")
     # Hans stops helping.
-    assert _as(o.hr).post(f"{_base(o)}/{created['id']}/end").status_code == 204
+    assert _as(o.hr).post(f"{_base(o)}/{created['id']}/end", content_type=JSON).status_code == 204
     assert "own_piet" not in o.visible(o.hr.id)
     with as_actor(o.workspace, SYSTEM):
         assert PostGrant.objects.get(id=str(created["id"])).end_reason == "grantee"
@@ -114,7 +114,7 @@ def test_end_from_device_works() -> None:
     o = office()
     grant = piet_gives_hans(o)
     device = Client(headers=bearer_for(o.hr))
-    assert device.post(f"{_base(o)}/{grant.id}/end").status_code == 204
+    assert device.post(f"{_base(o)}/{grant.id}/end", content_type=JSON).status_code == 204
     assert "own_piet" not in o.visible(o.hr.id)
 
 
@@ -201,7 +201,9 @@ def test_last_opened_only_for_person_and_admin() -> None:
         [row] = _as(user).get(_base(o)).json()
         assert row["id"] == str(grant.id)
         if shown:
-            assert datetime.fromisoformat(row["last_opened_at"]) == opened, user.name
+            # JSON carries milliseconds.
+            shown_at = datetime.fromisoformat(row["last_opened_at"])
+            assert abs(shown_at - opened) < timedelta(milliseconds=1), user.name
         else:
             assert row["last_opened_at"] is None, user.name
 

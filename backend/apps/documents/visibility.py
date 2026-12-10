@@ -1140,7 +1140,8 @@ def editors(document_ids: Collection[UUID]) -> dict[UUID, frozenset[UUID]]:
         c.execute(
             f"WITH {_USER_FACTS}"  # noqa: S608 - fixed fragments
             " SELECT d.id, u.uid FROM public.documents_document d"
-            " JOIN pg_catalog.unnest(%s::uuid[], %s::uuid[]) AS p(did, uid) ON p.did = d.id"
+            " JOIN ROWS FROM (pg_catalog.unnest(%s::uuid[]), pg_catalog.unnest(%s::uuid[]))"
+            " AS p(did, uid) ON p.did = d.id"
             " JOIN u ON u.uid = p.uid CROSS JOIN c"
             f" WHERE {_EDITABLE_COLUMNS}",
             [[u for _d, u in pairs], [d for d, _u in pairs], [u for _d, u in pairs]],
