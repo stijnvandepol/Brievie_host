@@ -41,6 +41,11 @@ const task = {
   can_hand_over: true,
   can_release: false,
   wait_over: false,
+  deadline_rule: "",
+  payee_name: "",
+  iban: "",
+  payment_reference: "",
+  iban_check: "",
 };
 const path = `/w/${workspace.id}/post/${documentSummary.id}`;
 
@@ -116,6 +121,7 @@ describe("document", () => {
             provider: "p",
             quote: "Belastingdienst Utrecht",
             value: "Belastingdienst",
+            deadline_rule: "",
           },
         ],
       }),
@@ -220,6 +226,7 @@ describe("document", () => {
             provider: "p",
             quote: "Belastingdienst Utrecht",
             value: "Belastingdienst",
+            deadline_rule: "",
           },
         ],
       }),
