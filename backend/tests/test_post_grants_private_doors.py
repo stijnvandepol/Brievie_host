@@ -185,41 +185,39 @@ def test_the_persons_own_upload_with_the_zorg_label_is_private_and_his() -> None
 # --- I2 (a): made private before its persons are known ------------------------------
 
 
-def test_the_autopilots_zorg_keeps_no_helper_scanner_and_the_confirm_makes_it_his() -> None:
-    """Hans scanned Piet's care letter; the autopilot puts Zorg on before any person (the
-    addressee stays a proposal): Hans is not kept, and with nobody to read it the letter
-    stays visible (ruling d). The confirm that names Piet makes it private for him."""
+def _hans_hands_it_over(o: Office, letter: Document, **extra: object) -> None:
+    """Hans, the scanner and Piet's helper, confirms naming Piet: the letter goes to Piet
+    (re-review 3 of PR #128: the hand-over), Hans keeps nothing."""
+    response = _confirm(o, letter, o.hr, addressee_ids=[str(o.persons["Piet"].id)], **extra)
+    assert response.status_code == 200, response.content
+    assert response.json()["can_read"] is False
+    stored = _stored(o, letter)
+    assert stored.status == Document.Status.DONE
+    assert stored.visibility == Document.Visibility.RESTRICTED
+    assert ("Piet", "addressee") in readers(stored)
+    _keeps_nothing(o, letter, o.hr)
+    assert not sees(o.hr, stored)
+
+
+def test_the_autopilots_zorg_keeps_the_scanner_until_the_person_is_named() -> None:
+    """Hans scanned Piet's care letter; the autopilot puts Zorg on before any person: the
+    letter is private to Hans alone (nobody else sees it). His confirm naming Piet hands it
+    over (ruling of re-review 3, replacing the earlier "never kept" (a))."""
     o = office()
     grant = _helps(o, "Piet", o.hr)
     zorg = _care(o)
     letter = _letter(o, scanned_by=o.hr)
     with as_actor(o.workspace, SYSTEM):
         organise.add_label(_stored(o, letter), zorg, actor=None, origin="ai")
-    _keeps_nothing(o, letter, o.hr)
-    assert _stored(o, letter).visibility == Document.Visibility.WORKSPACE
-    with as_actor(o.workspace, SYSTEM):
-        assert DocumentEvent.objects.filter(
-            document=letter, kind=DocumentEvent.Kind.PRIVATE_SKIPPED
-        ).exists()
-    o.state(e=False, d=True, a=True)
-    response = _confirm(
-        o,
-        letter,
-        o.admin,
-        label_ids=[str(zorg.id)],
-        addressee_ids=[str(o.persons["Piet"].id)],
-    )
-    assert response.status_code == 200, response.content
     stored = _stored(o, letter)
     assert stored.visibility == Document.Visibility.RESTRICTED
-    assert ("Piet", "addressee") in readers(stored)
-    _keeps_nothing(o, letter, o.hr)
-    assert not sees(o.hr, stored)
+    assert readers(stored) == {("Hans", "share")}
+    _hans_hands_it_over(o, letter, label_ids=[str(zorg.id)])
     expire_raw(o, grant)
-    assert not sees(o.hr, stored)
+    assert not sees(o.hr, _stored(o, letter))
 
 
-def test_a_private_rule_before_the_persons_keeps_no_helper_scanner() -> None:
+def test_a_private_rule_before_the_persons_keeps_the_scanner_until_the_person_is_named() -> None:
     o = office()
     _helps(o, "Piet", o.hr)
     rule = _private_rule(o)
@@ -228,20 +226,14 @@ def test_a_private_rule_before_the_persons_keeps_no_helper_scanner() -> None:
         result = visibility.make_private(
             _stored(o, letter), actor=AuditActor.system(), origin="rule", rule=rule
         )
-    assert result == "nobody_could_read"
-    _keeps_nothing(o, letter, o.hr)
-    o.state(e=False, d=True, a=True)
-    response = _confirm(o, letter, o.admin, addressee_ids=[str(o.persons["Piet"].id)])
-    assert response.status_code == 200, response.content
-    stored = _stored(o, letter)
-    assert stored.visibility == Document.Visibility.RESTRICTED
-    assert ("Piet", "addressee") in readers(stored)
-    _keeps_nothing(o, letter, o.hr)
+    assert result == "made_private"
+    assert readers(_stored(o, letter)) == {("Hans", "share")}
+    _hans_hands_it_over(o, letter)
 
 
-def test_made_private_by_hand_before_the_persons_keeps_no_helper_scanner() -> None:
-    """Sandra (sorts the post) makes the letter Hans scanned private: she keeps it, Hans
-    (who holds a grant, here from Piet) does not, also once Piet is named."""
+def test_made_private_by_hand_before_the_persons_keeps_the_scanner_until_named() -> None:
+    """Sandra (sorts the post) makes the letter Hans scanned private: both keep it until
+    Piet, who once helped Hans, is named; then Hans's keep goes, Sandra's stays."""
     o = office()
     _helps(o, "Piet", o.hr)
     letter = _letter(o, scanned_by=o.hr)
@@ -253,9 +245,10 @@ def test_made_private_by_hand_before_the_persons_keeps_no_helper_scanner() -> No
     assert response.status_code == 200, response.content
     assert _stored(o, letter).visibility == Document.Visibility.RESTRICTED
     assert _share(o, letter, o.sorter)
-    _keeps_nothing(o, letter, o.hr)
+    assert _share(o, letter, o.hr)
     _by_the_system(o, letter, "Piet")
     _keeps_nothing(o, letter, o.hr)
+    assert _share(o, letter, o.sorter)
     assert ("Piet", "addressee") in readers(_stored(o, letter))
 
 
@@ -339,8 +332,8 @@ def test_an_admin_who_once_helped_keeps_what_she_made_private() -> None:
 
 def test_a_person_without_an_account_leaves_the_letter_private_without_the_helper() -> None:
     """Jan has no account; an admin gave Hans a grant on Jan's post. Naming Jan takes
-    Hans's kept share away; nobody else reads it, so it stays private on Jan's name (an
-    admin reaches it through emergency access), never visible and never Hans's."""
+    Hans's kept share away; nobody else reads it, so the admins read it: never visible,
+    never unreadable, never Hans's."""
     o = office()
     _helps(o, "Jan", o.hr)
     rule = _private_rule(o)
@@ -355,6 +348,8 @@ def test_a_person_without_an_account_leaves_the_letter_private_without_the_helpe
     assert stored.visibility == Document.Visibility.RESTRICTED
     _keeps_nothing(o, letter, o.hr)
     assert not sees(o.hr, stored)
+    # Nobody else reads it: the admins do (re-review 3, minor 2), never nobody.
+    assert sees(o.admin, stored)
 
 
 # --- I3: a helper confirms the person's letter and it becomes private ---------------
@@ -395,16 +390,13 @@ def test_a_helper_who_sorts_the_post_is_not_kept_on_the_persons_private_letter(w
     _nothing_stored(o, letter, o.hr)
 
 
-def test_a_helper_who_confirms_his_own_scan_is_not_kept_either(way: str) -> None:
-    """Minor 2: the same request makes the letter the person's and private: 409."""
+def test_a_helper_who_confirms_his_own_scan_hands_it_over(way: str) -> None:
+    """Minor 2 of re-review 2, ruled again in re-review 3: the scanner's confirm that makes
+    the letter Piet's and private hands it over to Piet."""
     o = office()
     _helps(o, "Piet", o.hr)
     letter = _letter(o, scanned_by=o.hr)
-    response = _confirm(
-        o, letter, o.hr, addressee_ids=[str(o.persons["Piet"].id)], **_private_extra(o, way)
-    )
-    assert _code(response) == (409, "grant_letter_private"), response.content
-    _nothing_stored(o, letter, o.hr)
+    _hans_hands_it_over(o, letter, **_private_extra(o, way))
 
 
 # --- Minor 1: the order of the addressees ------------------------------------------
@@ -423,3 +415,17 @@ def test_a_helpers_confirm_does_not_depend_on_the_order_of_the_addressees(
         assert set(_stored(o, letter).addressee_ids) == {
             Person.objects.get(id=o.persons[n].id).id for n in names
         }
+
+
+def test_kept_as_has_a_database_default() -> None:
+    """Minor 6 of re-review 3: a raw INSERT that leaves `kept_as` out keeps working."""
+    from django.db import connection
+
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT column_default FROM information_schema.columns"
+            " WHERE table_name = 'documents_documentshare' AND column_name = 'kept_as'"
+        )
+        row = cursor.fetchone()
+    assert row is not None
+    assert row[0] == "''::character varying"
