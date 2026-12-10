@@ -269,6 +269,7 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
   summary: "Je krijgt een aanslag van 120 euro.",
   summary_by_ai: true,
   retain_until_source: "",
+  payment_notice: "",
   tasks: [
     {
       id: "0f0e0d0c-0b0a-4908-8706-050403020101",
@@ -288,6 +289,11 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
       can_hand_over: true,
       can_release: false,
       wait_over: false,
+      deadline_rule: "",
+      payee_name: "",
+      iban: "",
+      payment_reference: "",
+      iban_check: "",
     },
   ],
   suggestions: [],
