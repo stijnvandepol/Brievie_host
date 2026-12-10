@@ -216,6 +216,7 @@ function AddWebhook({
           name: name.trim(),
           address: agreed.address,
           plain_http: plainHttp,
+          ca_pem: "",
           consent_address: agreed.address,
         },
       });

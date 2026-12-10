@@ -119,6 +119,7 @@ describe("Koppelingen", () => {
         name: "Kantoor",
         address: "https://tickets.kantoor.lan/hook",
         plain_http: false,
+        ca_pem: "",
         consent_address: "https://tickets.kantoor.lan/hook",
       },
     ]);

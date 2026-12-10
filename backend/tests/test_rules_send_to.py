@@ -12,16 +12,17 @@ from procrastinate.contrib.django.models import ProcrastinateJob
 
 from apps.common.errors import ApiError
 from apps.documents import review
-from apps.documents.models import Document
+from apps.documents.models import Document, DocumentLabel
 from apps.documents.schemas import ConfirmIn
 from apps.integrations import deliveries
 from apps.integrations.models import Integration, OutboundDelivery
+from apps.labels.models import Label
 from apps.rules import definition, jobs, triggers
 from apps.rules.engine import Action, Condition, DocumentFacts, RuleSpec, evaluate
 from apps.rules.models import Rule, RuleRun
 from apps.workspaces.context import SYSTEM, workspace_context
 from tests.integrations_support import make_integration
-from tests.rules_support import make_document, make_rule, text_word
+from tests.rules_support import add_label, make_document, make_rule, text_word
 from tests.visibility_support import Home, home, private_letter
 
 pytestmark = pytest.mark.usefixtures("without_preset_rules")
@@ -243,8 +244,17 @@ def test_a_paused_integration_gets_nothing_from_a_rule(world: Home, hook: Integr
 
 def test_autopilot_confirm_sends_nothing(world: Home, hook: Integration) -> None:
     """S 5.6 and B4: with the autopilot on, nothing leaves unless a person looked at the
-    letter. The confirm trigger runs, the rule matches, and no delivery is queued."""
-    sending_rule(world, hook)
+    letter. The confirm trigger runs and the rule applies (its label lands), and no delivery
+    is queued."""
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        label = Label.objects.create(workspace=world.workspace, name="Facturen")
+    make_rule(
+        world.workspace,
+        text_word("factuur"),
+        actions=[add_label(label), send_to(hook.id)],
+        mode="auto",
+        name="Facturen",
+    )
     document = make_document(world.workspace, "Uw factuur", status="processing")
     with workspace_context(world.workspace.id, actor=SYSTEM):
         locked = Document.objects.select_for_update().get(id=document.id)
@@ -260,7 +270,11 @@ def test_autopilot_confirm_sends_nothing(world: Home, hook: Integration) -> None
             ),
         )
         done = Document.objects.get(id=document.id)
+        labelled = DocumentLabel.objects.filter(document=document, label=label).exists()
+        runs = list(RuleRun.objects.filter(document=document).values_list("trigger", flat=True))
     assert (done.status, done.confirmed_by_ai) == ("done", True)
+    assert labelled  # the rule did run on this confirm
+    assert runs == ["confirmed"]
     assert rows(world) == []
 
 

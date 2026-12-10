@@ -94,7 +94,9 @@ describe("rule editor", () => {
     const target = within(action(1)).getByRole("combobox", { name: "Koppeling" });
     expect(within(target).getByRole("option", { name: "Tickets" })).toBeVisible();
     expect(within(target).queryByRole("option", { name: /Oud/ })).not.toBeInTheDocument();
-    expect(screen.getByText(/Brievie verstuurt een brief pas als iemand hem heeft bevestigd/)).toBeVisible();
+    expect(
+      screen.getByText(/Brievie verstuurt een brief pas als iemand hem heeft bevestigd/),
+    ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Opslaan" }));
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]).toMatchObject({

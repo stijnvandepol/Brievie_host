@@ -401,11 +401,12 @@ received; a 3xx is not followed.
    the node's output in a test run for its name, `data` in the example below).
 2. A **Code** node (JavaScript). n8n allows `require('crypto')` only with the environment
    variable `NODE_FUNCTION_ALLOW_BUILTIN=crypto` on n8n (with external task runners: in the
-   runners' configuration). Put the secret in an n8n credential or variable, not in the code.
+   runners' configuration). Keep the secret out of the workflow where you can: n8n blocks
+   `$env` in the Code node by default (`N8N_BLOCK_ENV_ACCESS_IN_NODE`).
 
 ```js
 const crypto = require('crypto');
-const secret = $env.BRIEVIE_WEBHOOK_SECRET; // or a credential
+const secret = 'paste-the-secret-here'; // better: from a credential (see step 2)
 const item = $input.first();
 const raw = await this.helpers.getBinaryDataBuffer(0, 'data');
 const header = item.json.headers['brievie-signature'] || '';
@@ -427,9 +428,6 @@ return [{ json: { ...message, delivery: item.json.headers['brievie-delivery'] } 
    executions, or a lookup in your ticket system) before making a ticket.
 4. Make the ticket with the `link`; it opens the letter in Brievie for whoever may read it.
 
-Under "Not verified yet": the example has not been run against a live n8n; check that n8n
-lower-cases header names and the name of the raw body's binary field in your version.
-
 ## 12. Not verified yet
 
 Tested on GitHub's Linux runners (the `one-*` jobs, section 24, "Not verified yet") and, before
@@ -448,6 +446,8 @@ retention with the real restic over one minute. Not yet proven on real hardware 
 - `sweep_storage --delete` with real loose files, and a back-up that is "gemaakt,
   maar niet compleet";
 - S3 with object lock, and a REST server in append-only mode in daily use.
+- the n8n example of section 11c against a live n8n (whether n8n lower-cases header names,
+  and the name of the raw body's binary field in your version).
 
 ## 13. Koppelen via een link
 

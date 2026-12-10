@@ -551,9 +551,7 @@ export const ticketsHook: components["schemas"]["IntegrationOut"] = {
   waiting_count: 0,
 };
 
-export function integrationHandlers(
-  integrations: components["schemas"]["IntegrationOut"][] = [],
-) {
+export function integrationHandlers(integrations: components["schemas"]["IntegrationOut"][] = []) {
   return [
     http.get(`*${API}/workspaces/${workspace.id}/integrations`, () =>
       HttpResponse.json(integrations),

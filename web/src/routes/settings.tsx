@@ -105,7 +105,11 @@ function SettingsPage() {
           title={t`Koppelingen`}
           text={t`Laat een regel brieven doorgeven aan een ander systeem, zoals een ticketsysteem.`}
         >
-          <Link to="/w/$workspaceId/instellingen/koppelingen" params={params} className="button secondary">
+          <Link
+            to="/w/$workspaceId/instellingen/koppelingen"
+            params={params}
+            className="button secondary"
+          >
             {t`Koppelingen`}
           </Link>
         </Entry>
