@@ -406,7 +406,7 @@ received; a 3xx is not followed.
 
 ```js
 const crypto = require('crypto');
-const secret = 'paste-the-secret-here'; // better: from a credential (see step 2)
+const secret = '<the secret shown once>'; // better: from a credential (see step 2)
 const item = $input.first();
 const raw = await this.helpers.getBinaryDataBuffer(0, 'data');
 const header = item.json.headers['brievie-signature'] || '';
