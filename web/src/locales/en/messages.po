@@ -254,6 +254,14 @@ msgstr "{name} will be deleted. You cannot undo this."
 msgid "{name} wordt verwijderd. Wat de regel al heeft gedaan, blijft staan."
 msgstr "{name} will be deleted. What the rule has already done stays."
 
+#: src/components/grant-dialog.tsx
+msgid "{name} ziet dan {count} brieven op jouw naam, geen privépost."
+msgstr "{name} will then see {count} letters in your name, no private mail."
+
+#: src/components/grant-dialog.tsx
+msgid "{name} ziet dan 1 brief op jouw naam, geen privépost."
+msgstr "{name} will then see 1 letter in your name, no private mail."
+
 #: src/routes/post-access.tsx
 msgid "{name} ziet je post dan niet meer."
 msgstr "{name} will no longer see your mail."
@@ -810,6 +818,10 @@ msgstr "Only members and admins of this workspace see the rules."
 msgid "Alleen lezen"
 msgstr "Read only"
 
+#: src/components/grant-dialog.tsx
+msgid "Alleen lezen."
+msgstr "Read only."
+
 #: src/routes/rule-editor.tsx
 msgid "Alleen om de regel terug te vinden."
 msgstr "Only to find the rule again."
@@ -878,6 +890,7 @@ msgstr "Always on. Phones in your own network use this address."
 #: src/components/deadline-dialog.tsx
 #: src/components/document-details-form.tsx
 #: src/components/emergency-dialog.tsx
+#: src/components/grant-dialog.tsx
 #: src/components/handle-dialog.tsx
 #: src/components/invite-dialog.tsx
 #: src/components/person-dialog.tsx
@@ -2117,6 +2130,10 @@ msgstr "A rule puts labels or a name on new mail. The rules run from top to bott
 msgid "een van"
 msgstr "one of"
 
+#: src/components/grant-dialog.tsx
+msgid "Een vervanger heeft altijd een einddatum, hoogstens 90 dagen vooruit."
+msgstr "A substitute always has an end date, at most 90 days ahead."
+
 #: src/routes/workspaces.tsx
 msgid "Een werkruimte heeft eigen post en eigen leden, bijvoorbeeld Thuis of je bedrijf. Kies welke je wilt openen."
 msgstr "A workspace has its own mail and its own members, for example Home or your business. Choose which one to open."
@@ -2375,6 +2392,10 @@ msgstr "No date"
 msgid "Geen eigen CA"
 msgstr "No own CA"
 
+#: src/components/grant-dialog.tsx
+msgid "Geen einddatum"
+msgstr "No end date"
+
 #: src/routes/search.tsx
 msgid "Geen exacte treffer. Dit lijkt erop."
 msgstr "No exact match. This looks similar."
@@ -2530,6 +2551,10 @@ msgstr "has"
 msgid "heeft niet"
 msgstr "does not have"
 
+#: src/components/grant-dialog.tsx
+msgid "Helpen"
+msgstr "Help"
+
 #: src/routes/password-reset.tsx
 #: src/routes/password.tsx
 msgid "Herhaal nieuw wachtwoord"
@@ -2634,6 +2659,10 @@ msgstr "the kind of mail is {type}"
 msgid "het soort post niet {type} is"
 msgstr "the kind of mail is not {type}"
 
+#: src/components/grant-dialog.tsx
+msgid "Het zijn alle brieven op jouw naam, ook als er nog iemand op staat."
+msgstr "These are all letters in your name, also when someone else is on them too."
+
 #: src/routes/duplicate.tsx
 msgid "Het zijn twee brieven"
 msgstr "They are two letters"
@@ -2710,6 +2739,11 @@ msgstr "Someone new"
 #: src/routes/setup-summary.tsx
 msgid "Iemand post laten verdelen"
 msgstr "Let someone sort post"
+
+#: src/components/grant-dialog.tsx
+#: src/routes/post-access.tsx
+msgid "Iemand toegang geven"
+msgstr "Give someone access"
 
 #: src/routes/visibility.tsx
 msgid "Iemand toevoegen"
@@ -2896,6 +2930,22 @@ msgstr "Yes, {0} sorts post"
 msgid "Ja, {name} beheert de post van {0}"
 msgstr "Yes, {name} manages the mail of {0}"
 
+#: src/components/grant-dialog.tsx
+msgid "Ja, {name} mag helpen"
+msgstr "Yes, {name} may help"
+
+#: src/components/grant-dialog.tsx
+msgid "Ja, {name} mag helpen tot {until}"
+msgstr "Yes, {name} may help until {until}"
+
+#: src/components/grant-dialog.tsx
+msgid "Ja, {name} mag meekijken"
+msgstr "Yes, {name} may view"
+
+#: src/components/grant-dialog.tsx
+msgid "Ja, {name} mag meekijken tot {until}"
+msgstr "Yes, {name} may view until {until}"
+
 #: src/routes/visibility.tsx
 msgid "Ja, beheerders lezen alle post"
 msgstr "Yes, admins read all post"
@@ -3008,6 +3058,10 @@ msgstr "You have {0} recovery codes left. Make new ones."
 #: src/routes/automations.tsx
 msgid "Je hebt nog geen regels."
 msgstr "You have no rules yet."
+
+#: src/routes/post-access.tsx
+msgid "Je hebt nog niemand toegang tot je post gegeven."
+msgstr "You have not given anyone access to your mail yet."
 
 #: src/components/second-factor-setup.tsx
 msgid "Je herstelcodes"
@@ -3219,6 +3273,10 @@ msgstr "Choose a person or department"
 #: src/components/rule-templates.tsx
 msgid "Kies een voorbeeld en vul de gemarkeerde delen in. Er wordt niets opgeslagen tot je op Opslaan drukt."
 msgstr "Choose an example and fill in the highlighted parts. Nothing is saved until you press Save."
+
+#: src/components/grant-dialog.tsx
+msgid "Kies iemand"
+msgstr "Choose someone"
 
 #: src/components/upload-documents.tsx
 msgid "Kies maximaal 50 bestanden tegelijk."
@@ -3555,6 +3613,10 @@ msgstr "Mark as unread"
 #: src/components/document-table.tsx
 msgid "Medisch"
 msgstr "Medical"
+
+#: src/components/grant-dialog.tsx
+msgid "Meekijken"
+msgstr "View"
 
 #: src/components/audit-table.tsx
 #: src/routes/search.tsx
@@ -4065,6 +4127,10 @@ msgstr "Include my department"
 #: src/routes/my-post.tsx
 msgid "Ook mijn groep"
 msgstr "Include my group"
+
+#: src/components/grant-dialog.tsx
+msgid "Ook taken afronden en gegevens nakijken."
+msgstr "Also complete tasks and check details."
 
 #: src/routes/duplicate.tsx
 msgid "Op beide brieven hetzelfde: {sameFields}."
@@ -4767,6 +4833,10 @@ msgstr "For your information"
 msgid "termijn was {term}"
 msgstr "deadline was {term}"
 
+#: src/components/grant-dialog.tsx
+msgid "Terug"
+msgstr "Back"
+
 #: src/routes/rule-editor.tsx
 msgid "Terug naar de regels"
 msgstr "Back to the rules"
@@ -4916,6 +4986,7 @@ msgstr "Until"
 msgid "Tot deze datum kan niemand het voorgoed wissen. Leeg: geen datum."
 msgstr "Until this date nobody can delete it permanently. Empty: no date."
 
+#: src/components/grant-dialog.tsx
 #: src/routes/post-access.tsx
 msgid "Tot en met"
 msgstr "Up to and including"
@@ -5177,6 +5248,7 @@ msgstr "Sorts post changed"
 msgid "Verdeelt post: {0}"
 msgstr "Sorts post: {0}"
 
+#: src/components/grant-dialog.tsx
 #: src/routes/security.tsx
 #: src/routes/visibility.tsx
 msgid "Verder"
@@ -5221,6 +5293,11 @@ msgstr "Trusted addresses"
 #: src/routes/document.tsx
 msgid "Vervaldatum"
 msgstr "Due date"
+
+#: src/components/grant-dialog.tsx
+#: src/routes/post-access.tsx
+msgid "Vervanger"
+msgstr "Substitute"
 
 #: src/components/document-table.tsx
 msgid "Verwerken mislukt"
@@ -5279,6 +5356,7 @@ msgstr "Add a person first."
 msgid "Voor"
 msgstr "For"
 
+#: src/routes/tasks.tsx
 #: src/task-time.ts
 msgid "Voor {others}"
 msgstr "For {others}"
@@ -5485,6 +5563,10 @@ msgstr "What happens to a letter that matches: a label on it, or addressed to a 
 msgid "Wat je met je post moet doen, op datum. Je hoeft de brief er niet voor te openen."
 msgstr "What to do with your mail, by date. You do not need to open the letter for it."
 
+#: src/components/grant-dialog.tsx
+msgid "Wat mag die persoon?"
+msgstr "What may this person do?"
+
 #: src/routes/setup-summary.tsx
 msgid "Wat nu?"
 msgstr "What now?"
@@ -5589,6 +5671,7 @@ msgid "Werkruimtes"
 msgstr "Workspaces"
 
 #: src/components/audit-table.tsx
+#: src/components/grant-dialog.tsx
 msgid "Wie"
 msgstr "Who"
 
