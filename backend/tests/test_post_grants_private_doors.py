@@ -252,6 +252,38 @@ def test_made_private_by_hand_before_the_persons_keeps_the_scanner_until_named()
     assert ("Piet", "addressee") in readers(_stored(o, letter))
 
 
+def test_a_delen_met_save_by_another_reader_does_not_launder_the_helpers_keep() -> None:
+    """Re-review 4, I1 (office): Sandra makes the letter Hans scanned private (Hans kept
+    as scanner), adds Femke through "Delen met" (the dialog sends Hans back too), then
+    confirms naming Piet: Hans's keep still goes."""
+    o = office()
+    _helps(o, "Piet", o.hr)
+    letter = _letter(o, scanned_by=o.hr)
+    sorter = _client(o.sorter)
+    made = sorter.put(
+        _url(o, letter, "/visibility"),
+        {"visibility": "restricted", "shared_user_ids": []},
+        content_type=JSON,
+    )
+    assert made.status_code == 200, made.content
+    assert _share(o, letter, o.hr)
+    resent = sorter.put(
+        _url(o, letter, "/visibility"),
+        {
+            "visibility": "restricted",
+            "shared_user_ids": [str(o.hr.id), str(o.sorter.id), str(o.finance.id)],
+        },
+        content_type=JSON,
+    )
+    assert resent.status_code == 200, resent.content
+    assert _share(o, letter, o.finance)
+    confirmed = _confirm(o, letter, o.sorter, addressee_ids=[str(o.persons["Piet"].id)])
+    assert confirmed.status_code == 200, confirmed.content
+    _keeps_nothing(o, letter, o.hr)
+    assert not sees(o.hr, _stored(o, letter))
+    assert ("Piet", "addressee") in readers(_stored(o, letter))
+
+
 # --- I2 (b): a kept share goes when the person is named ----------------------------
 
 

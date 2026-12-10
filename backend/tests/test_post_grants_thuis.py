@@ -348,8 +348,9 @@ def test_thuis_the_order_of_the_requests_does_not_change_the_outcome() -> None:
     assert sees(h.carla, _stored(h, doc))
 
 
-def test_thuis_a_kept_share_sent_again_by_another_becomes_chosen() -> None:
-    """Minor 1: a share somebody else sends deliberately is no longer a keep."""
+def test_thuis_a_kept_share_sent_again_stays_a_keep() -> None:
+    """Re-review 4, I1: the share dialog sends every current share back, so a share that
+    is only sent again keeps its `kept_as`; only a newly added share is chosen."""
     h = _thuis()
     doc = letter(h.workspace, on=[h.persons["Oma"]], scanned_by=h.bob)
     with as_actor(h.workspace, SYSTEM):
@@ -357,8 +358,107 @@ def test_thuis_a_kept_share_sent_again_by_another_becomes_chosen() -> None:
             _stored(h, doc), actor=AuditActor.system(), origin="rule", share_user_ids=[h.anne.id]
         )
         assert DocumentShare.objects.get(document=doc, user=h.bob).kept_as == "scanner"
-    shares = {"visibility": "restricted", "shared_user_ids": [str(h.bob.id), str(h.anne.id)]}
+    shares = {
+        "visibility": "restricted",
+        "shared_user_ids": [str(h.bob.id), str(h.anne.id), str(h.carla.id)],
+    }
     response = _client(h.anne).put(_url(h, doc, "/visibility"), shares, content_type=JSON)
     assert response.status_code == 200, response.content
     with as_actor(h.workspace, SYSTEM):
-        assert DocumentShare.objects.get(document=doc, user=h.bob).kept_as == ""
+        assert DocumentShare.objects.get(document=doc, user=h.bob).kept_as == "scanner"
+        assert DocumentShare.objects.get(document=doc, user=h.carla).kept_as == ""
+
+
+def test_thuis_a_share_saved_again_by_another_reader_does_not_launder_the_keep() -> None:
+    """Bob scanned Carla's care letter (private to him); he shares it with Anne, Anne saves
+    "Delen met" again, then Bob's confirm naming Carla hands it over all the same."""
+    h = _thuis()
+    _grant(h, "Carla", h.bob)
+    doc = _scanned_and_zorg_before_anyone(h, h.bob)
+    added = _client(h.bob).put(
+        _url(h, doc, "/visibility"),
+        {"visibility": "restricted", "shared_user_ids": [str(h.bob.id), str(h.anne.id)]},
+        content_type=JSON,
+    )
+    assert added.status_code == 200, added.content
+    again = _client(h.anne).put(
+        _url(h, doc, "/visibility"),
+        {"visibility": "restricted", "shared_user_ids": [str(h.bob.id), str(h.anne.id)]},
+        content_type=JSON,
+    )
+    assert again.status_code == 200, again.content
+    _hands_over(h, doc, h.bob, "Carla")
+    assert sees(h.carla, _stored(h, doc))
+
+
+def test_thuis_the_only_admin_who_once_helped_keeps_the_letter_readable() -> None:
+    """Re-review 4, I2: Anne is the only admin and once helped Oma (no account, no manager;
+    emergency access off). Her confirm naming Oma drops her scanner keep, and she reads it
+    again as the admin: the letter never has no reader."""
+    h = _thuis()
+    _grant(h, "Oma", h.anne, ended=True)
+    doc = _scanned_and_zorg_before_anyone(h, h.anne)
+    response = _confirm(
+        h, doc, h.anne, label_ids=[str(_zorg(h).id)], addressee_ids=[str(h.persons["Oma"].id)]
+    )
+    assert response.status_code == 200, response.content
+    stored = _stored(h, doc)
+    assert stored.visibility == Document.Visibility.RESTRICTED
+    assert readers(stored) == {("Anne", "share")}
+    with as_actor(h.workspace, SYSTEM):
+        assert DocumentShare.objects.get(document=doc, user=h.anne).kept_as == "admin"
+    assert sees(h.anne, stored)
+    assert not sees(h.bob, stored)
+
+
+def _skipped_care_letter_for_oma(h: Home) -> Document:
+    """A care letter without a scanner: the autopilot's Zorg found nobody to read it."""
+    doc = letter(h.workspace, status="needs_review")
+    with as_actor(h.workspace, SYSTEM):
+        organise.add_label(_stored(h, doc), _zorg(h), actor=None, origin="ai")
+    assert _stored(h, doc).visibility == Document.Visibility.WORKSPACE
+    return doc
+
+
+def test_thuis_the_confirm_makes_a_skipped_care_letter_private() -> None:
+    """The positive path of the confirm's retry: Carla names Oma; the letter becomes
+    private and Carla, who confirmed it, reads it."""
+    h = _thuis()
+    doc = _skipped_care_letter_for_oma(h)
+    response = _confirm(
+        h, doc, h.carla, label_ids=[str(_zorg(h).id)], addressee_ids=[str(h.persons["Oma"].id)]
+    )
+    assert response.status_code == 200, response.content
+    stored = _stored(h, doc)
+    assert stored.visibility == Document.Visibility.RESTRICTED
+    assert sees(h.carla, stored)
+    assert not sees(h.bob, stored)
+
+
+def test_thuis_a_helpers_confirm_of_a_skipped_care_letter_is_left_for_the_person() -> None:
+    """Re-review 4, minor 1: Bob once helped Oma and confirms the skipped care letter
+    naming her. The retry is not skipped for him: he is not kept, so the letter is left
+    for the person (409) instead of staying visible."""
+    h = _thuis()
+    _grant(h, "Oma", h.bob, ended=True)
+    doc = _skipped_care_letter_for_oma(h)
+    response = _confirm(
+        h, doc, h.bob, label_ids=[str(_zorg(h).id)], addressee_ids=[str(h.persons["Oma"].id)]
+    )
+    assert _code(response) == (409, "grant_letter_private"), response.content
+    assert _stored(h, doc).status == Document.Status.NEEDS_REVIEW
+
+
+def test_thuis_a_helper_does_not_share_the_persons_letter_with_himself() -> None:
+    """Re-review 4, minor 2: on a visible letter of Carla, Bob (her helper) may not add
+    himself as a share; the share would outlive his grant."""
+    h = _thuis()
+    _grant(h, "Carla", h.bob)
+    doc = _carlas_letter(h)
+    response = _client(h.bob).put(
+        _url(h, doc, "/visibility"),
+        {"visibility": "workspace", "shared_user_ids": [str(h.bob.id)]},
+        content_type=JSON,
+    )
+    assert _code(response) == (403, "grant_not_allowed"), response.content
+    _visible_and_untouched(h, doc)
