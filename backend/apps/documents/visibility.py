@@ -50,7 +50,13 @@ from apps.people.models import DepartmentMember, Person
 from apps.workspaces.context import SYSTEM, current_actor, system_actor, workspace_context
 from apps.workspaces.locks import lock_own_membership
 from apps.workspaces.models import Membership, Workspace
-from apps.workspaces.visibility_sql import document_condition, viewer_pairs_sql
+from apps.workspaces.visibility_sql import (
+    document_condition,
+    ever_granted_any_sql,
+    helped_for_sql,
+    helped_person_ids_sql,
+    viewer_pairs_sql,
+)
 
 if TYPE_CHECKING:
     from apps.rules.models import Rule
@@ -1074,13 +1080,7 @@ _OWN_NOT_SCANNING: Final = _condition_for(
 # of PR #128, I1 and minor 3). A helper is a helper for good: the end of the grant gives no
 # scanner's rights back. The addressee column and the links, so a confirm that sets the
 # addressees in the same request is not missed (I2). Asked as the system.
-_HELPED_FOR: Final = (
-    "EXISTS (SELECT 1 FROM public.people_postgrant g"
-    " WHERE g.workspace_id = d.workspace_id AND g.grantee_id = u.uid"
-    " AND (g.person_id = ANY(d.addressee_ids) OR EXISTS ("
-    "SELECT 1 FROM public.documents_documentaddressee a"
-    " WHERE a.document_id = d.id AND a.person_id = g.person_id)))"
-)
+_HELPED_FOR: Final = helped_for_sql(user="u.uid", table="d")
 # Owns the letter. Scanning it counts only for someone who never helped one of its
 # persons: a helper who scans for the person, or gets the review back, also after the
 # grant's end, has no scanner's rights on the person's post.
@@ -1207,14 +1207,13 @@ def _columns_condition(*, my_ids: str, excluded: tuple[str, ...], scanner_arm: b
 # The helpers once per user (`x.uid`) and once for the workspace: the facts the batch
 # questions below ask the condition with. Fixed SQL.
 _USER_FACTS: Final = (
-    "u AS MATERIALIZED (SELECT x.uid,"
+    "u AS MATERIALIZED (SELECT x.uid,"  # noqa: S608 - fixed fragments
     " public.brievie_sees_all_post(x.uid) AS sees_all,"
     " public.brievie_my_post_ids(x.uid) AS my_ids,"
     " public.brievie_own_post_ids(x.uid) AS own_ids,"
     " public.brievie_handle_post_ids(x.uid) AS handle_ids,"
     " public.brievie_actor_sorts_post(x.uid) AS sorts,"
-    " ARRAY(SELECT g.person_id FROM public.people_postgrant g"
-    " WHERE g.grantee_id = x.uid) AS helped_ids"
+    f" {helped_person_ids_sql('x.uid')} AS helped_ids"
     " FROM (SELECT DISTINCT pg_catalog.unnest(%s::uuid[]) AS uid) x),"
     " c AS MATERIALIZED (SELECT public.brievie_covered_post_ids() AS covered)"
 )
@@ -1239,12 +1238,12 @@ def has_grant_sight(user_id: UUID) -> bool:
     batch question needs no pass over the letters."""
     with system_actor(), connection.cursor() as c:
         c.execute(
-            "SELECT EXISTS (SELECT pg_catalog.unnest(public.brievie_my_post_ids(%s))"
+            "SELECT EXISTS (SELECT pg_catalog.unnest(public.brievie_my_post_ids(%s))"  # noqa: S608
             " EXCEPT SELECT pg_catalog.unnest(public.brievie_own_post_ids(%s)))"
             " OR EXISTS (SELECT 1 FROM public.documents_documentreader r"
             " WHERE r.user_id = %s AND r.reason = ANY(%s::text[])"
             " AND (r.expires_at IS NULL OR r.expires_at > pg_catalog.now()))"
-            " OR EXISTS (SELECT 1 FROM public.people_postgrant g WHERE g.grantee_id = %s)",
+            f" OR {ever_granted_any_sql('%s')}",
             [user_id, user_id, user_id, list(_GRANT_REASONS), user_id],
         )
         row = c.fetchone()

@@ -235,6 +235,38 @@ GRANTED_POST_IDS: Final = (
 )
 
 
+def helped_for_sql(*, user: str, table: str) -> str:
+    """Whether one of the letter's persons ever gave `user` a grant: open, paused or ended,
+    any level (re-review of PR #128, I1). Read here, with the grant arm, but only to take
+    away: a helper is a helper for good, so scanning gives no scanner's rights on the
+    person's post, also after the end. The addressee column and the links (a confirm syncs
+    the column only when its scope ends, I2). Asked as the system."""
+    return (
+        "EXISTS (SELECT 1 FROM public.people_postgrant g"  # noqa: S608 - fixed fragments
+        f" WHERE g.workspace_id = {table}.workspace_id AND g.grantee_id = {user}"
+        f" AND (g.person_id = ANY({table}.addressee_ids) OR EXISTS ("
+        "SELECT 1 FROM public.documents_documentaddressee a"
+        f" WHERE a.document_id = {table}.id AND a.person_id = g.person_id)))"
+    )
+
+
+def helped_person_ids_sql(user: str) -> str:
+    """The persons who ever gave `user` a grant, as an array (the batch form of
+    `helped_for_sql`, once per user). Only to take away."""
+    return (
+        "ARRAY(SELECT g.person_id FROM public.people_postgrant g"  # noqa: S608 - fixed
+        f" WHERE g.grantee_id = {user})"
+    )
+
+
+def ever_granted_any_sql(user: str) -> str:
+    """Whether `user` ever got any grant (the batch's early question). Only to take away."""
+    return (
+        "EXISTS (SELECT 1 FROM public.people_postgrant g"  # noqa: S608 - fixed
+        f" WHERE g.grantee_id = {user})"
+    )
+
+
 def document_condition(
     *,
     user: str,
