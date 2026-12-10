@@ -294,6 +294,14 @@ def test_app_operations_exist_and_need_no_sign_in() -> None:
         "updateScanFolder",
         "addScanFolder",
         "removeScanFolder",
+        # Koppelingen (export-integration S 12): administrators in the web only.
+        "listIntegrations",
+        "previewIntegration",
+        "createIntegration",
+        "updateIntegration",
+        "renewWebhookSecret",
+        "testIntegration",
+        "deleteIntegration",
     ],
 )
 def test_sign_in_and_session_operations_stay_closed(operation_id: str) -> None:

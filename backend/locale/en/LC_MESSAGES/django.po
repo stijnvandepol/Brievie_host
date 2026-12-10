@@ -709,6 +709,22 @@ msgid "Bewaren tot gewijzigd"
 msgstr "Keep until changed"
 
 #: apps/audit/codes.py
+msgid "Koppeling toegevoegd"
+msgstr "Connection added"
+
+#: apps/audit/codes.py
+msgid "Koppeling gewijzigd"
+msgstr "Connection changed"
+
+#: apps/audit/codes.py
+msgid "Koppeling verwijderd"
+msgstr "Connection removed"
+
+#: apps/audit/codes.py
+msgid "Toestemming voor koppeling gegeven"
+msgstr "Consent given for a connection"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
@@ -724,7 +740,7 @@ msgstr "System"
 msgid "Sessie"
 msgstr "Session"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/integrations/models.py
 msgid "Regel"
 msgstr "Rule"
 
@@ -747,6 +763,10 @@ msgstr "Workspace"
 #: apps/audit/codes.py
 msgid "Export"
 msgstr "Export"
+
+#: apps/audit/codes.py
+msgid "Koppeling"
+msgstr "Connection"
 
 #: apps/backup/api.py
 msgid "Het herstelblad is er alleen bij een installatie met een compose-bestand."
@@ -2572,6 +2592,14 @@ msgstr "Stopped"
 msgid "Werkt niet"
 msgstr "Not working"
 
+#: apps/integrations/models.py apps/workspaces/models.py
+msgid "Lid"
+msgstr "Member"
+
+#: apps/integrations/models.py
+msgid "Regel met de hand"
+msgstr "Rule run by hand"
+
 #: apps/integrations/models.py
 msgid "Wacht"
 msgstr "Waiting"
@@ -2591,6 +2619,57 @@ msgstr "Given up"
 #: apps/integrations/models.py
 msgid "Overgeslagen"
 msgstr "Skipped"
+
+#: apps/integrations/services.py
+msgid "We kunnen deze koppeling niet vinden."
+msgstr "We cannot find this connection."
+
+#: apps/integrations/services.py
+msgid "Lees eerst wat er naar dit adres gaat en geef akkoord."
+msgstr "First read what goes to this address and agree."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Je kunt hoogstens %(max)d koppelingen maken."
+msgstr "You can make at most %(max)d connections."
+
+#: apps/integrations/services.py
+msgid "Dit adres klopt niet. Begin met https://."
+msgstr "This address is not right. Start with https://."
+
+#: apps/integrations/services.py
+msgid "Dit adres mag Brievie niet gebruiken."
+msgstr "Brievie may not use this address."
+
+#: apps/integrations/services.py
+msgid "Geef de koppeling een naam van hoogstens 100 tekens."
+msgstr "Give the connection a name of at most 100 characters."
+
+#: apps/integrations/services.py
+msgid "Dit soort koppeling kennen we niet."
+msgstr "We do not know this kind of connection."
+
+#: apps/integrations/services.py
+msgid "Deze koppeling klopt niet."
+msgstr "This connection is not right."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Brievie stuurt een bericht naar %(host)s als een regel dat zegt. Daarin staan alleen nummers en een link naar de brief, geen afzender, geen soort en geen inhoud. De link opent alleen voor wie in Brievie inlogt en de brief mag lezen."
+msgstr "Brievie sends a message to %(host)s when a rule says so. It holds only numbers and a link to the letter: no sender, no type and no content. The link opens only for someone who signs in to Brievie and may read the letter."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Brievie stuurt brieven naar %(host)s. Daar gaan heen: het bestand van de brief, de afzender, de datum, het soort brief en de labels. Op de pagina's is een BSN gewoon te lezen; Brievie kan dat op een foto niet weghalen. Wie daar mag kijken, ziet deze brieven."
+msgstr "Brievie sends letters to %(host)s. What goes there: the letter's file, the sender, the date, the type of letter and the labels. A BSN can be read on the pages; Brievie cannot remove it from a photo. Whoever may look there sees these letters."
+
+#: apps/integrations/services.py
+msgid "Alleen een webhook krijgt een geheim van Brievie."
+msgstr "Only a webhook gets a secret from Brievie."
+
+#: apps/integrations/services.py
+msgid "Deze koppeling is gestopt. Geef eerst opnieuw akkoord."
+msgstr "This connection has stopped. Agree again first."
 
 #: apps/labels/presets.py
 msgid "Belastingdienst"
@@ -2927,6 +3006,10 @@ msgid "Privé maken kan alleen in een regel die automatisch werkt."
 msgstr "Make private only works in a rule that applies itself."
 
 #: apps/rules/definition.py
+msgid "Versturen kan alleen in een regel die automatisch werkt."
+msgstr "Sending is possible only in a rule that works automatically."
+
+#: apps/rules/definition.py
 msgid "Een voorwaarde gaat over iets wat we niet kennen."
 msgstr "A condition is about something we don't know."
 
@@ -2962,6 +3045,18 @@ msgstr "A condition names a person we can't find."
 #: apps/rules/definition.py
 msgid "Deze actie kennen we niet."
 msgstr "We don't know this action."
+
+#: apps/rules/definition.py
+msgid "Een actie 'versturen naar' noemt alleen een koppeling."
+msgstr "A 'send to' action names only a connection."
+
+#: apps/rules/definition.py
+msgid "Een actie noemt een koppeling die niet werkt of niet bestaat."
+msgstr "An action names a connection that does not work or does not exist."
+
+#: apps/rules/definition.py
+msgid "Alleen een actie 'versturen naar' noemt een koppeling."
+msgstr "Only a 'send to' action names a connection."
 
 #: apps/rules/definition.py
 msgid "Een actie 'privé maken' noemt geen label en geen persoon."
@@ -3410,10 +3505,6 @@ msgstr "Business"
 #: apps/workspaces/models.py
 msgid "Beheerder"
 msgstr "Admin"
-
-#: apps/workspaces/models.py
-msgid "Lid"
-msgstr "Member"
 
 #: apps/workspaces/models.py
 msgid "Alleen lezen"

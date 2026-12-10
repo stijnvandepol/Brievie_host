@@ -78,6 +78,12 @@ class AuditCode(models.TextChoices):
     DOCUMENT_PURGED = "document_purged", _("Brief definitief verwijderd")
     # "Bewaren tot" set, moved or taken away: the date only, the document by its id.
     RETENTION_CHANGED = "retention_changed", _("Bewaren tot gewijzigd")
+    # Koppelingen (export-integration spec S 7, S 14): the integration by its id only (its
+    # name is the administrator's word), never its address, secret or certificate.
+    INTEGRATION_CREATED = "integration_created", _("Koppeling toegevoegd")
+    INTEGRATION_CHANGED = "integration_changed", _("Koppeling gewijzigd")
+    INTEGRATION_DELETED = "integration_deleted", _("Koppeling verwijderd")
+    INTEGRATION_CONSENT_GIVEN = "integration_consent_given", _("Toestemming voor koppeling gegeven")
 
 
 class ActorKind(models.TextChoices):
@@ -98,6 +104,7 @@ class TargetKind(models.TextChoices):
     DOCUMENT = "document", _("Document")
     WORKSPACE = "workspace", _("Werkruimte")
     EXPORT = "export", _("Export")
+    INTEGRATION = "integration", _("Koppeling")
 
 
 # Targets whose row keeps a name: people and accounts (the name as it was then), a
@@ -200,4 +207,11 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.DOCUMENT_PURGED: frozenset({"reason"}),
     # until: the new date (ISO), empty when it was taken away.
     AuditCode.RETENTION_CHANGED: frozenset({"until"}),
+    # kind: paperless or webhook.
+    AuditCode.INTEGRATION_CREATED: frozenset({"kind"}),
+    # setting: which one changed (name, address, plain_http, ca_pem, secret), one row each;
+    # never its value.
+    AuditCode.INTEGRATION_CHANGED: frozenset({"setting"}),
+    AuditCode.INTEGRATION_DELETED: frozenset({"kind"}),
+    AuditCode.INTEGRATION_CONSENT_GIVEN: frozenset({"kind"}),
 }
