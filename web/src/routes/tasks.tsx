@@ -180,12 +180,14 @@ function OpenTasks({
   const active = items.filter((task) => task.group !== "waiting" && task.group !== "snoozed");
   const pickUpItems = pickUp.data?.items ?? [];
   // Tasks on post someone gave access to: grouped per person ("Voor Mama"), outside the date
-  // groups, in my own scope only (spec 2026-12-09 S 8.1).
+  // groups, in my own scope only (spec 2026-12-09 S 8.1). A waiting or snoozed one stays in
+  // its parked group, so no task is listed twice.
   const forOthers = new Map<string, TaskItem[]>();
   const own: TaskItem[] = [];
   for (const task of items) {
     const names = (task.for_names ?? []).join(", ");
-    if (scope === "mine" && task.through_grant && names) {
+    const parked = task.group === "waiting" || task.group === "snoozed";
+    if (scope === "mine" && task.through_grant && names && !parked) {
       forOthers.set(names, [...(forOthers.get(names) ?? []), task]);
     } else {
       own.push(task);

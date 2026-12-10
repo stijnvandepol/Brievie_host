@@ -223,6 +223,7 @@ function ChangeEndDialog({
   const queryClient = useQueryClient();
   const fieldId = useId();
   const name = grant.grantee_name;
+  const substitute = grant.preset === "substitute";
   const [day, setDay] = useState(grant.ends_at ? amsterdamDay(grant.ends_at) : "");
   const [token, setToken] = useState<string | null>(null);
   const [count, setCount] = useState(0);
@@ -305,10 +306,12 @@ function ChangeEndDialog({
                 id={fieldId}
                 type="date"
                 value={day}
+                required={substitute}
                 disabled={token !== null}
                 onChange={(event) => setDay(event.target.value)}
               />
-              <p className="muted">{t`Laat leeg voor geen einddatum.`}</p>
+              {/* A vervanger always stops (B5): no "no end" for it. */}
+              {substitute ? null : <p className="muted">{t`Laat leeg voor geen einddatum.`}</p>}
             </div>
             {token ? (
               <>

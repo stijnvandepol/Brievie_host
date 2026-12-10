@@ -385,14 +385,25 @@ describe("Mijn taken: waiting and snoozed", () => {
         through_grant: true,
       }),
       task({ description: "Mama later", group: "later", for_names: ["Mama"], through_grant: true }),
+      task({
+        description: "Mama wacht",
+        group: "waiting",
+        for_names: ["Mama"],
+        through_grant: true,
+      }),
     ];
     server.use(...loggedInHandlers(), lists({ "mine/open": answer(items) }));
     renderApp(path);
     const headings = await screen.findAllByRole("heading", { level: 2 });
-    expect(headings.map((h) => h.textContent)).toEqual(["Binnen 7 dagen (1)", "Voor Mama (2)"]);
+    expect(headings.slice(0, 2).map((h) => h.textContent)).toEqual([
+      "Binnen 7 dagen (1)",
+      "Voor Mama (2)",
+    ]);
     const mama = screen.getByRole("region", { name: "Voor Mama" });
     expect(within(mama).getAllByRole("listitem")).toHaveLength(2);
     const week = screen.getByRole("region", { name: "Binnen 7 dagen" });
     expect(within(week).queryByText("Voor mama betalen")).toBeNull();
+    // A waiting task stays in its parked group only.
+    expect(within(mama).queryByText("Mama wacht")).toBeNull();
   });
 });

@@ -23,6 +23,7 @@ from apps.documents import visibility
 from apps.documents.models import (
     Document,
     DocumentAddressee,
+    DocumentEvent,
     DocumentLabel,
     DocumentReader,
     DocumentShare,
@@ -243,6 +244,20 @@ def test_admin_helping_cannot_purge() -> None:
         assert Document.objects.get(id=letter.id).purge_started_at is None
 
 
+def test_admin_helping_empty_trash_leaves_the_letter() -> None:
+    """ "Prullenbak legen" by an admin who sees the letter only through a `handle` grant
+    leaves it: a grant never purges."""
+    o = office()
+    _helps(o, o.admin)
+    letter = _trashed(o)
+    response = _client(o.admin).post(
+        f"/api/v1/workspaces/{o.workspace.id}/trash/empty", {}, content_type=JSON
+    )
+    assert response.status_code == 200, response.content
+    with as_actor(o.workspace, SYSTEM):
+        assert Document.objects.get(id=letter.id).purge_started_at is None
+
+
 def _confirm(o: Office, letter: Document, **extra: object) -> "Response":
     body: dict[str, object] = {
         "sender": "Gemeente",
@@ -368,6 +383,41 @@ def test_handle_allows_scanning_for_the_person() -> None:
         content_type=JSON,
     )
     assert response.status_code == 200, response.content
+    _nothing_kept(o, o.hr.id)
+
+
+def test_handle_allows_confirm_labels_tasks_and_scan() -> None:
+    """Every allowed write of S 4.3 succeeds through a `handle` grant, "Brief afhandelen"
+    with the letter's real open tasks included; each line names the person ("namens")."""
+    o, _grant = _hans_helps()
+    base = f"/api/v1/workspaces/{o.workspace.id}"
+    hans = _client(o.hr)
+    letter = o.letters["own_piet"]
+    labels = hans.put(f"{base}/documents/{letter.id}/labels", {"label_ids": []}, content_type=JSON)
+    assert labels.status_code == 200, labels.content
+    with as_actor(o.workspace, SYSTEM):
+        open_ids = [
+            str(t)
+            for t in Task.objects.filter(document_id=letter.id)
+            .exclude(status="done")
+            .values_list("id", flat=True)
+        ]
+    assert open_ids
+    handled = hans.post(
+        f"{base}/documents/{letter.id}/handle",
+        {"task_ids": open_ids, "payments_confirmed": True},
+        content_type=JSON,
+    )
+    assert handled.status_code == 200, handled.content
+    with as_actor(o.workspace, SYSTEM):
+        assert not Task.objects.filter(document_id=letter.id).exclude(status="done").exists()
+        line = DocumentEvent.objects.filter(document_id=letter.id, kind="letter_handled").latest(
+            "created_at"
+        )
+    assert (line.actor_id, line.on_behalf_of_name) == (o.hr.id, "Piet")
+    piet = o.persons["Piet"]
+    confirmed = _confirm(o, _in_review(o), label_ids=[], addressee_ids=[str(piet.id)])
+    assert confirmed.status_code == 200, confirmed.content
     _nothing_kept(o, o.hr.id)
 
 
