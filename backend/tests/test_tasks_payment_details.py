@@ -2,6 +2,7 @@
 confirmed only by a person, the IBAN sealed at rest, compared by digest under the
 member's sight, never written by the autopilot and never in a log line."""
 
+import copy
 import logging
 import uuid
 
@@ -20,7 +21,7 @@ from apps.workspaces.keys import workspace_key
 from apps.workspaces.models import Workspace
 from tests.documents_support import admin_of, jpeg, upload
 from tests.helpers import post_json
-from tests.test_autopilot_confirm import new_document
+from tests.test_autopilot_confirm import ANSWER, Answering, new_document, run, switch_on
 from tests.test_documents_review_api import confirm, task
 from tests.test_documents_review_api import review as review_body
 from tests.visibility_support import Home, as_actor, home, letter, private_letter, sees
@@ -76,7 +77,9 @@ def test_a_person_confirms_payment_details_and_the_iban_is_sealed(
     assert answered["payee_name"] == "Belastingdienst"
     assert answered["iban"] == "NL91 ABNA 0417 1643 00"
     assert answered["payment_reference"] == REFERENCE
-    assert answered["iban_check"] == "first"
+    # The confirm's answer does not compare; the letter read as the member does.
+    detail = client_a.get(f"/api/v1/workspaces/{ws_a.id}/documents/{document_id}").json()
+    assert detail["tasks"][0]["iban_check"] == "first"
 
     (stored,) = _tasks(ws_a)
     sealed = bytes(stored.iban_sealed or b"")
@@ -186,6 +189,59 @@ def test_the_autopilot_confirm_without_details_leaves_the_fields_empty(ws_a: Wor
     assert stored.iban_sealed is None
 
 
+def test_the_autopilot_leaves_the_ais_details_as_a_proposal_for_klopt(
+    client_a: Client, ws_a: Workspace
+) -> None:
+    # End to end (spec S 8.2): the AI reads the details, the autopilot confirms the letter
+    # without them, the letter still carries them as proposals, and "Klopt" stores them.
+    switch_on(ws_a)
+    document = new_document(ws_a, TEXT)
+    answer = copy.deepcopy(ANSWER)
+    answer["factuur"] = {
+        "nummer": None,
+        "vervaldatum": None,
+        "bedrag_incl": "1234.56",
+        "bron": "U moet € 1.234,56 betalen",
+        "zekerheid": 0.9,
+        "iban": {"waarde": IBAN, "bron": "Maak over op NL91 ABNA 0417 1643 00"},
+        "begunstigde": {"waarde": "Belastingdienst", "bron": "t.n.v. Belastingdienst"},
+        "betalingskenmerk": {
+            "waarde": REFERENCE,
+            "bron": "betalingskenmerk 1036 0000 1263 0001",
+        },
+    }
+    run(ws_a, document, Answering(answer))
+
+    (made,) = _tasks(ws_a)
+    assert made.created_by_ai
+    assert (made.payee_name, made.payment_reference, made.iban_digest) == ("", "", "")
+    assert made.iban_sealed is None
+    detail = client_a.get(f"/api/v1/workspaces/{ws_a.id}/documents/{document.id}").json()
+    assert detail["status"] == "done"
+    assert detail["confirmed_by_ai"] is True
+    proposed = {p["field"]: p["value"] for p in detail["proposals"]}
+    assert proposed["invoice_iban"] == IBAN
+    assert proposed["invoice_payee"] == "Belastingdienst"
+    assert proposed["invoice_payment_reference"] == REFERENCE
+    assert detail["tasks"][0]["iban"] == ""
+
+    body = {"payee_name": "Belastingdienst", "iban": IBAN, "payment_reference": REFERENCE}
+    assert post_json(client_a, _pay_url(ws_a, made.id), body).status_code == 200
+    detail = client_a.get(f"/api/v1/workspaces/{ws_a.id}/documents/{document.id}").json()
+    assert detail["tasks"][0]["iban"] == "NL91 ABNA 0417 1643 00"
+
+
+def test_klopt_needs_a_member_who_may_edit(client: Client) -> None:
+    h = home()
+    hidden = _paid_letter(h, "Eneco", IBAN, private=True)
+    with as_actor(h.workspace, SYSTEM):
+        hidden_task = Task.objects.get(document=hidden)
+    client.force_login(h.bob)
+    # A letter Bob does not see answers as a missing task.
+    r = post_json(client, _pay_url(h.workspace, hidden_task.id), {"iban": IBAN})
+    assert r.status_code == 404
+
+
 def _pay_url(workspace: Workspace, task_id: object) -> str:
     return f"/workspaces/{workspace.id}/tasks/{task_id}/payment"
 
@@ -290,19 +346,21 @@ def test_the_iban_check_compares_with_the_senders_earlier_letters(client: Client
     other = _paid_letter(h, "eneco", OTHER_IBAN)
     elsewhere = _paid_letter(h, "Vattenfall", OTHER_IBAN)
     client.force_login(h.bob)
+    # Only letters that came before count: a later (perhaps forged) letter never puts a
+    # warning on the genuine first one.
+    assert _check(client, h, first) == "first"
     assert _check(client, h, same) == "seen"
-    assert _check(client, h, first) == "seen"
     assert _check(client, h, other) == "differs"
     assert _check(client, h, elsewhere) == "first"
 
 
 def test_a_letter_the_member_cannot_see_does_not_count(client: Client) -> None:
     h = home()
-    shown = _paid_letter(h, "Eneco", IBAN)
     hidden = _paid_letter(h, "Eneco", OTHER_IBAN, private=True)
+    shown = _paid_letter(h, "Eneco", IBAN)
     assert not sees(h.bob, hidden)
     client.force_login(h.bob)
-    # Only the hidden letter used the other account: Bob learns nothing of it.
+    # Only the hidden letter used another account: Bob learns nothing of it.
     assert _check(client, h, shown) == "first"
     client.force_login(h.anne)
     assert _check(client, h, shown) == "differs"
@@ -310,8 +368,8 @@ def test_a_letter_the_member_cannot_see_does_not_count(client: Client) -> None:
 
 def test_a_letter_in_the_trash_does_not_count(client: Client) -> None:
     h = home()
-    shown = _paid_letter(h, "Eneco", IBAN)
     trashed = _paid_letter(h, "Eneco", OTHER_IBAN)
+    shown = _paid_letter(h, "Eneco", IBAN)
     client.force_login(h.anne)
     assert _check(client, h, shown) == "differs"
     r = post_json(client, f"/workspaces/{h.workspace.id}/documents/{trashed.id}/trash")

@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { HttpResponse, http } from "msw";
 import { describe, expect, it } from "vitest";
@@ -139,11 +139,13 @@ describe("the block Betalen (spec S 8)", () => {
     expect(within(block).getByText("NL91 ABNA 0417 1643 00")).toBeVisible();
     expect(within(block).queryByRole("button", { name: /^Kopieer/ })).not.toBeInTheDocument();
     await user.click(within(block).getByRole("button", { name: "Klopt" }));
-    expect(sent).toEqual({
-      payee_name: "Belastingdienst",
-      iban: "NL91ABNA0417164300",
-      payment_reference: "1036000012630001",
-    });
+    await waitFor(() =>
+      expect(sent).toEqual({
+        payee_name: "Belastingdienst",
+        iban: "NL91ABNA0417164300",
+        payment_reference: "1036000012630001",
+      }),
+    );
   });
 });
 
