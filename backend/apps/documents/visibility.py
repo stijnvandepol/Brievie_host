@@ -492,10 +492,11 @@ def _drop_helper_keeps(document: Document) -> None:
             document=document, user_id__in=drop, kept_as__in=_DROPPABLE
         ).delete()
         # Nobody else reads it now (a person without an account, emergency access off in
-        # Thuis): the admins do, never nobody (re-review 3, minor 2).
+        # Thuis): the admins do, never nobody (re-review 3, minor 2); also an admin whose
+        # keep just went, as `make_private` does (re-review 4, I2).
         added: list[UUID] = []
         if not desired_readers(document, private=True):
-            added = [a for a in _admins(document.workspace_id) if a not in drop]
+            added = list(_admins(document.workspace_id))
             DocumentShare.objects.bulk_create(
                 DocumentShare(
                     workspace_id=document.workspace_id,
@@ -898,7 +899,6 @@ def set_shares(
     *,
     user_ids: Collection[UUID],
     actor: AuditActor,
-    chosen_ids: Collection[UUID] | None = None,
 ) -> None:
     """The letter's shares become exactly `user_ids` ("Delen met"), on any letter (R44).
 
@@ -920,6 +920,10 @@ def set_shares(
             removed = sorted(current - wanted)
             if (added or removed) and only_through_grant(document):
                 raise _grant_not_allowed()
+            # A helper does not share the person's letter with himself (Thuis, where he
+            # sees it anyway): the share would outlive the grant (re-review 4, minor 2).
+            if actor.user_id in added and helper_of(document, actor.user_id):
+                raise _grant_not_allowed()
             for user_id in added:
                 DocumentShare.objects.create(
                     workspace_id=document.workspace_id,
@@ -928,12 +932,8 @@ def set_shares(
                     created_by_id=actor.user_id,
                 )
             DocumentShare.objects.filter(document=document, user_id__in=removed).delete()
-            # A kept share somebody sends deliberately becomes theirs (re-review 3, minor 1);
-            # never one's own: a helper does not make their keep chosen.
-            sent = set(user_ids if chosen_ids is None else chosen_ids) - {actor.user_id}
-            DocumentShare.objects.filter(document=document, user_id__in=sent).exclude(
-                kept_as=DocumentShare.KeptAs.CHOSEN
-            ).update(kept_as=DocumentShare.KeptAs.CHOSEN)
+            # A share only sent again keeps its `kept_as`: the dialog sends every current
+            # share back, so that is no choice (re-review 4, I1). Only an added one is.
             for kind, ids in (
                 (DocumentEvent.Kind.SHARE_ADDED, added),
                 (DocumentEvent.Kind.SHARE_REMOVED, removed),

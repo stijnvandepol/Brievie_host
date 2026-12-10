@@ -5209,11 +5209,39 @@ No new runtime dependency.
     goes for someone one of them ever gave a grant and who has no other right (addressee,
     department, "beheerd door"); of an admin only the scanner's keep, never what she made
     private herself. A history line without an actor and an audit row say so. A kept share
-    that somebody else sends again in "Delen met" becomes chosen (one's own does not).
+    stays a keep when "Delen met" only sends it again (the dialog sends every current share
+    back, so that is no choice; re-review 4, I1). Only a share the save adds is chosen: to
+    let a helper keep the letter for good, untick and tick them again (with history and
+    audit lines). Over-dropping fails closed.
   - **Never nobody's.** When a helper is left out (or their keep goes) and nobody else
     would read the letter (a person without an account and no manager; Thuis has emergency
     access off), the workspace's admins read it (`kept_as=admin` shares). It never becomes
-    visible to the household by this, and never unreadable.
+    visible to the household by this, and never unreadable: also the admin whose own keep
+    just went gets the letter back as an admin (re-review 4, I2).
+  - The confirm's retry of a skipped Zorg flip is skipped again only when nobody is
+    signed in and nobody would read it. A signed-in confirmer leaves it to `make_private`:
+    it keeps them, or (a helper) leaves them out, and the confirm answers 409
+    `grant_letter_private` unless they scanned it.
+  - **A helper never shares the person's letter with himself** ("Delen met", 403
+    `grant_not_allowed`; in Thuis he sees a visible letter anyway, but the share would
+    outlive the grant). Putting his own person on the letter as a co-addressee stays a
+    member's right: then he is no helper of that letter.
+  - **The scanner's hand on a letter that is already the person's: office and Thuis
+    differ.** In the office the confirm answers 403 `grant_not_allowed` up front (the
+    letter is his only through the grant). In Thuis he sees it as a household member, so
+    `visibility:"restricted"` hands it over (200, `can_read` false). It only narrows sight,
+    and the person can make it visible again; accepted.
+  - **An admin who once helped: the order of the requests can matter.** With the Zorg
+    label first (the autopilot) her `scanner` keep goes when the person is named and she
+    reads it only as an admin if nobody else would. With Zorg and the person in one confirm
+    of her own she is kept as `actor`, the rule for every member who makes a letter private
+    herself. Accepted: it is the general actor rule, nothing extra for a helper.
+  - **A hand-over where the person is never named** keeps the helper-scanner as the only
+    reader, without a notice. That is the ruled residual of "the scanner keeps it until
+    the person is named": he held the paper, so he gains nothing.
+  - Accepting the person's chip on a private letter hands it over silently (no
+    `keep_own_access`; the answer is built for a letter he no longer reads). UX only, no
+    leak.
   - `set_addressees` judges the hand once, on the letter as it was, so the order of the
     addressees does not change the answer.
   - A merge judges the hand once too, before it adds `other`'s persons.

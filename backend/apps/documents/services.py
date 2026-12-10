@@ -1277,7 +1277,6 @@ def set_document_visibility(
                         document,
                         user_ids=keep & members,
                         actor=actor,
-                        chosen_ids=shared_user_ids,
                     )
             else:
                 visibility.set_shares(document, user_ids=shared_user_ids, actor=actor)

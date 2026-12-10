@@ -259,11 +259,13 @@ def _care_privacy_now(document: Document) -> None:
         )
     if last != DocumentEvent.Kind.PRIVATE_SKIPPED:
         return
-    # Nobody would read it still (a person without an account, no confirmer who may keep
-    # it): no new attempt and no repeated line (re-review 3, minor 3).
-    current = current_actor()
-    confirmer_keeps = isinstance(current, UUID) and not visibility.helper_of(document, current)
-    if not confirmer_keeps and not visibility.desired_readers(document, private=True):
+    # Nobody would read it still (a person without an account, nobody signed in): no new
+    # attempt and no repeated line (re-review 3, minor 3). A signed-in confirmer leaves it
+    # to `make_private`: it keeps them, or hands a helper's letter to the admins (re-review
+    # 4, minor 1).
+    if not isinstance(current_actor(), UUID) and not visibility.desired_readers(
+        document, private=True
+    ):
         return
     visibility.make_private(document, actor=AuditActor.system(), origin=DocumentEvent.Origin.SYSTEM)
 
