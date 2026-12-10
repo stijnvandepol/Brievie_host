@@ -331,8 +331,8 @@ msgstr "You now see unnamed post, to put a name on it. %(name)s set this on %(da
 
 #: apps/accounts/notices.py
 #, python-format
-msgid "Je ziet nu ook de post van %(person)s, met toegang van %(person)s."
-msgstr "You now also see the post for %(person)s, with access from %(person)s."
+msgid "%(person)s gaf je toegang: je ziet nu ook die post."
+msgstr "%(person)s gave you access: you now also see that post."
 
 #: apps/accounts/notices.py
 msgid "Je leest als beheerder niet meer alle post."

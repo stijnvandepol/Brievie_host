@@ -164,8 +164,8 @@ class PostGrantOut(Schema):
     origin: str
     # Paused after a restore ("Gepauzeerd na herstel"): gives no sight until renewed.
     suspended: bool = False
-    # The receiver's latest opening of a letter on the person's name; filled for the
-    # person and admins only.
+    # The receiver's latest opening of a letter they see only through this grant; filled for
+    # the person and admins only. Not erased by "Markeer als ongelezen".
     last_opened_at: datetime | None = None
 
 

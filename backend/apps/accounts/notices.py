@@ -114,7 +114,7 @@ CATEGORY_MESSAGES: dict[str, dict[str, Promise]] = {
         ),
         # Toegang tot je post (spec 2026-12-09): a grant's own notices are its own codes;
         # this one is for a change of sight that brings a grant's post back.
-        "grant": _("Je ziet nu ook de post van %(person)s, met toegang van %(person)s."),
+        "grant": _("%(person)s gaf je toegang: je ziet nu ook die post."),
     },
     Code.SIGHT_NARROWED: {
         "all": MESSAGES[Code.SIGHT_NARROWED],

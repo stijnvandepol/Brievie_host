@@ -26,7 +26,7 @@ from apps.accounts.models import User
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common.errors import ApiError
-from apps.documents import reading, visibility
+from apps.documents import visibility
 from apps.documents.models import Document
 from apps.people.models import Person, PostGrant
 from apps.tasks.assignment import release_unseeing_assignees
@@ -365,9 +365,12 @@ def give(
 
 def find(workspace: Workspace, grant_id: UUID) -> PostGrant:
     """An open grant as the current actor may read it (the table's policy: the person,
-    the receiver, an admin); 404 `grant_not_found` for any other, also an ended one."""
+    the receiver, an admin); 404 `grant_not_found` for any other, also an ended one and one
+    whose end passed before the job recorded it (review of PR #126, M4 and M5: it is no
+    stop and no change, but a new grant, which records the expiry first)."""
     grant = (
         PostGrant.objects.filter(workspace=workspace, id=grant_id, ended_at__isnull=True)
+        .filter(models.Q(ends_at__isnull=True) | models.Q(ends_at__gt=timezone.now()))
         .select_related("workspace")
         .first()
     )
@@ -528,7 +531,17 @@ def end_for_member(workspace_id: UUID, user_id: UUID) -> int:
     on a person no longer theirs (`person_unlinked`). As the system, audited; the caller
     releases. The SQL arm closed both already (I1); this keeps the books and makes sure a
     new invitation brings nothing back."""
+    gave = models.Q(origin=PostGrant.Origin.PERSON, granted_by_id=user_id)
     with transaction.atomic(), system_actor():
+        # Both sets locked at once, in id order, as the job locks its rows: two lock sets
+        # taken one after the other could meet the job's crosswise (review of PR #126, M2).
+        list(
+            PostGrant.objects.filter(workspace_id=workspace_id, ended_at__isnull=True)
+            .filter(models.Q(grantee_id=user_id) | gave)
+            .select_for_update(of=("self",))
+            .order_by("id")
+            .values_list("id", flat=True)
+        )
         ended = _end_rows(
             PostGrant.objects.filter(workspace_id=workspace_id, grantee_id=user_id),
             reason=PostGrant.EndReason.MEMBER_REMOVED,
@@ -586,10 +599,11 @@ def record_ended(now: datetime) -> int:
     """The bookkeeping of ended grants (spec 2026-12-09 S 4.8, plan Task 8), as the system:
     per workspace, in its own short transaction, every open grant whose end lies at or
     before `now` is ended (`expired`, one audit row each), the receiver's assignments on
-    letters they no longer read are released and the receiver's running exports end.
+    letters they no longer read are released and the receiver's running exports end (a
+    finished one holds no grant letter and stays).
     Never decides sight: the arm closed each grant the second its end passed. Idempotent:
     an ended grant is not seen again. The number ended."""
-    from apps.documents.member_export import remove_member_exports
+    from apps.documents.member_export import remove_running_member_exports
     from apps.workspaces.context import SYSTEM, workspace_context
 
     ended = 0
@@ -604,7 +618,7 @@ def record_ended(now: datetime) -> int:
             ended += _end_rows(due, reason=PostGrant.EndReason.EXPIRED, actor=AuditActor.system())
             release_unseeing_assignees(workspace_id=workspace_id)
             for user_id in receivers:
-                remove_member_exports(workspace_id, user_id)
+                remove_running_member_exports(workspace_id, user_id)
     return ended
 
 
@@ -645,13 +659,7 @@ def _view(grant: PostGrant, viewer: Membership) -> GrantView:
         ends_at=grant.ends_at,
         origin=grant.origin,
         suspended=grant.suspended_at is not None,
-        last_opened_at=(
-            reading.last_opened_on_name(
-                grant.workspace_id, grant.grantee_id, grant.person_id, since=grant.created_at
-            )
-            if shows_opening
-            else None
-        ),
+        last_opened_at=grant.last_opened_through_at if shows_opening else None,
     )
 
 
@@ -782,3 +790,23 @@ def end_request(membership: Membership, grant_id: UUID, *, actor: AuditActor) ->
     if not reason:
         raise grant_not_found()
     end(grant, reason=reason, actor=actor)
+
+
+def note_opening(document: Document, user_id: UUID) -> None:
+    """The receiver opened `document`, which they see only through someone's grant (the
+    caller asked `visibility.only_through_grant`): "Laatst geopend" of every open grant on a
+    person of the letter to them moves to now (review of PR #126, I1). A private letter
+    counts only for a grant that includes private post. As the system: one moment per
+    grant, never which letter, no audit row."""
+    now = timezone.now()
+    grants = PostGrant.objects.filter(
+        workspace_id=document.workspace_id,
+        grantee_id=user_id,
+        person_id__in=document.addressee_ids,
+        ended_at__isnull=True,
+        suspended_at__isnull=True,
+    ).filter(models.Q(ends_at__isnull=True) | models.Q(ends_at__gt=now))
+    if document.visibility == Document.Visibility.RESTRICTED:
+        grants = grants.filter(includes_private=True)
+    with system_actor():
+        grants.update(last_opened_through_at=now)

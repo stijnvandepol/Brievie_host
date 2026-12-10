@@ -127,6 +127,8 @@ function GrantBlocks({ workspaceId }: { workspaceId: string }) {
   });
   const userId = me.data?.id;
   if (grants.error) return <ErrorAlert error={grants.error} />;
+  // Without the persons the grants given cannot be told apart: say so, never hide them.
+  if (persons.error) return <ErrorAlert error={persons.error} />;
   if (!grants.data || !userId) return null;
   const mine = (persons.data ?? []).filter((p) => p.user_id === userId);
   const own = new Set(mine.map((p) => p.id));
@@ -294,6 +296,9 @@ function ChangeEndDialog({
       if (preview.error !== undefined || !preview.data) throw new ApiFailure(preview.error);
       setToken(preview.data.preview_token);
     } catch (error) {
+      // A refused confirmation (`preview_outdated`) starts over: the field opens again and
+      // the next save asks for a fresh preview.
+      setToken(null);
       setFailure(error instanceof Error ? error : new Error(String(error)));
     } finally {
       setPending(false);

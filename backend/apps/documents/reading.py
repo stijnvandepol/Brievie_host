@@ -11,19 +11,18 @@ plain `GET`), scan or upload it, or mark it read (S 5.3).
 """
 
 from collections.abc import Sequence
-from datetime import datetime
 from typing import Final
 from uuid import UUID
 
 from django.db import connection, transaction
-from django.db.models import Exists, Max, Min, OuterRef, Q
+from django.db.models import Exists, Min, OuterRef, Q
 from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from apps.accounts.models import User
 from apps.common.errors import ApiError
 from apps.documents import visibility
-from apps.documents.models import LETTERS_ONLY, LIVE, Document, DocumentReadMark
+from apps.documents.models import LETTERS_ONLY, Document, DocumentReadMark
 from apps.people.models import DepartmentMember, Person
 from apps.workspaces.context import current_actor, system_actor
 from apps.workspaces.models import Membership, Workspace
@@ -120,6 +119,11 @@ def mark_read(membership: Membership, document_id: UUID) -> None:
             document_id=document.id, user_id=membership.user_id, opened_at__isnull=True
         ).update(opened_at=timezone.now())
         _note_addressee_opened(document, membership)
+        # "Laatst geopend" of a grant: only an opening through it (review of PR #126, I1).
+        if visibility.only_through_grant(document):
+            from apps.people import post_grants
+
+            post_grants.note_opening(document, membership.user_id)
 
 
 def mark_unread(membership: Membership, document_id: UUID) -> None:
@@ -223,19 +227,3 @@ def recompute_addressee_opened(document: Document) -> None:
                 ).aggregate(first=Min("opened_at"))["first"]
         Document.objects.filter(id=document.id).update(addressee_opened_at=opened)
     document.addressee_opened_at = opened
-
-
-def last_opened_on_name(
-    workspace_id: UUID, user_id: UUID, person_id: UUID, since: datetime
-) -> datetime | None:
-    """When `user_id` last opened a live letter on `person_id`'s name, at or after `since`
-    (the grant's start: spec 2026-12-09 S 7, "Laatst geopend"), as the system. A moment
-    only, never which letter; a trashed letter does not count."""
-    with system_actor():
-        found = DocumentReadMark.objects.filter(
-            workspace_id=workspace_id,
-            user_id=user_id,
-            opened_at__gte=since,
-            document__in=Document.objects.filter(LIVE, addressee_ids__overlap=[person_id]),
-        ).aggregate(latest=Max("opened_at"))["latest"]
-    return found if isinstance(found, datetime) else None

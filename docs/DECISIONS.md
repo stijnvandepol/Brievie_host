@@ -5063,12 +5063,22 @@ Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S),
   preview of the change, `previewPostGrant` with `grant_id`).
 - **The list leaves out a grant whose end passed at once**, also before the job recorded
   it; a paused grant is listed (`suspended`), so "Gepauzeerd na herstel" can be shown.
-- **`last_opened_at` is a moment only**: the receiver's latest opening of a live letter on
-  the person's name since the grant began (`documents.reading.last_opened_on_name`), shown
-  to the person and admins, never which letter.
+- **"Laatst geopend" is its own moment per grant (review of PR #126, I1).**
+  `PostGrant.last_opened_through_at` is written by `post_grants.note_opening` when the
+  receiver opens (`markDocumentRead` on a confirmed letter) a letter they see only through
+  the grant (`only_through_grant`). So it counts no co-addressed letter, no letter seen by
+  another right and no opening before the grant. It moves on every opening, and "Markeer
+  als ongelezen" leaves it. A trashed letter cannot be opened. It is one moment per grant,
+  never which letter, and has no audit row. It is shown to the person and admins only.
 - **The job only keeps the books.** `record_ended_grants` (every quarter hour, one at a time)
   and the nightly check end expired rows (audited `expired`), release task assignments and
-  remove running member exports. Sight itself closed at the database already.
+  remove the receiver's running (`pending`) member export; a finished one holds no grant
+  letter and stays (review M1). Sight itself closed at the database already.
+- **A grant whose end passed is not found for a stop or a change (review M4, M5)**, also
+  before the job recorded it: neither would book the expiry. Renewing is a new grant, which
+  records the expiry first (M4 of PR #124).
+- **A member's removal locks its grants at once (review M2)**: received and given, one
+  id-ordered statement, as the job locks its rows.
 - **The batch questions ask the helpers once per member (re-review N3).** `grant_only_ids`
   and `editors` read `brievie_my_post_ids`, `brievie_own_post_ids` and the other helpers in a
   `MATERIALIZED` CTE per member, as `viewer_pairs_sql` does, not per letter.

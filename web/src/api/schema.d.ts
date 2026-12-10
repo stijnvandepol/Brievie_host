@@ -2203,7 +2203,7 @@ export interface paths {
         };
         /**
          * List Post Grants
-         * @description "Toegang tot je post": the open grants the caller may see: given on their name, received, and every grant for an admin (never the letters a grant opens). A grant whose end passed is left out at once. `last_opened_at` is filled for the person and admins only.
+         * @description "Toegang tot je post": the open grants the caller may see: given on their name, received, and every grant for an admin (never the letters a grant opens). A grant whose end passed is left out at once. `last_opened_at` (the receiver's latest opening of a letter seen only through this grant) is filled for the person and admins only.
          */
         get: operations["listPostGrants"];
         put?: never;

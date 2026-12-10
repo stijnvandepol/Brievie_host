@@ -377,14 +377,14 @@ def viewer_reasons(document: Document) -> dict[UUID, list[str]]:
         ):
             reasons += [_("afdeling %(department)s") % {"department": d} for d in departments]
         if not private:
-            for person_id in sorted(
-                on & member.granted_ids, key=lambda p: policy.person_names[p].casefold()
-            ):
-                reasons.append(
-                    _grant_reason(
-                        policy.person_names[person_id], ends.get((member.user_id, person_id))
-                    )
-                )
+            # `.get`: the names and the grants are two reads (review of PR #126, M7).
+            granted = {
+                p: name
+                for p in on & member.granted_ids
+                if (name := policy.person_names.get(p)) is not None
+            }
+            for person_id, name in sorted(granted.items(), key=lambda kv: kv[1].casefold()):
+                reasons.append(_grant_reason(name, ends.get((member.user_id, person_id))))
         if not private and unread and member.user_id in policy.sorter_ids:
             reasons.append(_("verdeelt post"))
         if (
