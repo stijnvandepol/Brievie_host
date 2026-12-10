@@ -244,6 +244,7 @@ def document_condition(
     covered: str,
     table: str = '"documents_document"',
     reader_reasons_excluded: tuple[str, ...] = (),
+    scanner_arm: bool = True,
 ) -> str:
     """The S 4.9.3 condition without its leading system arm, every column qualified.
 
@@ -258,6 +259,10 @@ def document_condition(
     `reader_reasons_excluded` leaves reader rows of those reasons out of the reader arm
     (`can_edit` and `only_through_grant` ask the condition without emergency or grant
     rows). Empty, the condition is the policy's own, byte for byte.
+
+    `scanner_arm` False leaves out "scanned it, not done yet": `only_through_grant` asks
+    whether someone owns the letter by another right than scanning it (review of PR #128,
+    I2). True, the condition is the policy's own.
     """
     for reason in reader_reasons_excluded:
         if not _REASON.fullmatch(reason):
@@ -269,11 +274,14 @@ def document_condition(
         if reader_reasons_excluded
         else ""
     )
+    scanner = (
+        f" OR ({table}.scanned_by_id = {user} AND {table}.status <> 'done')" if scanner_arm else ""
+    )
     return (
         f"(({table}.visibility = 'workspace' AND ("  # noqa: S608 - fixed fragments, no input
         f"{sees_all}"
         f" OR {table}.addressee_ids OPERATOR(pg_catalog.&&) {my_ids}"
-        f" OR ({table}.scanned_by_id = {user} AND {table}.status <> 'done')"
+        f"{scanner}"
         f" OR ({sorts} AND NOT {table}.addressee_ids OPERATOR(pg_catalog.&&) {covered})))"
         " OR EXISTS ("
         'SELECT 1 FROM "documents_documentreader" r'

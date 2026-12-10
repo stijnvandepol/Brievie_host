@@ -5148,3 +5148,30 @@ No new runtime dependency.
   `grant_end_required`) of at most 90 days from the moment of giving or renewing (422
   `grant_too_long`); the cap is not a guess from the workspace kind. Without a preset a
   grant between full members may have no end (B5, Thuis).
+
+### After the review of PR #128 (helpen's side doors)
+
+- **I1: a helper's confirm leaves the addressees the person's.** Through a grant,
+  `sets_organisation` with the same addressees confirms the letter and its labels, but
+  leaves open addressee proposals open (only label proposals are said no to) and keeps
+  `automatic` on the addressee links, so the person can still undo the autopilot's pick.
+  Everyone else's confirm is unchanged.
+- **I2: scanning gives a helper no scanner's rights.** `only_through_grant` counts "scanned
+  it, not done yet" as one's own only when no open grant covers an addressee
+  (`_OWNS`, also in the batch `grant_only_ids`). A helper who scans for the person keeps the
+  review (confirm, labels, tasks; addressees while none is the person's yet), never the
+  never-actions. `reopenDocument` through a grant answers 403 `grant_not_allowed` when the
+  scanner would see the letter again by scanning alone (the scanner arm would outlive the
+  grant). `make_private` and "Privé maken" keep the scanner as a reader only while the
+  letter is in review (the only time scanning gives sight), and never a scanner whose claim
+  rests on a grant: a done letter made private opens to no former scanner.
+- **M9: a letter a rule or the Zorg label makes private in a helper's confirm** is left for
+  the person: 409 `grant_letter_private`, nothing stored (before: 409 `would_lose_access`).
+- **M1: a vervanger helps.** `preset=substitute` needs level `handle` at giving and at a
+  change (422 `validation_error`); the dialog locks Helpen while Vervanger is ticked.
+- **M2: the 90-day cap holds for the preset only.** A `handle` grant without a preset may
+  have no end between full members (B5); the hulp's cap (slice H) is derived from
+  `is_helper`, never from a client's field.
+- **M4: "namens" only where the grant alone opens the letter** (`opened_by_grant` asks
+  `only_through_grant`'s question and `visibility = 'workspace'`).
+- **M7:** `post_grants.giving_accounts` counts `handle` grants only.

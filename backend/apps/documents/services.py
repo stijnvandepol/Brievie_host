@@ -995,6 +995,16 @@ def reopen_document(*, workspace: Workspace, user: User, document_id: UUID) -> D
         if document is None:
             raise ApiError(404, "document_not_found", _("We kunnen dit document niet vinden."))
         visibility.require_editable(document)
+        # Through a grant, a review back must not give the scanner sight of the person's
+        # letter that is not theirs (review of PR #128, I2): the scanner arm would outlive
+        # the grant's end.
+        scanner = document.scanned_by_id
+        if (
+            scanner is not None
+            and visibility.only_through_grant(document)
+            and not visibility.owns_without_scanning(document.id, scanner)
+        ):
+            visibility.require_not_through_grant(document)
         if document.status != Document.Status.DONE or not document.confirmed_by_ai:
             raise ApiError(
                 409,
@@ -1246,8 +1256,13 @@ def set_document_visibility(
                     # silently (security review of PR #40). The scanner and the caller
                     # keep the shares `make_private` gave them.
                     keep = set(shared_user_ids) | {user.id}
-                    if document.scanned_by_id is not None:
-                        keep.add(document.scanned_by_id)
+                    scanner = document.scanned_by_id
+                    if (
+                        scanner is not None
+                        and document.status != Document.Status.DONE
+                        and not visibility.scans_through_grant(document.id, scanner)
+                    ):
+                        keep.add(scanner)
                     members = set(
                         Membership.objects.filter(
                             workspace=workspace, user_id__in=keep

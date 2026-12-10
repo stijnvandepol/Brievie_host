@@ -132,6 +132,13 @@ def _check_preset(preset: str, ends_at: datetime | None) -> None:
         )
 
 
+def _check_substitute_level(preset: str, level: str) -> None:
+    """A vervanger helps (spec 2026-12-09 S 4, the table: helpen): 422 `validation_error`
+    for a vervanger at another level, at giving and at a change (review of PR #128, M1)."""
+    if preset == PostGrant.Preset.SUBSTITUTE and level != PostGrant.Level.HANDLE:
+        raise ApiError(422, "validation_error", _("Een vervanger helpt: kies Helpen als niveau."))
+
+
 def _giver_person(workspace: Workspace, person: Person, actor: AuditActor) -> None:
     """Only the person gives access to the post on their own name (S 4.5). A department
     gets no grant: its members see its post already (409 `grant_on_department`)."""
@@ -253,6 +260,7 @@ def preview(
     _check_level(level, includes_private)
     _check_end(ends_at)
     _check_preset(preset, ends_at)
+    _check_substitute_level(preset, level)
     _giver_person(workspace, person, actor)
     _receiver(workspace, grantee, actor)
     letters, private = _letter_counts(workspace, person, actor)
@@ -274,6 +282,7 @@ def preview_change(
     _check_level(level, grant.includes_private)
     _check_end(ends_at)
     _check_preset(grant.preset, ends_at)
+    _check_substitute_level(grant.preset, level)
     person = Person.objects.get(id=grant.person_id)
     _giver_person(workspace, person, actor)
     letters, private = _letter_counts(workspace, person, actor)
@@ -332,6 +341,7 @@ def give(
     _check_level(level, includes_private)
     _check_end(ends_at)
     _check_preset(preset, ends_at)
+    _check_substitute_level(preset, level)
     with transaction.atomic():
         _giver_person(workspace, person, actor)
         _receiver(workspace, grantee, actor)
@@ -455,6 +465,7 @@ def change(
     with transaction.atomic():
         locked = _locked(grant)
         _giver_person(workspace, locked.person, actor)
+        _check_substitute_level(locked.preset, level)
         # A vervanger's renewal is capped from now, as its giving was (B5).
         if ends_at != locked.ends_at:
             _check_preset(locked.preset, ends_at)
@@ -868,6 +879,7 @@ def giving_accounts(document: Document, user_id: UUID) -> list[UUID]:
                 workspace_id=document.workspace_id,
                 grantee_id=user_id,
                 person_id__in=document.addressee_ids,
+                level=PostGrant.Level.HANDLE,
                 ended_at__isnull=True,
                 suspended_at__isnull=True,
             )

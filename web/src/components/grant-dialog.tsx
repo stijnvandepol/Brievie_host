@@ -113,7 +113,7 @@ function GrantForm({
   const members = useQuery(membersQuery(workspaceId));
   const others = (members.data ?? []).filter((member) => member.user_id !== me?.id);
   const [granteeId, setGranteeId] = useState("");
-  const [level, setLevel] = useState<Level>(business ? "handle" : "see");
+  const [chosenLevel, setLevel] = useState<Level>(business ? "handle" : "see");
   const [substitute, setSubstitute] = useState(business);
   const [noEnd, setNoEnd] = useState(!business);
   const [day, setDay] = useState(business ? dayFromNow(14) : "");
@@ -121,6 +121,8 @@ function GrantForm({
   const [pending, setPending] = useState(false);
   const [failure, setFailure] = useState<Error | null>(null);
   const name = others.find((member) => member.user_id === granteeId)?.name ?? "";
+  // A vervanger helps (review of PR #128, M1): the server refuses another level.
+  const level: Level = substitute ? "handle" : chosenLevel;
   // A vervanger always stops (B5): "Geen einddatum" is for a grant without a preset.
   const endless = noEnd && !substitute;
   const endsAt = endless || !day ? null : lastMomentOf(day);
@@ -204,7 +206,7 @@ function GrantForm({
         <RadioGroup
           className="choice"
           value={level}
-          isDisabled={locked}
+          isDisabled={locked || substitute}
           onChange={(value) => setLevel(value === "handle" ? "handle" : "see")}
         >
           <Label className="choice-label">{t`Wat mag die persoon?`}</Label>

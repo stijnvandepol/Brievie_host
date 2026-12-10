@@ -419,18 +419,21 @@ def _taken_over(event: DocumentEvent, automatic: bool) -> bool:
     return event.origin in AUTOMATIC_ORIGINS and not automatic
 
 
-def confirm_automatic_links(document: Document) -> None:
+def confirm_automatic_links(document: Document, *, addressees: bool = True) -> None:
     """A person confirmed the document's labels and addressees: none is automatic any more.
 
     Only for a person's confirm that sets the organisation; a hand edit leaves the flag.
+    `addressees` False (a helper's confirm, through a grant) leaves the addressee links:
+    the person can still undo the autopilot's pick.
     """
     now = timezone.now()
     DocumentLabel.objects.filter(document=document, automatic=True).update(
         automatic=False, updated_at=now
     )
-    DocumentAddressee.objects.filter(document=document, automatic=True).update(
-        automatic=False, updated_at=now
-    )
+    if addressees:
+        DocumentAddressee.objects.filter(document=document, automatic=True).update(
+            automatic=False, updated_at=now
+        )
     sync_automatic([document.id])
 
 

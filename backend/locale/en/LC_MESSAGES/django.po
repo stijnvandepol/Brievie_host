@@ -2110,6 +2110,10 @@ msgid "Alleen iemand op wiens naam deze brief staat, kan hem weer voor iedereen 
 msgstr "Only someone this letter is addressed to can make it visible to everyone again."
 
 #: apps/documents/visibility.py
+msgid "Deze brief wordt privé. Met toegang van een ander kun je hem niet nakijken: laat dit aan de persoon zelf."
+msgstr "This letter becomes private. With access someone gave you, you cannot review it: leave this to the person."
+
+#: apps/documents/visibility.py
 msgid "Dan kun je deze brief zelf niet meer lezen."
 msgstr "You would no longer be able to read this letter yourself."
 
@@ -2781,6 +2785,10 @@ msgstr "Choose an end date: standing in for someone always stops."
 #: apps/people/post_grants.py
 msgid "Een vervanger kan hoogstens 90 dagen toegang krijgen."
 msgstr "A substitute can get access for 90 days at most."
+
+#: apps/people/post_grants.py
+msgid "Een vervanger helpt: kies Helpen als niveau."
+msgstr "A substitute helps: choose Help as the level."
 
 #: apps/people/post_grants.py
 msgid "Een afdeling geeft geen toegang. Wie in de afdeling zit, ziet de post al."

@@ -436,17 +436,22 @@ def opened_by_grant(document: Document, user_id: UUID) -> Person | None:
     person among its addressees that the grant arm gives the user (`brievie_my_post_ids`
     minus `brievie_own_post_ids`, so the end, the pause and the walls are the arm's), while
     the user is no addressee and manages none (no overlap with their own post). Of two, the
-    first by name. None otherwise. One query, as the system; for words only, never sight."""
+    first by name. Only on a letter the user sees through the grant alone (the question of
+    `only_through_grant`, so never a private letter, nor one they own by another right;
+    review of PR #128, M4). None otherwise. One query, as the system; for words only,
+    never sight."""
     with system_actor(), connection.cursor() as c:
         c.execute(
-            "SELECT p.id FROM public.documents_document d"
+            "SELECT p.id FROM public.documents_document d"  # noqa: S608 - fixed fragments
+            " CROSS JOIN (SELECT %s::uuid AS uid) u"
             " JOIN public.people_person p ON p.id = ANY(d.addressee_ids)"
-            " WHERE d.id = %s"
-            " AND NOT d.addressee_ids OPERATOR(pg_catalog.&&) public.brievie_own_post_ids(%s)"
-            " AND p.id = ANY(ARRAY(SELECT pg_catalog.unnest(public.brievie_my_post_ids(%s))"
-            " EXCEPT SELECT pg_catalog.unnest(public.brievie_own_post_ids(%s))))"
+            " WHERE d.id = %s AND d.visibility = 'workspace'"
+            " AND NOT d.addressee_ids OPERATOR(pg_catalog.&&) public.brievie_own_post_ids(u.uid)"
+            " AND p.id = ANY(ARRAY(SELECT pg_catalog.unnest(public.brievie_my_post_ids(u.uid))"
+            " EXCEPT SELECT pg_catalog.unnest(public.brievie_own_post_ids(u.uid))))"
+            f" AND ({_SEEN_WITHOUT_EMERGENCY}) AND NOT {_OWNS}"
             " ORDER BY p.display_name, p.id LIMIT 1",
-            [document.id, user_id, user_id, user_id],
+            [user_id, document.id],
         )
         row = c.fetchone()
         if row is None:
@@ -548,8 +553,17 @@ def make_private(
         if wanted - _members(document.workspace_id, wanted):
             raise _member_not_found()
         extra = set(wanted)
-        if document.scanned_by_id is not None:
-            extra.add(document.scanned_by_id)
+        # The scanner keeps a letter still in review, the only time scanning gives sight,
+        # unless their claim rests on someone's grant (review of PR #128, I2): a done letter
+        # made private never opens to its former scanner, and private post never reaches a
+        # helper, also after the grant's end.
+        scanner = document.scanned_by_id
+        if (
+            scanner is not None
+            and document.status != Document.Status.DONE
+            and not scans_through_grant(document.id, scanner)
+        ):
+            extra.add(scanner)
         if isinstance(current, UUID) and not through_grant:
             extra.add(current)
         extra &= _members(document.workspace_id, extra)
@@ -791,8 +805,20 @@ def keep_own_access(document: Document) -> Iterator[None]:
     (`can_read` false). A no-op for the system and the empty actor."""
     actor = current_actor()
     before = isinstance(actor, UUID) and can_read(document.id)
+    # A helper is never made a reader of a letter that becomes private (`make_private`):
+    # say why, and keep it for the person (review of PR #128, M9).
+    helping = before and only_through_grant(document)
     yield
     if before and _is_private(document) and not can_read(document.id):
+        if helping:
+            raise ApiError(
+                409,
+                "grant_letter_private",
+                _(
+                    "Deze brief wordt privé. Met toegang van een ander kun je hem niet "
+                    "nakijken: laat dit aan de persoon zelf."
+                ),
+            )
         raise ApiError(409, "would_lose_access", _("Dan kun je deze brief zelf niet meer lezen."))
 
 
@@ -1004,7 +1030,9 @@ _GRANT_REASONS: Final = ("grant_see", "grant_handle")
 _EMERGENCY: Final = ("emergency",)
 
 
-def _condition_for(*, my_ids_function: str, excluded: tuple[str, ...]) -> str:
+def _condition_for(
+    *, my_ids_function: str, excluded: tuple[str, ...], scanner_arm: bool = True
+) -> str:
     """The policy's own condition for the user `u.uid`, with another "my post" function and
     without some reader rows (`visibility_sql.document_condition`). Fixed fragments only.
 
@@ -1022,6 +1050,7 @@ def _condition_for(*, my_ids_function: str, excluded: tuple[str, ...]) -> str:
             covered="public.brievie_covered_post_ids()",
             table="d",
             reader_reasons_excluded=excluded,
+            scanner_arm=scanner_arm,
         )
         + "), false)"
     )
@@ -1040,6 +1069,21 @@ _SEEN_WITHOUT_EMERGENCY: Final = _condition_for(
 _SEEN_AS_OWN: Final = _condition_for(
     my_ids_function="brievie_own_post_ids", excluded=(*_GRANT_REASONS, *_EMERGENCY)
 )
+# The same, by another right than having scanned it (review of PR #128, I2).
+_OWN_NOT_SCANNING: Final = _condition_for(
+    my_ids_function="brievie_own_post_ids",
+    excluded=(*_GRANT_REASONS, *_EMERGENCY),
+    scanner_arm=False,
+)
+# An open grant of the arm (end, pause and walls included) covers one of its addressees.
+_GRANT_COVERS: Final = (
+    "COALESCE(d.addressee_ids OPERATOR(pg_catalog.&&) ARRAY("
+    "SELECT pg_catalog.unnest(public.brievie_my_post_ids(u.uid))"
+    " EXCEPT SELECT pg_catalog.unnest(public.brievie_own_post_ids(u.uid))), false)"
+)
+# Owns the letter. Scanning it counts only when no grant covers it: a helper who scans for
+# the person, or gets the review back, has no scanner's rights on the person's post.
+_OWNS: Final = f"(({_OWN_NOT_SCANNING}) OR (({_SEEN_AS_OWN}) AND NOT ({_GRANT_COVERS})))"
 
 
 def _ask(document_id: UUID, user_id: UUID, expression: str) -> bool | None:
@@ -1107,11 +1151,26 @@ def only_through_grant(document: Document) -> bool:
     actor = current_actor()
     if not isinstance(actor, UUID):
         return False
-    answer = _ask(document.id, actor, f"({_SEEN_WITHOUT_EMERGENCY}) AND NOT ({_SEEN_AS_OWN})")
+    answer = _ask(document.id, actor, f"({_SEEN_WITHOUT_EMERGENCY}) AND NOT {_OWNS}")
     return answer is not False
 
 
-def _columns_condition(*, my_ids: str, excluded: tuple[str, ...]) -> str:
+def owns_without_scanning(document_id: UUID, user_id: UUID) -> bool:
+    """Whether `user_id` owns the letter by another right than having scanned it (no grant,
+    no emergency). False on a database error. `reopenDocument` through a grant asks it of
+    the scanner: a review back must not give a scanner sight that is not theirs."""
+    return _ask(document_id, user_id, _OWN_NOT_SCANNING) is True
+
+
+def scans_through_grant(document_id: UUID, user_id: UUID) -> bool:
+    """Whether `user_id`'s claim as the letter's scanner rests on someone's grant: no own
+    right but scanning, and an open grant covers an addressee. True on a database error.
+    Such a scanner is never made a reader when the letter becomes private."""
+    expression = f"NOT ({_OWN_NOT_SCANNING}) AND {_GRANT_COVERS}"
+    return _ask(document_id, user_id, expression) is not False
+
+
+def _columns_condition(*, my_ids: str, excluded: tuple[str, ...], scanner_arm: bool = True) -> str:
     """The policy's condition for the user in the row `u` (columns `uid`, `sees_all`,
     `sorts`, the "my post" column `my_ids` names) and `c.covered`, as `_condition_for`
     says it with the helper calls. The helpers run once per user in a MATERIALIZED `u`,
@@ -1126,6 +1185,7 @@ def _columns_condition(*, my_ids: str, excluded: tuple[str, ...]) -> str:
             covered="c.covered",
             table="d",
             reader_reasons_excluded=excluded,
+            scanner_arm=scanner_arm,
         )
         + "), false)"
     )
@@ -1143,9 +1203,17 @@ _USER_FACTS: Final = (
     " FROM (SELECT DISTINCT pg_catalog.unnest(%s::uuid[]) AS uid) x),"
     " c AS MATERIALIZED (SELECT public.brievie_covered_post_ids() AS covered)"
 )
+_OWN_EXCLUDED: Final = (*_GRANT_REASONS, *_EMERGENCY)
+_GRANT_COVERS_COLUMNS: Final = (
+    "COALESCE(d.addressee_ids OPERATOR(pg_catalog.&&) ARRAY("
+    "SELECT pg_catalog.unnest(u.my_ids) EXCEPT SELECT pg_catalog.unnest(u.own_ids)), false)"
+)
+# As `_OWNS` (`only_through_grant`), on the columns.
 _ONLY_THROUGH_GRANT_COLUMNS: Final = (
     f"({_columns_condition(my_ids='my_ids', excluded=_EMERGENCY)})"
-    f" AND NOT ({_columns_condition(my_ids='own_ids', excluded=(*_GRANT_REASONS, *_EMERGENCY))})"
+    f" AND NOT (({_columns_condition(my_ids='own_ids', excluded=_OWN_EXCLUDED, scanner_arm=False)})"
+    f" OR (({_columns_condition(my_ids='own_ids', excluded=_OWN_EXCLUDED)})"
+    f" AND NOT {_GRANT_COVERS_COLUMNS}))"
 )
 _EDITABLE_COLUMNS: Final = _columns_condition(my_ids="handle_ids", excluded=_READ_ONLY_REASONS)
 

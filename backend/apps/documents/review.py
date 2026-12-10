@@ -273,6 +273,10 @@ def _set_organisation(document: Document, data: ConfirmIn, user: User) -> None:
     """Labels and addressees become the confirmed lists; the proposals not taken are
     dismissed. A change the user took from an open proposal gets origin `suggestion`.
     Every link that stays loses its `automatic` mark: the person confirmed it."""
+    # Through a grant the addressees stay the person's (review of PR #128, I1): a helper's
+    # confirm neither says no to an addressee proposal for good nor makes the autopilot's
+    # addressee pick final. Labels are the helper's to confirm.
+    through_grant = visibility.only_through_grant(document)
     open_rows = DocumentSuggestion.objects.filter(
         document=document, state=DocumentSuggestion.State.OPEN
     )
@@ -287,9 +291,10 @@ def _set_organisation(document: Document, data: ConfirmIn, user: User) -> None:
         actor=user,
         suggested_ids=proposed_persons,
     )
-    open_rows.update(state=DocumentSuggestion.State.DISMISSED)
+    dismissed = open_rows.filter(person__isnull=True) if through_grant else open_rows
+    dismissed.update(state=DocumentSuggestion.State.DISMISSED)
     # The person confirmed what stays: it is no longer the autopilot's.
-    organise.confirm_automatic_links(document)
+    organise.confirm_automatic_links(document, addressees=not through_grant)
 
 
 def _stored_tasks(data: ConfirmIn, document: Document) -> list[_StoredTask]:
