@@ -5,6 +5,7 @@ from ninja import Field, Schema
 
 from apps.common.schemas import InputSchema
 from apps.integrations.models import Integration
+from apps.integrations.sending import Delivered
 from apps.integrations.services import Listed, waiting_count
 from apps.integrations.settings_service import consent_in_force
 
@@ -90,7 +91,7 @@ class IntegrationPreviewOut(Schema):
 
 
 class IntegrationIn(InputSchema):
-    # webhook (paperless follows when Brievie can send to it).
+    # paperless or webhook.
     kind: str
     name: str = Field(min_length=1, max_length=100)
     address: str = Field(max_length=2048)
@@ -98,6 +99,9 @@ class IntegrationIn(InputSchema):
     ca_pem: str = Field(default="", max_length=20000)
     # The address of the notice the administrator agreed to (`previewIntegration`).
     consent_address: str = Field(default="", max_length=2048)
+    # Paperless: the API token of the Paperless user Brievie sends as. Write-only: sealed,
+    # never answered, logged or audited (`has_secret` says one is stored).
+    token: str = Field(default="", max_length=500)
 
 
 class IntegrationUpdateIn(InputSchema):
@@ -108,6 +112,9 @@ class IntegrationUpdateIn(InputSchema):
     ca_pem: str | None = Field(default=None, max_length=20000)
     # Needed when the address changes or the integration is paused.
     consent_address: str = Field(default="", max_length=2048)
+    # Paperless: a new API token (write-only). Needed again with another address: a token
+    # never moves to another address.
+    token: str | None = Field(default=None, max_length=500)
 
 
 class IntegrationSavedOut(Schema):
@@ -121,3 +128,62 @@ class IntegrationSavedOut(Schema):
 class IntegrationCheckOut(Schema):
     # The test was queued; its result shows as `last_test_code` on the integration.
     queued: bool
+
+
+class SendDocumentIn(InputSchema):
+    # A Paperless integration from `listDocumentDeliveries`' `targets`.
+    integration_id: UUID
+    # The member read "Deze brief is privé. In Paperless ziet iedereen met toegang hem." and
+    # still sends it; needed for a private letter (409 `document_private_needs_confirm`).
+    private_confirmed: bool = False
+    # "Opnieuw sturen": send it again although it went before.
+    again: bool = False
+
+
+class DeliveryOut(Schema):
+    id: UUID
+    # paperless or webhook.
+    kind: str
+    # The administrator's word for the integration ("Paperless thuis"); "" after it was
+    # removed.
+    integration_name: str
+    # waiting, sent, failed (Paperless could not use the file), gave_up or skipped.
+    state: str
+    # Why it failed, gave up or was skipped (e.g. unauthorized, paperless_duplicate,
+    # no_longer_allowed); "" otherwise.
+    failure_code: str = ""
+    # Paperless made a document of it.
+    in_paperless: bool = False
+    # That document's page in Paperless: for administrators only, "" for others.
+    link: str = ""
+    created_at: datetime
+    finished_at: datetime | None = None
+
+
+class SendTargetOut(Schema):
+    id: UUID
+    # paperless.
+    kind: str
+    name: str
+
+
+class DocumentDeliveriesOut(Schema):
+    # Newest first, at most 50.
+    deliveries: list[DeliveryOut]
+    # Where the caller may send this letter ("Naar Paperless" per active integration);
+    # empty for a reader who may not send it.
+    targets: list[SendTargetOut]
+
+
+def delivery_out(row: Delivered) -> DeliveryOut:
+    return DeliveryOut(
+        id=row.id,
+        kind=row.kind,
+        integration_name=row.integration_name,
+        state=row.state,
+        failure_code=row.failure_code,
+        in_paperless=row.in_paperless,
+        link=row.link,
+        created_at=row.created_at,
+        finished_at=row.finished_at,
+    )

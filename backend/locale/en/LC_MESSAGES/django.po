@@ -725,6 +725,10 @@ msgid "Toestemming voor koppeling gegeven"
 msgstr "Consent given for a connection"
 
 #: apps/audit/codes.py
+msgid "Brief verstuurd naar een koppeling"
+msgstr "Letter sent to an integration"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
@@ -2620,9 +2624,25 @@ msgstr "Given up"
 msgid "Overgeslagen"
 msgstr "Skipped"
 
-#: apps/integrations/services.py
+#: apps/integrations/sending.py apps/integrations/services.py
 msgid "We kunnen deze koppeling niet vinden."
 msgstr "We cannot find this connection."
+
+#: apps/integrations/sending.py
+msgid "Deze koppeling werkt nu niet. Vraag een beheerder om ernaar te kijken."
+msgstr "This integration is not working right now. Ask an administrator to look at it."
+
+#: apps/integrations/sending.py
+msgid "Deze brief is nog niet klaar. Stuur hem als hij verwerkt is."
+msgstr "This letter is not ready yet. Send it once it has been processed."
+
+#: apps/integrations/sending.py
+msgid "Deze brief is privé. In Paperless ziet iedereen met toegang hem."
+msgstr "This letter is private. In Paperless, everyone with access can see it."
+
+#: apps/integrations/sending.py
+msgid "Deze brief is al verstuurd of wacht al om verstuurd te worden."
+msgstr "This letter has already been sent or is already waiting to be sent."
 
 #: apps/integrations/services.py
 msgid "Lees eerst wat er naar dit adres gaat en geef akkoord."
@@ -2652,6 +2672,10 @@ msgstr "We do not know this kind of connection."
 #: apps/integrations/services.py
 msgid "Deze koppeling klopt niet."
 msgstr "This connection is not right."
+
+#: apps/integrations/services.py
+msgid "Vul de API-sleutel van Paperless in (zonder spaties)."
+msgstr "Enter the Paperless API key (without spaces)."
 
 #: apps/integrations/services.py
 #, python-format

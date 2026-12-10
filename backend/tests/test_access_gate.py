@@ -302,6 +302,10 @@ def test_app_operations_exist_and_need_no_sign_in() -> None:
         "renewWebhookSecret",
         "testIntegration",
         "deleteIntegration",
+        # A member sends a letter away (Paperless, slice 5), and sees where it went: web
+        # session only, as the forwarding of slice 6 will be.
+        "sendDocument",
+        "listDocumentDeliveries",
     ],
 )
 def test_sign_in_and_session_operations_stay_closed(operation_id: str) -> None:

@@ -69,6 +69,12 @@ ALLOWED_SYSTEM_CALLERS = {
     # Koppelingen (slice 4): an administrator's list counts, and a removal skips, the
     # deliveries of letters they may not read, after the authorisation as them.
     "apps/integrations/services.py",
+    # Paperless (slice 5): a letter's deliveries are listed as the system after the seam said
+    # the member reads the letter (a rule's delivery shows no member); the sender reads the
+    # integration's options and the poll writes the delivery as the system, and reads the
+    # letter itself as the member the call runs as.
+    "apps/integrations/sending.py",
+    "apps/integrations/paperless.py",
     # Fills the derived automatic flag of every letter (documents/0014).
     "apps/documents/migrations/0014_document_has_automatic_link.py",
 }

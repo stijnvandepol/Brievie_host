@@ -176,12 +176,52 @@ def test_without_the_consent_nothing_is_made(admin: Client, world: Home) -> None
         assert not Integration.objects.exists()
 
 
-def test_paperless_cannot_be_added_before_brievie_can_send_to_it(
+PAPERLESS = "https://paperless.thuis.lan/"
+TOKEN = "0123456789abcdef0123456789abcdef01234567"
+
+
+def test_paperless_is_added_with_its_token_which_never_comes_back(
     admin: Client, world: Home
 ) -> None:
-    response = create(admin, world.workspace, kind="paperless")
-    assert response.status_code == 422
-    assert response.json()["code"] == "integration_kind_unknown"
+    missing = create(admin, world.workspace, kind="paperless", address=PAPERLESS,
+                     consent_address=PAPERLESS)  # fmt: skip
+    assert missing.status_code == 422
+    assert missing.json()["code"] == "token_missing"
+    spaced = create(admin, world.workspace, kind="paperless", address=PAPERLESS,
+                    consent_address=PAPERLESS, token="een sleutel")  # fmt: skip
+    assert spaced.json()["code"] == "token_missing"
+    response = create(admin, world.workspace, kind="paperless", address=PAPERLESS,
+                      consent_address=PAPERLESS, token=f" {TOKEN} ")  # fmt: skip
+    assert response.status_code == 201
+    assert TOKEN not in response.content.decode()
+    assert response.json()["webhook_secret"] == ""
+    assert response.json()["integration"]["has_secret"] is True
+    integration_id = response.json()["integration"]["id"]
+    assert secret_of(world.workspace, integration_id) == TOKEN
+    listed = admin.get(f"/api/v1{base(world.workspace)}")
+    assert TOKEN not in listed.content.decode()
+    assert audit(world.workspace) == [
+        ("integration_created", {"kind": "paperless"}),
+        ("integration_consent_given", {"kind": "paperless"}),
+    ]
+
+
+def test_a_paperless_token_never_moves_to_another_address(admin: Client, world: Home) -> None:
+    made = create(admin, world.workspace, kind="paperless", address=PAPERLESS,
+                  consent_address=PAPERLESS, token=TOKEN)  # fmt: skip
+    integration_id = made.json()["integration"]["id"]
+    other = "https://paperless.kantoor.lan/"
+    moved = patch(admin, world.workspace, integration_id, address=other, consent_address=other)
+    assert moved.status_code == 422
+    assert moved.json()["code"] == "token_missing"
+    moved = patch(admin, world.workspace, integration_id, address=other, consent_address=other,
+                  token="nieuwe-sleutel-123")  # fmt: skip
+    assert moved.status_code == 200
+    assert "nieuwe-sleutel-123" not in moved.content.decode()
+    assert secret_of(world.workspace, integration_id) == "nieuwe-sleutel-123"
+    renewed = patch(admin, world.workspace, integration_id, token="derde-sleutel-456")
+    assert renewed.status_code == 200
+    assert secret_of(world.workspace, integration_id) == "derde-sleutel-456"
 
 
 def test_at_most_ten(admin: Client, world: Home) -> None:

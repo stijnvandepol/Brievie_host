@@ -15,8 +15,10 @@ from apps.accounts.services import current_user
 from apps.audit.services import actor_from_request
 from apps.common.schemas import BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.common.throttling import CallerThrottle
-from apps.integrations import services
+from apps.integrations import sending, services
 from apps.integrations.schemas import (
+    DeliveryOut,
+    DocumentDeliveriesOut,
     IntegrationCheckOut,
     IntegrationIn,
     IntegrationOut,
@@ -24,6 +26,9 @@ from apps.integrations.schemas import (
     IntegrationPreviewOut,
     IntegrationSavedOut,
     IntegrationUpdateIn,
+    SendDocumentIn,
+    SendTargetOut,
+    delivery_out,
     integration_out,
     single_out,
 )
@@ -121,6 +126,7 @@ def create_integration(
         plain_http=payload.plain_http,
         ca_pem=payload.ca_pem,
         consent_address=payload.consent_address,
+        token=payload.token,
     )
     return Status(201, _saved(saved, response))
 
@@ -160,6 +166,7 @@ def update_integration(
         plain_http=payload.plain_http,
         ca_pem=payload.ca_pem,
         consent_address=payload.consent_address,
+        token=payload.token,
     )
     return _saved(saved, response)
 
@@ -231,3 +238,68 @@ def delete_integration(
         actor=actor_from_request(request),
     )
     return Status(204, None)
+
+
+_LETTER = "/workspaces/{workspace_id}/documents/{document_id}"
+_MEMBER_SESSION_ONLY = (
+    "Web session only (a device token answers 401); on the public route only a session that "
+    "passed the second step."
+)
+
+
+@router.post(
+    f"{_LETTER}/send",
+    response={
+        202: DeliveryOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    operation_id="sendDocument",
+    description='Send one letter to a Paperless integration ("Naar Paperless"), as the '
+    "caller: a member (not a reader with the role viewer) who reads the letter. Brievie's "
+    "courier sends it; `listDocumentDeliveries` shows how it went. A private letter needs "
+    "`private_confirmed` (409 `document_private_needs_confirm`). Errors: 404 "
+    "`document_not_found`, `integration_not_found`; 403 `emergency_read_only`; 409 "
+    "`document_not_ready`, `integration_paused`, `already_sent` (send `again` for "
+    f'"Opnieuw sturen"). {_MEMBER_SESSION_ONLY}',
+)
+def send_document(
+    request: HttpRequest, workspace_id: UUID, document_id: UUID, payload: SendDocumentIn
+) -> Status[DeliveryOut]:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.MEMBER)
+    queued = sending.send_document(
+        membership=membership,
+        document_id=document_id,
+        integration_id=payload.integration_id,
+        private_confirmed=payload.private_confirmed,
+        again=payload.again,
+        actor=actor_from_request(request),
+    )
+    shown = sending.delivered(queued, admin=membership.role == Membership.Role.ADMIN)
+    return Status(202, delivery_out(shown))
+
+
+@router.get(
+    f"{_LETTER}/deliveries",
+    response={200: DocumentDeliveriesOut, 404: ErrorOut, 401: ErrorOut, 403: ErrorOut},
+    auth=session_auth,
+    operation_id="listDocumentDeliveries",
+    description="Where the letter was sent (newest first, at most 50: state, kind, when, the "
+    "integration's name; a link to the Paperless document for administrators only), and "
+    "where the caller may send it (`targets`). For every reader of the letter; 404 "
+    f"`document_not_found` otherwise. {_MEMBER_SESSION_ONLY}",
+)
+def list_document_deliveries(
+    request: HttpRequest, workspace_id: UUID, document_id: UUID
+) -> DocumentDeliveriesOut:
+    membership = workspace_member(request, workspace_id)
+    found = sending.document_deliveries(membership=membership, document_id=document_id)
+    may_send = sending.may_send(membership=membership, document_id=document_id)
+    targets = sending.targets(workspace_id) if may_send else []
+    return DocumentDeliveriesOut(
+        deliveries=[delivery_out(row) for row in found],
+        targets=[SendTargetOut(id=t.id, kind=t.kind, name=t.name) for t in targets],
+    )
