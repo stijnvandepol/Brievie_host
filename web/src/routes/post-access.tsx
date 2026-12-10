@@ -264,7 +264,13 @@ function ChangeEndDialog({
       if (failed.code !== "confirmation_required" || token) throw failed;
       const preview = await api.POST("/api/v1/workspaces/{workspace_id}/post-grants/preview", {
         params: { path: { workspace_id: workspaceId } },
-        body: { grant_id: grant.id, level: "", ends_at: endsAt, includes_private: false },
+        body: {
+          grant_id: grant.id,
+          level: "",
+          ends_at: endsAt,
+          includes_private: false,
+          preset: "",
+        },
       });
       if (preview.error !== undefined || !preview.data) throw new ApiFailure(preview.error);
       setToken(preview.data.preview_token);
