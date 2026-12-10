@@ -233,7 +233,7 @@ def _write_confirmation(
             ):
                 existing.save(update_fields=payment_details.apply(existing, task.payment))
             continue
-        made = Task(
+        made = Task.objects.create(
             workspace_id=document.workspace_id,
             document=document,
             type=task.type,
@@ -248,9 +248,9 @@ def _write_confirmation(
             created_by=user,
         )
         # The autopilot never writes payment details (`confirm_automatically` refuses them).
+        # Sealed after the insert: the task's id is in the IBAN's AAD.
         if user is not None and not task.payment.empty:
-            payment_details.apply(made, task.payment)
-        made.save(force_insert=True)
+            made.save(update_fields=payment_details.apply(made, task.payment))
     if user is not None:
         _set_visibility(document, data.visibility, user)
     # After the confirmed choices, now with the confirmed sender and type.
