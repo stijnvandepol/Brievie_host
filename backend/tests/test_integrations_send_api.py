@@ -223,6 +223,7 @@ def test_the_deliveries_and_the_targets(world: Home, box: Integration) -> None:
     assert member["targets"] == [{"id": str(box.id), "kind": "paperless", "name": "Koppeling"}]
     [shown] = member["deliveries"]
     assert (shown["state"], shown["in_paperless"], shown["link"]) == ("sent", True, "")
+    assert shown["integration_id"] == str(box.id)
     assert "paperless.thuis.lan" not in str(member)
     admin = as_user(world.anne).get(url(world, document, "deliveries")).json()
     assert admin["deliveries"][0]["link"] == "https://paperless.thuis.lan/documents/42/details"

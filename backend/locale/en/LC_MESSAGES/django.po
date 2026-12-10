@@ -726,7 +726,7 @@ msgstr "Consent given for a connection"
 
 #: apps/audit/codes.py
 msgid "Brief verstuurd naar een koppeling"
-msgstr "Letter sent to an integration"
+msgstr "Letter sent to a connection"
 
 #: apps/audit/codes.py
 msgid "Gebruiker"
@@ -2630,7 +2630,7 @@ msgstr "We cannot find this connection."
 
 #: apps/integrations/sending.py
 msgid "Deze koppeling werkt nu niet. Vraag een beheerder om ernaar te kijken."
-msgstr "This integration is not working right now. Ask an administrator to look at it."
+msgstr "This connection is not working right now. Ask an administrator to look at it."
 
 #: apps/integrations/sending.py
 msgid "Deze brief is nog niet klaar. Stuur hem als hij verwerkt is."

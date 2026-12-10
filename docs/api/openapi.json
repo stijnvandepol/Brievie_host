@@ -840,6 +840,14 @@
             "title": "In Paperless",
             "type": "boolean"
           },
+          "integration_id": {
+            "format": "uuid",
+            "title": "Integration Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
           "integration_name": {
             "title": "Integration Name",
             "type": "string"

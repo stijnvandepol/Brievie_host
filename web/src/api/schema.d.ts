@@ -3281,6 +3281,11 @@ export interface components {
              * @default false
              */
             in_paperless: boolean;
+            /**
+             * Integration Id
+             * Format: uuid
+             */
+            integration_id?: string | null;
             /** Integration Name */
             integration_name: string;
             /** Kind */

@@ -239,6 +239,19 @@ def client_proof(admin: str, limited_password: str, pdf: object) -> None:
         check(doc.get("document_type") == kind.id, "client: the type")
         check(sorted(doc.get("tags") or []) == sorted(letter.tags), "client: the tags")
     md5 = hashlib.md5(data).hexdigest()  # noqa: S324 - Paperless's own checksum
+    sha256 = hashlib.sha256(data).hexdigest()
+    meta = as_json(call("GET", f"/api/documents/{state.document_id}/metadata/", token=admin))
+    if isinstance(meta, dict):
+        original = meta.get("original_checksum")
+        fact("metadata_keys", sorted(meta))
+        fact("original_checksum_is", {"md5": original == md5, "sha256": original == sha256,
+             "length": len(original) if isinstance(original, str) else None})  # fmt: skip
+    for name, value in (("md5", md5), ("sha256", sha256)):
+        for flt in ("checksum__iexact", "checksum", "original_checksum__iexact"):
+            got = as_json(call("GET", f"/api/documents/?{flt}={value}&fields=id", token=admin))
+            ids = [r.get("id") for r in got.get("results", []) if isinstance(r, dict)] \
+                if isinstance(got, dict) else got  # fmt: skip
+            fact(f"lookup_{flt}_{name}", ids)
     found = api.find_document(brievie, md5)
     check(found.id == state.document_id, "client: the checksum finds the document")
     check(api.find_document(brievie, "0" * 32).id is None, "client: another checksum finds none")

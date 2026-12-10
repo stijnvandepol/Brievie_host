@@ -101,12 +101,13 @@ describe("Koppelingen", () => {
     const user = userEvent.setup();
     renderApp(path);
     expect(await screen.findByText("Er zijn nog geen koppelingen.")).toBeVisible();
-    await user.type(screen.getByRole("textbox", { name: "Naam" }), "Kantoor");
+    const form = within(screen.getByRole("region", { name: "Webhook toevoegen" }));
+    await user.type(form.getByRole("textbox", { name: "Naam" }), "Kantoor");
     await user.type(
-      screen.getByRole("textbox", { name: "Adres" }),
+      form.getByRole("textbox", { name: "Adres" }),
       "https://tickets.kantoor.lan/hook",
     );
-    await user.click(screen.getByRole("button", { name: "Verder" }));
+    await user.click(form.getByRole("button", { name: "Verder" }));
     const dialog = await screen.findByRole("alertdialog", {
       name: "Versturen naar tickets.kantoor.lan?",
     });
@@ -129,6 +130,7 @@ describe("Koppelingen", () => {
         plain_http: false,
         ca_pem: "",
         consent_address: "https://tickets.kantoor.lan/hook",
+        token: "",
       },
     ]);
     await user.click(screen.getByRole("button", { name: "Klaar" }));
@@ -146,9 +148,10 @@ describe("Koppelingen", () => {
     );
     const user = userEvent.setup();
     renderApp(path);
-    await user.type(await screen.findByRole("textbox", { name: "Naam" }), "Lokaal");
-    await user.type(screen.getByRole("textbox", { name: "Adres" }), "https://127.0.0.1/");
-    await user.click(screen.getByRole("button", { name: "Verder" }));
+    const form = within(await screen.findByRole("region", { name: "Webhook toevoegen" }));
+    await user.type(form.getByRole("textbox", { name: "Naam" }), "Lokaal");
+    await user.type(form.getByRole("textbox", { name: "Adres" }), "https://127.0.0.1/");
+    await user.click(form.getByRole("button", { name: "Verder" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Dit adres mag Brievie niet gebruiken.",
     );
@@ -231,5 +234,40 @@ describe("Koppelingen", () => {
     renderApp(path);
     expect(await screen.findByRole("heading", { name: "Tickets" })).toBeVisible();
     expect(screen.queryByRole("textbox", { name: "Geheim" })).not.toBeInTheDocument();
+  });
+
+  it("adds Paperless with its API key, which is never shown again", async () => {
+    const state = hookServer([]);
+    server.use(
+      http.post(`${base}/integrations`, async ({ request }) => {
+        const body = (await request.json()) as Body;
+        state.creates.push(body);
+        const made = { ...ticketsHook, kind: "paperless", name: "Archief" };
+        state.list = [made];
+        return HttpResponse.json({ integration: made, webhook_secret: "" }, { status: 201 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    const form = within(await screen.findByRole("region", { name: "Paperless toevoegen" }));
+    await user.type(form.getByRole("textbox", { name: "Naam" }), "Archief");
+    await user.type(form.getByRole("textbox", { name: "Adres" }), "https://paperless.thuis.lan/");
+    const next = form.getByRole("button", { name: "Verder" });
+    expect(next).toBeDisabled();
+    await user.type(form.getByLabelText("API-sleutel van Paperless"), "made-up-paperless-key");
+    await user.click(next);
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("checkbox", { name: "Ik ga akkoord" }));
+    await user.click(within(dialog).getByRole("button", { name: "Opslaan" }));
+    await waitFor(() => expect(state.creates).toHaveLength(1));
+    expect(state.previews).toEqual([
+      { kind: "paperless", address: "https://paperless.thuis.lan/", plain_http: false },
+    ]);
+    expect(state.creates[0]).toMatchObject({ kind: "paperless", token: "made-up-paperless-key" });
+    expect(await screen.findByRole("heading", { name: "Archief" })).toBeVisible();
+    // No secret to show once, and the key is gone from the form.
+    expect(screen.queryByRole("textbox", { name: "Geheim" })).not.toBeInTheDocument();
+    expect(form.getByLabelText("API-sleutel van Paperless")).toHaveValue("");
+    expect(document.body.textContent).not.toContain("made-up-paperless-key");
   });
 });

@@ -891,6 +891,10 @@ msgstr "Always on. Phones in your own network use this address."
 msgid "Annuleren"
 msgstr "Cancel"
 
+#: src/routes/integrations.tsx
+msgid "API-sleutel van Paperless"
+msgstr "Paperless API key"
+
 #: src/components/device-table.tsx
 msgid "App-versie"
 msgstr "App version"
@@ -1099,6 +1103,10 @@ msgstr "Admins read all post"
 #: src/routes/search.tsx
 msgid "Bekijk het archief"
 msgstr "Look in the archive"
+
+#: src/components/document-deliveries.tsx
+msgid "bekijken"
+msgstr "view"
 
 #: src/components/document-table.tsx
 msgid "Belastingaangifte"
@@ -1319,6 +1327,10 @@ msgstr "Add letter"
 msgid "Brief toewijzen?"
 msgstr "Assign the letter?"
 
+#: src/components/audit-codes.ts
+msgid "Brief verstuurd naar een koppeling"
+msgstr "Letter sent to a connection"
+
 #: src/routes/document.tsx
 msgid "Brief verwijderen?"
 msgstr "Delete letter?"
@@ -1434,7 +1446,11 @@ msgstr "Brievie could not read all of the scan folder the last time. No letters 
 msgid "Brievie kon deze brief niet goed lezen. Controleer hem in de app."
 msgstr "Brievie could not read this letter properly. Check it in the app."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
+msgid "Brievie kon het bestand van de brief niet lezen."
+msgstr "Brievie could not read the letter's file."
+
+#: src/components/delivery-failure.ts
 msgid "Brievie kon niet nagaan of het adres naar Brievie zelf wijst. Daarom is niets verstuurd. Vraag de serverbeheerder om het logboek van de dienst courier."
 msgstr "Brievie could not check whether the address points to Brievie itself, so nothing was sent. Ask the server administrator for the log of the courier service."
 
@@ -1742,7 +1758,7 @@ msgstr "The backup settings contradict each other: you can set a folder or an ad
 msgid "De klok van de server loopt niet gelijk. Inloggen met een code kan dan mislukken."
 msgstr "The server's clock is off. Signing in with a code may fail."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
 msgstr "The connection has stopped: whoever made it is no longer an administrator."
 
@@ -1887,6 +1903,10 @@ msgstr "Keep this letter"
 #: src/routes/duplicate.tsx
 msgid "Deze brief houden: brief {position}"
 msgstr "Keep this letter: letter {position}"
+
+#: src/components/document-deliveries.tsx
+msgid "Deze brief is privé. In Paperless ziet iedereen met toegang hem."
+msgstr "This letter is private. In Paperless, everyone with access can see it."
 
 #: src/components/suggestion-list.tsx
 msgid "Deze brief is voor {name}. Die persoon staat nog niet in Brievie."
@@ -2206,7 +2226,7 @@ msgstr "An own tunnel or reverse proxy is set up, but no BRIEVIE_PUBLIC_HOSTNAME
 msgid "Er is geen post van {name} die je nog niet kon zien."
 msgstr "There is no post of {name} that you could not see yet."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Er is geen toestemming meer voor dit adres."
 msgstr "There is no longer consent for this address."
 
@@ -2258,7 +2278,7 @@ msgstr "There is nothing to pick up."
 msgid "Er loopt een back-up. Dit scherm ververst zichzelf."
 msgstr "A backup is running. This screen refreshes itself."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Er wachten te veel brieven. Brievie stuurt nieuwe pas als de rij korter is."
 msgstr "Too many letters are waiting. Brievie sends new ones only when the queue is shorter."
 
@@ -2647,23 +2667,23 @@ msgstr "Create a reset link for {name}?"
 msgid "Herstellink voor {name}"
 msgstr "Reset link for {name}"
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het adres gaf een fout."
 msgstr "The address returned an error."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het adres gaf niet op tijd antwoord."
 msgstr "The address did not answer in time."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het adres is niet te bereiken."
 msgstr "The address cannot be reached."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het adres nam het bericht niet aan."
 msgstr "The address did not accept the message."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het adres stuurt door naar een ander adres. Brievie volgt dat niet."
 msgstr "The address redirects to another address. Brievie does not follow it."
 
@@ -2671,23 +2691,23 @@ msgstr "The address redirects to another address. Brievie does not follow it."
 msgid "Het adres van je eigen reverse proxy vind je zonder de webinterface open te zetten: stuur één verzoek via de proxy (bijvoorbeeld de app of /api/v1/health) en open deze pagina thuis. Bij Eigen tunnel of reverse proxy staat dan het adres waar het vandaan kwam. Nooit het adres van Docker zelf."
 msgstr "You find your own reverse proxy's address without opening the web interface: send one request through the proxy (for example the app or /api/v1/health) and open this page at home. Under Own tunnel or reverse proxy you then see the address it came from. Never Docker's own address."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het adres vraagt om rustiger te sturen."
 msgstr "The address asks to send more slowly."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het adres weigert Brievie. Controleer het geheim of de toegang."
 msgstr "The address refuses Brievie. Check the secret or the access."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het adres wijst naar een plek die Brievie niet mag gebruiken."
 msgstr "The address points to a place Brievie may not use."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het bericht is te groot voor het adres."
 msgstr "The message is too large for the address."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het certificaat van het adres klopt niet."
 msgstr "The address's certificate is not right."
 
@@ -2695,7 +2715,7 @@ msgstr "The address's certificate is not right."
 msgid "Het document gaat naar de prullenbak. Daar blijft het 30 dagen. Zo lang kun je het terugzetten. Daarna wordt het voorgoed gewist."
 msgstr "The document goes to the Trash. It stays there for 30 days, and you can restore it until then. After that it is deleted permanently."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Het geheim ontbreekt. Maak een nieuw geheim."
 msgstr "The secret is missing. Make a new secret."
 
@@ -2851,6 +2871,14 @@ msgstr "This link has no invitation in it. Open the link from your message again
 #: src/routes/server-external-access.tsx
 msgid "In orde"
 msgstr "OK"
+
+#: src/components/document-deliveries.tsx
+msgid "In Paperless"
+msgstr "In Paperless"
+
+#: src/routes/integrations.tsx
+msgid "In Paperless onder Mijn profiel. Brievie laat de sleutel nooit meer zien."
+msgstr "In Paperless under My profile. Brievie never shows the key again."
 
 #: src/components/page.tsx
 #: src/routes/duplicate.tsx
@@ -3422,7 +3450,6 @@ msgstr "Breadcrumb"
 msgid "Laat de post beheren door"
 msgstr "Let the mail be managed by"
 
-#: src/routes/integrations.tsx
 #: src/routes/settings.tsx
 msgid "Laat een regel brieven doorgeven aan een ander systeem, zoals een ticketsysteem."
 msgstr "Let a rule pass letters on to another system, such as a ticket system."
@@ -3847,6 +3874,10 @@ msgstr "Name, for example 'The Smith family' or 'Jansen Bakery'"
 msgid "Naamvarianten"
 msgstr "Name variants"
 
+#: src/components/document-deliveries.tsx
+msgid "Naar {name}"
+msgstr "To {name}"
+
 #: src/routes/invitation.tsx
 msgid "Naar Brievie"
 msgstr "Go to Brievie"
@@ -3867,6 +3898,10 @@ msgstr "Go to the start page"
 #: src/routes/tasks.tsx
 msgid "Naar Inbox"
 msgstr "Go to Inbox"
+
+#: src/components/document-deliveries.tsx
+msgid "Naar Paperless"
+msgstr "To Paperless"
 
 #: src/routes/labels.tsx
 msgid "Namen"
@@ -3957,6 +3992,11 @@ msgstr "Cannot be processed"
 #: src/components/person-actions.tsx
 msgid "Niet te zien"
 msgstr "Not shown"
+
+#. placeholder {0}: failureText(code)
+#: src/components/document-deliveries.tsx
+msgid "Niet verstuurd: {0}"
+msgstr "Not sent: {0}"
 
 #: src/routes/search.tsx
 msgid "Niets gevonden"
@@ -4345,6 +4385,14 @@ msgstr "Sign in again"
 msgid "Opnieuw proberen"
 msgstr "Try again"
 
+#: src/components/document-deliveries.tsx
+msgid "Opnieuw sturen"
+msgstr "Send again"
+
+#: src/components/document-deliveries.tsx
+msgid "Opnieuw sturen naar {name}"
+msgstr "Send again to {name}"
+
 #: src/components/person-actions.tsx
 msgid "Opnieuw uitnodigen"
 msgstr "Invite again"
@@ -4430,6 +4478,30 @@ msgstr "pages"
 msgid "Pagina's"
 msgstr "Pages"
 
+#: src/components/delivery-failure.ts
+msgid "Paperless gaf een antwoord dat Brievie niet begrijpt."
+msgstr "Paperless gave an answer Brievie does not understand."
+
+#: src/components/delivery-failure.ts
+msgid "Paperless heeft deze brief al."
+msgstr "Paperless already has this letter."
+
+#: src/components/delivery-failure.ts
+msgid "Paperless kon het bestand niet verwerken."
+msgstr "Paperless could not process the file."
+
+#: src/components/delivery-failure.ts
+msgid "Paperless staat Brievie dit niet toe. Geef de gebruiker van de API-sleutel meer rechten in Paperless."
+msgstr "Paperless does not allow Brievie to do this. Give the user of the API key more rights in Paperless."
+
+#: src/routes/integrations.tsx
+msgid "Paperless toevoegen"
+msgstr "Add Paperless"
+
+#: src/routes/integrations.tsx
+msgid "Paperless-ngx bewaart je brieven als archief. Een lid stuurt een brief met \"Naar Paperless\", of een regel doet dat. Het bestand, de afzender, de datum, het soort en de labels gaan mee."
+msgstr "Paperless-ngx keeps your letters as an archive. A member sends a letter with \"To Paperless\", or a rule does. The file, the sender, the date, the type and the labels go along."
+
 #: src/components/audit-table.tsx
 msgid "Pas de filters aan om andere gebeurtenissen te zien."
 msgstr "Change the filters to see other events."
@@ -4503,6 +4575,10 @@ msgstr "PostgreSQL {value} is running in this container."
 #: src/routes/visibility.tsx
 msgid "Privé"
 msgstr "Private"
+
+#: src/components/document-deliveries.tsx
+msgid "Privé brief versturen?"
+msgstr "Send a private letter?"
 
 #: src/components/share-dialog.tsx
 #: src/routes/document.tsx
@@ -4831,6 +4907,10 @@ msgstr "Set up your own Brievie server. You only do this once."
 msgid "Stop daarna met de volgende regels"
 msgstr "Stop here: skip the rules below"
 
+#: src/routes/integrations.tsx
+msgid "Stuur brieven naar Paperless-ngx, of laat een regel ze doorgeven aan een ander systeem, zoals een ticketsysteem."
+msgstr "Send letters to Paperless-ngx, or let a rule pass them on to another system, such as a ticket system."
+
 #: src/components/invite-dialog.tsx
 msgid "Stuur deze link, of laat de QR-code scannen. Je ziet de link maar één keer: sluit je dit venster, dan maak je een nieuwe."
 msgstr "Send this link, or let them scan the QR code. You see the link only once: if you close this window, you create a new one."
@@ -5008,6 +5088,10 @@ msgstr "Not done after all"
 #: src/routes/tasks.tsx
 msgid "Toch niet klaar: {description}"
 msgstr "Not done after all: {description}"
+
+#: src/components/document-deliveries.tsx
+msgid "Toch versturen"
+msgstr "Send anyway"
 
 #: src/components/upload-documents.tsx
 msgid "Toegevoegd. Brievie leest de brief nu."
@@ -5365,9 +5449,14 @@ msgstr "May differ (hard to read)"
 msgid "Versturen kan alleen in een regel die automatisch werkt. Zet Automatisch toepassen aan, of haal de actie weg."
 msgstr "Sending is possible only in a rule that works automatically. Switch on Apply automatically, or remove the action."
 
-#: src/routes/integrations.tsx
+#: src/components/delivery-failure.ts
 msgid "Versturen lukte niet."
 msgstr "Sending did not work."
+
+#. placeholder {0}: failureText(code)
+#: src/components/document-deliveries.tsx
+msgid "Versturen mislukt: {0}"
+msgstr "Sending failed: {0}"
 
 #: src/routes/rule-editor.tsx
 msgid "Versturen naar"
@@ -5376,6 +5465,10 @@ msgstr "Send to"
 #: src/routes/integrations.tsx
 msgid "Versturen naar {host}?"
 msgstr "Send to {host}?"
+
+#: src/components/document-deliveries.tsx
+msgid "Verstuurd"
+msgstr "Sent"
 
 #: src/routes/server-external-access.tsx
 msgid "Vertrouwde adressen"
@@ -5544,6 +5637,10 @@ msgstr "Enter your password before you download the recovery sheet. That way we 
 msgid "Vul je wachtwoord in voordat je tweestapsverificatie aanzet. Zo weten we dat jij het bent."
 msgstr "Enter your password before you switch on two-step verification. That way we know it is you."
 
+#: src/components/document-deliveries.tsx
+msgid "Waar deze brief heen ging"
+msgstr "Where this letter went"
+
 #: src/routes/setup.tsx
 msgid "Waar gebruik je Brievie voor?"
 msgstr "What do you use Brievie for?"
@@ -5569,6 +5666,10 @@ msgstr "Value"
 #: src/routes/scan-folder.tsx
 msgid "Wacht"
 msgstr "Waiting"
+
+#: src/components/document-deliveries.tsx
+msgid "Wacht om verstuurd te worden"
+msgstr "Waiting to be sent"
 
 #: src/components/letter-status.tsx
 #: src/routes/archive.tsx
@@ -5895,6 +5996,10 @@ msgstr "Not read"
 #: src/routes/trash.tsx
 msgid "Wordt vandaag gewist"
 msgstr "Erased today"
+
+#: src/components/document-deliveries.tsx
+msgid "Wordt verwerkt in Paperless"
+msgstr "Being processed in Paperless"
 
 #: src/routes/document.tsx
 msgid "Zelf controleren"

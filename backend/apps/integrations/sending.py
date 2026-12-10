@@ -52,6 +52,8 @@ class Delivered:
 
     id: UUID
     kind: str
+    # None after the integration was removed.
+    integration_id: UUID | None
     integration_name: str
     state: str
     failure_code: str
@@ -179,6 +181,7 @@ def delivered(row: OutboundDelivery, *, admin: bool) -> Delivered:
     return Delivered(
         id=row.id,
         kind=row.kind,
+        integration_id=row.integration_id,
         integration_name=integration.name if integration is not None else "",
         state=row.state,
         failure_code=row.failure_code,

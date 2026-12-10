@@ -144,6 +144,8 @@ class DeliveryOut(Schema):
     id: UUID
     # paperless or webhook.
     kind: str
+    # The integration it went to (a target of `targets`); null after it was removed.
+    integration_id: UUID | None = None
     # The administrator's word for the integration ("Paperless thuis"); "" after it was
     # removed.
     integration_name: str
@@ -179,6 +181,7 @@ def delivery_out(row: Delivered) -> DeliveryOut:
     return DeliveryOut(
         id=row.id,
         kind=row.kind,
+        integration_id=row.integration_id,
         integration_name=row.integration_name,
         state=row.state,
         failure_code=row.failure_code,
