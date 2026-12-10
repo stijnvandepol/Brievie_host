@@ -64,10 +64,9 @@ async function refreshGrants(queryClient: QueryClient, workspaceId: string) {
 }
 
 async function endGrant(workspaceId: string, grantId: string) {
-  const { error } = await api.POST(
-    "/api/v1/workspaces/{workspace_id}/post-grants/{grant_id}/end",
-    { params: { path: { workspace_id: workspaceId, grant_id: grantId } } },
-  );
+  const { error } = await api.POST("/api/v1/workspaces/{workspace_id}/post-grants/{grant_id}/end", {
+    params: { path: { workspace_id: workspaceId, grant_id: grantId } },
+  });
   if (error !== undefined) throw new ApiFailure(error);
 }
 
