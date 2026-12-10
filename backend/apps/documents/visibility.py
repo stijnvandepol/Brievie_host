@@ -40,6 +40,7 @@ from apps.common.privacy import mask_bsns
 from apps.documents.models import (
     LIVE,
     Document,
+    DocumentAddressee,
     DocumentEvent,
     DocumentReader,
     DocumentReadMark,
@@ -1069,15 +1070,21 @@ _OWN_NOT_SCANNING: Final = _condition_for(
     excluded=(*_GRANT_REASONS, *_EMERGENCY),
     scanner_arm=False,
 )
-# An open grant of the arm (end, pause and walls included) covers one of its addressees.
-_GRANT_COVERS: Final = (
-    "COALESCE(d.addressee_ids OPERATOR(pg_catalog.&&) ARRAY("
-    "SELECT pg_catalog.unnest(public.brievie_my_post_ids(u.uid))"
-    " EXCEPT SELECT pg_catalog.unnest(public.brievie_own_post_ids(u.uid))), false)"
+# One of its persons ever gave the user a grant: open, paused or ended, any level (re-review
+# of PR #128, I1 and minor 3). A helper is a helper for good: the end of the grant gives no
+# scanner's rights back. The addressee column and the links, so a confirm that sets the
+# addressees in the same request is not missed (I2). Asked as the system.
+_HELPED_FOR: Final = (
+    "EXISTS (SELECT 1 FROM public.people_postgrant g"
+    " WHERE g.workspace_id = d.workspace_id AND g.grantee_id = u.uid"
+    " AND (g.person_id = ANY(d.addressee_ids) OR EXISTS ("
+    "SELECT 1 FROM public.documents_documentaddressee a"
+    " WHERE a.document_id = d.id AND a.person_id = g.person_id)))"
 )
-# Owns the letter. Scanning it counts only when no grant covers it: a helper who scans for
-# the person, or gets the review back, has no scanner's rights on the person's post.
-_OWNS: Final = f"(({_OWN_NOT_SCANNING}) OR (({_SEEN_AS_OWN}) AND NOT ({_GRANT_COVERS})))"
+# Owns the letter. Scanning it counts only for someone who never helped one of its
+# persons: a helper who scans for the person, or gets the review back, also after the
+# grant's end, has no scanner's rights on the person's post.
+_OWNS: Final = f"(({_OWN_NOT_SCANNING}) OR (({_SEEN_AS_OWN}) AND NOT ({_HELPED_FOR})))"
 
 
 def _ask(document_id: UUID, user_id: UUID, expression: str) -> bool | None:
@@ -1158,12 +1165,22 @@ def owns_without_scanning(document_id: UUID, user_id: UUID) -> bool:
 
 def scanned_as_helper(document: Document, user_id: UUID) -> bool:
     """Whether `user_id` holds, or held, a grant from one of the letter's persons
-    (`post_grants.ever_granted`): as the letter's scanner they are then never made its
-    reader when it becomes private. The scanner of a letter that is not on a person who
-    helped them keeps it, as before."""
+    (`post_grants.ever_granted`, the definition of `_HELPED_FOR`): as the letter's scanner
+    they are then never made its reader when it becomes private. The scanner of a letter
+    that is not on a person who helped them keeps it, as before.
+
+    The persons are the column and the links: inside a confirm the column is synced only
+    when its `addressee_scope` ends, the links at once (re-review of PR #128, I2)."""
     from apps.people.post_grants import ever_granted
 
-    return ever_granted(document.workspace_id, user_id, document.addressee_ids)
+    with system_actor():
+        linked = set(
+            DocumentAddressee.objects.filter(document_id=document.id).values_list(
+                "person_id", flat=True
+            )
+        )
+    persons = sorted(linked | set(document.addressee_ids))
+    return ever_granted(document.workspace_id, user_id, persons)
 
 
 def _columns_condition(*, my_ids: str, excluded: tuple[str, ...], scanner_arm: bool = True) -> str:
@@ -1195,38 +1212,40 @@ _USER_FACTS: Final = (
     " public.brievie_my_post_ids(x.uid) AS my_ids,"
     " public.brievie_own_post_ids(x.uid) AS own_ids,"
     " public.brievie_handle_post_ids(x.uid) AS handle_ids,"
-    " public.brievie_actor_sorts_post(x.uid) AS sorts"
+    " public.brievie_actor_sorts_post(x.uid) AS sorts,"
+    " ARRAY(SELECT g.person_id FROM public.people_postgrant g"
+    " WHERE g.grantee_id = x.uid) AS helped_ids"
     " FROM (SELECT DISTINCT pg_catalog.unnest(%s::uuid[]) AS uid) x),"
     " c AS MATERIALIZED (SELECT public.brievie_covered_post_ids() AS covered)"
 )
 _OWN_EXCLUDED: Final = (*_GRANT_REASONS, *_EMERGENCY)
-_GRANT_COVERS_COLUMNS: Final = (
-    "COALESCE(d.addressee_ids OPERATOR(pg_catalog.&&) ARRAY("
-    "SELECT pg_catalog.unnest(u.my_ids) EXCEPT SELECT pg_catalog.unnest(u.own_ids)), false)"
-)
+# As `_HELPED_FOR`, on the columns: the column only (the batch never runs inside a confirm).
+_HELPED_FOR_COLUMNS: Final = "COALESCE(d.addressee_ids OPERATOR(pg_catalog.&&) u.helped_ids, false)"
 # As `_OWNS` (`only_through_grant`), on the columns.
 _ONLY_THROUGH_GRANT_COLUMNS: Final = (
     f"({_columns_condition(my_ids='my_ids', excluded=_EMERGENCY)})"
     f" AND NOT (({_columns_condition(my_ids='own_ids', excluded=_OWN_EXCLUDED, scanner_arm=False)})"
     f" OR (({_columns_condition(my_ids='own_ids', excluded=_OWN_EXCLUDED)})"
-    f" AND NOT {_GRANT_COVERS_COLUMNS}))"
+    f" AND NOT {_HELPED_FOR_COLUMNS}))"
 )
 _EDITABLE_COLUMNS: Final = _columns_condition(my_ids="handle_ids", excluded=_READ_ONLY_REASONS)
 
 
 def has_grant_sight(user_id: UUID) -> bool:
-    """Whether a grant gives `user_id` anything in the current workspace now: a person in
-    their "my post" that is not their own, or an unexpired grant reader row. One query, as
-    the system. False means no letter is seen only through a grant, so the batch question
-    needs no pass over the letters."""
+    """Whether a grant gives, or gave, `user_id` anything in the current workspace: a
+    person in their "my post" that is not their own, an unexpired grant reader row, or any
+    grant ever given to them (`_HELPED_FOR`: a former helper's scan stays the person's).
+    One query, as the system. False means no letter is seen only through a grant, so the
+    batch question needs no pass over the letters."""
     with system_actor(), connection.cursor() as c:
         c.execute(
             "SELECT EXISTS (SELECT pg_catalog.unnest(public.brievie_my_post_ids(%s))"
             " EXCEPT SELECT pg_catalog.unnest(public.brievie_own_post_ids(%s)))"
             " OR EXISTS (SELECT 1 FROM public.documents_documentreader r"
             " WHERE r.user_id = %s AND r.reason = ANY(%s::text[])"
-            " AND (r.expires_at IS NULL OR r.expires_at > pg_catalog.now()))",
-            [user_id, user_id, user_id, list(_GRANT_REASONS)],
+            " AND (r.expires_at IS NULL OR r.expires_at > pg_catalog.now()))"
+            " OR EXISTS (SELECT 1 FROM public.people_postgrant g WHERE g.grantee_id = %s)",
+            [user_id, user_id, user_id, list(_GRANT_REASONS), user_id],
         )
         row = c.fetchone()
     return bool(row and row[0])

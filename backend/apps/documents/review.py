@@ -282,14 +282,17 @@ def _set_organisation(document: Document, data: ConfirmIn, user: User) -> None:
     )
     proposed_labels = {s.label_id for s in open_rows if s.label_id is not None}
     proposed_persons = {s.person_id for s in open_rows if s.person_id is not None}
-    organise.set_labels(
-        document=document, label_ids=data.label_ids, actor=user, suggested_ids=proposed_labels
-    )
+    # The addressees before the labels: a Zorg label that makes the letter private then
+    # knows its persons, so a scanner who helped one of them is not kept as its reader
+    # (re-review of PR #128, I2).
     organise.set_addressees(
         document=document,
         person_ids=data.addressee_ids,
         actor=user,
         suggested_ids=proposed_persons,
+    )
+    organise.set_labels(
+        document=document, label_ids=data.label_ids, actor=user, suggested_ids=proposed_labels
     )
     dismissed = open_rows.filter(person__isnull=True) if through_grant else open_rows
     dismissed.update(state=DocumentSuggestion.State.DISMISSED)

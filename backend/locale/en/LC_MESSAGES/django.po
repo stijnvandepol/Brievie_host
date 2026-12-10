@@ -2040,6 +2040,14 @@ msgid "Dit document hoeft niet opnieuw verwerkt te worden."
 msgstr "This document does not need to be processed again."
 
 #: apps/documents/services.py
+msgid "Je hebt deze brief gescand met toegang van een ander. Opnieuw controleren laat je aan de persoon zelf."
+msgstr "You scanned this letter with someone else's access. Leave checking it again to that person."
+
+#: apps/documents/services.py
+msgid "Iemand anders heeft deze brief gescand en zou hem dan weer zien. Met toegang van een ander kan dat niet: laat dit aan de persoon zelf."
+msgstr "Someone else scanned this letter and would see it again. You can't do that with someone else's access: leave this to that person."
+
+#: apps/documents/services.py
 msgid "Dit document kun je niet opnieuw controleren."
 msgstr "You can't check this document again."
 

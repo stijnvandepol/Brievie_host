@@ -1004,7 +1004,18 @@ def reopen_document(*, workspace: Workspace, user: User, document_id: UUID) -> D
             and visibility.only_through_grant(document)
             and not visibility.owns_without_scanning(document.id, scanner)
         ):
-            visibility.require_not_through_grant(document)
+            # Say why (re-review of PR #128, minor 2): the code stays `grant_not_allowed`.
+            if scanner == user.id:
+                message = _(
+                    "Je hebt deze brief gescand met toegang van een ander. Opnieuw "
+                    "controleren laat je aan de persoon zelf."
+                )
+            else:
+                message = _(
+                    "Iemand anders heeft deze brief gescand en zou hem dan weer zien. Met "
+                    "toegang van een ander kan dat niet: laat dit aan de persoon zelf."
+                )
+            raise ApiError(403, "grant_not_allowed", message)
         if document.status != Document.Status.DONE or not document.confirmed_by_ai:
             raise ApiError(
                 409,

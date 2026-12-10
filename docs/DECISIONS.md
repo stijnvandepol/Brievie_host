@@ -5156,16 +5156,29 @@ No new runtime dependency.
   leaves open addressee proposals open (only label proposals are said no to) and keeps
   `automatic` on the addressee links, so the person can still undo the autopilot's pick.
   Everyone else's confirm is unchanged.
-- **I2: scanning gives a helper no scanner's rights.** `only_through_grant` counts "scanned
-  it, not done yet" as one's own only when no open grant covers an addressee
-  (`_OWNS`, also in the batch `grant_only_ids`). A helper who scans for the person keeps the
+- **I2: scanning gives a helper no scanner's rights, also after the grant's end.**
+  `only_through_grant` counts "scanned it, not done yet" as one's own only for someone whom
+  none of the letter's persons ever gave a grant (`_OWNS` with `_HELPED_FOR`: open, paused
+  or ended, any level; also in the batch `grant_only_ids` and `has_grant_sight`, so a
+  former helper's "Alles exporteren" leaves such a letter out). One definition everywhere,
+  the same as `make_private`'s (`scanned_as_helper`); a colleague who once had a `see`
+  grant from the person counts too (re-review of PR #128, I1 and minor 3). A helper who scans for the person keeps the
   review (confirm, labels, tasks; addressees while none is the person's yet), never the
   never-actions. `reopenDocument` through a grant answers 403 `grant_not_allowed` when the
   scanner would see the letter again by scanning alone (the scanner arm would outlive the
-  grant). `make_private` and "Privé maken" never keep as a reader a scanner who holds or
-  held a grant from one of the letter's persons (`post_grants.ever_granted`, read only to
-  take away): private post never reaches a helper, also after the grant's end. Any other
-  scanner keeps the letter, as before.
+  grant); the message says whether the caller or someone else scanned it. `make_private`
+  and "Privé maken" never keep as a reader a scanner who holds or held a grant from one of
+  the letter's persons (`post_grants.ever_granted`, read only to take away): private post
+  never reaches a helper, also after the grant's end. The persons are read from the
+  addressee links as well as the column, and a confirm sets the addressees before the
+  labels, so a confirm that names the person and makes the letter private (chosen, the
+  Zorg label or a rule) does not miss the helper (re-review, I2). Any other scanner keeps
+  the letter, as before.
+- **Left for slice H:** the policy's scanner arm still lets a former helper read (and
+  confirm, label, work on tasks of) a letter they scanned while it is not done: left in
+  review at the end, or reopened by the person. Closing it needs the policy itself (for
+  example a `brievie_granted_ever_person_ids(uid)` in the scanner arm), a migration and a
+  visibility-perf run.
 - **M9: a letter a rule or the Zorg label makes private in a helper's confirm** is left for
   the person: 409 `grant_letter_private`, nothing stored (before: 409 `would_lose_access`).
 - **M1: a vervanger helps.** `preset=substitute` needs level `handle` at giving and at a
