@@ -21,6 +21,7 @@ import json
 import os
 import sys
 import time
+import urllib.error
 import urllib.request
 import uuid
 from pathlib import Path
@@ -188,29 +189,45 @@ def main() -> None:
     # --- versions, auth, slashes -----------------------------------------------------------
     root = call("GET", "/api/", token=admin)
     fact("api_root_status", root.status)
-    fact("api_root_shape", shape(as_json(root)))
+    for path in ("/api/tags/", "/api/ui_settings/", "/api/profile/", "/api/status/",
+                 "/api/documents/?page_size=1"):  # fmt: skip
+        answer = call("GET", path, token=admin)
+        fact(f"get_{path}_status", answer.status)
+        fact(f"get_{path}_wrong_token_status", call("GET", path, token="0" * 40).status)
+        fact(f"get_{path}_no_token_status", call("GET", path).status)
     for version in (8, 9, 10, 11, 99):
-        answer = call("GET", "/api/", token=admin, version=version)
-        fact(f"api_root_version_{version}_status", answer.status)
-    fact("wrong_token_status", call("GET", "/api/", token="0" * 40).status)
-    fact("wrong_token_tags_status", call("GET", "/api/tags/", token="0" * 40).status)
+        answer = call("GET", "/api/tags/", token=admin, version=version)
+        fact(f"tags_version_{version}_status", answer.status)
     fact("no_slash_status", call("GET", "/api/tags", token=admin).status)
-    # The version headers are not in `Answer` (Brievie keeps none): read them once with the
-    # standard library, for this record only.
-    for version in (None, 9, 10):
+    # The version headers and a redirect's target are not in `Answer` (Brievie keeps none):
+    # read them with the standard library, for this record only, without following.
+
+    class NoRedirect(urllib.request.HTTPRedirectHandler):
+        def redirect_request(self, *args: object, **kwargs: object) -> None:
+            return None
+
+    opener = urllib.request.build_opener(NoRedirect)
+    for path, version in (("/api/", None), ("/api/tags/", None), ("/api/tags/", 9),
+                          ("/api/tags/", 10)):  # fmt: skip
         request = urllib.request.Request(
-            BASE + "/api/",
+            BASE + path,
             headers={
                 "Authorization": f"Token {admin}",
                 "Accept": "application/json" + (f"; version={version}" if version else ""),
             },
         )
-        with urllib.request.urlopen(request, timeout=10) as raw:  # noqa: S310 - the runner's own
-            fact(
-                f"api_root_headers_{version}",
-                {"X-Api-Version": raw.headers.get("X-Api-Version"),
-                 "X-Version": raw.headers.get("X-Version")},
-            )  # fmt: skip
+        try:
+            with opener.open(request, timeout=10) as raw:
+                status, headers = raw.status, raw.headers
+        except urllib.error.HTTPError as error:
+            status, headers = error.code, error.headers
+        location = headers.get("Location") or ""
+        fact(
+            f"headers_{path}_{version}",
+            {"status": status, "X-Api-Version": headers.get("X-Api-Version"),
+             "X-Version": headers.get("X-Version"),
+             "Location-path": location.split("?")[0].replace(BASE, "")},
+        )  # fmt: skip
 
     # --- names: create, filter, duplicates -------------------------------------------------
     pdf = _pdf_module()
