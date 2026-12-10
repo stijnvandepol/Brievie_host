@@ -65,6 +65,11 @@ def audit(workspace: Workspace) -> list[tuple[str, dict[str, object]]]:
         ]
 
 
+def secret_of(workspace: Workspace, integration_id: str) -> str | None:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return settings_service.open_secret(Integration.objects.get(id=integration_id))
+
+
 def stored(workspace: Workspace, integration_id: str) -> Integration:
     with workspace_context(workspace.id, actor=SYSTEM):
         return Integration.objects.get(id=integration_id)
@@ -145,7 +150,7 @@ def test_a_webhook_is_made_with_consent_and_its_secret_is_shown_once(
     assert body["integration"]["owner_name"] == "Anne"
     assert secret not in caplog.text
     row = stored(world.workspace, body["integration"]["id"])
-    assert settings_service.open_secret(row) == secret
+    assert secret_of(world.workspace, row.id.hex) == secret
     # Never again: the list has no secret.
     listed = admin.get(f"/api/v1{base(world.workspace)}")
     assert secret not in listed.content.decode()
@@ -215,7 +220,7 @@ def test_another_address_needs_consent_and_gets_a_new_secret(admin: Client, worl
     secret = moved.json()["webhook_secret"]
     assert secret
     assert secret != first["webhook_secret"]
-    assert settings_service.open_secret(stored(world.workspace, iid)) == secret
+    assert secret_of(world.workspace, iid) == secret
     assert audit(world.workspace)[2:] == [
         ("integration_changed", {"setting": "address"}),
         ("integration_changed", {"setting": "secret"}),
@@ -234,7 +239,7 @@ def test_a_name_or_certificate_change_keeps_the_secret_and_is_audited_without_va
     response = patch(admin, world.workspace, iid, name="Tickets kantoor", ca_pem=pem)
     assert response.status_code == 200
     assert response.json()["webhook_secret"] == ""
-    assert settings_service.open_secret(stored(world.workspace, iid)) == first["webhook_secret"]
+    assert secret_of(world.workspace, iid) == first["webhook_secret"]
     assert audit(world.workspace)[2:] == [
         ("integration_changed", {"setting": "name"}),
         ("integration_changed", {"setting": "ca_pem"}),
@@ -252,7 +257,7 @@ def test_renewing_the_secret_stops_the_old_one(admin: Client, world: Home) -> No
     renewed = response.json()["webhook_secret"]
     assert renewed
     assert renewed != first["webhook_secret"]
-    assert settings_service.open_secret(stored(world.workspace, iid)) == renewed
+    assert secret_of(world.workspace, iid) == renewed
     assert audit(world.workspace)[-1] == ("integration_changed", {"setting": "secret"})
 
 

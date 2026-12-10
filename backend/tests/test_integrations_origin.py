@@ -227,7 +227,8 @@ def test_a_paused_integration_starts_again_with_a_new_consent_and_owner(
     assert (again.state, again.owner_id) == ("active", world.bob.id)
     assert again.consent_id != hook.consent_id
     # The secret stayed: same address.
-    assert settings_service.open_secret(again) == "sleutel-geheim-123"
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        assert settings_service.open_secret(again) == "sleutel-geheim-123"
 
 
 # --- the history line and the integration's last failure --------------------------------------
