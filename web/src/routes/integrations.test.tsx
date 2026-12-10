@@ -66,7 +66,7 @@ function hookServer(initial = [ticketsHook]) {
     http.patch(`${base}/integrations/:id`, async ({ request }) => {
       const body = (await request.json()) as Body;
       state.patches.push(body);
-      const restarted = { ...state.list[0], state: "active", consent_in_force: true };
+      const restarted = { ...ticketsHook, state: "active", consent_in_force: true };
       state.list = [restarted];
       return HttpResponse.json({ integration: restarted, webhook_secret: "" });
     }),
