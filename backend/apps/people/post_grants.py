@@ -11,6 +11,7 @@ answers 422 `grant_level_unavailable` until the slice that allows it (ruling P10
 """
 
 import json
+from collections.abc import Sequence
 from dataclasses import dataclass
 from datetime import datetime, timedelta
 from uuid import UUID
@@ -887,3 +888,15 @@ def giving_accounts(document: Document, user_id: UUID) -> list[UUID]:
             .values_list("person__user_id", flat=True)
             if uid is not None
         ]
+
+
+def ever_granted(workspace_id: UUID, user_id: UUID, person_ids: Sequence[UUID]) -> bool:
+    """Whether one of `person_ids` gave `user_id` a grant, open, paused or ended, as the
+    system. Only to take something away (`visibility.scanned_as_helper`): a scanner who
+    scanned as a helper is never made a reader of the person's private post."""
+    if not person_ids:
+        return False
+    with system_actor():
+        return PostGrant.objects.filter(
+            workspace_id=workspace_id, grantee_id=user_id, person_id__in=list(person_ids)
+        ).exists()

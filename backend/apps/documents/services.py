@@ -1257,11 +1257,7 @@ def set_document_visibility(
                     # keep the shares `make_private` gave them.
                     keep = set(shared_user_ids) | {user.id}
                     scanner = document.scanned_by_id
-                    if (
-                        scanner is not None
-                        and document.status != Document.Status.DONE
-                        and not visibility.scans_through_grant(document.id, scanner)
-                    ):
+                    if scanner is not None and not visibility.scanned_as_helper(document, scanner):
                         keep.add(scanner)
                     members = set(
                         Membership.objects.filter(

@@ -553,16 +553,10 @@ def make_private(
         if wanted - _members(document.workspace_id, wanted):
             raise _member_not_found()
         extra = set(wanted)
-        # The scanner keeps a letter still in review, the only time scanning gives sight,
-        # unless their claim rests on someone's grant (review of PR #128, I2): a done letter
-        # made private never opens to its former scanner, and private post never reaches a
-        # helper, also after the grant's end.
+        # The scanner keeps the letter, unless they scanned it as someone's helper (review
+        # of PR #128, I2): private post never reaches a helper, also after the grant's end.
         scanner = document.scanned_by_id
-        if (
-            scanner is not None
-            and document.status != Document.Status.DONE
-            and not scans_through_grant(document.id, scanner)
-        ):
+        if scanner is not None and not scanned_as_helper(document, scanner):
             extra.add(scanner)
         if isinstance(current, UUID) and not through_grant:
             extra.add(current)
@@ -1162,12 +1156,14 @@ def owns_without_scanning(document_id: UUID, user_id: UUID) -> bool:
     return _ask(document_id, user_id, _OWN_NOT_SCANNING) is True
 
 
-def scans_through_grant(document_id: UUID, user_id: UUID) -> bool:
-    """Whether `user_id`'s claim as the letter's scanner rests on someone's grant: no own
-    right but scanning, and an open grant covers an addressee. True on a database error.
-    Such a scanner is never made a reader when the letter becomes private."""
-    expression = f"NOT ({_OWN_NOT_SCANNING}) AND {_GRANT_COVERS}"
-    return _ask(document_id, user_id, expression) is not False
+def scanned_as_helper(document: Document, user_id: UUID) -> bool:
+    """Whether `user_id` holds, or held, a grant from one of the letter's persons
+    (`post_grants.ever_granted`): as the letter's scanner they are then never made its
+    reader when it becomes private. The scanner of a letter that is not on a person who
+    helped them keeps it, as before."""
+    from apps.people.post_grants import ever_granted
+
+    return ever_granted(document.workspace_id, user_id, document.addressee_ids)
 
 
 def _columns_condition(*, my_ids: str, excluded: tuple[str, ...], scanner_arm: bool = True) -> str:

@@ -5162,9 +5162,10 @@ No new runtime dependency.
   review (confirm, labels, tasks; addressees while none is the person's yet), never the
   never-actions. `reopenDocument` through a grant answers 403 `grant_not_allowed` when the
   scanner would see the letter again by scanning alone (the scanner arm would outlive the
-  grant). `make_private` and "Privé maken" keep the scanner as a reader only while the
-  letter is in review (the only time scanning gives sight), and never a scanner whose claim
-  rests on a grant: a done letter made private opens to no former scanner.
+  grant). `make_private` and "Privé maken" never keep as a reader a scanner who holds or
+  held a grant from one of the letter's persons (`post_grants.ever_granted`, read only to
+  take away): private post never reaches a helper, also after the grant's end. Any other
+  scanner keeps the letter, as before.
 - **M9: a letter a rule or the Zorg label makes private in a helper's confirm** is left for
   the person: 409 `grant_letter_private`, nothing stored (before: 409 `would_lose_access`).
 - **M1: a vervanger helps.** `preset=substitute` needs level `handle` at giving and at a

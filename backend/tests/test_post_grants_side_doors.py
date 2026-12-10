@@ -164,7 +164,7 @@ def test_helper_scan_autopilot_reopen_share_chain_ends_with_the_grant() -> None:
     grant = _hans_helps(o)
     letter = _hans_scanned_and_the_autopilot_confirmed(o)
     hans = _client(o.hr)
-    reopened = hans.post(_url(o, letter, "/reopen"))
+    reopened = hans.post(_url(o, letter, "/reopen"), {}, content_type=JSON)
     assert _code(reopened) == (403, "grant_not_allowed"), reopened.content
     with as_actor(o.workspace, SYSTEM):
         assert Document.objects.get(id=letter.id).status == Document.Status.DONE
@@ -222,18 +222,18 @@ def test_the_person_making_it_private_keeps_no_helper_scanner() -> None:
     assert "own_piet" not in o.visible(o.hr.id)
 
 
-def test_a_done_letter_made_private_opens_to_no_former_scanner() -> None:
-    """Scanning gives sight while the letter is in review only; once done, making it
-    private does not make its former scanner a reader (also without a grant)."""
+def test_a_rule_making_it_private_after_the_end_keeps_no_former_helper() -> None:
+    """The grant ended; a rule makes the letter Hans scanned as Piet's helper private: he
+    is not made its reader (the grant once given is enough)."""
     o = office()
-    letter = o.letters["own_piet"]
-    with as_actor(o.workspace, SYSTEM):
-        Document.objects.filter(id=letter.id).update(scanned_by=o.sorter)
+    grant = _hans_helps(o)
+    letter = _hans_scanned_and_the_autopilot_confirmed(o)
+    expire_raw(o, grant)
     with as_actor(o.workspace, o.plain.id):
         document = Document.objects.get(id=letter.id)
         visibility.make_private(document, actor=AuditActor.system(), origin="rule")
-    with as_actor(o.workspace, SYSTEM):
-        assert not DocumentReader.objects.filter(document=letter, user=o.sorter).exists()
+    _nothing_kept_by_hans(o, letter)
+    assert "own_piet" not in o.visible(o.hr.id)
 
 
 # --- M1 ------------------------------------------------------------------------------
