@@ -1,0 +1,190 @@
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import {
+  API,
+  errorBody,
+  HttpResponse,
+  http,
+  loggedInHandlers,
+  renderApp,
+  server,
+  ticketsHook,
+  workspace,
+} from "../test-utils";
+
+const path = `/w/${workspace.id}/instellingen/koppelingen`;
+const settingsPath = `/w/${workspace.id}/instellingen`;
+const base = `*${API}/workspaces/${workspace.id}`;
+const SECRET = "made-up-webhook-secret-for-the-page-test";
+
+type Body = Record<string, unknown>;
+
+function hookServer(initial = [ticketsHook]) {
+  const state = {
+    list: initial,
+    previews: [] as Body[],
+    creates: [] as Body[],
+    tests: 0,
+    renews: 0,
+    deletes: [] as string[],
+  };
+  server.use(
+    ...loggedInHandlers(),
+    http.get(`${base}/settings`, () => HttpResponse.json({ allow_member_export: true })),
+    http.get(`${base}/integrations`, () => HttpResponse.json(state.list)),
+    http.post(`${base}/integrations/preview`, async ({ request }) => {
+      const body = (await request.json()) as Body;
+      state.previews.push(body);
+      return HttpResponse.json({
+        address: body.address,
+        host: "tickets.kantoor.lan",
+        needs_consent: true,
+        notice:
+          "Brievie stuurt een bericht naar tickets.kantoor.lan als een regel dat zegt. Daarin staan alleen nummers en een link naar de brief, geen afzender, geen soort en geen inhoud.",
+      });
+    }),
+    http.post(`${base}/integrations`, async ({ request }) => {
+      const body = (await request.json()) as Body;
+      state.creates.push(body);
+      const made = { ...ticketsHook, id: "c5555555-5555-4555-8555-555555555555", name: "Kantoor" };
+      state.list = [...state.list, made];
+      return HttpResponse.json(
+        { integration: made, webhook_secret: SECRET },
+        { status: 201, headers: { "Cache-Control": "no-store" } },
+      );
+    }),
+    http.post(`${base}/integrations/:id/test`, () => {
+      state.tests += 1;
+      return HttpResponse.json({ queued: true }, { status: 202 });
+    }),
+    http.post(`${base}/integrations/:id/renew-secret`, () => {
+      state.renews += 1;
+      return HttpResponse.json({ integration: ticketsHook, webhook_secret: SECRET });
+    }),
+    http.delete(`${base}/integrations/:id`, ({ params }) => {
+      state.deletes.push(String(params.id));
+      state.list = [];
+      return new HttpResponse(null, { status: 204 });
+    }),
+  );
+  return state;
+}
+
+describe("Koppelingen", () => {
+  it("is offered to an admin on the settings page", async () => {
+    hookServer();
+    renderApp(settingsPath);
+    expect(await screen.findByRole("link", { name: "Koppelingen" })).toHaveAttribute("href", path);
+  });
+
+  it("is not offered to a member", async () => {
+    hookServer();
+    server.use(
+      http.get(`*${API}/workspaces`, () => HttpResponse.json([{ ...workspace, role: "member" }])),
+    );
+    renderApp(settingsPath);
+    expect(await screen.findByRole("link", { name: "Wie kan mijn post zien?" })).toBeVisible();
+    expect(screen.queryByRole("link", { name: "Koppelingen" })).not.toBeInTheDocument();
+  });
+
+  it("adds a webhook after the consent and shows its secret once", async () => {
+    const state = hookServer([]);
+    const user = userEvent.setup();
+    renderApp(path);
+    expect(await screen.findByText("Er zijn nog geen koppelingen.")).toBeVisible();
+    await user.type(screen.getByRole("textbox", { name: "Naam" }), "Kantoor");
+    await user.type(
+      screen.getByRole("textbox", { name: "Adres" }),
+      "https://tickets.kantoor.lan/hook",
+    );
+    await user.click(screen.getByRole("button", { name: "Verder" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Versturen naar tickets.kantoor.lan?",
+    });
+    expect(within(dialog).getByText(/geen afzender, geen soort en geen inhoud/)).toBeVisible();
+    const save = within(dialog).getByRole("button", { name: "Opslaan" });
+    expect(save).toBeDisabled();
+    await user.click(within(dialog).getByRole("checkbox", { name: "Ik ga akkoord" }));
+    await user.click(save);
+    expect(await screen.findByRole("textbox", { name: "Geheim" })).toHaveValue(SECRET);
+    expect(screen.getByText(/Je ziet dit geheim maar één keer\./)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Kopieer" })).toBeVisible();
+    expect(state.previews).toEqual([
+      { kind: "webhook", address: "https://tickets.kantoor.lan/hook", plain_http: false },
+    ]);
+    expect(state.creates).toEqual([
+      {
+        kind: "webhook",
+        name: "Kantoor",
+        address: "https://tickets.kantoor.lan/hook",
+        plain_http: false,
+        consent_address: "https://tickets.kantoor.lan/hook",
+      },
+    ]);
+    await user.click(screen.getByRole("button", { name: "Klaar" }));
+    expect(screen.queryByRole("textbox", { name: "Geheim" })).not.toBeInTheDocument();
+  });
+
+  it("shows the server's sentence for an address Brievie may not use", async () => {
+    hookServer([]);
+    server.use(
+      http.post(`${base}/integrations/preview`, () =>
+        HttpResponse.json(errorBody("address_refused", "Dit adres mag Brievie niet gebruiken."), {
+          status: 422,
+        }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.type(await screen.findByRole("textbox", { name: "Naam" }), "Lokaal");
+    await user.type(screen.getByRole("textbox", { name: "Adres" }), "https://127.0.0.1/");
+    await user.click(screen.getByRole("button", { name: "Verder" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Dit adres mag Brievie niet gebruiken.",
+    );
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it("tests, renews the secret and removes a webhook", async () => {
+    const state = hookServer();
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("button", { name: "Test: Tickets" }));
+    expect(await screen.findByText(/Brievie stuurt een test\./)).toBeVisible();
+    expect(state.tests).toBe(1);
+    await user.click(screen.getByRole("button", { name: "Nieuw geheim: Tickets" }));
+    expect(await screen.findByRole("textbox", { name: "Geheim" })).toHaveValue(SECRET);
+    expect(state.renews).toBe(1);
+    await user.click(screen.getByRole("button", { name: "Verwijderen: Tickets" }));
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Koppeling Tickets verwijderen?",
+    });
+    await user.click(within(dialog).getByRole("button", { name: "Verwijderen" }));
+    await waitFor(() => expect(state.deletes).toEqual([ticketsHook.id]));
+    expect(await screen.findByText("Er zijn nog geen koppelingen.")).toBeVisible();
+  });
+
+  it("explains a failure, also when Brievie could not check its own addresses", async () => {
+    hookServer([
+      {
+        ...ticketsHook,
+        last_failure_code: "own_addresses_unknown",
+        last_failure_at: "2026-12-09T10:00:00Z",
+        waiting_count: 3,
+      },
+    ]);
+    renderApp(path);
+    expect(
+      await screen.findByText(/Brievie kon niet nagaan of het adres naar Brievie zelf wijst/),
+    ).toBeVisible();
+    expect(screen.getByText("3 brieven wachten")).toBeVisible();
+  });
+
+  it("never shows a secret in the list", async () => {
+    hookServer();
+    renderApp(path);
+    expect(await screen.findByRole("heading", { name: "Tickets" })).toBeVisible();
+    expect(screen.queryByRole("textbox", { name: "Geheim" })).not.toBeInTheDocument();
+  });
+});

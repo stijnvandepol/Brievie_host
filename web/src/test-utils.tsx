@@ -530,12 +530,45 @@ export const wozTemplate: RuleTemplate = {
 };
 
 /** The rules of the first workspace, plus the labels and persons their sentences need. */
+/** A working webhook Koppeling (export-integration S 7.3); the list never holds a secret. */
+export const ticketsHook: components["schemas"]["IntegrationOut"] = {
+  id: "c4444444-4444-4444-8444-444444444444",
+  kind: "webhook",
+  name: "Tickets",
+  address: "https://n8n.kantoor.lan/webhook/brievie",
+  plain_http: false,
+  ca_pem: "",
+  state: "active",
+  failure_code: "",
+  has_secret: true,
+  consent_in_force: true,
+  owner_name: "Anna",
+  last_success_at: null,
+  last_failure_code: "",
+  last_failure_at: null,
+  last_test_code: "",
+  last_test_at: null,
+  waiting_count: 0,
+};
+
+export function integrationHandlers(
+  integrations: components["schemas"]["IntegrationOut"][] = [],
+) {
+  return [
+    http.get(`*${API}/workspaces/${workspace.id}/integrations`, () =>
+      HttpResponse.json(integrations),
+    ),
+  ];
+}
+
 export function ruleHandlers(
   rules: Rule[] = [apkRule, bankRule],
   templates: RuleTemplate[] = [supplierTemplate, senderTemplate, wozTemplate],
+  integrations: components["schemas"]["IntegrationOut"][] = [],
 ) {
   return [
     ...personHandlers(),
+    ...integrationHandlers(integrations),
     http.get(`*${API}/workspaces/${workspace.id}/rules`, () => HttpResponse.json(rules)),
     http.get(`*${API}/workspaces/${workspace.id}/rules/templates`, () =>
       HttpResponse.json(templates),

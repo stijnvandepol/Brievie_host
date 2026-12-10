@@ -438,6 +438,19 @@ export const scanFolderQuery = (workspaceId: string) =>
     },
   });
 
+/** The workspace's Koppelingen (admins, web session only). Never holds a secret. */
+export const integrationsQuery = (workspaceId: string) =>
+  queryOptions({
+    queryKey: ["workspaces", workspaceId, "integrations"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/integrations", {
+        params: { path: { workspace_id: workspaceId } },
+      });
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      return data;
+    },
+  });
+
 /** How the workspace's letters are read: `off`, `external` or `local`. */
 export const aiStatusQuery = (workspaceId: string) =>
   queryOptions({

@@ -4,7 +4,13 @@ import { createRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useEffect, useId, useRef, useState } from "react";
 import { Button, Form, Input, Label, Switch, Text, TextField } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
-import { labelsQuery, personsQuery, rulesQuery, ruleTemplatesQuery } from "../api/queries";
+import {
+  integrationsQuery,
+  labelsQuery,
+  personsQuery,
+  rulesQuery,
+  ruleTemplatesQuery,
+} from "../api/queries";
 import type { components } from "../api/schema";
 import { DocumentTable, typeLabel } from "../components/document-table";
 import { Icon } from "../components/icons";
@@ -26,6 +32,7 @@ type RuleBody = components["schemas"]["RuleIn"];
 type LabelOut = components["schemas"]["LabelOut"];
 type PersonOut = components["schemas"]["PersonOut"];
 type RuleTemplate = components["schemas"]["RuleTemplateOut"];
+type IntegrationOut = components["schemas"]["IntegrationOut"];
 
 /** `example` and `hint` come from an example rule: what the user types in the blank. */
 type ConditionRow = {
@@ -52,15 +59,42 @@ type RuleAction = components["schemas"]["RuleActionSchema"];
 
 /** "Privé maken": no label or person; only in a rule that applies itself (PB T19). */
 const MAKE_PRIVATE = "make_private";
-const KNOWN_ACTIONS = ["add_label", "add_addressee", MAKE_PRIVATE];
+/** "Versturen naar": a Koppeling; only in a rule that applies itself (export-integration S 8.1). */
+const SEND_TO = "send_to";
+const KNOWN_ACTIONS = ["add_label", "add_addressee", MAKE_PRIVATE, SEND_TO];
 
-/** Whether the row still needs a label or person picked. */
+/** Whether the row still needs a label, person or Koppeling picked. */
 function needsTarget(row: ActionRow): boolean {
   return row.type !== MAKE_PRIVATE && KNOWN_ACTIONS.includes(row.type) && row.id === "";
 }
 
 /** `persons` are the active ones; `everyone` also holds the archived, to name a saved value. */
-type Choices = { labels: LabelOut[]; persons: PersonOut[]; everyone: PersonOut[] };
+type Choices = {
+  labels: LabelOut[];
+  persons: PersonOut[];
+  everyone: PersonOut[];
+  /** Every Koppeling of the workspace; only a working one can be picked. */
+  integrations: IntegrationOut[];
+};
+
+/** A Koppeling a rule can send to: it works and has consent. */
+function sendable(integration: IntegrationOut): boolean {
+  return integration.state === "active" && integration.consent_in_force;
+}
+
+function integrationOptions(choices: Choices, value: string): Option[] {
+  const options = withPrompt(
+    choices.integrations
+      .filter(sendable)
+      .map((integration) => ({ value: integration.id, text: integration.name })),
+    value,
+    () => t`Kies een koppeling`,
+  );
+  return withCurrent(options, value, () => {
+    const known = choices.integrations.find((integration) => integration.id === value);
+    return known ? `${known.name} ${t`(werkt niet)`}` : t`(verwijderd)`;
+  });
+}
 
 type Option = { value: string; text: string; disabled?: boolean };
 
@@ -114,8 +148,9 @@ function defaultValue(field: string, op: string, { labels, persons }: Choices): 
   }
 }
 
-function defaultAction(type: string, { labels, persons }: Choices): string {
+function defaultAction(type: string, { labels, persons, integrations }: Choices): string {
   if (type === MAKE_PRIVATE) return "";
+  if (type === SEND_TO) return integrations.find(sendable)?.id ?? "";
   return type === "add_label" ? (labels[0]?.id ?? "") : (persons[0]?.id ?? "");
 }
 
@@ -331,13 +366,32 @@ function ActionEditor({
             ...(automatic || row.type === MAKE_PRIVATE
               ? [{ value: MAKE_PRIVATE, text: t`Privé maken` }]
               : []),
+            // Sending happens only on a rule that applies itself, to a working Koppeling.
+            ...(automatic || row.type === SEND_TO
+              ? [
+                  {
+                    value: SEND_TO,
+                    text: t`Versturen naar`,
+                    disabled: !choices.integrations.some(sendable) && row.type !== SEND_TO,
+                  },
+                ]
+              : []),
           ]}
           onChange={(type) => onChange({ key: row.key, type, id: defaultAction(type, choices) })}
         />
       ) : (
         <p className="rule-hint">{t`Een actie die deze versie van Brievie niet kent. Die blijft zoals hij is.`}</p>
       )}
-      {known && row.type !== MAKE_PRIVATE ? (
+      {known && row.type === SEND_TO ? (
+        <SelectField
+          label={t`Koppeling`}
+          value={row.id}
+          options={integrationOptions(choices, row.id)}
+          describedBy={hint}
+          onChange={(id) => onChange({ ...row, id })}
+        />
+      ) : null}
+      {known && row.type !== MAKE_PRIVATE && row.type !== SEND_TO ? (
         <SelectField
           label={isLabel ? t`Label` : t`Persoon`}
           value={row.id}
@@ -440,7 +494,12 @@ function RuleForm({
       ? rule.actions.map((action) => ({
           key: newKey(),
           type: action.type,
-          id: (action.type === "add_label" ? action.label_id : action.person_id) ?? "",
+          id:
+            (action.type === "add_label"
+              ? action.label_id
+              : action.type === SEND_TO
+                ? action.integration_id
+                : action.person_id) ?? "",
           raw: KNOWN_ACTIONS.includes(action.type) ? undefined : action,
         }))
       : (start?.actions ?? [{ key: newKey(), ...newAction(choices) }]),
@@ -475,6 +534,8 @@ function RuleForm({
         if (action.raw) return action.raw;
         if (action.type === MAKE_PRIVATE)
           return { type: action.type, label_id: null, person_id: null };
+        if (action.type === SEND_TO)
+          return { type: action.type, label_id: null, person_id: null, integration_id: action.id };
         return action.type === "add_label"
           ? { type: action.type, label_id: action.id }
           : { type: action.type, person_id: action.id };
@@ -485,10 +546,12 @@ function RuleForm({
   const [blocked, setBlocked] = useState<string | null>(null);
   // A rule that only proposes cannot make a letter private (the server refuses it too).
   const privateNeedsAuto = mode !== "auto" && actions.some((row) => row.type === MAKE_PRIVATE);
+  // Sending, too, happens only on a rule that applies itself (the server refuses it too).
+  const sendNeedsAuto = mode !== "auto" && actions.some((row) => row.type === SEND_TO);
 
   /** Whether the form can go to the server; else why not, as a sentence. */
   function check(): boolean {
-    if (privateNeedsAuto) return false;
+    if (privateNeedsAuto || sendNeedsAuto) return false;
     const empty =
       conditions.some(
         (row) =>
@@ -746,6 +809,16 @@ function RuleForm({
           {t`Privé maken kan alleen in een regel die automatisch werkt. Zet Automatisch toepassen aan, of haal de actie weg.`}
         </MessageBar>
       ) : null}
+      {sendNeedsAuto ? (
+        <MessageBar intent="error" role="alert">
+          {t`Versturen kan alleen in een regel die automatisch werkt. Zet Automatisch toepassen aan, of haal de actie weg.`}
+        </MessageBar>
+      ) : null}
+      {actions.some((row) => row.type === SEND_TO) ? (
+        <MessageBar intent="info">
+          {t`Brievie verstuurt een brief pas als iemand hem heeft bevestigd, of als je de regel zelf op bestaande post toepast. Een privébrief en een brief die de AI zelf bevestigde, gaan nooit weg.`}
+        </MessageBar>
+      ) : null}
       {blocked ? (
         <MessageBar intent="error" role="alert">
           {blocked}
@@ -861,6 +934,8 @@ function RuleEditorPage({
   const rules = useQuery({ ...rulesQuery(workspace.id), enabled: canEdit });
   const labels = useQuery({ ...labelsQuery(workspace.id), enabled: canEdit });
   const persons = useQuery({ ...personsQuery(workspace.id), enabled: canEdit });
+  // Koppelingen for "Versturen naar"; without them (or on an error) the action is not offered.
+  const integrations = useQuery({ ...integrationsQuery(workspace.id), enabled: canEdit });
   const fromTemplate = !ruleId && templateKey !== undefined;
   const templates = useQuery({
     ...ruleTemplatesQuery(workspace.id),
@@ -870,7 +945,12 @@ function RuleEditorPage({
   const template = fromTemplate
     ? (templates.data?.find((candidate) => candidate.key === templateKey) ?? null)
     : null;
-  const ready = rules.data && labels.data && persons.data && (!fromTemplate || templates.data);
+  const ready =
+    rules.data &&
+    labels.data &&
+    persons.data &&
+    (integrations.data || integrations.isError) &&
+    (!fromTemplate || templates.data);
 
   return (
     <Shell workspace={workspace}>
@@ -906,6 +986,7 @@ function RuleEditorPage({
             labels: labels.data ?? [],
             persons: (persons.data ?? []).filter((person) => !person.archived),
             everyone: persons.data ?? [],
+            integrations: integrations.data ?? [],
           }}
         />
       ) : null}

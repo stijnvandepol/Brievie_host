@@ -126,6 +126,13 @@ function sentence(
       const reason = event.note ?? "";
       return t`${who} opende deze brief met noodtoegang: ${reason}`;
     }
+    // Sent to a Koppeling (export-integration S 8.1): its name, never its address.
+    case "sent_to": {
+      const target = event.note ?? "";
+      return event.origin === "rule" && ruleName
+        ? t`Regel ${ruleName} stuurde deze brief naar ${target}`
+        : t`${who} stuurde deze brief naar ${target}`;
+    }
     case "private_skipped":
       return event.note
         ? event.note

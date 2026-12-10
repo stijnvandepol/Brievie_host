@@ -28,6 +28,10 @@ msgstr "(verwijderd)"
 msgid "(voorstel)"
 msgstr "(voorstel)"
 
+#: src/routes/rule-editor.tsx
+msgid "(werkt niet)"
+msgstr "(werkt niet)"
+
 #. placeholder {0}: data.length
 #: src/components/device-table.tsx
 msgid "{0, plural, one {# apparaat} other {# apparaten}}"
@@ -287,6 +291,10 @@ msgstr "{total, plural, one {# document} other {# documenten}}"
 msgid "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
 msgstr "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
 
+#: src/routes/integrations.tsx
+msgid "{waiting, plural, one {# brief wacht} other {# brieven wachten}}"
+msgstr "{waiting, plural, one {# brief wacht} other {# brieven wachten}}"
+
 #: src/components/page.tsx
 msgid "{waiting, plural, one {# brief} other {# brieven}}"
 msgstr "{waiting, plural, one {# brief} other {# brieven}}"
@@ -374,6 +382,10 @@ msgstr "{who} rondde een taak af"
 #: src/components/document-history.tsx
 msgid "{who} rondde een taak af (uit de dubbele brief)"
 msgstr "{who} rondde een taak af (uit de dubbele brief)"
+
+#: src/components/document-history.tsx
+msgid "{who} stuurde deze brief naar {target}"
+msgstr "{who} stuurde deze brief naar {target}"
 
 #: src/components/document-history.tsx
 msgid "{who} voegde dit document toe aan het archief"
@@ -558,6 +570,7 @@ msgid "Acties"
 msgstr "Acties"
 
 #: src/components/audit-table.tsx
+#: src/routes/integrations.tsx
 #: src/routes/sessions.tsx
 msgid "Adres"
 msgstr "Adres"
@@ -743,6 +756,7 @@ msgid "Alle werkruimtes"
 msgstr "Alle werkruimtes"
 
 #: src/routes/ai.tsx
+#: src/routes/integrations.tsx
 #: src/routes/scan-folder.tsx
 msgid "Alleen de beheerder van deze werkruimte kan dit veranderen."
 msgstr "Alleen de beheerder van deze werkruimte kan dit veranderen."
@@ -869,6 +883,7 @@ msgstr "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
 #: src/routes/ai.tsx
 #: src/routes/automations.tsx
 #: src/routes/departments.tsx
+#: src/routes/integrations.tsx
 #: src/routes/labels.tsx
 #: src/routes/scan-folder.tsx
 #: src/routes/security.tsx
@@ -1419,6 +1434,10 @@ msgstr "Brievie kon de scanmap de laatste keer niet helemaal lezen. Er komen nu 
 msgid "Brievie kon deze brief niet goed lezen. Controleer hem in de app."
 msgstr "Brievie kon deze brief niet goed lezen. Controleer hem in de app."
 
+#: src/routes/integrations.tsx
+msgid "Brievie kon niet nagaan of het adres naar Brievie zelf wijst. Daarom is niets verstuurd. Vraag de serverbeheerder om het logboek van de dienst courier."
+msgstr "Brievie kon niet nagaan of het adres naar Brievie zelf wijst. Daarom is niets verstuurd. Vraag de serverbeheerder om het logboek van de dienst courier."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie leest de map {quoted} niet. Koppel hem aan een persoon of afdeling, of haal de bestanden eruit."
 msgstr "Brievie leest de map {quoted} niet. Koppel hem aan een persoon of afdeling, of haal de bestanden eruit."
@@ -1442,6 +1461,18 @@ msgstr "Brievie start zelf geen tunnel. Je zet zelf een tunnel (zoals Cloudflare
 #: src/routes/visibility.tsx
 msgid "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
 msgstr "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
+
+#: src/routes/integrations.tsx
+msgid "Brievie stuurt een test. Kijk zo meteen hier of hij lukte."
+msgstr "Brievie stuurt een test. Kijk zo meteen hier of hij lukte."
+
+#: src/routes/integrations.tsx
+msgid "Brievie stuurt niets meer naar dit adres, ook niet wat nog wacht. Regels die naar deze koppeling sturen, doen dat niet meer."
+msgstr "Brievie stuurt niets meer naar dit adres, ook niet wat nog wacht. Regels die naar deze koppeling sturen, doen dat niet meer."
+
+#: src/routes/rule-editor.tsx
+msgid "Brievie verstuurt een brief pas als iemand hem heeft bevestigd, of als je de regel zelf op bestaande post toepast. Een privébrief en een brief die de AI zelf bevestigde, gaan nooit weg."
+msgstr "Brievie verstuurt een brief pas als iemand hem heeft bevestigd, of als je de regel zelf op bestaande post toepast. Een privébrief en een brief die de AI zelf bevestigde, gaan nooit weg."
 
 #: src/routes/scan-folder.tsx
 msgid "Brievie vindt de map nog niet en kan hem ook niet maken. Controleer de rechten op de scanmap van de server."
@@ -1711,6 +1742,10 @@ msgstr "De instellingen voor de back-up spreken elkaar tegen: je kunt een map ó
 msgid "De klok van de server loopt niet gelijk. Inloggen met een code kan dan mislukken."
 msgstr "De klok van de server loopt niet gelijk. Inloggen met een code kan dan mislukken."
 
+#: src/routes/integrations.tsx
+msgid "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
+msgstr "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
+
 #: src/routes/backup.tsx
 msgid "De laatste gelukte back-up is meer dan anderhalve dag oud. Kijk hieronder wat er misging."
 msgstr "De laatste gelukte back-up is meer dan anderhalve dag oud. Kijk hieronder wat er misging."
@@ -1885,6 +1920,10 @@ msgstr "Deze code is verlopen."
 #: src/routes/duplicate.tsx
 msgid "Deze dubbele brieven zijn er niet (meer)."
 msgstr "Deze dubbele brieven zijn er niet (meer)."
+
+#: src/routes/integrations.tsx
+msgid "Deze koppeling is gestopt omdat wie hem maakte geen beheerder meer is. Geef opnieuw akkoord om hem weer te laten werken."
+msgstr "Deze koppeling is gestopt omdat wie hem maakte geen beheerder meer is. Geef opnieuw akkoord om hem weer te laten werken."
 
 #: src/components/invite-dialog.tsx
 msgid "Deze link werkt alleen op je thuisnetwerk."
@@ -2095,6 +2134,10 @@ msgstr "Een regel zet labels of een naam op nieuwe post. De regels draaien van b
 msgid "een van"
 msgstr "een van"
 
+#: src/routes/integrations.tsx
+msgid "Een webhook krijgt een bericht als een regel dat zegt, bijvoorbeeld om een ticket te maken. In het bericht staan alleen nummers en een link naar de brief."
+msgstr "Een webhook krijgt een bericht als een regel dat zegt, bijvoorbeeld om een ticket te maken. In het bericht staan alleen nummers en een link naar de brief."
+
 #: src/routes/workspaces.tsx
 msgid "Een werkruimte heeft eigen post en eigen leden, bijvoorbeeld Thuis of je bedrijf. Kies welke je wilt openen."
 msgstr "Een werkruimte heeft eigen post en eigen leden, bijvoorbeeld Thuis of je bedrijf. Kies welke je wilt openen."
@@ -2163,6 +2206,10 @@ msgstr "Er is een eigen tunnel of reverse proxy ingesteld, maar geen BRIEVIE_PUB
 msgid "Er is geen post van {name} die je nog niet kon zien."
 msgstr "Er is geen post van {name} die je nog niet kon zien."
 
+#: src/routes/integrations.tsx
+msgid "Er is geen toestemming meer voor dit adres."
+msgstr "Er is geen toestemming meer voor dit adres."
+
 #: src/api/client.ts
 msgid "Er is iets misgegaan. Probeer het later opnieuw."
 msgstr "Er is iets misgegaan. Probeer het later opnieuw."
@@ -2211,6 +2258,10 @@ msgstr "Er ligt niets op te pakken."
 msgid "Er loopt een back-up. Dit scherm ververst zichzelf."
 msgstr "Er loopt een back-up. Dit scherm ververst zichzelf."
 
+#: src/routes/integrations.tsx
+msgid "Er wachten te veel brieven. Brievie stuurt nieuwe pas als de rij korter is."
+msgstr "Er wachten te veel brieven. Brievie stuurt nieuwe pas als de rij korter is."
+
 #: src/components/export-panel.tsx
 msgid "Er was niet genoeg ruimte op de server voor deze export. Vraag de serverbeheerder."
 msgstr "Er was niet genoeg ruimte op de server voor deze export. Vraag de serverbeheerder."
@@ -2218,6 +2269,10 @@ msgstr "Er was niet genoeg ruimte op de server voor deze export. Vraag de server
 #: src/components/device-table.tsx
 msgid "Er zijn nog geen apparaten gekoppeld."
 msgstr "Er zijn nog geen apparaten gekoppeld."
+
+#: src/routes/integrations.tsx
+msgid "Er zijn nog geen koppelingen."
+msgstr "Er zijn nog geen koppelingen."
 
 #: src/components/ui.tsx
 msgid "Even laden..."
@@ -2369,6 +2424,10 @@ msgstr "Geen PDF, JPG of PNG"
 msgid "Geen serverbeheerder meer"
 msgstr "Geen serverbeheerder meer"
 
+#: src/routes/integrations.tsx
+msgid "Geen toestemming"
+msgstr "Geen toestemming"
+
 #: src/routes/document.tsx
 msgid "Gegevens"
 msgstr "Gegevens"
@@ -2384,6 +2443,14 @@ msgstr "Gegevens van {name}"
 #: src/components/document-details-form.tsx
 msgid "Gegevens van het document"
 msgstr "Gegevens van het document"
+
+#: src/routes/integrations.tsx
+msgid "Geheim"
+msgstr "Geheim"
+
+#: src/routes/integrations.tsx
+msgid "Geheim van de webhook"
+msgstr "Geheim van de webhook"
 
 #: src/components/one-time-link.tsx
 #: src/routes/pair-app.tsx
@@ -2445,6 +2512,10 @@ msgstr "Geschiedenis"
 #: src/routes/sessions.tsx
 msgid "Gestart"
 msgstr "Gestart"
+
+#: src/routes/integrations.tsx
+msgid "Gestopt"
+msgstr "Gestopt"
 
 #: src/components/notice-bar.tsx
 msgid "Gezien"
@@ -2576,13 +2647,57 @@ msgstr "Herstellink maken voor {name}?"
 msgid "Herstellink voor {name}"
 msgstr "Herstellink voor {name}"
 
+#: src/routes/integrations.tsx
+msgid "Het adres gaf een fout."
+msgstr "Het adres gaf een fout."
+
+#: src/routes/integrations.tsx
+msgid "Het adres gaf niet op tijd antwoord."
+msgstr "Het adres gaf niet op tijd antwoord."
+
+#: src/routes/integrations.tsx
+msgid "Het adres is niet te bereiken."
+msgstr "Het adres is niet te bereiken."
+
+#: src/routes/integrations.tsx
+msgid "Het adres nam het bericht niet aan."
+msgstr "Het adres nam het bericht niet aan."
+
+#: src/routes/integrations.tsx
+msgid "Het adres stuurt door naar een ander adres. Brievie volgt dat niet."
+msgstr "Het adres stuurt door naar een ander adres. Brievie volgt dat niet."
+
 #: src/routes/server-external-access.tsx
 msgid "Het adres van je eigen reverse proxy vind je zonder de webinterface open te zetten: stuur één verzoek via de proxy (bijvoorbeeld de app of /api/v1/health) en open deze pagina thuis. Bij Eigen tunnel of reverse proxy staat dan het adres waar het vandaan kwam. Nooit het adres van Docker zelf."
 msgstr "Het adres van je eigen reverse proxy vind je zonder de webinterface open te zetten: stuur één verzoek via de proxy (bijvoorbeeld de app of /api/v1/health) en open deze pagina thuis. Bij Eigen tunnel of reverse proxy staat dan het adres waar het vandaan kwam. Nooit het adres van Docker zelf."
 
+#: src/routes/integrations.tsx
+msgid "Het adres vraagt om rustiger te sturen."
+msgstr "Het adres vraagt om rustiger te sturen."
+
+#: src/routes/integrations.tsx
+msgid "Het adres weigert Brievie. Controleer het geheim of de toegang."
+msgstr "Het adres weigert Brievie. Controleer het geheim of de toegang."
+
+#: src/routes/integrations.tsx
+msgid "Het adres wijst naar een plek die Brievie niet mag gebruiken."
+msgstr "Het adres wijst naar een plek die Brievie niet mag gebruiken."
+
+#: src/routes/integrations.tsx
+msgid "Het bericht is te groot voor het adres."
+msgstr "Het bericht is te groot voor het adres."
+
+#: src/routes/integrations.tsx
+msgid "Het certificaat van het adres klopt niet."
+msgstr "Het certificaat van het adres klopt niet."
+
 #: src/routes/document.tsx
 msgid "Het document gaat naar de prullenbak. Daar blijft het 30 dagen. Zo lang kun je het terugzetten. Daarna wordt het voorgoed gewist."
 msgstr "Het document gaat naar de prullenbak. Daar blijft het 30 dagen. Zo lang kun je het terugzetten. Daarna wordt het voorgoed gewist."
+
+#: src/routes/integrations.tsx
+msgid "Het geheim ontbreekt. Maak een nieuw geheim."
+msgstr "Het geheim ontbreekt. Maak een nieuw geheim."
 
 #: src/routes/recovery-sheet.tsx
 msgid "Het herstelblad is gedownload."
@@ -2704,6 +2819,10 @@ msgstr "Ik doe dit"
 #: src/routes/tasks.tsx
 msgid "Ik doe dit: {description}"
 msgstr "Ik doe dit: {description}"
+
+#: src/routes/integrations.tsx
+msgid "Ik ga akkoord"
+msgstr "Ik ga akkoord"
 
 #: src/routes/invitation.tsx
 msgid "Ik heb al een account"
@@ -3088,6 +3207,10 @@ msgstr "Je wordt lid: je kunt post scannen, controleren en ordenen."
 msgid "Je ziet de link maar één keer. Geldig tot {expires}."
 msgstr "Je ziet de link maar één keer. Geldig tot {expires}."
 
+#: src/routes/integrations.tsx
+msgid "Je ziet dit geheim maar één keer. Zet het nu in je ontvanger."
+msgstr "Je ziet dit geheim maar één keer. Zet het nu in je ontvanger."
+
 #: src/components/document-history.tsx
 #: src/components/share-dialog.tsx
 msgid "Jij"
@@ -3163,6 +3286,10 @@ msgid "Kies een aantal dagen van 1 tot {most}."
 msgstr "Kies een aantal dagen van 1 tot {most}."
 
 #: src/routes/rule-editor.tsx
+msgid "Kies een koppeling"
+msgstr "Kies een koppeling"
+
+#: src/routes/rule-editor.tsx
 msgid "Kies een label"
 msgstr "Kies een label"
 
@@ -3193,6 +3320,7 @@ msgstr "Kies minstens 12 tekens."
 #: src/components/invite-dialog.tsx
 #: src/components/reset-link-dialog.tsx
 #: src/routes/departments.tsx
+#: src/routes/integrations.tsx
 msgid "Klaar"
 msgstr "Klaar"
 
@@ -3207,6 +3335,10 @@ msgstr "Kleine letters, cijfers en streepjes. Je scanner zet de brieven in deze 
 #: src/routes/labels.tsx
 msgid "Kleur"
 msgstr "Kleur"
+
+#: src/routes/integrations.tsx
+msgid "Kopieer"
+msgstr "Kopieer"
 
 #: src/routes/pair-app.tsx
 msgid "Kopieer koppelgegevens"
@@ -3248,6 +3380,32 @@ msgstr "Koppelen"
 msgid "Koppelgegevens"
 msgstr "Koppelgegevens"
 
+#: src/components/audit-codes.ts
+#: src/routes/rule-editor.tsx
+msgid "Koppeling"
+msgstr "Koppeling"
+
+#: src/routes/integrations.tsx
+msgid "Koppeling {name} verwijderen?"
+msgstr "Koppeling {name} verwijderen?"
+
+#: src/components/audit-codes.ts
+msgid "Koppeling gewijzigd"
+msgstr "Koppeling gewijzigd"
+
+#: src/components/audit-codes.ts
+msgid "Koppeling toegevoegd"
+msgstr "Koppeling toegevoegd"
+
+#: src/components/audit-codes.ts
+msgid "Koppeling verwijderd"
+msgstr "Koppeling verwijderd"
+
+#: src/routes/integrations.tsx
+#: src/routes/settings.tsx
+msgid "Koppelingen"
+msgstr "Koppelingen"
+
 #: src/components/page.tsx
 msgid "Kruimelpad"
 msgstr "Kruimelpad"
@@ -3255,6 +3413,11 @@ msgstr "Kruimelpad"
 #: src/components/person-actions.tsx
 msgid "Laat de post beheren door"
 msgstr "Laat de post beheren door"
+
+#: src/routes/integrations.tsx
+#: src/routes/settings.tsx
+msgid "Laat een regel brieven doorgeven aan een ander systeem, zoals een ticketsysteem."
+msgstr "Laat een regel brieven doorgeven aan een ander systeem, zoals een ticketsysteem."
 
 #: src/routes/settings.tsx
 msgid "Laat een scanner brieven in een map op je NAS zetten; Brievie haalt ze op."
@@ -3290,6 +3453,10 @@ msgstr "Laatst ingelogd"
 msgid "Laatst ingelogd op {0}"
 msgstr "Laatst ingelogd op {0}"
 
+#: src/routes/integrations.tsx
+msgid "Laatst verstuurd: {sent}"
+msgstr "Laatst verstuurd: {sent}"
+
 #: src/routes/backup.tsx
 msgid "Laatste back-up"
 msgstr "Laatste back-up"
@@ -3297,6 +3464,10 @@ msgstr "Laatste back-up"
 #: src/routes/backup.tsx
 msgid "Laatste controle"
 msgstr "Laatste controle"
+
+#: src/routes/integrations.tsx
+msgid "Laatste fout ({failed}):"
+msgstr "Laatste fout ({failed}):"
 
 #: src/routes/backup.tsx
 msgid "Laatste gelukte back-up"
@@ -3635,6 +3806,7 @@ msgstr "Na vijf mislukte pogingen is inloggen tijdelijk geblokkeerd."
 #: src/components/person-dialog.tsx
 #: src/components/person-picker.tsx
 #: src/routes/departments.tsx
+#: src/routes/integrations.tsx
 #: src/routes/invitation.tsx
 #: src/routes/labels.tsx
 #: src/routes/people.tsx
@@ -3793,6 +3965,14 @@ msgstr "Nieuw"
 #: src/routes/invitation.tsx
 msgid "Nieuw account"
 msgstr "Nieuw account"
+
+#: src/routes/integrations.tsx
+msgid "Nieuw geheim"
+msgstr "Nieuw geheim"
+
+#: src/routes/integrations.tsx
+msgid "Nieuw geheim: {name}"
+msgstr "Nieuw geheim: {name}"
 
 #: src/routes/password-reset.tsx
 #: src/routes/password.tsx
@@ -4171,6 +4351,7 @@ msgstr "Opnieuw versturen: {name}"
 #: src/routes/ai.tsx
 #: src/routes/departments.tsx
 #: src/routes/document.tsx
+#: src/routes/integrations.tsx
 #: src/routes/labels.tsx
 #: src/routes/rule-editor.tsx
 #: src/routes/scan-folder.tsx
@@ -4395,6 +4576,10 @@ msgstr "Regel"
 #: src/components/document-history.tsx
 msgid "Regel {ruleName}"
 msgstr "Regel {ruleName}"
+
+#: src/components/document-history.tsx
+msgid "Regel {ruleName} stuurde deze brief naar {target}"
+msgstr "Regel {ruleName} stuurde deze brief naar {target}"
 
 #: src/components/audit-codes.ts
 msgid "Regel gemaakt"
@@ -4743,9 +4928,25 @@ msgstr "Terugzetten: {0}"
 msgid "Terugzetten: {name}"
 msgstr "Terugzetten: {name}"
 
+#: src/routes/integrations.tsx
+msgid "Test"
+msgstr "Test"
+
+#: src/routes/integrations.tsx
+msgid "Test gelukt: {tested}"
+msgstr "Test gelukt: {tested}"
+
+#: src/routes/integrations.tsx
+msgid "Test mislukt:"
+msgstr "Test mislukt:"
+
 #: src/routes/rule-editor.tsx
 msgid "Test op bestaande post"
 msgstr "Test op bestaande post"
+
+#: src/routes/integrations.tsx
+msgid "Test: {name}"
+msgstr "Test: {name}"
 
 #: src/components/rule-templates.tsx
 #: src/components/workspace-labels.ts
@@ -4807,6 +5008,10 @@ msgstr "Toepassen op bestaande post"
 #: src/routes/rule-editor.tsx
 msgid "Toepassen op bestaande post?"
 msgstr "Toepassen op bestaande post?"
+
+#: src/components/audit-codes.ts
+msgid "Toestemming voor koppeling gegeven"
+msgstr "Toestemming voor koppeling gegeven"
 
 #: src/components/suggestion-list.tsx
 #: src/components/upload-documents.tsx
@@ -5098,6 +5303,7 @@ msgstr "Verdeelt post gewijzigd"
 msgid "Verdeelt post: {0}"
 msgstr "Verdeelt post: {0}"
 
+#: src/routes/integrations.tsx
 #: src/routes/security.tsx
 #: src/routes/visibility.tsx
 msgid "Verder"
@@ -5135,6 +5341,22 @@ msgstr "Verschilt"
 msgid "Verschilt misschien (slecht leesbaar)"
 msgstr "Verschilt misschien (slecht leesbaar)"
 
+#: src/routes/rule-editor.tsx
+msgid "Versturen kan alleen in een regel die automatisch werkt. Zet Automatisch toepassen aan, of haal de actie weg."
+msgstr "Versturen kan alleen in een regel die automatisch werkt. Zet Automatisch toepassen aan, of haal de actie weg."
+
+#: src/routes/integrations.tsx
+msgid "Versturen lukte niet."
+msgstr "Versturen lukte niet."
+
+#: src/routes/rule-editor.tsx
+msgid "Versturen naar"
+msgstr "Versturen naar"
+
+#: src/routes/integrations.tsx
+msgid "Versturen naar {host}?"
+msgstr "Versturen naar {host}?"
+
 #: src/routes/server-external-access.tsx
 msgid "Vertrouwde adressen"
 msgstr "Vertrouwde adressen"
@@ -5162,6 +5384,7 @@ msgstr "Verwijderd op {when} door {who}"
 #: src/routes/automations.tsx
 #: src/routes/departments.tsx
 #: src/routes/document.tsx
+#: src/routes/integrations.tsx
 #: src/routes/labels.tsx
 #: src/routes/people-detail.tsx
 #: src/routes/rule-editor.tsx
@@ -5174,6 +5397,7 @@ msgid "Verwijderen: {0}"
 msgstr "Verwijderen: {0}"
 
 #: src/routes/automations.tsx
+#: src/routes/integrations.tsx
 #: src/routes/labels.tsx
 #: src/routes/people-detail.tsx
 msgid "Verwijderen: {name}"
@@ -5426,6 +5650,10 @@ msgstr "We kunnen de server niet bereiken. Controleer je verbinding en probeer h
 msgid "We kunnen deze persoon niet vinden."
 msgstr "We kunnen deze persoon niet vinden."
 
+#: src/routes/integrations.tsx
+msgid "Webhook toevoegen"
+msgstr "Webhook toevoegen"
+
 #: src/routes/server-external-access.tsx
 msgid "Webinterface via het publieke adres"
 msgstr "Webinterface via het publieke adres"
@@ -5508,6 +5736,14 @@ msgstr "Werkruimte: {0}. Kies een andere werkruimte"
 #: src/routes/workspaces.tsx
 msgid "Werkruimtes"
 msgstr "Werkruimtes"
+
+#: src/routes/integrations.tsx
+msgid "Werkt"
+msgstr "Werkt"
+
+#: src/routes/integrations.tsx
+msgid "Werkt niet"
+msgstr "Werkt niet"
 
 #: src/components/audit-table.tsx
 msgid "Wie"
@@ -5778,6 +6014,10 @@ msgstr "Zoekresultaten"
 #: src/task-time.ts
 msgid "Zonder datum"
 msgstr "Zonder datum"
+
+#: src/routes/integrations.tsx
+msgid "Zonder https, alleen in mijn eigen netwerk"
+msgstr "Zonder https, alleen in mijn eigen netwerk"
 
 #: src/routes/inbox.tsx
 #: src/task-time.ts
