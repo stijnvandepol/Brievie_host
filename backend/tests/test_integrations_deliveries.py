@@ -7,7 +7,7 @@ from datetime import timedelta
 from uuid import UUID
 
 import pytest
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.utils import timezone
 from procrastinate.contrib.django.models import ProcrastinateJob
 
@@ -400,3 +400,138 @@ def test_the_sweep_removes_what_finished_thirty_days_ago(world: Home, hook: Inte
     with workspace_context(world.workspace.id, actor=SYSTEM):
         left = set(OutboundDelivery.objects.values_list("id", flat=True))
     assert left == {recent.id, waiting.id}
+
+
+# --- an attempt is counted before the call (review of PR #127, I1) ---------------------------
+
+
+def test_an_attempt_is_counted_and_marked_before_the_call(world: Home, hook: Integration) -> None:
+    queued = queue(world, hook, letter(world.workspace), by=world.bob.id)
+    seen: list[tuple[int, bool]] = []
+
+    def sender(prepared: Prepared) -> Outcome:
+        row = delivery(world.workspace, queued.id)
+        seen.append((row.attempts, row.started_at is not None))
+        return Outcome()
+
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(sender)) == "sent"
+    assert seen == [(1, True)]
+    row = delivery(world.workspace, queued.id)
+    assert (row.attempts, row.started_at) == (1, None)
+
+
+def test_a_process_killed_during_the_call_has_used_its_attempt(
+    world: Home, hook: Integration
+) -> None:
+    queued = queue(world, hook, letter(world.workspace), by=world.bob.id)
+
+    def killed(prepared: Prepared) -> Outcome:
+        raise SystemExit(137)  # what a kill looks like from here: nothing after it runs
+
+    with pytest.raises(SystemExit):
+        run_delivery(world.workspace.id, queued.id, senders=senders(killed))
+    row = delivery(world.workspace, queued.id)
+    assert (row.state, row.attempts) == ("waiting", 1)
+    assert row.started_at is not None
+    # The stalled job given back: no second call now, the attempt is recorded as interrupted
+    # and the next one waits its turn.
+    before = timezone.now()
+    sender = Recorder()
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(sender)) == ""
+    assert sender.calls == []
+    row = delivery(world.workspace, queued.id)
+    assert (row.state, row.attempts, row.failure_code) == ("waiting", 1, "interrupted")
+    assert row.started_at is None
+    assert row.next_attempt_at is not None
+    assert row.next_attempt_at - before >= timedelta(minutes=1)
+    assert ProcrastinateJob.objects.filter(
+        args__delivery_id=str(queued.id), scheduled_at__isnull=False
+    ).exists()
+
+
+def test_a_delivery_killed_every_time_gives_up_after_seven_attempts(
+    world: Home, hook: Integration
+) -> None:
+    queued = queue(world, hook, letter(world.workspace), by=world.bob.id)
+    calls = 0
+    # Each kill is found by the next job (recorded, not called), then the due job calls again.
+    for _ in range(20):
+        if deliveries.prepare(world.workspace.id, queued.id, senders=senders(Recorder())):
+            calls += 1  # marked started; the process dies before `finish`
+        with workspace_context(world.workspace.id, actor=SYSTEM):
+            OutboundDelivery.objects.filter(id=queued.id, state="waiting").update(
+                next_attempt_at=timezone.now() - timedelta(seconds=1)
+            )
+    row = delivery(world.workspace, queued.id)
+    assert calls == 7
+    assert (row.state, row.attempts, row.failure_code) == ("gave_up", 7, "interrupted")
+
+
+# --- one waiting delivery per letter and way out (review of PR #127, I2) --------------------
+
+
+def test_the_database_holds_one_waiting_delivery_per_letter_and_way_out(
+    world: Home, hook: Integration
+) -> None:
+    document = letter(world.workspace)
+    queue(world, hook, document, by=world.bob.id)
+    with (
+        workspace_context(world.workspace.id, actor=SYSTEM),
+        pytest.raises(IntegrityError),
+        transaction.atomic(),
+    ):
+        OutboundDelivery.objects.create(
+            workspace_id=world.workspace.id,
+            integration=hook,
+            document=document,
+            kind=hook.kind,
+        )
+
+
+def test_send_again_while_one_waits_queues_nothing(world: Home, hook: Integration) -> None:
+    document = letter(world.workspace)
+    queue(world, hook, document, by=world.bob.id)
+    with workspace_context(world.workspace.id, actor=world.bob.id):
+        again = deliveries.queue_delivery(
+            workspace_id=world.workspace.id,
+            document_id=document.id,
+            kind=hook.kind,
+            integration_id=hook.id,
+            started_by=world.bob.id,
+            automatic=False,
+            again=True,
+        )
+    assert again is None
+    assert ProcrastinateJob.objects.filter(task_name="deliver").count() == 1
+
+
+# --- the autopilot's letters never go by a rule (S 5.6; review of PR #127, I3) ------------
+
+
+def test_a_rule_never_sends_a_letter_the_autopilot_confirmed(
+    world: Home, hook: Integration
+) -> None:
+    document = letter(world.workspace)
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        Document.objects.filter(id=document.id).update(confirmed_by_ai=True)
+    assert skipped(world, queue(world, hook, document, by=None)) == "no_longer_allowed"
+    # A member's own act (the button, a manual rule run) still sends it.
+    by_hand = queue(world, hook, document, by=world.bob.id)
+    assert run_delivery(world.workspace.id, by_hand.id, senders=senders(Recorder())) == "sent"
+
+
+# --- a secret that no longer opens (review of PR #127, M1) -----------------------------------
+
+
+def test_a_secret_that_no_longer_opens_sends_nothing(world: Home, hook: Integration) -> None:
+    queued = queue(world, hook, letter(world.workspace), by=world.bob.id)
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        Integration.objects.filter(id=hook.id).update(sealed_secret=b"not-a-sealed-secret")
+    sender = Recorder()
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(sender)) == ""
+    assert sender.calls == []
+    row = delivery(world.workspace, queued.id)
+    assert (row.state, row.failure_code, row.attempts) == ("gave_up", "secret_missing", 0)
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        broken = Integration.objects.get(id=hook.id)
+    assert (broken.state, broken.failure_code) == ("broken", "secret_missing")

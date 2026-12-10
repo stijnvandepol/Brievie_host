@@ -3,6 +3,7 @@ and the pinned client's refusals that need no network. The pinned transport itse
 the name checked, no redirect, the read cap, the deadline) is proven by the CI job
 `outbound-pin` (.github/scripts/outbound-pin.py)."""
 
+import logging
 import time
 
 import httpcore
@@ -332,3 +333,17 @@ def test_judge_address_table() -> None:
     )
     assert (verdict.allowed, verdict.address) == (True, "93.184.215.14")
     assert next(answers) == ["127.0.0.1"]  # the second answer was never asked for
+
+
+def test_unknown_own_addresses_refuse_every_call_loudly(
+    monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Review of PR #127, M2: fail closed, with a code of its own and an error line."""
+    monkeypatch.setattr(
+        outbound, "judge", lambda url, **kwargs: outbound._refused(outbound.ADDRESSES_UNKNOWN)
+    )
+    with caplog.at_level(logging.ERROR):
+        answer = outbound.call("POST", "https://paperless.example.com/api/")
+    assert (answer.code, answer.status) == (outbound.ADDRESSES_UNKNOWN, 0)
+    assert "/proc/net" in caplog.text
+    assert "paperless.example.com" not in caplog.text

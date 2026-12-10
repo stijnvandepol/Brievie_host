@@ -1482,6 +1482,21 @@ else:
         if as_process(name, read) != 100 + errno.EACCES:
             problems.append(f"{name} is not refused the worker's file")
     os.unlink(NAME)
+
+
+# courier judges every outgoing address against the container's own (apps.common.outbound,
+# export-integration S 5.2): it reads them from /proc/net as its own uid, or refuses every call.
+from apps.installer.entry import own_addresses as read_own  # noqa: E402
+
+
+def own_addresses() -> int:
+    return 0 if read_own() else 1
+
+
+if as_process("courier", own_addresses) != 0:
+    problems.append("courier cannot read its own addresses from /proc/net")
+else:
+    print("courier reads its own addresses from /proc/net")
 if problems:
     print("\n".join(problems), file=sys.stderr)
     sys.exit(1)

@@ -24,6 +24,7 @@ Nothing here logs a URL, a header or a body.
 """
 
 import ipaddress
+import logging
 import re
 import socket
 import ssl
@@ -41,6 +42,8 @@ CALL_SECONDS: Final = 60.0
 # The most of an answer that is read; the rest is never received.
 READ_CAP: Final = 64 * 1024
 MAX_URL: Final = 2048
+
+logger = logging.getLogger(__name__)
 
 # Verdict codes. `address_invalid`: not a URL Brievie can call; `address_refused`: a URL
 # that may not be called (where it points, or http where only https may go);
@@ -62,6 +65,9 @@ TOO_LARGE: Final = "too_large"
 # Any other 4xx answer: the receiver refuses this request as it is (not in the spec's
 # list, which names no generic client error).
 REJECTED: Final = "rejected"
+# The container's own addresses could not be read (`/proc/net`), so no address can be
+# judged: every call is refused, with this code and an error line (never silently).
+ADDRESSES_UNKNOWN: Final = "own_addresses_unknown"
 
 # Private ranges a receiver may be on (Paperless on the NAS or LAN), CGNAT included
 # (100.64/10, Tailscale). Everything else that is not globally routable is refused.
@@ -461,7 +467,9 @@ def pinned_request(
     pinned = PinnedBackend(
         verdict.host, verdict.port, verdict.address, deadline=deadline, inner=backend
     )
-    sent: dict[str, str] = dict(headers or {})
+    # A caller's Host, Content-Length or Connection, in any case, never goes next to ours.
+    forced = {"host", "content-length", "connection"}
+    sent: dict[str, str] = {k: v for k, v in (headers or {}).items() if k.lower() not in forced}
     sent["Host"] = _host_header(verdict.host, verdict.port, verdict.scheme)
     if body or method.upper() in ("POST", "PUT", "PATCH"):
         sent["Content-Length"] = str(len(body))
@@ -558,7 +566,7 @@ def judge(
         return target
     addresses = own()
     if addresses is None:
-        return _refused("own_addresses_unknown")
+        return _refused(ADDRESSES_UNKNOWN)
     resolved = (
         [str(target.literal)] if target.literal is not None else resolver(target.host, target.port)
     )
@@ -582,6 +590,11 @@ def call(
 ) -> Answer:
     """Judge `url` and make one pinned request: the only way an integration calls out."""
     verdict = judge(url, allow_plain_http=allow_plain_http)
+    if verdict.reason == ADDRESSES_UNKNOWN:
+        logger.error(
+            "Outgoing call refused: this process cannot read its own addresses (/proc/net)."
+        )
+        return Answer(ADDRESSES_UNKNOWN)
     if not verdict.allowed:
         return Answer(UNREACHABLE if verdict.code == UNREACHABLE else REFUSED_ADDRESS)
     return pinned_request(verdict, method, url, headers=headers, body=body, ca_pem=ca_pem)

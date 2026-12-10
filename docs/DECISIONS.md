@@ -5012,11 +5012,39 @@ delivery tables, the `deliver` job skeleton and the `courier` process.
   private letter or an own document; a member's private letter goes only with the second
   sentence confirmed. An owner who is no longer an admin pauses the integration
   (`owner_not_admin`).
-- **Retries: six after the first attempt** (1, 5, 15, 60, 240 minutes, 12 hours), only for a
-  code that can heal (`unreachable`, `timeout`, `server_error`, `rate_limited`); the seventh
-  attempt is the last. The plan's "up to 6" is read as six retries. An automatic delivery that
-  meets 1000 waiting for its integration is recorded as `gave_up` with `queue_full` (visible
-  in the log of deliveries), not silently dropped. Finished rows go after 30 days.
+- **Retries, a ruling: seven attempts in all** (the first, then after 1, 5, 15, 60, 240
+  minutes and 12 hours), only for a code that can heal (`unreachable`, `timeout`,
+  `server_error`, `rate_limited`, `interrupted`, `own_addresses_unknown`). The spec's "6
+  attempts (1, 5, 15, 60, 240 min, then 12 h)" lists six delays; each delay is followed by an
+  attempt, so the six are retries after the first. An automatic delivery that meets 1000
+  waiting for its integration is recorded as `gave_up` with `queue_full` (visible in the log
+  of deliveries), not silently dropped. Finished rows go after 30 days.
+- **An attempt is counted before the call** (review of PR #127, I1). `prepare` counts it and
+  sets `started_at` in its own short transaction; `finish` clears it. A row still marked when
+  a job finds it again was interrupted (a stop with its 10 s `timeout-kill`, an OOM, a
+  restart): that attempt is recorded as `interrupted`, which heals, so the next one waits its
+  delay and the seven-attempt cap holds. The receiver may have the interrupted one; the
+  senders (slices 4, 5) carry the delivery id so it can drop a repeat.
+- **One waiting delivery per letter and way out** (review of PR #127, I2): a partial unique
+  index on (integration, document, kind) where `state = 'waiting'`, and `queue_delivery` takes
+  a transaction-level advisory lock on the same three before its check, so two queuings at
+  once (a rule run and the confirm trigger, a double click) make one row; the loser's
+  `IntegrityError` reads as "already queued". "Opnieuw sturen" adds a row only when none waits.
+- **A rule never sends what the autopilot confirmed** (S 5.6; review of PR #127, I3): the
+  job's last check skips (`no_longer_allowed`) a rule's delivery (`started_by` null) of a
+  letter with `confirmed_by_ai`. A member's button or manual rule run records the member and
+  still sends it.
+- **A stored secret that does not open stops the delivery** (`secret_missing`, the
+  integration marked `broken`); nothing goes with an empty secret.
+- **Own addresses unknown is loud.** When `/proc/net` cannot be read, every call is refused
+  with `own_addresses_unknown` (it heals: retried) and an error line without the address;
+  `one-check.sh stack` proves the courier uid can read them.
+- **Known limits, accepted for now** (review of PR #127): name resolution has no own timeout
+  (the resolver's retries come before the call's 60 s); the docker gateway and the NAS's LAN
+  address are private and so allowed, though they can reach Brievie's own published port
+  (senders fix the payload, admin only); failure codes tell an admin whether a host or port
+  answers (no bodies are ever shown); a change of `ca_pem` needs no new consent (to be audited
+  with the endpoints of Task 4).
 - **No transaction open during the call.** `run_delivery` reads in one short transaction,
   calls outside any, and writes the outcome in another; it raises when called inside an
   atomic block (a transactional test proves both).

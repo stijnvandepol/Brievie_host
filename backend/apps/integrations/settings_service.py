@@ -212,6 +212,14 @@ def pause(integration: Integration, code: str) -> None:
     integration.save(update_fields=["state", "failure_code", "updated_at"])
 
 
+def mark_broken(integration: Integration, code: str) -> None:
+    """The integration cannot work as it is (its secret no longer opens): the admin must look.
+    Needs a transaction and the row locked; the consent stays as it is."""
+    integration.state = Integration.State.BROKEN
+    integration.failure_code = code
+    integration.save(update_fields=["state", "failure_code", "updated_at"])
+
+
 def _record(
     row: Integration, target: outbound.Target, address: str, *, granted: bool, actor: Actor
 ) -> None:
@@ -249,6 +257,7 @@ __all__ = [
     "check_address",
     "configure",
     "consent_in_force",
+    "mark_broken",
     "mark_success",
     "open_secret",
     "pause",

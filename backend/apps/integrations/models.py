@@ -134,11 +134,23 @@ class OutboundDelivery(WorkspaceModel):
     )
     # The member read "Deze brief is privé" and still sent it (only their own button).
     private_confirmed = models.BooleanField(default=False)
+    # Set when an attempt is counted and about to call; cleared when its outcome is written.
+    # Still set when a job finds the row again: that attempt was interrupted.
+    started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
     same_workspace_fields = ("integration", "document")
 
     class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            # At most one waiting delivery per letter and way out (S 5.5); `queue_delivery`
+            # serialises the check for a sent one with an advisory lock.
+            models.UniqueConstraint(
+                fields=["integration", "document", "kind"],
+                condition=models.Q(state="waiting"),
+                name="integrations_delivery_one_waiting",
+            ),
+        ]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(
                 fields=["integration", "state"],

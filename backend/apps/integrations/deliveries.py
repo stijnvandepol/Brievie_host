@@ -8,7 +8,9 @@ change that rolled back. The job has three steps:
    asks: the consent in force, the letter still live and sendable, and the one the call
    runs as (the member who asked, or for a rule the integration's owner, still an
    administrator) still reading it, through `visibility.visible_documents`. What fails
-   becomes `skipped` there and then.
+   becomes `skipped` there and then. What passes is counted as an attempt and marked as
+   started (`started_at`) before the transaction ends, so a process killed during the call
+   has still used an attempt: the next job finds the mark and treats it as `interrupted`.
 2. The call, by the kind's sender (slices 4-6 register them in `SENDERS`), with **no
    transaction open** (`run_delivery` asserts it): an external call never holds a row lock
    or a connection's snapshot.
@@ -20,6 +22,7 @@ see the delivery (it follows its letter), so it could not be marked `skipped` as
 carry ids and codes only, never an address, a secret or a body.
 """
 
+import hashlib
 import logging
 from collections.abc import Callable, Mapping
 from dataclasses import dataclass, field
@@ -27,7 +30,7 @@ from datetime import datetime, timedelta
 from typing import Final
 from uuid import UUID
 
-from django.db import connection, transaction
+from django.db import IntegrityError, connection, transaction
 from django.db.models import Q
 from django.utils import timezone
 
@@ -50,16 +53,6 @@ RETRY_DELAYS: Final = (
     timedelta(minutes=240),
     timedelta(hours=12),
 )
-HEALABLE: Final = frozenset(
-    {outbound.UNREACHABLE, outbound.TIMEOUT, outbound.SERVER_ERROR, outbound.RATE_LIMITED}
-)
-# A manual run waits (its next batch later) at this many waiting deliveries for one
-# integration; an automatic delivery is refused at the second number (spec S 5.5).
-THROTTLE_AT: Final = 200
-QUEUE_FULL_AT: Final = 1000
-# Finished deliveries are removed after this long (the sweep).
-KEEP_FINISHED: Final = timedelta(days=30)
-
 # Codes of this module (besides the call's own, `apps.common.outbound`).
 NO_LONGER_ALLOWED: Final = "no_longer_allowed"
 INTEGRATION_PAUSED: Final = "integration_paused"
@@ -67,6 +60,29 @@ QUEUE_FULL: Final = "queue_full"
 OWNER_NOT_ADMIN: Final = "owner_not_admin"
 UNSUPPORTED: Final = "unsupported"
 INTERNAL_ERROR: Final = "internal_error"
+# The process stopped (a stop, a kill, out of memory) after the attempt was marked started
+# and before its outcome was written: the receiver may or may not have it.
+INTERRUPTED: Final = "interrupted"
+# A secret is stored but does not open for this integration and address: nothing goes
+# without it (the integration is marked broken).
+SECRET_MISSING: Final = "secret_missing"  # noqa: S105 - a failure code
+
+HEALABLE: Final = frozenset(
+    {
+        outbound.UNREACHABLE,
+        outbound.TIMEOUT,
+        outbound.SERVER_ERROR,
+        outbound.RATE_LIMITED,
+        outbound.ADDRESSES_UNKNOWN,
+        INTERRUPTED,
+    }
+)
+# A manual run waits (its next batch later) at this many waiting deliveries for one
+# integration; an automatic delivery is refused at the second number (spec S 5.5).
+THROTTLE_AT: Final = 200
+QUEUE_FULL_AT: Final = 1000
+# Finished deliveries are removed after this long (the sweep).
+KEEP_FINISHED: Final = timedelta(days=30)
 
 _FINISHED: Final = (
     OutboundDelivery.State.SENT,
@@ -152,6 +168,11 @@ def queue_delivery(
     page can say so; it is never sent."""
     now = timezone.now()
     with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
+        # Two queuings of the same letter for the same way out (a rule run and the confirm
+        # trigger, two members, a double click) run one after the other: the second sees the
+        # first's row once it commits. The partial unique index on waiting rows is the wall
+        # behind it.
+        _serialise(integration_id, document_id, kind)
         if not again:
             same_way = (
                 Q(integration_id__isnull=True)
@@ -174,21 +195,57 @@ def queue_delivery(
             ).count()
             >= QUEUE_FULL_AT
         )
-        delivery = OutboundDelivery.objects.create(
-            workspace_id=workspace_id,
-            integration_id=integration_id,
-            document_id=document_id,
-            kind=kind,
-            started_by_id=started_by,
-            private_confirmed=private_confirmed,
-            state=OutboundDelivery.State.GAVE_UP if full else OutboundDelivery.State.WAITING,
-            failure_code=QUEUE_FULL if full else "",
-            finished_at=now if full else None,
-            next_attempt_at=None if full else now,
-        )
+        try:
+            with transaction.atomic():
+                delivery = _create(
+                    workspace_id=workspace_id,
+                    integration_id=integration_id,
+                    document_id=document_id,
+                    kind=kind,
+                    started_by=started_by,
+                    private_confirmed=private_confirmed,
+                    full=full,
+                    now=now,
+                )
+        except IntegrityError:
+            return None  # one waits already for this way out ("Opnieuw sturen" included)
         if not full:
             _defer(workspace_id, delivery.id, None)
     return delivery
+
+
+def _serialise(integration_id: UUID | None, document_id: UUID, kind: str) -> None:
+    """Until the caller's transaction ends, one queuing per letter, way out and kind."""
+    key = hashlib.sha256(f"delivery|{integration_id}|{document_id}|{kind}".encode()).digest()
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT pg_advisory_xact_lock(%s)", [int.from_bytes(key[:8], "big", signed=True)]
+        )
+
+
+def _create(
+    *,
+    workspace_id: UUID,
+    integration_id: UUID | None,
+    document_id: UUID,
+    kind: str,
+    started_by: UUID | None,
+    private_confirmed: bool,
+    full: bool,
+    now: datetime,
+) -> OutboundDelivery:
+    return OutboundDelivery.objects.create(
+        workspace_id=workspace_id,
+        integration_id=integration_id,
+        document_id=document_id,
+        kind=kind,
+        started_by_id=started_by,
+        private_confirmed=private_confirmed,
+        state=OutboundDelivery.State.GAVE_UP if full else OutboundDelivery.State.WAITING,
+        failure_code=QUEUE_FULL if full else "",
+        finished_at=now if full else None,
+        next_attempt_at=None if full else now,
+    )
 
 
 def _defer(workspace_id: UUID, delivery_id: UUID, at: datetime | None) -> None:
@@ -224,14 +281,21 @@ def _readable_by(membership: Membership, document_id: UUID) -> bool:
 
 def _sendable(document: Document | None, *, by_rule: bool, private_confirmed: bool) -> bool:
     """S 5.6: never a trashed, unread (`processing`) or failed letter; never a private letter
-    or an own document by a rule; a private letter by hand only after the second sentence."""
+    or an own document by a rule; a private letter by hand only after the second sentence.
+
+    A rule's delivery (`started_by` null: the confirm trigger; a member's manual rule run
+    records the member) never sends a letter the autopilot confirmed (`confirmed_by_ai`):
+    nothing leaves the server unless a person looked at the letter, so the autopilot
+    notice promises nothing new (S 5.6, `AUTOPILOT_NOTICE_VERSION` unchanged)."""
     if document is None or document.trashed_at is not None:
         return False
     if document.status in (Document.Status.PROCESSING, Document.Status.FAILED):
         return False
     private = document.visibility == Document.Visibility.RESTRICTED
     if by_rule:
-        return not private and document.kind == Document.Kind.LETTER
+        return (
+            not private and document.kind == Document.Kind.LETTER and not document.confirmed_by_ai
+        )
     return not private or private_confirmed
 
 
@@ -252,6 +316,11 @@ def prepare(
             return None
         if delivery.next_attempt_at is not None and delivery.next_attempt_at > now:
             return None  # an early job (a stalled one given back): the due one comes later
+        if delivery.started_at is not None:
+            # The last attempt was counted and started, and its outcome never written.
+            _record_failure(workspace_id, delivery, INTERRUPTED, now)
+            delivery.save()
+            return None
         if delivery.kind not in senders:
             _give_up(delivery, UNSUPPORTED, now)
             return None
@@ -286,6 +355,16 @@ def prepare(
         if not _readable_by(member, delivery.document_id):
             _skip(delivery, NO_LONGER_ALLOWED, now)
             return None
+        secret = settings_service.open_secret(integration)
+        if secret is None and integration.sealed_secret is not None:
+            settings_service.mark_broken(integration, SECRET_MISSING)
+            _give_up(delivery, SECRET_MISSING, now)
+            return None
+        # Counted before the call, in this transaction: a kill during the call still uses
+        # an attempt, so the retries stay bounded.
+        delivery.attempts += 1
+        delivery.started_at = now
+        delivery.save(update_fields=["attempts", "started_at", "updated_at"])
         return Prepared(
             delivery_id=delivery.id,
             workspace_id=workspace_id,
@@ -297,7 +376,7 @@ def prepare(
             ca_pem=integration.ca_pem,
             runs_as=member.user_id,
             attempts=delivery.attempts,
-            secret=settings_service.open_secret(integration) or "",
+            secret=secret or "",
         )
 
 
@@ -323,7 +402,7 @@ def finish(prepared: Prepared, outcome: Outcome) -> str:
         )
         if delivery is None:
             return ""
-        delivery.attempts += 1
+        delivery.started_at = None
         if outcome.code == "":
             delivery.state = OutboundDelivery.State.SENT
             delivery.failure_code = ""
@@ -339,17 +418,26 @@ def finish(prepared: Prepared, outcome: Outcome) -> str:
                 if integration is not None:
                     settings_service.mark_success(integration)
         else:
-            delay = next_delay(delivery.attempts, outcome.code)
-            delivery.failure_code = outcome.code
-            if delay is None:
-                delivery.state = OutboundDelivery.State.GAVE_UP
-                delivery.finished_at = now
-                delivery.next_attempt_at = None
-            else:
-                delivery.next_attempt_at = now + delay
-                _defer(prepared.workspace_id, delivery.id, delivery.next_attempt_at)
+            _record_failure(prepared.workspace_id, delivery, outcome.code, now)
         delivery.save()
         return delivery.state
+
+
+def _record_failure(
+    workspace_id: UUID, delivery: OutboundDelivery, code: str, now: datetime
+) -> None:
+    """A failed attempt (already counted): the next one queued, or given up. The caller
+    saves the row."""
+    delay = next_delay(delivery.attempts, code)
+    delivery.failure_code = code
+    delivery.started_at = None
+    if delay is None:
+        delivery.state = OutboundDelivery.State.GAVE_UP
+        delivery.finished_at = now
+        delivery.next_attempt_at = None
+    else:
+        delivery.next_attempt_at = now + delay
+        _defer(workspace_id, delivery.id, delivery.next_attempt_at)
 
 
 def check_no_transaction() -> None:
