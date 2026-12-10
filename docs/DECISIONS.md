@@ -5070,3 +5070,99 @@ delivery tables, the `deliver` job skeleton and the `courier` process.
   Paperless and webhook senders (`SENDERS` is empty, so a delivery of a kind without one gives
   up as `unsupported`), the mail columns (Task 6) and a setting that closes the private
   ranges server-wide (the judge has the switch, `allow_private`; nothing sets it yet).
+
+## 2026-12: the in/out layer, slice 4 (webhook and `send_to`)
+
+Export-integration spec S 5, S 7.3, S 8.1, S 12; plan Task 4. No new dependency.
+
+- **`send_to` is a rule action of an automatic rule only**, to an active integration of the
+  workspace with consent in force (`apps.rules.facts.sending_integration_ids`). The engine
+  never plans it on a hope (an open proposal), never for a private letter or one the same run
+  makes private, and once per integration however many rules name it. A rule keeps naming an
+  integration that stopped (saved again without change); it then sends nothing.
+- **When a rule sends** (S 5.6): on a person's confirm (origin `rule`, runs as the
+  integration's owner) and on a manual run (`apply_rule_batch`, origin `rule_run`, runs as
+  the member who started it). Never on `processed`, never for a confirm by the autopilot
+  (`confirmed_by_ai`; `test_autopilot_confirm_sends_nothing`), never a private letter or an
+  own document. A manual run sends a letter the autopilot confirmed: a member chose to.
+- **M7, a ruling: an explicit `OutboundDelivery.origin`** (`member`, `rule`, `rule_run`)
+  instead of inferring a rule from a null `started_by`. A `member` or `rule_run` row whose
+  member is gone (SET_NULL) is skipped (`no_longer_allowed`), never run as the owner. The row
+  also keeps the rule (SET_NULL) and its name for the history line.
+- **M10, a ruling: a delivery belongs to the consent it was queued under.** `Integration.
+  consent_id` is the `OutboundConsentEvent` of the consent in force (written only by
+  `settings_service.configure`, cleared by `withdraw`); `queue_delivery` copies it to the row,
+  and `prepare` skips (`no_longer_allowed`) a row whose consent is no longer the one in force:
+  another address, a withdrawal, or a new consent to the same address. Nothing queued for A
+  ever goes to B. A paused integration resumed by a new consent gets that admin as owner.
+- **M6: a change of `ca_pem` is audited, not consented.** Every changed setting of an
+  integration (`name`, `address`, `plain_http`, `ca_pem`, `secret`) gives one
+  `integration_changed` row with only `{"setting": ...}`; no value, address or name of the
+  integration is in the log (`TargetKind.INTEGRATION`, id only). A new address needs consent
+  as before.
+- **N6: the last failure and the last test are on the integration**
+  (`last_failure_code`/`_at`, `last_test_code`/`_at`), including `own_addresses_unknown`, so
+  the Koppelingen page says why nothing leaves. A success clears the failure.
+- **The webhook.** `POST` of compact JSON in a fixed key order (`version`, `event`,
+  `delivery`, `workspace`, `letter`, `link`, `sent_at`): ids, a link and the time, no content.
+  `Brievie-Delivery` carries the delivery id, the same for every attempt, so a receiver drops
+  a repeat (slice 3's interrupted attempt). `Brievie-Signature: t=<unix>,v1=<hex>` with
+  HMAC-SHA256 keyed by the secret as shown (UTF-8) over `<t>.<body>`; `webhook.verify` checks
+  a 5-minute window with `compare_digest`; a published vector is in the tests. Any 2xx is
+  success. The secret is `secrets.token_urlsafe(32)`, made by the server, sealed as in slice 3,
+  answered once with `Cache-Control: no-store` (create, a new address, "Nieuw geheim").
+- **The link's base**: the first web address (`apps.common.links.web_urls`), else
+  `https://BRIEVIE_HOSTNAME[:BRIEVIE_HTTPS_PORT]`, else a bare path. The courier's
+  environment list gains `BRIEVIE_HTTPS_PORT`, `BRIEVIE_PUBLIC_HOSTNAME`, `BRIEVIE_PUBLIC_URLS`,
+  `BRIEVIE_PUBLIC_WEB` and `BRIEVIE_VPN_HOSTNAME` for it (no secret).
+- **Endpoints** (`apps.integrations.api`, all `auth=session_auth`, admins): list, preview,
+  create, update (PATCH), renew-secret, test and delete. The preview judges only the form and
+  a numeric address (no lookup inside a request); where a name points is judged at every
+  call. **The test is a courier job** (`check_integration`, 202, 10 an hour per caller): the
+  request never calls out (ATOMIC_REQUESTS), and its outcome lands in `last_test_code`.
+  Delete withdraws the consent, skips what waits (`no_longer_allowed`, as the system) and
+  removes the row. **Paperless cannot be added yet** (422 `integration_kind_unknown`): only a
+  kind with a sender (`deliveries.SENDERS`) is offered, until slice 5.
+- **The throttle** (S 5.5): a manual run's batch that sends to an integration with 200 or more
+  waiting deliveries is deferred 5 minutes with the same `after`, so it resumes where it
+  stopped. A batch holds at most 50 delivery locks (advisory locks live until the batch's
+  transaction ends): the batch size is 50 divided by the number of integrations the rule sends
+  to. `tests/test_rules_throttle_callers.py` makes every manual walker ask `throttled`.
+  `apply_rule_to_documents` (`runRuleOnDocuments`, Task 2, PR #122) is not on this branch; it
+  is held to the same test when it lands.
+- **History** `sent_to` is written when the delivery is sent, not when queued: origin `rule`
+  with the rule's name and no actor, or the member; `note` is the integration's name (the
+  admin's word, BSN-masked), never its address.
+- **A rule that sends is the web's** (review of PR #129, I2). `createRule`, `updateRule` and
+  `runRule` answer 401 `web_session_required` to a device token when the rule in the request
+  or the stored rule has a `send_to` action: a paired phone or a stolen token cannot make,
+  change (also not to take the send out) or run a rule that sends letters away, as
+  `sendDocument` is session-only (S 12). A web session on the public route counts only after
+  the second step (`session_allowed`, in `SessionAuth`). A rule without `send_to` keeps the
+  device token, so nothing existing breaks; the operations stay open on the public route
+  (`OPEN_ON_PUBLIC_ROUTE`) and their contracts are unchanged (401 was already listed). The
+  check sits in the endpoint (`_sending_needs_the_web`), before the service.
+- **A new secret repairs a broken webhook** (review I1): `renewIntegrationSecret` on a webhook
+  stopped with `secret_missing` returns it to `active` with the consent unchanged (same
+  address, certificate and plain-http tick; `settings_service.configure` decides it). A paused
+  webhook starts again only by the consent given again: the page asks the preview for the
+  integration's own address and sends `consent_address` after "Ik ga akkoord", as the first
+  time. The preview of an existing integration uses its stored kind (N1).
+- **A rule sends a confirmed letter only** (review N6, N12): `_sendable` for origin `rule` and
+  `rule_run` requires `done`, and a manual run queues nothing for a letter nobody checked yet
+  (`needs_review`): that one goes by the confirm trigger once a person confirms it. A letter
+  reopened after its confirm waits for the next confirm (its delivery is skipped,
+  `no_longer_allowed`). A member's own "Versturen" keeps sending an unconfirmed letter.
+- **"At most one sent" lasts as long as the sent row** (review N11): `queue_delivery` dedupes
+  on `waiting` and `sent` rows, and `sweep_finished` removes sent rows after 30 days. A
+  re-confirm or a new run after that sends again; the receiver drops a repeat on its own
+  `delivery` only within one delivery. Accepted for slice 4: a re-send after a month is a
+  person's act (a confirm or a run). A slim sent marker is for later if receivers ask.
+- **The test codes tell a network's answers apart** (review N9): `last_test_code` says
+  `unreachable`, `timeout`, `tls_failed` or `server_error` for the address, so an
+  administrator can learn whether a private host and port answers. Accepted: each address
+  needs that administrator's recorded consent, the test is throttled (10 an hour per caller),
+  and an administrator of a home server can already reach that network. The codes stay,
+  because they are what makes "Test" useful.
+- **A test never signs with an empty key** (review N8): `jobs._checker` answers
+  `secret_missing` for a webhook without a secret, as `webhook.send` refuses.

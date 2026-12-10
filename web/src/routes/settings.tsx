@@ -99,6 +99,21 @@ function SettingsPage() {
         </Link>
       </Entry>
       {admin ? <ScanFolderEntry workspaceId={workspace.id} /> : null}
+      {admin ? (
+        <Entry
+          id="settings-integrations"
+          title={t`Koppelingen`}
+          text={t`Laat een regel brieven doorgeven aan een ander systeem, zoals een ticketsysteem.`}
+        >
+          <Link
+            to="/w/$workspaceId/instellingen/koppelingen"
+            params={params}
+            className="button secondary"
+          >
+            {t`Koppelingen`}
+          </Link>
+        </Entry>
+      ) : null}
       {admin ? <WorkspaceSettings workspace={workspace} /> : null}
     </Shell>
   );

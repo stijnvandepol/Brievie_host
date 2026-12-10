@@ -34,4 +34,7 @@ regexes = [
   '''^planted-password-0123456789$''',
   # A made-up integration secret in tests/integrations_support.py (export-integration S 5).
   '''^sleutel-geheim-123$''',
+  # Made-up webhook secrets in the tests of slice 4 (the signature vector, the web page).
+  '''^whsec-test-geheim$''',
+  '''^made-up-webhook-secret-for-the-page-test$''',
 ]

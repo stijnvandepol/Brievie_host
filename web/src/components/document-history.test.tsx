@@ -73,6 +73,29 @@ describe("history of duplicate letters", () => {
     expect(screen.getByText("Samengevoegd met een dubbele brief door jou")).toBeInTheDocument();
   });
 
+  it("a letter sent to a Koppeling names the rule or the person, and the Koppeling", async () => {
+    server.use(
+      withEvents([
+        event(1, {
+          kind: "sent_to",
+          origin: "rule",
+          actor_id: null,
+          actor_name: "",
+          rule_name: "Facturen",
+          note: "Tickets",
+        }),
+        event(2, { kind: "sent_to", note: "Tickets" }),
+      ]),
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText("Regel Facturen stuurde deze brief naar Tickets"),
+    ).toBeInTheDocument();
+    expect(screen.getByText("Bram stuurde deze brief naar Tickets")).toBeInTheDocument();
+  });
+
   it("the letter that went to the trash says so", async () => {
     server.use(
       withEvents([

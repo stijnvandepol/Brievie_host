@@ -614,6 +614,9 @@ class DocumentEvent(WorkspaceModel):
         DETAILS_CHANGED = "details_changed"
         RETENTION_CHANGED = "retention_changed"
         REMINDER_STARTED = "reminder_started"
+        # The letter went to an integration (a webhook, Paperless): origin `rule` with the
+        # rule's name, or `user` for a member's own button; `note` names the integration.
+        SENT_TO = "sent_to"
 
     class Origin(models.TextChoices):
         USER = "user"

@@ -49,7 +49,6 @@ def queue(
     *,
     by: UUID | None,
     private_confirmed: bool = False,
-    automatic: bool = False,
 ) -> OutboundDelivery:
     actor = by or world.anne.id
     with workspace_context(world.workspace.id, actor=actor):
@@ -59,7 +58,7 @@ def queue(
             kind=integration.kind,
             integration_id=integration.id,
             started_by=by,
-            automatic=automatic,
+            origin=OutboundDelivery.Origin.RULE if by is None else OutboundDelivery.Origin.MEMBER,
             private_confirmed=private_confirmed,
         )
     assert queued is not None
@@ -154,7 +153,7 @@ def test_the_same_letter_twice_is_queued_once_unless_asked_again(
             kind=hook.kind,
             integration_id=hook.id,
             started_by=None,
-            automatic=True,
+            origin=OutboundDelivery.Origin.RULE,
         )
         again = deliveries.queue_delivery(
             workspace_id=world.workspace.id,
@@ -162,7 +161,7 @@ def test_the_same_letter_twice_is_queued_once_unless_asked_again(
             kind=hook.kind,
             integration_id=hook.id,
             started_by=world.anne.id,
-            automatic=False,
+            origin=OutboundDelivery.Origin.MEMBER,
             again=True,
         )
     assert twice is None
@@ -175,8 +174,8 @@ def test_an_automatic_delivery_meets_a_full_queue(
     monkeypatch.setattr(deliveries, "QUEUE_FULL_AT", 2)
     letters = [letter(world.workspace) for _ in range(3)]
     for document in letters[:2]:
-        queue(world, hook, document, by=None, automatic=True)
-    full = queue(world, hook, letters[2], by=None, automatic=True)
+        queue(world, hook, document, by=None)
+    full = queue(world, hook, letters[2], by=None)
     assert (full.state, full.failure_code) == ("gave_up", "queue_full")
     assert not ProcrastinateJob.objects.filter(args__delivery_id=str(full.id)).exists()
     assert deliveries.waiting_count(world.workspace.id, hook.id) == 2
@@ -499,7 +498,7 @@ def test_send_again_while_one_waits_queues_nothing(world: Home, hook: Integratio
             kind=hook.kind,
             integration_id=hook.id,
             started_by=world.bob.id,
-            automatic=False,
+            origin=OutboundDelivery.Origin.MEMBER,
             again=True,
         )
     assert again is None
@@ -650,5 +649,5 @@ def test_a_delivery_is_queued_only_for_an_integration(world: Home) -> None:
             kind="webhook",
             integration_id=None,  # type: ignore[arg-type]
             started_by=world.bob.id,
-            automatic=False,
+            origin=OutboundDelivery.Origin.MEMBER,
         )

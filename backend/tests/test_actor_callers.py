@@ -66,6 +66,9 @@ ALLOWED_SYSTEM_CALLERS = {
     # locked and written as the system; whether the member (or the owner) still reads the
     # letter is asked as them through `visible_documents` (S 5.6).
     "apps/integrations/deliveries.py",
+    # Koppelingen (slice 4): an administrator's list counts, and a removal skips, the
+    # deliveries of letters they may not read, after the authorisation as them.
+    "apps/integrations/services.py",
     # Fills the derived automatic flag of every letter (documents/0014).
     "apps/documents/migrations/0014_document_has_automatic_link.py",
 }

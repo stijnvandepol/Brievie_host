@@ -27,7 +27,7 @@ def test_no_transaction_is_open_during_the_call() -> None:
             kind=hook.kind,
             integration_id=hook.id,
             started_by=world.bob.id,
-            automatic=False,
+            origin=OutboundDelivery.Origin.MEMBER,
         )
     assert queued is not None
     seen: list[bool] = []
@@ -51,7 +51,7 @@ def test_a_call_inside_a_transaction_is_refused() -> None:
             kind=hook.kind,
             integration_id=hook.id,
             started_by=world.bob.id,
-            automatic=False,
+            origin=OutboundDelivery.Origin.MEMBER,
         )
     assert queued is not None
     calls: list[Prepared] = []
@@ -92,7 +92,7 @@ def test_two_queuings_at_once_make_one_delivery(monkeypatch: pytest.MonkeyPatch)
                 kind=hook.kind,
                 integration_id=hook.id,
                 started_by=None,
-                automatic=True,
+                origin=OutboundDelivery.Origin.RULE,
             )
             results.append(queued is not None)
         finally:

@@ -153,6 +153,9 @@ the translation. Add a line before introducing a new domain term.
 | levering (wat naar een koppeling gaat) | delivery (`OutboundDelivery`, job `deliver`) |
 | toestemming voor een adres | outbound consent (`OutboundConsentEvent`, `Integration.consented_address`) |
 | courier (het proces dat naar buiten belt) | `courier` (s6 service, uid 10008, queues `outbound` and `mail`) |
+| Koppelingen (pagina) | integrations page (`/w/<id>/instellingen/koppelingen`, `listIntegrations`) |
+| Versturen naar (regelactie) | rule action `send_to` (`integration_id`); history `sent_to` |
+| geheim (van een webhook) | webhook secret (`webhook_secret`, shown once; header `Brievie-Signature`) |
 
 ## English in the interface
 
@@ -184,6 +187,9 @@ the request that creates the workspace and keep that name.
 | Herinner me … vooraf | Remind me … ahead | 7, 30, 60 or 90 days. |
 | Bewaren tot | Keep until | `retain_until`. "Bewaren tot 1 jan 2031. Weet je het zeker?": "Keep until Jan 1, 2031. Are you sure?" |
 | Alleen voor deze persoon | Only for this person | |
+| Koppeling / Koppelingen | Connection / Connections | Settings page and audit log. "Webhook" stays "webhook". |
+| Versturen naar | Send to | The rule action; history "Rule X sent this letter to Tickets". |
+| Geheim (webhook) | Secret | "You see this secret only once." |
 | Loopt af / Verlopen | Expiring / Expired | |
 | Verloopt (taak) | Expires | The task an end date becomes. |
 | Alles exporteren / Mijn archief exporteren | Export everything / Export my archive | Admin / member. |

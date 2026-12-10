@@ -709,6 +709,22 @@ msgid "Bewaren tot gewijzigd"
 msgstr "Keep until changed"
 
 #: apps/audit/codes.py
+msgid "Koppeling toegevoegd"
+msgstr "Connection added"
+
+#: apps/audit/codes.py
+msgid "Koppeling gewijzigd"
+msgstr "Connection changed"
+
+#: apps/audit/codes.py
+msgid "Koppeling verwijderd"
+msgstr "Connection removed"
+
+#: apps/audit/codes.py
+msgid "Toestemming voor koppeling gegeven"
+msgstr "Consent given for a connection"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
@@ -724,7 +740,7 @@ msgstr "System"
 msgid "Sessie"
 msgstr "Session"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/integrations/models.py
 msgid "Regel"
 msgstr "Rule"
 
@@ -747,6 +763,10 @@ msgstr "Workspace"
 #: apps/audit/codes.py
 msgid "Export"
 msgstr "Export"
+
+#: apps/audit/codes.py
+msgid "Koppeling"
+msgstr "Connection"
 
 #: apps/backup/api.py
 msgid "Het herstelblad is er alleen bij een installatie met een compose-bestand."
@@ -2572,6 +2592,14 @@ msgstr "Stopped"
 msgid "Werkt niet"
 msgstr "Not working"
 
+#: apps/integrations/models.py apps/workspaces/models.py
+msgid "Lid"
+msgstr "Member"
+
+#: apps/integrations/models.py
+msgid "Regel met de hand"
+msgstr "Rule run by hand"
+
 #: apps/integrations/models.py
 msgid "Wacht"
 msgstr "Waiting"
@@ -2591,6 +2619,57 @@ msgstr "Given up"
 #: apps/integrations/models.py
 msgid "Overgeslagen"
 msgstr "Skipped"
+
+#: apps/integrations/services.py
+msgid "We kunnen deze koppeling niet vinden."
+msgstr "We cannot find this connection."
+
+#: apps/integrations/services.py
+msgid "Lees eerst wat er naar dit adres gaat en geef akkoord."
+msgstr "First read what goes to this address and agree."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Je kunt hoogstens %(max)d koppelingen maken."
+msgstr "You can make at most %(max)d connections."
+
+#: apps/integrations/services.py
+msgid "Dit adres klopt niet. Begin met https://."
+msgstr "This address is not right. Start with https://."
+
+#: apps/integrations/services.py
+msgid "Dit adres mag Brievie niet gebruiken."
+msgstr "Brievie may not use this address."
+
+#: apps/integrations/services.py
+msgid "Geef de koppeling een naam van hoogstens 100 tekens."
+msgstr "Give the connection a name of at most 100 characters."
+
+#: apps/integrations/services.py
+msgid "Dit soort koppeling kennen we niet."
+msgstr "We do not know this kind of connection."
+
+#: apps/integrations/services.py
+msgid "Deze koppeling klopt niet."
+msgstr "This connection is not right."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Brievie stuurt een bericht naar %(host)s als een regel dat zegt. Daarin staan alleen nummers en een link naar de brief, geen afzender, geen soort en geen inhoud. De link opent alleen voor wie in Brievie inlogt en de brief mag lezen."
+msgstr "Brievie sends a message to %(host)s when a rule says so. It holds only numbers and a link to the letter: no sender, no type and no content. The link opens only for someone who signs in to Brievie and may read the letter."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Brievie stuurt brieven naar %(host)s. Daar gaan heen: het bestand van de brief, de afzender, de datum, het soort brief en de labels. Op de pagina's is een BSN gewoon te lezen; Brievie kan dat op een foto niet weghalen. Wie daar mag kijken, ziet deze brieven."
+msgstr "Brievie sends letters to %(host)s. What goes there: the letter's file, the sender, the date, the type of letter and the labels. A BSN can be read on the pages; Brievie cannot remove it from a photo. Whoever may look there sees these letters."
+
+#: apps/integrations/services.py
+msgid "Alleen een webhook krijgt een geheim van Brievie."
+msgstr "Only a webhook gets a secret from Brievie."
+
+#: apps/integrations/services.py
+msgid "Deze koppeling is gestopt. Geef eerst opnieuw akkoord."
+msgstr "This connection has stopped. Agree again first."
 
 #: apps/labels/presets.py
 msgid "Belastingdienst"
@@ -2908,6 +2987,10 @@ msgstr "unknown. Look up yourself in which country this service is."
 msgid "Je zet AI aan voor werkruimte %(workspace)s. Lees dit eerst.\n\nDit gaat naar de AI-dienst, bij elke brief:\n- De tekst van elke brief. Een BSN is daarin vervangen door [BSN]. Andere gegevens staan er gewoon in, ook over geld, gezondheid en andere mensen.\n- De namen van de labels in deze werkruimte.\n- De namen van de personen in deze werkruimte, ook andere schrijfwijzen van hun naam.\n\nDit gaat er nooit naartoe:\n- De foto's of scans van de pagina's.\n- Je regels en de interne nummers van brieven, labels en personen.\n\nHier gaat het naartoe:\n- Dienst: %(service)s, model %(model)s\n- Land: %(country)s\n\nLet op:\n- Wat de dienst met de tekst doet en hoe lang de dienst die bewaart, staat in de voorwaarden van de dienst zelf. Brievie heeft daar geen invloed op.\n- Jij beslist dit voor iedereen van wie post in deze werkruimte staat. Vertel het hun.\n- Brievie legt vast dat je akkoord bent, en wanneer. Elk lid van de werkruimte kan zien dat AI aan staat.\n- Je kunt AI altijd weer uitzetten. Wat al verstuurd is, haal je daarmee niet terug.\n"
 msgstr "You are switching on AI for workspace %(workspace)s. Read this first.\n\nThis goes to the AI service, with every letter:\n- The text of every letter. A BSN in it is replaced by [BSN]. Other details are simply in it, including about money, health and other people.\n- The names of the labels in this workspace.\n- The names of the persons in this workspace, including other spellings of their name.\n\nThis never goes there:\n- The photos or scans of the pages.\n- Your rules and the internal numbers of letters, labels and persons.\n\nThis is where it goes:\n- Service: %(service)s, model %(model)s\n- Country: %(country)s\n\nNote:\n- What the service does with the text and how long it keeps it is in the service's own terms. Brievie has no influence on that.\n- You decide this for everyone whose mail is in this workspace. Tell them.\n- Brievie records that you agreed, and when. Every member of the workspace can see that AI is on.\n- You can always switch AI off again. That does not take back what has already been sent.\n"
 
+#: apps/rules/api.py
+msgid "Een regel die brieven verstuurt, maak, wijzig of start je in de webinterface."
+msgstr "You make, change or run a rule that sends letters in the web interface."
+
 #: apps/rules/definition.py
 msgid "Kies of alle voorwaarden moeten kloppen of een van de voorwaarden."
 msgstr "Choose whether all conditions must match or one of the conditions."
@@ -2925,6 +3008,10 @@ msgstr "A rule has %(min)d to %(max)d actions."
 #: apps/rules/definition.py
 msgid "Privé maken kan alleen in een regel die automatisch werkt."
 msgstr "Make private only works in a rule that applies itself."
+
+#: apps/rules/definition.py
+msgid "Versturen kan alleen in een regel die automatisch werkt."
+msgstr "Sending is possible only in a rule that works automatically."
 
 #: apps/rules/definition.py
 msgid "Een voorwaarde gaat over iets wat we niet kennen."
@@ -2962,6 +3049,18 @@ msgstr "A condition names a person we can't find."
 #: apps/rules/definition.py
 msgid "Deze actie kennen we niet."
 msgstr "We don't know this action."
+
+#: apps/rules/definition.py
+msgid "Een actie 'versturen naar' noemt alleen een koppeling."
+msgstr "A 'send to' action names only a connection."
+
+#: apps/rules/definition.py
+msgid "Een actie noemt een koppeling die niet werkt of niet bestaat."
+msgstr "An action names a connection that does not work or does not exist."
+
+#: apps/rules/definition.py
+msgid "Alleen een actie 'versturen naar' noemt een koppeling."
+msgstr "Only a 'send to' action names a connection."
 
 #: apps/rules/definition.py
 msgid "Een actie 'privé maken' noemt geen label en geen persoon."
@@ -3410,10 +3509,6 @@ msgstr "Business"
 #: apps/workspaces/models.py
 msgid "Beheerder"
 msgstr "Admin"
-
-#: apps/workspaces/models.py
-msgid "Lid"
-msgstr "Member"
 
 #: apps/workspaces/models.py
 msgid "Alleen lezen"

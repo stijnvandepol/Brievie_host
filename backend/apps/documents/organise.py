@@ -469,6 +469,32 @@ def record_confirmed(
     )
 
 
+def record_sent_to(
+    document_id: UUID,
+    workspace_id: UUID,
+    *,
+    origin: str,
+    actor_id: UUID | None,
+    rule_id: UUID | None,
+    rule_name: str,
+    integration_name: str,
+) -> None:
+    """The history line for a letter that went to an integration (export-integration spec
+    S 8.1): written when the delivery is sent, not when it is queued. A rule's has origin
+    `rule`, its name and no actor; `note` names the integration (the administrator's word,
+    BSN-masked), never its address."""
+    DocumentEvent.objects.create(
+        workspace_id=workspace_id,
+        document_id=document_id,
+        kind=DocumentEvent.Kind.SENT_TO,
+        origin=origin,
+        actor_id=actor_id,
+        rule_id=rule_id,
+        rule_name=rule_name,
+        note=integration_name,
+    )
+
+
 def record_reopened(document: Document, *, actor: User) -> None:
     """The history line for taking the AI's confirmation back."""
     DocumentEvent.objects.create(
