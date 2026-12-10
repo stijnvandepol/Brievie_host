@@ -5070,3 +5070,66 @@ delivery tables, the `deliver` job skeleton and the `courier` process.
   Paperless and webhook senders (`SENDERS` is empty, so a delivery of a kind without one gives
   up as `unsupported`), the mail columns (Task 6) and a setting that closes the private
   ranges server-wide (the judge has the switch, `allow_private`; nothing sets it yet).
+
+## 2026-12: the in/out layer, slice 4 (webhook and `send_to`)
+
+Export-integration spec S 5, S 7.3, S 8.1, S 12; plan Task 4. No new dependency.
+
+- **`send_to` is a rule action of an automatic rule only**, to an active integration of the
+  workspace with consent in force (`apps.rules.facts.sending_integration_ids`). The engine
+  never plans it on a hope (an open proposal), never for a private letter or one the same run
+  makes private, and once per integration however many rules name it. A rule keeps naming an
+  integration that stopped (saved again without change); it then sends nothing.
+- **When a rule sends** (S 5.6): on a person's confirm (origin `rule`, runs as the
+  integration's owner) and on a manual run (`apply_rule_batch`, origin `rule_run`, runs as
+  the member who started it). Never on `processed`, never for a confirm by the autopilot
+  (`confirmed_by_ai`; `test_autopilot_confirm_sends_nothing`), never a private letter or an
+  own document. A manual run sends a letter the autopilot confirmed: a member chose to.
+- **M7, a ruling: an explicit `OutboundDelivery.origin`** (`member`, `rule`, `rule_run`)
+  instead of inferring a rule from a null `started_by`. A `member` or `rule_run` row whose
+  member is gone (SET_NULL) is skipped (`no_longer_allowed`), never run as the owner. The row
+  also keeps the rule (SET_NULL) and its name for the history line.
+- **M10, a ruling: a delivery belongs to the consent it was queued under.** `Integration.
+  consent_id` is the `OutboundConsentEvent` of the consent in force (written only by
+  `settings_service.configure`, cleared by `withdraw`); `queue_delivery` copies it to the row,
+  and `prepare` skips (`no_longer_allowed`) a row whose consent is no longer the one in force:
+  another address, a withdrawal, or a new consent to the same address. Nothing queued for A
+  ever goes to B. A paused integration resumed by a new consent gets that admin as owner.
+- **M6: a change of `ca_pem` is audited, not consented.** Every changed setting of an
+  integration (`name`, `address`, `plain_http`, `ca_pem`, `secret`) gives one
+  `integration_changed` row with only `{"setting": ...}`; no value, address or name of the
+  integration is in the log (`TargetKind.INTEGRATION`, id only). A new address needs consent
+  as before.
+- **N6: the last failure and the last test are on the integration**
+  (`last_failure_code`/`_at`, `last_test_code`/`_at`), including `own_addresses_unknown`, so
+  the Koppelingen page says why nothing leaves. A success clears the failure.
+- **The webhook.** `POST` of compact JSON in a fixed key order (`version`, `event`,
+  `delivery`, `workspace`, `letter`, `link`, `sent_at`): ids, a link and the time, no content.
+  `Brievie-Delivery` carries the delivery id, the same for every attempt, so a receiver drops
+  a repeat (slice 3's interrupted attempt). `Brievie-Signature: t=<unix>,v1=<hex>` with
+  HMAC-SHA256 keyed by the secret as shown (UTF-8) over `<t>.<body>`; `webhook.verify` checks
+  a 5-minute window with `compare_digest`; a published vector is in the tests. Any 2xx is
+  success. The secret is `secrets.token_urlsafe(32)`, made by the server, sealed as in slice 3,
+  answered once with `Cache-Control: no-store` (create, a new address, "Nieuw geheim").
+- **The link's base**: the first web address (`apps.common.links.web_urls`), else
+  `https://BRIEVIE_HOSTNAME[:BRIEVIE_HTTPS_PORT]`, else a bare path. The courier's
+  environment list gains `BRIEVIE_HTTPS_PORT`, `BRIEVIE_PUBLIC_HOSTNAME`, `BRIEVIE_PUBLIC_URLS`,
+  `BRIEVIE_PUBLIC_WEB` and `BRIEVIE_VPN_HOSTNAME` for it (no secret).
+- **Endpoints** (`apps.integrations.api`, all `auth=session_auth`, admins): list, preview,
+  create, update (PATCH), renew-secret, test and delete. The preview judges only the form and
+  a numeric address (no lookup inside a request); where a name points is judged at every
+  call. **The test is a courier job** (`check_integration`, 202, 10 an hour per caller): the
+  request never calls out (ATOMIC_REQUESTS), and its outcome lands in `last_test_code`.
+  Delete withdraws the consent, skips what waits (`no_longer_allowed`, as the system) and
+  removes the row. **Paperless cannot be added yet** (422 `integration_kind_unknown`): only a
+  kind with a sender (`deliveries.SENDERS`) is offered, until slice 5.
+- **The throttle** (S 5.5): a manual run's batch that sends to an integration with 200 or more
+  waiting deliveries is deferred 5 minutes with the same `after`, so it resumes where it
+  stopped. A batch holds at most 50 delivery locks (advisory locks live until the batch's
+  transaction ends): the batch size is 50 divided by the number of integrations the rule sends
+  to. `tests/test_rules_throttle_callers.py` makes every manual walker ask `throttled`.
+  `apply_rule_to_documents` (`runRuleOnDocuments`, Task 2, PR #122) is not on this branch; it
+  is held to the same test when it lands.
+- **History** `sent_to` is written when the delivery is sent, not when queued: origin `rule`
+  with the rule's name and no actor, or the member; `note` is the integration's name (the
+  admin's word, BSN-masked), never its address.
