@@ -18,6 +18,7 @@ from apps.common.errors import ApiError
 from apps.common.privacy import holds_bsn, mask_bsns
 from apps.documents import duplicates, new_persons, review, suggestions, visibility
 from apps.documents.models import LIVE, Document, DocumentSuggestion, Extraction
+from apps.documents.schemas import ConfirmIn
 from apps.labels.models import Label
 from apps.people.matching import PRESELECT_FROM, PersonNames, match_addressees
 from apps.people.models import Person
@@ -36,6 +37,8 @@ from apps.pipeline.validation import (
     validate_new_names,
 )
 from apps.rules import triggers
+from apps.tasks import nl_terms
+from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 
@@ -435,6 +438,15 @@ def _confirm_guarded(
             data = decide_confirmation(payload=payload, values=values, text=text, today=today)
             if data is None or (organised and _has_open_addressee_proposal(document)):
                 return False
+            # A decision that says one can object, without a printed date for it, gets the
+            # calculated objection term as a proposal: only a person confirms that (spec
+            # S 7). `mentions_term` already stops the usual wording ("binnen zes weken");
+            # this also stops a letter that names bezwaar without a term.
+            if _objection_waits_for_a_person(data, text):
+                logger.info(
+                    "Document %s not confirmed by AI: it names an objection term", document.id
+                )
+                return False
             # The AI says the letter is for somebody nobody knows: a person decides.
             if new_persons.has_open(document):
                 return False
@@ -453,6 +465,13 @@ def _confirm_guarded(
         document.refresh_from_db()
         return False
     return True
+
+
+def _objection_waits_for_a_person(data: ConfirmIn, text: str) -> bool:
+    if data.document_type not in nl_terms.AWB_6_7.applies_to:
+        return False
+    dated = any(t.type == Task.Type.OBJECT and t.deadline is not None for t in data.tasks)
+    return not dated and nl_terms.names_objection(text)
 
 
 def _lock_processing(document_id: UUID) -> Document | None:

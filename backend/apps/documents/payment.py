@@ -1,0 +1,151 @@
+"""Payment details of a letter: checks that need no database (spec S 8).
+
+Pure: text in, answers out. The numbers themselves are recognised by
+`apps.common.payment_ids` (also used by the BSN masking, so a printed IBAN or
+betalingskenmerk is never cut). Every pattern here has bounded quantifiers and nothing
+nested: linear in the text.
+"""
+
+import re
+import unicodedata
+from decimal import Decimal
+
+from apps.common.payment_ids import (
+    iban_spans,
+    iban_valid,
+    normalise_iban,
+    reference_check_digit_valid,
+)
+
+__all__ = [
+    "EPC_MAX_BYTES",
+    "PAYEE_MAX",
+    "REFERENCE_MAX",
+    "EpcValueError",
+    "collected_by_direct_debit",
+    "epc_payload",
+    "group_iban",
+    "iban_valid",
+    "ibans_in",
+    "names_pay_instruction",
+    "normalise_iban",
+    "normalise_reference",
+    "reference_valid",
+    "several_ibans",
+]
+
+# The SEPA remittance limit for a reference, and the EPC limit for a name.
+REFERENCE_MAX = 35
+PAYEE_MAX = 70
+# EPC069-12: the whole QR payload is at most 331 bytes.
+EPC_MAX_BYTES = 331
+_EPC_REMITTANCE_MAX = 140
+_EPC_AMOUNT_MAX = Decimal("999999999.99")
+
+# A reference typed or printed as digits with spaces, dots or hyphens between them.
+_DIGITS_WITH_GAPS = re.compile(r"[0-9][0-9 .\-]{0,40}")
+_WHITESPACE = re.compile(r"\s+")
+
+# "Dit bedrag wordt automatisch afgeschreven", "via automatische incasso": the letter says
+# the money is collected, so there is nothing to transfer.
+_DIRECT_DEBIT = re.compile(
+    r"automatische?\s{1,3}(?:incasso|afschrijving)"
+    r"|automatisch\s{1,3}(?:afgeschreven|ge[iï]ncasseerd|van\s{1,3}uw\s{1,3}rekening)"
+    r"|wordt\s{1,3}ge[iï]ncasseerd|via\s{1,3}(?:sepa[\s\-]{0,2})?incasso\b"
+    r"|sepa[\s\-]{0,2}incasso\b",
+    re.IGNORECASE,
+)
+# The words next to an IBAN that say: pay to this account.
+_PAY_INSTRUCTION = re.compile(
+    r"\bmaak\b[^.\n]{0,40}\bover\b|\bover\s{0,3}maken\b|\bovermaken\b|\bbetalen\b|\bbetaal\b|\bbetaling\b"
+    r"|\bt\.?\s?n\.?\s?v\b|\bten\s{1,3}name\s{1,3}van\b|\bop\s{1,3}rekening\b"
+    r"|\bstorten\b|\bpay\b|\btransfer\b",
+    re.IGNORECASE,
+)
+
+
+def ibans_in(text: str) -> list[str]:
+    """Every valid SEPA IBAN printed in `text`, normalised, once each, in order."""
+    seen: list[str] = []
+    for _start, _end, iban in iban_spans(text):
+        if iban not in seen:
+            seen.append(iban)
+    return seen
+
+
+def several_ibans(text: str) -> bool:
+    """Whether the letter prints more than one account (your own, a direct-debit notice):
+    then no IBAN is proposed unless its quote says to pay to it (S 8.1)."""
+    return len(ibans_in(text)) > 1
+
+
+def names_pay_instruction(quote: str) -> bool:
+    """Whether the words around an IBAN say to pay to it ("maak over op", "t.n.v.")."""
+    return bool(_PAY_INSTRUCTION.search(unicodedata.normalize("NFC", quote)))
+
+
+def collected_by_direct_debit(text: str) -> bool:
+    """Whether the letter says the amount is collected ("automatisch afgeschreven",
+    "automatische incasso"): the card then shows no payment block (S 8.1)."""
+    return bool(_DIRECT_DEBIT.search(unicodedata.normalize("NFC", text)))
+
+
+def normalise_reference(text: str) -> str:
+    """A betalingskenmerk as stored: 16 digits printed in groups become the 16 digits; any
+    other reference keeps its characters, whitespace collapsed."""
+    stripped = _WHITESPACE.sub(" ", text).strip()
+    if _DIGITS_WITH_GAPS.fullmatch(stripped):
+        digits = re.sub(r"[^0-9]", "", stripped)
+        if len(digits) == 16:
+            return digits
+    return stripped
+
+
+def reference_valid(reference: str) -> bool:
+    """Whether a normalised reference may be stored: 16 digits only with a valid check
+    digit; anything else up to 35 characters as read (the SEPA remittance limit)."""
+    if not reference or len(reference) > REFERENCE_MAX:
+        return False
+    if reference.isdigit() and len(reference) == 16:
+        return reference_check_digit_valid(reference)
+    return reference.isprintable()
+
+
+def group_iban(iban: str) -> str:
+    """An IBAN as people read it: in groups of four ("NL91 ABNA 0417 1643 00")."""
+    return " ".join(iban[i : i + 4] for i in range(0, len(iban), 4))
+
+
+class EpcValueError(ValueError):
+    """A value the EPC QR standard does not take (the reason in the message, no value)."""
+
+
+def epc_payload(*, name: str, iban: str, amount: Decimal | None, remittance: str) -> str:
+    """The text of an EPC QR code ("SEPA credit transfer", EPC069-12, version 002).
+
+    UTF-8, BIC empty (allowed in version 002 within the EEA), the amount as `EUR` with
+    two decimals or empty, the betalingskenmerk as unstructured remittance (it is not an
+    RF creditor reference). Lines end in LF; nothing after the last filled line. Raises
+    `EpcValueError` for a value the standard does not take or a payload over 331 bytes.
+    """
+    normalised = normalise_iban(iban)
+    if not iban_valid(normalised):
+        raise EpcValueError("IBAN")
+    name = name.strip()
+    if not name or len(name) > PAYEE_MAX or "\n" in name:
+        raise EpcValueError("name")
+    remittance = remittance.strip()
+    if len(remittance) > _EPC_REMITTANCE_MAX or "\n" in remittance:
+        raise EpcValueError("remittance")
+    money = ""
+    if amount is not None:
+        if not Decimal("0.01") <= amount <= _EPC_AMOUNT_MAX:
+            raise EpcValueError("amount")
+        money = f"EUR{amount.quantize(Decimal('0.01'))}"
+    lines = ["BCD", "002", "1", "SCT", "", name, normalised, money, "", "", remittance]
+    while lines and lines[-1] == "":
+        lines.pop()
+    payload = "\n".join(lines)
+    if len(payload.encode("utf-8")) > EPC_MAX_BYTES:
+        raise EpcValueError("size")
+    return payload

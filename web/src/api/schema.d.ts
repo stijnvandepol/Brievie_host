@@ -2527,6 +2527,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/tasks/{task_id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Task Payment
+         * @description "Klopt": a person confirms the payment details of a `pay` task (spec "From letter to done" S 8.2), as shown or corrected; each may be empty. Only a person does this, never the autopilot. The same details again change nothing. The IBAN is stored sealed and answered only in the letter (`getDocument`); this answer says `has_payment_details`. 422 `iban_invalid` (mod 97 fails, or not a SEPA IBAN), `payment_reference_invalid` (16 digits with a wrong check digit, or a value Brievie cannot store), `payment_not_on_pay_task`, `validation_error` for the payee.
+         */
+        post: operations["confirmTaskPayment"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/tasks/{task_id}/reopen": {
         parameters: {
             query?: never;
@@ -3397,6 +3417,11 @@ export interface components {
             page_count: number;
             /** Pages */
             pages: components["schemas"]["PageOut"][];
+            /**
+             * Payment Notice
+             * @default
+             */
+            payment_notice: string;
             /** Proposals */
             proposals: components["schemas"]["ProposalOut"][];
             /**
@@ -4954,6 +4979,28 @@ export interface components {
             link: string;
         };
         /**
+         * PaymentIn
+         * @description `confirmTaskPayment`: the payment details a person checked ("Klopt"), as shown or
+         *     corrected; each may be empty.
+         */
+        PaymentIn: {
+            /**
+             * Iban
+             * @default
+             */
+            iban: string;
+            /**
+             * Payee Name
+             * @default
+             */
+            payee_name: string;
+            /**
+             * Payment Reference
+             * @default
+             */
+            payment_reference: string;
+        };
+        /**
          * PersonAccountOut
          * @description A person on Mensen with the state of their account (spec 3.1, 8). Departments are
          *     never listed. The account facts (`email`, the times, the invitation,
@@ -5157,6 +5204,11 @@ export interface components {
         ProposalOut: {
             /** Confidence */
             confidence: string;
+            /**
+             * Deadline Rule
+             * @default
+             */
+            deadline_rule: string;
             /** Field */
             field: string;
             /** Group */
@@ -5795,10 +5847,30 @@ export interface components {
              * @default
              */
             deadline_quote: string;
+            /**
+             * Deadline Rule
+             * @default
+             */
+            deadline_rule: string;
             /** Deadline Source */
             deadline_source: string;
             /** Description */
             description: string;
+            /**
+             * Iban
+             * @default
+             */
+            iban: string;
+            /**
+             * Payee Name
+             * @default
+             */
+            payee_name: string;
+            /**
+             * Payment Reference
+             * @default
+             */
+            payment_reference: string;
             /** Type */
             type: string;
         };
@@ -5876,6 +5948,11 @@ export interface components {
              * @default
              */
             deadline_quote: string;
+            /**
+             * Deadline Rule
+             * @default
+             */
+            deadline_rule: string;
             /** Deadline Source */
             deadline_source: string;
             /** Description */
@@ -5897,6 +5974,11 @@ export interface components {
              * @default
              */
             group: string;
+            /**
+             * Has Payment Details
+             * @default false
+             */
+            has_payment_details: boolean;
             /**
              * Id
              * Format: uuid
@@ -5993,15 +6075,40 @@ export interface components {
             deadline: string | null;
             /** Deadline Quote */
             deadline_quote: string;
+            /**
+             * Deadline Rule
+             * @default
+             */
+            deadline_rule: string;
             /** Deadline Source */
             deadline_source: string;
             /** Description */
             description: string;
             /**
+             * Iban
+             * @default
+             */
+            iban: string;
+            /**
+             * Iban Check
+             * @default
+             */
+            iban_check: string;
+            /**
              * Id
              * Format: uuid
              */
             id: string;
+            /**
+             * Payee Name
+             * @default
+             */
+            payee_name: string;
+            /**
+             * Payment Reference
+             * @default
+             */
+            payment_reference: string;
             /**
              * Snoozed Until
              * Format: date
@@ -16077,6 +16184,96 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    confirmTaskPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskItemOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

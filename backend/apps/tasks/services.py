@@ -25,7 +25,7 @@ from apps.common.errors import ApiError
 from apps.documents import organise, visibility
 from apps.documents.models import LIVE, Document, DocumentEvent
 from apps.people.models import Person
-from apps.tasks import alerts, letter_sync
+from apps.tasks import alerts, letter_sync, payment_details
 from apps.tasks.facts import member_facts
 from apps.tasks.mine import (
     PARTS,
@@ -188,6 +188,33 @@ def set_deadline(*, workspace: Workspace, user: User, task_id: UUID, deadline: d
         task.save(update_fields=["deadline", "deadline_source", "deadline_quote", "updated_at"])
         _record(task, DocumentEvent.Kind.TASK_DEADLINE_SET, user)
         sync_letter(task)
+        return task
+
+
+def confirm_payment(
+    *, workspace: Workspace, task_id: UUID, details: payment_details.PaymentDetails
+) -> Task:
+    """ "Klopt": a person confirms the payment details of a `pay` task (spec S 8.2), as
+    shown or corrected. The same details again write nothing. 422
+    `payment_not_on_pay_task` for another task type; 404 like an unknown id for a task the
+    caller does not see; `require_editable` for a viewer. No history line or audit row:
+    the details are never echoed outside the letter."""
+    with transaction.atomic():
+        task = get_for_update(workspace, task_id)
+        if task.type != Task.Type.PAY:
+            raise ApiError(
+                422, "payment_not_on_pay_task", _("Betaalgegevens horen bij een betaaltaak.")
+            )
+        digest = (
+            payment_details.iban_digest(task.workspace_id, details.iban) if details.iban else ""
+        )
+        if (
+            task.payee_name == details.payee_name
+            and task.payment_reference == details.payment_reference
+            and task.iban_digest == digest
+        ):
+            return task
+        task.save(update_fields=payment_details.apply(task, details))
         return task
 
 

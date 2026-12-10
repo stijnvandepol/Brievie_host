@@ -50,8 +50,13 @@ class Task(WorkspaceModel):
     deadline_source = models.CharField(
         max_length=20, choices=DeadlineSource.choices, default=DeadlineSource.MANUAL
     )
-    # The words in the document the deadline was read from; empty unless `in_document`.
+    # The words in the document the deadline was read from (`in_document`), or for a
+    # `calculated` deadline the letter's sentence the rule rests on ("Waar staat dit?");
+    # empty for `manual`.
     deadline_quote = models.TextField(blank=True, default="")
+    # The rule of `apps.tasks.nl_terms` a `calculated` deadline follows ("awb_6_7");
+    # empty for every other source. Also a database default '' (migration 0010).
+    deadline_rule = models.CharField(max_length=20, blank=True, default="")
     status = models.CharField(max_length=10, choices=Status.choices, default=Status.OPEN)
     assigned_to = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -83,6 +88,16 @@ class Task(WorkspaceModel):
     # everyone who sees the letter sees it. Cleared when the task is completed. Written
     # only by `apps.tasks.waiting` and the completion.
     waiting_until = models.DateField(null=True, blank=True)
+    # Payment details of a `pay` task (spec S 8.2), written only by
+    # `apps.tasks.payment_details` from a person's confirm, never by the autopilot. The
+    # IBAN is sealed with the workspace key (AAD `payment_details.iban_aad`); its digest
+    # (HMAC under a key derived from the master key and the workspace id) only compares
+    # accounts across letters. Never logged, audited or put in an error message. Empty
+    # (and null) when nobody confirmed them; also database defaults (migration 0010).
+    payee_name = models.CharField(max_length=70, blank=True, default="")
+    payment_reference = models.CharField(max_length=35, blank=True, default="")
+    iban_sealed = models.BinaryField(null=True, blank=True)
+    iban_digest = models.CharField(max_length=64, blank=True, default="")
 
     class Meta:
         ordering: ClassVar[list[str]] = ["deadline", "created_at", "id"]

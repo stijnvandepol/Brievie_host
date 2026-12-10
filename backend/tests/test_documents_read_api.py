@@ -79,11 +79,13 @@ def test_detail_shows_proposals_and_tasks(client_a: Client, ws_a: Workspace) -> 
         {
             "field": "sender", "group": 0, "value": "Belastingdienst", "quote": "Belastingdienst",
             "confidence": "0.400", "needs_attention": False, "provider": "", "model": "",
+            "deadline_rule": "",
         },
         {
             "field": "action_deadline", "group": 1, "value": "2026-12-01",
             "quote": "vóór 1 december 2026", "confidence": "0.800", "needs_attention": True,
             "provider": "mistral", "model": "mistral-small-latest",
+            "deadline_rule": "",
         },
     ]  # fmt: skip
     (task,) = body["tasks"]

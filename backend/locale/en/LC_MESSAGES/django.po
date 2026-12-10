@@ -1946,6 +1946,10 @@ msgid "Dit document kun je nu niet bevestigen."
 msgstr "You can't confirm this document right now."
 
 #: apps/documents/review.py
+msgid "Dit moet een persoon bevestigen."
+msgstr "A person needs to confirm this."
+
+#: apps/documents/review.py
 msgid "Het bedrag klopt niet. Schrijf het als 1234,56."
 msgstr "That amount is not valid. Write it as 1234.56."
 
@@ -1960,6 +1964,10 @@ msgstr "We don't know this kind of document."
 #: apps/documents/review.py
 msgid "Een briefdatum ligt tussen 1 januari 1900 en een jaar na vandaag."
 msgstr "A letter date is between 1 January 1900 and one year from today."
+
+#: apps/documents/review.py
+msgid "Deze datum past niet bij de berekening. Vul hem zelf in als de brief iets anders zegt."
+msgstr "This date does not match the calculation. Fill it in yourself if the letter says something else."
 
 #: apps/documents/review.py
 msgid "Dit soort taak kennen we niet."
@@ -3184,6 +3192,22 @@ msgstr "Open"
 #: apps/tasks/models.py
 msgid "Afgerond"
 msgstr "Done"
+
+#: apps/tasks/payment_details.py
+msgid "Deze naam kunnen we niet opslaan."
+msgstr "We cannot save this name."
+
+#: apps/tasks/payment_details.py
+msgid "Dit rekeningnummer klopt niet. Kijk het na in de brief."
+msgstr "This account number is not right. Check it in the letter."
+
+#: apps/tasks/payment_details.py
+msgid "Dit betalingskenmerk klopt niet. Kijk het na in de brief."
+msgstr "This payment reference is not right. Check it in the letter."
+
+#: apps/tasks/payment_details.py apps/tasks/services.py
+msgid "Betaalgegevens horen bij een betaaltaak."
+msgstr "Payment details belong to a payment task."
 
 #: apps/tasks/services.py
 msgid "We kunnen deze taak niet vinden."

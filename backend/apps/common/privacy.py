@@ -3,6 +3,8 @@
 import logging
 import re
 
+from apps.common.payment_ids import payment_number_spans
+
 MASK = "[BSN]"
 
 # Nine digits, plain or grouped the way letters print them. Between the groups a short
@@ -89,21 +91,26 @@ def find_bsns(text: str) -> list[tuple[int, int]]:
         labelled = index < len(windows) and windows[index][0] <= match.start()
         if labelled or passes_elfproef(re.sub(r"\D", "", match.group())):
             spans.append(match.span())
-    return _merged(_outside_uuids(text, spans))
+    return _merged(_outside_tokens(text, spans))
 
 
-def _outside_uuids(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
-    """`spans` (sorted) without those that lie wholly inside a UUID. One pass over the UUIDs
-    of the text and one pointer: both lists are in order."""
-    uuids = [match.span() for match in _UUID.finditer(text)]
-    if not uuids:
+def _outside_tokens(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """`spans` (sorted) without those that lie wholly inside a UUID, a valid IBAN or a
+    16-digit betalingskenmerk whose check digit holds (`apps.common.payment_ids`). Close
+    after the word "BSN" a letter of the Belastingdienst often prints its IBAN and
+    betalingskenmerk, and the labelled pattern would take eight of their digits: the
+    copy a member pays with must stay whole. A number that starts or ends outside such a
+    token is still masked. One pass over the tokens and one pointer: both lists are in
+    order."""
+    tokens = sorted([match.span() for match in _UUID.finditer(text)] + payment_number_spans(text))
+    if not tokens:
         return spans
     kept: list[tuple[int, int]] = []
     index = 0
     for start, end in sorted(spans):
-        while index < len(uuids) and uuids[index][1] <= start:
+        while index < len(tokens) and tokens[index][1] <= start:
             index += 1
-        inside = index < len(uuids) and uuids[index][0] <= start and end <= uuids[index][1]
+        inside = index < len(tokens) and tokens[index][0] <= start and end <= tokens[index][1]
         if not inside:
             kept.append((start, end))
     return kept

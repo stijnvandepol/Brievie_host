@@ -207,6 +207,11 @@ class ProposalOut(Schema):
     needs_attention: bool
     provider: str
     model: str
+    # With field "objection_deadline" (spec S 7): the rule the date is calculated by
+    # ("awb_6_7"); the quote is the letter's sentence about objecting. Its group is the
+    # AI's `object` action without a date, or 0 when there is none (propose one). Derived
+    # when read, never stored; a person confirms it with `deadline_source` "calculated".
+    deadline_rule: str = ""
 
 
 class TaskOut(Schema):
@@ -235,6 +240,17 @@ class TaskOut(Schema):
     waiting_until: date | None = None
     wait_over: bool = False
     snoozed_until: date | None = None
+    # The rule of a `calculated` deadline ("awb_6_7"); then `deadline_quote` is the
+    # letter's sentence the rule rests on. Empty for other sources.
+    deadline_rule: str = ""
+    # Payment details a person confirmed on a `pay` task (spec S 8.2); empty when none.
+    # `iban` grouped by four ("NL91 ABNA 0417 1643 00").
+    payee_name: str = ""
+    iban: str = ""
+    payment_reference: str = ""
+    # The confirmed IBAN against the confirmed payments of the caller's other letters of
+    # the same sender: "seen", "first" or "differs" (a warning); empty without an IBAN.
+    iban_check: str = ""
 
 
 class SuggestionOut(Schema):
@@ -289,6 +305,10 @@ class DocumentOut(DocumentSummaryOut):
     can_make_public: bool = False
     # Where `retain_until` comes from (spec S 9): empty until the retention defaults exist.
     retain_until_source: str = ""
+    # What the letter's text says about paying (spec S 8.1): "direct_debit" (the amount is
+    # collected: show no payment block), "several_ibans" (more than one account: look
+    # which one), or empty.
+    payment_notice: str = ""
 
 
 class TaskIn(InputSchema):
@@ -297,12 +317,22 @@ class TaskIn(InputSchema):
     type: str
     description: str = Field(min_length=1, max_length=500)
     deadline: date | None = None
-    # "in_document" (then `deadline` and `deadline_quote` are required) or "manual".
+    # "in_document" (then `deadline` and `deadline_quote` are required), "manual", or
+    # "calculated" (then `deadline_rule` names the rule and the server recomputes the date:
+    # 422 `deadline_rule_mismatch` when it differs).
     deadline_source: str
     deadline_quote: str = ""
     # What a payment costs, as "1234.56" or "1234,56"; empty when unknown (older clients
     # send nothing: no amount is stored).
     amount: str = Field(default="", max_length=20)
+    # The rule of a calculated deadline: "awb_6_7" (objection, six weeks after the letter's
+    # date) for an `object` task on a decision or assessment. Empty otherwise.
+    deadline_rule: str = Field(default="", max_length=20)
+    # Payment details of a `pay` task as the person confirmed them (spec S 8.2); empty when
+    # none. 422 `iban_invalid`, `payment_reference_invalid`, `payment_not_on_pay_task`.
+    payee_name: str = Field(default="", max_length=70)
+    iban: str = Field(default="", max_length=50)
+    payment_reference: str = Field(default="", max_length=35)
 
 
 class ConfirmIn(InputSchema):
