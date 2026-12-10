@@ -203,6 +203,68 @@ describe("Toegang tot je post", () => {
     expect(within(block).getByText("Gepauzeerd na herstel")).toBeInTheDocument();
   });
 
+  it("a paused grant is confirmed again after the preview (Opnieuw bevestigen)", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    const previews: Record<string, unknown>[] = [];
+    server.use(
+      http.patch(`${base}/post-grants/:grantId`, async ({ request }) => {
+        const body = (await request.json()) as Record<string, unknown>;
+        bodies.push(body);
+        return HttpResponse.json({ ...given, suspended: false });
+      }),
+      http.post(`${base}/post-grants/preview`, async ({ request }) => {
+        previews.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json({
+          categories: [`person:${annaPerson.id}`],
+          letter_count: 3,
+          private_count: 0,
+          preview_token: "token-1",
+        });
+      }),
+      ...grantHandlers([{ ...given, suspended: true }]),
+    );
+    const u = userEvent.setup();
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    await u.click(within(block).getByRole("button", { name: "Opnieuw bevestigen" }));
+    const dialog = await screen.findByRole("dialog", {
+      name: "Toegang van Anne opnieuw bevestigen",
+    });
+    expect(
+      within(dialog).getByText("Er is een back-up teruggezet. Daarom ziet Anne je post nu niet."),
+    ).toBeInTheDocument();
+    await u.click(within(dialog).getByRole("button", { name: "Verder" }));
+    // The preview first, nothing saved yet.
+    expect(
+      await within(dialog).findByText("Anne kan je post dan weer bekijken. Klopt dat?"),
+    ).toBeInTheDocument();
+    expect(
+      within(dialog).getByText("Anne ziet dan 3 brieven op jouw naam, geen privépost."),
+    ).toBeInTheDocument();
+    expect(bodies).toEqual([]);
+    const end = "2027-01-12T22:59:59.000Z";
+    expect(previews).toEqual([
+      { grant_id: given.id, level: "", ends_at: end, includes_private: false, preset: "" },
+    ]);
+    await u.click(within(dialog).getByRole("button", { name: "Bevestigen" }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toEqual({
+      level: "",
+      ends_at: end,
+      no_end: false,
+      confirmed: true,
+      preview_token: "token-1",
+    });
+  });
+
+  it("only a paused grant offers Opnieuw bevestigen", async () => {
+    server.use(...grantHandlers([given]));
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    expect(within(block).getByRole("button", { name: "Wijzigen" })).toBeInTheDocument();
+    expect(within(block).queryByRole("button", { name: "Opnieuw bevestigen" })).toBeNull();
+  });
+
   it("a later end is confirmed after the preview, as the last moment of that day", async () => {
     const bodies: Record<string, unknown>[] = [];
     server.use(

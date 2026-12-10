@@ -263,3 +263,14 @@ def test_only_the_person_renews() -> None:
         _change(o, grant, ends_at=None, by=o.admin)
     assert (caught.value.status, caught.value.code) == (403, "forbidden")
     assert _stored(o, grant).suspended_at is not None
+
+
+def test_the_restore_checklist_names_paused_access() -> None:
+    """Plan Task 18: SELFHOST's "After a restore" (R28) says what to do with paused access."""
+    from pathlib import Path
+
+    selfhost = (Path(__file__).resolve().parents[2] / "docs" / "SELFHOST.md").read_text()
+    after = selfhost[selfhost.index("## 8. After a restore") : selfhost.index("## 9.")]
+    assert "Toegang tot post staat op pauze; laat elke persoon of een beheerder" in after
+    assert "Controleer de hulpen in Mensen." in after
+    assert "Opnieuw bevestigen" in after
