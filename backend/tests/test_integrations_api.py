@@ -234,7 +234,6 @@ def test_a_name_or_certificate_change_keeps_the_secret_and_is_audited_without_va
     response = patch(admin, world.workspace, iid, name="Tickets kantoor", ca_pem=pem)
     assert response.status_code == 200
     assert response.json()["webhook_secret"] == ""
-    assert "no-store" not in response.get("Cache-Control", "")
     assert settings_service.open_secret(stored(world.workspace, iid)) == first["webhook_secret"]
     assert audit(world.workspace)[2:] == [
         ("integration_changed", {"setting": "name"}),

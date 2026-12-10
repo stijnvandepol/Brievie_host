@@ -19,7 +19,7 @@ from apps.documents.services import HEADLINE_PROPOSALS, SUGGESTIONS, document_su
 from apps.labels.models import Label
 from apps.people.models import Person
 from apps.rules import definition, jobs
-from apps.rules.engine import Condition, evaluate
+from apps.rules.engine import SEND_TO, Condition, evaluate
 from apps.rules.facts import facts_for_many, sending_integration_ids
 from apps.rules.models import Rule, RuleRun
 from apps.rules.schemas import RuleIn, RuleTestOut
@@ -109,7 +109,12 @@ def _fill(rule: Rule, workspace: Workspace, data: RuleIn, *, any_person: bool = 
         person_ids=allowed,
         archived_person_ids=set(persons) - allowed,
         mode=data.mode,
-        integration_ids=sending_integration_ids(workspace.id),
+        # Read only for a rule that sends: a rule without `send_to` costs no query.
+        integration_ids=(
+            sending_integration_ids(workspace.id)
+            if any(action[0] == SEND_TO for action in actions)
+            else set()
+        ),
         kept_integration_ids=definition.named_integration_ids(rule),
     )
     rule.name = name

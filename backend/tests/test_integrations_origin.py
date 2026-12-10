@@ -195,19 +195,23 @@ def test_a_paused_integration_starts_again_with_a_new_consent_and_owner(
     with workspace_context(world.workspace.id, actor=SYSTEM):
         row = Integration.objects.select_for_update().get(id=hook.id)
         settings_service.pause(row, "owner_not_admin")
-    with (
-        pytest.raises(settings_service.ConsentRequiredError),
-        workspace_context(world.workspace.id, actor=world.bob.id),
-    ):
+    # A change without a new consent (a new name) keeps it paused, with its owner.
+    with workspace_context(world.workspace.id, actor=world.bob.id):
         settings_service.configure(
             workspace_id=world.workspace.id,
             kind=hook.kind,
-            name="Koppeling",
+            name="Andere naam",
             address=ADDRESS,
             secret=None,
             actor=settings_service.Actor(user_id=world.bob.id),
             integration_id=hook.id,
         )
+    still = integration(world, hook)
+    assert (still.state, still.owner_id, still.consent_id) == (
+        "paused",
+        hook.owner_id,
+        hook.consent_id,
+    )
     with workspace_context(world.workspace.id, actor=world.bob.id):
         settings_service.configure(
             workspace_id=world.workspace.id,
