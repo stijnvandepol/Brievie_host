@@ -3,7 +3,7 @@ shown until you dismiss it."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime
 from typing import Final
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -91,6 +91,11 @@ MESSAGES: dict[str, Promise] = {
         "%(name)s op %(date)s ingesteld."
     ),
     Code.SELF_GRANT: _("%(name)s heeft zichzelf toegang gegeven tot post zonder naam."),
+    # Toegang tot je post: the first sentence of each `GRANT_MESSAGES` entry.
+    Code.POST_GRANT_RECEIVED: _("Je kunt nu meekijken met de post van %(person)s."),
+    Code.POST_GRANT_GIVEN: _("%(name)s laat %(member)s meekijken met je post."),
+    Code.POST_GRANT_ENDING: _("Je toegang tot de post van %(person)s stopt op %(until)s."),
+    Code.POST_GRANT_ENDED: _("Je toegang tot de post van %(person)s is gestopt."),
 }
 
 # Notices about sight say which kind of post (`category`, visibility_rules): one sentence
@@ -132,6 +137,66 @@ CATEGORY_MESSAGES: dict[str, dict[str, Promise]] = {
 }
 
 
+# Toegang tot je post (spec 2026-12-09 S 7): the sentence follows the level and whether
+# there is an end, and the side it is for. The receiver's notice names the person
+# (`person`), the person's names the receiver (`member`). An end by a third party (an admin)
+# carries their name as the notice's actor; an expiry carries the end (`until`, an ISO date
+# shown as "12 januari"); the system's other ends carry neither.
+GRANT_MESSAGES: dict[str, dict[str, Promise]] = {
+    Code.POST_GRANT_RECEIVED: {
+        "see": MESSAGES[Code.POST_GRANT_RECEIVED],
+        "see_until": _("Je kunt nu meekijken met de post van %(person)s, tot %(until)s."),
+        "handle": _("Je kunt nu helpen met de post van %(person)s."),
+        "handle_until": _("Je kunt nu helpen met de post van %(person)s, tot %(until)s."),
+    },
+    Code.POST_GRANT_GIVEN: {
+        "see": MESSAGES[Code.POST_GRANT_GIVEN],
+        "see_until": _("%(name)s laat %(member)s meekijken met je post, tot %(until)s."),
+        "handle": _("%(name)s laat %(member)s helpen met je post."),
+        "handle_until": _("%(name)s laat %(member)s helpen met je post, tot %(until)s."),
+    },
+    Code.POST_GRANT_ENDING: {
+        "receiver": MESSAGES[Code.POST_GRANT_ENDING],
+        "person": _("De toegang van %(member)s tot je post stopt op %(until)s."),
+    },
+    Code.POST_GRANT_ENDED: {
+        "receiver": MESSAGES[Code.POST_GRANT_ENDED],
+        "receiver_by": _("%(name)s heeft je toegang tot de post van %(person)s gestopt."),
+        "receiver_expired": _(
+            "Je toegang tot de post van %(person)s is gestopt: de einddatum is voorbij."
+        ),
+        "person": _("De toegang van %(member)s tot je post is gestopt."),
+        "person_by": _("%(name)s heeft de toegang van %(member)s tot je post gestopt."),
+        "person_expired": _(
+            "De toegang van %(member)s tot je post is gestopt: de einddatum is voorbij."
+        ),
+    },
+}
+
+
+def _grant_variant(code: str, values: Mapping[str, str]) -> str:
+    """Which sentence of `GRANT_MESSAGES` a grant notice reads as."""
+    if code in (Code.POST_GRANT_RECEIVED, Code.POST_GRANT_GIVEN):
+        level = values["level"] or "see"
+        return f"{level}_until" if values["until"] else level
+    side = "person" if values["member"] else "receiver"
+    if code == Code.POST_GRANT_ENDED:
+        if values["name"]:
+            return f"{side}_by"
+        if values["until"]:
+            return f"{side}_expired"
+    return side
+
+
+def _grant_day(value: str) -> str:
+    """A grant's end, kept as an ISO date, as "12 januari" in the reader's language."""
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return value
+    return formats.date_format(day, "j F")
+
+
 # The values each notice may carry (S 4.14). A notice outlives the member's sight of a
 # letter, so none holds letter content: a letter is named by its id, a person, department,
 # workspace or device by its name (a directory, not post). `notify` refuses any other key.
@@ -160,6 +225,12 @@ NOTICE_VALUE_KEYS: Final[dict[str, frozenset[str]]] = {
     Code.SIGHT_NARROWED: frozenset({"category", "department", "person"}),
     Code.ADMINS_READ_ALL_ON: frozenset(),
     Code.SELF_GRANT: frozenset({"category", "department", "person"}),
+    # person: the giver's person; member: the receiver's name; level: see or handle;
+    # until: the end as an ISO date, empty for none. Never a letter, sender or label.
+    Code.POST_GRANT_RECEIVED: frozenset({"person", "member", "level", "until"}),
+    Code.POST_GRANT_GIVEN: frozenset({"person", "member", "level", "until"}),
+    Code.POST_GRANT_ENDING: frozenset({"person", "member", "level", "until"}),
+    Code.POST_GRANT_ENDED: frozenset({"person", "member", "level", "until"}),
 }
 
 
@@ -176,6 +247,10 @@ WORKSPACE_CODES: Final = frozenset(
         Code.SIGHT_NARROWED,
         Code.ADMINS_READ_ALL_ON,
         Code.SELF_GRANT,
+        Code.POST_GRANT_RECEIVED,
+        Code.POST_GRANT_GIVEN,
+        Code.POST_GRANT_ENDING,
+        Code.POST_GRANT_ENDED,
     }
 )
 
@@ -232,7 +307,15 @@ def notice_message(notice: AccountNotice) -> str:
     day = formats.date_format(timezone.localtime(notice.created_at, NOTICE_ZONE), "j F")
     values = _Values({str(k): str(v) for k, v in notice.values.items()})
     values.update(name=notice.actor_name, date=day)
-    message = CATEGORY_MESSAGES.get(notice.code, {}).get(values["category"], MESSAGES[notice.code])
+    if notice.code in GRANT_MESSAGES:
+        message = GRANT_MESSAGES[notice.code].get(
+            _grant_variant(notice.code, values), MESSAGES[notice.code]
+        )
+        values["until"] = _grant_day(values["until"])
+    else:
+        message = CATEGORY_MESSAGES.get(notice.code, {}).get(
+            values["category"], MESSAGES[notice.code]
+        )
     return str(message) % values
 
 

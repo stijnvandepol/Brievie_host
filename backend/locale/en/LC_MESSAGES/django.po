@@ -200,6 +200,22 @@ msgstr "Admins read all post"
 msgid "Iemand gaf zichzelf toegang"
 msgstr "Someone gave themselves access"
 
+#: apps/accounts/models.py
+msgid "Toegang tot post gekregen"
+msgstr "Access to mail received"
+
+#: apps/accounts/models.py
+msgid "Toegang tot je post gegeven"
+msgstr "Access to your mail given"
+
+#: apps/accounts/models.py
+msgid "Toegang tot post loopt af"
+msgstr "Access to mail ending"
+
+#: apps/accounts/models.py
+msgid "Toegang tot post gestopt"
+msgstr "Access to mail stopped"
+
 #: apps/accounts/notices.py
 #, python-format
 msgid "%(name)s heeft op %(date)s een herstellink voor je wachtwoord gemaakt."
@@ -311,6 +327,26 @@ msgstr "%(name)s gave themselves access to unnamed post."
 
 #: apps/accounts/notices.py
 #, python-format
+msgid "Je kunt nu meekijken met de post van %(person)s."
+msgstr "You can now view the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s meekijken met je post."
+msgstr "%(name)s lets %(member)s view your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s stopt op %(until)s."
+msgstr "Your access to the mail of %(person)s stops on %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s is gestopt."
+msgstr "Your access to the mail of %(person)s has stopped."
+
+#: apps/accounts/notices.py
+#, python-format
 msgid "Je kunt als beheerder nu alle post zien die niet privé is. Dat heeft %(name)s op %(date)s ingesteld."
 msgstr "As an admin you can now see all post that is not private. %(name)s set this on %(date)s."
 
@@ -366,6 +402,66 @@ msgstr "%(name)s gave themselves access to the post for %(department)s."
 #, python-format
 msgid "%(name)s heeft zichzelf toegang gegeven tot de post van %(person)s."
 msgstr "%(name)s gave themselves access to the post for %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu meekijken met de post van %(person)s, tot %(until)s."
+msgstr "You can now view the mail of %(person)s, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu helpen met de post van %(person)s."
+msgstr "You can now help with the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu helpen met de post van %(person)s, tot %(until)s."
+msgstr "You can now help with the mail of %(person)s, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s meekijken met je post, tot %(until)s."
+msgstr "%(name)s lets %(member)s view your mail, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s helpen met je post."
+msgstr "%(name)s lets %(member)s help with your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s helpen met je post, tot %(until)s."
+msgstr "%(name)s lets %(member)s help with your mail, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post stopt op %(until)s."
+msgstr "The access of %(member)s to your mail stops on %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft je toegang tot de post van %(person)s gestopt."
+msgstr "%(name)s stopped your access to the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s is gestopt: de einddatum is voorbij."
+msgstr "Your access to the mail of %(person)s has stopped: the end date has passed."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post is gestopt."
+msgstr "The access of %(member)s to your mail has stopped."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft de toegang van %(member)s tot je post gestopt."
+msgstr "%(name)s stopped the access of %(member)s to your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post is gestopt: de einddatum is voorbij."
+msgstr "The access of %(member)s to your mail has stopped: the end date has passed."
 
 #: apps/accounts/passwords.py
 #, python-format
