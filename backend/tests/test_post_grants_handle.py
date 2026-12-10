@@ -411,10 +411,15 @@ def test_handle_allows_confirm_labels_tasks_and_scan() -> None:
     assert handled.status_code == 200, handled.content
     with as_actor(o.workspace, SYSTEM):
         assert not Task.objects.filter(document_id=letter.id).exclude(status="done").exists()
-        line = DocumentEvent.objects.filter(document_id=letter.id, kind="letter_handled").latest(
-            "created_at"
+        # Each task is completed through the one completion path, as Hans for Piet. (The
+        # fixture writes no task counts, so no `letter_handled` line is asserted here.)
+        lines = list(
+            DocumentEvent.objects.filter(document_id=letter.id, kind="task_completed").values_list(
+                "actor_id", "on_behalf_of_name"
+            )
         )
-    assert (line.actor_id, line.on_behalf_of_name) == (o.hr.id, "Piet")
+    assert lines
+    assert set(lines) == {(o.hr.id, "Piet")}
     piet = o.persons["Piet"]
     confirmed = _confirm(o, _in_review(o), label_ids=[], addressee_ids=[str(piet.id)])
     assert confirmed.status_code == 200, confirmed.content
