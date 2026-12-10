@@ -24,17 +24,19 @@ carry ids and codes only, never an address, a secret or a body.
 
 import hashlib
 import logging
-from collections.abc import Callable, Mapping
+from collections.abc import Callable, Iterable, Mapping
 from dataclasses import dataclass, field
 from datetime import datetime, timedelta
 from typing import Final
 from uuid import UUID
 
 from django.db import IntegrityError, connection, transaction
+from django.db.models import Count
 from django.utils import timezone
 
 from apps.common import outbound
-from apps.documents.models import Document
+from apps.documents import organise
+from apps.documents.models import Document, DocumentEvent
 from apps.documents.visibility import visible_documents
 from apps.integrations import settings_service
 from apps.integrations.models import Integration, OutboundDelivery
@@ -79,6 +81,8 @@ HEALABLE: Final = frozenset(
 # A manual run waits (its next batch later) at this many waiting deliveries for one
 # integration; an automatic delivery is refused at the second number (spec S 5.5).
 THROTTLE_AT: Final = 200
+# How long a manual run waits before it tries its batch again.
+THROTTLE_WAIT: Final = timedelta(minutes=5)
 QUEUE_FULL_AT: Final = 1000
 # Finished deliveries are removed after this long (the sweep).
 KEEP_FINISHED: Final = timedelta(days=30)
@@ -106,6 +110,7 @@ class Prepared:
     document_id: UUID
     kind: str
     integration_id: UUID | None
+    origin: str
     address: str
     plain_http: bool
     ca_pem: str
@@ -152,24 +157,49 @@ def should_wait(workspace_id: UUID, integration_id: UUID) -> bool:
     return waiting_count(workspace_id, integration_id) >= THROTTLE_AT
 
 
+def any_should_wait(workspace_id: UUID, integration_ids: Iterable[UUID]) -> bool:
+    """Whether one of these integrations has `THROTTLE_AT` waiting deliveries (one query)."""
+    wanted = set(integration_ids)
+    if not wanted:
+        return False
+    with workspace_context(workspace_id, actor=SYSTEM):
+        return (
+            OutboundDelivery.objects.filter(
+                integration_id__in=wanted, state=OutboundDelivery.State.WAITING
+            )
+            .values("integration_id")
+            .annotate(waiting=Count("id"))
+            .filter(waiting__gte=THROTTLE_AT)
+            .exists()
+        )
+
+
 def queue_delivery(
     *,
     workspace_id: UUID,
     document_id: UUID,
     kind: str,
     integration_id: UUID,
+    origin: str,
     started_by: UUID | None,
-    automatic: bool,
+    rule_id: UUID | None = None,
+    rule_name: str = "",
     private_confirmed: bool = False,
     again: bool = False,
 ) -> OutboundDelivery | None:
     """Queue one letter for one way out, in the caller's transaction and RLS context (the
     row and its job commit or roll back with whatever caused them).
 
-    None when the letter already went or waits for the same way out (a rule run twice
-    sends nothing twice) unless `again` ("Opnieuw sturen"). An automatic delivery that meets
-    `QUEUE_FULL_AT` waiting ones is kept as `gave_up` with `queue_full`, so the Koppelingen
-    page can say so; it is never sent."""
+    `origin` says whom the call runs as (S 5.6): `member` and `rule_run` as `started_by`,
+    `rule` (on confirm) as the integration's owner. None when the letter already went or
+    waits for the same way out (a rule run twice sends nothing twice) unless `again`
+    ("Opnieuw sturen"). A rule's delivery on confirm that meets `QUEUE_FULL_AT` waiting
+    ones is kept as `gave_up` with `queue_full`, so the Koppelingen page can say so; it is
+    never sent."""
+    if origin not in OutboundDelivery.Origin.values:
+        raise ValueError("Unknown delivery origin.")
+    if origin != OutboundDelivery.Origin.RULE and started_by is None:
+        raise ValueError("A member's delivery names the member.")
     if integration_id is None:
         # The column is nullable only for what an integration's removal leaves behind (and
         # the mail of slice 6, which brings its recipient into the key): the unique index
@@ -191,8 +221,13 @@ def queue_delivery(
             )
             if already.exists():
                 return None
+        consent_id = (
+            Integration.objects.filter(id=integration_id)
+            .values_list("consent_id", flat=True)
+            .first()
+        )
         full = (
-            automatic
+            origin == OutboundDelivery.Origin.RULE
             and OutboundDelivery.objects.filter(
                 integration_id=integration_id, state=OutboundDelivery.State.WAITING
             ).count()
@@ -205,7 +240,11 @@ def queue_delivery(
                     integration_id=integration_id,
                     document_id=document_id,
                     kind=kind,
+                    origin=origin,
                     started_by=started_by,
+                    rule_id=rule_id,
+                    rule_name=rule_name,
+                    consent_id=consent_id,
                     private_confirmed=private_confirmed,
                     full=full,
                     now=now,
@@ -222,7 +261,9 @@ def queue_delivery(
             if not waiting.exists():
                 raise
             return None  # one waits already for this way out ("Opnieuw sturen" included)
-        if not full:
+        if full:
+            _note_failure(integration_id, QUEUE_FULL, now)
+        else:
             _defer(workspace_id, delivery.id, None)
     return delivery
 
@@ -242,7 +283,11 @@ def _create(
     integration_id: UUID,
     document_id: UUID,
     kind: str,
+    origin: str,
     started_by: UUID | None,
+    rule_id: UUID | None,
+    rule_name: str,
+    consent_id: UUID | None,
     private_confirmed: bool,
     full: bool,
     now: datetime,
@@ -252,7 +297,11 @@ def _create(
         integration_id=integration_id,
         document_id=document_id,
         kind=kind,
+        origin=origin,
         started_by_id=started_by,
+        rule_id=rule_id,
+        rule_name=rule_name,
+        consent_id=consent_id,
         private_confirmed=private_confirmed,
         state=OutboundDelivery.State.GAVE_UP if full else OutboundDelivery.State.WAITING,
         failure_code=QUEUE_FULL if full else "",
@@ -292,23 +341,26 @@ def _readable_by(membership: Membership, document_id: UUID) -> bool:
         return visible_documents(membership).filter(id=document_id).exists()
 
 
-def _sendable(document: Document | None, *, by_rule: bool, private_confirmed: bool) -> bool:
+def _sendable(document: Document | None, *, origin: str, private_confirmed: bool) -> bool:
     """S 5.6: never a trashed, unread (`processing`) or failed letter; never a private letter
-    or an own document by a rule; a private letter by hand only after the second sentence.
+    or an own document by a rule (on confirm or run by hand); a private letter by hand only
+    after the second sentence.
 
-    A rule's delivery (`started_by` null: the confirm trigger; a member's manual rule run
-    records the member) never sends a letter the autopilot confirmed (`confirmed_by_ai`):
-    nothing leaves the server unless a person looked at the letter, so the autopilot
-    notice promises nothing new (S 5.6, `AUTOPILOT_NOTICE_VERSION` unchanged)."""
+    A rule's delivery on confirm (origin `rule`) never sends a letter the autopilot
+    confirmed (`confirmed_by_ai`): nothing leaves the server unless a person looked at the
+    letter or a member ran the rule, so the autopilot notice promises nothing new (S 5.6,
+    `AUTOPILOT_NOTICE_VERSION` unchanged)."""
     if document is None or document.trashed_at is not None:
         return False
     if document.status in (Document.Status.PROCESSING, Document.Status.FAILED):
         return False
     private = document.visibility == Document.Visibility.RESTRICTED
-    if by_rule:
+    if origin == OutboundDelivery.Origin.RULE:
         return (
             not private and document.kind == Document.Kind.LETTER and not document.confirmed_by_ai
         )
+    if origin == OutboundDelivery.Origin.RULE_RUN:
+        return not private and document.kind == Document.Kind.LETTER
     return not private or private_confirmed
 
 
@@ -345,15 +397,21 @@ def prepare(
         if integration is None or not settings_service.consent_in_force(integration):
             _skip(delivery, NO_LONGER_ALLOWED, now)
             return None
+        if delivery.consent_id != integration.consent_id:
+            # Queued under another consent (the address changed meanwhile, or the consent
+            # was taken back and given again): it does not follow to the new address.
+            _skip(delivery, NO_LONGER_ALLOWED, now)
+            return None
         if integration.state == Integration.State.PAUSED:
             _skip(delivery, INTEGRATION_PAUSED, now)
             return None
-        by_rule = delivery.started_by_id is None
         document = Document.objects.filter(id=delivery.document_id).first()
-        if not _sendable(document, by_rule=by_rule, private_confirmed=delivery.private_confirmed):
+        if not _sendable(
+            document, origin=delivery.origin, private_confirmed=delivery.private_confirmed
+        ):
             _skip(delivery, NO_LONGER_ALLOWED, now)
             return None
-        if by_rule:
+        if delivery.origin == OutboundDelivery.Origin.RULE:
             # A rule's delivery runs as the owner, the administrator who gave the consent.
             member = _membership(workspace_id, integration.owner_id)
             if member is None or member.role != Membership.Role.ADMIN:
@@ -384,6 +442,7 @@ def prepare(
             document_id=delivery.document_id,
             kind=delivery.kind,
             integration_id=integration.id,
+            origin=delivery.origin,
             address=integration.address,
             plain_http=integration.plain_http,
             ca_pem=integration.ca_pem,
@@ -430,10 +489,41 @@ def finish(prepared: Prepared, outcome: Outcome) -> str:
                 )
                 if integration is not None:
                     settings_service.mark_success(integration)
+            _record_sent(delivery)
         else:
             _record_failure(prepared.workspace_id, delivery, outcome.code, now)
+            if delivery.integration_id is not None:
+                _note_failure(delivery.integration_id, outcome.code, now)
         delivery.save()
         return delivery.state
+
+
+def _record_sent(delivery: OutboundDelivery) -> None:
+    """The letter's history line `sent_to` (S 8.1): a rule's without an actor."""
+    by_member = delivery.origin == OutboundDelivery.Origin.MEMBER
+    name = (
+        Integration.objects.filter(id=delivery.integration_id)
+        .values_list("name", flat=True)
+        .first()
+        if delivery.integration_id is not None
+        else None
+    )
+    organise.record_sent_to(
+        delivery.document_id,
+        delivery.workspace_id,
+        origin=DocumentEvent.Origin.USER if by_member else DocumentEvent.Origin.RULE,
+        actor_id=delivery.started_by_id if by_member else None,
+        rule_id=None if by_member else delivery.rule_id,
+        rule_name="" if by_member else delivery.rule_name,
+        integration_name=name or "",
+    )
+
+
+def _note_failure(integration_id: UUID, code: str, now: datetime) -> None:
+    """The integration's last failure, for its line on the Koppelingen page (a code only)."""
+    Integration.objects.filter(id=integration_id).update(
+        last_failure_code=code, last_failure_at=now, updated_at=now
+    )
 
 
 def _record_failure(
@@ -481,6 +571,84 @@ def run_delivery(
     if outcome.code:
         logger.info("Delivery %s: %s (%s)", delivery_id, outcome.code, state or "gone")
     return state
+
+
+def skip_waiting(integration_id: UUID, code: str) -> int:
+    """Mark every waiting delivery of an integration `skipped` (it is being removed). The
+    caller runs as the system in the workspace: a delivery follows its letter."""
+    now = timezone.now()
+    return OutboundDelivery.objects.filter(
+        integration_id=integration_id, state=OutboundDelivery.State.WAITING
+    ).update(
+        state=OutboundDelivery.State.SKIPPED,
+        failure_code=code,
+        finished_at=now,
+        next_attempt_at=None,
+        started_at=None,
+        updated_at=now,
+    )
+
+
+@dataclass(frozen=True)
+class CheckTarget:
+    """What "Verbinding testen" calls (the secret for this call only)."""
+
+    workspace_id: UUID
+    integration_id: UUID
+    kind: str
+    address: str
+    plain_http: bool
+    ca_pem: str
+    secret: str = field(default="", repr=False)
+
+
+type Checker = Callable[[CheckTarget], str]
+
+
+def check_connection(workspace_id: UUID, integration_id: UUID, *, checker: Checker) -> str:
+    """The `check_integration` job: read the integration in a short transaction, call with
+    no transaction open, write the code on the row ("" = it answered). Only with the consent
+    in force and a secret that opens; nothing about a letter goes."""
+    with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
+        integration = Integration.objects.filter(id=integration_id).first()
+        if integration is None:
+            return ""
+        secret: str | None = None
+        if not settings_service.consent_in_force(integration):
+            code = NO_LONGER_ALLOWED
+        elif integration.state == Integration.State.PAUSED:
+            code = INTEGRATION_PAUSED
+        else:
+            secret = settings_service.open_secret(integration)
+            code = SECRET_MISSING if integration.sealed_secret is not None and not secret else ""
+        if code:
+            _note_test(integration_id, code)
+            return code
+        target = CheckTarget(
+            workspace_id=workspace_id,
+            integration_id=integration.id,
+            kind=integration.kind,
+            address=integration.address,
+            plain_http=integration.plain_http,
+            ca_pem=integration.ca_pem,
+            secret=secret or "",
+        )
+    check_no_transaction()
+    try:
+        code = checker(target)
+    except Exception as exc:  # noqa: BLE001 - a test always ends in a written code
+        logger.error("Integration check %s failed with %s", integration_id, type(exc).__name__)
+        code = INTERNAL_ERROR
+    with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
+        _note_test(integration_id, code)
+    return code
+
+
+def _note_test(integration_id: UUID, code: str) -> None:
+    now = timezone.now()
+    Integration.objects.filter(id=integration_id).update(
+        last_test_code=code, last_test_at=now, updated_at=now
+    )
 
 
 def requeue_lost(*, now: datetime | None = None, limit: int = REQUEUE_BATCH) -> int:
@@ -559,9 +727,12 @@ __all__ = [
     "RETRY_DELAYS",
     "SENDERS",
     "THROTTLE_AT",
+    "THROTTLE_WAIT",
     "Outcome",
     "Prepared",
     "Sender",
+    "any_should_wait",
+    "check_connection",
     "finish",
     "next_delay",
     "prepare",
@@ -569,6 +740,7 @@ __all__ = [
     "requeue_lost",
     "run_delivery",
     "should_wait",
+    "skip_waiting",
     "sweep_finished",
     "waiting_count",
 ]

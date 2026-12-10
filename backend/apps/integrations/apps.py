@@ -7,3 +7,11 @@ class IntegrationsConfig(AppConfig):
 
     name = "apps.integrations"
     label = "integrations"
+
+    def ready(self) -> None:
+        # The kinds' senders, in every process: courier sends, the api only offers the kinds
+        # that have one (`services.SENDABLE_KINDS`). Paperless joins with slice 5.
+        from apps.integrations import deliveries, webhook
+        from apps.integrations.models import Integration
+
+        deliveries.SENDERS.setdefault(Integration.Kind.WEBHOOK, webhook.send)

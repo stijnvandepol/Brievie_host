@@ -8,7 +8,15 @@ from procrastinate import JobContext
 from procrastinate.contrib.django import app
 from procrastinate.jobs import Status
 
-from apps.integrations.deliveries import requeue_lost, run_delivery, sweep_finished
+from apps.integrations import webhook
+from apps.integrations.deliveries import (
+    CheckTarget,
+    check_connection,
+    requeue_lost,
+    run_delivery,
+    sweep_finished,
+)
+from apps.integrations.models import Integration
 
 QUEUE = "outbound"
 # The mail rounds (slice 7) get their own queue on the same process.
@@ -22,6 +30,26 @@ def deliver(*, workspace_id: str, delivery_id: str) -> None:
     job enters the workspace itself. Its retries are its own rows' (`next_attempt_at`), not
     Procrastinate's: a failure is written and the next attempt queued in `finish`."""
     run_delivery(UUID(workspace_id), UUID(delivery_id))
+
+
+def _checker(target: CheckTarget) -> str:
+    """One kind's test call (Paperless's `GET /api/` comes with slice 5)."""
+    if target.kind == Integration.Kind.WEBHOOK:
+        return webhook.send_test(
+            address=target.address,
+            secret=target.secret,
+            workspace_id=target.workspace_id,
+            plain_http=target.plain_http,
+            ca_pem=target.ca_pem,
+        )
+    return "unsupported"
+
+
+@app.task(name="check_integration", queue=QUEUE)
+def check_integration(*, workspace_id: str, integration_id: str) -> None:
+    """ "Verbinding testen" (an administrator's button, 10 an hour): the code lands on the
+    integration's row for the Koppelingen page."""
+    check_connection(UUID(workspace_id), UUID(integration_id), checker=_checker)
 
 
 @app.periodic(cron="53 4 * * *")
