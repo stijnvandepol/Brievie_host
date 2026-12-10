@@ -5263,3 +5263,34 @@ No new runtime dependency.
 - **M4: "namens" only where the grant alone opens the letter** (`opened_by_grant` asks
   `only_through_grant`'s question and `visibility = 'workspace'`).
 - **M7:** `post_grants.giving_accounts` counts `handle` grants only.
+
+### Audit, notices and the pause after a restore (plan Tasks 15 to 18)
+
+- **`post_grant_suspended`** (values `member`, `reason`: `restore`) completes the closed
+  list (audit migration 0015). Every path writes a pause into the books exactly once
+  (`suspension_recorded`): the job, the nightly check, a renewal or an end that comes
+  first. A grant that is paused and whose end passed is recorded paused, then ended.
+- **P4: the restore pauses, the job records.** `close_interrupted_runs` runs
+  `suspend_restored_grants` in its own transaction, right after `pg_restore`, before any
+  service: per workspace with `brievie.workspace_id` and the actor `system` set, so it
+  works for the restore's superuser and for the table's owner alike (the forced RLS binds
+  the owner). The SQL lives in the seam module (`visibility_sql.SUSPEND_OPEN_GRANTS`); a
+  dump without `people_postgrant` (`to_regclass` is null) pauses nothing. The function
+  still returns the runs closed; the grants paused are a count in the log. The job then
+  writes the audit row and the notices, releases and ends the receivers' running exports.
+- **P8 and B13: only the person renews.** Renewing is `updatePostGrant` after
+  `previewPostGrant`; a paused grant counts as a gain, also with the same level and end, and
+  a token from before the pause is outdated (the pause is in the token's key). An admin
+  cannot renew a person's grant (that would be the reinstatement B13 forbids); the
+  checklist's "of een beheerder" applies once admins give grants (slice H, Task 23).
+- **Notices.** `post_grant_received` (giving, and a change that gives more, a renewal
+  included), `post_grant_ending` (both sides, three days before, once per grant and end
+  date: `PostGrant.ending_notice_for`), `post_grant_ended` (both sides; never to whoever
+  ended it). Values `person`, `member`, `level`, `until` (an ISO date, shown as "12
+  januari" in the reader's language) only. "The reason in words" has no value key: an end
+  by a third party (an admin) names them as the notice's actor, an expiry says "de
+  einddatum is voorbij", every other end says only that it stopped.
+- **A fifth notice, `post_grant_suspended`**, tells both sides of a pause (the plan names
+  four codes; a pause is neither an end nor a gift). `post_grant_given` has no sender yet:
+  only the person gives and changes until the admin's grant (Task 23).
+- **No web change for notices:** the web shows the server's sentence per workspace.
