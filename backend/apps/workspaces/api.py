@@ -36,6 +36,7 @@ from apps.workspaces.schemas import (
     VisibilityOut,
     VisibilityPreviewIn,
     VisibilityPreviewOut,
+    WorkspaceIn,
     WorkspaceOut,
     WorkspaceSettingsIn,
     WorkspaceSettingsOut,
@@ -68,6 +69,25 @@ DEAD_LINK = (
 def list_workspaces(request: HttpRequest) -> list[WorkspaceOut]:
     memberships = services.list_memberships(current_user(request))
     return [WorkspaceOut.from_membership(m) for m in memberships]
+
+
+@router.post(
+    "/workspaces",
+    response={201: WorkspaceOut, **SESSION_WRITE_ERRORS, **BODY_ERRORS},
+    auth=session_auth,
+    description=WEB_SESSION_ONLY
+    + " For server admins only: another account answers 403 forbidden. Makes a workspace"
+    " with the values of its kind (home: Thuis, business: Organisatie), its own data key and"
+    " the start set of labels; the caller becomes its admin. With two-step verification on,"
+    " only a session that passed the code (403 second_factor_session_required). A blank"
+    " name answers 422. Written to the server log as workspace_created.",
+    operation_id="createWorkspace",
+)
+def create_workspace(request: HttpRequest, payload: WorkspaceIn) -> Status[WorkspaceOut]:
+    membership = services.create_workspace_as_server_admin(
+        request, name=payload.name, kind=payload.kind
+    )
+    return Status(201, WorkspaceOut.from_membership(membership))
 
 
 @router.get(
