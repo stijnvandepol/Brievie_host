@@ -536,3 +536,119 @@ def test_a_secret_that_no_longer_opens_sends_nothing(world: Home, hook: Integrat
     with workspace_context(world.workspace.id, actor=SYSTEM):
         broken = Integration.objects.get(id=hook.id)
     assert (broken.state, broken.failure_code) == ("broken", "secret_missing")
+
+
+# --- a delivery whose job was lost gets a new one (re-review of PR #127, N1) ----------------
+
+
+def jobs_of(queued: OutboundDelivery, *statuses: str) -> int:
+    return ProcrastinateJob.objects.filter(
+        task_name="deliver", args__delivery_id=str(queued.id), status__in=statuses
+    ).count()
+
+
+def lose_the_job(world: Home, queued: OutboundDelivery) -> None:
+    """What a job that failed outside the call leaves: the row waiting, due long ago, and
+    its job `failed`."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "UPDATE procrastinate_jobs SET status = 'failed' "
+            "WHERE task_name = 'deliver' AND args->>'delivery_id' = %s",
+            [str(queued.id)],
+        )
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        OutboundDelivery.objects.filter(id=queued.id).update(
+            next_attempt_at=timezone.now() - timedelta(hours=1)
+        )
+
+
+def test_a_waiting_delivery_without_a_job_gets_one(world: Home, hook: Integration) -> None:
+    queued = queue(world, hook, letter(world.workspace), by=world.bob.id)
+    lose_the_job(world, queued)
+    assert jobs_of(queued, "todo", "doing") == 0
+    assert deliveries.requeue_lost() == 1
+    assert jobs_of(queued, "todo") == 1
+    # Twice is once: the new job is live.
+    assert deliveries.requeue_lost() == 0
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(Recorder())) == "sent"
+
+
+def test_a_lost_delivery_marked_started_is_interrupted_not_sent_again(
+    world: Home, hook: Integration
+) -> None:
+    """`finish` failed after the receiver answered: the new job records the attempt as
+    interrupted and calls nobody; the seven-attempt cap counts it."""
+    queued = queue(world, hook, letter(world.workspace), by=world.bob.id)
+    assert deliveries.prepare(world.workspace.id, queued.id, senders=senders(Recorder()))
+    lose_the_job(world, queued)
+    assert deliveries.requeue_lost() == 1
+    sender = Recorder()
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(sender)) == ""
+    assert sender.calls == []
+    row = delivery(world.workspace, queued.id)
+    assert (row.state, row.attempts, row.failure_code) == ("waiting", 1, "interrupted")
+
+
+def test_a_delivery_with_a_live_job_is_left_alone(world: Home, hook: Integration) -> None:
+    queued = queue(world, hook, letter(world.workspace), by=world.bob.id)
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        OutboundDelivery.objects.filter(id=queued.id).update(
+            next_attempt_at=timezone.now() - timedelta(hours=1)
+        )
+    for status in ("todo", "doing"):
+        with connection.cursor() as cursor:
+            cursor.execute(
+                "UPDATE procrastinate_jobs SET status = %s "
+                "WHERE task_name = 'deliver' AND args->>'delivery_id' = %s",
+                [status, str(queued.id)],
+            )
+        assert deliveries.requeue_lost() == 0
+        assert jobs_of(queued, "todo", "doing") == 1
+
+
+def test_a_recent_or_finished_delivery_is_never_requeued(world: Home, hook: Integration) -> None:
+    recent = queue(world, hook, letter(world.workspace), by=world.bob.id)
+    sent, gave_up = (queue(world, hook, letter(world.workspace), by=world.bob.id) for _ in "ab")
+    for row in (recent, sent, gave_up):
+        lose_the_job(world, row)
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        OutboundDelivery.objects.filter(id=recent.id).update(next_attempt_at=timezone.now())
+        OutboundDelivery.objects.filter(id=sent.id).update(state="sent")
+        OutboundDelivery.objects.filter(id=gave_up.id).update(state="gave_up")
+    assert deliveries.requeue_lost() == 0
+    for row in (recent, sent, gave_up):
+        assert jobs_of(row, "todo", "doing") == 0
+
+
+def test_the_requeue_round_is_bounded(world: Home, hook: Integration) -> None:
+    rows = [queue(world, hook, letter(world.workspace), by=world.bob.id) for _ in range(3)]
+    for row in rows:
+        lose_the_job(world, row)
+    assert deliveries.requeue_lost(limit=2) == 2
+    assert deliveries.requeue_lost(limit=2) == 1
+
+
+# --- what "already queued" means (re-review of PR #127, N2, N3) ------------------------------
+
+
+def test_only_the_one_waiting_index_reads_as_already_queued(
+    world: Home, hook: Integration, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def other_failure(**kwargs: object) -> OutboundDelivery:
+        raise IntegrityError("another constraint")
+
+    monkeypatch.setattr(deliveries, "_create", other_failure)
+    with pytest.raises(IntegrityError, match="another constraint"):
+        queue(world, hook, letter(world.workspace), by=world.bob.id)
+
+
+def test_a_delivery_is_queued_only_for_an_integration(world: Home) -> None:
+    with pytest.raises(ValueError, match="for an integration"):
+        deliveries.queue_delivery(
+            workspace_id=world.workspace.id,
+            document_id=letter(world.workspace).id,
+            kind="webhook",
+            integration_id=None,  # type: ignore[arg-type]
+            started_by=world.bob.id,
+            automatic=False,
+        )

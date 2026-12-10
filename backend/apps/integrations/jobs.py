@@ -8,7 +8,7 @@ from procrastinate import JobContext
 from procrastinate.contrib.django import app
 from procrastinate.jobs import Status
 
-from apps.integrations.deliveries import run_delivery, sweep_finished
+from apps.integrations.deliveries import requeue_lost, run_delivery, sweep_finished
 
 QUEUE = "outbound"
 # The mail rounds (slice 7) get their own queue on the same process.
@@ -33,6 +33,19 @@ def sweep_deliveries(timestamp: int) -> None:
     sweep_finished()
 
 
+@app.periodic(cron="*/15 * * * *")
+@app.task(
+    name="requeue_lost_deliveries",
+    queue=QUEUE,
+    queueing_lock="requeue_lost_deliveries",
+    lock="requeue_lost_deliveries",
+)
+def requeue_lost_deliveries(timestamp: int) -> None:
+    """Waiting deliveries whose job failed outside the call (no live job left) get a new one;
+    the stalled jobs below are Procrastinate's, this is the row's side (review of PR #127, N1)."""
+    requeue_lost()
+
+
 @app.periodic(cron="*/5 * * * *")
 # Without a lock: it must run while a dead job still holds one. A stalled sweep is closed as
 # failed, not retried (its queueing lock: the next one already waits, as for intake's
@@ -47,7 +60,7 @@ async def retry_stalled_courier_jobs(context: JobContext, timestamp: int) -> Non
     manager = context.app.job_manager
     for queue in COURIER_QUEUES:
         for job in await manager.get_stalled_jobs(queue=queue):
-            if job.task_name == "sweep_deliveries":
+            if job.task_name in ("sweep_deliveries", "requeue_lost_deliveries"):
                 await manager.finish_job(job, Status.FAILED, delete_job=False)
             else:
                 await manager.retry_job(job)

@@ -467,13 +467,7 @@ def pinned_request(
     pinned = PinnedBackend(
         verdict.host, verdict.port, verdict.address, deadline=deadline, inner=backend
     )
-    # A caller's Host, Content-Length or Connection, in any case, never goes next to ours.
-    forced = {"host", "content-length", "connection"}
-    sent: dict[str, str] = {k: v for k, v in (headers or {}).items() if k.lower() not in forced}
-    sent["Host"] = _host_header(verdict.host, verdict.port, verdict.scheme)
-    if body or method.upper() in ("POST", "PUT", "PATCH"):
-        sent["Content-Length"] = str(len(body))
-    sent["Connection"] = "close"
+    sent = request_headers(verdict, method, headers, body)
     try:
         context = tls_context(ca_pem) if verdict.scheme == "https" else None
     except (ssl.SSLError, ValueError):
@@ -509,6 +503,26 @@ def pinned_request(
     except OSError:
         return Answer(UNREACHABLE)
     return Answer(failure_for_status(status), status, received, truncated)
+
+
+# Headers that frame or switch the connection: only `request_headers` sets them, whatever a
+# caller passes (in any case).
+FRAMING_HEADERS: Final = frozenset(
+    {"host", "content-length", "connection", "transfer-encoding", "expect", "upgrade", "te"}
+)
+
+
+def request_headers(
+    verdict: Verdict, method: str, headers: Mapping[str, str] | None, body: bytes
+) -> dict[str, str]:
+    """The caller's headers without any framing header, then ours: one Host, a
+    Content-Length for a body, and `Connection: close`."""
+    sent = {k: v for k, v in (headers or {}).items() if k.lower() not in FRAMING_HEADERS}
+    sent["Host"] = _host_header(verdict.host, verdict.port, verdict.scheme)
+    if body or method.upper() in ("POST", "PUT", "PATCH"):
+        sent["Content-Length"] = str(len(body))
+    sent["Connection"] = "close"
+    return sent
 
 
 def _read_capped(chunks: Iterator[bytes], deadline: float) -> tuple[bytes, bool]:
@@ -579,6 +593,19 @@ def judge(
     )
 
 
+# One error line per process per hour for the same fault, not one per attempt.
+ADDRESSES_UNKNOWN_EVERY: Final = 3600.0
+_addresses_unknown_said: list[float] = []
+
+
+def _say_addresses_unknown() -> None:
+    now = time.monotonic()
+    if _addresses_unknown_said and now - _addresses_unknown_said[-1] < ADDRESSES_UNKNOWN_EVERY:
+        return
+    _addresses_unknown_said[:] = [now]
+    logger.error("Outgoing calls refused: this process cannot read its own addresses (/proc/net).")
+
+
 def call(
     method: str,
     url: str,
@@ -591,9 +618,7 @@ def call(
     """Judge `url` and make one pinned request: the only way an integration calls out."""
     verdict = judge(url, allow_plain_http=allow_plain_http)
     if verdict.reason == ADDRESSES_UNKNOWN:
-        logger.error(
-            "Outgoing call refused: this process cannot read its own addresses (/proc/net)."
-        )
+        _say_addresses_unknown()
         return Answer(ADDRESSES_UNKNOWN)
     if not verdict.allowed:
         return Answer(UNREACHABLE if verdict.code == UNREACHABLE else REFUSED_ADDRESS)

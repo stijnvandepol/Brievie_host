@@ -5030,6 +5030,24 @@ delivery tables, the `deliver` job skeleton and the `courier` process.
   a transaction-level advisory lock on the same three before its check, so two queuings at
   once (a rule run and the confirm trigger, a double click) make one row; the loser's
   `IntegrityError` reads as "already queued". "Opnieuw sturen" adds a row only when none waits.
+- **A delivery whose job was lost gets a new one** (re-review of PR #127, N1; the old M8).
+  The periodic job `requeue_lost_deliveries` (every 15 minutes, queue `outbound`, at most 200
+  rows a round, one short transaction per workspace, rows locked `skip_locked`) gives a new
+  `deliver` job to a `waiting` row that was due more than 30 minutes ago and has no `deliver`
+  job `todo` or `doing` (a job that failed outside the call, e.g. `finish` during a database
+  restart). The new job goes through `prepare`: a row still marked `started_at` is recorded
+  as `interrupted`, so nothing is sent twice by the sweep and the seven-attempt cap holds.
+  Procrastinate's stalled jobs stay `retry_stalled_courier_jobs`'s.
+- **"Already queued" means exactly that** (N2): an `IntegrityError` on queuing is swallowed
+  only when a waiting row for the same integration, letter and kind is there; any other is
+  raised. **A delivery is always queued for an integration** (N3): the column stays nullable
+  for what a removed integration leaves behind (and slice 6's mail, which brings its
+  recipient into the key), and `queue_delivery` refuses a null one, so the unique index's
+  null-as-distinct never matters.
+- **Framing headers are the client's alone**: Host, Content-Length, Connection,
+  Transfer-Encoding, Expect, Upgrade and TE from a caller are dropped in any case
+  (`outbound.request_headers`). `own_addresses_unknown` logs one error line per process per
+  hour, not one per attempt.
 - **A rule never sends what the autopilot confirmed** (S 5.6; review of PR #127, I3): the
   job's last check skips (`no_longer_allowed`) a rule's delivery (`started_by` null) of a
   letter with `confirmed_by_ai`. A member's button or manual rule run records the member and

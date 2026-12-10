@@ -31,7 +31,6 @@ from typing import Final
 from uuid import UUID
 
 from django.db import IntegrityError, connection, transaction
-from django.db.models import Q
 from django.utils import timezone
 
 from apps.common import outbound
@@ -83,6 +82,11 @@ THROTTLE_AT: Final = 200
 QUEUE_FULL_AT: Final = 1000
 # Finished deliveries are removed after this long (the sweep).
 KEEP_FINISHED: Final = timedelta(days=30)
+# A waiting delivery due this long ago with no job left to run it lost its job (a job that
+# failed outside the call, e.g. `finish` during a database restart): it gets a new one.
+LOST_AFTER: Final = timedelta(minutes=30)
+# At most this many lost deliveries get a new job per round.
+REQUEUE_BATCH: Final = 200
 
 _FINISHED: Final = (
     OutboundDelivery.State.SENT,
@@ -153,7 +157,7 @@ def queue_delivery(
     workspace_id: UUID,
     document_id: UUID,
     kind: str,
-    integration_id: UUID | None,
+    integration_id: UUID,
     started_by: UUID | None,
     automatic: bool,
     private_confirmed: bool = False,
@@ -166,6 +170,11 @@ def queue_delivery(
     sends nothing twice) unless `again` ("Opnieuw sturen"). An automatic delivery that meets
     `QUEUE_FULL_AT` waiting ones is kept as `gave_up` with `queue_full`, so the Koppelingen
     page can say so; it is never sent."""
+    if integration_id is None:
+        # The column is nullable only for what an integration's removal leaves behind (and
+        # the mail of slice 6, which brings its recipient into the key): the unique index
+        # treats null as distinct, so a delivery without an integration is never queued.
+        raise ValueError("A delivery is queued for an integration.")
     now = timezone.now()
     with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
         # Two queuings of the same letter for the same way out (a rule run and the confirm
@@ -174,13 +183,8 @@ def queue_delivery(
         # behind it.
         _serialise(integration_id, document_id, kind)
         if not again:
-            same_way = (
-                Q(integration_id__isnull=True)
-                if integration_id is None
-                else Q(integration_id=integration_id)
-            )
             already = OutboundDelivery.objects.filter(
-                same_way,
+                integration_id=integration_id,
                 document_id=document_id,
                 kind=kind,
                 state__in=(OutboundDelivery.State.WAITING, OutboundDelivery.State.SENT),
@@ -189,7 +193,6 @@ def queue_delivery(
                 return None
         full = (
             automatic
-            and integration_id is not None
             and OutboundDelivery.objects.filter(
                 integration_id=integration_id, state=OutboundDelivery.State.WAITING
             ).count()
@@ -208,13 +211,23 @@ def queue_delivery(
                     now=now,
                 )
         except IntegrityError:
+            # Only the one-waiting index means "already queued"; any other failure (the letter
+            # purged meanwhile, a foreign key) is raised as it is.
+            waiting = OutboundDelivery.objects.filter(
+                integration_id=integration_id,
+                document_id=document_id,
+                kind=kind,
+                state=OutboundDelivery.State.WAITING,
+            )
+            if not waiting.exists():
+                raise
             return None  # one waits already for this way out ("Opnieuw sturen" included)
         if not full:
             _defer(workspace_id, delivery.id, None)
     return delivery
 
 
-def _serialise(integration_id: UUID | None, document_id: UUID, kind: str) -> None:
+def _serialise(integration_id: UUID, document_id: UUID, kind: str) -> None:
     """Until the caller's transaction ends, one queuing per letter, way out and kind."""
     key = hashlib.sha256(f"delivery|{integration_id}|{document_id}|{kind}".encode()).digest()
     with connection.cursor() as cursor:
@@ -226,7 +239,7 @@ def _serialise(integration_id: UUID | None, document_id: UUID, kind: str) -> Non
 def _create(
     *,
     workspace_id: UUID,
-    integration_id: UUID | None,
+    integration_id: UUID,
     document_id: UUID,
     kind: str,
     started_by: UUID | None,
@@ -470,6 +483,46 @@ def run_delivery(
     return state
 
 
+def requeue_lost(*, now: datetime | None = None, limit: int = REQUEUE_BATCH) -> int:
+    """Give a new job to waiting deliveries that have none left (review of PR #127, N1).
+
+    A row is lost when it is `waiting`, was due more than `LOST_AFTER` ago and no `deliver`
+    job for it is `todo` or `doing`. The new job goes through `prepare` like any other: a row
+    still marked `started_at` is recorded as `interrupted` (an attempt used, nothing sent), so
+    the seven-attempt cap holds and nothing is sent twice by this sweep. A row being prepared
+    right now is skipped (`skip_locked`); one short transaction per workspace."""
+    from procrastinate.contrib.django.models import ProcrastinateJob
+
+    cutoff = (now or timezone.now()) - LOST_AFTER
+    requeued = 0
+    for workspace_id in Workspace.objects.values_list("id", flat=True):
+        if requeued >= limit:
+            break
+        with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
+            candidates = list(
+                OutboundDelivery.objects.select_for_update(skip_locked=True)
+                .filter(state=OutboundDelivery.State.WAITING, next_attempt_at__lt=cutoff)
+                .order_by("next_attempt_at")
+                .values_list("id", flat=True)[: limit - requeued]
+            )
+            if not candidates:
+                continue
+            live = set(
+                ProcrastinateJob.objects.filter(
+                    task_name="deliver",
+                    status__in=("todo", "doing"),
+                    args__delivery_id__in=[str(i) for i in candidates],
+                ).values_list("args__delivery_id", flat=True)
+            )
+            for delivery_id in candidates:
+                if str(delivery_id) not in live:
+                    _defer(workspace_id, delivery_id, None)
+                    requeued += 1
+    if requeued:
+        logger.warning("Gave %s waiting deliveries a new job.", requeued)
+    return requeued
+
+
 def sweep_finished(*, now: datetime | None = None) -> int:
     """Remove deliveries finished more than 30 days ago, in every workspace (as the system:
     the purge of letters takes theirs with them)."""
@@ -497,6 +550,7 @@ __all__ = [
     "next_delay",
     "prepare",
     "queue_delivery",
+    "requeue_lost",
     "run_delivery",
     "should_wait",
     "sweep_finished",

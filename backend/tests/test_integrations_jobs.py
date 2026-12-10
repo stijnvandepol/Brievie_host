@@ -31,6 +31,14 @@ def test_the_sweep_runs_daily_one_at_a_time() -> None:
     assert periodic()["sweep_deliveries"] == "53 4 * * *"
 
 
+def test_lost_deliveries_get_a_job_every_quarter_hour_one_round_at_a_time() -> None:
+    task = procrastinate_app.tasks["requeue_lost_deliveries"]
+    assert task.queue == "outbound"
+    assert task.lock == "requeue_lost_deliveries"
+    assert task.queueing_lock == "requeue_lost_deliveries"
+    assert periodic()["requeue_lost_deliveries"] == "*/15 * * * *"
+
+
 def test_a_stalled_courier_job_is_given_back_and_a_stalled_sweep_closed() -> None:
     task = procrastinate_app.tasks["retry_stalled_courier_jobs"]
     assert task.queue == "outbound"
@@ -38,8 +46,9 @@ def test_a_stalled_courier_job_is_given_back_and_a_stalled_sweep_closed() -> Non
     assert periodic()["retry_stalled_courier_jobs"] == "*/5 * * * *"
     delivery = mock.Mock(task_name="deliver")
     sweep = mock.Mock(task_name="sweep_deliveries")
+    requeue = mock.Mock(task_name="requeue_lost_deliveries")
     manager = mock.Mock()
-    manager.get_stalled_jobs = mock.AsyncMock(side_effect=[[delivery, sweep], []])
+    manager.get_stalled_jobs = mock.AsyncMock(side_effect=[[delivery, sweep], [requeue]])
     manager.retry_job = mock.AsyncMock()
     manager.finish_job = mock.AsyncMock()
     context = mock.Mock()
@@ -52,7 +61,10 @@ def test_a_stalled_courier_job_is_given_back_and_a_stalled_sweep_closed() -> Non
         {"queue": "mail"},
     ]
     manager.retry_job.assert_awaited_once_with(delivery)
-    manager.finish_job.assert_awaited_once_with(sweep, Status.FAILED, delete_job=False)
+    assert [c.args for c in manager.finish_job.await_args_list] == [
+        (sweep, Status.FAILED),
+        (requeue, Status.FAILED),
+    ]
 
 
 def test_the_delivery_job_takes_ids_only() -> None:

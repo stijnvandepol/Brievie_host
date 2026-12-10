@@ -338,12 +338,43 @@ def test_judge_address_table() -> None:
 def test_unknown_own_addresses_refuse_every_call_loudly(
     monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
-    """Review of PR #127, M2: fail closed, with a code of its own and an error line."""
+    """Review of PR #127, M2: fail closed, with a code of its own and an error line, once
+    per hour per process rather than once per attempt (re-review N5)."""
+    monkeypatch.setattr(outbound, "_addresses_unknown_said", [])
     monkeypatch.setattr(
         outbound, "judge", lambda url, **kwargs: outbound._refused(outbound.ADDRESSES_UNKNOWN)
     )
     with caplog.at_level(logging.ERROR):
         answer = outbound.call("POST", "https://paperless.example.com/api/")
+        again = outbound.call("POST", "https://paperless.example.com/api/")
     assert (answer.code, answer.status) == (outbound.ADDRESSES_UNKNOWN, 0)
-    assert "/proc/net" in caplog.text
+    assert again.code == outbound.ADDRESSES_UNKNOWN
+    assert caplog.text.count("/proc/net") == 1
     assert "paperless.example.com" not in caplog.text
+
+
+def test_a_caller_never_sets_a_framing_header() -> None:
+    """Re-review of PR #127, N4: Host, Content-Length, Connection, Transfer-Encoding, Expect,
+    Upgrade and TE come only from the client, whatever a caller passes, in any case."""
+    verdict = judge_address("https://p.example:8443/", ["93.184.215.14"], OWN)
+    sent = outbound.request_headers(
+        verdict,
+        "POST",
+        {
+            "host": "evil.example",
+            "Content-length": "0",
+            "CONNECTION": "keep-alive",
+            "Transfer-Encoding": "chunked",
+            "expect": "100-continue",
+            "Upgrade": "h2c",
+            "te": "trailers",
+            "X-Brievie-Signature": "t=1,v1=ab",
+        },
+        b"{}",
+    )
+    assert sent == {
+        "X-Brievie-Signature": "t=1,v1=ab",
+        "Host": "p.example:8443",
+        "Content-Length": "2",
+        "Connection": "close",
+    }
