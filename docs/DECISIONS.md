@@ -5254,3 +5254,28 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
   `document_sent` per member's send (the letter by id, the integration's kind only).
 - **Queued in batches**: a member sends one letter at a time; a rule's manual run already
   queues in batches of at most 50 with the throttle of slice 4.
+- **Review of PR #131.**
+  - I1, I2: `prepare` and `recheck` send only as a member who still may: the account is
+    switched on, the role is at least member (a member made viewer, or a rule's owner no
+    longer admin, sends nothing more), and the letter is read through the seam other than
+    only through an hour of emergency access (`deliveries._may_send_as`). Otherwise
+    `skipped` (`no_longer_allowed`), no retry. A switched-off rule owner skips likewise; the
+    integration is paused only when the owner is no longer admin.
+  - M1: a correspondent, type or tag is made in Paperless only after `recheck` said yes right
+    before it (`find_or_create(may_create=...)`); a letter that may no longer go stops there
+    (`skipped`). A name already in Paperless is only looked up.
+  - M6: the checksum look-up comes first. A hit is taken as this delivery's document
+    (`doc:<n>`), whoever put it there: any document the token sees with exactly these bytes.
+    Nothing is made or changed for it (its tags and correspondent stay as they are), and the
+    administrator's link points at that copy. Accepted: it is the same file, and a second
+    copy is worse.
+  - M2: when the poll cannot go on (the integration stopped, its consent moved, the key no
+    longer opens) or the last round had no answer, the delivery stays `sent` with
+    `failure_code` `paperless_unconfirmed` ("Verstuurd, niet bevestigd door Paperless"); not
+    `failed`, because Paperless took the file.
+  - M3: a task row counts only when its `task_id` is this task's.
+  - M4: `sendDocument` allows 60 sends a minute per caller (one count over every letter,
+    `CallerThrottle("send_document", "60/m", per_path=False)`), then 429.
+  - M5: `recheck` also compares `plain_http`, `ca_pem` and the key that opens now with the
+    ones the attempt prepared; a change skips it (`no_longer_allowed`). The call itself can
+    still race a change (seconds), as for the address.

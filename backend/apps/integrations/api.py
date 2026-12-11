@@ -253,10 +253,14 @@ _MEMBER_SESSION_ONLY = (
         202: DeliveryOut,
         404: ErrorOut,
         409: ErrorOut,
+        429: ErrorOut,
         **SESSION_WRITE_ERRORS,
         **BODY_ERRORS,
     },
     auth=session_auth,
+    # Generous for a person at the letter page, a ceiling for a script (review of PR #131,
+    # M4): one count per caller over every letter.
+    throttle=CallerThrottle("send_document", "60/m", per_path=False),
     operation_id="sendDocument",
     description='Send one letter to a Paperless integration ("Naar Paperless"), as the '
     "caller: a member (not a reader with the role viewer) who reads the letter. Brievie's "
@@ -264,7 +268,8 @@ _MEMBER_SESSION_ONLY = (
     "`private_confirmed` (409 `document_private_needs_confirm`). Errors: 404 "
     "`document_not_found`, `integration_not_found`; 403 `emergency_read_only`; 409 "
     "`document_not_ready`, `integration_paused`, `already_sent` (send `again` for "
-    f'"Opnieuw sturen"). {_MEMBER_SESSION_ONLY}',
+    '"Opnieuw sturen"); 429 after 60 sends a minute by one caller. '
+    f"{_MEMBER_SESSION_ONLY}",
 )
 def send_document(
     request: HttpRequest, workspace_id: UUID, document_id: UUID, payload: SendDocumentIn

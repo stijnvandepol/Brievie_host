@@ -37,6 +37,8 @@ export function failureText(code: string): string {
       return t`Paperless kon het bestand niet verwerken.`;
     case "paperless_unexpected":
       return t`Paperless gaf een antwoord dat Brievie niet begrijpt.`;
+    case "paperless_unconfirmed":
+      return t`Verstuurd, maar Brievie vraagt Paperless niet meer of het gelukt is.`;
     case "file_unreadable":
       return t`Brievie kon het bestand van de brief niet lezen.`;
     case "queue_full":

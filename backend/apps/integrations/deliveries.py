@@ -34,8 +34,9 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Count
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.common import outbound
-from apps.documents import organise
+from apps.documents import organise, visibility
 from apps.documents.models import Document, DocumentEvent
 from apps.documents.visibility import visible_documents
 from apps.integrations import settings_service
@@ -351,10 +352,19 @@ def _membership(workspace_id: UUID, user_id: UUID | None) -> Membership | None:
     return Membership.objects.filter(workspace_id=workspace_id, user_id=user_id).first()
 
 
-def _readable_by(membership: Membership, document_id: UUID) -> bool:
-    """Whether `membership`'s user reads the letter now, through the one seam, as them."""
+def _may_send_as(membership: Membership, document_id: UUID) -> bool:
+    """Whether the delivery may still run as `membership`'s user now (S 5.6; review of PR
+    #131, I1 and I2): the account is switched on, the role is at least member (a member made
+    viewer sends nothing more; a rule's owner is checked as admin by the caller), and they
+    read the letter through the one seam, as them, other than only through an hour of
+    emergency access (`visibility.require_editable`: such access is never kept)."""
+    if not membership.has_role(Membership.Role.MEMBER):
+        return False
+    if not User.objects.filter(id=membership.user_id, is_active=True).exists():
+        return False
     with workspace_context(membership.workspace_id, actor=membership.user_id):
-        return visible_documents(membership).filter(id=document_id).exists()
+        document = visible_documents(membership).filter(id=document_id).first()
+        return document is not None and not visibility.only_through_emergency(document)
 
 
 def _sendable(document: Document | None, *, origin: str, private_confirmed: bool) -> bool:
@@ -446,7 +456,7 @@ def prepare(
             if member is None:
                 _skip(delivery, NO_LONGER_ALLOWED, now)
                 return None
-        if not _readable_by(member, delivery.document_id):
+        if not _may_send_as(member, delivery.document_id):
             _skip(delivery, NO_LONGER_ALLOWED, now)
             return None
         secret = settings_service.open_secret(integration)
@@ -501,6 +511,11 @@ def recheck(prepared: Prepared) -> str:
             or not settings_service.consent_in_force(integration)
             or integration.consent_id != delivery.consent_id
             or integration.address != prepared.address
+            # M5 (review of PR #131): the transport settings and the key the call would use
+            # are still the ones the administrator has now.
+            or integration.plain_http != prepared.plain_http
+            or integration.ca_pem != prepared.ca_pem
+            or (settings_service.open_secret(integration) or "") != prepared.secret
         ):
             return NO_LONGER_ALLOWED
         if integration.state == Integration.State.PAUSED:
@@ -515,7 +530,7 @@ def recheck(prepared: Prepared) -> str:
             return NO_LONGER_ALLOWED
         if delivery.origin == OutboundDelivery.Origin.RULE and member.role != Membership.Role.ADMIN:
             return INTEGRATION_PAUSED
-        if not _readable_by(member, delivery.document_id):
+        if not _may_send_as(member, delivery.document_id):
             return NO_LONGER_ALLOWED
     return ""
 

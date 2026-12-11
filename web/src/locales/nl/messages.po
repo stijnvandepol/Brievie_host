@@ -5470,6 +5470,14 @@ msgstr "Versturen naar {host}?"
 msgid "Verstuurd"
 msgstr "Verstuurd"
 
+#: src/components/delivery-failure.ts
+msgid "Verstuurd, maar Brievie vraagt Paperless niet meer of het gelukt is."
+msgstr "Verstuurd, maar Brievie vraagt Paperless niet meer of het gelukt is."
+
+#: src/components/document-deliveries.tsx
+msgid "Verstuurd, niet bevestigd door Paperless"
+msgstr "Verstuurd, niet bevestigd door Paperless"
+
 #: src/routes/server-external-access.tsx
 msgid "Vertrouwde adressen"
 msgstr "Vertrouwde adressen"

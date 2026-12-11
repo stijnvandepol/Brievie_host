@@ -36,6 +36,11 @@ DUPLICATE: Final = "paperless_duplicate"
 CONSUME_FAILED: Final = "paperless_consume_failed"
 # An answer Brievie cannot read (not JSON, not the shape the proof recorded, cut off).
 UNEXPECTED: Final = "paperless_unexpected"
+# Not Paperless's answer: the caller said no right before a name would be made.
+STOPPED: Final = "stopped"
+# The letter went, and Brievie will not ask Paperless about it any more (the integration
+# stopped, its consent moved, or the last poll had no answer): it stays `sent`.
+UNCONFIRMED: Final = "paperless_unconfirmed"
 
 # The kinds of names a letter brings along.
 CORRESPONDENTS: Final = "correspondents"
@@ -176,15 +181,20 @@ def find(client: Client, kind: str, name: str) -> Found:
     return Found()
 
 
-def find_or_create(client: Client, kind: str, name: str) -> Found:
+def find_or_create(
+    client: Client, kind: str, name: str, *, may_create: Callable[[], bool] = lambda: True
+) -> Found:
     """The id for `name`, made when Paperless has none (with automatic matching off). A
-    second try after a refused create finds one that another call made meanwhile."""
+    second try after a refused create finds one that another call made meanwhile.
+    `may_create` is asked right before a name is made: no, and nothing is made (`STOPPED`)."""
     shown = clean(name, MAX_NAME)
     if not shown:
         raise ValueError("An empty name.")
     found = find(client, kind, shown)
     if found.id is not None or found.code:
         return found
+    if not may_create():
+        return Found(code=STOPPED)
     answer = client.call(
         "POST",
         f"/api/{kind}/",
@@ -330,7 +340,9 @@ def task_state(client: Client, task_id: str) -> TaskState:
     if not isinstance(data, dict):
         return TaskState(code=UNEXPECTED)
     for row in _rows(data):
-        if row.get("task_id") not in (None, task_id):
+        # Only a row that names this task (review of PR #131, M3): were the filter ignored,
+        # another task's row must never be taken for this one.
+        if row.get("task_id") != task_id:
             continue
         status = str(row.get("status") or "").casefold()
         if status == TASK_DONE:
@@ -350,7 +362,9 @@ __all__ = [
     "DOCUMENT_TYPES",
     "DUPLICATE",
     "FORBIDDEN",
+    "STOPPED",
     "TAGS",
+    "UNCONFIRMED",
     "UNEXPECTED",
     "Client",
     "Found",

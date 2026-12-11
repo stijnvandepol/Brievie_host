@@ -129,6 +129,7 @@ describe("Naar Paperless on the letter page", () => {
         delivery("failed", { id: "b", failure_code: "paperless_consume_failed" }),
         delivery("skipped", { id: "c", failure_code: "no_longer_allowed" }),
         delivery("sent", { id: "d" }),
+        delivery("sent", { id: "e", failure_code: "paperless_unconfirmed" }),
       ]),
     );
     renderApp(path);
@@ -141,6 +142,7 @@ describe("Naar Paperless on the letter page", () => {
       "Archief: Versturen mislukt: Paperless kon het bestand niet verwerken.",
       "Archief: Niet verstuurd: Er is geen toestemming meer voor dit adres.",
       "Archief: Wordt verwerkt in Paperless",
+      "Archief: Verstuurd, niet bevestigd door Paperless",
     ]);
     expect(within(list).queryByRole("link")).not.toBeInTheDocument();
     expect(screen.getByRole("button", { name: "Opnieuw sturen" })).toBeInTheDocument();

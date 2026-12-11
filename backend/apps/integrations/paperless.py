@@ -246,35 +246,39 @@ def send(
     if isinstance(letter, str):
         return Outcome(letter, skipped=letter in (NO_LONGER_ALLOWED, deliveries.INTEGRATION_PAUSED))
     client = make_client(prepared)
-    names: dict[str, int | None] = {}
-    for kind, name in (
-        (paperless_api.CORRESPONDENTS, letter.sender),
-        (paperless_api.DOCUMENT_TYPES, letter.document_type),
-    ):
-        if not paperless_api.clean(name, paperless_api.MAX_NAME):
-            names[kind] = None
-            continue
-        found = paperless_api.find_or_create(client, kind, name)
-        if found.code:
-            return Outcome(found.code)
-        names[kind] = found.id
-    tags: list[int] = []
-    for name in (*letter.labels, _tag_option(prepared)):
-        if not paperless_api.clean(name, paperless_api.MAX_NAME):
-            continue
-        found = paperless_api.find_or_create(client, paperless_api.TAGS, name)
-        if found.code:
-            return Outcome(found.code)
-        if found.id is not None and found.id not in tags:
-            tags.append(found.id)
+    # First whether Paperless holds this exact file already (an attempt cut off after the
+    # hand-over, or the same file sent before): that document is this delivery's, and no
+    # name is made for it (review of PR #131, M6: its tags are not changed).
     checksum = hashlib.sha256(letter.data).hexdigest()
     there = paperless_api.find_document(client, checksum)
     if there.code:
         return Outcome(there.code)
     if there.id is not None:
-        # Paperless holds this exact file already (an attempt cut off after the hand-over,
-        # or sent before): that is the document; nothing is handed over twice.
         return Outcome(remote_id=f"{DOCUMENT_PREFIX}{there.id}")
+
+    def may_create() -> bool:
+        # M1: no name of a letter that may no longer go is made in Paperless.
+        return deliveries.recheck(prepared) == ""
+
+    names: dict[str, int | None] = {}
+    wanted = [
+        (paperless_api.CORRESPONDENTS, letter.sender),
+        (paperless_api.DOCUMENT_TYPES, letter.document_type),
+        *((paperless_api.TAGS, name) for name in (*letter.labels, _tag_option(prepared))),
+    ]
+    tags: list[int] = []
+    for kind, name in wanted:
+        if not paperless_api.clean(name, paperless_api.MAX_NAME):
+            continue
+        found = paperless_api.find_or_create(client, kind, name, may_create=may_create)
+        if found.code == paperless_api.STOPPED:
+            return Outcome(deliveries.recheck(prepared) or NO_LONGER_ALLOWED, skipped=True)
+        if found.code:
+            return Outcome(found.code)
+        if kind != paperless_api.TAGS:
+            names[kind] = found.id
+        elif found.id is not None and found.id not in tags:
+            tags.append(found.id)
     # The last wall, right before the letter leaves (N7).
     code = deliveries.recheck(prepared)
     if code:
@@ -335,15 +339,18 @@ def _poll_target(workspace_id: UUID, delivery_id: UUID) -> _Poll | None:
             if delivery.integration_id is not None
             else None
         )
-        if (
-            integration is None
-            or not settings_service.consent_in_force(integration)
-            or integration.consent_id != delivery.consent_id
-            or integration.state == Integration.State.PAUSED
-        ):
-            return None
-        token = settings_service.open_secret(integration)
-        if not token:
+        token = (
+            settings_service.open_secret(integration)
+            if integration is not None
+            and settings_service.consent_in_force(integration)
+            and integration.consent_id == delivery.consent_id
+            and integration.state != Integration.State.PAUSED
+            else None
+        )
+        if not token or integration is None:
+            # The chain ends here (review of PR #131, M2): say so on the delivery rather
+            # than "being processed" for ever.
+            _unconfirmed(delivery)
             return None
         return _Poll(
             task_id=delivery.remote_id[len(TASK_PREFIX) :],
@@ -413,7 +420,15 @@ def confirm(
                 logger.info("Delivery %s: poll %s", delivery_id, state.code)
             if round_number + 1 < len(CONFIRM_AFTER):
                 _defer_confirm(workspace_id, delivery_id, round_number + 1)
+            else:
+                _unconfirmed(delivery)
         return delivery.state
+
+
+def _unconfirmed(delivery: OutboundDelivery) -> None:
+    """The letter was handed over and stays `sent`; Brievie will not ask about it again."""
+    delivery.failure_code = paperless_api.UNCONFIRMED
+    delivery.save(update_fields=["failure_code", "updated_at"])
 
 
 def check_connection(target: deliveries.CheckTarget) -> str:

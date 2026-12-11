@@ -1457,7 +1457,7 @@ export interface paths {
         put?: never;
         /**
          * Send Document
-         * @description Send one letter to a Paperless integration ("Naar Paperless"), as the caller: a member (not a reader with the role viewer) who reads the letter. Brievie's courier sends it; `listDocumentDeliveries` shows how it went. A private letter needs `private_confirmed` (409 `document_private_needs_confirm`). Errors: 404 `document_not_found`, `integration_not_found`; 403 `emergency_read_only`; 409 `document_not_ready`, `integration_paused`, `already_sent` (send `again` for "Opnieuw sturen"). Web session only (a device token answers 401); on the public route only a session that passed the second step.
+         * @description Send one letter to a Paperless integration ("Naar Paperless"), as the caller: a member (not a reader with the role viewer) who reads the letter. Brievie's courier sends it; `listDocumentDeliveries` shows how it went. A private letter needs `private_confirmed` (409 `document_private_needs_confirm`). Errors: 404 `document_not_found`, `integration_not_found`; 403 `emergency_read_only`; 409 `document_not_ready`, `integration_paused`, `already_sent` (send `again` for "Opnieuw sturen"); 429 after 60 sends a minute by one caller. Web session only (a device token answers 401); on the public route only a session that passed the second step.
          */
         post: operations["sendDocument"];
         delete?: never;
@@ -12063,6 +12063,15 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

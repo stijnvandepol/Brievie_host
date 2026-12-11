@@ -26,7 +26,13 @@ export const deliveriesQueryKey = (workspaceId: string, documentId: string) => [
 ];
 
 function inPaperlessSoon(delivery: Delivery): boolean {
-  return delivery.kind === "paperless" && delivery.state === "sent" && !delivery.in_paperless;
+  // A failure code on a sent row: Brievie stopped asking Paperless (`paperless_unconfirmed`).
+  return (
+    delivery.kind === "paperless" &&
+    delivery.state === "sent" &&
+    !delivery.in_paperless &&
+    !delivery.failure_code
+  );
 }
 
 function underWay(delivery: Delivery): boolean {
@@ -43,7 +49,8 @@ function statusText(delivery: Delivery): string {
       return t`Wacht om verstuurd te worden`;
     case "sent":
       if (delivery.kind !== "paperless") return t`Verstuurd`;
-      return delivery.in_paperless ? t`In Paperless` : t`Wordt verwerkt in Paperless`;
+      if (delivery.in_paperless) return t`In Paperless`;
+      return code ? t`Verstuurd, niet bevestigd door Paperless` : t`Wordt verwerkt in Paperless`;
     case "skipped":
       return t`Niet verstuurd: ${failureText(code)}`;
     default:
