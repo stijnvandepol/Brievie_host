@@ -4,20 +4,23 @@ Paperless answers as the CI proof recorded (tests/paperless_support.py)."""
 
 import logging
 from collections.abc import Callable
-from datetime import date
+from datetime import date, timedelta
 
 import pytest
+from django.utils import timezone
 from procrastinate.contrib.django.models import ProcrastinateJob
 
+from apps.accounts.models import User
 from apps.audit.services import AuditActor
 from apps.documents import visibility
-from apps.documents.models import Document, DocumentLabel
+from apps.documents.models import Document, DocumentLabel, DocumentReader
 from apps.integrations import deliveries, paperless, paperless_api
 from apps.integrations.deliveries import Outcome, Prepared, run_delivery
 from apps.integrations.models import Integration, OutboundDelivery
 from apps.integrations.sending import DOCUMENT_PREFIX, TASK_PREFIX
 from apps.labels.models import Label
 from apps.workspaces.context import SYSTEM, workspace_context
+from apps.workspaces.models import Membership
 from tests.documents_support import trashed
 from tests.integrations_support import delivery, make_integration
 from tests.paperless_support import TASK_ID, FakePaperless
@@ -369,3 +372,150 @@ def test_no_poll_without_the_consent(world: Home, box: Integration, fake: FakePa
         raise AssertionError("asked without the consent")
 
     assert paperless.confirm(world.workspace.id, row.id, 0, ask=never) == ""
+
+
+# --- who the delivery runs as, when it runs (review of PR #131, I1, I2) ---------------------
+
+
+def runs_skipped(world: Home, queued: OutboundDelivery, fake: FakePaperless) -> None:
+    run_delivery(world.workspace.id, queued.id, senders=senders(fake))
+    row = delivery(world.workspace, queued.id)
+    assert (row.state, row.failure_code) == ("skipped", "no_longer_allowed")
+    assert fake.posted() == []
+
+
+def emergency_only(world: Home, document: Document) -> None:
+    """Bob loses normal sight of the letter and keeps it through an hour of emergency access."""
+    make_private(world, document)
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        DocumentReader.objects.update_or_create(
+            workspace=world.workspace,
+            document_id=document.id,
+            user=world.bob,
+            reason=DocumentReader.Reason.EMERGENCY,
+            defaults={"expires_at": timezone.now() + timedelta(hours=1)},
+        )
+
+
+def test_emergency_access_after_the_queue_sends_nothing(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    document = letter(world.workspace, scanned_by=world.anne)
+    # Confirmed by Bob, so only his sight of the letter decides.
+    queued = queue(world, box, document, private_confirmed=True)
+    emergency_only(world, document)
+    runs_skipped(world, queued, fake)
+
+
+def test_emergency_access_during_the_call_sends_nothing(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    document = described(world, letter(world.workspace, scanned_by=world.anne))
+    queued = queue(world, box, document, private_confirmed=True)
+    fake.before["/api/tags/"] = lambda: emergency_only(world, document)
+    runs_skipped(world, queued, fake)
+
+
+def set_role(world: Home, user: User, role: str) -> None:
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        Membership.objects.filter(workspace=world.workspace, user=user).update(role=role)
+
+
+def test_a_member_made_viewer_after_the_queue_sends_nothing(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    queued = queue(world, box, letter(world.workspace))
+    set_role(world, world.bob, Membership.Role.VIEWER)
+    runs_skipped(world, queued, fake)
+
+
+def test_a_member_made_viewer_during_the_call_sends_nothing(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    queued = queue(world, box, described(world, letter(world.workspace)))
+    fake.before["/api/tags/"] = lambda: set_role(world, world.bob, Membership.Role.VIEWER)
+    runs_skipped(world, queued, fake)
+
+
+def switch_off(user: User) -> None:
+    type(user).objects.filter(id=user.id).update(is_active=False)
+
+
+def test_a_switched_off_member_sends_nothing(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    queued = queue(world, box, letter(world.workspace))
+    switch_off(world.bob)
+    runs_skipped(world, queued, fake)
+
+
+def test_a_member_switched_off_during_the_call_sends_nothing(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    queued = queue(world, box, described(world, letter(world.workspace)))
+    fake.before["/api/tags/"] = lambda: switch_off(world.bob)
+    runs_skipped(world, queued, fake)
+
+
+def test_a_rule_of_a_switched_off_owner_sends_nothing(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    queued = queue(world, box, letter(world.workspace), origin=OutboundDelivery.Origin.RULE)
+    switch_off(world.anne)
+    runs_skipped(world, queued, fake)
+
+
+# --- review of PR #131, minor points -------------------------------------------------------
+
+
+def test_no_name_is_made_once_the_letter_may_not_go(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    """M1: made private while the sender looks the type up: neither the type nor a tag is
+    made in Paperless, and the file stays home."""
+    document = described(world, letter(world.workspace, scanned_by=world.anne))
+    queued = queue(world, box, document)
+    fake.before["/api/document_types/"] = lambda: make_private(world, document)
+    runs_skipped(world, queued, fake)
+    assert fake.names["document_types"] == {}
+    assert fake.names["tags"] == {}
+    assert [c for c in fake.calls if c.method == "POST" and "/document_types/" in c.path] == []
+
+
+def test_a_file_paperless_holds_makes_no_names(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    """M6: a checksum hit is the delivery's document; no name is made for it first."""
+    import hashlib
+
+    fake.checksums[hashlib.sha256(PDF).hexdigest()] = 77
+    queued = queue(world, box, described(world, letter(world.workspace)))
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "sent"
+    assert all(table == {} for table in fake.names.values())
+
+
+def test_a_poll_that_cannot_go_on_marks_the_delivery_unconfirmed(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    """M2: the integration paused after the hand-over: the letter was sent, Paperless's
+    answer will never be asked, and the page says so instead of "being processed"."""
+    row = sent_row(world, box, fake)
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        Integration.objects.filter(id=box.id).update(state=Integration.State.PAUSED)
+
+    def never(client: paperless_api.Client, task_id: str) -> paperless_api.TaskState:
+        raise AssertionError("asked a paused integration")
+
+    assert paperless.confirm(world.workspace.id, row.id, 0, ask=never) == ""
+    after = delivery(world.workspace, row.id)
+    assert (after.state, after.failure_code) == ("sent", "paperless_unconfirmed")
+
+
+def test_the_last_poll_without_an_answer_marks_the_delivery_unconfirmed(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    row = sent_row(world, box, fake)
+    last = len(paperless.CONFIRM_AFTER) - 1
+    paperless.confirm(world.workspace.id, row.id, last, ask=answers(paperless_api.TaskState()))
+    after = delivery(world.workspace, row.id)
+    assert (after.state, after.failure_code) == ("sent", "paperless_unconfirmed")

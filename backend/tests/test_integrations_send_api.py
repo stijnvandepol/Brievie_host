@@ -236,3 +236,16 @@ def test_no_token_in_any_answer(world: Home, box: Integration) -> None:
         assert "paperless-token" not in listed.content.decode()
     integrations = as_user(world.anne).get(f"/api/v1/workspaces/{world.workspace.id}/integrations")
     assert "paperless-token" not in integrations.content.decode()
+
+
+def test_a_member_sends_at_most_60_a_minute(world: Home, box: Integration) -> None:
+    """M4 (review of PR #131): a script cannot queue every letter at once."""
+    from django.core.cache import cache
+
+    cache.clear()
+    client = as_user(world.bob)
+    documents = [letter(world.workspace) for _ in range(61)]
+    answers = [send(client, world, document, box).status_code for document in documents]
+    assert answers[:60] == [202] * 60
+    assert answers[60] == 429
+    cache.clear()

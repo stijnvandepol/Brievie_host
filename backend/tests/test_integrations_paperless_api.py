@@ -222,6 +222,9 @@ def test_the_task_states_of_api_version_10() -> None:
         "status": "success",
     }
     assert task(page(other)) == paperless_api.TaskState()
+    # M3 (review of PR #131): a row without a task id is no answer about this task.
+    nameless: dict[str, object] = {"status": "success", "result_data": {"document_id": 9}}
+    assert task(page(nameless)) == paperless_api.TaskState()
     # A bare list (API version 9) is not what Brievie asked for.
     assert task([row("SUCCESS", related_document=1)]).code == paperless_api.UNEXPECTED
 
