@@ -83,7 +83,8 @@ def test_caddy_is_built_by_xcaddy_with_a_fixed_compress_on_a_builder_pinned_by_d
         r"--replace github\.com/klauspost/compress=github\.com/klauspost/compress@v1\.(\d+)\.(\d+)",
         build.group(0),
     )
-    assert version and (int(version.group(1)), int(version.group(2))) >= (20, 2)
+    assert version
+    assert (int(version.group(1)), int(version.group(2))) >= (20, 2)
     assert re.search(r"^COPY --from=caddy /usr/bin/caddy /usr/bin/caddy$", DOCKERFILE, re.M)
 
 
