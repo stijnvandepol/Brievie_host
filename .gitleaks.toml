@@ -37,4 +37,10 @@ regexes = [
   # Made-up webhook secrets in the tests of slice 4 (the signature vector, the web page).
   '''^whsec-test-geheim$''',
   '''^made-up-webhook-secret-for-the-page-test$''',
+  # Made-up Paperless API keys in the tests of slice 5 (a hex-looking stand-in included).
+  '''^0123456789abcdef0123456789abcdef01234567$''',
+  '''^paperless-token-0123456789$''',
+  '''^made-up-paperless-key$''',
+  '''^nieuwe-sleutel-123$''',
+  '''^derde-sleutel-456$''',
 ]

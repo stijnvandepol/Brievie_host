@@ -34,8 +34,9 @@ from django.db import IntegrityError, connection, transaction
 from django.db.models import Count
 from django.utils import timezone
 
+from apps.accounts.models import User
 from apps.common import outbound
-from apps.documents import organise
+from apps.documents import organise, visibility
 from apps.documents.models import Document, DocumentEvent
 from apps.documents.visibility import visible_documents
 from apps.integrations import settings_service
@@ -122,10 +123,15 @@ class Prepared:
 
 @dataclass(frozen=True)
 class Outcome:
-    """A sender's answer: `code` "" when it went; Paperless's task id in `remote_id`."""
+    """A sender's answer: `code` "" when it went; Paperless's task id in `remote_id`.
+
+    `skipped`: the sender's own last check (`recheck`, right before the call) found the
+    letter may no longer go; nothing was sent and `code` says why. Written as `skipped`, not
+    as a failure of the integration."""
 
     code: str = ""
     remote_id: str = ""
+    skipped: bool = False
 
 
 type Sender = Callable[[Prepared], Outcome]
@@ -134,6 +140,9 @@ type Sender = Callable[[Prepared], Outcome]
 # its payload from the letter as it is now, in its own short transaction, and calls out only
 # through `apps.common.outbound`.
 SENDERS: dict[str, Sender] = {}
+# What a kind does once a delivery is `sent`, inside `finish`'s transaction (Paperless:
+# queue the poll of its consumption task, so the job commits or rolls back with the row).
+AFTER_SENT: dict[str, Callable[[OutboundDelivery], None]] = {}
 
 
 def next_delay(attempts: int, code: str) -> timedelta | None:
@@ -324,8 +333,16 @@ def _skip(delivery: OutboundDelivery, code: str, now: datetime) -> None:
     delivery.failure_code = code
     delivery.finished_at = now
     delivery.next_attempt_at = None
+    delivery.started_at = None
     delivery.save(
-        update_fields=["state", "failure_code", "finished_at", "next_attempt_at", "updated_at"]
+        update_fields=[
+            "state",
+            "failure_code",
+            "finished_at",
+            "next_attempt_at",
+            "started_at",
+            "updated_at",
+        ]
     )
 
 
@@ -335,10 +352,19 @@ def _membership(workspace_id: UUID, user_id: UUID | None) -> Membership | None:
     return Membership.objects.filter(workspace_id=workspace_id, user_id=user_id).first()
 
 
-def _readable_by(membership: Membership, document_id: UUID) -> bool:
-    """Whether `membership`'s user reads the letter now, through the one seam, as them."""
+def _may_send_as(membership: Membership, document_id: UUID) -> bool:
+    """Whether the delivery may still run as `membership`'s user now (S 5.6; review of PR
+    #131, I1 and I2): the account is switched on, the role is at least member (a member made
+    viewer sends nothing more; a rule's owner is checked as admin by the caller), and they
+    read the letter through the one seam, as them, other than only through an hour of
+    emergency access (`visibility.require_editable`: such access is never kept)."""
+    if not membership.has_role(Membership.Role.MEMBER):
+        return False
+    if not User.objects.filter(id=membership.user_id, is_active=True).exists():
+        return False
     with workspace_context(membership.workspace_id, actor=membership.user_id):
-        return visible_documents(membership).filter(id=document_id).exists()
+        document = visible_documents(membership).filter(id=document_id).first()
+        return document is not None and not visibility.only_through_emergency(document)
 
 
 def _sendable(document: Document | None, *, origin: str, private_confirmed: bool) -> bool:
@@ -430,7 +456,7 @@ def prepare(
             if member is None:
                 _skip(delivery, NO_LONGER_ALLOWED, now)
                 return None
-        if not _readable_by(member, delivery.document_id):
+        if not _may_send_as(member, delivery.document_id):
             _skip(delivery, NO_LONGER_ALLOWED, now)
             return None
         secret = settings_service.open_secret(integration)
@@ -459,6 +485,56 @@ def prepare(
         )
 
 
+def recheck(prepared: Prepared) -> str:
+    """The last wall before a sender's call (review of PR #129, N7): in its own short
+    transaction, the same checks as `prepare`, against the letter and the integration as
+    they are now. "" when the letter may still go; else the code to skip it with.
+
+    A sender that reads the letter or calls more than once (Paperless looks names up
+    first) runs this right before the call that hands the letter over, so a letter made
+    private, put in the trash or hidden from the one the call runs as between `prepare`
+    and that call never leaves. Only the call itself can still race it (seconds)."""
+    with transaction.atomic(), workspace_context(prepared.workspace_id, actor=SYSTEM):
+        delivery = OutboundDelivery.objects.filter(
+            id=prepared.delivery_id, state=OutboundDelivery.State.WAITING
+        ).first()
+        if delivery is None or delivery.started_at is None:
+            # Finished meanwhile (the integration was removed: `skip_waiting`).
+            return NO_LONGER_ALLOWED
+        integration = (
+            Integration.objects.filter(id=delivery.integration_id).first()
+            if delivery.integration_id is not None
+            else None
+        )
+        if (
+            integration is None
+            or not settings_service.consent_in_force(integration)
+            or integration.consent_id != delivery.consent_id
+            or integration.address != prepared.address
+            # M5 (review of PR #131): the transport settings and the key the call would use
+            # are still the ones the administrator has now.
+            or integration.plain_http != prepared.plain_http
+            or integration.ca_pem != prepared.ca_pem
+            or (settings_service.open_secret(integration) or "") != prepared.secret
+        ):
+            return NO_LONGER_ALLOWED
+        if integration.state == Integration.State.PAUSED:
+            return INTEGRATION_PAUSED
+        document = Document.objects.filter(id=delivery.document_id).first()
+        if not _sendable(
+            document, origin=delivery.origin, private_confirmed=delivery.private_confirmed
+        ):
+            return NO_LONGER_ALLOWED
+        member = _membership(prepared.workspace_id, prepared.runs_as)
+        if member is None:
+            return NO_LONGER_ALLOWED
+        if delivery.origin == OutboundDelivery.Origin.RULE and member.role != Membership.Role.ADMIN:
+            return INTEGRATION_PAUSED
+        if not _may_send_as(member, delivery.document_id):
+            return NO_LONGER_ALLOWED
+    return ""
+
+
 def _give_up(delivery: OutboundDelivery, code: str, now: datetime) -> None:
     delivery.state = OutboundDelivery.State.GAVE_UP
     delivery.failure_code = code
@@ -482,6 +558,10 @@ def finish(prepared: Prepared, outcome: Outcome) -> str:
         if delivery is None:
             return ""
         delivery.started_at = None
+        if outcome.skipped:
+            # Nothing went: the sender's last check refused (the attempt stays counted).
+            _skip(delivery, outcome.code or NO_LONGER_ALLOWED, now)
+            return delivery.state
         if outcome.code == "":
             delivery.state = OutboundDelivery.State.SENT
             delivery.failure_code = ""
@@ -497,6 +577,9 @@ def finish(prepared: Prepared, outcome: Outcome) -> str:
                 if integration is not None:
                     settings_service.mark_success(integration)
             _record_sent(delivery)
+            after = AFTER_SENT.get(delivery.kind)
+            if after is not None:
+                after(delivery)
         else:
             _record_failure(prepared.workspace_id, delivery, outcome.code, now)
             if delivery.integration_id is not None:
@@ -729,6 +812,7 @@ def sweep_finished(*, now: datetime | None = None) -> int:
 
 
 __all__ = [
+    "AFTER_SENT",
     "HEALABLE",
     "QUEUE_FULL_AT",
     "RETRY_DELAYS",
@@ -744,6 +828,7 @@ __all__ = [
     "next_delay",
     "prepare",
     "queue_delivery",
+    "recheck",
     "requeue_lost",
     "run_delivery",
     "should_wait",

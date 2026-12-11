@@ -430,6 +430,39 @@ return [{ json: message }]; // `delivery` comes from the signed body, never from
    executions, or a lookup in your ticket system) before making a ticket.
 4. Make the ticket with the `link`; it opens the letter in Brievie for whoever may read it.
 
+## 11d. Koppelingen: Paperless-ngx
+
+Brievie can hand letters to a Paperless-ngx you run yourself, as an archive next to Brievie.
+An administrator adds it under Instellingen → Koppelingen with a name, the address and an API
+key, and agrees to the address; nothing goes before that.
+
+1. In Paperless, make a user for Brievie (for example `brievie`) with these rights: view and
+   add documents; view and add correspondents, document types and tags; view tasks
+   (`PaperlessTask`, so Brievie sees when Paperless finished). Without them a send fails with
+   "Paperless staat Brievie dit niet toe". CI proves exactly this list.
+2. Sign in to Paperless as that user, open **My profile** and make an **API auth token**.
+3. In Brievie: Koppelingen → Paperless toevoegen. Brievie keeps the key sealed and never
+   shows or logs it again. A new address needs the key again.
+
+What goes: the file of the letter (the original, or a PDF of its pages), a title "<afzender>
+– <datum>", the letter's date, the sender (as correspondent), the type, the labels and the
+tag `brievie` (as tags). Not the text, the summary, the tasks or the persons. Paperless reads
+the file itself (its own OCR), so what is on the page, a BSN included, is in Paperless. Who
+may look in Paperless sees these letters: a private letter goes only when the member who
+sends it says yes to that, never by a rule.
+
+How it goes: a member chooses "Naar Paperless" on the letter page (or a rule with "Versturen
+naar" does, for a confirmed letter). The `courier` process looks up or makes the names in
+Paperless (made names match nothing automatically in Paperless), checks right before it
+hands the file over that the letter may still go, and skips a file Paperless already has
+(by its checksum). The letter page then shows "Wordt verwerkt in Paperless" until Paperless
+finished, "In Paperless" (an administrator gets a link) or why it failed.
+
+Tested against Paperless-ngx 3.5.1 (API version 10) in CI; another version may answer
+differently. Paperless itself keeps a second copy of the same file when it is posted twice;
+Brievie's checksum look-up prevents that for its own sends once Paperless has finished the
+first copy (a retry while Paperless is still busy with it can still make a second one).
+
 ## 12. Not verified yet
 
 Tested on GitHub's Linux runners (the `one-*` jobs, section 24, "Not verified yet") and, before

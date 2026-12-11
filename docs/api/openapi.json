@@ -810,6 +810,72 @@
         "title": "DeadlineIn",
         "type": "object"
       },
+      "DeliveryOut": {
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "failure_code": {
+            "default": "",
+            "title": "Failure Code",
+            "type": "string"
+          },
+          "finished_at": {
+            "format": "date-time",
+            "title": "Finished At",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "in_paperless": {
+            "default": false,
+            "title": "In Paperless",
+            "type": "boolean"
+          },
+          "integration_id": {
+            "format": "uuid",
+            "title": "Integration Id",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "integration_name": {
+            "title": "Integration Name",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "link": {
+            "default": "",
+            "title": "Link",
+            "type": "string"
+          },
+          "state": {
+            "title": "State",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "integration_name",
+          "state",
+          "created_at"
+        ],
+        "title": "DeliveryOut",
+        "type": "object"
+      },
       "DepartmentMemberIn": {
         "properties": {
           "confirmed": {
@@ -907,6 +973,30 @@
           "viewers"
         ],
         "title": "DocumentAccessOut",
+        "type": "object"
+      },
+      "DocumentDeliveriesOut": {
+        "properties": {
+          "deliveries": {
+            "items": {
+              "$ref": "#/components/schemas/DeliveryOut"
+            },
+            "title": "Deliveries",
+            "type": "array"
+          },
+          "targets": {
+            "items": {
+              "$ref": "#/components/schemas/SendTargetOut"
+            },
+            "title": "Targets",
+            "type": "array"
+          }
+        },
+        "required": [
+          "deliveries",
+          "targets"
+        ],
+        "title": "DocumentDeliveriesOut",
         "type": "object"
       },
       "DocumentDetailsIn": {
@@ -2597,6 +2687,12 @@
             "default": false,
             "title": "Plain Http",
             "type": "boolean"
+          },
+          "token": {
+            "default": "",
+            "maxLength": 500,
+            "title": "Token",
+            "type": "string"
           }
         },
         "required": [
@@ -2824,6 +2920,14 @@
             "title": "Plain Http",
             "type": [
               "boolean",
+              "null"
+            ]
+          },
+          "token": {
+            "maxLength": 500,
+            "title": "Token",
+            "type": [
+              "string",
               "null"
             ]
           }
@@ -5287,6 +5391,54 @@
           "peer_ip"
         ],
         "title": "SeenAsOut",
+        "type": "object"
+      },
+      "SendDocumentIn": {
+        "properties": {
+          "again": {
+            "default": false,
+            "title": "Again",
+            "type": "boolean"
+          },
+          "integration_id": {
+            "format": "uuid",
+            "title": "Integration Id",
+            "type": "string"
+          },
+          "private_confirmed": {
+            "default": false,
+            "title": "Private Confirmed",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "integration_id"
+        ],
+        "title": "SendDocumentIn",
+        "type": "object"
+      },
+      "SendTargetOut": {
+        "properties": {
+          "id": {
+            "format": "uuid",
+            "title": "Id",
+            "type": "string"
+          },
+          "kind": {
+            "title": "Kind",
+            "type": "string"
+          },
+          "name": {
+            "title": "Name",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "name"
+        ],
+        "title": "SendTargetOut",
         "type": "object"
       },
       "ServerAddressesOut": {
@@ -12706,6 +12858,85 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/deliveries": {
+      "get": {
+        "description": "Where the letter was sent (newest first, at most 50: state, kind, when, the integration's name; a link to the Paperless document for administrators only), and where the caller may send it (`targets`). For every reader of the letter; 404 `document_not_found` otherwise. Web session only (a device token answers 401); on the public route only a session that passed the second step.",
+        "operationId": "listDocumentDeliveries",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentDeliveriesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Document Deliveries",
+        "tags": [
+          "integrations"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/documents/{document_id}/details": {
       "patch": {
         "description": "Change an own document's title, type, date (`document_date`), end date (`expires_on`, cleared with `clear_expires_on`) with its reminder lead (`remind_days`: 7, 30, 60 or 90; 0 leaves it) and \"Bewaren tot\" (`retain_until`, cleared with `clear_retain_until`); a letter takes only `retain_until`. Only what is sent changes; an empty text or a missing date leaves the field. Members (a read-only member gets 403; emergency access is read-only: 403 `emergency_read_only`). 404 `document_not_found` for a document the caller does not see or that is in the trash; 422 `validation_error` for a type of the other kind, a field a letter has not, or a date out of range. One history line per changed field (`details_changed`, `retention_changed`).",
@@ -14073,6 +14304,155 @@
         "summary": "Retry Document Processing",
         "tags": [
           "documents"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/send": {
+      "post": {
+        "description": "Send one letter to a Paperless integration (\"Naar Paperless\"), as the caller: a member (not a reader with the role viewer) who reads the letter. Brievie's courier sends it; `listDocumentDeliveries` shows how it went. A private letter needs `private_confirmed` (409 `document_private_needs_confirm`). Errors: 404 `document_not_found`, `integration_not_found`; 403 `emergency_read_only`; 409 `document_not_ready`, `integration_paused`, `already_sent` (send `again` for \"Opnieuw sturen\"); 429 after 60 sends a minute by one caller. Web session only (a device token answers 401); on the public route only a session that passed the second step.",
+        "operationId": "sendDocument",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/SendDocumentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DeliveryOut"
+                }
+              }
+            },
+            "description": "Accepted"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Send Document",
+        "tags": [
+          "integrations"
         ]
       }
     },

@@ -250,6 +250,8 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "integration_changed",
         "integration_deleted",
         "integration_consent_given",
+        # A member's own "Naar Paperless" (slice 5): the letter by id, the kind only.
+        "document_sent",
     }
 
 

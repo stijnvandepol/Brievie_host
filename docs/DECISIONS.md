@@ -5166,3 +5166,116 @@ Export-integration spec S 5, S 7.3, S 8.1, S 12; plan Task 4. No new dependency.
   because they are what makes "Test" useful.
 - **A test never signs with an empty key** (review N8): `jobs._checker` answers
   `secret_missing` for a webhook without a secret, as `webhook.send` refuses.
+
+## 2026-12: the in/out layer, slice 5 (Paperless-ngx)
+
+Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the client is
+`apps.common.outbound.call` and the standard library).
+
+- **The CI job `paperless-proof` is the source of every Paperless fact below.** It runs
+  `ghcr.io/paperless-ngx/paperless-ngx:3.5.1@sha256:8508853b8a0f8394074260957d0be186c8c64f346973b24a7583de4580f306b9`
+  with `redis:8.4.0-alpine@sha256:4eec4565e45aa0b3966554c866bc73211e281b0b3d89fe9a33c982e6faca809d`
+  (both pinned by digest, test-only, never in an image Brievie ships), probes the API through
+  the guarded client (`allow_plain_http`, the container's bridge address) and then runs
+  `apps.integrations.paperless_api` end to end, failing on any check that does not hold
+  (`.github/scripts/paperless-proof.py`). A new Paperless version is a new digest and a green
+  run of this job.
+- **Observed on 3.5.1** (CI run of 10-12-2026):
+  - `/api/` answers 302 to `schema/view/`, with or without a token; the guard follows no
+    redirect, so Brievie never calls `/api/` and always uses the trailing slash (`/api/tags`
+    answers 302 too). A wrong or missing token answers 401 on every listed endpoint.
+  - API versions 9 and 10 answer, 8 and 11 answer 406; the default is 10 (`X-Api-Version: 10`,
+    `X-Version: 3.5.1`). Brievie pins `Accept: application/json; version=10`.
+  - Correspondents, document types and tags: `name__iexact` matches the same name in any
+    case and not a part; an unknown filter is ignored (so the client checks the name again
+    itself); creating an existing name answers 400 `{"error": ...}`, another case is a new
+    object; a made object gets `matching_algorithm` 1 (any word) unless Brievie sends 0
+    (none), which it does, so Paperless never auto-assigns Brievie's names to other files.
+    Odd names (quotes, slashes, accents) round-trip.
+  - Rights: the client runs end to end as a user with only `add_document`, `view_document`,
+    view and add of correspondents, document types and tags, and `view_paperlesstask`
+    (without the last, `/api/tasks/` answers 403); SELFHOST lists exactly these.
+    A user with view rights only gets 403 on a create and does not see the
+    administrator's objects; a user without `add_document` gets 403 on `post_document`. Both
+    end in `paperless_forbidden` on the delivery and the integration's last failure (a
+    401 is `unauthorized`, as for a webhook); neither stops the integration.
+  - `post_document` answers 200 with the task id as a bare JSON string; a bad `created`
+    answers 400. `/api/tasks/?task_id=` (version 10) is a page whose row has a lower-case
+    `status` (`pending`, `started`, `success`, `failure`), `result_data.document_id` and
+    `related_document_ids`; an unknown task is an empty page. A file Paperless cannot read
+    ends `failure` with `result_data.error_message` (`paperless_consume_failed`).
+  - **The same file posted twice becomes two documents** (both tasks `success`, a new id
+    each, `duplicate_documents` empty): Paperless 3.5.1 does not refuse a duplicate, so the
+    code `paperless_duplicate` is kept only for a task that names one.
+  - A document's `checksum` is the **SHA-256** of the original (the metadata's
+    `original_checksum`, 64 hex), not MD5. `checksum__iexact=<sha256>` finds exactly that
+    document; `checksum=` and `original_checksum__iexact=` are not filters and answer every
+    document. The client therefore asks `checksum__iexact` and counts a hit only when the
+    document's `/metadata/` names the same `original_checksum`.
+- **Idempotency.** The receiver cannot carry Brievie's delivery id, so the sender looks the
+  file up by its SHA-256 right before the hand-over and treats a hit as sent
+  (`remote_id` `doc:<n>`). The file is byte-identical on a retry (the original, or
+  `documents.pdf.write_pdf`, which writes no date or random id). Not closed: Paperless
+  consumes asynchronously, so a retry while the first copy still waits in Paperless's queue
+  finds nothing and posts a second copy. The first retry comes after a minute; a lost answer
+  to an accepted post is rare. Accepted for slice 5.
+- **The re-check before the hand-over** (review of PR #129, N7): `deliveries.recheck` runs in
+  its own short transaction just before the file goes, after the names were looked up: the
+  delivery still waits, the consent in force is still the one it was queued under at the same
+  address, the integration is not paused, the letter is still sendable for its origin
+  (`_sendable`: trashed, processing, private without the member's confirm, a rule and an
+  unconfirmed or autopilot-confirmed letter), the member it runs as still exists (an
+  administrator for a rule) and still reads the letter. Otherwise the delivery is `skipped`
+  (`no_longer_allowed` or `integration_paused`), nothing is posted and the integration is not
+  marked failed (`test_private_after_queue_is_skipped`).
+- **What goes**: the original file (or a PDF of the page images), the title "<afzender> –
+  <datum>" in Dutch (an own document: its title), the letter's date, the sender as
+  correspondent, the Dutch type, the labels and the tag `brievie` (option `tag`). Never the
+  text, the summary, the tasks or the persons. Every value is cleaned of control characters
+  and BSN-masked; the file is read through the guarded page and original functions as the
+  member (or owner) the delivery runs as. At most 25 MB.
+- **Sent means handed over.** The delivery is `sent` (and the history `sent_to` written) when
+  Paperless accepted the file; `confirm_paperless` then asks for the task after 30 s, 2 and
+  10 minutes and records the document (`doc:<n>`) or `failed` with the code, which the letter
+  page shows. A task still running after the last ask stays "Wordt verwerkt".
+- **The token** is typed by the administrator (create, a new address, or on its own), checked
+  as printable ASCII without spaces (422 `token_missing`), sealed as in slice 3 with the
+  workspace, integration and address in the AAD, and never answered, logged or audited. A new
+  address needs a new token.
+- **`sendDocument` and `listDocumentDeliveries`** are `auth=session_auth` (a device token gets
+  401; on the public route a session counts only after the second step), like `send_to`'s
+  rule operations. A ruling: the spec gave the list default auth; it is session-only because
+  it names where letters go, and the phone app has no use for it yet. A viewer and an
+  emergency reader see the deliveries but get no targets and 403 on a send. The link to the
+  document in Paperless is answered to administrators only (S 14 shows the address to
+  administrators only). A private letter needs `private_confirmed` (409
+  `document_private_needs_confirm`); a confirm for a letter that was not private when queued
+  is not kept, so a client that always says yes confirms nothing. One audit row
+  `document_sent` per member's send (the letter by id, the integration's kind only).
+- **Queued in batches**: a member sends one letter at a time; a rule's manual run already
+  queues in batches of at most 50 with the throttle of slice 4.
+- **Review of PR #131.**
+  - I1, I2: `prepare` and `recheck` send only as a member who still may: the account is
+    switched on, the role is at least member (a member made viewer, or a rule's owner no
+    longer admin, sends nothing more), and the letter is read through the seam other than
+    only through an hour of emergency access (`deliveries._may_send_as`). Otherwise
+    `skipped` (`no_longer_allowed`), no retry. A switched-off rule owner skips likewise; the
+    integration is paused only when the owner is no longer admin.
+  - M1: a correspondent, type or tag is made in Paperless only after `recheck` said yes right
+    before it (`find_or_create(may_create=...)`); a letter that may no longer go stops there
+    (`skipped`). A name already in Paperless is only looked up.
+  - M6: the checksum look-up comes first. A hit is taken as this delivery's document
+    (`doc:<n>`), whoever put it there: any document the token sees with exactly these bytes.
+    Nothing is made or changed for it (its tags and correspondent stay as they are), and the
+    administrator's link points at that copy. Accepted: it is the same file, and a second
+    copy is worse.
+  - M2: when the poll cannot go on (the integration stopped, its consent moved, the key no
+    longer opens) or the last round had no answer, the delivery stays `sent` with
+    `failure_code` `paperless_unconfirmed` ("Verstuurd, niet bevestigd door Paperless"); not
+    `failed`, because Paperless took the file.
+  - M3: a task row counts only when its `task_id` is this task's.
+  - M4: `sendDocument` allows 60 sends a minute per caller (one count over every letter,
+    `CallerThrottle("send_document", "60/m", per_path=False)`), then 429.
+  - M5: `recheck` also compares `plain_http`, `ca_pem` and the key that opens now with the
+    ones the attempt prepared; a change skips it (`no_longer_allowed`). The call itself can
+    still race a change (seconds), as for the address.

@@ -84,6 +84,9 @@ class AuditCode(models.TextChoices):
     INTEGRATION_CHANGED = "integration_changed", _("Koppeling gewijzigd")
     INTEGRATION_DELETED = "integration_deleted", _("Koppeling verwijderd")
     INTEGRATION_CONSENT_GIVEN = "integration_consent_given", _("Toestemming voor koppeling gegeven")
+    # A member's own "Naar Paperless": the letter by its id, the kind of the integration
+    # only (a rule's sends are in the letter's history, not one row each).
+    DOCUMENT_SENT = "document_sent", _("Brief verstuurd naar een koppeling")
 
 
 class ActorKind(models.TextChoices):
@@ -214,4 +217,6 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.INTEGRATION_CHANGED: frozenset({"setting"}),
     AuditCode.INTEGRATION_DELETED: frozenset({"kind"}),
     AuditCode.INTEGRATION_CONSENT_GIVEN: frozenset({"kind"}),
+    # integration_kind: paperless.
+    AuditCode.DOCUMENT_SENT: frozenset({"integration_kind"}),
 }

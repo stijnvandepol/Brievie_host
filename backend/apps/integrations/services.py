@@ -86,6 +86,26 @@ def _error(error: IntegrationError) -> ApiError:
     return ApiError(422, code, message)
 
 
+# A Paperless API token as typed: printable ASCII without spaces (it goes in a header).
+MAX_TOKEN: Final = 500
+
+
+def _token(typed: str) -> str:
+    """The token without surrounding spaces; "" when it is empty or could break a header."""
+    token = typed.strip()
+    if not token or len(token) > MAX_TOKEN:
+        return ""
+    if any(not (0x21 <= ord(char) <= 0x7E) for char in token):
+        return ""
+    return token
+
+
+def _token_missing() -> ApiError:
+    return ApiError(
+        422, "token_missing", _("Vul de API-sleutel van Paperless in (zonder spaties).")
+    )
+
+
 def _check(address: str, plain_http: bool) -> outbound.Target:
     try:
         return settings_service.check_address(address, plain_http=plain_http)
@@ -210,11 +230,20 @@ def create(
     plain_http: bool,
     ca_pem: str,
     consent_address: str,
+    token: str = "",
 ) -> Saved:
-    """A new integration, with the consent the administrator just gave for `address`."""
+    """A new integration, with the consent the administrator just gave for `address`. A
+    webhook gets a secret made here (answered once); Paperless takes the administrator's
+    token (sealed, never answered)."""
     if kind not in sendable_kinds():
         raise _error(IntegrationError("integration_kind_unknown"))
-    secret = new_secret() if kind == Integration.Kind.WEBHOOK else ""
+    if kind == Integration.Kind.PAPERLESS:
+        typed = _token(token)
+        if not typed:
+            raise _token_missing()
+        secret = typed
+    else:
+        secret = new_secret()
     with transaction.atomic():
         try:
             row = settings_service.configure(
@@ -232,7 +261,8 @@ def create(
             raise _error(error) from error
         _audit(AuditCode.INTEGRATION_CREATED, workspace_id, actor, row, kind=row.kind)
         _audit(AuditCode.INTEGRATION_CONSENT_GIVEN, workspace_id, actor, row, kind=row.kind)
-    return Saved(row, secret)
+    # Only a secret Brievie made is answered (once); a typed token never comes back.
+    return Saved(row, secret if kind == Integration.Kind.WEBHOOK else "")
 
 
 def update(
@@ -246,10 +276,12 @@ def update(
     plain_http: bool | None,
     ca_pem: str | None,
     consent_address: str,
+    token: str | None = None,
 ) -> Saved:
     """Change what was sent; what was not sent stays. Another address needs the consent
-    again and gets a new webhook secret (the old one does not move to it). One audit row
-    per changed setting, never its value; a certificate change too (review of PR #127, M6)."""
+    again and gets a new webhook secret (the old one does not move to it), or needs the
+    Paperless token typed again. One audit row per changed setting, never its value; a
+    certificate change too (review of PR #127, M6)."""
     with transaction.atomic():
         current = (
             Integration.objects.select_for_update()
@@ -266,7 +298,16 @@ def update(
             "ca_pem": current.ca_pem if ca_pem is None else ca_pem.strip(),
         }
         moved = wanted_address != current.address
-        secret = new_secret() if moved and current.kind == Integration.Kind.WEBHOOK else ""
+        if current.kind == Integration.Kind.PAPERLESS:
+            typed = _token(token or "") if token is not None else ""
+            if token is not None and not typed:
+                raise _token_missing()
+            if moved and not typed:
+                # A token never moves to another address (its AAD names the address).
+                raise _token_missing()
+            secret = typed
+        else:
+            secret = new_secret() if moved else ""
         consent_before = current.consent_id
         old = {
             "name": current.name,
@@ -302,7 +343,7 @@ def update(
             _audit(AuditCode.INTEGRATION_CHANGED, workspace_id, actor, row, setting="secret")
         if row.consent_id != consent_before:
             _audit(AuditCode.INTEGRATION_CONSENT_GIVEN, workspace_id, actor, row, kind=row.kind)
-    return Saved(row, secret)
+    return Saved(row, secret if current.kind == Integration.Kind.WEBHOOK else "")
 
 
 def renew_secret(
