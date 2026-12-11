@@ -76,7 +76,7 @@ def test_caddy_is_built_by_xcaddy_with_a_fixed_compress_on_a_builder_pinned_by_d
     )
     build = re.search(
         r"^RUN xcaddy build v2\.11\.\d+ .*?--output /tmp/caddy \\\n"
-        r".*?cp --no-preserve=all /tmp/caddy /usr/bin/caddy \\\n    && chmod 0755 /usr/bin/caddy",
+        r".*?cat /tmp/caddy > /usr/bin/caddy \\\n    && chmod 0755 /usr/bin/caddy",
         DOCKERFILE,
         re.M | re.S,
     )
