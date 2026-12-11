@@ -75,7 +75,10 @@ def test_caddy_is_built_by_xcaddy_with_a_fixed_compress_on_a_builder_pinned_by_d
         r"^FROM caddy:2\.11\.\d+-builder@sha256:[0-9a-f]{64} AS caddy$", DOCKERFILE, re.M
     )
     build = re.search(
-        r"^RUN xcaddy build v2\.11\.\d+ .*?--output /usr/bin/caddy$", DOCKERFILE, re.M | re.S
+        r"^RUN xcaddy build v2\.11\.\d+ .*?--output /usr/bin/caddy \\\n"
+        r"    && chmod 0755 /usr/bin/caddy$",
+        DOCKERFILE,
+        re.M | re.S,
     )
     assert build
     # klauspost/compress 1.20.1 (in the released Caddy binary) is CVE-2026-116591: 1.20.2 or later.
