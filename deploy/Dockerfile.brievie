@@ -8,6 +8,19 @@ ARG BACKEND=brievie/backend:ci
 
 # Build stage: unpack s6-overlay. The release tarballs are pinned by version and checksum
 # (DECISIONS 2026-12, s6-overlay); Python's tarfile unpacks them, as the image has no xz.
+# Build stage: Caddy 2.11.9 rebuilt with klauspost/compress 1.20.2. The released 2.11.9 binary
+# bundles 1.20.1 (CVE-2026-116591, HIGH, fixed in 1.20.2) and no Caddy release carries the fix
+# yet (DECISIONS 2026-12, Caddy rebuilt). Drop this stage and COPY from a caddy image pinned by
+# digest again as soon as a release has klauspost/compress >= 1.20.2. The binary is copied with
+# `cat`, not built in place: the first attempt (output straight to /usr/bin/caddy) could not be
+# exec'd once s6 dropped capabilities ("Operation not permitted"); a plain copy runs.
+FROM caddy:2.11.9-builder@sha256:8e55b867a920d1aa86d7889e73a4e06740443d6d8d7c85580f648af860c6169c AS caddy
+RUN xcaddy build v2.11.9 \
+        --replace github.com/klauspost/compress=github.com/klauspost/compress@v1.20.2 \
+        --output /tmp/caddy \
+    && cat /tmp/caddy > /usr/bin/caddy \
+    && chmod 0755 /usr/bin/caddy
+
 FROM ${BACKEND} AS s6
 ARG S6_OVERLAY_VERSION=3.2.3.2
 ARG TARGETARCH
@@ -45,8 +58,8 @@ LABEL org.opencontainers.image.title="brievie" \
 USER root
 
 COPY --from=s6 /s6/ /
-# The Caddy binary of the proxy image's pinned base (tests/test_one_image.py keeps them equal).
-COPY --from=caddy:2.11.9@sha256:4851e54a46b206517c574821bb5cc67f170d2156041e9fbc4c9193b45e84a75b /usr/bin/caddy /usr/bin/caddy
+# The Caddy binary of the build stage above (pinned builder image, patched dependency).
+COPY --from=caddy /usr/bin/caddy /usr/bin/caddy
 COPY deploy/Caddyfile /etc/caddy/Caddyfile
 COPY deploy/caddy-publish-root.sh /etc/caddy/publish-root.sh
 COPY deploy/brievie/ /app/deploy/brievie/
