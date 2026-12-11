@@ -26,7 +26,8 @@ class TaskItemOut(Schema):
     # True when the autopilot made it while confirming the letter ("Automatisch door AI").
     created_by_ai: bool = False
     # "Mijn taken" (spec S 11); every field has a default, so older apps keep decoding.
-    # The letter's words the deadline was read from; empty unless `in_document`.
+    # The letter's words the deadline was read from (`in_document`), or the sentence a
+    # `calculated` deadline's rule rests on; empty for `manual`.
     deadline_quote: str = ""
     # For a task without a date: the letter's words that name a term.
     term_quote: str = ""
@@ -71,6 +72,12 @@ class TaskItemOut(Schema):
     # open, not waiting or snoozed, and the deadline is at most their longest lead away (or
     # past). Calculated when the list is opened; false in every other list.
     alert_due: bool = False
+    # The rule of a `calculated` deadline ("awb_6_7": objection, six weeks after the
+    # letter's date; spec S 7); empty for other sources.
+    deadline_rule: str = ""
+    # Whether a person confirmed payment details on this `pay` task (spec S 8.2). The
+    # details themselves are only in the letter's answer (`getDocument`).
+    has_payment_details: bool = False
 
 
 class MyTasksOut(Schema):
@@ -122,6 +129,15 @@ class SnoozeIn(InputSchema):
     # The day the task comes back in the caller's list (after today, within a year, not
     # after the task's own date); null ends the snooze.
     until: date | None = None
+
+
+class PaymentIn(InputSchema):
+    """`confirmTaskPayment`: the payment details a person checked ("Klopt"), as shown or
+    corrected; each may be empty."""
+
+    payee_name: str = Field(default="", max_length=70)
+    iban: str = Field(default="", max_length=50)
+    payment_reference: str = Field(default="", max_length=35)
 
 
 class DeadlineIn(InputSchema):
@@ -191,6 +207,8 @@ def task_item_out(
         wait_over=task.waiting_until is not None and task.waiting_until <= current,
         snoozed_until=snoozed if snoozed is not None and snoozed > current else None,
         alert_due=obj.alert_due if isinstance(obj, MyTask) else False,
+        deadline_rule=task.deadline_rule,
+        has_payment_details=bool(task.payee_name or task.payment_reference or task.iban_digest),
     )
 
 

@@ -356,6 +356,10 @@ msgid "{who} opende deze brief met noodtoegang: {reason}"
 msgstr "{who} opened this letter with emergency access: {reason}"
 
 #: src/components/document-history.tsx
+msgid "{who} paste de betaalgegevens van een taak aan"
+msgstr "{who} changed the payment details of a task"
+
+#: src/components/document-history.tsx
 msgid "{who} paste de gegevens aan"
 msgstr "{who} changed the details"
 
@@ -1057,6 +1061,7 @@ msgstr "Do you mean {0}? (also: {variant})"
 msgid "bedrag"
 msgstr "amount"
 
+#: src/components/payment-block.tsx
 #: src/routes/duplicate.tsx
 msgid "Bedrag"
 msgstr "Amount"
@@ -1110,6 +1115,10 @@ msgstr "Look in the archive"
 msgid "Belastingaangifte"
 msgstr "Tax return"
 
+#: src/components/task-list.tsx
+msgid "Berekend: zes weken na de datum van de brief"
+msgstr "Calculated: six weeks after the date of the letter"
+
 #: src/routes/scan-folder.tsx
 msgid "Beschadigd of onvolledig"
 msgstr "Damaged or incomplete"
@@ -1130,6 +1139,15 @@ msgstr "Files"
 #: src/routes/backup.tsx
 msgid "Bestemming"
 msgstr "Destination"
+
+#: src/components/payment-block.tsx
+msgid "Betalen"
+msgstr "Pay"
+
+#: src/components/payment-block.tsx
+#: src/routes/document.tsx
+msgid "Betalingskenmerk"
+msgstr "Payment reference"
 
 #: src/components/rule-sentence.ts
 msgid "bevat de tekst"
@@ -1237,6 +1255,18 @@ msgstr "Working on it. You'll see the result on the letters themselves."
 #: src/routes/inbox.tsx
 msgid "Bezig…"
 msgstr "Processing…"
+
+#: src/components/action-card.tsx
+msgid "Bezwaar"
+msgstr "Objection"
+
+#: src/routes/document.tsx
+msgid "Bezwaar maken kan tot"
+msgstr "Objection possible until"
+
+#: src/components/action-card.tsx
+msgid "Bezwaar maken kan tot en met {until}. Dat is zes weken na de datum van de brief ({dated}). Staat er in de brief een andere datum, dan geldt die."
+msgstr "Objection possible until {until} inclusive. That is six weeks after the date of the letter ({dated}). If the letter states another date, that date applies."
 
 #. placeholder {0}: task.assigned_to_name
 #: src/task-time.ts
@@ -1558,6 +1588,10 @@ msgstr "Code from the old app"
 #: src/components/document-table.tsx
 msgid "Contract"
 msgstr "Contract"
+
+#: src/components/payment-block.tsx
+msgid "Controleer de betaalgegevens. De AI las ze uit de brief."
+msgstr "Check the payment details. The AI read them from the letter."
 
 #: src/routes/document.tsx
 #: src/routes/inbox.tsx
@@ -1905,6 +1939,10 @@ msgstr "This letter is for {name}. That person is not in Brievie yet."
 msgid "Deze brief kon niet privé worden: dan zou niemand hem kunnen lezen. Hij is zichtbaar gebleven."
 msgstr "This letter could not become private: nobody could read it then. It stayed visible."
 
+#: src/components/payment-block.tsx
+msgid "Deze brief noemt meer rekeningnummers. Kijk goed welk je gebruikt."
+msgstr "This letter names more than one account number. Check carefully which one you use."
+
 #: src/routes/document.tsx
 msgid "Deze brief staat in de prullenbak."
 msgstr "This letter is in the trash."
@@ -1983,6 +2021,10 @@ msgstr "This workspace now uses an address of its own ({0}). Enter that address 
 #: src/components/document-table.tsx
 msgid "Diploma"
 msgstr "Diploma"
+
+#: src/components/payment-block.tsx
+msgid "Dit bedrag wordt automatisch afgeschreven."
+msgstr "This amount is collected by direct debit."
 
 #: src/routes/visibility.tsx
 msgid "Dit bepaalt welke standaard Brievie voorstelt. Het verandert zelf niemands rechten."
@@ -2142,6 +2184,10 @@ msgstr "one of"
 #: src/routes/workspaces.tsx
 msgid "Een werkruimte heeft eigen post en eigen leden, bijvoorbeeld Thuis of je bedrijf. Kies welke je wilt openen."
 msgstr "A workspace has its own mail and its own members, for example Home or your business. Choose which one to open."
+
+#: src/components/payment-block.tsx
+msgid "Eerste keer dat we dit rekeningnummer zien bij deze afzender."
+msgstr "The first time we see this account number for this sender."
 
 #: src/routes/duplicate.tsx
 msgid "Eerste pagina van brief {position}"
@@ -2430,6 +2476,7 @@ msgid "Gegevens van het document"
 msgstr "Details of the document"
 
 #: src/components/one-time-link.tsx
+#: src/components/payment-block.tsx
 #: src/routes/pair-app.tsx
 msgid "Gekopieerd"
 msgstr "Copied"
@@ -2656,6 +2703,10 @@ msgstr "the kind of mail is not {type}"
 msgid "Het zijn twee brieven"
 msgstr "They are two letters"
 
+#: src/components/payment-block.tsx
+msgid "Hetzelfde rekeningnummer als bij eerdere brieven van deze afzender."
+msgstr "The same account number as on earlier letters from this sender."
+
 #: src/components/visibility-preview-dialog.tsx
 msgid "Hiermee gaat niemand iets anders zien."
 msgstr "Nobody will see anything different."
@@ -2679,6 +2730,11 @@ msgstr "Main menu"
 #: src/routes/password.tsx
 msgid "Huidig wachtwoord"
 msgstr "Current password"
+
+#: src/components/payment-block.tsx
+#: src/routes/document.tsx
+msgid "IBAN"
+msgstr "IBAN"
 
 #: src/components/document-table.tsx
 msgid "Identiteitsbewijs"
@@ -3260,6 +3316,18 @@ msgstr "Lower case letters, digits and hyphens. Your scanner puts the letters in
 msgid "Kleur"
 msgstr "Color"
 
+#: src/components/payment-block.tsx
+msgid "Klopt"
+msgstr "Correct"
+
+#: src/components/payment-block.tsx
+msgid "Kopieer"
+msgstr "Copy"
+
+#: src/components/payment-block.tsx
+msgid "Kopieer {label}"
+msgstr "Copy {label}"
+
 #: src/routes/pair-app.tsx
 msgid "Kopieer koppelgegevens"
 msgstr "Copy pairing details"
@@ -3275,6 +3343,10 @@ msgstr "Copying does not work. Copy the link above yourself."
 #: src/routes/pair-app.tsx
 msgid "Kopiëren lukt niet. Kopieer de tekst hieronder zelf."
 msgstr "Copying does not work. Copy the text below yourself."
+
+#: src/components/payment-block.tsx
+msgid "Kopiëren lukt niet. Neem het over van het scherm."
+msgstr "Copying does not work. Copy it from the screen yourself."
 
 #: src/routes/scan-folder.tsx
 msgid "Koppel aan …"
@@ -3447,6 +3519,10 @@ msgstr "Note"
 #: src/routes/duplicate.tsx
 msgid "Let op: {fields} verschilt. Een herinnering of een tweede termijn lijkt vaak op de eerste brief, maar het is een andere brief."
 msgstr "Note: these differ: {fields}. A reminder or a second installment often looks like the first letter, but it is a different letter."
+
+#: src/components/payment-block.tsx
+msgid "Let op: dit rekeningnummer is anders dan bij eerdere brieven van deze afzender. Klopt het? Bel de afzender via een nummer dat je zelf opzoekt, niet het nummer in deze brief."
+msgstr "Watch out: this account number differs from earlier letters from this sender. Is it right? Call the sender on a number you look up yourself, not the number in this letter."
 
 #: src/components/role-dialog.tsx
 #: src/components/workspace-labels.ts
@@ -3718,6 +3794,11 @@ msgstr "Name, for example 'The Smith family' or 'Jansen Bakery'"
 #: src/routes/people-detail.tsx
 msgid "Naamvarianten"
 msgstr "Name variants"
+
+#: src/components/payment-block.tsx
+#: src/routes/document.tsx
+msgid "Naar"
+msgstr "To"
 
 #: src/routes/invitation.tsx
 msgid "Naar Brievie"
@@ -4024,6 +4105,10 @@ msgstr "Down"
 #: src/routes/automations.tsx
 msgid "Omlaag: {name}"
 msgstr "Down: {name}"
+
+#: src/components/payment-block.tsx
+msgid "Omschrijving"
+msgstr "Description"
 
 #: src/routes/server-external-access.tsx
 msgid "onbekend"
@@ -5001,6 +5086,10 @@ msgstr "From the letter: ‘{quote}’"
 msgid "Uit: de regel doet niets, maar blijft bewaard."
 msgstr "Off: the rule does nothing, but is kept."
 
+#: src/components/payment-block.tsx
+msgid "Uiterlijk"
+msgstr "Due by"
+
 #. placeholder {0}: formatLetterDate(task.deadline)
 #: src/components/task-list.tsx
 msgid "Uiterlijk {0}"
@@ -5396,6 +5485,7 @@ msgstr "Where you are signed in, your password, two-step verification and the la
 msgid "Waar moet een brief aan voldoen? De tekst zoekt in de hele brief: ook een brief die het woord alleen noemt, past. De afzender en het soort post zijn preciezer; die zijn bekend als de AI de brief heeft gelezen, of zodra jij hem bevestigt."
 msgstr "What must a letter match? The text searches the whole letter: a letter that only mentions the word matches too. The sender and the kind of mail are more precise; they are known once the AI has read the letter, or as soon as you confirm it."
 
+#: src/components/action-card.tsx
 #: src/components/task-list.tsx
 msgid "Waar staat dit?"
 msgstr "Where does it say this?"

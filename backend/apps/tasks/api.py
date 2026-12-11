@@ -5,13 +5,14 @@ from ninja import Router
 
 from apps.accounts.services import current_user
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
-from apps.tasks import assignment, services, snooze, waiting
+from apps.tasks import assignment, payment_details, services, snooze, waiting
 from apps.tasks.models import Task
 from apps.tasks.schemas import (
     AssignIn,
     DeadlineIn,
     MyTaskCountsOut,
     MyTasksOut,
+    PaymentIn,
     SnoozeIn,
     TaskAssigneeOut,
     TaskItemOut,
@@ -275,5 +276,43 @@ def set_task_deadline(
         user=current_user(request),
         task_id=task_id,
         deadline=payload.deadline,
+    )
+    return _one(membership, task)
+
+
+@router.post(
+    f"{_TASK}/payment",
+    response={
+        200: TaskItemOut,
+        404: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    operation_id="confirmTaskPayment",
+    description=(
+        '"Klopt": a person confirms the payment details of a `pay` task (spec "From letter '
+        'to done" S 8.2), as shown or corrected. Only a filled-in value that differs '
+        "changes; an empty or partial body clears nothing. Each change writes a "
+        "`task_payment_changed` event (which fields, never a value). The member the task is "
+        "given to may, or every member who may edit the letter while it is given to nobody; "
+        "an admin always (403 `forbidden` otherwise). Only a person does "
+        "this, never the autopilot. The same details again change nothing. The IBAN is "
+        "stored sealed and answered only in the letter (`getDocument`); this answer says "
+        "`has_payment_details`. 422 `iban_invalid` (mod 97 fails, or not a SEPA IBAN), "
+        "`payment_reference_invalid` (16 digits with a wrong check digit, or a value Brievie "
+        "cannot store), `payment_not_on_pay_task`, `validation_error` for the payee."
+    ),
+)
+def confirm_task_payment(
+    request: HttpRequest, workspace_id: UUID, task_id: UUID, payload: PaymentIn
+) -> TaskItemOut:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.MEMBER)
+    details = payment_details.parse(
+        payee_name=payload.payee_name,
+        iban=payload.iban,
+        payment_reference=payload.payment_reference,
+    )
+    task = services.confirm_payment(
+        membership=membership, user=current_user(request), task_id=task_id, details=details
     )
     return _one(membership, task)

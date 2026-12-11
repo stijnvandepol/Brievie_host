@@ -21,6 +21,9 @@ BACKUP_PASSWORD_INFO = b"brievie/backup-password/v1"
 # (two-step sign-in, S 2). Never change them: stored secrets and hashes depend on them.
 SECOND_FACTOR_INFO = b"brievie/second-factor/v1"
 RECOVERY_CODES_INFO = b"brievie/recovery-codes/v1"
+# Label of the key per workspace that digests a confirmed IBAN (spec S 8.2), followed by the
+# workspace id. Never change it: stored digests depend on it.
+IBAN_DIGEST_INFO = b"brievie/iban-digest/v1/"
 
 
 class DecryptionError(Exception):
@@ -93,6 +96,13 @@ def derive_second_factor_key(master_key: bytes) -> bytes:
 def derive_recovery_code_key(master_key: bytes) -> bytes:
     """The key of the HMAC under which recovery codes are stored."""
     return _derive(master_key, RECOVERY_CODES_INFO)
+
+
+def derive_iban_digest_key(master_key: bytes, workspace_id: UUID) -> bytes:
+    """The key of the HMAC under which one workspace's confirmed IBANs are compared: the
+    workspace id is in the info, so the same account gives another digest in another
+    workspace and no digest says anything across workspaces."""
+    return _derive(master_key, IBAN_DIGEST_INFO + str(workspace_id).encode("ascii"))
 
 
 def second_factor_aad(user_id: UUID) -> bytes:

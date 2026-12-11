@@ -331,3 +331,125 @@ def test_masking_is_linear_with_many_uuids() -> None:
     assert masked.count("[BSN]") == 20_000
     assert UUID_WITH_A_VALID_RUN in masked
     assert elapsed < 2.0
+
+
+# Every printed form of an IBAN and a 16-digit betalingskenmerk a member copies must stay
+# whole ("From letter to done" S 8.1, S 15), also close after the word "BSN", where a
+# Belastingdienst letter often prints them. 111222333 is a BSN in these texts.
+IBANS = [
+    "NL91ABNA0417164300",
+    "NL91 ABNA 0417 1643 00",
+    "nl91 abna 0417 1643 00",
+    "NL91-ABNA-0417-1643-00",
+    "NL91\u00a0ABNA\u00a00417\u00a01643\u00a000",
+    "NL86 INGB 0002 4455 88",
+    "DE89 3704 0044 0532 0130 00",
+    "BE68 5390 0754 7034",
+]
+REFERENCES = [
+    "1036000012630001",
+    "1036 0000 1263 0001",
+    "1036.0000.1263.0001",
+    "1036-0000-1263-0001",
+    "9036 0000 1752 0034",
+]
+
+
+@pytest.mark.parametrize("printed", IBANS)
+@pytest.mark.parametrize(
+    "around",
+    [
+        "{}",
+        "IBAN {} t.n.v. Belastingdienst",
+        "BSN 111222333 IBAN {}",
+        "Uw BSN: 111222333\nIBAN {}",
+        "Burgerservicenummer {}",
+        "{} 111222333",
+    ],
+)
+def test_printed_ibans_stay_whole(printed: str, around: str) -> None:
+    text = around.format(printed)
+    masked = mask_bsns(text)
+    assert printed in masked, (text, masked)
+    assert "111222333" not in masked
+
+
+@pytest.mark.parametrize("printed", REFERENCES)
+@pytest.mark.parametrize(
+    "around",
+    [
+        "{}",
+        "Betalingskenmerk: {}",
+        "BSN 111222333 Betalingskenmerk {}",
+        "Uw BSN: 111222333\nkenmerk {}",
+        "BSN 111222333, onder vermelding van {}",
+        "Betalingskenmerk {} 111222333",
+    ],
+)
+def test_named_payment_references_stay_whole(printed: str, around: str) -> None:
+    text = around.format(printed)
+    masked = mask_bsns(text)
+    assert printed in masked, (text, masked)
+    assert "111222333" not in masked
+
+
+@pytest.mark.parametrize("printed", REFERENCES[1:])
+def test_an_unnamed_reference_right_after_bsn_is_masked(printed: str) -> None:
+    # One in eleven 16-digit numbers passes the check digit by chance: without a word
+    # that names it a betalingskenmerk, a number after "BSN" is treated as one (the safe
+    # side; review of PR #133).
+    masked = mask_bsns(f"Burgerservicenummer {printed}")
+    assert "[BSN]" in masked
+    assert printed not in masked
+
+
+def test_a_real_bsn_beside_a_named_reference_is_masked() -> None:
+    text = "BSN 1112 2233 3, betalingskenmerk 1036 0000 1263 0001"
+    assert mask_bsns(text) == "BSN [BSN], betalingskenmerk 1036 0000 1263 0001"
+
+
+def test_masking_is_linear_with_many_named_references() -> None:
+    page = "BSN 111222333 kenmerk 1036 0000 1263 0001 " * 2_500
+    page += "kenmerk 1036 0000 1263 0001 " * 2_000
+    assert len(page) > 100_000
+    started = time.perf_counter()
+    masked = mask_bsns(page)
+    elapsed = time.perf_counter() - started
+    assert masked.count("[BSN]") == 2_500
+    assert masked.count("1036 0000 1263 0001") == 4_500
+    assert elapsed < 2.0, elapsed
+
+
+def test_text_without_a_bsn_skips_the_payment_numbers() -> None:
+    # The payment numbers are looked for only when something would be masked.
+    page = "IBAN NL91 ABNA 0417 1643 00 kenmerk 1036 0000 1263 0001 " * 2_000
+    started = time.perf_counter()
+    assert mask_bsns(page) == page
+    assert time.perf_counter() - started < 2.0
+
+
+@pytest.mark.parametrize(
+    ("text", "masked"),
+    [
+        # A reference whose check digit fails is no betalingskenmerk: close after "BSN"
+        # its digits are masked (the safe side; nothing is proposed from it).
+        ("BSN 111222333 kenmerk 1036 0000 1263 0002", "BSN [BSN] kenmerk [BSN] [BSN]"),
+        # An IBAN with a wrong check digit likewise.
+        ("BSN: NL91 ABNA 0417 1643 01", "BSN: NL91 ABNA [BSN] 01"),
+        # A BSN glued after an IBAN is not part of it.
+        ("NL91ABNA0417164300 111222333", "NL91ABNA0417164300 [BSN]"),
+    ],
+)
+def test_a_bsn_beside_a_payment_number_is_still_masked(text: str, masked: str) -> None:
+    assert mask_bsns(text) == masked
+
+
+def test_masking_is_linear_with_many_payment_numbers() -> None:
+    page = "BSN 111222333 IBAN NL91 ABNA 0417 1643 00 kenmerk 1036 0000 1263 0001 " * 2_000
+    page += "NL91 " * 20_000
+    started = time.perf_counter()
+    masked = mask_bsns(page)
+    elapsed = time.perf_counter() - started
+    assert masked.count("[BSN]") == 2_000
+    assert masked.count("NL91 ABNA 0417 1643 00") == 2_000
+    assert elapsed < 2.0, elapsed

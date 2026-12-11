@@ -1230,6 +1230,11 @@
             "title": "Pages",
             "type": "array"
           },
+          "payment_notice": {
+            "default": "",
+            "title": "Payment Notice",
+            "type": "string"
+          },
           "proposals": {
             "items": {
               "$ref": "#/components/schemas/ProposalOut"
@@ -3885,6 +3890,31 @@
         "title": "PasswordResetOut",
         "type": "object"
       },
+      "PaymentIn": {
+        "description": "`confirmTaskPayment`: the payment details a person checked (\"Klopt\"), as shown or\ncorrected; each may be empty.",
+        "properties": {
+          "iban": {
+            "default": "",
+            "maxLength": 50,
+            "title": "Iban",
+            "type": "string"
+          },
+          "payee_name": {
+            "default": "",
+            "maxLength": 70,
+            "title": "Payee Name",
+            "type": "string"
+          },
+          "payment_reference": {
+            "default": "",
+            "maxLength": 35,
+            "title": "Payment Reference",
+            "type": "string"
+          }
+        },
+        "title": "PaymentIn",
+        "type": "object"
+      },
       "PersonAccountOut": {
         "description": "A person on Mensen with the state of their account (spec 3.1, 8). Departments are\nnever listed. The account facts (`email`, the times, the invitation,\n`can_manage_account`, `role`, `sorts_post`) are filled for admins only; for anybody\nelse they are empty and `state` is only `active` or `inactive`.",
         "properties": {
@@ -4213,6 +4243,11 @@
         "properties": {
           "confidence": {
             "title": "Confidence",
+            "type": "string"
+          },
+          "deadline_rule": {
+            "default": "",
+            "title": "Deadline Rule",
             "type": "string"
           },
           "field": {
@@ -5409,6 +5444,12 @@
             "title": "Deadline Quote",
             "type": "string"
           },
+          "deadline_rule": {
+            "default": "",
+            "maxLength": 20,
+            "title": "Deadline Rule",
+            "type": "string"
+          },
           "deadline_source": {
             "title": "Deadline Source",
             "type": "string"
@@ -5417,6 +5458,24 @@
             "maxLength": 500,
             "minLength": 1,
             "title": "Description",
+            "type": "string"
+          },
+          "iban": {
+            "default": "",
+            "maxLength": 50,
+            "title": "Iban",
+            "type": "string"
+          },
+          "payee_name": {
+            "default": "",
+            "maxLength": 70,
+            "title": "Payee Name",
+            "type": "string"
+          },
+          "payment_reference": {
+            "default": "",
+            "maxLength": 35,
+            "title": "Payment Reference",
             "type": "string"
           },
           "type": {
@@ -5520,6 +5579,11 @@
             "title": "Deadline Quote",
             "type": "string"
           },
+          "deadline_rule": {
+            "default": "",
+            "title": "Deadline Rule",
+            "type": "string"
+          },
           "deadline_source": {
             "title": "Deadline Source",
             "type": "string"
@@ -5552,6 +5616,11 @@
             "default": "",
             "title": "Group",
             "type": "string"
+          },
+          "has_payment_details": {
+            "default": false,
+            "title": "Has Payment Details",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -5687,6 +5756,11 @@
             "title": "Deadline Quote",
             "type": "string"
           },
+          "deadline_rule": {
+            "default": "",
+            "title": "Deadline Rule",
+            "type": "string"
+          },
           "deadline_source": {
             "title": "Deadline Source",
             "type": "string"
@@ -5695,9 +5769,29 @@
             "title": "Description",
             "type": "string"
           },
+          "iban": {
+            "default": "",
+            "title": "Iban",
+            "type": "string"
+          },
+          "iban_check": {
+            "default": "",
+            "title": "Iban Check",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "payee_name": {
+            "default": "",
+            "title": "Payee Name",
+            "type": "string"
+          },
+          "payment_reference": {
+            "default": "",
+            "title": "Payment Reference",
             "type": "string"
           },
           "snoozed_until": {
@@ -20429,6 +20523,138 @@
           }
         ],
         "summary": "Set Task Deadline",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/tasks/{task_id}/payment": {
+      "post": {
+        "description": "\"Klopt\": a person confirms the payment details of a `pay` task (spec \"From letter to done\" S 8.2), as shown or corrected. Only a filled-in value that differs changes; an empty or partial body clears nothing. Each change writes a `task_payment_changed` event (which fields, never a value). The member the task is given to may, or every member who may edit the letter while it is given to nobody; an admin always (403 `forbidden` otherwise). Only a person does this, never the autopilot. The same details again change nothing. The IBAN is stored sealed and answered only in the letter (`getDocument`); this answer says `has_payment_details`. 422 `iban_invalid` (mod 97 fails, or not a SEPA IBAN), `payment_reference_invalid` (16 digits with a wrong check digit, or a value Brievie cannot store), `payment_not_on_pay_task`, `validation_error` for the payee.",
+        "operationId": "confirmTaskPayment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskItemOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "DeviceTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Confirm Task Payment",
         "tags": [
           "tasks"
         ]
