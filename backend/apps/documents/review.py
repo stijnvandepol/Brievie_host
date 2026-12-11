@@ -231,7 +231,10 @@ def _write_confirmation(
                 and not task.payment.empty
                 and not payment_details.has_details(existing)
             ):
+                changed = payment_details.changes(existing, task.payment)
                 existing.save(update_fields=payment_details.apply(existing, task.payment))
+                if changed:
+                    organise.record_payment_changed(document, user, changed)
             continue
         made = Task.objects.create(
             workspace_id=document.workspace_id,

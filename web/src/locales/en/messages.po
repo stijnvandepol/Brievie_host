@@ -356,6 +356,10 @@ msgid "{who} opende deze brief met noodtoegang: {reason}"
 msgstr "{who} opened this letter with emergency access: {reason}"
 
 #: src/components/document-history.tsx
+msgid "{who} paste de betaalgegevens van een taak aan"
+msgstr "{who} changed the payment details of a task"
+
+#: src/components/document-history.tsx
 msgid "{who} paste de gegevens aan"
 msgstr "{who} changed the details"
 

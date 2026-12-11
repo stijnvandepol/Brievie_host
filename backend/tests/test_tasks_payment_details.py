@@ -12,13 +12,13 @@ from django.test import Client
 from apps.common import crypto
 from apps.common.errors import ApiError
 from apps.documents import review
-from apps.documents.models import Document
+from apps.documents.models import Document, DocumentEvent
 from apps.documents.schemas import ConfirmIn, TaskIn
 from apps.tasks import payment_details
 from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.keys import workspace_key
-from apps.workspaces.models import Workspace
+from apps.workspaces.models import Membership, Workspace
 from tests.documents_support import admin_of, jpeg, upload
 from tests.helpers import post_json
 from tests.test_autopilot_confirm import ANSWER, Answering, new_document, run, switch_on
@@ -375,3 +375,142 @@ def test_a_letter_in_the_trash_does_not_count(client: Client) -> None:
     r = post_json(client, f"/workspaces/{h.workspace.id}/documents/{trashed.id}/trash")
     assert r.status_code == 200, r.content
     assert _check(client, h, shown) == "first"
+
+
+# "Klopt" never wipes or redirects silently (review of PR #133, I1).
+
+
+def _events(workspace: Workspace) -> list[DocumentEvent]:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return list(
+            DocumentEvent.objects.filter(kind=DocumentEvent.Kind.TASK_PAYMENT_CHANGED).order_by(
+                "created_at", "id"
+            )
+        )
+
+
+def _confirmed(client: Client, workspace: Workspace) -> Task:
+    made = _ai_payment(workspace)
+    body = {"payee_name": "Belastingdienst", "iban": IBAN, "payment_reference": REFERENCE}
+    assert post_json(client, _pay_url(workspace, made.id), body).status_code == 200
+    (stored,) = _tasks(workspace)
+    return stored
+
+
+def test_klopt_writes_a_history_line_with_the_fields_and_no_values(
+    client_a: Client, ws_a: Workspace
+) -> None:
+    stored = _confirmed(client_a, ws_a)
+    (event,) = _events(ws_a)
+    assert event.document_id == stored.document_id
+    assert event.actor_id == admin_of(ws_a).id
+    assert event.origin == DocumentEvent.Origin.USER
+    assert event.note == "payee_name,iban,payment_reference"
+    for value in (IBAN, "0417", REFERENCE, "Belastingdienst"):
+        assert value not in event.note
+        assert value not in event.person_name
+    # The history answer names the kind.
+    listed = client_a.get(
+        f"/api/v1/workspaces/{ws_a.id}/documents/{stored.document_id}/events"
+    ).json()
+    assert "task_payment_changed" in [row["kind"] for row in listed]
+
+
+@pytest.mark.parametrize("body", [{}, {"payee_name": "", "iban": "", "payment_reference": ""}])
+def test_an_empty_klopt_wipes_nothing(
+    client_a: Client, ws_a: Workspace, body: dict[str, str]
+) -> None:
+    stored = _confirmed(client_a, ws_a)
+    r = post_json(client_a, _pay_url(ws_a, stored.id), body)
+    assert r.status_code == 200, r.json()
+    (after,) = _tasks(ws_a)
+    assert (after.payee_name, after.payment_reference, after.iban_digest) == (
+        "Belastingdienst",
+        REFERENCE,
+        stored.iban_digest,
+    )
+    assert bytes(after.iban_sealed or b"") == bytes(stored.iban_sealed or b"")
+    assert after.updated_at == stored.updated_at
+    assert len(_events(ws_a)) == 1
+
+
+def test_a_partial_klopt_changes_only_what_it_names(client_a: Client, ws_a: Workspace) -> None:
+    stored = _confirmed(client_a, ws_a)
+    r = post_json(client_a, _pay_url(ws_a, stored.id), {"iban": OTHER_IBAN})
+    assert r.status_code == 200, r.json()
+    (after,) = _tasks(ws_a)
+    assert after.payee_name == "Belastingdienst"
+    assert after.payment_reference == REFERENCE
+    assert after.iban_digest == payment_details.iban_digest(ws_a.id, OTHER_IBAN)
+    assert [e.note for e in _events(ws_a)] == ["payee_name,iban,payment_reference", "iban"]
+
+
+def _assigned_payment(h: Home, to: object) -> Task:
+    document = letter(h.workspace)
+    with as_actor(h.workspace, SYSTEM):
+        Task.objects.filter(document=document).update(assigned_to=to)
+        return Task.objects.get(document=document)
+
+
+@pytest.mark.parametrize(("who", "status"), [("bob", 403), ("carla", 200), ("anne", 200)])
+def test_klopt_on_a_given_task_is_for_its_member_or_an_admin(
+    client: Client, who: str, status: int
+) -> None:
+    h = home()
+    given = _assigned_payment(h, h.carla)
+    client.force_login(getattr(h, who))
+    r = post_json(client, _pay_url(h.workspace, given.id), {"iban": IBAN})
+    assert r.status_code == status, r.json()
+    if status == 403:
+        assert r.json()["code"] == "forbidden"
+        with as_actor(h.workspace, SYSTEM):
+            assert Task.objects.get(id=given.id).iban_digest == ""
+
+
+def test_klopt_on_a_task_given_to_nobody_is_for_every_editor(client: Client) -> None:
+    h = home()
+    free = _assigned_payment(h, None)
+    client.force_login(h.bob)
+    assert post_json(client, _pay_url(h.workspace, free.id), {"iban": IBAN}).status_code == 200
+
+
+def test_klopt_is_refused_to_a_viewer(client: Client) -> None:
+    h = home()
+    free = _assigned_payment(h, None)
+    with as_actor(h.workspace, SYSTEM):
+        Membership.objects.filter(workspace=h.workspace, user=h.bob).update(role="viewer")
+    client.force_login(h.bob)
+    r = post_json(client, _pay_url(h.workspace, free.id), {"iban": IBAN})
+    assert r.status_code == 403
+
+
+def test_klopt_on_a_trashed_letter_is_not_found(client: Client) -> None:
+    h = home()
+    free = _assigned_payment(h, None)
+    client.force_login(h.anne)
+    trashed = post_json(client, f"/workspaces/{h.workspace.id}/documents/{free.document_id}/trash")
+    assert trashed.status_code == 200
+    r = post_json(client, _pay_url(h.workspace, free.id), {"iban": IBAN})
+    assert r.status_code == 404
+    assert r.json()["code"] == "task_not_found"
+
+
+def test_klopt_on_a_private_letter_of_another_is_not_found(client: Client) -> None:
+    h = home()
+    hidden = private_letter(h.workspace, scanned_by=h.anne)
+    with as_actor(h.workspace, SYSTEM):
+        task_row = Task.objects.get(document=hidden)
+    client.force_login(h.carla)
+    r = post_json(client, _pay_url(h.workspace, task_row.id), {"iban": IBAN})
+    assert r.status_code == 404
+    assert r.json()["code"] == "task_not_found"
+
+
+def test_the_iban_check_folds_the_case_of_the_sender_only(client: Client) -> None:
+    h = home()
+    _paid_letter(h, "ENECO", IBAN)
+    _paid_letter(h, "Eneco Zakelijk", OTHER_IBAN)
+    later = _paid_letter(h, "eneco", OTHER_IBAN)
+    client.force_login(h.anne)
+    # "ENECO" counts for "eneco"; "Eneco Zakelijk" is another sender.
+    assert _check(client, h, later) == "differs"

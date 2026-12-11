@@ -5070,6 +5070,10 @@ step keeps its own cut.
   word "BSN", which ate eight digits of a grouped IBAN or reference printed there. A span wholly
   inside a valid IBAN (mod 97, SEPA length) or a check-digit-valid 16-digit reference is now left
   alone (`apps.common.payment_ids`, linear, like the UUID exemption). An invalid one is still masked.
+  Bounded after review: a reference is spared only when a word within 40 characters before it
+  names it ("kenmerk", "omschrijving", "referentie", "onder vermelding", "o.v.v."), since one in
+  eleven 16-digit numbers passes the check digit by chance; "Burgerservicenummer 1036 0000 1263
+  0001" is masked. The payment numbers are only looked for when the text holds something to mask.
 - **The IBAN at rest**: `Task.iban_sealed` (AES-GCM with the workspace key, the task in the AAD) and
   `iban_digest` (HMAC-SHA256 of the normalised IBAN under a key derived from the master key with the
   workspace id in the info, `crypto.derive_iban_digest_key`). Payee and reference are plain columns.
@@ -5077,12 +5081,25 @@ step keeps its own cut.
   proposal row (`Extraction`) and the letter's own text, which hold it like every other value.
 - **Only a person confirms them**: the review confirm (new defaulted fields) and `confirmTaskPayment`
   ("Klopt" on a letter the AI confirmed). `confirm_automatically` refuses a task with any payment
-  field, and the autopilot never builds one. No history line or audit row for a payment confirm.
+  field, and the autopilot never builds one.
+- **A change never wipes and always leaves a trace** (review of PR #133, I1). Only a filled-in value
+  that differs changes; an empty or partial body clears nothing (a detail cannot be removed, only
+  replaced). Every change writes one history line on the letter, `task_payment_changed`, with the
+  actor and the names of the changed fields in `note`, never a value. No audit row: the audit log's
+  closed list is for administration (members, devices, settings, exports), and a payment detail is
+  letter content like a task's date (`task_deadline_set` is history only too).
+- **Who may change them** (my reading of "the assignee or an editor who may work the task"): a task
+  given to a member is changed by that member or a workspace admin (403 `forbidden` for the others);
+  a task given to nobody by every member who may edit the letter, as for ticking it off or filling
+  in its date. A viewer never; a letter the member does not see, or in the trash, answers 404.
 - **The IBAN check** (`seen`, `first`, `differs`) compares digests with the `pay` tasks of earlier
   letters of the same sender (case-folded), read through `visible_documents`, so a letter the member
   may not see or one in the trash does not count.
 - **AI fields** `factuur.iban`, `begunstigde`, `betalingskenmerk` are non-null strings ("" = absent),
   so strict structured output gains no union types. A value is proposed only when its quote is in
-  the letter and its check holds; nothing on a direct-debit letter; with several IBANs only one whose
-  quote names a payment. The AI trial set was not run for these fields.
+  the letter, at most 200 characters, prints it, and its check holds; nothing on a direct-debit
+  letter. With several IBANs in the letter, only one whose quote has a pay instruction within 60
+  characters of that IBAN and no other IBAN in that window (`payment.pays_to`). A 16-digit reference
+  must be printed as one number in the quote and the letter (`reference_spans`), never pieced
+  together from the quote's digits; other numeric references stand alone (no digit glued on). The AI trial set was not run for these fields.
 - No new dependency.

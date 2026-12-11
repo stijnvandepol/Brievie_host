@@ -2538,7 +2538,7 @@ export interface paths {
         put?: never;
         /**
          * Confirm Task Payment
-         * @description "Klopt": a person confirms the payment details of a `pay` task (spec "From letter to done" S 8.2), as shown or corrected; each may be empty. Only a person does this, never the autopilot. The same details again change nothing. The IBAN is stored sealed and answered only in the letter (`getDocument`); this answer says `has_payment_details`. 422 `iban_invalid` (mod 97 fails, or not a SEPA IBAN), `payment_reference_invalid` (16 digits with a wrong check digit, or a value Brievie cannot store), `payment_not_on_pay_task`, `validation_error` for the payee.
+         * @description "Klopt": a person confirms the payment details of a `pay` task (spec "From letter to done" S 8.2), as shown or corrected. Only a filled-in value that differs changes; an empty or partial body clears nothing. Each change writes a `task_payment_changed` event (which fields, never a value). The member the task is given to may, or every member who may edit the letter while it is given to nobody; an admin always (403 `forbidden` otherwise). Only a person does this, never the autopilot. The same details again change nothing. The IBAN is stored sealed and answered only in the letter (`getDocument`); this answer says `has_payment_details`. 422 `iban_invalid` (mod 97 fails, or not a SEPA IBAN), `payment_reference_invalid` (16 digits with a wrong check digit, or a value Brievie cannot store), `payment_not_on_pay_task`, `validation_error` for the payee.
          */
         post: operations["confirmTaskPayment"];
         delete?: never;

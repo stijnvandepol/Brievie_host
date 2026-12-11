@@ -605,6 +605,9 @@ class DocumentEvent(WorkspaceModel):
         TASK_ASSIGNED = "task_assigned"
         TASK_UNASSIGNED = "task_unassigned"
         TASK_DEADLINE_SET = "task_deadline_set"
+        # A person changed a payment's details (payee, IBAN, reference): `note` names the
+        # fields that changed ("payee_name,iban"), never a value (spec S 8.2).
+        TASK_PAYMENT_CHANGED = "task_payment_changed"
         # Letter status: a task waits for a reply until `on_date`, or no longer; the
         # letter became handled (no open task left) or open again.
         TASK_WAITING = "task_waiting"

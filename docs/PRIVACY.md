@@ -15,7 +15,7 @@ recorded consent for AI). It is updated with every phase.
 | Passwords, pairing codes, device tokens, invitation and reset links | Database | Only as hashes (the pairing code also as a key derived from it, sealed with the master key, for the ten minutes it lives) |
 | Accounts: name, e-mail address, whether the account is switched on, whether it is a server admin | Database | Not encrypted; the account belongs to the whole server, not to one workspace |
 | The secret of an authenticator app (two-step verification) | Database | Sealed (AES-256-GCM) under a key derived from the master key, bound to its account; a database dump without the master key gives no secret. In the back-up in its sealed form |
-| Payment details of a payment task (payee, IBAN, payment reference), confirmed by a person | Database | The IBAN is sealed (AES-256-GCM) with the workspace key, bound to its task, with an HMAC-SHA256 digest under a key derived from the master key per workspace, to compare it with earlier letters of the same sender. Payee and reference are not encrypted. The AI's proposal of them and the letter's own text are stored like other proposals and text (not encrypted). Never logged or in the audit log. A Belastingdienst payment reference holds digits of the BSN; it is kept whole because it must be copied |
+| Payment details of a payment task (payee, IBAN, payment reference), confirmed by a person | Database | The IBAN is sealed (AES-256-GCM) with the workspace key, bound to its task, with an HMAC-SHA256 digest under a key derived from the master key per workspace, to compare it with earlier letters of the same sender. Payee and reference are plain columns (not encrypted). Unsealed copies remain: the AI's proposal rows hold the IBAN, payee and reference in clear, and the letter's own text holds them as printed; a database dump without the master key shows those. Only the confirmed IBAN is sealed. Never logged or in the audit log; a change leaves a history line that names the changed fields, never their values. A Belastingdienst payment reference holds digits of the BSN; it is kept whole because it must be copied |
 | Recovery codes of two-step verification | Database | Only as HMAC-SHA256 under another key derived from the master key: a leaked dump cannot be tried against them without that key |
 | Web sessions: client address, a short description of the browser ("Firefox op Windows"), start and last use | Database | Not encrypted; removed when the session ends or runs out |
 | Devices: name, app version, when paired and last used | Database | Not encrypted |
@@ -24,8 +24,10 @@ recorded consent for AI). It is updated with every phase.
 | Back-ups | Only the destination you chose (a disk, a NAS share, a REST server or S3-compatible storage) | Encrypted by restic with the back-up password. The database dump is streamed into the back-up and never stored unencrypted outside the database. The master key is not in a back-up. See `docs/SELFHOST.md` |
 
 A BSN (citizen service number) is replaced by `[BSN]` before text is stored, logged or
-sent to an AI service. The page image itself still shows it; that file is encrypted. A valid IBAN or a 16-digit payment reference with a valid check digit is left whole,
-also right after the word "BSN"; their digits are not a BSN.
+sent to an AI service. The page image itself still shows it; that file is encrypted. A valid IBAN, or a 16-digit payment reference with a valid check digit that a word
+before it names ("Betalingskenmerk", "onder vermelding van"), is left whole, also right
+after the word "BSN"; their digits are not a BSN. A BSN written into such a number by a
+sender would stay readable there: an accepted, bounded trade-off.
 
 Logs never contain document text, names of persons or labels, rule names or values,
 tokens or passwords.

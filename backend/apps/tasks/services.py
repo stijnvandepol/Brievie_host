@@ -192,29 +192,39 @@ def set_deadline(*, workspace: Workspace, user: User, task_id: UUID, deadline: d
 
 
 def confirm_payment(
-    *, workspace: Workspace, task_id: UUID, details: payment_details.PaymentDetails
+    *,
+    membership: Membership,
+    user: User,
+    task_id: UUID,
+    details: payment_details.PaymentDetails,
 ) -> Task:
     """ "Klopt": a person confirms the payment details of a `pay` task (spec S 8.2), as
-    shown or corrected. The same details again write nothing. 422
-    `payment_not_on_pay_task` for another task type; 404 like an unknown id for a task the
-    caller does not see; `require_editable` for a viewer. No history line or audit row:
-    the details are never echoed outside the letter."""
+    shown or corrected. Only what is filled in and differs changes: an empty or partial
+    answer clears nothing, and the same details again write nothing. Each change writes
+    one history line on the letter (who, and which fields; never a value). Who may: the
+    member the task is given to, or, while it is given to nobody, every member who may
+    edit the letter; a workspace admin always (403 `forbidden` for the rest). 422
+    `payment_not_on_pay_task` for another task type; 404 like an unknown id for a task
+    the caller does not see; `require_editable` for a viewer. No audit row: the log holds
+    administration, not letter content (DECISIONS 2026-12)."""
     with transaction.atomic():
-        task = get_for_update(workspace, task_id)
+        task = get_for_update(membership.workspace, task_id)
         if task.type != Task.Type.PAY:
             raise ApiError(
                 422, "payment_not_on_pay_task", _("Betaalgegevens horen bij een betaaltaak.")
             )
-        digest = (
-            payment_details.iban_digest(task.workspace_id, details.iban) if details.iban else ""
-        )
         if (
-            task.payee_name == details.payee_name
-            and task.payment_reference == details.payment_reference
-            and task.iban_digest == digest
+            task.assigned_to_id is not None
+            and task.assigned_to_id != user.id
+            and not membership.has_role(Membership.Role.ADMIN)
         ):
+            raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
+        changed = payment_details.changes(task, details)
+        if not changed:
             return task
         task.save(update_fields=payment_details.apply(task, details))
+        if task.document is not None:
+            organise.record_payment_changed(task.document, user, changed)
         return task
 
 

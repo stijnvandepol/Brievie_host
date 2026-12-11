@@ -17,6 +17,7 @@ from apps.documents.payment import (
     names_pay_instruction,
     normalise_iban,
     normalise_reference,
+    pays_to,
     reference_valid,
     several_ibans,
 )
@@ -226,3 +227,34 @@ def test_reading_is_linear_on_100_000_characters(text: str) -> None:
     collected_by_direct_debit(text)
     names_pay_instruction(text)
     assert time.monotonic() - started < 1.0
+
+
+@pytest.mark.parametrize(
+    ("quote", "iban", "expected"),
+    [
+        ("Maak het bedrag over op NL91 ABNA 0417 1643 00", NL, True),
+        ("NL91 ABNA 0417 1643 00 t.n.v. Belastingdienst", NL, True),
+        # No instruction at all.
+        ("Rekening NL91 ABNA 0417 1643 00", NL, False),
+        # The instruction is about the other account next to it.
+        (
+            "Betaal naar NL91 ABNA 0417 1643 00, niet NL86 INGB 0002 4455 88",
+            "NL86INGB0002445588",
+            False,
+        ),
+        # The instruction is too far away.
+        ("NL86 INGB 0002 4455 88 " + "x" * 70 + " betaal", "NL86INGB0002445588", False),
+        # The account is not in the quote.
+        ("Maak het bedrag over op NL91 ABNA 0417 1643 00", "NL86INGB0002445588", False),
+    ],
+)
+def test_pays_to_looks_only_beside_the_account(quote: str, iban: str, expected: bool) -> None:
+    assert pays_to(quote, iban) is expected
+
+
+def test_pays_to_is_linear_on_long_input() -> None:
+    text = "betaal NL91 ABNA 0417 1643 00 NL86 INGB 0002 4455 88 " * 2_000
+    assert len(text) > 100_000
+    started = time.perf_counter()
+    assert pays_to(text, NL) is False
+    assert time.perf_counter() - started < 2.0

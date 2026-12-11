@@ -11,6 +11,7 @@ message.
 import hashlib
 import hmac
 from dataclasses import dataclass
+from typing import Final
 from uuid import UUID
 
 from django.utils.translation import gettext as _
@@ -21,8 +22,6 @@ from apps.common.privacy import mask_bsns
 from apps.documents import payment
 from apps.tasks.models import Task
 from apps.workspaces.keys import workspace_key
-
-_FIELDS = ["payee_name", "payment_reference", "iban_sealed", "iban_digest", "updated_at"]
 
 
 @dataclass(frozen=True)
@@ -80,22 +79,48 @@ def iban_digest(workspace_id: UUID, iban: str) -> str:
     return hmac.new(key, iban.encode("ascii"), hashlib.sha256).hexdigest()
 
 
+# The details' names as the history records them (never their values).
+PAYEE: Final = "payee_name"
+IBAN: Final = "iban"
+REFERENCE: Final = "payment_reference"
+
+
+def changes(task: Task, details: PaymentDetails) -> list[str]:
+    """Which of the task's details `details` would change, in a fixed order. An empty
+    value changes nothing: a confirm never clears or wipes a detail."""
+    changed: list[str] = []
+    if details.payee_name and details.payee_name != task.payee_name:
+        changed.append(PAYEE)
+    if details.iban and iban_digest(task.workspace_id, details.iban) != task.iban_digest:
+        changed.append(IBAN)
+    if details.payment_reference and details.payment_reference != task.payment_reference:
+        changed.append(REFERENCE)
+    return changed
+
+
 def apply(task: Task, details: PaymentDetails) -> list[str]:
-    """Put `details` on `task` (not saved); the fields to save. Needs the workspace's
-    context (its key). Empty details clear nothing: they are not a confirm."""
-    task.payee_name = details.payee_name
-    task.payment_reference = details.payment_reference
-    if details.iban:
+    """Put the non-empty `details` that differ on `task` (not saved); the fields to save,
+    none when nothing changes. Needs the workspace's context (its key). Empty details
+    clear nothing: they are not a confirm."""
+    changed = changes(task, details)
+    if not changed:
+        return []
+    fields = ["updated_at"]
+    if PAYEE in changed:
+        task.payee_name = details.payee_name
+        fields.append("payee_name")
+    if REFERENCE in changed:
+        task.payment_reference = details.payment_reference
+        fields.append("payment_reference")
+    if IBAN in changed:
         task.iban_sealed = crypto.seal(
             workspace_key(task.workspace_id),
             details.iban.encode("ascii"),
             aad=iban_aad(task.workspace_id, task.id),
         )
         task.iban_digest = iban_digest(task.workspace_id, details.iban)
-    else:
-        task.iban_sealed = None
-        task.iban_digest = ""
-    return _FIELDS
+        fields += ["iban_sealed", "iban_digest"]
+    return fields
 
 
 def has_details(task: Task) -> bool:

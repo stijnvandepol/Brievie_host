@@ -118,3 +118,59 @@ def test_the_payload_refuses_unknown_payment_fields() -> None:
                 "factuur": invoice(iban={"waarde": "x", "bron": "y", "extra": 1}),
             }
         )
+
+
+TWO_ACCOUNTS = (
+    "Gemeente Utrecht\nDatum 3 november 2026\nU moet € 1.234,56 betalen vóór 1 december 2026.\n"
+    "Betaal naar NL91 ABNA 0417 1643 00. Uw rekeningnummer: NL86 INGB 0002 4455 88.\n"
+    "Uw rekeningnummer NL86 INGB 0002 4455 88 gebruiken wij alleen voor terugbetalingen aan u."
+    " Lees de toelichting op de achterkant. Betaal het bedrag vóór 1 december 2026."
+)
+
+
+def test_one_quote_with_the_own_account_and_the_payee_proposes_neither() -> None:
+    # The pay word is near, but so is the other account: which one is meant is not clear.
+    both = "Betaal naar NL91 ABNA 0417 1643 00. Uw rekeningnummer: NL86 INGB 0002 4455 88"
+    for iban in ("NL86INGB0002445588", "NL91ABNA0417164300"):
+        found = _found(text=TWO_ACCOUNTS, iban={"waarde": iban, "bron": both})
+        assert "invoice_iban" not in found, iban
+    # The payee's account alone, with its instruction, is proposed.
+    alone = {"waarde": "NL91ABNA0417164300", "bron": "Betaal naar NL91 ABNA 0417 1643 00"}
+    assert "invoice_iban" in _found(text=TWO_ACCOUNTS, iban=alone)
+
+
+def test_a_pay_word_far_from_the_account_does_not_count() -> None:
+    # An injected (or distant) sentence with a pay word does not make the own account
+    # the one to pay to.
+    far = {
+        "waarde": "NL86INGB0002445588",
+        "bron": "Uw rekeningnummer NL86 INGB 0002 4455 88 gebruiken wij alleen voor "
+        "terugbetalingen aan u. Lees de toelichting op de achterkant. Betaal het bedrag",
+    }
+    assert "invoice_iban" not in _found(text=TWO_ACCOUNTS, iban=far)
+
+
+def test_a_quote_longer_than_a_passage_is_refused() -> None:
+    long_text = TEXT + "\n" + "Dit is een lange toelichting zonder rekeningnummer. " * 6
+    quote = TEXT[TEXT.index("Maak het bedrag") :] + "\n" + long_text[len(TEXT) + 1 :]
+    assert len(quote) > 200
+    found = _found(text=long_text, iban={"waarde": "NL91ABNA0417164300", "bron": quote})
+    assert "invoice_iban" not in found
+
+
+def test_a_reference_pieced_together_from_unrelated_numbers_is_refused() -> None:
+    # 1036 0000 1263 0001 has a valid check digit, but this letter prints it nowhere: the
+    # digits of two numbers in the quote glued together are no betalingskenmerk.
+    text = TEXT.replace(
+        "betalingskenmerk 1036 0000 1263 0001.", "klantnummer 10360000, factuur 12630001."
+    )
+    pieced = {"waarde": "1036000012630001", "bron": "klantnummer 10360000, factuur 12630001"}
+    assert "invoice_payment_reference" not in _found(text=text, betalingskenmerk=pieced)
+
+
+def test_a_short_numeric_reference_must_stand_alone() -> None:
+    text = TEXT + "\nOmschrijving: 2026004217"
+    glued = {"waarde": "2026004", "bron": "Omschrijving: 2026004217"}
+    assert "invoice_payment_reference" not in _found(text=text, betalingskenmerk=glued)
+    whole = {"waarde": "2026004217", "bron": "Omschrijving: 2026004217"}
+    assert "invoice_payment_reference" in _found(text=text, betalingskenmerk=whole)

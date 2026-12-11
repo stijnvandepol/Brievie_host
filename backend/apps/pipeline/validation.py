@@ -293,27 +293,30 @@ def _invoice(
 
 def _payment_details(invoice: InvoiceOut, text: str, confidence: Decimal) -> list[ValidatedValue]:
     """IBAN, payee and reference (spec S 8.1), each only when its own quote is in the
-    letter and holds it, and its check holds; nothing at all when the letter says the
-    amount is collected. With more than one account in the letter, an IBAN only when its
-    quote says to pay to it. A value the BSN masking would change is dropped: a copied
-    number must be the letter's own. Nothing invalid is proposed (not even with confidence
-    0): these values are copied into a bank app."""
+    letter, is one short passage (`payment.QUOTE_MAX`) and prints it, and its check holds;
+    nothing at all when the letter says the amount is collected. With more than one account
+    in the letter, an IBAN only when its quote says to pay to that account, close by and
+    with no other account beside it (`payment.pays_to`). A number must be printed as such
+    in the letter (`ibans_in`, `reference_spans`), never pieced together from the digits
+    of a quote. A value the BSN masking would change is dropped: a copied number must be
+    the letter's own. Nothing invalid is proposed (not even with confidence 0): these
+    values are copied into a bank app."""
     if payment.collected_by_direct_debit(text):
         return []
     values: list[ValidatedValue] = []
     iban = payment.normalise_iban(invoice.iban.value)
-    quote = _sourced_quote(invoice.iban, text)
+    quote = _payment_quote(invoice.iban, text)
     if (
         quote
         and payment.iban_valid(iban)
-        and iban in payment.normalise_iban(quote)
+        and iban in payment.ibans_in(quote)
         and iban in payment.ibans_in(text)
-        and (not payment.several_ibans(text) or payment.names_pay_instruction(quote))
+        and (not payment.several_ibans(text) or payment.pays_to(quote, iban))
     ):
         values.append(ValidatedValue("invoice_iban", 0, iban, quote, confidence))
 
     payee = " ".join(invoice.payee.value.split())
-    quote = _sourced_quote(invoice.payee, text)
+    quote = _payment_quote(invoice.payee, text)
     if (
         quote
         and payee
@@ -324,20 +327,34 @@ def _payment_details(invoice: InvoiceOut, text: str, confidence: Decimal) -> lis
         values.append(ValidatedValue("invoice_payee", 0, payee, quote, confidence))
 
     reference = payment.normalise_reference(invoice.payment_reference.value)
-    quote = _sourced_quote(invoice.payment_reference, text)
-    in_quote = (
-        reference in re.sub(r"[^0-9]", "", quote)
-        if reference.isdigit()
-        else _normalise(reference) in _normalise(quote)
-    )
+    quote = _payment_quote(invoice.payment_reference, text)
     if (
         quote
         and payment.reference_valid(reference)
-        and in_quote
+        and _reference_printed(reference, quote, text)
         and mask_bsns(reference) == reference
     ):
         values.append(ValidatedValue("invoice_payment_reference", 0, reference, quote, confidence))
     return values
+
+
+def _reference_printed(reference: str, quote: str, text: str) -> bool:
+    """Whether the quote, and so the letter, prints `reference` as one number: a 16-digit
+    betalingskenmerk as found by `reference_spans` in both, other digits with no digit
+    glued to either side, free text as it is."""
+    if len(reference) == 16 and reference.isdigit():
+        return any(r == reference for _s, _e, r in payment.reference_spans(quote)) and any(
+            r == reference for _s, _e, r in payment.reference_spans(text)
+        )
+    if reference.isdigit():
+        return re.search(rf"(?<![0-9]){reference}(?![0-9])", quote) is not None
+    return _normalise(reference) in _normalise(quote)
+
+
+def _payment_quote(sourced: SourcedText, text: str) -> str:
+    """The value's own quote when it is short and literally in the letter, else empty."""
+    quote = _sourced_quote(sourced, text)
+    return quote if len(quote) <= payment.QUOTE_MAX else ""
 
 
 def _sourced_quote(sourced: SourcedText, text: str) -> str:

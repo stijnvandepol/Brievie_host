@@ -123,8 +123,24 @@ def reference_spans(text: str) -> list[tuple[int, int, str]]:
     return found
 
 
+# A betalingskenmerk is printed after a word that names it. One in eleven 16-digit
+# numbers passes the check digit by chance, so the BSN masking spares only a reference
+# that is named as one (review of PR #133, minor 1): a BSN written into a longer number
+# without such a word stays masked.
+_REFERENCE_LABEL = re.compile(
+    r"kenmerk|omschrijving|referentie|vermelding|o\.?v\.?v|reference", re.IGNORECASE
+)
+_REFERENCE_LABEL_WINDOW = 40
+
+
 def payment_number_spans(text: str) -> list[tuple[int, int]]:
-    """Where `text` prints a valid IBAN or betalingskenmerk, sorted."""
+    """Where `text` prints a valid IBAN, or a betalingskenmerk whose check digit holds
+    and which a word within 40 characters before it names ("Betalingskenmerk",
+    "onder vermelding van"), sorted. Linear: a bounded window per found number."""
     spans = [(s, e) for s, e, _ in iban_spans(text)]
-    spans += [(s, e) for s, e, _ in reference_spans(text)]
+    spans += [
+        (s, e)
+        for s, e, _ in reference_spans(text)
+        if _REFERENCE_LABEL.search(text, max(0, s - _REFERENCE_LABEL_WINDOW), s)
+    ]
     return sorted(spans)

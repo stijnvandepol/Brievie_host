@@ -15,11 +15,14 @@ from apps.common.payment_ids import (
     iban_valid,
     normalise_iban,
     reference_check_digit_valid,
+    reference_spans,
 )
 
 __all__ = [
     "EPC_MAX_BYTES",
     "PAYEE_MAX",
+    "PAY_WINDOW",
+    "QUOTE_MAX",
     "REFERENCE_MAX",
     "EpcValueError",
     "collected_by_direct_debit",
@@ -30,6 +33,8 @@ __all__ = [
     "names_pay_instruction",
     "normalise_iban",
     "normalise_reference",
+    "pays_to",
+    "reference_spans",
     "reference_valid",
     "several_ibans",
 ]
@@ -39,6 +44,10 @@ REFERENCE_MAX = 35
 PAYEE_MAX = 70
 # EPC069-12: the whole QR payload is at most 331 bytes.
 EPC_MAX_BYTES = 331
+# A payment value's quote is one short passage, never a page (review of PR #133, I2).
+QUOTE_MAX = 200
+# How close a pay instruction must stand to the IBAN it is about.
+PAY_WINDOW = 60
 _EPC_REMITTANCE_MAX = 140
 _EPC_AMOUNT_MAX = Decimal("999999999.99")
 
@@ -82,6 +91,32 @@ def several_ibans(text: str) -> bool:
 def names_pay_instruction(quote: str) -> bool:
     """Whether the words around an IBAN say to pay to it ("maak over op", "t.n.v.")."""
     return bool(_PAY_INSTRUCTION.search(unicodedata.normalize("NFC", quote)))
+
+
+def pays_to(quote: str, iban: str) -> bool:
+    """Whether `quote` says to pay to `iban` itself: a pay instruction within
+    `PAY_WINDOW` characters of where the quote prints it, and no other account in that
+    window. A long passage that holds the instruction somewhere and two accounts does not
+    count (review of PR #133, I2). Linear: one window per printed IBAN."""
+    spans = iban_spans(quote)  # in order, not overlapping
+    for index, (start, end, found) in enumerate(spans):
+        if found != iban:
+            continue
+        low, high = max(0, start - PAY_WINDOW), end + PAY_WINDOW
+        # Only the neighbours that reach into the window: a bounded few.
+        near = []
+        before = index - 1
+        while before >= 0 and spans[before][1] > low:
+            near.append(spans[before][2])
+            before -= 1
+        after = index + 1
+        while after < len(spans) and spans[after][0] < high:
+            near.append(spans[after][2])
+            after += 1
+        crowded = any(other != iban for other in near)
+        if not crowded and names_pay_instruction(quote[low:high]):
+            return True
+    return False
 
 
 def collected_by_direct_debit(text: str) -> bool:

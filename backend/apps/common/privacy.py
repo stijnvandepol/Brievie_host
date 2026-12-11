@@ -96,12 +96,16 @@ def find_bsns(text: str) -> list[tuple[int, int]]:
 
 def _outside_tokens(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
     """`spans` (sorted) without those that lie wholly inside a UUID, a valid IBAN or a
-    16-digit betalingskenmerk whose check digit holds (`apps.common.payment_ids`). Close
+    16-digit betalingskenmerk whose check digit holds and that a word names
+    (`apps.common.payment_ids.payment_number_spans`). Close
     after the word "BSN" a letter of the Belastingdienst often prints its IBAN and
     betalingskenmerk, and the labelled pattern would take eight of their digits: the
     copy a member pays with must stay whole. A number that starts or ends outside such a
     token is still masked. One pass over the tokens and one pointer: both lists are in
-    order."""
+    order. Nothing to spare when nothing is masked: the payment numbers are then not
+    looked for at all."""
+    if not spans:
+        return spans
     tokens = sorted([match.span() for match in _UUID.finditer(text)] + payment_number_spans(text))
     if not tokens:
         return spans
