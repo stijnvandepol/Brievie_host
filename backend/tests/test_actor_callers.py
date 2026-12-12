@@ -35,6 +35,7 @@ ALLOWED_SYSTEM_CALLERS = {
     # The purge of the trash reaches every trashed letter and its reader rows (it marks
     # what expired and deletes marked letters); the request paths of the trash never do.
     "apps/documents/purge.py",
+    "apps/documents/retention_backfill.py",
     # Mijn taken: an assignment is written after the reader check, and released when the
     # assignee loses sight of the letter, which the current actor may not see (S 15).
     "apps/tasks/assignment.py",

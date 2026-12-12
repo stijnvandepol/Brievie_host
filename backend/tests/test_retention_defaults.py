@@ -516,7 +516,8 @@ def test_a_duplicate_stays_when_the_twin_does_not_hold_the_record(twin_until: da
 
 def test_a_duplicate_stays_when_the_twin_is_in_the_trash_or_marked_for_purge() -> None:
     h = household()
-    for field in ({"trashed_at": timezone.now()}, {"purge_started_at": timezone.now()}):
+    now = timezone.now()
+    for field in ({"trashed_at": now}, {"trashed_at": now, "purge_started_at": now}):
         keep, other = _merged_pair(h, twin_until=date(2031, 12, 31), own_until=date(2031, 12, 31))
         with workspace_context(h.workspace.id, actor=SYSTEM):
             Document.objects.filter(id=keep.id).update(**field)
