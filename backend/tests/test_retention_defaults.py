@@ -88,10 +88,10 @@ def test_the_workspace_default_skips_information_other_and_unknown_types(
         retention.term_for(document_type=document_type, workspace_years=5, label_years=[None])
         is None
     )
-    # A label's own term still applies, whatever the type.
-    assert retention.term_for(
-        document_type=document_type, workspace_years=5, label_years=[10]
-    ) == Term(10, "label")
+    # A label's term skips them too (the same reason as the workspace's default).
+    assert (
+        retention.term_for(document_type=document_type, workspace_years=5, label_years=[10]) is None
+    )
 
 
 @pytest.mark.parametrize(
@@ -138,6 +138,11 @@ def _confirmed(**fields: object) -> Document:
 
 def _wanted(document: Document) -> tuple[date, Term] | None:
     return retention.wanted(document, workspace_years=5, label_years=[], today=TODAY)
+
+
+def test_wanted_leaves_a_manual_source_alone() -> None:
+    assert _wanted(_confirmed(retain_until=None, retain_until_source="manual")) is None
+    assert _wanted(_confirmed(retain_until=date(2028, 1, 1), retain_until_source="manual")) is None
 
 
 def test_wanted_never_shortens_and_skips_what_is_over() -> None:
@@ -284,7 +289,7 @@ def test_a_label_with_years_beats_a_shorter_default() -> None:
     assert stored_document.retain_until_source == "label"
 
 
-def test_a_label_with_years_also_holds_an_information_letter() -> None:
+def test_a_label_with_years_does_not_hold_an_information_letter() -> None:
     h = household()
     woning = _label(h.workspace, "Erfgoed", 10)
     document = _letter(h.workspace, document_type="information")
@@ -292,6 +297,41 @@ def test_a_label_with_years_also_holds_an_information_letter() -> None:
         locked = Document.objects.select_for_update().get(id=document.id)
         organise.set_labels(document=locked, label_ids=[woning.id], actor=h.anne)
 
+    assert _fresh(document).retain_until is None
+
+
+def test_a_cleared_date_is_not_put_back_by_a_label_or_the_backfill() -> None:
+    h = household()
+    woning = _label(h.workspace, "Erfgoed", 10)
+    document = _letter(h.workspace, retain_until=None, retain_until_source="manual")
+    with workspace_context(h.workspace.id, actor=h.anne.id):
+        locked = Document.objects.select_for_update().get(id=document.id)
+        organise.add_label(locked, woning, actor=h.anne, origin=DocumentEvent.Origin.USER)
+    with workspace_context(h.workspace.id, actor=h.anne.id):
+        locked = Document.objects.select_for_update().get(id=document.id)
+        organise.set_labels(document=locked, label_ids=[woning.id], actor=h.anne)
+
+    assert _fresh(document).retain_until is None
+    assert _wanted(_confirmed(retain_until_source="manual")) is None
+    assert _lines(document) == []
+
+
+def test_a_rule_label_counts_as_automatic_for_the_notice_gate(ws_a: Workspace) -> None:
+    switch_on(ws_a)
+    _agree_to(ws_a, 2)
+    erfgoed = _label(ws_a, "Erfgoed", 10)
+    document = _letter(ws_a)
+    user = admin_of(ws_a)
+    with workspace_context(ws_a.id, actor=user.id):
+        locked = Document.objects.select_for_update().get(id=document.id)
+        organise.add_label(locked, erfgoed, actor=None, origin=DocumentEvent.Origin.RULE)
+
+    assert _fresh(document).retain_until is None
+    _agree_to(ws_a, 3)
+    with workspace_context(ws_a.id, actor=user.id):
+        other = _label(ws_a, "Pensioen", 10)
+        locked = Document.objects.select_for_update().get(id=document.id)
+        organise.add_label(locked, other, actor=None, origin=DocumentEvent.Origin.RULE)
     assert _fresh(document).retain_until == date(2036, 12, 31)
 
 

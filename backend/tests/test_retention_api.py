@@ -249,7 +249,7 @@ def test_the_start_set_has_a_label_with_ten_years_for_a_new_workspace(
 # --- the source of a date --------------------------------------------------------------------
 
 
-def test_a_hand_edit_makes_the_date_manual_and_clearing_empties_the_source(ws_a: Workspace) -> None:
+def test_a_hand_edit_makes_the_date_manual_and_so_does_clearing_it(ws_a: Workspace) -> None:
     admin = admin_of(ws_a)
     document = _letter(ws_a, retain_until=date(2031, 12, 31), retain_until_source="default")
     client = as_user(admin)
@@ -263,7 +263,7 @@ def test_a_hand_edit_makes_the_date_manual_and_clearing_empties_the_source(ws_a:
 
     assert client.patch(url, {"clear_retain_until": True}, content_type=JSON).status_code == 200
     cleared = _fresh(document)
-    assert (cleared.retain_until, cleared.retain_until_source) == (None, "")
+    assert (cleared.retain_until, cleared.retain_until_source) == (None, "manual")
 
 
 # --- the archive filter ----------------------------------------------------------------------
