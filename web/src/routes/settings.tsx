@@ -60,7 +60,7 @@ function SettingsPage() {
             : t`Je account, je apparaten en wie je post kan zien.`
         }
       />
-      {me?.is_server_admin ? <SetupEntry workspaceId={workspace.id} /> : null}
+      {me?.is_server_admin ? <SetupEntry workspaceId={workspace.id} admin={admin} /> : null}
       <Entry
         id="settings-account"
         title={t`Jouw account`}
@@ -113,10 +113,10 @@ function SettingsPage() {
 }
 
 /** The checklist of the installation, for a server admin, while a required line is open. */
-function SetupEntry({ workspaceId }: { workspaceId: string }) {
+function SetupEntry({ workspaceId, admin }: { workspaceId: string; admin: boolean }) {
   const checklist = useQuery(setupChecklistQuery);
   if (!checklist.data) return null;
-  const open = openRequiredCount(checklist.data, isAlone(workspaceId));
+  const open = openRequiredCount(checklist.data, isAlone(workspaceId), admin);
   if (open === 0) return null;
   return (
     <Entry

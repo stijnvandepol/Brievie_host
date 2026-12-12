@@ -54,7 +54,7 @@ function Checklist({
 }) {
   const [alone, setAloneState] = useState(() => isAlone(workspaceId));
   const params = { workspaceId };
-  const done = requiredLines(checklist, alone);
+  const done = requiredLines(checklist, alone, isAdmin);
   const showScan = isAdmin && checklist.scan_folder_mounted;
   return (
     <>
@@ -71,23 +71,25 @@ function Checklist({
           <li>
             <Link to="/koppel-app">{t`App gekoppeld`}</Link> <Status done={done.device} />
           </li>
-          <li>
-            <Link to="/w/$workspaceId/mensen" params={params}>
-              {t`Mensen toegevoegd`}
-            </Link>{" "}
-            <Status done={done.people} />
-            {checklist.people === 0 ? (
-              <CheckRow
-                checked={alone}
-                onChange={(checked) => {
-                  setAlone(workspaceId, checked);
-                  setAloneState(checked);
-                }}
-              >
-                {t`Alleen ik`}
-              </CheckRow>
-            ) : null}
-          </li>
+          {isAdmin ? (
+            <li>
+              <Link to="/w/$workspaceId/mensen" params={params}>
+                {t`Mensen toegevoegd`}
+              </Link>{" "}
+              <Status done={done.people} />
+              {checklist.people === 0 ? (
+                <CheckRow
+                  checked={alone}
+                  onChange={(checked) => {
+                    setAlone(workspaceId, checked);
+                    setAloneState(checked);
+                  }}
+                >
+                  {t`Alleen ik`}
+                </CheckRow>
+              ) : null}
+            </li>
+          ) : null}
           <li>
             <Link to="/w/$workspaceId/inbox" params={params}>
               {t`Eerste brief binnen`}

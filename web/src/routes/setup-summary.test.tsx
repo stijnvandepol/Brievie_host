@@ -4,6 +4,7 @@ import { beforeEach, describe, expect, it } from "vitest";
 import type { components } from "../api/schema";
 import {
   API,
+  asRole,
   HttpResponse,
   http,
   loggedInHandlers,
@@ -101,6 +102,19 @@ describe("the setup checklist on the summary page", () => {
     expect(within(people() as HTMLElement).getByText("Nog te doen")).toBeInTheDocument();
   });
 
+  it("leaves the people line out for a server admin who is only a member", async () => {
+    asServerAdmin();
+    server.use(
+      asRole("member", "home"),
+      http.get(`*${API}/me`, () => HttpResponse.json({ ...user, is_server_admin: true })),
+    );
+    renderApp(summary);
+    const list = await required();
+    expect(list.getByRole("link", { name: "App gekoppeld" })).toBeInTheDocument();
+    expect(list.queryByRole("link", { name: "Mensen toegevoegd" })).not.toBeInTheDocument();
+    expect(list.queryByRole("checkbox", { name: "Alleen ik" })).not.toBeInTheDocument();
+  });
+
   it("never shows an optional line as not done", async () => {
     asServerAdmin({ scan_folder_mounted: true });
     renderApp(summary);
@@ -158,6 +172,21 @@ describe("the checklist in Instellingen", () => {
     renderApp(settings);
     const link = await screen.findByRole("link", { name: "Bekijk wat nog open staat" });
     expect(link).toHaveAttribute("href", summary);
+  });
+
+  it("does not count the people line for a member who is no admin", async () => {
+    asServerAdmin({
+      recovery_sheet: true,
+      backup: true,
+      device_paired: true,
+      first_letter: true,
+    });
+    server.use(asRole("member", "home"));
+    renderApp(settings);
+    await screen.findByRole("heading", { name: "Jouw account" });
+    expect(
+      screen.queryByRole("link", { name: "Bekijk wat nog open staat" }),
+    ).not.toBeInTheDocument();
   });
 
   it("goes away when every required line is done", async () => {

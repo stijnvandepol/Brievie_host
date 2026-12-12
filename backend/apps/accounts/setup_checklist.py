@@ -40,13 +40,17 @@ class SetupChecklist:
 
 
 def recovery_sheet_viewed() -> bool:
-    """The sheet was made once (the audit row `createRecoverySheet` writes)."""
+    """The sheet was made once (the audit row `createRecoverySheet` writes). Accepted: when
+    the purge functions remove old audit rows, the line reopens after the retention term
+    (docs/DECISIONS.md, "Setup checklist")."""
     found = list_server_events(AuditFilter(code=AuditCode.RECOVERY_SHEET_VIEWED, limit=1))
     return bool(found)
 
 
 def backup_made() -> bool:
-    """A back-up has succeeded (the keeper's status; a failure since does not undo it)."""
+    """A back-up has succeeded (the keeper's status; a failure since does not undo it).
+    Accepted: when the back-up history is trimmed, the line can reopen
+    (docs/DECISIONS.md, "Setup checklist")."""
     return schedule.status().last_success_at is not None
 
 
