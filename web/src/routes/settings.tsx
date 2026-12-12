@@ -265,7 +265,11 @@ function RetentionSettings({
         className="switch"
         isSelected={years !== null}
         isDisabled={busy}
-        onChange={(on) => onChange(on ? { retention_years: kind === "business" ? 7 : 5 } : { clear_retention_years: true })}
+        onChange={(on) =>
+          onChange(
+            on ? { retention_years: kind === "business" ? 7 : 5 } : { clear_retention_years: true },
+          )
+        }
       >
         <span className="switch-track" aria-hidden="true" />
         {t`Geef elke bevestigde brief een standaard bewaartermijn`}
