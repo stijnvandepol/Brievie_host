@@ -9,6 +9,7 @@ from apps.accounts import (
     resets,
     second_factor_account,
     services,
+    setup_checklist,
     signin,
     signin_limits,
     user_actions,
@@ -35,6 +36,7 @@ from apps.accounts.schemas import (
     SecondFactorCodeIn,
     SecondFactorOut,
     SessionOut,
+    SetupChecklistOut,
     SetupIn,
     SetupOut,
     SetupSecretOut,
@@ -117,6 +119,38 @@ def setup_server(
     membership = done.membership
     user = UserOut.model_validate(membership.user, from_attributes=True)
     return Status(201, SetupOut(user=user, workspace=WorkspaceOut.from_membership(membership)))
+
+
+@router.get(
+    "/server/setup-checklist",
+    response={200: SetupChecklistOut, 403: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    operation_id="getSetupChecklist",
+    description=(
+        "Web session only: a bearer token answers 401 not_authenticated. Server admins "
+        "only (403 forbidden). What is still to do after the installation, derived from the "
+        "server's state: booleans, one count and the AI mode, never a name, address or "
+        "path. The workspace lines are read in the caller's first workspace. "
+        "Cache-Control: no-store."
+    ),
+)
+def get_setup_checklist(request: HttpRequest, response: HttpResponse) -> SetupChecklistOut:
+    user = services.current_user(request)
+    if not (user.is_active and user.is_server_admin):
+        raise ApiError(403, "forbidden", _("Alleen een serverbeheerder mag dit doen."))
+    found = setup_checklist.setup_checklist(user)
+    response["Cache-Control"] = "no-store"
+    return SetupChecklistOut(
+        recovery_sheet=found.recovery_sheet,
+        backup=found.backup,
+        device_paired=found.device_paired,
+        people=found.people,
+        first_letter=found.first_letter,
+        scan_folder_mounted=found.scan_folder_mounted,
+        scan_folder_on=found.scan_folder_on,
+        ai_mode=found.ai_mode,
+        sso_enabled=found.sso_enabled,
+    )
 
 
 @router.post(
