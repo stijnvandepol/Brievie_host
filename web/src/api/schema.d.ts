@@ -690,6 +690,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/server/setup-checklist": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Setup Checklist
+         * @description Web session only: a bearer token answers 401 not_authenticated. Server admins only (403 forbidden). What is still to do after the installation, derived from the server's state: booleans, one count and the AI mode, never a name, address or path. The workspace lines are read in the caller's first workspace. Cache-Control: no-store.
+         */
+        get: operations["getSetupChecklist"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/setup": {
         parameters: {
             query?: never;
@@ -5595,6 +5615,57 @@ export interface components {
              */
             started_at: string;
         };
+        /**
+         * SetupChecklistOut
+         * @description What is still to do after the installation: booleans, one count, no name or path.
+         */
+        SetupChecklistOut: {
+            /**
+             * Ai Mode
+             * @default off
+             */
+            ai_mode: string;
+            /**
+             * Backup
+             * @default false
+             */
+            backup: boolean;
+            /**
+             * Device Paired
+             * @default false
+             */
+            device_paired: boolean;
+            /**
+             * First Letter
+             * @default false
+             */
+            first_letter: boolean;
+            /**
+             * People
+             * @default 0
+             */
+            people: number;
+            /**
+             * Recovery Sheet
+             * @default false
+             */
+            recovery_sheet: boolean;
+            /**
+             * Scan Folder Mounted
+             * @default false
+             */
+            scan_folder_mounted: boolean;
+            /**
+             * Scan Folder On
+             * @default false
+             */
+            scan_folder_on: boolean;
+            /**
+             * Sso Enabled
+             * @default false
+             */
+            sso_enabled: boolean;
+        };
         /** SetupIn */
         SetupIn: {
             /** Email */
@@ -8676,6 +8747,44 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    getSetupChecklist: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["SetupChecklistOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
                 headers: {
                     [name: string]: unknown;
                 };
