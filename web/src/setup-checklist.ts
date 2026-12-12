@@ -27,11 +27,7 @@ export function setAlone(workspaceId: string, alone: boolean): void {
 }
 
 /** The required lines and whether each is done. The optional lines are never in here. */
-export function requiredLines(
-  checklist: SetupChecklist,
-  alone: boolean,
-  canAddPeople: boolean,
-) {
+export function requiredLines(checklist: SetupChecklist, alone: boolean, canAddPeople: boolean) {
   return {
     recoverySheet: checklist.recovery_sheet,
     backup: checklist.backup,
@@ -48,5 +44,6 @@ export function openRequiredCount(
   alone: boolean,
   canAddPeople: boolean,
 ): number {
-  return Object.values(requiredLines(checklist, alone, canAddPeople)).filter((done) => !done).length;
+  return Object.values(requiredLines(checklist, alone, canAddPeople)).filter((done) => !done)
+    .length;
 }
