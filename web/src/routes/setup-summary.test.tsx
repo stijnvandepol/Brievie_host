@@ -40,9 +40,7 @@ function asServerAdmin(checklist: Partial<Checklist> = {}) {
 }
 
 async function required() {
-  const section = (await screen.findByRole("heading", { name: "Dit moet nog" })).closest(
-    "section",
-  );
+  const section = (await screen.findByRole("heading", { name: "Dit moet nog" })).closest("section");
   if (!section) throw new Error("no checklist section");
   return within(section);
 }
