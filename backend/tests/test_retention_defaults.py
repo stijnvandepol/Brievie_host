@@ -418,7 +418,8 @@ def test_an_older_agreement_keeps_the_older_scope_no_date_on_an_automatic_confir
 ) -> None:
     switch_on(ws_a)
     _agree_to(ws_a, 2)
-    state = settings_service.autopilot(ws_a.id)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        state = settings_service.autopilot(ws_a.id)
     assert (state.notice_outdated, state.retention) == (True, False)
     document = new_document(ws_a)
 
@@ -443,12 +444,11 @@ def test_agreeing_again_brings_the_retention_default_back(ws_a: Workspace) -> No
     switch_on(ws_a)
     _agree_to(ws_a, 2)
     actor = settings_service.Actor(user_id=None, label="api")
-    settings_service.configure_autopilot(
-        workspace_id=ws_a.id, organise=False, confirm=True, acknowledged=True, actor=actor
-    )
-
-    state = settings_service.autopilot(ws_a.id)
-
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        settings_service.configure_autopilot(
+            workspace_id=ws_a.id, organise=False, confirm=True, acknowledged=True, actor=actor
+        )
+        state = settings_service.autopilot(ws_a.id)
     assert (state.notice_outdated, state.retention) == (False, True)
 
 
