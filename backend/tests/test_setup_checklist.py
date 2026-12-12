@@ -18,11 +18,12 @@ from apps.intake.models import ScanFolderSettings
 from apps.people.models import Person
 from apps.pipeline.models import AISettings
 from apps.workspaces.context import SYSTEM, workspace_context
-from apps.workspaces.models import Invitation, Workspace
+from apps.workspaces.models import Invitation, Membership, Workspace
 from apps.workspaces.services import create_workspace
 from tests.documents_support import bearer_for, make_document, trashed
 from tests.factories import TEST_PASSWORD, UserFactory
 from tests.helpers import post_json
+from tests.visibility_support import restrict_raw
 
 URL = "/api/v1/server/setup-checklist"
 EMPTY = {
@@ -172,6 +173,16 @@ def test_the_letter_line_reads_the_first_workspace_only_and_not_the_trash() -> N
     trashed(make_document(first))
     assert answer(user)["first_letter"] is False
     make_document(first)
+    assert answer(user)["first_letter"] is True
+
+
+def test_a_letter_only_another_member_may_see_does_not_tick_the_letter_line() -> None:
+    user, workspace = admin_with_workspace()
+    other = UserFactory.create()
+    Membership.objects.create(user=other, workspace=workspace, role=Membership.Role.MEMBER)
+    restrict_raw(make_document(workspace), [other])
+    assert answer(user)["first_letter"] is False
+    make_document(workspace)
     assert answer(user)["first_letter"] is True
 
 
