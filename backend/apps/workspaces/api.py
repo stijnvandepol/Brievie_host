@@ -104,6 +104,8 @@ def update_workspace_settings(
         lingering_enabled=payload.lingering_enabled,
         lingering_inbox_days=payload.lingering_inbox_days,
         lingering_unopened_days=payload.lingering_unopened_days,
+        retention_years=payload.retention_years,
+        clear_retention_years=payload.clear_retention_years,
     )
     return WorkspaceSettingsOut.of(workspace)
 

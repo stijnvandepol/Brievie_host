@@ -16,7 +16,7 @@ from apps.accounts.models import User
 from apps.audit.services import AuditActor
 from apps.common.errors import ApiError, is_try_again
 from apps.common.privacy import mask_bsns
-from apps.documents import duplicates, organise, reading, visibility
+from apps.documents import duplicates, organise, reading, retention, visibility
 from apps.documents.models import (
     LETTER_TYPES,
     LIVE,
@@ -171,6 +171,9 @@ def _store_confirmation(
         document.status = Document.Status.DONE
         document.confirmed_by = user
         document.save(update_fields=["status", "confirmed_by", "confirmed_at", "updated_at"])
+        # The default "Bewaren tot" (spec S 9.1), with the confirmed type, date and labels. The
+        # autopilot's confirm sets it only under the notice that says so; a person's always.
+        retention.apply_default(document, automatic=by_ai)
         # The tasks of the review are on the letter: its task facts follow, and a review
         # without tasks leaves it handled at once (letter status S 4.3, Besluit B1).
         letter_sync.sync(document, previous_status=reviewed_as)

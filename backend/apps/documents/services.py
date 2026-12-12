@@ -407,6 +407,10 @@ class ArchiveFilters:
     archived: bool = False
     # Own documents whose end date is within `EXPIRING_DAYS` or past ("Loopt af").
     expiring: bool = False
+    # "Bewaartermijn voorbij" (spec S 9.2): "Bewaren tot" is before today, so the document
+    # may go to the trash and be purged. A derived condition: nothing happens when the day
+    # passes, a person who wants to clean up does it by hand.
+    retention_over: bool = False
 
 
 # "Loopt af": an end date within 90 days, or past.
@@ -456,6 +460,8 @@ def archive_q(filters: ArchiveFilters, today: date) -> models.Q:
             kind=Document.Kind.DOCUMENT,
             expires_on__lte=today + timedelta(days=EXPIRING_DAYS),
         )
+    if filters.retention_over:
+        condition &= models.Q(retain_until__lt=today)
     return condition
 
 
@@ -903,6 +909,7 @@ def document_out(
             for task in tasks
         ],
         payment_notice=_payment_notice(document),
+        retain_until_source=document.retain_until_source,
         suggestions=[
             SuggestionOut(
                 id=s.id,

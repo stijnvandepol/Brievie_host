@@ -60,6 +60,10 @@ class WorkspaceSettingsOut(Schema):
     lingering_inbox_days: int = 2
     lingering_unopened_days: int = 5
 
+    # The default "Bewaren tot" of a confirmed letter, in years (1 to 30); null: none. Advice,
+    # not law (spec S 9.1). Changes no letter already confirmed (`runRetentionBackfill`).
+    retention_years: int | None = None
+
     @staticmethod
     def of(workspace: Workspace) -> "WorkspaceSettingsOut":
         return WorkspaceSettingsOut(
@@ -73,6 +77,7 @@ class WorkspaceSettingsOut(Schema):
             lingering_enabled=workspace.lingering_enabled,
             lingering_inbox_days=workspace.lingering_inbox_days,
             lingering_unopened_days=workspace.lingering_unopened_days,
+            retention_years=workspace.retention_years,
         )
 
 
@@ -87,6 +92,10 @@ class WorkspaceSettingsIn(InputSchema):
     lingering_enabled: bool | None = None
     lingering_inbox_days: int | None = Field(default=None, ge=1, le=30)
     lingering_unopened_days: int | None = Field(default=None, ge=1, le=60)
+    # The default retention in years (1 to 30; 422 `retention_years_invalid` otherwise, a bound
+    # here would answer `validation_error`). Left out: unchanged; `clear_retention_years`: none.
+    retention_years: int | None = None
+    clear_retention_years: bool = False
 
 
 class EmergencyAccessIn(InputSchema):
