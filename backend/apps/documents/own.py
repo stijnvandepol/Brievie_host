@@ -324,12 +324,9 @@ def update_details(
             setattr(document, name, wanted[name])
         saved = list(changed)
         if "retain_until" in changed:
-            # A person set or cleared it: no longer the default's (spec S 9.1).
-            document.retain_until_source = (
-                Document.RetainSource.MANUAL
-                if document.retain_until
-                else Document.RetainSource.NONE
-            )
+            # A person set or cleared it: no longer the default's, and a cleared date stays
+            # cleared (no default puts it back; spec S 9.1).
+            document.retain_until_source = Document.RetainSource.MANUAL
             saved.append("retain_until_source")
         document.save(update_fields=[*saved, "updated_at"])
         if "expires_on" in changed or "title" in changed:

@@ -148,9 +148,11 @@ def term_for(
 ) -> Term | None:
     """The longest of the workspace's default and the letter's labels' terms, or None.
 
-    The workspace's default skips `NO_DEFAULT_TYPES` and an unknown type; a label's term
-    applies to any letter. On a tie the workspace's default is named as the source."""
-    workspace = workspace_years if workspace_years and document_type in DEFAULT_TYPES else None
+    Letters of `NO_DEFAULT_TYPES` and of an unknown type get none, from the workspace or a
+    label. On a tie the workspace's default is named as the source."""
+    if document_type not in DEFAULT_TYPES:
+        return None
+    workspace = workspace_years or None
     label = max((years for years in label_years if years), default=None)
     if label is not None and (workspace is None or label > workspace):
         return Term(label, "label")
@@ -183,6 +185,8 @@ def wanted(
         or document.status != Document.Status.DONE
         or document.trashed_at is not None
         or document.confirmed_at is None
+        # A person set or cleared the date: it stays as they left it.
+        or document.retain_until_source == Document.RetainSource.MANUAL
     ):
         return None
     term = term_for(

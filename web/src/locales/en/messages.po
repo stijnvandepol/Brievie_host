@@ -1558,8 +1558,8 @@ msgid "Brievie vindt de map nog niet en kan hem ook niet maken. Controleer de re
 msgstr "Brievie cannot find the folder yet and cannot make it. Check the rights on the server's scan folder."
 
 #: src/routes/settings.tsx
-msgid "Brievie zet \"Bewaren tot\" op 31 december van het jaar van de brief, plus dit aantal jaren. Een datum die iemand zelf koos, of een langere datum, blijft staan. Een label kan een langere termijn hebben. Brieven van het type informatie of overig krijgen geen standaard."
-msgstr "Brievie sets \"Keep until\" to 31 December of the year of the letter, plus this number of years. A date that someone chose themselves, or a later date, stays. A label can have a longer period. Letters of the type information or other get no default."
+msgid "Brievie zet \"Bewaren tot\" op 31 december van het jaar van de brief, plus dit aantal jaren. Een datum die iemand zelf koos, of een langere datum, blijft staan. Een label kan een langere termijn hebben. Brieven van het type informatie of overig krijgen geen termijn, ook niet van een label."
+msgstr "Brievie sets \"Keep until\" to 31 December of the year of the letter, plus this number of years. A date that someone chose themselves, or a later date, stays. A label can have a longer period. Letters of the type information or other get no period, not even from a label."
 
 #: src/components/autopilot-panel.tsx
 msgid "Brievie zet brieven zelf onder personen en labels."

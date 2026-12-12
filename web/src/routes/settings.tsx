@@ -219,11 +219,14 @@ function YearsField({
  * "Ook toepassen op bestaande brieven". Advice, not law: the sentence says so. */
 function RetentionSettings({
   workspaceId,
+  kind,
   settings,
   busy,
   onChange,
 }: {
   workspaceId: string;
+  /** "business" starts at 7 years, a home at 5 (the server's defaults). */
+  kind?: string;
   settings: Settings;
   busy: boolean;
   onChange: (body: components["schemas"]["WorkspaceSettingsIn"]) => void;
@@ -262,12 +265,12 @@ function RetentionSettings({
         className="switch"
         isSelected={years !== null}
         isDisabled={busy}
-        onChange={(on) => onChange(on ? { retention_years: 5 } : { clear_retention_years: true })}
+        onChange={(on) => onChange(on ? { retention_years: kind === "business" ? 7 : 5 } : { clear_retention_years: true })}
       >
         <span className="switch-track" aria-hidden="true" />
         {t`Geef elke bevestigde brief een standaard bewaartermijn`}
       </Switch>
-      <p className="switch-hint">{t`Brievie zet "Bewaren tot" op 31 december van het jaar van de brief, plus dit aantal jaren. Een datum die iemand zelf koos, of een langere datum, blijft staan. Een label kan een langere termijn hebben. Brieven van het type informatie of overig krijgen geen standaard.`}</p>
+      <p className="switch-hint">{t`Brievie zet "Bewaren tot" op 31 december van het jaar van de brief, plus dit aantal jaren. Een datum die iemand zelf koos, of een langere datum, blijft staan. Een label kan een langere termijn hebben. Brieven van het type informatie of overig krijgen geen termijn, ook niet van een label.`}</p>
       {years !== null ? (
         <>
           <YearsField
@@ -282,7 +285,7 @@ function RetentionSettings({
             <button
               type="button"
               className="button secondary"
-              disabled={busy || letters === 0}
+              disabled={busy}
               onClick={() => setAsking(true)}
             >
               {t`Ook toepassen op bestaande brieven (${letters})`}
@@ -454,6 +457,7 @@ function WorkspaceSettings({
       {settings.data ? (
         <RetentionSettings
           workspaceId={workspace.id}
+          kind={workspace.kind}
           settings={settings.data}
           busy={save.isPending}
           onChange={(body) => {

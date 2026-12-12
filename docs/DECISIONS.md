@@ -5112,10 +5112,9 @@ step keeps its own cut.
   creation only; existing workspaces and existing letters are not changed (an empty
   `retain_until_source` with a date means "set before the source was kept"). A backfill is a button.
 - **Which years.** The longest of the workspace's and the labels' years; a tie names "default".
-  The workspace default skips the types `information`, `other` and an unknown type; a label's years
-  apply to any confirmed letter. A default never shortens or replaces a later date, and is not set
-  when it is past already. `retain_until_source`: "" / `manual` / `default` / `label`; a hand edit
-  makes it `manual`.
+  Letters of the types `information`, `other` and an unknown type get no term, from the workspace or a label (review ruling). A default never shortens or replaces a later date, and is not set
+  when it is past already. `retain_until_source`: "" / `manual` / `default` / `label`; a hand edit,
+  also clearing the date, makes it `manual`, and a `manual` source is never touched by a default or the backfill.
 - **When.** At confirm (`review._store_confirmation`), when a label with years is added
   (`organise.add_label`), and at the end of a person's `set_labels`. History line
   `retention_changed`, origin `system`, no actor. Not audited per letter; the settings are
@@ -5133,3 +5132,4 @@ step keeps its own cut.
   the admin sees (`visible_documents`).
 - No new dependency.
 
+- Origin `rule` counts as automatic for the notice gate (`organise.RETENTION_AUTOMATIC_ORIGINS`); `AUTOMATIC_ORIGINS` itself is unchanged, as it also marks links `automatic`.
