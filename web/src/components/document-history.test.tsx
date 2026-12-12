@@ -152,6 +152,14 @@ describe("history of an own document (archive)", () => {
         }),
         event(4, { kind: "retention_changed", on_date: "2033-01-01", related_document_id: null }),
         event(5, { kind: "retention_changed", on_date: null, related_document_id: null }),
+        event(7, {
+          kind: "retention_changed",
+          origin: "system",
+          actor_id: null,
+          actor_name: "",
+          on_date: "2031-12-31",
+          related_document_id: null,
+        }),
         event(6, {
           kind: "reminder_started",
           origin: "system",
@@ -170,6 +178,11 @@ describe("history of an own document (archive)", () => {
     expect(screen.getByText("Bram zette Geldig tot op 12 mrt 2031")).toBeVisible();
     expect(screen.getByText("Bram zette Bewaren tot op 1 jan 2033")).toBeVisible();
     expect(screen.getByText("Bram haalde Bewaren tot weg")).toBeVisible();
+    expect(
+      screen.getByText(
+        "Brievie zette Bewaren tot op 31 dec 2031 (bewaartermijn van de werkruimte of van een label)",
+      ),
+    ).toBeVisible();
     expect(
       screen.getByText("Brievie zette een herinnering in Mijn taken: geldig tot 12 mrt 2031"),
     ).toBeVisible();

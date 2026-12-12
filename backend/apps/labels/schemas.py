@@ -42,4 +42,4 @@ class LabelUpdateIn(InputSchema):
     # Admins only: the label's own retention term in years (1 to 30; 422
     # `retention_years_invalid`). Left out: unchanged; `clear_retention_years`: none.
     retention_years: int | None = None
-    clear_retention_years: bool = False
+    clear_retention_years: bool | None = None

@@ -249,6 +249,10 @@ msgstr "{open} open"
 msgid "{rest} en {last}"
 msgstr "{rest} and {last}"
 
+#: src/routes/trash.tsx
+msgid "{retainedCount} brieven blijven in de prullenbak tot hun bewaartermijn voorbij is (de eerste tot {firstRetained})."
+msgstr "{retainedCount} letters stay in the trash until their retention period is over (the first until {firstRetained})."
+
 #: src/components/countdown.ts
 msgid "{seconds, plural, one {# seconde} other {# seconden}}"
 msgstr "{seconds, plural, one {# second} other {# seconds}}"
@@ -435,6 +439,10 @@ msgstr "{who} added the label {label}"
 msgid "{who} zette het label {label} erop (uit de dubbele brief)"
 msgstr "{who} added the label {label} (from the duplicate letter)"
 
+#: src/routes/trash.tsx
+msgid "1 brief blijft in de prullenbak tot zijn bewaartermijn voorbij is (tot {firstRetained})."
+msgstr "1 letter stays in the trash until its retention period is over (until {firstRetained})."
+
 #: src/components/invite-dialog.tsx
 #: src/routes/alerts.tsx
 msgid "1 dag"
@@ -590,6 +598,10 @@ msgstr "Address"
 #: src/routes/ai.tsx
 msgid "Adres van de AI op je netwerk"
 msgstr "Address of the AI on your network"
+
+#: src/routes/settings.tsx
+msgid "Advies, geen wet. Laat dit controleren door je boekhouder."
+msgstr "Advice, not law. Have your bookkeeper check this."
 
 #: src/routes/scan-folder.tsx
 msgid "Afbeelding te groot"
@@ -1185,6 +1197,18 @@ msgstr "Watched folder"
 msgid "Bewaar deze herstelcodes op papier of in je wachtwoordmanager. Elke code werkt één keer. Je ziet ze maar één keer."
 msgstr "Keep these recovery codes on paper or in your password manager. Each code works once. You see them only once."
 
+#: src/routes/settings.tsx
+msgid "Bewaartermijn"
+msgstr "Retention period"
+
+#: src/routes/labels.tsx
+msgid "Bewaartermijn in jaren (leeg: die van de werkruimte)"
+msgstr "Retention period in years (empty: the workspace's)"
+
+#: src/components/audit-codes.ts
+msgid "Bewaartermijn toegepast op bestaande brieven"
+msgstr "Retention period applied to existing letters"
+
 #: src/components/action-card.tsx
 msgid "bewaartermijn van deze werkruimte"
 msgstr "retention period of this workspace"
@@ -1192,6 +1216,14 @@ msgstr "retention period of this workspace"
 #: src/components/action-card.tsx
 msgid "bewaartermijn van een label"
 msgstr "retention period of a label"
+
+#: src/components/audit-codes.ts
+msgid "Bewaartermijn van een label gewijzigd"
+msgstr "Retention period of a label changed"
+
+#: src/routes/archive.tsx
+msgid "Bewaartermijn voorbij"
+msgstr "Retention period over"
 
 #: src/routes/document.tsx
 msgid "Bewaren"
@@ -1446,6 +1478,10 @@ msgid "Brievie bevestigt een brief zelf als alles in de brief duidelijk te lezen
 msgstr "Brievie confirms a letter by itself if everything in it can be read clearly. Otherwise it stays to be checked."
 
 #: src/components/document-history.tsx
+msgid "Brievie haalde Bewaren tot weg"
+msgstr "Brievie removed Keep until"
+
+#: src/components/document-history.tsx
 msgid "Brievie haalde een taak weg bij {person}: die mag deze brief niet meer lezen"
 msgstr "Brievie took a task back from {person}: they may no longer read this letter"
 
@@ -1460,10 +1496,6 @@ msgstr "Brievie no longer takes letters from this folder. The folder and the fil
 #: src/routes/scan-folder.tsx
 msgid "Brievie heeft de scanmap de laatste minuten niet bekeken. Draait Brievie helemaal?"
 msgstr "Brievie has not looked at the scan folder in the last few minutes. Is all of Brievie running?"
-
-#: src/routes/trash.tsx
-msgid "Brievie houdt nog geen bewaartermijn bij. Moet je een brief bewaren, bijvoorbeeld een factuur voor de belasting? Let daar dan zelf op voordat je hem wist."
-msgstr "Brievie does not keep track of retention periods yet. Do you need to keep a letter, for example an invoice for your taxes? Then check that yourself before you erase it."
 
 #: src/routes/setup.tsx
 msgid "Brievie instellen"
@@ -1505,6 +1537,10 @@ msgstr "Brievie reads mail without shielding it from the network, because this s
 msgid "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
 msgstr "Brievie makes a folder in yours for everyone with an account and for each department. A letter in such a folder goes straight to that person or department."
 
+#: src/routes/settings.tsx
+msgid "Brievie past de bewaartermijn toe op de bestaande brieven. Dat kan even duren."
+msgstr "Brievie is applying the retention period to the existing letters. This can take a moment."
+
 #: src/routes/server-external-access.tsx
 msgid "Brievie start zelf geen tunnel. Je zet zelf een tunnel (zoals Cloudflare Tunnel) of reverse proxy op, buiten Brievie, en laat die doorsturen naar de https-poort van deze server. Bij een tunnel van een andere partij kan die partij meelezen; met een VPN niet. Zet nooit een poort van je router of een gewone TCP-doorstuurder naar Brievie: die voegt geen proxy-kopregels toe en telt als thuis."
 msgstr "Brievie does not start a tunnel itself. You set up a tunnel (such as Cloudflare Tunnel) or a reverse proxy yourself, outside Brievie, and have it forward to the https port of this server. With a tunnel run by another party, that party can read along; with a VPN nobody can. Never forward a router port or a plain TCP forwarder to Brievie: it adds no proxy headers and counts as home."
@@ -1513,9 +1549,17 @@ msgstr "Brievie does not start a tunnel itself. You set up a tunnel (such as Clo
 msgid "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
 msgstr "Brievie suggests these settings. Clear a box to keep something as it is."
 
+#: src/routes/settings.tsx
+msgid "Brievie verlengt \"Bewaren tot\" van bestaande brieven naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter."
+msgstr "Brievie extends \"Keep until\" of existing letters to the default of the workspace or of their label. A date never gets shorter."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie vindt de map nog niet en kan hem ook niet maken. Controleer de rechten op de scanmap van de server."
 msgstr "Brievie cannot find the folder yet and cannot make it. Check the rights on the server's scan folder."
+
+#: src/routes/settings.tsx
+msgid "Brievie zet \"Bewaren tot\" op 31 december van het jaar van de brief, plus dit aantal jaren. Een datum die iemand zelf koos, of een langere datum, blijft staan. Een label kan een langere termijn hebben. Brieven van het type informatie of overig krijgen geen standaard."
+msgstr "Brievie sets \"Keep until\" to 31 December of the year of the letter, plus this number of years. A date that someone chose themselves, or a later date, stays. A label can have a longer period. Letters of the type information or other get no default."
 
 #: src/components/autopilot-panel.tsx
 msgid "Brievie zet brieven zelf onder personen en labels."
@@ -1524,6 +1568,10 @@ msgstr "Brievie files letters under persons and labels by itself."
 #: src/components/autopilot-panel.tsx
 msgid "Brievie zet een brief zelf bij de juiste persoon en het juiste label als de AI of de naam duidelijk is. Een label dat een regel voorstelt, zet Brievie er ook op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel. Een regel die op 'Automatisch toepassen' staat, doet dat altijd."
 msgstr "Brievie puts a letter with the right person and the right label by itself if the AI or the name is clear. A label that a rule suggests is also added by Brievie if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion. A rule set to 'Apply automatically' always does this."
+
+#: src/components/document-history.tsx
+msgid "Brievie zette Bewaren tot op {until} (bewaartermijn van de werkruimte of van een label)"
+msgstr "Brievie set Keep until to {until} (retention period of the workspace or of a label)"
 
 #: src/components/document-history.tsx
 msgid "Brievie zette een herinnering in Mijn taken: geldig tot {until}"
@@ -2165,6 +2213,10 @@ msgstr "A paired phone keeps working when you switch on two-step verification. W
 msgid "Een label"
 msgstr "A label"
 
+#: src/routes/labels.tsx
+msgid "Een langere termijn dan de standaard geldt voor elke brief met dit label. Advies, geen wet. Laat dit controleren door je boekhouder."
+msgstr "A period longer than the default applies to every letter with this label. Advice, not law. Have your bookkeeper check this."
+
 #: src/routes/backup.tsx
 msgid "Een map"
 msgstr "A folder"
@@ -2413,6 +2465,10 @@ msgstr "Hand over…"
 #: src/components/reset-link-dialog.tsx
 msgid "Geef deze link aan {name}. Hij werkt 24 uur en één keer."
 msgstr "Give this link to {name}. It works for 24 hours and once."
+
+#: src/routes/settings.tsx
+msgid "Geef elke bevestigde brief een standaard bewaartermijn"
+msgstr "Give every confirmed letter a default retention period"
 
 #: src/components/label-chip.tsx
 msgid "Geel"
@@ -3016,6 +3072,10 @@ msgstr "Year"
 msgid "Jaaropgave"
 msgstr "Annual statement"
 
+#: src/routes/settings.tsx
+msgid "Jaren bewaren"
+msgstr "Years to keep"
+
 #: src/routes/tasks.tsx
 msgid "Je account hangt nog niet aan een naam. Daarom zie je hier alleen taken die iemand aan je geeft. Vraag een beheerder om je te koppelen bij Mensen."
 msgstr "Your account is not linked to a name yet. That is why you only see tasks someone gives you here. Ask an admin to link you on People."
@@ -3269,6 +3329,11 @@ msgstr "Choose a label or person for each condition and action."
 #: src/routes/settings.tsx
 msgid "Kies een aantal dagen van 1 tot {most}."
 msgstr "Choose a number of days from 1 to {most}."
+
+#: src/routes/labels.tsx
+#: src/routes/settings.tsx
+msgid "Kies een bewaartermijn van 1 tot 30 jaar."
+msgstr "Choose a retention period of 1 to 30 years."
 
 #: src/routes/rule-editor.tsx
 msgid "Kies een label"
@@ -4157,6 +4222,14 @@ msgstr "Include my department"
 msgid "Ook mijn groep"
 msgstr "Include my group"
 
+#: src/routes/settings.tsx
+msgid "Ook toepassen op bestaande brieven"
+msgstr "Also apply to existing letters"
+
+#: src/routes/settings.tsx
+msgid "Ook toepassen op bestaande brieven ({letters})"
+msgstr "Also apply to existing letters ({letters})"
+
 #: src/routes/duplicate.tsx
 msgid "Op beide brieven hetzelfde: {sameFields}."
 msgstr "The same on both letters: {sameFields}."
@@ -4747,6 +4820,10 @@ msgid "Stand"
 msgstr "State"
 
 #: src/components/audit-codes.ts
+msgid "Standaard bewaartermijn gewijzigd"
+msgstr "Default retention period changed"
+
+#: src/components/audit-codes.ts
 msgid "Standaard Thuis of Organisatie overgenomen"
 msgstr "Home or Business defaults taken over"
 
@@ -4952,6 +5029,7 @@ msgid "Toegevoegd. Brievie leest het document nu."
 msgstr "Added. Brievie is reading the document now."
 
 #: src/routes/rule-editor.tsx
+#: src/routes/settings.tsx
 msgid "Toepassen"
 msgstr "Apply"
 

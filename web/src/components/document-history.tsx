@@ -140,6 +140,12 @@ function sentence(
       return detailSentence(who, event.note ?? "", day(event));
     case "retention_changed": {
       const until = day(event);
+      // The default of the workspace or a label (no person behind it): Brievie set it.
+      if (event.origin === "system" && !event.actor_id) {
+        return until
+          ? t`Brievie zette Bewaren tot op ${until} (bewaartermijn van de werkruimte of van een label)`
+          : t`Brievie haalde Bewaren tot weg`;
+      }
       return until ? t`${who} zette Bewaren tot op ${until}` : t`${who} haalde Bewaren tot weg`;
     }
     case "reminder_started": {

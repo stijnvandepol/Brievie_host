@@ -2844,9 +2844,11 @@
       "LabelUpdateIn": {
         "properties": {
           "clear_retention_years": {
-            "default": false,
             "title": "Clear Retention Years",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "color": {
             "default": "",
@@ -6688,9 +6690,11 @@
             ]
           },
           "clear_retention_years": {
-            "default": false,
             "title": "Clear Retention Years",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "lingering_enabled": {
             "title": "Lingering Enabled",

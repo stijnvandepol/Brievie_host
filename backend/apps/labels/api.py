@@ -77,7 +77,7 @@ def update_label(
         move="department_id" in payload.model_fields_set,
         department_id=payload.department_id,
         retention_years=payload.retention_years,
-        clear_retention_years=payload.clear_retention_years,
+        clear_retention_years=bool(payload.clear_retention_years),
         audit_actor=actor_from_request(request),
         actor=membership,
     )

@@ -95,7 +95,7 @@ class WorkspaceSettingsIn(InputSchema):
     # The default retention in years (1 to 30; 422 `retention_years_invalid` otherwise, a bound
     # here would answer `validation_error`). Left out: unchanged; `clear_retention_years`: none.
     retention_years: int | None = None
-    clear_retention_years: bool = False
+    clear_retention_years: bool | None = None
 
 
 class EmergencyAccessIn(InputSchema):

@@ -44,6 +44,7 @@ export type ArchiveSearch = {
   telaat?: true;
   automatisch?: true;
   "loopt-af"?: true;
+  "bewaartermijn-voorbij"?: true;
 };
 
 function ArchivePage() {
@@ -55,6 +56,7 @@ function ArchivePage() {
   // review of PR #54, point 1); it goes to the server in a POST body.
   const [afzender, setAfzender] = useState<string | undefined>(undefined);
   const expiring = search["loopt-af"];
+  const retentionOver = search["bewaartermijn-voorbij"];
   const navigate = useNavigate();
   const persons = useQuery(personsQuery(workspace.id));
   const labels = useQuery(labelsQuery(workspace.id));
@@ -75,6 +77,7 @@ function ArchivePage() {
       letter_status: apiStatus(status),
       overdue: telaat,
       expiring,
+      retention_over: retentionOver,
     }),
   );
 
@@ -278,6 +281,17 @@ function ArchivePage() {
         </div>
         <div className="check filter-check">
           <input
+            id="filter-retention-over"
+            type="checkbox"
+            checked={retentionOver === true}
+            onChange={(event) =>
+              go({ "bewaartermijn-voorbij": event.target.checked ? true : undefined })
+            }
+          />
+          <label htmlFor="filter-retention-over">{t`Bewaartermijn voorbij`}</label>
+        </div>
+        <div className="check filter-check">
+          <input
             id="filter-overdue"
             type="checkbox"
             checked={telaat === true}
@@ -309,10 +323,12 @@ function ArchivePage() {
           archive
           caption={t`Archief`}
           empty={
-            filtered || expiring ? t`Niets gevonden met deze filters.` : t`Nog niets in je archief.`
+            filtered || expiring || retentionOver
+              ? t`Niets gevonden met deze filters.`
+              : t`Nog niets in je archief.`
           }
           hint={
-            filtered || expiring
+            filtered || expiring || retentionOver
               ? t`Kies bij een filter een andere waarde, of zet hem op Alle.`
               : t`Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser.`
           }
@@ -345,6 +361,7 @@ export function validateArchiveSearch(search: Record<string, unknown>): ArchiveS
     telaat: flag(search.telaat),
     automatisch: flag(search.automatisch),
     "loopt-af": flag(search["loopt-af"]),
+    "bewaartermijn-voorbij": flag(search["bewaartermijn-voorbij"]),
   };
   return Object.fromEntries(
     Object.entries(result).filter(([, value]) => value !== undefined),

@@ -4402,11 +4402,8 @@ export interface components {
         };
         /** LabelUpdateIn */
         LabelUpdateIn: {
-            /**
-             * Clear Retention Years
-             * @default false
-             */
-            clear_retention_years: boolean;
+            /** Clear Retention Years */
+            clear_retention_years?: boolean | null;
             /**
              * Color
              * @default
@@ -6671,11 +6668,8 @@ export interface components {
             allow_member_export?: boolean | null;
             /** Care Is Private */
             care_is_private?: boolean | null;
-            /**
-             * Clear Retention Years
-             * @default false
-             */
-            clear_retention_years: boolean;
+            /** Clear Retention Years */
+            clear_retention_years?: boolean | null;
             /** Lingering Enabled */
             lingering_enabled?: boolean | null;
             /** Lingering Inbox Days */
