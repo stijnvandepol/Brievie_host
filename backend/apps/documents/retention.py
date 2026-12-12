@@ -34,8 +34,8 @@ RemovalStep = Literal["trash", "purge"]
 # The terms a person may choose: whole years (error `retention_years_invalid`).
 YEARS_MIN: Final = 1
 YEARS_MAX: Final = 30
-# The workspace's default skips these types (S 9.1): a default date stops the 30-day purge of
-# the trash, so a junk letter thrown away would sit there for years. A label's term still applies.
+# No default term for these types, from the workspace or a label (S 9.1): a date stops the
+# 30-day purge of the trash, so a junk letter thrown away would sit there for years.
 NO_DEFAULT_TYPES: Final = frozenset({Document.Type.INFORMATION, Document.Type.OTHER})
 DEFAULT_TYPES: Final = LETTER_TYPES - NO_DEFAULT_TYPES
 
@@ -56,7 +56,8 @@ def check_removal(
     A merged duplicate (its latest trash line has origin `merge` and names the kept letter)
     may be purged while the kept letter, alive, is retained at least as long: the twin keeps
     the record (S 9.2). Anything else about the twin (gone, in the trash, no date, an earlier
-    date, not visible to the caller) keeps the duplicate: the hook fails closed."""
+    date) keeps the duplicate: the hook fails closed. The twin is read as the system; who may
+    see it is not checked (a merge already refuses letters seen by different people)."""
     until = document.retain_until
     if until is None or until < (today or timezone.localdate()):
         return RemovalVerdict()

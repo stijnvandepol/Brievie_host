@@ -306,7 +306,7 @@ function RetentionSettings({
             tone="primary"
             onConfirm={apply}
           >
-            <p>{t`Brievie verlengt "Bewaren tot" van bestaande brieven naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter.`}</p>
+            <p>{t`Brievie verlengt "Bewaren tot" van alle bestaande brieven van deze werkruimte, ook de brieven die jij niet kunt zien, naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter.`}</p>
           </ConfirmDialog>
         </>
       ) : null}

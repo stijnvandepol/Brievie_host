@@ -1550,8 +1550,8 @@ msgid "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houde
 msgstr "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
 
 #: src/routes/settings.tsx
-msgid "Brievie verlengt \"Bewaren tot\" van bestaande brieven naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter."
-msgstr "Brievie verlengt \"Bewaren tot\" van bestaande brieven naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter."
+msgid "Brievie verlengt \"Bewaren tot\" van alle bestaande brieven van deze werkruimte, ook de brieven die jij niet kunt zien, naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter."
+msgstr "Brievie verlengt \"Bewaren tot\" van alle bestaande brieven van deze werkruimte, ook de brieven die jij niet kunt zien, naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter."
 
 #: src/routes/scan-folder.tsx
 msgid "Brievie vindt de map nog niet en kan hem ook niet maken. Controleer de rechten op de scanmap van de server."

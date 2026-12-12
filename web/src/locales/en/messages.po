@@ -1550,8 +1550,8 @@ msgid "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houde
 msgstr "Brievie suggests these settings. Clear a box to keep something as it is."
 
 #: src/routes/settings.tsx
-msgid "Brievie verlengt \"Bewaren tot\" van bestaande brieven naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter."
-msgstr "Brievie extends \"Keep until\" of existing letters to the default of the workspace or of their label. A date never gets shorter."
+msgid "Brievie verlengt \"Bewaren tot\" van alle bestaande brieven van deze werkruimte, ook de brieven die jij niet kunt zien, naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter."
+msgstr "Brievie extends \"Keep until\" of all existing letters of this workspace, including letters you cannot see, to the default of the workspace or of their label. A date never gets shorter."
 
 #: src/routes/scan-folder.tsx
 msgid "Brievie vindt de map nog niet en kan hem ook niet maken. Controleer de rechten op de scanmap van de server."
