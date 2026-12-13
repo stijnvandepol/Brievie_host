@@ -250,6 +250,9 @@ class PostGrant(WorkspaceModel):
     # capped (`post_grants`). Set at giving, never changed. Also a database default ''
     # (migration 0010) for raw inserts.
     preset = models.CharField(max_length=20, choices=Preset.choices, blank=True, default="")
+    # The end date the ending notice ("loopt af", three days before) was sent for (plan
+    # Task 16): once per grant and end date, so a new end date sends a new one.
+    ending_notice_for = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

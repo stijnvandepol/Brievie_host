@@ -89,6 +89,9 @@ class AuditCode(models.TextChoices):
     INTEGRATION_CHANGED = "integration_changed", _("Koppeling gewijzigd")
     INTEGRATION_DELETED = "integration_deleted", _("Koppeling verwijderd")
     INTEGRATION_CONSENT_GIVEN = "integration_consent_given", _("Toestemming voor koppeling gegeven")
+    # Every open grant pauses when a back-up is restored (B13); written afterwards by the
+    # bookkeeping job, as the system (the restore step itself runs before any service).
+    POST_GRANT_SUSPENDED = "post_grant_suspended", _("Toegang tot post gepauzeerd")
 
 
 class ActorKind(models.TextChoices):
@@ -218,7 +221,7 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.POST_GRANT_CREATED: frozenset({"member", "level", "until", "private", "by"}),
     AuditCode.POST_GRANT_CHANGED: frozenset({"member", "level", "until"}),
     # reason: person, grantee, admin, expired, member_removed, person_deleted,
-    # person_activated.
+    # person_activated, person_unlinked.
     AuditCode.POST_GRANT_ENDED: frozenset({"member", "reason"}),
     # kind: paperless or webhook.
     AuditCode.INTEGRATION_CREATED: frozenset({"kind"}),
@@ -227,4 +230,6 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.INTEGRATION_CHANGED: frozenset({"setting"}),
     AuditCode.INTEGRATION_DELETED: frozenset({"kind"}),
     AuditCode.INTEGRATION_CONSENT_GIVEN: frozenset({"kind"}),
+    # reason: restore.
+    AuditCode.POST_GRANT_SUSPENDED: frozenset({"member", "reason"}),
 }
