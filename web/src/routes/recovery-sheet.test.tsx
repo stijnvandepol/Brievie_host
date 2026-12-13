@@ -152,7 +152,8 @@ describe("the recovery sheet page", () => {
         HttpResponse.json(
           {
             code: "second_factor_too_new",
-            message: "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf 14 december 09:30, na opnieuw inloggen met je code.",
+            message:
+              "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf 14 december 09:30, na opnieuw inloggen met je code.",
           },
           { status: 403 },
         ),
