@@ -156,9 +156,8 @@ def _from_gateway(request: HttpRequest) -> bool:
 def _page(*, gateway: bool = False) -> HttpResponse:
     language = translation.get_language()
     title = escape(_("Alleen de app"))
-    body = escape(_sentence())
-    if gateway:
-        body += f"</p><p>{escape(_gateway_sentence())}"
+    sentences = [_sentence(), _gateway_sentence()] if gateway else [_sentence()]
+    body = "</p><p>".join(escape(sentence) for sentence in sentences)
     html = (
         f'<!doctype html><html lang="{escape(language)}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
