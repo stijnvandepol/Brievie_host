@@ -28,7 +28,13 @@ from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common.errors import ApiError
 from apps.common.sealed_stream import SealedWriter, iter_opened
-from apps.documents.export import estimate_bytes, export_context, write_export
+from apps.documents.export import (
+    ORIGINAL_DAMAGED,
+    OriginalDamagedError,
+    estimate_bytes,
+    export_context,
+    write_export,
+)
 from apps.documents.export_files import (
     UnsafePathError,
     export_file_path,
@@ -404,6 +410,12 @@ def build_export(workspace_id: UUID, export_id: UUID) -> None:
                 )
             handle.flush()
             size = handle.tell()
+    except OriginalDamagedError:
+        # No name, no text: only that an original did not read back as it was stored.
+        logger.error("Export %s failed: an original file is damaged", export_id)
+        _remove_files([storage_path])
+        _finish(workspace_id, export_id, MemberExport.Status.FAILED, failure_code=ORIGINAL_DAMAGED)
+        return
     except Exception as exc:  # noqa: BLE001 - whatever fails, the member sees a failed export
         logger.error("Export %s failed: %s", export_id, type(exc).__name__)
         _remove_files([storage_path])
