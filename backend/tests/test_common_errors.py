@@ -95,7 +95,10 @@ def test_unhandled_exception_is_500_internal_error_and_rolls_back(
 
 
 def _unhandled_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
-    return [r for r in caplog.records if r.levelno >= logging.ERROR]
+    # Django's own `django.request` line for a 500 names only the path.
+    return [
+        r for r in caplog.records if r.levelno >= logging.ERROR and r.name == "apps.common.errors"
+    ]
 
 
 def test_an_unexpected_error_is_logged_by_type_and_reference_only(
