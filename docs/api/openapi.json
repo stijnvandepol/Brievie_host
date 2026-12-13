@@ -447,6 +447,11 @@
               "null"
             ]
           },
+          "retention_over": {
+            "default": false,
+            "title": "Retention Over",
+            "type": "boolean"
+          },
           "sender": {
             "default": "",
             "maxLength": 200,
@@ -3161,6 +3166,13 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "retention_years": {
+            "title": "Retention Years",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3196,6 +3208,13 @@
             "title": "Name",
             "type": "string"
           },
+          "retention_years": {
+            "title": "Retention Years",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "system_key": {
             "title": "System Key",
             "type": "string"
@@ -3213,6 +3232,13 @@
       },
       "LabelUpdateIn": {
         "properties": {
+          "clear_retention_years": {
+            "title": "Clear Retention Years",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "color": {
             "default": "",
             "title": "Color",
@@ -3231,6 +3257,13 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "retention_years": {
+            "title": "Retention Years",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -5028,6 +5061,18 @@
           }
         },
         "title": "ReplaceSecondFactorIn",
+        "type": "object"
+      },
+      "RetentionBackfillOut": {
+        "description": "\"Ook toepassen op bestaande brieven\" (spec S 9.1).",
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "title": "RetentionBackfillOut",
         "type": "object"
       },
       "RuleActionSchema": {
@@ -7449,6 +7494,13 @@
               "null"
             ]
           },
+          "clear_retention_years": {
+            "title": "Clear Retention Years",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "lingering_enabled": {
             "title": "Lingering Enabled",
             "type": [
@@ -7469,6 +7521,13 @@
             "maximum": 60,
             "minimum": 1,
             "title": "Lingering Unopened Days",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "retention_years": {
+            "title": "Retention Years",
             "type": [
               "integer",
               "null"
@@ -7531,6 +7590,13 @@
             "default": 5,
             "title": "Lingering Unopened Days",
             "type": "integer"
+          },
+          "retention_years": {
+            "title": "Retention Years",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "summary_language": {
             "default": "nl",
@@ -12484,7 +12550,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/documents/archive": {
       "post": {
-        "description": "Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, filtered by the body: as `listDocuments` with `archived=true`, plus `sender` (exactly, a value of `getArchiveFacets`). A POST so a sender's name is never in a URL, a log line or the browser's history. Reads only; 422 `validation_error` for an unknown kind, type, year or status.",
+        "description": "Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, filtered by the body: as `listDocuments` with `archived=true`, plus `sender` (exactly, a value of `getArchiveFacets`) and `retention_over` (only documents whose \"Bewaren tot\" is before today). A POST so a sender's name is never in a URL, a log line or the browser's history. Reads only; 422 `validation_error` for an unknown kind, type, year or status.",
         "operationId": "listArchive",
         "parameters": [
           {
@@ -21070,6 +21136,132 @@
         "summary": "End Post Grant",
         "tags": [
           "people"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/retention/backfill": {
+      "get": {
+        "description": "Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins. How many letters the caller sees whose \"Bewaren tot\" the workspace's default or a label's term would lengthen: the number on the button \"Ook toepassen op bestaande brieven\". Reads only; nothing is stored.",
+        "operationId": "getRetentionBackfill",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionBackfillOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Retention Backfill",
+        "tags": [
+          "documents"
+        ]
+      },
+      "post": {
+        "description": "Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins. Queue the run that gives the letters confirmed before the default existed their \"Bewaren tot\" (the longest of the workspace's default and their labels' terms; a date is never shortened). A job does it in batches, as the system, for every letter of the workspace; asking again while one waits queues nothing more. One row in the log with the count (`retention_backfill_run`). Answers the count `getRetentionBackfill` gives.",
+        "operationId": "runRetentionBackfill",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionBackfillOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Run Retention Backfill",
+        "tags": [
+          "documents"
         ]
       }
     },

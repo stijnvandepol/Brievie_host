@@ -991,6 +991,8 @@ def _payment_notice(document: Document) -> str:
     if payment.several_ibans(document.ocr_text):
         return "several_ibans"
     return ""
+
+
 def _task_out(
     task: Task,
     flags: "TaskFlags",

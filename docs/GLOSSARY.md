@@ -166,7 +166,6 @@ the translation. Add a line before introducing a new domain term.
 | Notitie | note (`DocumentNote`) |
 | Opslagcontrole | storage check (`apps.documents.integrity`, `IntegrityRound`) |
 | Als je niets doet | if you do nothing (`consequence`, an extraction field) |
-
 | koppeling | integration (`Integration`, `apps.integrations`) |
 | levering (wat naar een koppeling gaat) | delivery (`OutboundDelivery`, job `deliver`) |
 | toestemming voor een adres | outbound consent (`OutboundConsentEvent`, `Integration.consented_address`) |

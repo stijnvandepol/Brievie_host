@@ -1035,7 +1035,7 @@ export interface paths {
         put?: never;
         /**
          * List Archive
-         * @description Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, filtered by the body: as `listDocuments` with `archived=true`, plus `sender` (exactly, a value of `getArchiveFacets`). A POST so a sender's name is never in a URL, a log line or the browser's history. Reads only; 422 `validation_error` for an unknown kind, type, year or status.
+         * @description Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, filtered by the body: as `listDocuments` with `archived=true`, plus `sender` (exactly, a value of `getArchiveFacets`) and `retention_over` (only documents whose "Bewaren tot" is before today). A POST so a sender's name is never in a URL, a log line or the browser's history. Reads only; 422 `validation_error` for an unknown kind, type, year or status.
          */
         post: operations["listArchive"];
         delete?: never;
@@ -2470,6 +2470,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/retention/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Retention Backfill
+         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins. How many letters the caller sees whose "Bewaren tot" the workspace's default or a label's term would lengthen: the number on the button "Ook toepassen op bestaande brieven". Reads only; nothing is stored.
+         */
+        get: operations["getRetentionBackfill"];
+        put?: never;
+        /**
+         * Run Retention Backfill
+         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins. Queue the run that gives the letters confirmed before the default existed their "Bewaren tot" (the longest of the workspace's default and their labels' terms; a date is never shortened). A job does it in batches, as the system, for every letter of the workspace; asking again while one waits queues nothing more. One row in the log with the count (`retention_backfill_run`). Answers the count `getRetentionBackfill` gives.
+         */
+        post: operations["runRetentionBackfill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/rules": {
         parameters: {
             query?: never;
@@ -3228,6 +3252,11 @@ export interface components {
              * Format: uuid
              */
             person_id?: string | null;
+            /**
+             * Retention Over
+             * @default false
+             */
+            retention_over: boolean;
             /**
              * Sender
              * @default
@@ -4827,6 +4856,8 @@ export interface components {
             department_id?: string | null;
             /** Name */
             name: string;
+            /** Retention Years */
+            retention_years?: number | null;
         };
         /** LabelOut */
         LabelOut: {
@@ -4846,11 +4877,15 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Retention Years */
+            retention_years?: number | null;
             /** System Key */
             system_key: string;
         };
         /** LabelUpdateIn */
         LabelUpdateIn: {
+            /** Clear Retention Years */
+            clear_retention_years?: boolean | null;
             /**
              * Color
              * @default
@@ -4863,6 +4898,8 @@ export interface components {
             department_id?: string | null;
             /** Name */
             name: string;
+            /** Retention Years */
+            retention_years?: number | null;
         };
         /** LabelsIn */
         LabelsIn: {
@@ -5934,6 +5971,17 @@ export interface components {
              * @default
              */
             recovery_code: string;
+        };
+        /**
+         * RetentionBackfillOut
+         * @description "Ook toepassen op bestaande brieven" (spec S 9.1).
+         */
+        RetentionBackfillOut: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
         };
         /** RuleActionSchema */
         RuleActionSchema: {
@@ -7391,12 +7439,16 @@ export interface components {
             allow_member_export?: boolean | null;
             /** Care Is Private */
             care_is_private?: boolean | null;
+            /** Clear Retention Years */
+            clear_retention_years?: boolean | null;
             /** Lingering Enabled */
             lingering_enabled?: boolean | null;
             /** Lingering Inbox Days */
             lingering_inbox_days?: number | null;
             /** Lingering Unopened Days */
             lingering_unopened_days?: number | null;
+            /** Retention Years */
+            retention_years?: number | null;
             /** Summary Language */
             summary_language?: string | null;
         };
@@ -7444,6 +7496,8 @@ export interface components {
              * @default 5
              */
             lingering_unopened_days: number;
+            /** Retention Years */
+            retention_years?: number | null;
             /**
              * Summary Language
              * @default nl
@@ -16838,6 +16892,95 @@ export interface operations {
                     [name: string]: unknown;
                 };
                 content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    getRetentionBackfill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionBackfillOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    runRetentionBackfill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionBackfillOut"];
+                };
             };
             /** @description Unauthorized */
             401: {
