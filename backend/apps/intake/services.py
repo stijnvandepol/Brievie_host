@@ -36,11 +36,17 @@ from apps.workspaces.keys import workspace_key
 from apps.workspaces.models import Membership, Workspace
 
 
+def confirm_member(member: Callable[[], Membership]) -> Membership:
+    """`member` (404/403) in a short transaction of its own, for a view outside
+    ATOMIC_REQUESTS: the rights first, before anything about the request is answered."""
+    with transaction.atomic():
+        return member()
+
+
 def add_file_from_browser(
     *,
     member: Callable[[], Membership],
-    check_limits: Callable[[], None],
-    read: Callable[[], bytes],
+    data: bytes,
     metadata: FileMetadataIn,
     scanned_by: User,
     original_name: str,
@@ -48,19 +54,15 @@ def add_file_from_browser(
 ) -> tuple[DocumentOut, bool]:
     """A file from a browser (`uploadDocumentFile`), as a new document; `True` when new.
 
-    The view runs outside ATOMIC_REQUESTS (brievie/urls.py) and this holds no transaction
-    open while the file is checked: the PDF check runs PDFium in a child process for up
-    to 5 s, and a connection idle in a transaction meanwhile holds its locks and snapshot
-    (audit, architecture #2). So: `member` (404/403) in a short transaction of its own;
-    `check_limits` (429) outside every transaction, so a refused file still counts; then
-    the check; then one transaction that reads the membership again (a member removed
-    meanwhile stores nothing, and it scopes row-level security), stores the letter and
-    answers it. Raises `FileRefusedError` for a refused file.
+    The view runs outside ATOMIC_REQUESTS (brievie/urls.py) and has checked the rights
+    (`confirm_member`), counted the limits outside every transaction (a refused file still
+    counts) and validated the metadata. This holds no transaction open while the file is
+    checked: the PDF check runs PDFium in a child process for up to 5 s, and a connection
+    idle in a transaction meanwhile holds its locks and snapshot (audit, architecture #2).
+    Then one transaction reads the membership again (a member removed meanwhile stores
+    nothing, and it scopes row-level security), stores the letter and answers it. Raises
+    `FileRefusedError` for a refused file.
     """
-    with transaction.atomic():
-        member()
-    check_limits()
-    data = read()
     checked = check_file(
         data,
         max_bytes=settings.BRIEVIE_MAX_UPLOAD_BYTES,

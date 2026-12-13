@@ -4980,11 +4980,11 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   (`tests/perf/data.build`) does. `CONN_MAX_AGE` stays 0 (not part of this change).
 - **The browser upload holds no transaction during the PDF check.** `uploadDocumentFile` is out
   of ATOMIC_REQUESTS (`mark_non_atomic` in `brievie/urls.py`, as health and external access).
-  `apps.intake.services.add_file_from_browser` checks membership in a short transaction, counts
-  the limits outside every transaction (a refused file still counts), checks the file with no
-  transaction open, and then stores the letter in one transaction that reads the membership
-  again. The metadata and the size are now validated before the membership check (a non-member
-  with broken metadata gets 422, not 404; it reveals nothing about the workspace). The sealed
+  The order stays as before: the rights first (`apps.intake.services.confirm_member`, a short
+  transaction: a non-member gets 404 and a viewer 403 before any 422, so nothing tells them
+  about the workspace or its limits), then the limits outside every transaction (a refused file
+  still counts), then the metadata; `add_file_from_browser` checks the file with no transaction
+  open and stores the letter in one transaction that reads the membership again. The sealed
   write of the original stays inside the storing transaction: its path and AAD need the
   document's id, a local write of at most the upload limit is short, and a file on disk without
   its row would be an orphan for the back-up sweep; the rollback still removes it by hand.
@@ -4993,6 +4993,7 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   a random reference that the 500 answer also carries in `X-Brievie-Error-Ref`. No `exc_info`:
   a message may quote a letter, and psycopg's DETAIL the values of a row. The rollback of the
   request transaction is skipped for a view outside ATOMIC_REQUESTS (Django refuses it there).
+  The session middleware's failed "last used" write is logged the same way.
 - **AI calls have a total deadline** on top of httpx's per-operation timeouts: 120 s for the
   OpenAI-compatible API (2 x the 60 s read timeout), 240 s for Claude (2 x 120 s). It is set
   with the clients' event hooks, so the SDK's own client keeps its proxies and socket options;

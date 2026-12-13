@@ -94,9 +94,14 @@ def upload_document_file(
     metadata: Form[str],
     file: File[UploadedFile],
 ) -> Status[DocumentOut]:
-    # No request transaction here (brievie/urls.py): the service opens short ones around
-    # the PDF check, which runs with none open.
+    # No request transaction here (brievie/urls.py): the rights in a short transaction,
+    # then the limits and the metadata; the service checks the file with none open.
+    def member() -> Membership:
+        return workspace_member(request, workspace_id, min_role=Membership.Role.MEMBER)
+
+    services.confirm_member(member)
     user = current_user(request)
+    check_file_upload_limits(request, workspace_id=workspace_id, user_id=user.id)
     try:
         parsed = FileMetadataIn.model_validate_json(metadata)
     except ValidationError:
@@ -105,18 +110,10 @@ def upload_document_file(
         ) from None
     if file.size is not None and file.size > settings.BRIEVIE_MAX_UPLOAD_BYTES:
         raise refusal(FileRefusedError("file_too_large"))
-
-    def member() -> Membership:
-        return workspace_member(request, workspace_id, min_role=Membership.Role.MEMBER)
-
-    def check_limits() -> None:
-        check_file_upload_limits(request, workspace_id=workspace_id, user_id=user.id)
-
     try:
         document, created = services.add_file_from_browser(
             member=member,
-            check_limits=check_limits,
-            read=file.read,
+            data=file.read(),
             metadata=parsed,
             scanned_by=user,
             original_name=file.name or "",
