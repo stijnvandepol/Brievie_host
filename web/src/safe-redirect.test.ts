@@ -2,13 +2,12 @@ import { describe, expect, it } from "vitest";
 import { safeRedirect } from "./safe-redirect";
 
 describe("safeRedirect", () => {
-  it.each([
-    "/account/wachtwoord",
-    "/w/0b6f9a2e/documenten?status=open",
-    "/",
-  ])("keeps the path %s", (path) => {
-    expect(safeRedirect(path)).toBe(path);
-  });
+  it.each(["/account/wachtwoord", "/w/0b6f9a2e/documenten?status=open", "/"])(
+    "keeps the path %s",
+    (path) => {
+      expect(safeRedirect(path)).toBe(path);
+    },
+  );
 
   it.each([
     "//evil.com",

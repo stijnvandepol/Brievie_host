@@ -121,16 +121,15 @@ describe("login", () => {
     expect(router.state.location.pathname).toBe("/account/wachtwoord");
   });
 
-  it.each([
-    "//evil.com",
-    "https://evil.com",
-    "/\\evil",
-  ])("does not follow the redirect %s outside the app", async (target) => {
-    const router = await signIn(`/login?redirect=${encodeURIComponent(target)}`);
-    expect(await screen.findByRole("heading", { name: "Mijn post" })).toBeInTheDocument();
-    expect(router.state.location.pathname).toBe(`/w/${workspace.id}/mijn-post`);
-    expect(router.state.location.href).not.toContain("evil");
-  });
+  it.each(["//evil.com", "https://evil.com", "/\\evil"])(
+    "does not follow the redirect %s outside the app",
+    async (target) => {
+      const router = await signIn(`/login?redirect=${encodeURIComponent(target)}`);
+      expect(await screen.findByRole("heading", { name: "Mijn post" })).toBeInTheDocument();
+      expect(router.state.location.pathname).toBe(`/w/${workspace.id}/mijn-post`);
+      expect(router.state.location.href).not.toContain("evil");
+    },
+  );
 
   it("goes back to the page also after the code step", async () => {
     loggedOut();
