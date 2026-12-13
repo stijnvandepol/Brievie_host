@@ -158,6 +158,10 @@ def _send(
         # checked yet goes by the confirm trigger once a person confirms it.
         if document.status != Document.Status.DONE:
             return False
+        # A letter the member sees only through someone's grant is never passed on, not by
+        # a rule either (ruling on #128 with #129); the run is as the member.
+        if visibility.only_through_grant(document):
+            return False
         origin, starter = OutboundDelivery.Origin.RULE_RUN, started_by
     else:
         return False

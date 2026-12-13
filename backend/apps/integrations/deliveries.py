@@ -357,14 +357,20 @@ def _may_send_as(membership: Membership, document_id: UUID) -> bool:
     #131, I1 and I2): the account is switched on, the role is at least member (a member made
     viewer sends nothing more; a rule's owner is checked as admin by the caller), and they
     read the letter through the one seam, as them, other than only through an hour of
-    emergency access (`visibility.require_editable`: such access is never kept)."""
+    emergency access (`visibility.require_editable`: such access is never kept) or only
+    through someone's grant (a grant never passes the letter on, also not by a rule's
+    delivery as the integration's owner: only their own sight counts)."""
     if not membership.has_role(Membership.Role.MEMBER):
         return False
     if not User.objects.filter(id=membership.user_id, is_active=True).exists():
         return False
     with workspace_context(membership.workspace_id, actor=membership.user_id):
         document = visible_documents(membership).filter(id=document_id).first()
-        return document is not None and not visibility.only_through_emergency(document)
+        return (
+            document is not None
+            and not visibility.only_through_emergency(document)
+            and not visibility.only_through_grant(document)
+        )
 
 
 def _sendable(document: Document | None, *, origin: str, private_confirmed: bool) -> bool:
