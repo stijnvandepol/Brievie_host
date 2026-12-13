@@ -191,9 +191,7 @@ describe("document", () => {
   it("marks an AI summary", async () => {
     server.use(...loggedInHandlers(), ...documentHandlers());
     renderApp(path);
-    expect(
-      await screen.findByText("Gemaakt door AI. Controleer of het klopt."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Uitleg door AI")).toBeInTheDocument();
   });
 
   it("does not mark a summary that is not from AI", async () => {
@@ -203,7 +201,7 @@ describe("document", () => {
     );
     renderApp(path);
     await screen.findByText("Je krijgt een aanslag van 120 euro.");
-    expect(screen.queryByText(/Gemaakt door AI/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Uitleg door AI/)).not.toBeInTheDocument();
   });
 
   it("points a document in review to the app and shows the proposals read-only", async () => {

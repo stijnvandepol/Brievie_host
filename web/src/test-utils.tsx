@@ -268,6 +268,7 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
   proposals: [],
   summary: "Je krijgt een aanslag van 120 euro.",
   summary_by_ai: true,
+  retain_until_source: "",
   tasks: [
     {
       id: "0f0e0d0c-0b0a-4908-8706-050403020101",

@@ -15,6 +15,7 @@ import {
 import { markRead, markUnread, refreshAfterReading } from "../api/reading";
 import type { components } from "../api/schema";
 import { refreshAfterTrash, trashDocument } from "../api/trash";
+import { ActionCard } from "../components/action-card";
 import { ConfirmAction, ConfirmDialog } from "../components/confirm-dialog";
 import { DocumentAccess } from "../components/document-access";
 import { DocumentDetails, isRetained } from "../components/document-details-form";
@@ -282,6 +283,9 @@ function DocumentView({
   const pages = Array.from({ length: document.page_count }, (_, index) => index + 1);
   const reviewing = document.status === "needs_review" || document.status === "failed";
   const own = document.kind === "document";
+  // The card "Wat moet je doen?" is for a confirmed letter; a letter in review shows its
+  // proposals, an own document its details.
+  const card = !own && document.status === "done";
   const retained = isRetained(document.retain_until);
   return (
     <div className="document">
@@ -472,7 +476,15 @@ function DocumentView({
             <DocumentDetails workspaceId={workspaceId} document={document} canEdit={canEdit} />
           </section>
         )}
-        {document.summary ? (
+        {card ? (
+          <ActionCard
+            workspaceId={workspaceId}
+            document={document}
+            canEdit={canEdit}
+            onHandle={() => setHandling(true)}
+          />
+        ) : null}
+        {!card && document.summary ? (
           <section className="panel" aria-labelledby="summary-heading">
             <div className="panel-head">
               <h2 id="summary-heading">{t`Samenvatting`}</h2>
@@ -484,7 +496,7 @@ function DocumentView({
           </section>
         ) : null}
         {reviewing ? <Proposals proposals={document.proposals} /> : null}
-        {document.tasks.length > 0 ? (
+        {!card && document.tasks.length > 0 ? (
           <section className="panel" aria-labelledby="tasks-heading">
             <div className="panel-head">
               <h2 id="tasks-heading">{t`Taken`}</h2>

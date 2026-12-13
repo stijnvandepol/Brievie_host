@@ -287,6 +287,8 @@ class DocumentOut(DocumentSummaryOut):
     shared_user_ids: list[UUID] = Field(default_factory=list)
     # Whether the caller may make this private letter visible to everyone again.
     can_make_public: bool = False
+    # Where `retain_until` comes from (spec S 9): empty until the retention defaults exist.
+    retain_until_source: str = ""
 
 
 class TaskIn(InputSchema):

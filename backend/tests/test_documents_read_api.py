@@ -95,6 +95,8 @@ def test_detail_shows_proposals_and_tasks(client_a: Client, ws_a: Workspace) -> 
     assert task["completed_at"] is None
     assert body["failure_code"] == ""
     assert body["summary_by_ai"] is False
+    # Where "Bewaren tot" comes from: empty until the retention defaults exist (spec S 9).
+    assert body["retain_until_source"] == ""
 
 
 def test_unknown_document_is_404(client_a: Client, ws_a: Workspace) -> None:
