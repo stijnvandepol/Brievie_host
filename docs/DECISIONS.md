@@ -5036,9 +5036,11 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
     already ended. So whoever had the old password cannot set up a factor again. The real
     owner comes back through a reset link or `reset_password`. The notice texts say "clear the
     factor and choose a new password".
-  - **No warning for the setup's own factor (M-a).** The self-notice is skipped when the
-    account never signed in before (`last_login` empty): the first admin during the server's
-    setup. The other admins are still told.
+  - **No warning for the setup's own factor (M-a).** The self-notice is skipped only on the
+    server's own setup: the pending step `setup` with via `setup` (only `setupServer` makes
+    it), and no other active server admin. A first version keyed on an empty `last_login`
+    failed open for an admin who never signed in (made on the command line, password known);
+    that account is warned now, as everyone else.
   - **The web asks for the password and code in place (M-b).** `ConfirmDialog` and the role
     dialog show a password-and-code form on `second_factor_session_required`, then run the
     action again (`components/code-again.tsx`).

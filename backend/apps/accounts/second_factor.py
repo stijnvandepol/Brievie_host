@@ -232,7 +232,14 @@ def _drift_error() -> ApiError:
     )
 
 
-def confirm_setup(user: User, code: str, *, now: datetime, client_ip: str | None) -> ConfirmedSetup:
+def confirm_setup(
+    user: User,
+    code: str,
+    *,
+    now: datetime,
+    client_ip: str | None,
+    first_server_setup: bool = False,
+) -> ConfirmedSetup:
     """Confirm the set-up with a code from the app: the factor is on, ten new recovery
     codes are made and answered (shown once). 400 `second_factor_invalid` for a wrong
     code, 409 `second_factor_clock_drift` when it matches only 2-10 steps away, 409
@@ -270,7 +277,7 @@ def confirm_setup(user: User, code: str, *, now: datetime, client_ip: str | None
                 actor=AuditActor.for_user(user, client_ip=client_ip),
                 target=_target(user),
             )
-            tell_admins_of_a_new_factor(user)
+            tell_admins_of_a_new_factor(user, first_server_setup=first_server_setup)
     # Raised once the count is kept (the error answer does not roll back the request).
     if failure is not None:
         raise failure
@@ -794,20 +801,21 @@ def confirm_replacement(
     return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp", by_setup=True))
 
 
-def tell_admins_of_a_new_factor(user: User) -> None:
+def tell_admins_of_a_new_factor(user: User, *, first_server_setup: bool = False) -> None:
     """A server admin set a factor up or moved it to a new phone: a notice for the account
     and for every other active server admin. With the password alone somebody can set up a
     factor of their own (trust on first use); the master key then waits a day
     (`ADMIN_FACTOR_MIN_AGE`), time for the real admin or the others to notice and clear it
-    (review C1 of PR #145)."""
+    (review C1 of PR #145).
+
+    The account's own notice is left out only for the factor of the server's own setup
+    (review M-a): `first_server_setup` (the pending step of `setupServer`) and no other
+    active server admin. Everything else is told, an account that never signed in too."""
     if not admin_rule_applies(user):
         return
-    # Not for the account's very first sign-in (the first admin during the server's setup,
-    # review M-a): nobody else could have been signed in to it before.
-    signed_in_before = User.objects.filter(pk=user.pk, last_login__isnull=False).exists()
-    if signed_in_before:
+    others = list(User.objects.filter(is_server_admin=True, is_active=True).exclude(pk=user.pk))
+    if not (first_server_setup and not others):
         notify(user, AccountNotice.Code.SECOND_FACTOR_SET_UP, actor_name=user.name)
-    others = User.objects.filter(is_server_admin=True, is_active=True).exclude(pk=user.pk)
     for other in others:
         notify(other, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP, actor_name=user.name)
 

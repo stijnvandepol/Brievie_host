@@ -836,6 +836,36 @@ def test_the_first_admin_gets_no_warning_for_the_setups_own_factor(settings: Set
     assert not AccountNotice.objects.filter(code=AccountNotice.Code.SECOND_FACTOR_SET_UP).exists()
 
 
+def test_an_admin_who_never_signed_in_is_still_warned() -> None:
+    # Security review of round 2: only the server's own setup skips the warning, not any
+    # account without a sign-in (an admin made on the command line, the password known).
+    rule_started(timezone.now() - timedelta(days=15))
+    user = admin()
+    assert user.last_login is None
+    other = admin()
+    client = Client()
+    r = post_json(client, "/auth/login", {"email": user.email, "password": TEST_PASSWORD})
+    assert (r.status_code, r.json()["step"]) == (202, "setup")
+
+    set_up_in_session(client)
+
+    assert len(open_notices(user, AccountNotice.Code.SECOND_FACTOR_SET_UP)) == 1
+    assert len(open_notices(other, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP)) == 1
+
+
+def test_the_setup_skips_the_warning_only_without_another_admin() -> None:
+    from apps.accounts.second_factor import tell_admins_of_a_new_factor
+
+    first = admin()
+    tell_admins_of_a_new_factor(first, first_server_setup=True)
+    assert open_notices(first, AccountNotice.Code.SECOND_FACTOR_SET_UP) == []
+
+    other = admin()
+    tell_admins_of_a_new_factor(first, first_server_setup=True)
+    assert len(open_notices(first, AccountNotice.Code.SECOND_FACTOR_SET_UP)) == 1
+    assert len(open_notices(other, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP)) == 1
+
+
 def test_clearing_an_admins_factor_stops_its_password_too() -> None:
     # Review I-C: the attacker with the password cannot set a factor up again.
     rule_started(timezone.now() - timedelta(days=60))

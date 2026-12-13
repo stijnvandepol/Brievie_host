@@ -29,7 +29,7 @@ from apps.accounts.second_factor import (
 )
 from apps.accounts.second_factor_policy import has_factor, in_grace, requirement_for
 from apps.accounts.sessions import end_sessions, recently_authenticated
-from apps.accounts.signin import complete_sign_in
+from apps.accounts.signin import complete_sign_in, pending
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common.errors import ApiError
@@ -107,7 +107,18 @@ def confirm_my_setup(request: HttpRequest, *, code: str) -> list[str]:
     other session of the account ends."""
     user = acting_user(request)
     client_ip = valid_client_ip(request)
-    confirmed = confirm_setup(user, code, now=timezone.now(), client_ip=client_ip)
+    # The server's own setup (`setupServer`) leaves the pending step `setup` with via setup.
+    found = None if _signed_in(request) else pending(request)
+    first_server_setup = (
+        found is not None and found.step == "setup" and found.via == UserSession.Via.SETUP
+    )
+    confirmed = confirm_setup(
+        user,
+        code,
+        now=timezone.now(),
+        client_ip=client_ip,
+        first_server_setup=first_server_setup,
+    )
     if not _signed_in(request):
         complete_sign_in(request, confirmed.passed)
     _keep_only_this_session(request, user, client_ip=client_ip)
