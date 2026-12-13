@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API, HttpResponse, http, loggedInHandlers, renderApp, server, user } from "../test-utils";
 
-const serverAdmin = { ...user, is_server_admin: true };
+// The sheet needs two-step verification: the admin here has it on.
+const serverAdmin = { ...user, is_server_admin: true, has_second_factor: true };
 
 function asServerAdmin() {
   server.use(
@@ -106,10 +107,29 @@ describe("the recovery sheet page", () => {
     renderApp("/server/herstelblad");
     await u.click(await screen.findByRole("button", { name: "Herstelblad downloaden" }));
     await u.type(await screen.findByLabelText("Wachtwoord"), "mijn-wachtwoord-123");
+    await u.type(screen.getByLabelText("Code uit de app"), "123456");
     await u.click(screen.getByRole("button", { name: "Bevestigen" }));
     expect(await screen.findByText("Het herstelblad is gedownload.")).toBeInTheDocument();
     expect(answers).toBe(2);
     expect(saved).toEqual(["brievie-herstelblad.html"]);
+  });
+
+  it("explains that the sheet needs two-step verification first", async () => {
+    server.use(
+      http.get(`*${API}/me`, () => HttpResponse.json({ ...serverAdmin, has_second_factor: false })),
+      ...loggedInHandlers(),
+    );
+    renderApp("/server/herstelblad");
+    expect(
+      await screen.findByText(/Voor het herstelblad heb je tweestapsverificatie nodig/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Tweestapsverificatie aanzetten" })).toHaveAttribute(
+      "href",
+      "/account/beveiliging",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Herstelblad downloaden" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the server's sentence when the sheet is made elsewhere", async () => {

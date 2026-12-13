@@ -10,10 +10,10 @@
 #                                it, 413s, forged route headers, the VPN name, a request without SNI
 #   routes-check.sh session JAR  a signed-in server admin's view (getExternalAccess) at home with
 #                                forged address headers, and for the public name (closed unless
-#                                BRIEVIE_PUBLIC_WEB; then a session started at home without the
-#                                second step counts as none (and only because of that step), a
-#                                password sign-in gets the outside sentence, and a forwarded
-#                                address from an untrusted peer changes nothing)
+#                                BRIEVIE_PUBLIC_WEB; then the admin's session, which passed the
+#                                second step, counts, a password sign-in gets the outside
+#                                sentence, and a forwarded address from an untrusted peer changes
+#                                nothing)
 #   routes-check.sh oldenv       Caddy with only the 0.5.0 variable: the public name is still public
 #   routes-check.sh isolation    a request that reaches the api without Caddy counts as public
 #   routes-check.sh isolation-two
@@ -49,20 +49,6 @@ trap 'rm -rf "${work:?}"' EXIT
 # Which check failed: the line, never a value.
 set -E
 trap 'echo "routes-check.sh: a check failed at line $LINENO." >&2' ERR
-
-# Whether the session with key $1 counts as having passed the second step ($2: True|False),
-# straight in the database from inside the api container. Fails unless one row changed.
-mark_passed() {
-	$API_EXEC python - "$1" "$2" <<'PY'
-import os, sys
-import django
-os.environ.setdefault("DJANGO_SETTINGS_MODULE", "brievie.settings")
-django.setup()
-from apps.accounts.models import UserSession
-key, passed = sys.argv[1], sys.argv[2] == "True"
-assert UserSession.objects.filter(session_key=key).update(second_factor=passed) == 1
-PY
-}
 
 # A request as a user's own cloudflared sends it: the https port, Host = the public name.
 outside() {
@@ -276,11 +262,11 @@ PY
 		--header 'X-Forwarded-For: 198.51.100.1' \
 		https://localhost$at/api/v1/server/external-access)
 	if [ "${PUBLIC_WEB:-false}" = true ]; then
-		# The session began at home without the second step: on the public route it does not
-		# count (two-step plan Task 13), so this is the public route.
-		test "$code" = 401
-		test "$(jq -r .code "$work/cf.json")" = not_authenticated
-		echo "Cloudflare's and a proxy's headers on :443: public, a session without the code is none."
+		# The admin's session passed the second step (setting it up is a step of the setup), so
+		# it counts on the public route too: what it saw is the public route.
+		test "$code" = 200
+		test "$(jq -r .seen_as.route "$work/cf.json")" = public
+		echo "Cloudflare's and a proxy's headers on :443: public."
 	else
 		test "$code" = 403
 		test "$(jq -r .code "$work/cf.json")" = public_web_off
@@ -292,15 +278,7 @@ PY
 	code=$(outside --cookie "sessionid=$session" --output "$work/pub.json" --write-out '%{http_code}' \
 		"${forward[@]}" "https://$PUBLIC_HOST/api/v1/server/external-access")
 	if [ "${PUBLIC_WEB:-false}" = true ]; then
-		# The web is on outside, but the home session without the second step does not count.
-		test "$code" = 401
-		test "$(jq -r .code "$work/pub.json")" = not_authenticated
-		# The cookie did arrive: the same request for the same session, marked as having
-		# passed the second step, is let in. So the 401 above is the session refused.
-		mark_passed "$session" True
-		code=$(outside --cookie "sessionid=$session" --output "$work/pub.json" --write-out '%{http_code}' \
-			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/server/external-access")
-		mark_passed "$session" False
+		# The web is on outside and the session passed the second step: it is let in.
 		test "$code" = 200
 		test "$(jq -r .seen_as.route "$work/pub.json")" = public
 		# The forwarded address of an untrusted peer is not believed: the visitor is the peer.
@@ -310,6 +288,10 @@ seen = json.load(open(sys.argv[1]))["seen_as"]
 assert seen["client_ip"] == seen["peer_ip"], seen
 assert not seen["client_ip"].startswith("198.51.100."), seen
 PY
+		# (A session without the second step counts as none here: the backend tests show it,
+		# tests/test_accounts_signin_public_route.py. The admin here always has a factor, and
+		# such a session of an account with a factor is ended, so it is not tried on this jar,
+		# which later steps still use.)
 		# A password sign-in for the public name answers the outside sentence (an account
 		# without a factor gets the same answer as a wrong password).
 		wrong=$(head -c 18 /dev/urandom | base64)

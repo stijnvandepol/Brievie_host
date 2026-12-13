@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery } from "@tanstack/react-query";
-import { createRoute, redirect, useNavigate } from "@tanstack/react-router";
+import { createRoute, Link, redirect, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Button, Form, Input, Label, Text, TextField } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
@@ -47,7 +47,11 @@ function RecoverySheetPage() {
     download.error instanceof ApiFailure && download.error.code === "reauthentication_required";
   const [password, setPassword] = useState("");
   // With two-step verification on, typing the password again asks the code as well.
-  const withCode = useQuery(meQuery).data?.has_second_factor === true;
+  const me = useQuery(meQuery).data;
+  const withCode = me?.has_second_factor === true;
+  // The sheet holds the master key: the server gives it only to an admin with two-step
+  // verification (403 second_factor_required otherwise).
+  const needsSecondFactor = me ? !me.has_second_factor : false;
   const [code, setCode] = useState("");
   const confirm = useMutation({
     gcTime: 0,
@@ -84,7 +88,14 @@ function RecoverySheetPage() {
         </ul>
       </section>
 
-      {needsPassword ? (
+      {needsSecondFactor ? (
+        <MessageBar intent="warning" role="status">
+          <p>{t`Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden.`}</p>
+          <Link to="/account/beveiliging" className="button secondary small">
+            {t`Tweestapsverificatie aanzetten`}
+          </Link>
+        </MessageBar>
+      ) : needsPassword ? (
         <Form onSubmit={submitPassword} className="form form-narrow">
           <TextField
             type="password"

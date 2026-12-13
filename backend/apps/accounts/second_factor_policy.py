@@ -9,6 +9,14 @@ From the moment a rule first asks it of an account (`second_factor_required_sinc
 for good) the account has `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` to add one; signing in during that time
 works with a notice, after it only through setting one up. An account that has a factor
 is never "in grace".
+
+A server admin always needs one (`BRIEVIE_ADMINS_NEED_SECOND_FACTOR`, security audit
+finding 2), whatever the server's rule says. The admin's grace ends 14 days after the later
+of the rule's start on this server (`AdminFactorRuleStart`) and the moment the account
+became a server admin (`User.server_admin_since`, also set again when another admin clears
+its factor). During that grace a web session of the admin that did not pass a second step
+can only set the factor up (`session_setup_only`); after it the sign-in leads straight to
+setting it up, as for any rule. When both rules ask, the earlier end counts.
 """
 
 from dataclasses import dataclass
@@ -16,8 +24,10 @@ from datetime import datetime, timedelta
 
 from django.conf import settings
 from django.db import transaction
+from django.utils.translation import gettext as _
 
-from apps.accounts.models import SecondFactor, User
+from apps.accounts.models import AdminFactorRuleStart, SecondFactor, User, UserSession
+from apps.common.errors import ApiError
 
 
 @dataclass(frozen=True)
@@ -35,9 +45,53 @@ def has_factor(user: User) -> bool:
     return SecondFactor.objects.filter(user_id=user.id, confirmed_at__isnull=False).exists()
 
 
-def _server_requires(user: User) -> bool:
+def admin_rule_applies(user: User) -> bool:
+    """Whether the server-admin rule asks `user` for a factor: it is an active server admin."""
+    return bool(
+        settings.BRIEVIE_ADMINS_NEED_SECOND_FACTOR and user.is_server_admin and user.is_active
+    )
+
+
+def _env_rule_requires(user: User) -> bool:
     rule: str = settings.BRIEVIE_REQUIRE_SECOND_FACTOR
     return rule == "everyone" or (rule == "server_admins" and user.is_server_admin)
+
+
+def _server_requires(user: User) -> bool:
+    return _env_rule_requires(user) or admin_rule_applies(user)
+
+
+def admin_grace_until(
+    *, rule_started_at: datetime, admin_since: datetime | None, days: int
+) -> datetime:
+    """The end of a server admin's grace period: `days` after the later of the rule's start
+    on this server and the moment the account became a server admin (None: before the
+    rule). Pure."""
+    start = rule_started_at if admin_since is None else max(rule_started_at, admin_since)
+    return start + timedelta(days=days)
+
+
+def admin_rule_started_at(*, now: datetime) -> datetime:
+    """When the server first ran with the server-admin rule (the migration writes it). A
+    missing row (never on a migrated database) is written now, once."""
+    found = AdminFactorRuleStart.objects.order_by("started_at").values_list(
+        "started_at", flat=True
+    )[:1]
+    for started_at in found:
+        return started_at
+    with transaction.atomic():
+        row, _created = AdminFactorRuleStart.objects.get_or_create(
+            singleton=True, defaults={"started_at": now}
+        )
+    return row.started_at
+
+
+def _admin_grace_until(user: User, *, now: datetime) -> datetime:
+    return admin_grace_until(
+        rule_started_at=admin_rule_started_at(now=now),
+        admin_since=user.server_admin_since,
+        days=settings.BRIEVIE_ADMIN_SECOND_FACTOR_GRACE_DAYS,
+    )
 
 
 def _workspace_requirements(user: User) -> tuple[str, ...]:
@@ -56,8 +110,14 @@ def requirement_for(user: User, *, now: datetime) -> Requirement:
     required = by_server or bool(by_workspaces)
     grace_until = None
     if required and not has_factor(user):
-        since = user.second_factor_required_since or now
-        grace_until = since + _grace()
+        # The strictest wins: the earliest end of the rules that ask it.
+        ends: list[datetime] = []
+        if _env_rule_requires(user) or by_workspaces:
+            since = user.second_factor_required_since or now
+            ends.append(since + _grace())
+        if admin_rule_applies(user):
+            ends.append(_admin_grace_until(user, now=now))
+        grace_until = min(ends)
     return Requirement(
         required=required,
         by_server=by_server,
@@ -93,7 +153,7 @@ def note_required_since(user: User, *, now: datetime) -> None:
     new grace period when it is back, and a factor cleared later gives none either."""
     if user.second_factor_required_since is not None:
         return
-    if not (_server_requires(user) or _workspace_requirements(user)):
+    if not (_env_rule_requires(user) or _workspace_requirements(user)):
         return
     with transaction.atomic():
         User.objects.filter(pk=user.pk, second_factor_required_since__isnull=True).update(
@@ -103,4 +163,67 @@ def note_required_since(user: User, *, now: datetime) -> None:
             User.objects.filter(pk=user.pk)
             .values_list("second_factor_required_since", flat=True)
             .first()
+        )
+
+
+def session_setup_only(user: User, *, session_key: str | None) -> bool:
+    """Whether this web session of `user` may only set up a second factor: the
+    server-admin rule asks one, the account has none yet, and the session passed no second
+    step (a sign-in through the organisation's identity provider did). Such a session
+    exists only during the grace period; after it, nothing signs the admin in without the
+    factor."""
+    if not admin_rule_applies(user) or has_factor(user):
+        return False
+    if session_key is None:
+        return True
+    return not UserSession.objects.filter(
+        session_key=session_key, user_id=user.id, second_factor=True
+    ).exists()
+
+
+def admin_second_factor_due(user: User, *, now: datetime) -> datetime | None:
+    """For a server admin without a factor while the grace runs: its end (the date the
+    banner and the notice name). None otherwise."""
+    if not admin_rule_applies(user):
+        return None
+    requirement = requirement_for(user, now=now)
+    if not in_grace(requirement, now=now):
+        return None
+    return requirement.grace_until
+
+
+def start_admin_grace(user: User, *, now: datetime) -> None:
+    """Start a server admin's 14 days again: on the grant, or when another admin clears
+    its factor (never by the account itself). The caller holds the account's row and
+    writes the log."""
+    user.server_admin_since = now
+    user.save(update_fields=["server_admin_since", "updated_at"])
+
+
+def admin_factor_missing() -> ApiError:
+    return ApiError(
+        403,
+        "second_factor_required",
+        _("Zet eerst tweestapsverificatie aan. Als serverbeheerder heb je dat nodig."),
+    )
+
+
+def check_admin_power(user: User, *, session_key: str | None) -> None:
+    """Before a server admin's action that reaches the master key or another account (the
+    recovery sheet, a reset link, clearing a factor): 403 `second_factor_required` without
+    a confirmed factor, 403 `second_factor_session_required` for a session that did not
+    pass the code."""
+    if not has_factor(user):
+        raise admin_factor_missing()
+    passed = (
+        session_key is not None
+        and UserSession.objects.filter(
+            session_key=session_key, user_id=user.id, second_factor=True
+        ).exists()
+    )
+    if not passed:
+        raise ApiError(
+            403,
+            "second_factor_session_required",
+            _("Log opnieuw in met je code om dit te doen."),
         )

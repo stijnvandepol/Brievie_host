@@ -2,11 +2,14 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
+from django.http import HttpRequest
+from django.utils import timezone
 from ninja import Schema
 from pydantic import Field
 
 from apps.access import reading
 from apps.accounts.models import SecondFactor, User
+from apps.accounts.second_factor_policy import admin_second_factor_due, session_setup_only
 from apps.common.schemas import InputSchema
 from apps.workspaces.schemas import WorkspaceOut
 
@@ -41,10 +44,29 @@ class UserOut(Schema):
     @staticmethod
     def resolve_has_alert_setting(obj: User) -> bool:
         return True
+    # A server admin without two-step verification, while its grace period runs: the end
+    # of it (ISO 8601), for the banner. None otherwise.
+    second_factor_due: str | None = None
+    # This web session may only set up two-step verification (a server admin without it,
+    # during the grace period); every other operation answers 403
+    # second_factor_setup_required.
+    second_factor_setup_only: bool = False
 
     @staticmethod
     def resolve_has_second_factor(obj: User) -> bool:
         return SecondFactor.objects.filter(user_id=obj.id, confirmed_at__isnull=False).exists()
+
+    @staticmethod
+    def resolve_second_factor_due(obj: User) -> str | None:
+        due = admin_second_factor_due(obj, now=timezone.now())
+        return due.isoformat() if due is not None else None
+
+    @staticmethod
+    def resolve_second_factor_setup_only(obj: User, context: dict[str, object] | None) -> bool:
+        request = (context or {}).get("request")
+        if not isinstance(request, HttpRequest) or not request.user.is_authenticated:
+            return False
+        return session_setup_only(obj, session_key=request.session.session_key)
 
     @staticmethod
     def resolve_reading_available(obj: User) -> bool:

@@ -39,7 +39,12 @@ from django.utils.translation import gettext as _
 from apps.accounts import recovery_codes, totp
 from apps.accounts.models import AccountNotice, RecoveryCode, SecondFactor, User, UserSession
 from apps.accounts.notices import NOTICE_ZONE, notify
-from apps.accounts.second_factor_policy import requirement_for
+from apps.accounts.second_factor_policy import (
+    admin_rule_applies,
+    admin_second_factor_due,
+    requirement_for,
+    start_admin_grace,
+)
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, AuditValue, record
 from apps.common import crypto
@@ -639,9 +644,32 @@ def clear_factor(
             )
         if via == "admin":
             notify(user, AccountNotice.Code.SECOND_FACTOR_CLEARED, actor_name=actor_name)
+            # Another admin cleared a server admin's factor: its 14 days start again.
+            if admin_rule_applies(user):
+                now = timezone.now()
+                start_admin_grace(user, now=now)
+                remind_admin_of_the_factor(user, now=now)
         else:
             notify(user, AccountNotice.Code.SECOND_FACTOR_CLEARED_BY_COMMAND, actor_name="")
     return revoked
+
+
+def remind_admin_of_the_factor(user: User, *, now: datetime) -> None:
+    """Tell a server admin without a factor by which day it must have one (one open notice
+    at a time)."""
+    due = admin_second_factor_due(user, now=now)
+    if due is None:
+        return
+    open_one = AccountNotice.objects.filter(
+        user=user, code=AccountNotice.Code.SECOND_FACTOR_REQUIRED, seen_at__isnull=True
+    ).exists()
+    if not open_one:
+        notify(
+            user,
+            AccountNotice.Code.SECOND_FACTOR_REQUIRED,
+            actor_name="",
+            values={"until": grace_day(due)},
+        )
 
 
 def purge_unconfirmed(*, now: datetime) -> int:

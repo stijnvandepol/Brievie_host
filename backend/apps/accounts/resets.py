@@ -18,6 +18,7 @@ from django.utils.translation import gettext as _
 from apps.accounts.authority import account_authority
 from apps.accounts.models import AccountNotice, PasswordReset, User, UserSession, normalise_email
 from apps.accounts.notices import notify
+from apps.accounts.second_factor_policy import admin_rule_applies, check_admin_power
 from apps.accounts.services import current_user, refused_outside, second_factor_needed_outside
 from apps.accounts.sessions import end_sessions
 from apps.accounts.signin import SignInResult, begin_sign_in
@@ -51,6 +52,10 @@ def create_password_reset(request: HttpRequest, *, target_id: UUID) -> IssuedRes
     has one workspace, record it.
     """
     actor = current_user(request)
+    if admin_rule_applies(actor):
+        # A reset link lets the actor take the account over: for a server admin, only with
+        # its own factor and a session that passed the code (security audit finding 2).
+        check_admin_power(actor, session_key=request.session.session_key)
     with transaction.atomic():
         authority = account_authority(actor, target_id)
         target = authority.target

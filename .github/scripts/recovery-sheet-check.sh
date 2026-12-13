@@ -1,7 +1,8 @@
 #!/usr/bin/env bash
 # The CI jobs `stack` and `compose-stack` ask the running server for the recovery sheet
-# through the web, as a person would: set the server up with the installation code, sign
-# in, POST createRecoverySheet.
+# through the web, as a person would: set the server up with the installation code, set up
+# two-step verification (a step of the setup for the first server admin: the sheet needs
+# it), which signs in, POST createRecoverySheet.
 #
 #   SETUP_TOKEN=<code> recovery-sheet-check.sh 409     a ./brievie install: refused
 #   SETUP_TOKEN=<code> MASTER_KEY_GROUPS="ab12 ..." recovery-sheet-check.sh 200
@@ -33,8 +34,31 @@ curl_web() {
 
 jq -n '{setup_token: $ENV.SETUP_TOKEN, email: "ci@example.invalid", password: $ENV.CI_PASSWORD,
         name: "CI", workspace_name: "CI", workspace_kind: "home"}' > "$work/setup.json"
-status=$(curl_web --output /dev/null --write-out '%{http_code}' --data @"$work/setup.json" "$base/setup")
-test "$status" = 201 || { echo "Setting the server up answered $status." >&2; exit 1; }
+status=$(curl_web --output "$work/setup-answer.json" --write-out '%{http_code}' --data @"$work/setup.json" "$base/setup")
+test "$status" = 202 || { echo "Setting the server up answered $status." >&2; exit 1; }
+test "$(jq -r .step "$work/setup-answer.json")" = setup ||
+	{ echo "The setup did not ask for two-step verification." >&2; exit 1; }
+
+# Two-step verification, as the setup page does it: a secret for the app, then a code from
+# it. The secret and the recovery codes stay in $work (removed on exit) and are never printed.
+status=$(curl_web --request POST --output "$work/secret.json" --write-out '%{http_code}' \
+	"$base/me/second-factor/setup")
+test "$status" = 200 || { echo "Beginning two-step verification answered $status." >&2; exit 1; }
+totp_code() {
+	python3 - "$work/secret.json" <<'PY'
+import base64, hashlib, hmac, json, struct, sys, time
+text = json.load(open(sys.argv[1]))["secret"].replace(" ", "")
+secret = base64.b32decode(text + "=" * (-len(text) % 8))
+digest = hmac.new(secret, struct.pack(">Q", int(time.time() // 30)), hashlib.sha1).digest()
+offset = digest[-1] & 0x0F
+number = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
+print(str(number % 10**6).zfill(6))
+PY
+}
+jq -n --arg code "$(totp_code)" '{code: $code}' > "$work/code.json"
+status=$(curl_web --output "$work/codes.json" --write-out '%{http_code}' --data @"$work/code.json" \
+	"$base/me/second-factor/setup/confirm")
+test "$status" = 200 || { echo "Confirming two-step verification answered $status." >&2; exit 1; }
 
 csrf() { awk '$6 == "csrftoken" { print $7 }' "$work/jar" | tail -n 1; }
 if [ -z "$(csrf)" ]; then

@@ -70,6 +70,11 @@ class User(AbstractBaseUser, PermissionsMixin, BaseModel):
     alert_days = ArrayField(
         models.SmallIntegerField(), size=4, blank=True, default=default_alert_days
     )
+    # Since when the account is a server admin, or since when an admin cleared its factor:
+    # with `AdminFactorRuleStart` it starts the 14 days to add a second factor
+    # (`second_factor_policy.admin_grace_until`). Null for an account that was a server
+    # admin before the rule (the rule's start counts then) or never was one.
+    server_admin_since = models.DateTimeField(null=True, blank=True)
 
     objects: ClassVar[UserManager] = UserManager()
 
@@ -109,6 +114,31 @@ class SetupToken(BaseModel):
 
     def __str__(self) -> str:
         return "Setup token"
+
+
+class AdminFactorRuleStart(BaseModel):
+    """The moment the server first ran with the rule that a server admin needs a second
+    factor (`BRIEVIE_ADMINS_NEED_SECOND_FACTOR`). One row, written by the migration: an
+    admin who was one before the update has 14 days from here, not from the day of the
+    grant."""
+
+    started_at = models.DateTimeField()
+    # Always True; the unique constraint keeps the table at one row.
+    singleton = models.BooleanField(default=True, editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["singleton"], name="accounts_adminfactorrulestart_singleton"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(singleton=True),
+                name="accounts_adminfactorrulestart_singleton_true",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return "Admin second-factor rule start"
 
 
 class UserSession(BaseModel):
