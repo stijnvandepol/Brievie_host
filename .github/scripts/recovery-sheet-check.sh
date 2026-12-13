@@ -84,10 +84,12 @@ if [ "$expected" = 200 ]; then
 	test "$status" = 403 || { echo "A new factor gave the sheet: $status." >&2; exit 1; }
 	test "$(jq -r .code "$work/body")" = second_factor_too_new ||
 		{ echo "A new factor was refused with $(jq -r .code "$work/body")." >&2; exit 1; }
-	# A day later, as far as the server knows; then a new sign-in with the code.
+	# A day later, as far as the server knows; then a new sign-in with the code, in a new
+	# browser (an empty cookie jar).
 	: "${AGE_FACTOR_SQL:?set AGE_FACTOR_SQL}"
 	moved=$($AGE_FACTOR_SQL "update accounts_secondfactor set confirmed_at = confirmed_at - interval '25 hours' returning 1")
 	printf '%s\n' "$moved" | grep -qx 1 || { echo "Moving the factor back a day failed." >&2; exit 1; }
+	rm -f "$work/jar"
 	jq -n '{email: "ci@example.invalid", password: $ENV.CI_PASSWORD}' > "$work/login.json"
 	status=$(curl_web --output "$work/login-answer.json" --write-out '%{http_code}' \
 		--data @"$work/login.json" "$base/auth/login")

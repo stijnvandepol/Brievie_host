@@ -60,10 +60,11 @@ from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_K
 from django.contrib.sessions.backends.db import SessionStore
 from django.utils import timezone
 from apps.accounts.models import User, UserSession
-EMAIL = "ci-probe@example.invalid"
+import uuid
 action = sys.argv[1]
 if action == "start":
-    user = User.objects.create_user(EMAIL, None, name="CI probe")
+    email = f"ci-probe-{uuid.uuid4().hex[:12]}@example.invalid"
+    user = User.objects.create_user(email, None, name="CI probe")
     store = SessionStore()
     store[SESSION_KEY] = str(user.pk)
     store[BACKEND_SESSION_KEY] = "django.contrib.auth.backends.ModelBackend"
@@ -75,9 +76,12 @@ if action == "start":
 elif action == "passed":
     assert UserSession.objects.filter(session_key=sys.argv[2]).update(second_factor=True) == 1
 else:
-    UserSession.objects.filter(session_key=sys.argv[2]).delete()
+    row = UserSession.objects.select_related("user").get(session_key=sys.argv[2])
+    user = row.user
+    row.delete()
     SessionStore(session_key=sys.argv[2]).delete()
-    assert User.objects.filter(email=EMAIL).update(is_active=False) == 1
+    user.is_active = False
+    user.save(update_fields=["is_active", "updated_at"])
 PY
 }
 
@@ -293,7 +297,7 @@ PY
 		# of an account with a factor that skipped the step is ended on its first request):
 		# at home it counts, for the public name it is none, and marked as having passed the
 		# second step it is let in, so the 401 is the step and nothing else.
-		probe=$(probe_session start)
+		probe=$(probe_session start | tail -n 1)
 		echo "::add-mask::$probe"
 		code=$(curl --silent --insecure --cookie "sessionid=$probe" --output /dev/null \
 			--write-out '%{http_code}' "https://localhost$at/api/v1/me")
