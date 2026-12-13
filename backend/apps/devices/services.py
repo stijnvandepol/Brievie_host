@@ -139,7 +139,8 @@ def issue_pairing_code(request: HttpRequest) -> IssuedPairingCode:
     if admin_rule_applies(user):
         # A server admin's phone: a factor at least a day old and a session that typed its
         # code, as for the master key (review M-d of PR #145).
-        check_admin_power(user, session_key=request.session.session_key)
+        # The server's own setup session counts at once (re-review 2 R2-M6).
+        check_admin_power(user, session_key=request.session.session_key, first_setup_counts=True)
     elif has_factor(user) and not session_passed_second_factor(request):
         raise ApiError(
             403,
@@ -484,6 +485,20 @@ def list_devices(user: User) -> list[Device]:
         for device in devices.order_by("created_at")
         if not token_expired(device, baseline=_baseline_of(device), now=now)
     ]
+
+
+def revoke_own_device(request: HttpRequest, device_id: UUID) -> None:
+    """Revoke one of the caller's own devices (`revokeDevice`). A server admin needs the
+    conditions of `check_admin_power` for it, except a phone that signs itself off:
+    otherwise a fresh session with only the password and an own factor unpairs the owner's
+    phones, the one channel that shows them the warning (`UserOut.security_alert`;
+    re-review 2 R2-I2 of PR #145)."""
+    user = current_user(request)
+    calling = getattr(request, "device", None)
+    itself = isinstance(calling, Device) and calling.id == device_id
+    if admin_rule_applies(user) and not itself:
+        check_admin_power(user, session_key=request.session.session_key)
+    revoke_device(user, device_id, actor=actor_from_request(request))
 
 
 def revoke_device(user: User, device_id: UUID, *, actor: AuditActor) -> None:

@@ -606,14 +606,17 @@ def clear_factor(
 ) -> int:
     """Clear a lost factor (an admin, or the server's command): the factor and its
     recovery codes go, a server admin's password stops (a new one through a reset link or
-    `reset_password`), every session of the account ends, its paired devices are unpaired
+    `reset_password`) and the invitations and reset links it made since the factor came
+    stop, every session of the account ends, its paired devices are unpaired
     when asked, the log records it and the account gets a notice. Answers how many devices
     were unpaired. 404 `second_factor_not_set` when the account has none.
 
     Must run inside the caller's transaction after its authority check, which has locked
     the account's row (the lock order above)."""
+    from apps.accounts.resets import revoke_resets_made_by
     from apps.accounts.sessions import end_sessions
     from apps.devices.services import revoke_device
+    from apps.workspaces.invitations import revoke_invitations_made_since
 
     with transaction.atomic():
         User.objects.select_for_update(no_key=True).filter(pk=user.pk).first()
@@ -624,6 +627,7 @@ def clear_factor(
                 "second_factor_not_set",
                 _("Dit account heeft geen tweestapsverificatie."),
             )
+        confirmed_at = factor.confirmed_at
         factor.delete()
         RecoveryCode.objects.filter(user=user).delete()
         if admin_rule_applies(user):
@@ -632,6 +636,10 @@ def clear_factor(
             # through a reset link or `reset_password` before anybody sets a factor up again.
             user.set_unusable_password()
             user.save(update_fields=["password", "updated_at"])
+            # And what the account handed out since the factor came: open invitations and
+            # reset links (re-review 2 R2-M4).
+            revoke_invitations_made_since(user_id=user.id, since=confirmed_at, actor=actor)
+            revoke_resets_made_by(user.id, since=confirmed_at)
         target = _target(user)
         ended = end_sessions(user, current=current)
         if ended:

@@ -189,7 +189,7 @@ export interface paths {
         put?: never;
         /**
          * Create Pairing Code
-         * @description Web session only. A bearer token (even a valid one) is not accepted here and answers 401 not_authenticated; a session without a valid CSRF token answers 403. A session that signed in more than 15 minutes ago answers 403 reauthentication_required: call reauthenticate first. The response carries the code once and is not stored (Cache-Control: no-store). server_link opens the app without the code: it pairs with a proof. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_too_new, second_factor_session_required).
+         * @description Web session only. A bearer token (even a valid one) is not accepted here and answers 401 not_authenticated; a session without a valid CSRF token answers 403. A session that signed in more than 15 minutes ago answers 403 reauthentication_required: call reauthenticate first. The response carries the code once and is not stored (Cache-Control: no-store). server_link opens the app without the code: it pairs with a proof. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_too_new, second_factor_session_required); the session of the server's own setup, with the factor set up there within an hour and no other server admin, counts at once.
          */
         post: operations["createPairingCode"];
         delete?: never;
@@ -208,7 +208,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke Device */
+        /**
+         * Revoke Device
+         * @description Revoke one of your own devices. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_required, second_factor_too_new or second_factor_session_required), except a device token revoking its own device.
+         */
         delete: operations["revokeDevice"];
         options?: never;
         head?: never;
@@ -684,7 +687,7 @@ export interface paths {
         put?: never;
         /**
          * Create Recovery Sheet
-         * @description Web session only: a bearer token answers 401 not_authenticated; a session without a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet carries the master key: the session must have signed in or called reauthenticate within 15 minutes (403 reauthentication_required). The caller needs two-step verification: without a confirmed factor 403 second_factor_required (checked first, nothing is made); a factor confirmed less than 24 hours ago (set up or moved to a new phone) answers 403 second_factor_too_new, whose message names from when; the session must have typed a code of that factor at sign-in or reauthenticate, not only when setting it up (403 second_factor_session_required). Answers the page as a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 recovery_sheet_not_here on a server that is not a compose install: there the sheet is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would be cached and logged on the way.
+         * @description Web session only: a bearer token answers 401 not_authenticated; a session without a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet carries the master key: the session must have signed in or called reauthenticate within 15 minutes (403 reauthentication_required). The caller needs two-step verification: without a confirmed factor 403 second_factor_required (checked first, nothing is made); a factor confirmed less than 24 hours ago (set up or moved to a new phone) answers 403 second_factor_too_new, whose message names from when; the session must have typed a code of that factor at sign-in or reauthenticate, not only when setting it up (403 second_factor_session_required). The session of the server's own setup, with the factor set up there within an hour and no other server admin, counts at once. Answers the page as a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 recovery_sheet_not_here on a server that is not a compose install: there the sheet is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would be cached and logged on the way.
          */
         post: operations["createRecoverySheet"];
         delete?: never;

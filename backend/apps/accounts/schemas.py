@@ -43,22 +43,36 @@ class UserOut(Schema):
     # read notices. Null otherwise.
     security_alert: str | None = None
 
+    # A response schema that holds a `UserOut` (`PairOut`, `SetupOut`, ...) validates the
+    # made `UserOut` again, resolvers included: then `obj` is that `UserOut`, not the
+    # account, and the value it already has is kept (it lacks `is_active` and the rest;
+    # re-review 2 R2-M3 of PR #145).
+
     @staticmethod
-    def resolve_security_alert(obj: User) -> str | None:
-        # By id: `PairOut` validates an already made `UserOut` again (its resolvers too).
+    def resolve_security_alert(obj: "User | UserOut") -> str | None:
+        if isinstance(obj, UserOut):
+            return obj.security_alert
         return notices.security_alert(obj.id)
 
     @staticmethod
-    def resolve_has_second_factor(obj: User) -> bool:
+    def resolve_has_second_factor(obj: "User | UserOut") -> bool:
+        if isinstance(obj, UserOut):
+            return obj.has_second_factor
         return SecondFactor.objects.filter(user_id=obj.id, confirmed_at__isnull=False).exists()
 
     @staticmethod
-    def resolve_second_factor_due(obj: User) -> str | None:
+    def resolve_second_factor_due(obj: "User | UserOut") -> str | None:
+        if isinstance(obj, UserOut):
+            return obj.second_factor_due
         due = admin_second_factor_due(obj, now=timezone.now())
         return due.isoformat() if due is not None else None
 
     @staticmethod
-    def resolve_second_factor_setup_only(obj: User, context: dict[str, object] | None) -> bool:
+    def resolve_second_factor_setup_only(
+        obj: "User | UserOut", context: dict[str, object] | None
+    ) -> bool:
+        if isinstance(obj, UserOut):
+            return obj.second_factor_setup_only
         request = (context or {}).get("request")
         if not isinstance(request, HttpRequest) or not request.user.is_authenticated:
             return False

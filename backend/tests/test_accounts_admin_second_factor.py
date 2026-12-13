@@ -6,6 +6,8 @@ admin without one."""
 
 from datetime import UTC, datetime, timedelta
 from io import StringIO
+from typing import TYPE_CHECKING
+from uuid import UUID, uuid4
 
 import pytest
 from django.contrib.sessions.middleware import SessionMiddleware
@@ -47,6 +49,9 @@ from tests.second_factor_support import (
     secret_of,
     signed_in_with_code,
 )
+
+if TYPE_CHECKING:
+    from tests.visibility_support import Office
 
 START = datetime(2026, 12, 1, 9, tzinfo=UTC)
 
@@ -992,6 +997,282 @@ def test_a_recovery_code_at_sign_in_counts(settings: Settings) -> None:
 
     assert UserSession.objects.get(user=user).code_passed_at is not None
     assert post_json(client, "/server/recovery-sheet").status_code == 200
+
+
+# --- Round 3: re-review 2 of PR #145 -----------------------------------------------------
+
+
+def _server_admin_office() -> "Office":
+    """An office whose admin Anne and plain member Piet are both server admins, with
+    admins reading all post on: promoting Piet needs the preview (S 4.4)."""
+    from tests.visibility_support import office
+
+    o = office()
+    User.objects.filter(pk__in=[o.admin.pk, o.plain.pk]).update(is_server_admin=True)
+    o.admin.refresh_from_db()
+    o.plain.refresh_from_db()
+    o.state(e=False, d=True, a=True)
+    return o
+
+
+def test_promoting_another_server_admin_goes_through_its_preview() -> None:
+    # Re-review 2 R2-I1: the preview judged the role change without the session and
+    # answered 403 for ever.
+    rule_started(timezone.now() - timedelta(days=60))
+    o = _server_admin_office()
+    client = signed_in_with_code(o.admin, give_settled_factor(o.admin))
+    url = f"/api/v1/workspaces/{o.workspace.id}/members/{o.plain.id}/role"
+
+    first = client.put(url, {"role": "admin"}, content_type="application/json")
+    assert (first.status_code, first.json()["code"]) == (409, "confirmation_required")
+    preview = post_json(
+        client,
+        f"/workspaces/{o.workspace.id}/visibility/preview",
+        {"member_change": "role", "member_user_id": str(o.plain.id), "member_role": "admin"},
+    )
+    assert preview.status_code == 200, preview.json()
+    r = client.put(
+        url,
+        {"role": "admin", "confirmed": True, "preview_token": preview.json()["preview_token"]},
+        content_type="application/json",
+    )
+
+    assert r.status_code == 200, r.json()
+    assert r.json()["role"] == "admin"
+
+
+def test_the_preview_refuses_a_fresh_factor_as_the_change_does() -> None:
+    rule_started(timezone.now() - timedelta(days=1))
+    o = _server_admin_office()
+    client = Client()
+    assert password_step(client, o.admin) == 200
+    set_up_in_session(client)
+
+    preview = post_json(
+        client,
+        f"/workspaces/{o.workspace.id}/visibility/preview",
+        {"member_change": "role", "member_user_id": str(o.plain.id), "member_role": "admin"},
+    )
+
+    assert (preview.status_code, preview.json()["code"]) == (403, "second_factor_too_new")
+
+
+def test_a_workspace_admin_who_is_no_server_admin_keeps_the_old_rule() -> None:
+    # Re-review 2 R2-M1: the server-admin conditions are for server admins only.
+    from apps.workspaces.models import Membership
+    from apps.workspaces.services import create_workspace
+
+    rule_started(timezone.now() - timedelta(days=60))
+    keeper = UserFactory.create(name="Wim")
+    workspace = create_workspace(name="Club", kind="business", admin=keeper)
+    b = UserFactory.create(name="Bram", is_server_admin=True)
+    give_settled_factor(b)
+    create_workspace(name="Thuis", kind="home", admin=b)
+    Membership.objects.create(user=b, workspace=workspace, role=Membership.Role.MEMBER)
+    client = Client()
+    assert password_step(client, keeper) == 200
+
+    r = client.delete(f"/api/v1/workspaces/{workspace.id}/members/{b.id}")
+
+    assert r.status_code == 204, r.content
+    b.refresh_from_db()
+    assert b.is_active
+
+
+def _paired_phone(user: User) -> tuple[UUID, str]:
+    from apps.devices.services import create_pairing_code, pair_device
+
+    _, code = create_pairing_code(user)
+    device, token = pair_device(code=code, device_name="iPhone")
+    return device.id, token
+
+
+def test_a_fresh_factor_cannot_unpair_the_owners_phones() -> None:
+    # Re-review 2 R2-I2: the phone is the channel that shows the owner the warning.
+    user = in_grace_admin()
+    device_id, token = _paired_phone(user)
+    attacker = Client()
+    password_step(attacker, user)
+    set_up_in_session(attacker)
+
+    r = attacker.delete(f"/api/v1/devices/{device_id}")
+
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_too_new")
+    phone = Client().get("/api/v1/me", headers={"Authorization": f"Bearer {token}"})
+    assert phone.status_code == 200
+    assert phone.json()["security_alert"] is not None
+
+
+def test_a_phone_signs_itself_off_and_a_settled_admin_unpairs_one() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    user = admin()
+    client, _factor = with_code(user)
+    itself, token = _paired_phone(user)
+    other, _token = _paired_phone(user)
+
+    own = Client().delete(f"/api/v1/devices/{itself}", headers={"Authorization": f"Bearer {token}"})
+    by_web = client.delete(f"/api/v1/devices/{other}")
+
+    assert own.status_code == 204, own.content
+    assert by_web.status_code == 204, by_web.content
+
+
+def test_a_phone_of_an_admin_unpairs_no_other_phone_without_the_web() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    user = admin()
+    give_settled_factor(user)
+    _itself, token = _paired_phone(user)
+    other, _token = _paired_phone(user)
+
+    r = Client().delete(f"/api/v1/devices/{other}", headers={"Authorization": f"Bearer {token}"})
+
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_session_required")
+
+
+def _set_up_server(settings: Settings) -> tuple[Client, User]:
+    """`setupServer` with the factor set up at its pending step, as a first install does."""
+    settings.BRIEVIE_SETUP_TOKEN = SETUP_TOKEN
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    settings.BRIEVIE_HOSTNAME = "mijnnas.local"
+    client = Client()
+    body = {
+        "setup_token": SETUP_TOKEN,
+        "email": "beheer@example.nl",
+        "password": "een-lang-wachtwoord-2026",
+        "name": "Anna",
+        "workspace_name": "Thuis",
+        "workspace_kind": "home",
+    }
+    assert post_json(client, "/setup", body).status_code == 202
+    set_up_in_session(client)
+    session = UserSession.objects.get()
+    assert (session.created_via, session.second_factor) == (UserSession.Via.SETUP, True)
+    return client, User.objects.get()
+
+
+def _phone_and_sheet(client: Client) -> list[int]:
+    return [
+        post_json(client, "/devices/pairing-codes").status_code,
+        post_json(client, "/server/recovery-sheet").status_code,
+    ]
+
+
+def test_the_servers_own_setup_pairs_a_phone_and_shows_the_sheet_at_once(
+    settings: Settings,
+) -> None:
+    # Re-review 2 R2-M6: no day's wait on a first install.
+    client, _user = _set_up_server(settings)
+
+    assert _phone_and_sheet(client) == [201, 200]
+
+
+def test_the_setup_session_does_not_count_against_another_account(settings: Settings) -> None:
+    from apps.workspaces.models import Membership, Workspace
+
+    client, _user = _set_up_server(settings)
+    member = UserFactory.create()
+    Membership.objects.create(
+        user=member, workspace=Workspace.objects.get(), role=Membership.Role.MEMBER
+    )
+
+    r = post_json(client, f"/users/{member.id}/password-reset")
+
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_too_new")
+
+
+def test_the_setup_exemption_ends_with_another_server_admin(settings: Settings) -> None:
+    client, _user = _set_up_server(settings)
+    admin()
+
+    assert post_json(client, "/devices/pairing-codes").json()["code"] == "second_factor_too_new"
+    assert post_json(client, "/server/recovery-sheet").json()["code"] == "second_factor_too_new"
+
+
+def test_the_setup_exemption_needs_the_factor_within_the_hour(settings: Settings) -> None:
+    client, user = _set_up_server(settings)
+    User.objects.filter(pk=user.pk).update(created_at=user.created_at - timedelta(hours=2))
+
+    assert post_json(client, "/devices/pairing-codes").json()["code"] == "second_factor_too_new"
+    assert post_json(client, "/server/recovery-sheet").json()["code"] == "second_factor_too_new"
+
+
+def test_the_setup_exemption_ends_with_a_factor_confirmed_later(settings: Settings) -> None:
+    # A factor moved to a new phone in the setup session, or set up anew elsewhere.
+    client, user = _set_up_server(settings)
+    SecondFactor.objects.filter(user=user).update(
+        confirmed_at=timezone.now() + timedelta(seconds=1)
+    )
+
+    assert post_json(client, "/devices/pairing-codes").json()["code"] == "second_factor_too_new"
+    assert post_json(client, "/server/recovery-sheet").json()["code"] == "second_factor_too_new"
+
+
+def test_the_setup_exemption_needs_the_setup_session(settings: Settings) -> None:
+    client, user = _set_up_server(settings)
+    UserSession.objects.filter(user=user).update(created_via=UserSession.Via.PASSWORD)
+
+    assert post_json(client, "/devices/pairing-codes").json()["code"] == "second_factor_too_new"
+    assert post_json(client, "/server/recovery-sheet").json()["code"] == "second_factor_too_new"
+
+
+def test_a_user_out_validated_again_keeps_its_values() -> None:
+    # Re-review 2 R2-M3: `PairOut` validates the made `UserOut` again, resolvers included.
+    from apps.accounts.schemas import UserOut
+    from apps.devices.schemas import PairOut
+
+    user = in_grace_admin()
+    made = UserOut.model_validate(user, from_attributes=True)
+    assert made.second_factor_due is not None
+
+    again = PairOut(device_id=uuid4(), token="t", user=made).user
+
+    assert again.model_dump() == made.model_dump()
+
+
+def test_clearing_an_admins_factor_stops_what_it_handed_out_since() -> None:
+    # Re-review 2 R2-M4: a second account invited for the attacker stops with the factor.
+    from apps.accounts.models import PasswordReset
+    from apps.workspaces.models import Invitation
+
+    rule_started(timezone.now() - timedelta(days=60))
+    a, b, workspace = two_admin_household()
+
+    def invitation(token: str) -> Invitation:
+        return Invitation.objects.create(
+            workspace=workspace,
+            role="admin",
+            token_hash=token * 64,
+            expires_at=timezone.now() + timedelta(days=7),
+            created_by=a,
+            created_by_name=a.name,
+        )
+
+    older = invitation("a")
+    Invitation.objects.filter(pk=older.pk).update(created_at=timezone.now() - timedelta(days=3))
+    give_factor(a)
+    newer = invitation("b")
+    reset = PasswordReset.objects.create(
+        user=UserFactory.create(),
+        token_hash="c" * 64,
+        expires_at=timezone.now() + timedelta(days=1),
+        created_by=a,
+        created_by_name=a.name,
+    )
+    client = signed_in_with_code(b, give_settled_factor(b))
+
+    r = post_json(
+        client,
+        f"/users/{a.id}/second-factor/clear",
+        {"password": TEST_PASSWORD, "revoke_devices": False},
+    )
+
+    assert r.status_code == 200, r.json()
+    older.refresh_from_db()
+    newer.refresh_from_db()
+    reset.refresh_from_db()
+    assert older.revoked_at is None
+    assert newer.revoked_at is not None
+    assert reset.revoked_at is not None
 
 
 # --- Helpers ----------------------------------------------------------------------------

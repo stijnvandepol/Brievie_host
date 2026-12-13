@@ -9,7 +9,7 @@ the second step that must come first).
 """
 
 from dataclasses import dataclass
-from datetime import timedelta
+from datetime import datetime, timedelta
 from uuid import UUID
 
 from django.core.validators import validate_email
@@ -443,6 +443,23 @@ def revoke_invitations_made_by(*, workspace_id: UUID, user_id: UUID, actor: Audi
         )
         for invitation in invitations:
             _revoke(invitation, actor=actor, reason="creator_lost_role")
+    return len(invitations)
+
+
+def revoke_invitations_made_since(*, user_id: UUID, since: datetime, actor: AuditActor) -> int:
+    """Stop every open invitation `user_id` made from `since` on, in every workspace: when a
+    server admin's factor is cleared, what somebody with its password and an own factor
+    made in that time (a second account for themselves) stops with it (re-review 2 R2-M4
+    of PR #145). Returns how many."""
+    with transaction.atomic():
+        invitations = list(
+            Invitation.objects.select_for_update()
+            .filter(created_by_id=user_id, created_at__gte=since, accepted_at=None)
+            .filter(revoked_at=None)
+            .order_by("id")
+        )
+        for invitation in invitations:
+            _revoke(invitation, actor=actor, reason="second_factor_cleared")
     return len(invitations)
 
 

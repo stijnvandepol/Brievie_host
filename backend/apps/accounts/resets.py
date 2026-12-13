@@ -202,13 +202,14 @@ def lock_out_account(
     )
 
 
-def revoke_resets_made_by(user_id: UUID) -> int:
-    """Stop every open reset link `user_id` made; for when they lose the admin role or
-    leave. Returns how many."""
+def revoke_resets_made_by(user_id: UUID, *, since: datetime | None = None) -> int:
+    """Stop every open reset link `user_id` made (from `since` on, when given); for when
+    they lose the admin role or leave, or their factor is cleared. Returns how many."""
     with transaction.atomic():
-        return PasswordReset.objects.filter(
-            created_by_id=user_id, used_at=None, revoked_at=None
-        ).update(revoked_at=timezone.now())
+        links = PasswordReset.objects.filter(created_by_id=user_id, used_at=None, revoked_at=None)
+        if since is not None:
+            links = links.filter(created_at__gte=since)
+        return links.update(revoked_at=timezone.now())
 
 
 def reset_password_by_command(*, email: str, password: str) -> User:

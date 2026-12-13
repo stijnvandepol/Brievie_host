@@ -196,6 +196,7 @@ def preview_visibility_change(
             sorts_post=payload.member_sorts_post,
         ),
         actor=actor_from_request(request),
+        session_key=request.session.session_key,
     )
     return VisibilityPreviewOut(
         changes=[

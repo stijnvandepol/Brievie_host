@@ -5044,4 +5044,34 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   - **The web asks for the password and code in place (M-b).** `ConfirmDialog` and the role
     dialog show a password-and-code form on `second_factor_session_required`, then run the
     action again (`components/code-again.tsx`).
+- **Round 3 (re-review 2 of PR #145).**
+  - **The preview judges as the change (R2-I1).** `previewVisibilityChange` passes the
+    session to `change_role`, so a role change of another server admin that needs
+    confirmation is judged in the preview by the same `check_power_over` as the write. The
+    preview no longer answers 403 for ever.
+  - **Own devices too (R2-I2).** `revokeDevice` puts the `check_admin_power` conditions on a
+    server admin, so a fresh session cannot unpair the owner's phones, the channel of
+    `security_alert`. A phone that signs itself off (its own token, its own device) is
+    exempt. Another phone is revoked from the web, by another admin, or on the server.
+  - **The server's own setup counts at once (R2-M6).** For `createPairingCode` and the
+    recovery sheet only, never for an action on another account, the session that
+    `setupServer` started passes without the day. All of these must hold:
+    - `created_via` `setup`, with the second step passed;
+    - the current factor was confirmed at that session's pending step, so before the session
+      started, and within an hour of the account being made;
+    - no other active server admin exists.
+
+    Only `setupServer` makes such a session, while no account exists and only with the setup
+    token from the server's volume. Whoever holds that token can print the sheet on the server
+    anyway. No count or age alone decides it, unlike the first M-a version, which failed open.
+  - **Workspace admins keep their rule (R2-M1).** `check_power_over` applies only to an actor
+    under the server-admin rule. A workspace admin who is no server admin acts on a server
+    admin's membership as before, and cannot switch an account off.
+  - **Clearing stops what the account handed out (R2-M4).** Clearing a server admin's factor
+    also revokes the open invitations (audit reason `second_factor_cleared`) and reset links
+    that account made since the factor was confirmed.
+  - **`UserOut` validated again (R2-M3).** A response schema holding a made `UserOut` runs its
+    resolvers again with that `UserOut` as `obj`. The resolvers now keep the value it already
+    has.
+  - **Kept:** the 7-day undismissable notice (R2-M5), as it is.
 

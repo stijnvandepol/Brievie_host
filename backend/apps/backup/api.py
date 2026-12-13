@@ -49,7 +49,9 @@ _HTML_RESPONSE = {
         "nothing is made); a factor confirmed less than 24 hours ago (set up or moved to a "
         "new phone) answers 403 second_factor_too_new, whose message names from when; the "
         "session must have typed a code of that factor at sign-in or reauthenticate, not "
-        "only when setting it up (403 second_factor_session_required). Answers the page as "
+        "only when setting it up (403 second_factor_session_required). The session of the "
+        "server's own setup, with the factor set up there within an hour and no other server "
+        "admin, counts at once. Answers the page as "
         "a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 "
         "recovery_sheet_not_here on a server that is not a compose install: there the sheet "
         "is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would "
@@ -72,7 +74,10 @@ def create_recovery_sheet(request: HttpRequest) -> HttpResponse:
         raise ApiError(403, "reauthentication_required", _("Vul eerst je wachtwoord opnieuw in."))
     # The master key: a factor at least a day old, and a session that typed its code at
     # sign-in or reauthenticate (security review of PR #52, point 6; review C1 of PR #145).
-    check_admin_power(current_user(request), session_key=request.session.session_key)
+    # The server's own setup session counts at once (re-review 2 R2-M6 of PR #145).
+    check_admin_power(
+        current_user(request), session_key=request.session.session_key, first_setup_counts=True
+    )
     # Rendering first: a sheet that cannot be made is not recorded as shown. The key is
     # in `page` only; nothing below logs or echoes it.
     page = sheet.render_sheet(sheet.sheet_data())

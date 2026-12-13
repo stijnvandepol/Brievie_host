@@ -543,8 +543,11 @@ needs a sign-in with the code.
   them from a workspace): for 24 hours after a server admin sets it up or moves it to a new
   phone, those answer "Je tweestapsverificatie is nog geen dag oud" with the moment it can.
   After that, sign in again with the code (or type the password and code again where the page
-  asks). A fresh install therefore pairs its first phone and prints the recovery sheet a day
-  after the setup.
+  asks). Revoking one of your own devices from the web waits the same way; a phone can always
+  sign itself off. One exception: right after a fresh install, the setup's own session pairs
+  the first phone and prints the recovery sheet at once. This holds while it is the only server
+  admin and its two-step verification was set up during the setup. A new sign-in waits the day
+  as usual.
 
   **Somebody set up two-step verification on an admin account?** Every other server admin gets
   a notice, and the account itself gets one that cannot be dismissed for 7 days. The
@@ -552,7 +555,9 @@ needs a sign-in with the code.
   shows it. Then do both: **clear the factor** (another server admin, under Mensen, or on the
   server with `clear_second_factor`) **and set a new password** (a reset link from another
   server admin, or `reset_password` on the server). Clearing a server admin's factor stops
-  its password already, so whoever had the password cannot simply set up a factor again.
+  its password already, so whoever had the password cannot simply set up a factor again. It
+  also revokes the open invitations and reset links that account made since the factor was set
+  up. Check **Mensen** for members who joined in those days.
 
   **With one server admin** the only notice goes to that account, where the person who set the
   factor up is signed in. The signal you get is that you were signed out and that signing in

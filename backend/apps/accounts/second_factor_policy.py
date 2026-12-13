@@ -217,6 +217,10 @@ def admin_factor_missing() -> ApiError:
 # and the other server admins (each told by a notice) time to notice and clear it. Setting
 # a factor up again or moving it to a new phone starts the day again (review C1 of PR #145).
 ADMIN_FACTOR_MIN_AGE = timedelta(hours=24)
+# The first admin's own factor, set up as a step of `setupServer`, counts for a phone and
+# the recovery sheet without the day when it was confirmed this soon after the account was
+# made (re-review 2 R2-M6 of PR #145).
+FIRST_SETUP_WINDOW = timedelta(hours=1)
 
 _MOMENT_ZONE = ZoneInfo("Europe/Amsterdam")
 
@@ -228,7 +232,49 @@ ADMIN_POWER_GUARD = (
 )
 
 
-def check_admin_power(user: User, *, session_key: str | None, now: datetime | None = None) -> None:
+def _first_setup_session(user: User, *, session_key: str | None, confirmed_at: datetime) -> bool:
+    """Whether this is the session `setupServer` started for the server's first account,
+    with the factor confirmed at its pending step: a fact only the setup records
+    (`created_via` `setup`, made while no account existed and only with the setup token
+    from the server's volume). Never derived from counts or ages alone (the first M-a fix
+    failed open that way). Holds only while:
+
+    - this session was started through the setup and passed its second step;
+    - the account's current factor was confirmed before this session started (at the
+      pending step) and within `FIRST_SETUP_WINDOW` of the account being made, so a
+      factor replaced later, or in another session, does not count;
+    - no other active server admin exists.
+    """
+    if session_key is None:
+        return False
+    started_at = (
+        UserSession.objects.filter(
+            session_key=session_key,
+            user_id=user.id,
+            created_via=UserSession.Via.SETUP,
+            second_factor=True,
+        )
+        .values_list("created_at", flat=True)
+        .first()
+    )
+    if started_at is None:
+        return False
+    if not (user.created_at <= confirmed_at <= started_at):
+        return False
+    if confirmed_at - user.created_at > FIRST_SETUP_WINDOW:
+        return False
+    return not (
+        User.objects.filter(is_server_admin=True, is_active=True).exclude(pk=user.pk).exists()
+    )
+
+
+def check_admin_power(
+    user: User,
+    *,
+    session_key: str | None,
+    now: datetime | None = None,
+    first_setup_counts: bool = False,
+) -> None:
     """Before a server admin's action that reaches the master key or another account (the
     recovery sheet, a reset link, clearing a factor):
 
@@ -238,6 +284,11 @@ def check_admin_power(user: User, *, session_key: str | None, now: datetime | No
     - 403 `second_factor_session_required` unless this session typed a code of that factor
       after it was confirmed, at sign-in or `reauthenticate`: setting it up or moving it
       to a new phone does not count.
+
+    With `first_setup_counts` (a phone and the recovery sheet only, never an action on
+    another account) the session of the server's own setup passes as well
+    (`_first_setup_session`): whoever holds the setup token can read the sheet on the
+    server anyway.
     """
     moment = now or timezone.now()
     confirmed_at = (
@@ -247,6 +298,10 @@ def check_admin_power(user: User, *, session_key: str | None, now: datetime | No
     )
     if confirmed_at is None:
         raise admin_factor_missing()
+    if first_setup_counts and _first_setup_session(
+        user, session_key=session_key, confirmed_at=confirmed_at
+    ):
+        return
     ready_at = confirmed_at + ADMIN_FACTOR_MIN_AGE
     if moment < ready_at:
         when = formats.date_format(timezone.localtime(ready_at, _MOMENT_ZONE), "j F H:i")
@@ -282,10 +337,13 @@ def check_power_over(actor_id: UUID, target: User, *, session_key: str | None) -
     role): the same conditions as `check_admin_power` for the actor. Otherwise somebody
     with only one admin's password sets up a factor and at once locks the other admins
     out, who were to notice it (review I-A of PR #145). Nothing for the actor's own
-    account, or for a target the server-admin rule does not apply to."""
+    account, or for a target the server-admin rule does not apply to. Nothing either for
+    an actor the rule does not apply to (a workspace admin who is no server admin): that
+    one cannot switch an account off, and keeps the workspace rules it had (re-review 2
+    R2-M1)."""
     if target.pk == actor_id or not admin_rule_applies(target):
         return
     actor = User.objects.filter(pk=actor_id).first()
-    if actor is None:
-        raise admin_factor_missing()
+    if actor is None or not admin_rule_applies(actor):
+        return
     check_admin_power(actor, session_key=session_key)

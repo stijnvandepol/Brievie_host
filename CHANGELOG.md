@@ -40,7 +40,12 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   een werkruimte halen en een telefoon koppelen: ook dat wacht een dag na nieuwe
   tweestapsverificatie. Na de update vraagt Brievie daarvoor één keer je wachtwoord en code.
 - Wis je de tweestapsverificatie van een serverbeheerder, dan werkt ook zijn wachtwoord niet
-  meer. Maak daarna een herstellink, of gebruik `reset_password` op de server.
+  meer. Maak daarna een herstellink, of gebruik `reset_password` op de server. Ook de open
+  uitnodigingen en resetlinks die dat account sinds de tweestapsverificatie maakte, stoppen.
+- Een serverbeheerder trekt zijn eigen apparaten pas een dag na nieuwe tweestapsverificatie in,
+  na inloggen met de code. Een telefoon kan zichzelf altijd afmelden.
+- Direct na de installatie koppel je je eerste telefoon en maak je het herstelblad zonder een
+  dag te wachten, in de sessie van de installatie zelf.
 
 ## [0.7.0] - 2026-12-08
 
