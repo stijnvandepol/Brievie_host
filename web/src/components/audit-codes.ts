@@ -64,6 +64,10 @@ export const WORKSPACE_CODES = [
   "document_restored",
   "document_purged",
   "retention_changed",
+  "post_grant_created",
+  "post_grant_changed",
+  "post_grant_ended",
+  "post_grant_suspended",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -182,6 +186,14 @@ function knownLabel(code: AuditCodeName): string {
       return t`Brief definitief verwijderd`;
     case "retention_changed":
       return t`Bewaren tot gewijzigd`;
+    case "post_grant_created":
+      return t`Toegang tot post gegeven`;
+    case "post_grant_changed":
+      return t`Toegang tot post gewijzigd`;
+    case "post_grant_ended":
+      return t`Toegang tot post beëindigd`;
+    case "post_grant_suspended":
+      return t`Toegang tot post gepauzeerd`;
   }
 }
 

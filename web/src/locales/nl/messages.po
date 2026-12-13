@@ -4953,6 +4953,22 @@ msgstr "Toegang die jij gaf"
 msgid "Toegang die jij kreeg"
 msgstr "Toegang die jij kreeg"
 
+#: src/components/audit-codes.ts
+msgid "Toegang tot post beëindigd"
+msgstr "Toegang tot post beëindigd"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gegeven"
+msgstr "Toegang tot post gegeven"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gepauzeerd"
+msgstr "Toegang tot post gepauzeerd"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gewijzigd"
+msgstr "Toegang tot post gewijzigd"
+
 #: src/routes/post-access.tsx
 msgid "Toegang van {name} opnieuw bevestigen"
 msgstr "Toegang van {name} opnieuw bevestigen"
