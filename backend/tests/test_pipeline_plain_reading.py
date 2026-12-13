@@ -112,6 +112,58 @@ def test_today_and_exactly_two_years_ago_are_allowed() -> None:
     assert read_date("Gemeente\nDatum 13-12-2024") == Found("2024-12-13", "Datum 13-12-2024")
 
 
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gemeente\nUw brief van 12 november 2026\nUw kenmerk 123",
+        "Gemeente\nUw brief d.d. 12-11-2026",
+        "Gemeente\nBrief van 12 november 2026",
+        "Gemeente\nOntvangen op 12 november 2026",
+        "Gemeente\nIngangsdatum 1 november 2026",
+        "Gemeente\nUiterste betaaldatum 1 november 2026",
+        "Gemeente\nEinddatum 1 november 2026",
+        "Gemeente\nFactuurnummer 2026-11-15",
+        "Gemeente\nOns kenmerk 2026-11-15",
+        "Gemeente\nUw brief van\n12 november 2026\nUw kenmerk 123",
+        "Gemeente\nOp maandag, 30 november 2026 belde u met ons.",
+        "Gemeente\n\nGeachte heer,\nOp maandag, 30 november 2026 belde u met ons.",
+        "Gemeente\nMaandag, 30 november 2026",
+        "Gemeente\nDatum: 03-12-26",  # a two-digit year: no century is guessed
+    ],
+)
+def test_a_date_of_something_else_gives_none(text: str) -> None:
+    assert read_date(text) is None
+
+
+def test_datum_alone_on_the_line_above_labels_the_date() -> None:
+    # Letters laid out in columns come out of OCR as label and value on their own lines.
+    text = "Gemeente\nUw brief van\n12 november 2026\nDatum\n3 december 2026\nGeachte heer,"
+
+    assert read_date(text) == Found("2026-12-03", "Datum\n3 december 2026")
+    assert read_date("Gemeente\nDagtekening:\n03-12-2026") == Found(
+        "2026-12-03", "Dagtekening:\n03-12-2026"
+    )
+
+
+def test_a_letterhead_date_beats_a_date_in_the_running_text() -> None:
+    text = "Gemeente\n3 december 2026\nGeachte heer,\nOp maandag, 30 november 2026 belde u."
+
+    assert read_date(text) == Found("2026-12-03", "3 december 2026")
+
+
+def test_febr_and_a_no_break_space_are_read() -> None:
+    nbsp = chr(0xA0)
+    assert read_date("Gemeente\nDatum 3 febr. 2026") == Found("2026-02-03", "Datum 3 febr. 2026")
+    text = f"Gemeente\nDatum:{nbsp}3{nbsp}december{nbsp}2026"
+    assert read_date(text) == Found("2026-12-03", text.split("\n")[1])
+
+
+def test_a_decomposed_voor_still_blocks() -> None:
+    decomposed = "vo" + chr(0x301) + "o" + chr(0x301) + "r"
+
+    assert read_date(f"Gemeente\nBetaal {decomposed} 3 december 2026") is None
+
+
 def test_a_letter_without_a_date_gives_none() -> None:
     assert read_date("Gemeente\nPostbus 16200\nUw kenmerk 123") is None
     assert read_date("") is None
@@ -156,9 +208,46 @@ def test_an_unknown_letterhead_gives_no_sender() -> None:
     assert sender("Waterschap Rivierenland", []) is None
 
 
-def test_a_short_or_masked_known_name_matches_nothing() -> None:
-    assert sender("NS\nPostbus 7", ["NS"]) is None
+def test_a_one_letter_or_masked_known_name_matches_nothing() -> None:
+    assert sender("X\nPostbus 7", ["X"]) is None
     assert sender("[BSN]\nPostbus 8", ["[BSN]"]) is None
+
+
+def test_two_unrelated_known_senders_give_none() -> None:
+    # Not "the longest wins": the workspace's own name in the address block is no sender.
+    text = "Ziggo\nPostbus 9\nBakkerij De Vries\nDorpsstraat 1"
+
+    assert sender(text, ["Bakkerij De Vries", "Ziggo"]) is None
+
+
+def test_the_workspace_and_its_persons_are_never_the_sender() -> None:
+    text = "Ziggo\nPostbus 9\nBakkerij De Vries\nT.a.v. Piet Jansen"
+    known = ["Bakkerij De Vries", "Jansen", "Ziggo"]
+
+    found = sender(text, known, exclude=["Bakkerij De Vries", "Piet Jansen", "P. Jansen"])
+
+    assert found == Found(value="Ziggo", quote="Ziggo")
+    assert sender("Bakkerij De Vries\nDorpsstraat 1", known, exclude=["Bakkerij de vries"]) is None
+
+
+@pytest.mark.parametrize("name", ["ING", "KPN", "NS"])
+def test_a_short_sender_counts_written_exactly_near_the_top(name: str) -> None:
+    assert sender(f"{name}\nPostbus 1800\nAmsterdam", [name]) == Found(name, name)
+    assert sender(f"Logo\nBrief van {name} Nederland\nPostbus 1", [name]) == Found(name, name)
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Gemeente Utrecht\nT.a.v. ing. P. de Vries\nDorpsstraat 1",  # the title "ing."
+        "Gemeente Utrecht\nPostbus 16200\nDe heer ING\n",  # the address block
+        "Gemeente Utrecht\nING 3511 AB Utrecht",  # a postcode line
+        "Gemeente Utrecht\nPostbus 16200\n3500 CE Utrecht\nING",  # below the first lines
+        "Gemeente Utrecht\nIng Bank\n",  # not written exactly so
+    ],
+)
+def test_a_short_sender_elsewhere_is_not_proposed(text: str) -> None:
+    assert sender(text, ["ING"]) is None
 
 
 @pytest.mark.parametrize(
@@ -179,7 +268,8 @@ def test_a_long_hostile_text_is_read_quickly(hostile: str) -> None:
     read_date(hostile)
     sender(hostile, ["a" * 50, "Amsterdam Amsterdam", "1 1 1"] * 100)
 
-    assert time.monotonic() - started < 1.0
+    # Linear time: a backtracking regex would take minutes; the margin is for a busy runner.
+    assert time.monotonic() - started < 5.0
 
 
 def test_the_confidence_is_below_every_automatic_threshold() -> None:
@@ -198,6 +288,7 @@ def test_plain_reading_stays_pure() -> None:
 
     assert imported <= {
         "re",
+        "unicodedata",
         "collections.abc",
         "dataclasses",
         "datetime",

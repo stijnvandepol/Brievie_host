@@ -4957,23 +4957,44 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   letter to check read "Binnengekomen om ..." in the iOS list and the review's letter date
   started as today. `apps.pipeline.plain_reading` (pure, like `apps.rules.engine`) now reads
   the sender and the letter date from the text, and `run_pipeline` stores them as ordinary
-  `Extraction` rows (provider `plain`, no model). The list's `proposed_sender` and
-  `proposed_letter_date` and the review's proposals already read those rows whatever the
-  provider, so no app change is needed. With a provider nothing changes.
-- **Only known senders.** A sender is proposed only when a sender a person (or the
-  autopilot) confirmed before on a live letter of this workspace has its words, whole and
-  ignoring case and accents, in the new letter's letterhead (`rules.engine.letterhead`). The
-  longest wins; a tie gives none. Guessing a name from an unknown first line would propose an
-  address, a department or a slogan as often as a sender; learning new senders is left for
-  later. The senders are read as the system, from letters with visibility `workspace` only: a
-  private letter's sender never counts, or proposing it on another member's letter would tell
-  that somebody got post from that sender.
-- **The letter date blocks rather than guesses.** A labelled date ("Datum", "Dagtekening",
-  "Amsterdam, ...") in the first 3000 characters, else the first date in the letterhead.
-  A date after today or older than two years, or with a word on its line that points
-  elsewhere (betalen, uiterlijk, vóór/voor, geboortedatum, vervaldatum, periode, t/m, tot,
-  geldig, a range dash) is passed over for the next one. Linear-time regexes in bounded
-  windows (40 characters before, 25 after, on the same line).
+  `Extraction` rows (provider `plain`, a stable value, no model). The list's
+  `proposed_sender` and `proposed_letter_date` and the review's proposals already read those
+  rows whatever the provider. With a provider nothing changes.
+- **Never "AI".** The summary has `proposed_from_text` (additive, default false): true when
+  the proposals it shows all come from plain reading. The web detail then heads them
+  "Gevonden in de tekst" / "Found in the text", not "Wat de AI las"; iOS can do the same
+  (or read `ProposalOut.provider == "plain"`).
+- **Only known senders, and only ones the scanner may see.** A sender is proposed only when
+  a sender confirmed before has its words, whole and ignoring case and accents, in the new
+  letter's letterhead (`rules.engine.letterhead`). The known senders are read **as the member
+  who scanned the letter**, through `visibility.visible_documents`: confirmed in the last two
+  years, live, and not private (also not a private letter that member reads). So an upload
+  cannot ask whether a letter hidden from its uploader exists (a yes/no oracle over other
+  members' post), and a private letter's sender never shows on a letter others read. A letter
+  without a scanner (scan folder) gets no sender proposal. Guessing a name from an unknown
+  first line would propose an address, a department or a slogan as often as a sender;
+  learning new senders is left for later.
+- **One sender or none.** Only when exactly one known sender matches, or the longest match
+  holds every other one as whole words ("Belastingdienst" in "Belastingdienst Toeslagen").
+  Two unrelated matches give none: the letterhead holds the reader's address block. A known
+  sender that is, or is part of, the workspace's name or a person's name or variant never
+  counts. A sender of at most three characters ("ING", "KPN", "NS") counts only written
+  exactly so, as a whole word, in the first three lines, on a line that is not the address
+  block (no "T.a.v."/"Dhr."/... opening, no postcode); "ing." (the title) is no ING.
+- **The letter date blocks rather than guesses.** A labelled date ("Datum", "Dagtekening")
+  in the first 3000 characters, on its line or with the label alone on the line above
+  (column layouts); else the first date in the letterhead, also after a place of one or two
+  capitalised words ("Amsterdam, ..."). An unlabelled date with a word before it on its line
+  or on the line above that points elsewhere is passed over: betalen, uiterlijk, uiterste,
+  vóór/voor, uw brief, brief van, d.d., ontvangen, ingang, afspraak, periode, t/m, tot,
+  vanaf, sinds, per, op, geldig, termijn, nummer/nr/kenmerk, a weekday, a compound ending in
+  -datum/-nummer/-kenmerk (Vervaldatum, Uiterste betaaldatum, Factuurnummer), or a range
+  dash. So are a date after today, older than two years, and a two-digit year ("03-12-26":
+  no century is guessed). Linear-time regexes in bounded windows (40 characters before, 25
+  after).
 - **Never automatic.** The confidence is 0.500: above 0, so the list and the review show it,
-  and below `AUTO_APPLY_FROM` and `PRESELECT_FROM`. The autopilot stays off without a provider,
-  as before. `mark_failed` still stores no proposals (a failure there comes from the AI step).
+  and below `AUTO_APPLY_FROM` and `PRESELECT_FROM`. The autopilot stays off without a
+  provider, as before. Rules never see a plain sender (`rules.facts` skips provider `plain`):
+  a rule's sender condition and every automatic rule action see only a confirmed sender or
+  the letterhead words, exactly as before. `mark_failed` still stores no proposals (a
+  follow-up: without a provider a failure comes from a non-AI step).
