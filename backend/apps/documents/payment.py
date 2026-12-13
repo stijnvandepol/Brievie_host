@@ -93,29 +93,46 @@ def names_pay_instruction(quote: str) -> bool:
     return bool(_PAY_INSTRUCTION.search(unicodedata.normalize("NFC", quote)))
 
 
+def _gap(start: int, end: int, other_start: int, other_end: int) -> int:
+    """The characters between two spans; 0 when they touch or overlap."""
+    if other_end <= start:
+        return start - other_end
+    if other_start >= end:
+        return other_start - end
+    return 0
+
+
 def pays_to(quote: str, iban: str) -> bool:
     """Whether `quote` says to pay to `iban` itself: a pay instruction within
-    `PAY_WINDOW` characters of where the quote prints it, and no other account in that
-    window. A long passage that holds the instruction somewhere and two accounts does not
-    count (review of PR #133, I2). Linear: one window per printed IBAN."""
+    `PAY_WINDOW` characters of where the quote prints it. With another account in the same
+    window the instruction counts for the account it stands nearest to ("betaal aan NL.. of
+    NL.." proposes the first; a tie proposes neither). A long passage that holds the
+    instruction somewhere far from the account does not count (review of PR #133, I2).
+    Linear: one window per printed IBAN, and only the neighbours that reach into it."""
     spans = iban_spans(quote)  # in order, not overlapping
     for index, (start, end, found) in enumerate(spans):
         if found != iban:
             continue
         low, high = max(0, start - PAY_WINDOW), end + PAY_WINDOW
         # Only the neighbours that reach into the window: a bounded few.
-        near = []
+        near: list[tuple[int, int]] = []
         before = index - 1
         while before >= 0 and spans[before][1] > low:
-            near.append(spans[before][2])
+            if spans[before][2] != iban:
+                near.append((spans[before][0], spans[before][1]))
             before -= 1
         after = index + 1
         while after < len(spans) and spans[after][0] < high:
-            near.append(spans[after][2])
+            if spans[after][2] != iban:
+                near.append((spans[after][0], spans[after][1]))
             after += 1
-        crowded = any(other != iban for other in near)
-        if not crowded and names_pay_instruction(quote[low:high]):
-            return True
+        for word in _PAY_INSTRUCTION.finditer(unicodedata.normalize("NFC", quote[low:high])):
+            own = _gap(start, end, low + word.start(), low + word.end())
+            if all(
+                own < _gap(other_start, other_end, low + word.start(), low + word.end())
+                for other_start, other_end in near
+            ):
+                return True
     return False
 
 

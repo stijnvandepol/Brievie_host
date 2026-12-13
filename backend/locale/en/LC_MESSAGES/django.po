@@ -3198,6 +3198,10 @@ msgid "Deze naam kunnen we niet opslaan."
 msgstr "We cannot save this name."
 
 #: apps/tasks/payment_details.py
+msgid "Deze gegevens kunnen we niet wissen."
+msgstr "We cannot clear these details."
+
+#: apps/tasks/payment_details.py
 msgid "Dit rekeningnummer klopt niet. Kijk het na in de brief."
 msgstr "This account number is not right. Check it in the letter."
 

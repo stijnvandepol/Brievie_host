@@ -244,6 +244,18 @@ def test_reading_is_linear_on_100_000_characters(text: str) -> None:
         ),
         # The instruction is too far away.
         ("NL86 INGB 0002 4455 88 " + "x" * 70 + " betaal", "NL86INGB0002445588", False),
+        # Two accounts in one window: the instruction counts for the one it stands nearest to.
+        ("Betaal aan NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88", NL, True),
+        (
+            "Betaal aan NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88",
+            "NL86INGB0002445588",
+            False,
+        ),
+        ("NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88 betaal", NL, False),
+        ("NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88 betaal", "NL86INGB0002445588", True),
+        # A tie proposes neither.
+        ("NL91 ABNA 0417 1643 00 betaal NL86 INGB 0002 4455 88", NL, False),
+        ("NL91 ABNA 0417 1643 00 betaal NL86 INGB 0002 4455 88", "NL86INGB0002445588", False),
         # The account is not in the quote.
         ("Maak het bedrag over op NL91 ABNA 0417 1643 00", "NL86INGB0002445588", False),
     ],
@@ -256,5 +268,5 @@ def test_pays_to_is_linear_on_long_input() -> None:
     text = "betaal NL91 ABNA 0417 1643 00 NL86 INGB 0002 4455 88 " * 2_000
     assert len(text) > 100_000
     started = time.perf_counter()
-    assert pays_to(text, NL) is False
+    assert pays_to(text, "NL86INGB0002445588") is False
     assert time.perf_counter() - started < 2.0

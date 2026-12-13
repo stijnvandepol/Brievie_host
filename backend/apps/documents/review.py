@@ -253,7 +253,10 @@ def _write_confirmation(
         # The autopilot never writes payment details (`confirm_automatically` refuses them).
         # Sealed after the insert: the task's id is in the IBAN's AAD.
         if user is not None and not task.payment.empty:
+            changed = payment_details.changes(made, task.payment)
             made.save(update_fields=payment_details.apply(made, task.payment))
+            if changed:
+                organise.record_payment_changed(document, user, changed)
     if user is not None:
         _set_visibility(document, data.visibility, user)
     # After the confirmed choices, now with the confirmed sender and type.
