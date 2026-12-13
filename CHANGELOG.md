@@ -10,9 +10,10 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 ### Toegevoegd
 
 - **Afzender en datum zonder AI.** Staat AI uit, dan stelt Brievie toch de afzender en de
-  datum van een brief voor: een afzender die je al eerder bij een brief hebt bevestigd en die
-  bovenaan de nieuwe brief staat, en de datum van de brief zelf (geen betaaltermijn of
-  geboortedatum). Je controleert ze zoals altijd; Brievie neemt er nooit zelf iets van over.
+  datum van een brief voor: een afzender die je al eerder bij een brief hebt bevestigd (niet
+  bij een privébrief) en die bovenaan de nieuwe brief staat, en de datum van de brief zelf
+  (geen betaaltermijn of geboortedatum). Je controleert ze zoals altijd; Brievie neemt er
+  nooit zelf iets van over.
 
 ## [0.7.0] - 2026-12-08
 

@@ -4965,8 +4965,9 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   ignoring case and accents, in the new letter's letterhead (`rules.engine.letterhead`). The
   longest wins; a tie gives none. Guessing a name from an unknown first line would propose an
   address, a department or a slogan as often as a sender; learning new senders is left for
-  later. The senders are read as the system, so a private letter's sender counts too: the
-  value is proposed only where the new letter's own letterhead already holds those words.
+  later. The senders are read as the system, from letters with visibility `workspace` only: a
+  private letter's sender never counts, or proposing it on another member's letter would tell
+  that somebody got post from that sender.
 - **The letter date blocks rather than guesses.** A labelled date ("Datum", "Dagtekening",
   "Amsterdam, ...") in the first 3000 characters, else the first date in the letterhead.
   A date after today or older than two years, or with a word on its line that points

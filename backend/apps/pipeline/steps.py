@@ -312,12 +312,17 @@ def extract(provider: LLMProvider, request: ExtractionRequest) -> ExtractionPayl
 
 
 def known_senders() -> list[str]:
-    """The senders of the workspace's confirmed letters, the most recently confirmed first
-    (at most `KNOWN_SENDERS_MAX`). Read as the system in the pipeline's workspace context:
-    a private letter's sender counts too, but plain reading proposes a name only when the
-    new letter's own letterhead holds it."""
+    """The senders of the workspace's confirmed letters that are not private, the most
+    recently confirmed first (at most `KNOWN_SENDERS_MAX`). Read as the system in the
+    pipeline's workspace context. A private letter's sender never counts: proposing it on
+    another member's letter would tell that somebody got post from that sender."""
     rows = (
-        Document.objects.filter(LIVE, kind=Document.Kind.LETTER, confirmed_at__isnull=False)
+        Document.objects.filter(
+            LIVE,
+            kind=Document.Kind.LETTER,
+            visibility=Document.Visibility.WORKSPACE,
+            confirmed_at__isnull=False,
+        )
         .exclude(sender="")
         .values("sender")
         .annotate(last=Max("confirmed_at"))

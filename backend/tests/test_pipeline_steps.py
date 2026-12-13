@@ -294,6 +294,17 @@ def test_ai_off_knows_only_senders_of_confirmed_letters_out_of_the_trash(
     assert state(ws_a, document) == ("needs_review", "", [])
 
 
+def test_ai_off_never_proposes_a_sender_known_only_from_a_private_letter(
+    ws_a: Workspace,
+) -> None:
+    confirmed_letter(ws_a, "Huisartsenpraktijk Jansen", visibility="restricted")
+    document = make_document(ws_a, text="Huisartsenpraktijk Jansen\nGeachte heer,")
+
+    run(ws_a, document, None)
+
+    assert state(ws_a, document) == ("needs_review", "", [])
+
+
 def test_with_a_provider_nothing_is_read_plainly(ws_a: Workspace) -> None:
     confirmed_letter(ws_a, "Belastingdienst")
     document = make_document(ws_a)
