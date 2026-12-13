@@ -5091,12 +5091,13 @@ step keeps its own cut.
 - **Second review of PR #133, minors.** A task made at review with payment data writes the same
   `task_payment_changed` line as an edit (fields only). `confirmTaskPayment` takes `clear` (names
   of details to take away; same rights and history line; 422 `validation_error` for an unknown
-  name or one also given a value). A pay instruction counts for one account only: per
-  instruction, over every account in the quote, the one it stands nearest to within 60
-  characters and more than 10 characters nearer than any other ("betaal aan NL1 of NL2"
-  proposes NL1); a tie or near tie proposes neither. Spans and matches share one NFC string.
-  Migration numbers `documents/0037` and `0038` clash with `feat/build-b3..b5` and
-  `feat/build-c4/c5`; the integration branch resolves them with merge migrations.
+  name or one also given a value). Two accounts printed close together stay refused
+  ("betaal aan NL1 of NL2" proposes neither; the person fills in the one meant): a "nearest
+  account wins" rule was tried and dropped, because the own account next to the payee's must
+  never be proposed. An account counts only with no other account within 60 characters of it
+  or of the pay instruction (one NFC-normalised string, so lengths agree). Migration numbers
+  `documents/0037` and `0038` clash with `feat/build-b3..b5` and `feat/build-c4/c5`; the
+  integration branch resolves them with merge migrations.
 - **Who may change them** (my reading of "the assignee or an editor who may work the task"): a task
   given to a member is changed by that member or a workspace admin (403 `forbidden` for the others);
   a task given to nobody by every member who may edit the letter, as for ticking it off or filling

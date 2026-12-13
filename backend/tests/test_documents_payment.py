@@ -244,43 +244,29 @@ def test_reading_is_linear_on_100_000_characters(text: str) -> None:
         ),
         # The instruction is too far away.
         ("NL86 INGB 0002 4455 88 " + "x" * 70 + " betaal", "NL86INGB0002445588", False),
-        # Two accounts in one window: the instruction counts for the one it stands nearest to.
-        ("Betaal aan NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88", NL, True),
+        # Two accounts close together: neither is proposed, whichever the word is nearer to.
+        ("Betaal aan NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88", NL, False),
         (
             "Betaal aan NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88",
             "NL86INGB0002445588",
             False,
         ),
-        ("NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88 betaal", NL, False),
-        ("NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88 betaal", "NL86INGB0002445588", True),
-        # A tie proposes neither.
-        ("NL91 ABNA 0417 1643 00 betaal NL86 INGB 0002 4455 88", NL, False),
-        ("NL91 ABNA 0417 1643 00 betaal NL86 INGB 0002 4455 88", "NL86INGB0002445588", False),
-        # Nearly a tie (within the margin) proposes neither.
-        ("NL91 ABNA 0417 1643 00 betaal     NL86 INGB 0002 4455 88", NL, False),
-        ("NL91 ABNA 0417 1643 00 betaal     NL86 INGB 0002 4455 88", "NL86INGB0002445588", False),
-        # Combining characters (NFC shortens the text): in NFC the second account is 10
-        # characters from the word, a near tie, so neither is proposed. On the raw string
-        # it would be 18 away and the first account would win.
+        # The other account is outside the account's own window but within the word's.
         (
-            "NL91 ABNA 0417 1643 00 betaal " + "e\u0301" * 8 + " NL86 INGB 0002 4455 88",
+            "NL91 ABNA 0417 1643 00   betaal" + " " * 54 + "NL86 INGB 0002 4455 88",
             NL,
             False,
         ),
         (
-            "NL91 ABNA 0417 1643 00 betaal " + "e\u0301" * 8 + " NL86 INGB 0002 4455 88",
+            "NL91 ABNA 0417 1643 00   betaal" + " " * 54 + "NL86 INGB 0002 4455 88",
             "NL86INGB0002445588",
             False,
         ),
-        # An account just outside the other one's window still counts as a rival.
+        # Combining characters (NFC shortens the text) do not move the other account out of
+        # reach: on the raw string it would be 80 characters away, in NFC it is 40.
         (
-            "NL91 ABNA 0417 1643 00   betaal" + " " * 54 + "NL86 INGB 0002 4455 88",
+            "NL91 ABNA 0417 1643 00 betaal " + "e\u0301" * 40 + " NL86 INGB 0002 4455 88",
             NL,
-            True,
-        ),
-        (
-            "NL91 ABNA 0417 1643 00   betaal" + " " * 54 + "NL86 INGB 0002 4455 88",
-            "NL86INGB0002445588",
             False,
         ),
         # The account is not in the quote.
@@ -295,5 +281,5 @@ def test_pays_to_is_linear_on_long_input() -> None:
     text = "betaal NL91 ABNA 0417 1643 00 NL86 INGB 0002 4455 88 " * 2_000
     assert len(text) > 100_000
     started = time.perf_counter()
-    assert pays_to(text, "NL86INGB0002445588") is False
+    assert pays_to(text, NL) is False
     assert time.perf_counter() - started < 2.0

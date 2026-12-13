@@ -576,7 +576,8 @@ def test_klopt_can_clear_everything_and_replace_in_one_go(
     (gone,) = _tasks(ws_a)
     assert (gone.payee_name, gone.payment_reference, gone.iban_digest) == ("", "", "")
     assert gone.iban_sealed is None
-    assert _events(ws_a)[-1].note == "payee_name,iban"
+    # Only what the task still held changed in the last call: the other two were gone.
+    assert [e.note for e in _events(ws_a)][-2:] == ["payee_name,iban,payment_reference", "iban"]
 
 
 @pytest.mark.parametrize(
