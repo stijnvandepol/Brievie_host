@@ -6028,3 +6028,87 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
   screen follows `redirect` after sign-in, also after the second step, only when `safeRedirect`
   (`web/src/safe-redirect.ts`) accepts it: one leading `/`, no `//`, no `\`, no control characters,
   no scheme; anything else is the start page (no open redirect).
+
+## 2026-12: The private route only from home and VPN source addresses (security audit, finding 1)
+
+- **Private is decided by the source address, not by the absence of proxy headers.** Before,
+  `@direct` in `deploy/Caddyfile` was every source that is not a trusted proxy, so a router
+  port-forward, a VPS or a NAS in a DMZ put internet visitors on the private route (password-only
+  web sign-in, pairing). Now `@outside` (every source that is not a trusted proxy) sets the
+  public route first, with via `outside`, and `@direct` sets private only for a source in
+  `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10` that is not a
+  trusted proxy. The later public matches (`@local`, a proxy's headers, the public name, a
+  trusted proxy, Cloudflare's headers) win over both as before.
+- **Tailscale's IPv4 range only for the VPN name** (security review of PR #142). `100.64.0.0/10`
+  is also the CGNAT range of ISPs. `@vpn` makes it private only for a request whose Host is
+  `BRIEVIE_VPN_HOSTNAME` (entry derives `BRIEVIE_VPN_HOST_MATCH`, a name that resolves nowhere
+  while unset or empty, as for the public name), from a source that is not a trusted proxy.
+  Django does the same (`VPN_NETWORKS`, `settings.BRIEVIE_VPN_HOSTNAME`). The existing setting
+  is the switch, so no new variable; SELFHOST already told Tailscale users to set it, and the
+  CHANGELOG says so before the update. Tailscale's IPv6 range is in `fc00::/7`.
+- **The ranges are written out, not Caddy's `private_ranges`.** That shorthand holds loopback and
+  lacks link-local; its meaning is Caddy's to change. Loopback is not home: a process on the
+  server's side is public (`@local`, review of PR #74).
+- **Django checks the peer again** (`apps.access.route.HOME_NETWORKS`, `from_home_network`):
+  `private` from a peer outside the same lists, or without a peer, is public. Explicit networks,
+  never `ipaddress.is_private` (it counts documentation ranges such as `203.0.113.0/24` as
+  private). `tests/test_deploy_caddyfile.py` keeps the lists equal, and `routes-check.sh caddy`
+  asserts them in Caddy's own adapted config.
+- **Not done: a configurable home range (`BRIEVIE_HOME_NETWORKS`).** It would have to reach
+  Caddy through `deploy/brievie/env/caddy` and the compose file, and Django through
+  `settings.py`, with a check that refuses wide ranges (as E003 does for
+  `BRIEVIE_TRUSTED_PROXIES`). A home network or VPN on public addresses (a public IPv6 prefix)
+  gets the public route, which fails closed. Open for the owner.
+- **Docker's own gateway is not home unless the owner says so** (owner decision, option (a) of the
+  review of PR #142): `BRIEVIE_TRUST_DOCKER_GATEWAY`, default `false`, an api setting
+  (`env/api`), written up in `.env.example`, SELFHOST and CHANGELOG. The compose file
+  (`deploy/brievie/docker-compose.yml`) has no line for it, on purpose (SELFHOST shows it byte
+  for byte): the owner adds `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` by hand. Where Docker hides
+  the visitor (Docker Desktop, rootless Docker, the userland proxy for a connection from the host
+  itself, IPv6 to an IPv4-only network) every visitor shows the gateway of the container's
+  network, an address on the home list, so a visitor from a forwarded port would be home.
+  - `entry` reads the gateways once from `/proc/net/route` and `/proc/net/ipv6_route` (the
+    default gateway, the next hop of every route, and the first address of every network the
+    container is on, any range) and writes the same list as `BRIEVIE_DOCKER_GATEWAYS` for Caddy
+    and the api (`apps.access.gateways`, pure). Caddy leaves it out of `@direct` and `@vpn` in the
+    same `not remote_ip` as the trusted proxies (so the gateway falls to `@outside`: public); the
+    api rechecks the peer against the same list (`route.is_public_route`). Both ways, only the
+    gateway is excluded, never the rest of the home list.
+  - Trusted (`true`): `entry` writes a range that matches no home address (`127.0.0.1/32`) for
+    Caddy and an empty list for the api; the gateway is home exactly as before.
+  - Fail closed: if the route table cannot be read, the list is every address (`0.0.0.0/0 ::/0`),
+    so nothing is home, with one log line (an errno name, no address), until `/proc/net` can be
+    read or the owner trusts the gateway. That list is never called "the gateway" (the warning
+    below needs a real gateway).
+  - Default is a behaviour change for Docker Desktop and rootless Docker (CHANGELOG): pairing at
+    home needs the switch. On Linux Docker (a NAS, a server) a forwarded IPv4 port keeps the
+    visitor's address and nothing changes.
+  - Hidden-visitor ranges (review of the first change): a hidden visitor can also show an address
+    that is no gateway of the container's own networks, so `entry` adds two default ranges to
+    the same list (Caddy and the api, `gateways.HIDDEN_VISITOR_RANGES`): `192.168.65.0/24`, the
+    network of Docker Desktop's VM (its gateway is `192.168.65.1`), and `10.0.2.0/24`, the
+    default network of slirp4netns, which rootless Docker uses (its gateway is `10.0.2.2`). Both
+    are the defaults documented by Docker Desktop and by the slirp4netns README; they were
+    not measured on a machine here (no Docker Desktop or rootless host). rootlesskit's other
+    port driver and pasta take the container's own gateway or the host address and need no entry.
+    A home LAN that really uses one of these ranges must set the switch. Not a guarantee: another
+    hidden address is still home; the switch is the owner's statement either way.
+  - The status page cannot be opened in exactly the case it warns about (the web is closed on
+    the public route), so `docker_gateway_only` is also a log line at WARNING, at most once an
+    hour per process, when a request from the gateway is seen with the switch off. It names the
+    switch and the condition "only if no port on this machine is forwarded from the internet",
+    and holds no address. While the switch is on nothing is noted.
+  - Warning: `docker_gateway_only` (level warning, the page "Van buiten bereikbaar") while the
+    switch is off, a request came from a gateway, and no request came from any other real
+    address (`observed` kinds `docker_gateway_peer` and `other_peer`; a kind and a time, no
+    address, in the same cache as the other kinds, seven days). Because the web is closed on the
+    public route, the 403 page the gateway's visitor gets (HTML only, never the JSON) also names
+    the switch. Nothing new is logged.
+  - CI: the runner reaches `https://localhost` through the gateway, so the override's default,
+    the file the move jobs derive and the one-stack job trust it; one one-stack step turns it off
+    and asserts the public route (`routes-check.sh gateway`: Caddy and the api hold the same list,
+    pairing answers `pair_at_home`). No sibling container.
+  - Not done: a configurable `BRIEVIE_HOME_NETWORKS`, and a status line for the fail-closed case
+    (the one log line says it).
+- **No settings-page warning yet** for an `outside` request (the audit's suggestion): it needs a
+  sentence in `web/`. A follow-up.
