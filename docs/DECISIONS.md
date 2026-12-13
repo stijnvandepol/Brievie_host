@@ -5089,14 +5089,14 @@ step keeps its own cut.
   closed list is for administration (members, devices, settings, exports), and a payment detail is
   letter content like a task's date (`task_deadline_set` is history only too).
 - **Second review of PR #133, minors.** A task made at review with payment data writes the same
-  `task_payment_changed` line as an edit (fields only). `confirmTaskPayment` takes `clear`
-  (names of details to take away; same rights, same history line, 422 `validation_error` for an
-  unknown name or one also given a value). With two accounts in one 60-character window, a pay
-  instruction counts for the account it stands nearest to ("betaal aan NL1 of NL2" proposes NL1;
-  a tie or a gap within 10 characters, or an instruction nearer the other account, proposes neither; spans and matches share one NFC-normalised string); an account with another
-  one nearer to the instruction is still never proposed. Migration numbers: `documents/0037` and
-  `0038` clash with the same numbers on `feat/build-b3..b5` and `feat/build-c4/c5`; the
-  integration branch resolves them with merge migrations.
+  `task_payment_changed` line as an edit (fields only). `confirmTaskPayment` takes `clear` (names
+  of details to take away; same rights and history line; 422 `validation_error` for an unknown
+  name or one also given a value). A pay instruction counts for one account only: per
+  instruction, over every account in the quote, the one it stands nearest to within 60
+  characters and more than 10 characters nearer than any other ("betaal aan NL1 of NL2"
+  proposes NL1); a tie or near tie proposes neither. Spans and matches share one NFC string.
+  Migration numbers `documents/0037` and `0038` clash with `feat/build-b3..b5` and
+  `feat/build-c4/c5`; the integration branch resolves them with merge migrations.
 - **Who may change them** (my reading of "the assignee or an editor who may work the task"): a task
   given to a member is changed by that member or a workspace admin (403 `forbidden` for the others);
   a task given to nobody by every member who may edit the letter, as for ticking it off or filling

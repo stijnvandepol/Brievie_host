@@ -6,6 +6,7 @@ betalingskenmerk is never cut). Every pattern here has bounded quantifiers and n
 nested: linear in the text.
 """
 
+import bisect
 import re
 import unicodedata
 from decimal import Decimal
@@ -103,44 +104,54 @@ def _gap(start: int, end: int, other_start: int, other_end: int) -> int:
     return 0
 
 
+def _instruction_winner(
+    spans: list[tuple[int, int, str]], starts: list[int], word: re.Match[str]
+) -> str:
+    """The account a pay instruction is for: the one it stands nearest to within
+    `PAY_WINDOW`, and more than `NEAR_MARGIN` characters nearer than every other account
+    in the quote; "" otherwise (fail closed). Only spans that can still matter are looked
+    at (a gap of at most `PAY_WINDOW + NEAR_MARGIN`): a bounded few, since printed IBANs
+    do not overlap."""
+    limit = PAY_WINDOW + NEAR_MARGIN
+    first = bisect.bisect_right(starts, word.start())
+    best: dict[str, int] = {}
+    index = first - 1
+    while index >= 0 and word.start() - spans[index][1] <= limit:
+        gap = _gap(spans[index][0], spans[index][1], word.start(), word.end())
+        best[spans[index][2]] = min(gap, best.get(spans[index][2], gap))
+        index -= 1
+    index = first
+    while index < len(spans) and spans[index][0] - word.end() <= limit:
+        gap = _gap(spans[index][0], spans[index][1], word.start(), word.end())
+        best[spans[index][2]] = min(gap, best.get(spans[index][2], gap))
+        index += 1
+    ranked = sorted((gap, account) for account, gap in best.items())
+    if not ranked or ranked[0][0] > PAY_WINDOW:
+        return ""
+    if len(ranked) > 1 and ranked[1][0] - ranked[0][0] <= NEAR_MARGIN:
+        return ""
+    return ranked[0][1]
+
+
 def pays_to(quote: str, iban: str) -> bool:
     """Whether `quote` says to pay to `iban` itself: a pay instruction within
-    `PAY_WINDOW` characters of where the quote prints it. With another account in the same
-    window the instruction counts for the account it stands nearest to ("betaal aan NL.. of
-    NL.." proposes the first; a tie, or a gap within `NEAR_MARGIN` characters, proposes
-    neither). A long passage that holds the instruction somewhere far from the account
-    does not count (review of PR #133, I2).
-    Linear: one window per printed IBAN, and only the neighbours that reach into it."""
+    `PAY_WINDOW` characters of where the quote prints it, and clearly nearer to it than to
+    every other account in the quote ("betaal aan NL.. of NL.." proposes the first; a tie,
+    or a gap within `NEAR_MARGIN` characters, proposes neither). Decided per instruction
+    over all printed accounts at once. A long passage that holds the instruction somewhere
+    far from the account does not count (review of PR #133, I2).
+    Linear: one pass over the instructions, each looking at a bounded few accounts."""
     # One coordinate system: the spans and the instruction matches are both taken from the
     # NFC form (normalising can change the length).
     quote = unicodedata.normalize("NFC", quote)
     spans = iban_spans(quote)  # in order, not overlapping
-    for index, (start, end, found) in enumerate(spans):
-        if found != iban:
-            continue
-        low, high = max(0, start - PAY_WINDOW), end + PAY_WINDOW
-        # Only the neighbours that reach into the window: a bounded few.
-        near: list[tuple[int, int]] = []
-        before = index - 1
-        while before >= 0 and spans[before][1] > low:
-            if spans[before][2] != iban:
-                near.append((spans[before][0], spans[before][1]))
-            before -= 1
-        after = index + 1
-        while after < len(spans) and spans[after][0] < high:
-            if spans[after][2] != iban:
-                near.append((spans[after][0], spans[after][1]))
-            after += 1
-        for word in _PAY_INSTRUCTION.finditer(quote, low, high):
-            own = _gap(start, end, word.start(), word.end())
-            # Fail closed: an instruction that is not clearly nearer (by `NEAR_MARGIN`
-            # characters) proposes neither account.
-            if all(
-                own + NEAR_MARGIN < _gap(other_start, other_end, word.start(), word.end())
-                for other_start, other_end in near
-            ):
-                return True
-    return False
+    if not any(found == iban for _start, _end, found in spans):
+        return False
+    starts = [start for start, _end, _found in spans]
+    return any(
+        _instruction_winner(spans, starts, word) == iban
+        for word in _PAY_INSTRUCTION.finditer(quote)
+    )
 
 
 def collected_by_direct_debit(text: str) -> bool:
