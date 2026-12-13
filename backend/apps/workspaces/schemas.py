@@ -23,6 +23,14 @@ class WorkspaceOut(Schema):
         return cls(id=workspace.id, name=workspace.name, kind=workspace.kind, role=membership.role)
 
 
+class WorkspaceIn(InputSchema):
+    """A new workspace (`createWorkspace`): its name and kind (`home` Thuis, `business`
+    Organisatie), whose values it starts with."""
+
+    name: str = Field(min_length=1, max_length=150)
+    kind: Literal["home", "business"]
+
+
 class MemberOut(Schema):
     user_id: UUID
     name: str

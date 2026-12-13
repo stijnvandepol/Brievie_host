@@ -478,6 +478,10 @@ function AccountMenu({
                 <Icon name="globe" />
                 {t`Van buiten bereikbaar`}
               </Link>
+              <Link to="/server/nieuwe-werkruimte" className="menu-item">
+                <Icon name="add" />
+                {t`Nieuwe werkruimte`}
+              </Link>
             </>
           ) : null}
           <Button className="menu-item" onPress={onLogout}>
