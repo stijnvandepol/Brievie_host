@@ -654,17 +654,18 @@ def test_the_build_images_and_pnpm_are_pinned_by_digest_or_checksum() -> None:
     """Audit security: the uv image is pinned by digest like every other image, and pnpm is
     fetched as a tarball whose sha256 the build checks (an `npm install pnpm@x` trusts the
     registry's answer at build time)."""
-    uv = re.search(r"^COPY --from=(ghcr\.io/astral-sh/uv:\S+) ", BACKEND_DOCKERFILE, re.M)
+    text = "\n".join(instructions(BACKEND_DOCKERFILE))
+    uv = re.search(r"^COPY --from=(ghcr\.io/astral-sh/uv:\S+) ", text, re.M)
     assert uv is not None
     assert re.fullmatch(r"ghcr\.io/astral-sh/uv:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", uv[1])
     assert re.search(
         r"^ADD --checksum=sha256:[0-9a-f]{64} https://registry\.npmjs\.org/pnpm/-/pnpm-"
         r"(\d+\.\d+\.\d+)\.tgz /tmp/pnpm\.tgz$",
-        BACKEND_DOCKERFILE,
+        text,
         re.M,
     )
-    assert "npm install --global pnpm@" not in BACKEND_DOCKERFILE
-    assert "npm install --global /tmp/pnpm.tgz" in BACKEND_DOCKERFILE
+    assert "npm install --global pnpm@" not in text
+    assert "npm install --global /tmp/pnpm.tgz" in text
 
 
 def test_the_pnpm_in_the_dockerfile_is_the_one_of_web_package_json() -> None:

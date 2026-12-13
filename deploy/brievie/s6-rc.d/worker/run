@@ -1,6 +1,8 @@
 #!/bin/sh -e
 # The worker: Procrastinate's queue `pipeline` (letters on arrival). It asks the parser for
 # every page of a stranger's file. umask 0007: the documents tree is the group `data`'s.
+# --delete-jobs successful: a finished job row goes (the periodic jobs would add ~800k rows a
+# year); a failed one stays for diagnosis.
 umask 0007
 cd /app
-exec /app/deploy/brievie/run-as worker /bin/sh -c 'python manage.py check_master_key && exec python manage.py procrastinate worker --queues pipeline'
+exec /app/deploy/brievie/run-as worker /bin/sh -c 'python manage.py check_master_key && exec python manage.py procrastinate worker --queues pipeline --delete-jobs successful'

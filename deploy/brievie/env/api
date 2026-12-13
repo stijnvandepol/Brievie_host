@@ -1,5 +1,7 @@
 # The variables api gets from the container's environment (spec S 3.5); nothing else.
 # Fixed values (the image's, the key files, strict secret files) come from entry.py.
+# DEBUG is not on the list on purpose: a server never runs with Django's debug pages, so the
+# container's DEBUG reaches nobody (audit security 7); the setting's default is off.
 ALLOWED_HOSTS
 BRIEVIE_AI_AUTOPILOT_ALLOWED
 BRIEVIE_BACKUP_DIR_HOST
@@ -23,5 +25,4 @@ BRIEVIE_TRUSTED_PROXIES_WIDE
 BRIEVIE_VPN_HOSTNAME
 CSRF_COOKIE_SECURE
 CSRF_TRUSTED_ORIGINS
-DEBUG
 SESSION_COOKIE_SECURE

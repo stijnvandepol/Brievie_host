@@ -737,17 +737,25 @@ real hardware, an update with a remote destination, and two releases in a row ov
 
 ## 22. A container that is slow or seems stuck
 
-- **"starting" for a long time.** The health check allows ten minutes of starting before it
-  says "unhealthy", and says "healthy" at once when Brievie is ready. A first start, or an update
-  with the emergency back-up of a large archive on a NAS disk, takes minutes. Read
-  `docker compose logs brievie`: it says what the container does.
+- **"starting" for a long time.** The health check says "starting" for the first ten minutes
+  and "healthy" when Brievie is ready: the api answers and PostgreSQL, Caddy, the worker, the
+  keeper and intake all run (a service that is down or keeps restarting makes it "unhealthy").
+  A first start, or an update with the emergency back-up of a large archive on a NAS disk,
+  takes minutes. While the check, the back-up or the migrations still work, the container
+  stays out of "unhealthy" after those ten minutes too (up to six hours), so that a tool that
+  restarts unhealthy containers does not kill an update halfway; it then says "healthy" before
+  Brievie answers, so judge by the log. When nothing works on the start any more (a failed
+  migration) it is "unhealthy" again. Read `docker compose logs brievie`: it says what the
+  container does.
 - **"unhealthy", nothing answers.** A refusal (section 21): the log has the reason as one Dutch
   sentence, the container is idle and changes nothing. Fix the cause or put the old version back.
-- **`docker compose stop` takes a minute and more.** On purpose: the worker finishes its job,
-  the keeper its back-up, and PostgreSQL gets a clean (fast) shutdown, which writes a checkpoint
-  on a slow disk. The file says `stop_grace_period: 100s`; keep that line. A stop that Docker
-  cuts short is a crash for PostgreSQL: the next start recovers, and no committed letter is
-  lost.
+- **`docker compose stop` takes a minute and more.** On purpose: the worker and the keeper
+  get 60 seconds to finish their job, and PostgreSQL gets a clean (fast) shutdown, which writes
+  a checkpoint on a slow disk. A job that is still busy after 60 seconds is cut off, a long
+  back-up too: the next start picks it up again, but the back-up starts over (restic keeps
+  what it already uploaded). The file says `stop_grace_period: 100s`; keep that line. A stop
+  that Docker cuts short is a crash for PostgreSQL: the next start recovers, and no committed
+  letter is lost.
 - **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
   shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 
@@ -806,7 +814,7 @@ An installation of 0.6.0 moves to this file in section 24a. The nine-service fil
 name: brievie
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.6.0
+    image: ghcr.io/stijnvandepol/brievie:0.7.0
     restart: unless-stopped
     stop_grace_period: 100s
     environment:
@@ -1534,7 +1542,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_PUBLISH_POSTGRES` | publish PostgreSQL on 127.0.0.1 (development) | off | | | | |
 | `DATABASE_URL`, `DATABASE_OWNER_URL` | development only: host-side URLs for `make test` / `make migrate` | made | | | | |
 | `SECRET_KEY` | Django secret, at least 50 characters | made | | | | |
-| `DEBUG` | never true on a server | `false` | | | | |
+| `DEBUG` | development only (`make dev`): the one-container image never passes it on, a server never runs with debug pages | `false` | | | | |
 | `CSRF_TRUSTED_ORIGINS` | extra https origins; normally not needed | empty | | | | |
 | `BRIEVIE_HTTP_PORT` | a leftover of the old forms in `deploy/.env.example`: the compose file publishes no http port | `80` | | | | |
 | `BRIEVIE_HTTPS_PORT` | host port for https; part of the home address; the same number as the left of `ports` | `8443` | | | | |
