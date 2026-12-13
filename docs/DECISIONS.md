@@ -4950,3 +4950,29 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
+
+## 2026-12-13: Plain reading without AI (sender and letter date)
+
+- **Why.** With AI `off` (or no provider) the pipeline stored no proposals at all, so every
+  letter to check read "Binnengekomen om ..." in the iOS list and the review's letter date
+  started as today. `apps.pipeline.plain_reading` (pure, like `apps.rules.engine`) now reads
+  the sender and the letter date from the text, and `run_pipeline` stores them as ordinary
+  `Extraction` rows (provider `plain`, no model). The list's `proposed_sender` and
+  `proposed_letter_date` and the review's proposals already read those rows whatever the
+  provider, so no app change is needed. With a provider nothing changes.
+- **Only known senders.** A sender is proposed only when a sender a person (or the
+  autopilot) confirmed before on a live letter of this workspace has its words, whole and
+  ignoring case and accents, in the new letter's letterhead (`rules.engine.letterhead`). The
+  longest wins; a tie gives none. Guessing a name from an unknown first line would propose an
+  address, a department or a slogan as often as a sender; learning new senders is left for
+  later. The senders are read as the system, so a private letter's sender counts too: the
+  value is proposed only where the new letter's own letterhead already holds those words.
+- **The letter date blocks rather than guesses.** A labelled date ("Datum", "Dagtekening",
+  "Amsterdam, ...") in the first 3000 characters, else the first date in the letterhead.
+  A date after today or older than two years, or with a word on its line that points
+  elsewhere (betalen, uiterlijk, vóór/voor, geboortedatum, vervaldatum, periode, t/m, tot,
+  geldig, a range dash) is passed over for the next one. Linear-time regexes in bounded
+  windows (40 characters before, 25 after, on the same line).
+- **Never automatic.** The confidence is 0.500: above 0, so the list and the review show it,
+  and below `AUTO_APPLY_FROM` and `PRESELECT_FROM`. The autopilot stays off without a provider,
+  as before. `mark_failed` still stores no proposals (a failure there comes from the AI step).

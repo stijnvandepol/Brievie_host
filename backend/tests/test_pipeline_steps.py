@@ -10,6 +10,7 @@ from django.db import connection
 from django.utils import timezone
 
 from apps.documents import organise, suggestions
+from apps.documents import services as document_services
 from apps.documents.models import Document, DocumentSuggestion, Extraction
 from apps.labels.models import Label
 from apps.people.models import Person
@@ -239,12 +240,68 @@ def test_document_confirmed_during_the_ai_call_is_left_alone(ws_a: Workspace) ->
     assert state(ws_a, document) == ("done", "", [])
 
 
-def test_ai_off_gives_needs_review_without_proposals(ws_a: Workspace) -> None:
+def confirmed_letter(workspace: Workspace, sender: str, **fields: object) -> Document:
+    """A letter a person confirmed earlier, from `sender`."""
+    return make_document(
+        workspace,
+        text=f"Een eerdere brief van {sender}.",
+        status="done",
+        sender=sender,
+        confirmed_at=timezone.now(),
+        **fields,
+    )
+
+
+def test_ai_off_proposes_a_known_sender_and_the_letter_date(ws_a: Workspace) -> None:
+    confirmed_letter(ws_a, "Belastingdienst")
     document = make_document(ws_a)
 
     run(ws_a, document, None)
 
+    status, _, proposals = state(ws_a, document)
+    assert status == "needs_review"
+    assert {
+        (p.field, p.group, p.value, p.quote, p.confidence, p.provider, p.model) for p in proposals
+    } == {
+        ("sender", 0, "Belastingdienst", "Belastingdienst", Decimal("0.500"), "plain", ""),
+        ("letter_date", 0, "2026-11-03", "Datum 3 november 2026", Decimal("0.500"), "plain", ""),
+    }
+    # The list and the review show them as the letter's proposals.
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        shown = document_services._headline_proposals(Document.objects.get(id=document.id))
+    assert shown == {"sender": "Belastingdienst", "letter_date": "2026-11-03"}
+
+
+def test_ai_off_without_a_date_or_known_sender_stores_no_proposals(ws_a: Workspace) -> None:
+    confirmed_letter(ws_a, "Belastingdienst")
+    document = make_document(ws_a, text="Waterschap Rivierenland\nGeachte heer,\nU kreeg post.")
+
+    run(ws_a, document, None)
+
     assert state(ws_a, document) == ("needs_review", "", [])
+
+
+def test_ai_off_knows_only_senders_of_confirmed_letters_out_of_the_trash(
+    ws_a: Workspace, ws_b: Workspace
+) -> None:
+    make_document(ws_a, text="Nog te controleren.", status="needs_review", sender="Ziggo")
+    confirmed_letter(ws_a, "KPN", trashed_at=timezone.now())
+    confirmed_letter(ws_b, "Eneco")
+    document = make_document(ws_a, text="Ziggo\nKPN\nEneco\nGeachte heer,")
+
+    run(ws_a, document, None)
+
+    assert state(ws_a, document) == ("needs_review", "", [])
+
+
+def test_with_a_provider_nothing_is_read_plainly(ws_a: Workspace) -> None:
+    confirmed_letter(ws_a, "Belastingdienst")
+    document = make_document(ws_a)
+
+    run(ws_a, document, FakeProvider(answer()))
+
+    _, _, proposals = state(ws_a, document)
+    assert {p.provider for p in proposals} == {"fake"}
 
 
 def test_provider_gets_masked_text_even_when_storage_was_not(ws_a: Workspace) -> None:
