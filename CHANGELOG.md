@@ -7,6 +7,29 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Voor je bijwerkt
+
+- **Een serverbeheerder heeft nu altijd tweestapsverificatie nodig.** Met alleen het wachtwoord
+  van een serverbeheerder kon iemand het herstelblad downloaden, en daarop staat de
+  hoofdsleutel. Na de update heeft elke serverbeheerder zonder tweestapsverificatie **14 dagen**
+  om het aan te zetten (**Account, Beveiliging**). In die dagen zie je een melding met de laatste
+  dag en een balk op elke pagina, en kun je na het inloggen alleen tweestapsverificatie aanzetten
+  of uitloggen. Daarna gaat inloggen meteen naar het aanzetten, en werken je gekoppelde telefoons
+  pas weer als het aan staat. Zet het dus nu aan. Uitleg: docs/SELFHOST.md, sectie 18.
+
+### Beveiliging
+
+- Het herstelblad krijg je alleen met tweestapsverificatie, en na inloggen met de code. Zonder
+  tweestapsverificatie legt de pagina uit wat je eerst moet doen.
+- Bij de eerste installatie zet je tweestapsverificatie aan als stap van het instellen.
+- Wie serverbeheerder wordt (`brievie-manage set_server_admin`) krijgt 14 dagen en een melding
+  met de laatste dag. Wist een andere beheerder je tweestapsverificatie, dan krijg je opnieuw 14
+  dagen.
+- Een serverbeheerder kan zijn eigen tweestapsverificatie niet uitzetten, alleen naar een nieuwe
+  telefoon zetten. Een resetlink maken of de tweestapsverificatie van een ander wissen kan een
+  serverbeheerder alleen met zijn eigen tweestapsverificatie.
+- `BRIEVIE_REQUIRE_SECOND_FACTOR: "none"` geldt niet meer voor serverbeheerders.
+
 ## [0.7.0] - 2026-12-08
 
 Brievie in één container: PostgreSQL zit nu in het Brievie-image, naast de rest. Je installeert

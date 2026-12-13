@@ -4950,3 +4950,37 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
+
+## 2026-12: a server admin needs a second factor (security audit finding 2)
+
+- **Always, not a setting.** `BRIEVIE_ADMINS_NEED_SECOND_FACTOR` is a constant in
+  `settings.py` that nothing in the environment reads (as `BRIEVIE_SECOND_FACTOR_AVAILABLE`):
+  `BRIEVIE_REQUIRE_SECOND_FACTOR=none` no longer exempts server admins. The test suite switches
+  it off for the tests written before the rule (`tests/conftest.py`); the rule's own tests
+  (`tests/test_accounts_admin_second_factor.py`) and `test_backup_sheet_api.py` switch it on or
+  do not depend on it. A test-only switch was chosen over giving every test admin a factor:
+  about 70 tests sign admins in by password, and the rule's behaviour is covered in one place.
+- **Grace from the later of two moments, 14 days.** `AdminFactorRuleStart` (one row, written by
+  migration 0019, as `TokenExpiryStart`) and `User.server_admin_since` (set on the grant by
+  `account_state._set_flag`, at setup, and again when another admin clears the factor). Not
+  `second_factor_required_since`: that one is never cleared by design, and the owner wants a
+  restart when an admin clears an admin's factor. When `BRIEVIE_REQUIRE_SECOND_FACTOR` also asks,
+  the earlier end wins. Clearing on the command line (`clear_second_factor`) gives no new days:
+  the next sign-in sets the factor up (the locked-out admin's way back stays as it was).
+- **During the grace a session can only set the factor up.** `SessionAuth` refuses every
+  operation outside `SETUP_ONLY_OPERATIONS` with 403 `second_factor_setup_required` (never 401,
+  which the web reads as signed out) for a server admin without a confirmed factor whose session
+  passed no second step (an SSO session did). Notices, the language and signing out stay open.
+  Device tokens of the admin keep working until the grace ends (`must_set_up_first`), and a new
+  phone cannot be paired in the meantime.
+- **The first admin gets no grace**: `begin_sign_in` with `via=setup` answers the pending step
+  `setup`, which the setup page already showed.
+- **`createRecoverySheet`** answers 403 `second_factor_required` without a confirmed factor,
+  first and always (not behind the test switch), and refuses a session that did not pass the
+  code. `createPasswordReset` and `clearUserSecondFactor` refuse a server-admin actor without a
+  factor (`check_admin_power`, under the rule). Removing one's own last factor as a server admin
+  stays the existing 409 `second_factor_required` of `remove_factor`.
+- **No new audit code**: the grant (`server_admin_granted`) and the clear
+  (`second_factor_cleared`) already record what starts a grace; the reminder is the existing
+  notice `second_factor_required` with the day.
+

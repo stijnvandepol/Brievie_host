@@ -62,7 +62,9 @@ of four characters, the fingerprint of the server's certificate authority, where
 back-ups go, and the steps of a restore. With a separate back-up password (section 5)
 it also shows that second secret.
 
-A server admin makes it in the web interface: **Account, Herstelblad**. Print it, or
+A server admin makes it in the web interface: **Account, Herstelblad**. It needs two-step
+verification on the admin's own account and a sign-in with the code (section 18): a password
+alone never gets the master key. Print it, or
 keep it where this machine is not: a password manager, a safe, a relative. Then remove
 the file you downloaded: the master key is on it. You can make a new sheet whenever you
 need it.
@@ -523,6 +525,17 @@ Passwords app on an iPhone). Setting it up gives ten recovery codes, shown once:
 on paper or in a password manager. Paired phones keep working; pairing a new phone then
 needs a sign-in with the code.
 
+- **A server admin always needs it**, whatever the lines below say: a server admin's password
+  alone must never reach the master key (the recovery sheet) or another account (a reset link,
+  clearing a factor). The first admin sets it up as a step of the setup. Any other server admin
+  has **14 days** from the later of the update that brought this rule and the day the account
+  became a server admin (`brievie-manage set_server_admin`). In those days the admin gets a
+  notice with the last day and a banner on every page, and a sign-in without the code can only
+  set it up (and sign out); everything else answers "Zet eerst tweestapsverificatie aan". After
+  the last day, signing in leads straight to setting it up, and the admin's paired phones stop
+  until it is on. A server admin cannot switch their own two-step verification off (only move
+  it to a new phone); when another admin clears it, the 14 days start again. Clearing it on the
+  server (below) gives no new days: the next sign-in sets it up.
 - **Require it** for the server admins or for everyone with two lines under `environment:` of
   the compose file, then start it again (`docker compose up -d`):
 
@@ -869,8 +882,9 @@ under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
    again, or stop Brievie and make a new code:
    `docker compose run --rm brievie manage prepare_setup_token --new`, then read it in the log
    of that command.
-4. Set up the account, then **Account, Herstelblad**: download the recovery sheet, print it,
-   keep it off the server (section 3). On the first start Brievie made the master key itself
+4. Set up the account and its two-step verification (the setup asks for it: have an
+   authenticator app on your phone ready), then **Account, Herstelblad**: download the
+   recovery sheet, print it, keep it off the server (section 3). On the first start Brievie made the master key itself
    and keeps it in the Docker volume `secrets`; the sheet is the only other copy.
 5. Pair the iPhone (Apparaten), and set up a back-up (below).
 
@@ -1562,7 +1576,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_AUDIT_RETENTION_DAYS` | days the audit log keeps rows (at least 90) | `365` | | | | |
 | `BRIEVIE_SESSION_IDLE_DAYS` / `BRIEVIE_SESSION_MAX_DAYS` | web session limits | `14` / `90` | | | | |
 | `BRIEVIE_AI_AUTOPILOT_ALLOWED` | may workspaces switch on the autopilot | `true` | | | | |
-| `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on | `none` / `7` | | | | |
+| `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on; a server admin needs it always (14 days, section 18) | `none` / `7` | | | | |
 | `BRIEVIE_SETUP_TOKEN` | installation code for the first setup | empty (printed once) | | | | |
 | `ALLOWED_HOSTS`, `BRIEVIE_PUBLIC_URLS` | overrides; normally derived from the names above | derived | | | | |
 | `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | only for local http development | `true` | | | | |

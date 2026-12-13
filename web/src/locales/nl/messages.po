@@ -849,6 +849,10 @@ msgstr "Als"
 msgid "Als dubbele brief naar de prullenbak verplaatst door {by}"
 msgstr "Als dubbele brief naar de prullenbak verplaatst door {by}"
 
+#: src/components/second-factor-due.tsx
+msgid "Als serverbeheerder heb je tweestapsverificatie nodig. Zet het aan vóór {until}."
+msgstr "Als serverbeheerder heb je tweestapsverificatie nodig. Zet het aan vóór {until}."
+
 #: src/routes/server-external-access.tsx
 msgid "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
 msgstr "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
@@ -4858,8 +4862,10 @@ msgstr "Tweestapsverificatie"
 msgid "Tweestapsverificatie aangezet"
 msgstr "Tweestapsverificatie aangezet"
 
+#: src/components/second-factor-due.tsx
 #: src/components/second-factor-setup.tsx
 #: src/components/sign-in-code.tsx
+#: src/routes/recovery-sheet.tsx
 msgid "Tweestapsverificatie aanzetten"
 msgstr "Tweestapsverificatie aanzetten"
 
@@ -5207,6 +5213,10 @@ msgstr "Voor {others}"
 #: src/routes/setup.tsx
 msgid "Voor een bedrijf, praktijk of vereniging. Ieder ziet zijn eigen post en die van zijn afdeling."
 msgstr "Voor een bedrijf, praktijk of vereniging. Ieder ziet zijn eigen post en die van zijn afdeling."
+
+#: src/routes/recovery-sheet.tsx
+msgid "Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden."
+msgstr "Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden."
 
 #: src/routes/setup.tsx
 msgid "Voor jezelf en je gezin. Iedereen ziet alle post, behalve wat privé is."
