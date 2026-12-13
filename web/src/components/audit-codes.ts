@@ -64,6 +64,10 @@ export const WORKSPACE_CODES = [
   "document_restored",
   "document_purged",
   "retention_changed",
+  "post_grant_created",
+  "post_grant_changed",
+  "post_grant_ended",
+  "post_grant_suspended",
   "integration_created",
   "integration_changed",
   "integration_deleted",
@@ -190,6 +194,14 @@ function knownLabel(code: AuditCodeName): string {
       return t`Brief definitief verwijderd`;
     case "retention_changed":
       return t`Bewaren tot gewijzigd`;
+    case "post_grant_created":
+      return t`Toegang tot post gegeven`;
+    case "post_grant_changed":
+      return t`Toegang tot post gewijzigd`;
+    case "post_grant_ended":
+      return t`Toegang tot post beëindigd`;
+    case "post_grant_suspended":
+      return t`Toegang tot post gepauzeerd`;
     case "integration_created":
       return t`Koppeling toegevoegd`;
     case "integration_changed":
