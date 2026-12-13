@@ -5954,3 +5954,33 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
   it, and a reopened line only asks the admin to do a cheap step again.
 - "Alleen ik" is a per-browser marker (`localStorage`), not server state.
 - Not built: "Inloggen via organisatie" (`sso_enabled` is always false until slice 4).
+
+## 2026-12: Retention defaults (design A, Task 8)
+
+- **The date.** `retention.default_until`: 31 December of (the letter's year, else the confirm's
+  year) plus the years. Approximates the fiscal "end of the calendar year" rule; for a lawyer or
+  bookkeeper to check. Defaults 5 (home) and 7 (business) live in `workspaces/services.py`, set at
+  creation only; existing workspaces and existing letters are not changed (an empty
+  `retain_until_source` with a date means "set before the source was kept"). A backfill is a button.
+- **Which years.** The longest of the workspace's and the labels' years; a tie names "default".
+  Letters of the types `information`, `other` and an unknown type get no term, from the workspace or a label (review ruling). A default never shortens or replaces a later date, and is not set
+  when it is past already. `retain_until_source`: "" / `manual` / `default` / `label`; a hand edit,
+  also clearing the date, makes it `manual`, and a `manual` source is never touched by a default or the backfill.
+- **When.** At confirm (`review._store_confirmation`), when a label with years is added
+  (`organise.add_label`), and at the end of a person's `set_labels`. History line
+  `retention_changed`, origin `system`, no actor. Not audited per letter; the settings are
+  (`retention_default_changed`, `label_retention_changed` with the label's id) and the backfill
+  (`retention_backfill_run`, count). Label years: admin only (403 otherwise).
+- **Autopilot.** `AUTOPILOT_NOTICE_VERSION` 3 adds the sentence of spec S 9.1. An older
+  agreement keeps its older scope (`Autopilot.retention` false: no default on an automatic confirm
+  or an automatic label add); the first person's touch gives the date. The sentence does not name
+  label terms, as the spec words it: flagged for the owner.
+- **Twin purge.** `retention.check_removal` allows purging a duplicate whose kept twin (taken from
+  the latest `trashed` event with origin `merge`, related letter) is live, not marked for purge and
+  retained as long or longer; otherwise it fails closed. The signature is unchanged.
+- **Backfill.** `retention_backfill.run` (job `apply_retention_defaults`, queueing lock per
+  workspace) works in batches of 200 as the system, over every letter; the button's count is what
+  the admin sees (`visible_documents`).
+- No new dependency.
+
+- Origin `rule` counts as automatic for the notice gate (`organise.RETENTION_AUTOMATIC_ORIGINS`); `AUTOMATIC_ORIGINS` itself is unchanged, as it also marks links `automatic`.

@@ -26,6 +26,9 @@ from apps.workspaces.models import Membership, Workspace
 from apps.workspaces.presets import apply_preset_settings
 from apps.workspaces.schemas import MemberOut
 
+# Advice, not law (spec S 9.1): home 5 years, organisation 7. For the owner's bookkeeper to check.
+DEFAULT_RETENTION_YEARS: dict[str, int] = {"home": 5, "business": 7}
+
 
 def _new_workspace(*, name: str, kind: str) -> Workspace:
     """The workspace row with its kind's values (`presets.apply_preset_settings`)."""
@@ -35,6 +38,10 @@ def _new_workspace(*, name: str, kind: str) -> Workspace:
     apply_preset_settings(workspace)
     # "Blijft liggen" is for an organisation (navigation spec S 6, B3).
     workspace.lingering_enabled = kind == Workspace.Kind.BUSINESS
+    # The default retention of a new workspace (spec S 9.1, Besluit B1); an existing one has
+    # none until an admin chooses. Not part of the kind's visibility values: a later switch of
+    # the kind never rewrites it.
+    workspace.retention_years = DEFAULT_RETENTION_YEARS[kind]
     workspace.save()
     return workspace
 

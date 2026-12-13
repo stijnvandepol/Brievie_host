@@ -95,6 +95,14 @@ class AuditCode(models.TextChoices):
     # A member's own "Naar Paperless": the letter by its id, the kind of the integration
     # only (a rule's sends are in the letter's history, not one row each).
     DOCUMENT_SENT = "document_sent", _("Brief verstuurd naar een koppeling")
+    # The default retention (spec S 9.1): the workspace's years, a label's years, and the one
+    # run that gives the existing letters their date. Counts and years only, never a letter.
+    RETENTION_DEFAULT_CHANGED = "retention_default_changed", _("Standaard bewaartermijn gewijzigd")
+    LABEL_RETENTION_CHANGED = "label_retention_changed", _("Bewaartermijn van een label gewijzigd")
+    RETENTION_BACKFILL_RUN = (
+        "retention_backfill_run",
+        _("Bewaartermijn toegepast op bestaande brieven"),
+    )
 
 
 class ActorKind(models.TextChoices):
@@ -237,4 +245,10 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.POST_GRANT_SUSPENDED: frozenset({"member", "reason"}),
     # integration_kind: paperless.
     AuditCode.DOCUMENT_SENT: frozenset({"integration_kind"}),
+    # years: the new term, 0 when the default was switched off.
+    AuditCode.RETENTION_DEFAULT_CHANGED: frozenset({"years"}),
+    # years: the label's new term, 0 when it was taken away.
+    AuditCode.LABEL_RETENTION_CHANGED: frozenset({"years"}),
+    # count: the letters that got or kept a longer date in this run.
+    AuditCode.RETENTION_BACKFILL_RUN: frozenset({"count"}),
 }

@@ -191,6 +191,14 @@ class EmptyTrashOut(Schema):
     retained: int = 0
 
 
+class RetentionBackfillOut(Schema):
+    """ "Ook toepassen op bestaande brieven" (spec S 9.1)."""
+
+    # How many letters the caller sees whose "Bewaren tot" the default would lengthen. The run
+    # itself covers every letter of the workspace, also those the caller may not read.
+    count: int = 0
+
+
 class PageOut(Schema):
     index: int
     ocr_text: str
@@ -466,6 +474,8 @@ class ArchiveListIn(InputSchema):
     overdue: bool = False
     automatic: bool = False
     expiring: bool = False
+    # "Bewaartermijn voorbij": only documents whose "Bewaren tot" is before today.
+    retention_over: bool = False
 
 
 class FacetOut(Schema):

@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   API,
   aiHandlers,
+  asRole,
   belasting,
   errorBody,
   HttpResponse,
@@ -24,6 +25,7 @@ const presetKeys = [
   "zorg",
   "verzekering",
   "wonen",
+  "woning",
   "energie",
   "auto",
   "bank",
@@ -80,6 +82,34 @@ describe("labels", () => {
     await user.click(screen.getByRole("button", { name: "Opslaan" }));
     expect(await screen.findByRole("rowheader", { name: /Garantie/ })).toBeInTheDocument();
     expect(posts).toEqual([{ name: "Garantie", color: "orange" }]);
+  });
+
+  it("an admin gives a label retention years; only a change is sent", async () => {
+    const puts: unknown[] = [];
+    server.use(
+      http.put(`${base}/labels/${belasting.id}`, async ({ request }) => {
+        puts.push(await request.json());
+        return HttpResponse.json({ ...belasting, retention_years: 10 });
+      }),
+      ...loggedInHandlers(),
+      ...labelHandlers(),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("button", { name: `Wijzigen: ${belasting.name}` }));
+    await user.type(screen.getByRole("spinbutton", { name: /Bewaartermijn in jaren/ }), "10");
+    await user.click(screen.getByRole("button", { name: "Opslaan" }));
+    await waitFor(() => expect(puts).toHaveLength(1));
+    expect(puts[0]).toMatchObject({ retention_years: 10 });
+    expect(puts[0]).not.toHaveProperty("clear_retention_years");
+  });
+
+  it("a member does not see the retention field of a label", async () => {
+    server.use(asRole("member"), ...loggedInHandlers(), ...labelHandlers());
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("button", { name: `Wijzigen: ${belasting.name}` }));
+    expect(screen.queryByRole("spinbutton")).not.toBeInTheDocument();
   });
 
   it("adds several labels at once and skips the ones that exist", async () => {
@@ -198,11 +228,11 @@ describe("labels", () => {
     expect(screen.queryByRole("button", { name: "Startset toevoegen" })).not.toBeInTheDocument();
   });
 
-  it("counts a business start set as nine labels", async () => {
+  it("counts a business start set as ten labels", async () => {
     server.use(
       http.get(`*${API}/workspaces`, () => HttpResponse.json([{ ...workspace, kind: "business" }])),
       ...loggedInHandlers(),
-      ...labelHandlers(fullPreset.slice(0, 9)),
+      ...labelHandlers(fullPreset.slice(0, 10)),
     );
     renderApp(path);
     await screen.findByRole("rowheader", { name: /zorg/ });

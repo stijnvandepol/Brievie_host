@@ -69,6 +69,9 @@ export const WORKSPACE_CODES = [
   "integration_deleted",
   "integration_consent_given",
   "document_sent",
+  "retention_default_changed",
+  "label_retention_changed",
+  "retention_backfill_run",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -197,6 +200,12 @@ function knownLabel(code: AuditCodeName): string {
       return t`Toestemming voor koppeling gegeven`;
     case "document_sent":
       return t`Brief verstuurd naar een koppeling`;
+    case "retention_default_changed":
+      return t`Standaard bewaartermijn gewijzigd`;
+    case "label_retention_changed":
+      return t`Bewaartermijn van een label gewijzigd`;
+    case "retention_backfill_run":
+      return t`Bewaartermijn toegepast op bestaande brieven`;
   }
 }
 

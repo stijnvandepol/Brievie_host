@@ -258,6 +258,10 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "post_grant_suspended",
         # A member's own "Naar Paperless" (slice 5): the letter by id, the kind only.
         "document_sent",
+        # The default retention (spec S 9.1): the workspace's years, a label's, the backfill run.
+        "retention_default_changed",
+        "label_retention_changed",
+        "retention_backfill_run",
     }
 
 
