@@ -4,9 +4,14 @@
 # two-step verification (a step of the setup for the first server admin: the sheet needs
 # it), which signs in, POST createRecoverySheet.
 #
+# A factor less than a day old gives no sheet (review C1 of PR #145): for 200 the script
+# first sees 403 second_factor_too_new, then moves the factor's confirmation back a day in
+# the database (AGE_FACTOR_SQL, a command that runs one SQL statement as postgres), signs
+# in again with the password and a code, and gets the sheet.
+#
 #   SETUP_TOKEN=<code> recovery-sheet-check.sh 409     a ./brievie install: refused
-#   SETUP_TOKEN=<code> MASTER_KEY_GROUPS="ab12 ..." recovery-sheet-check.sh 200
-#                                                      a compose install: the sheet, with the key
+#   SETUP_TOKEN=<code> MASTER_KEY_GROUPS="ab12 ..." AGE_FACTOR_SQL="docker exec ... psql ... -tAc" \
+#     recovery-sheet-check.sh 200                      a compose install: the sheet, with the key
 #
 # The password is made here and never printed; neither is the sheet. Needs RUNNER_TEMP.
 set -euo pipefail
@@ -45,11 +50,13 @@ status=$(curl_web --request POST --output "$work/secret.json" --write-out '%{htt
 	"$base/me/second-factor/setup")
 test "$status" = 200 || { echo "Beginning two-step verification answered $status." >&2; exit 1; }
 totp_code() {
-	python3 - "$work/secret.json" <<'PY'
+	python3 - "$work/secret.json" "${1:-0}" <<'PY'
 import base64, hashlib, hmac, json, struct, sys, time
 text = json.load(open(sys.argv[1]))["secret"].replace(" ", "")
 secret = base64.b32decode(text + "=" * (-len(text) % 8))
-digest = hmac.new(secret, struct.pack(">Q", int(time.time() // 30)), hashlib.sha1).digest()
+# $2: steps ahead of now (a used code never passes again; the window takes one step ahead).
+step = int(time.time() // 30) + int(sys.argv[2])
+digest = hmac.new(secret, struct.pack(">Q", step), hashlib.sha1).digest()
 offset = digest[-1] & 0x0F
 number = struct.unpack(">I", digest[offset : offset + 4])[0] & 0x7FFFFFFF
 print(str(number % 10**6).zfill(6))
@@ -61,14 +68,39 @@ status=$(curl_web --output "$work/codes.json" --write-out '%{http_code}' --data 
 test "$status" = 200 || { echo "Confirming two-step verification answered $status." >&2; exit 1; }
 
 csrf() { awk '$6 == "csrftoken" { print $7 }' "$work/jar" | tail -n 1; }
-if [ -z "$(csrf)" ]; then
-	curl_web --output /dev/null "$base/me" || true
-fi
-token=$(csrf)
-test -n "$token" || { echo "No CSRF cookie after setting up." >&2; exit 1; }
+sheet() {
+	if [ -z "$(csrf)" ]; then
+		curl_web --output /dev/null "$base/me" || true
+	fi
+	token=$(csrf)
+	test -n "$token" || { echo "No CSRF cookie after signing in." >&2; exit 1; }
+	curl_web --request POST --header "X-CSRFToken: $token" --dump-header "$work/headers" \
+		--output "$work/body" --write-out '%{http_code}' "$base/server/recovery-sheet"
+}
 
-status=$(curl_web --request POST --header "X-CSRFToken: $token" --dump-header "$work/headers" \
-	--output "$work/body" --write-out '%{http_code}' "$base/server/recovery-sheet")
+if [ "$expected" = 200 ]; then
+	# The factor was set up a moment ago: not yet (the attack of review C1 of PR #145).
+	status=$(sheet)
+	test "$status" = 403 || { echo "A new factor gave the sheet: $status." >&2; exit 1; }
+	test "$(jq -r .code "$work/body")" = second_factor_too_new ||
+		{ echo "A new factor was refused with $(jq -r .code "$work/body")." >&2; exit 1; }
+	# A day later, as far as the server knows; then a new sign-in with the code.
+	: "${AGE_FACTOR_SQL:?set AGE_FACTOR_SQL}"
+	moved=$($AGE_FACTOR_SQL "update accounts_secondfactor set confirmed_at = confirmed_at - interval '25 hours' returning 1")
+	printf '%s\n' "$moved" | grep -qx 1 || { echo "Moving the factor back a day failed." >&2; exit 1; }
+	jq -n '{email: "ci@example.invalid", password: $ENV.CI_PASSWORD}' > "$work/login.json"
+	status=$(curl_web --output "$work/login-answer.json" --write-out '%{http_code}' \
+		--data @"$work/login.json" "$base/auth/login")
+	test "$status" = 202 || { echo "Signing in again answered $status." >&2; exit 1; }
+	test "$(jq -r .step "$work/login-answer.json")" = code ||
+		{ echo "Signing in again asked no code." >&2; exit 1; }
+	jq -n --arg code "$(totp_code 1)" '{code: $code}' > "$work/code.json"
+	status=$(curl_web --output /dev/null --write-out '%{http_code}' --data @"$work/code.json" \
+		"$base/auth/login/code")
+	test "$status" = 200 || { echo "The code at sign-in answered $status." >&2; exit 1; }
+fi
+
+status=$(sheet)
 if [ "$status" != "$expected" ]; then
 	echo "The recovery sheet answered $status, expected $expected." >&2
 	exit 1

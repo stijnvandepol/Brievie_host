@@ -21,9 +21,11 @@ setting it up, as for any rule. When both rules ask, the earlier end counts.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from zoneinfo import ZoneInfo
 
 from django.conf import settings
 from django.db import transaction
+from django.utils import formats, timezone
 from django.utils.translation import gettext as _
 
 from apps.accounts.models import AdminFactorRuleStart, SecondFactor, User, UserSession
@@ -208,17 +210,54 @@ def admin_factor_missing() -> ApiError:
     )
 
 
-def check_admin_power(user: User, *, session_key: str | None) -> None:
+# How old a server admin's factor must be before its master-key and take-over actions
+# (the recovery sheet, a reset link for another account, clearing another's factor). With
+# only the password somebody can set up a factor of their own; the day gives the real admin
+# and the other server admins (each told by a notice) time to notice and clear it. Setting
+# a factor up again or moving it to a new phone starts the day again (review C1 of PR #145).
+ADMIN_FACTOR_MIN_AGE = timedelta(hours=24)
+
+_MOMENT_ZONE = ZoneInfo("Europe/Amsterdam")
+
+
+def check_admin_power(user: User, *, session_key: str | None, now: datetime | None = None) -> None:
     """Before a server admin's action that reaches the master key or another account (the
-    recovery sheet, a reset link, clearing a factor): 403 `second_factor_required` without
-    a confirmed factor, 403 `second_factor_session_required` for a session that did not
-    pass the code."""
-    if not has_factor(user):
+    recovery sheet, a reset link, clearing a factor):
+
+    - 403 `second_factor_required` without a confirmed factor;
+    - 403 `second_factor_too_new` while the factor is younger than `ADMIN_FACTOR_MIN_AGE`
+      (the sentence names from when it can);
+    - 403 `second_factor_session_required` unless this session typed a code of that factor
+      after it was confirmed, at sign-in or `reauthenticate`: setting it up or moving it
+      to a new phone does not count.
+    """
+    moment = now or timezone.now()
+    confirmed_at = (
+        SecondFactor.objects.filter(user_id=user.id, confirmed_at__isnull=False)
+        .values_list("confirmed_at", flat=True)
+        .first()
+    )
+    if confirmed_at is None:
         raise admin_factor_missing()
+    ready_at = confirmed_at + ADMIN_FACTOR_MIN_AGE
+    if moment < ready_at:
+        when = formats.date_format(timezone.localtime(ready_at, _MOMENT_ZONE), "j F H:i")
+        raise ApiError(
+            403,
+            "second_factor_too_new",
+            _(
+                "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf %(when)s, "
+                "na opnieuw inloggen met je code."
+            )
+            % {"when": when},
+        )
     passed = (
         session_key is not None
         and UserSession.objects.filter(
-            session_key=session_key, user_id=user.id, second_factor=True
+            session_key=session_key,
+            user_id=user.id,
+            second_factor=True,
+            code_passed_at__gte=confirmed_at,
         ).exists()
     )
     if not passed:

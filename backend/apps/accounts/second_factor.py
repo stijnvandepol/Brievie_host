@@ -77,14 +77,18 @@ class SecondFactorPassed:
     user_id: UUID
     method: Method
     issuer: object = field(repr=False, compare=False)
+    # The code was the one that set the factor up (or moved it to a new phone): it signs
+    # in, but the session has typed no code of a factor older than itself
+    # (`UserSession.code_passed_at`, review C1 of PR #145).
+    by_setup: bool = False
 
     def __post_init__(self) -> None:
         if self.issuer is not _ISSUER:
             raise TypeError("A SecondFactorPassed is made only by apps.accounts.second_factor.")
 
 
-def _passed(user: User, method: Method) -> SecondFactorPassed:
-    return SecondFactorPassed(user_id=user.id, method=method, issuer=_ISSUER)
+def _passed(user: User, method: Method, *, by_setup: bool = False) -> SecondFactorPassed:
+    return SecondFactorPassed(user_id=user.id, method=method, issuer=_ISSUER, by_setup=by_setup)
 
 
 def passed_without_factor(user: User) -> SecondFactorPassed:
@@ -266,10 +270,11 @@ def confirm_setup(user: User, code: str, *, now: datetime, client_ip: str | None
                 actor=AuditActor.for_user(user, client_ip=client_ip),
                 target=_target(user),
             )
+            tell_admins_of_a_new_factor(user)
     # Raised once the count is kept (the error answer does not roll back the request).
     if failure is not None:
         raise failure
-    return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp"))
+    return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp", by_setup=True))
 
 
 def _wrong_new_code(secret: bytes, code: str, *, now: datetime) -> ApiError:
@@ -775,10 +780,25 @@ def confirm_replacement(
                 target=_target(user),
                 values={"replaced": True},
             )
+            tell_admins_of_a_new_factor(user)
     # Raised once the count is kept (the error answer does not roll back the request).
     if failure is not None:
         raise failure
-    return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp"))
+    return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp", by_setup=True))
+
+
+def tell_admins_of_a_new_factor(user: User) -> None:
+    """A server admin set a factor up or moved it to a new phone: a notice for the account
+    and for every other active server admin. With the password alone somebody can set up a
+    factor of their own (trust on first use); the master key then waits a day
+    (`ADMIN_FACTOR_MIN_AGE`), time for the real admin or the others to notice and clear it
+    (review C1 of PR #145)."""
+    if not admin_rule_applies(user):
+        return
+    notify(user, AccountNotice.Code.SECOND_FACTOR_SET_UP, actor_name=user.name)
+    others = User.objects.filter(is_server_admin=True, is_active=True).exclude(pk=user.pk)
+    for other in others:
+        notify(other, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP, actor_name=user.name)
 
 
 def grace_day(moment: datetime) -> str:

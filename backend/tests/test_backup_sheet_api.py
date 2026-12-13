@@ -15,7 +15,7 @@ from apps.audit.models import ServerAuditEvent
 from apps.backup.api import SHEET_FILE_NAME
 from tests.factories import TEST_PASSWORD, UserFactory
 from tests.helpers import post_json
-from tests.second_factor_support import Factor, give_factor, signed_in_with_code
+from tests.second_factor_support import Factor, give_settled_factor, signed_in_with_code
 
 URL = "/server/recovery-sheet"
 KEY_GROUPS = " ".join(["5a5a"] * 16)  # the suite's master key, 5a repeated, in groups of four
@@ -27,8 +27,8 @@ def compose_install(settings: Settings) -> None:
     settings.BRIEVIE_HOSTNAME = "mijnnas.local"
 
 
-# The sheet needs the admin's own second factor (security audit finding 2): the admins
-# here have one, and sign in with the code.
+# The sheet needs the admin's own second factor, a day old (security audit finding 2, review
+# C1 of PR #145): the admins here have one, and sign in with the code.
 _FACTORS: dict[UUID, Factor] = {}
 
 
@@ -44,7 +44,7 @@ def sign_in(user: User) -> Client:
 
 def admin() -> User:
     user = UserFactory.create(name="Beheer", is_server_admin=True)
-    _FACTORS[user.id] = give_factor(user)
+    _FACTORS[user.id] = give_settled_factor(user)
     return user
 
 

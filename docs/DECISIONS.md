@@ -4983,4 +4983,33 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - **No new audit code**: the grant (`server_admin_granted`) and the clear
   (`second_factor_cleared`) already record what starts a grace; the reminder is the existing
   notice `second_factor_required` with the day.
+- **The master key waits a day after a new factor (review C1 of PR #145).** With the password
+  alone somebody can set up a factor of their own during the grace or at the pending `setup`
+  step (trust on first use). So `createRecoverySheet`, `createPasswordReset` and
+  `clearUserSecondFactor` need, for a server admin (`check_admin_power`): a factor confirmed at
+  least `ADMIN_FACTOR_MIN_AGE` (24 hours) ago, else 403 `second_factor_too_new` naming from
+  when; and a session that typed a code of that factor after it was confirmed, at sign-in or
+  `reauthenticate` (`UserSession.code_passed_at`, migration 0020), else 403
+  `second_factor_session_required`. Confirming a set-up or a new phone marks the session as
+  passed for signing in but clears `code_passed_at` (`SecondFactorPassed.by_setup`,
+  `_keep_only_this_session`); a new phone starts the day again (`confirmed_at` moves). When a
+  server admin sets up or replaces a factor, the account gets `second_factor_set_up` and every
+  other active server admin `admin_second_factor_set_up` (two notices; the audit row
+  `second_factor_added` already exists, so no new audit code). The day is a constant, not a
+  setting; the CI stack moves the factor back in the database to reach the sheet. A day was
+  chosen over 72 hours: long enough for a notice to be seen on a working day, short enough not
+  to stand in the way of a first install (the sheet can wait a day; nothing else does).
+- **Device tokens keep member access during the grace (review I2, accepted by the owner).** The
+  setup-only gate is in `SessionAuth` only. A phone paired before the update, or before an admin
+  clear, keeps working for the 14 days, but every operation a device token can reach is a member
+  or workspace operation: every server-admin, people-admin and backup endpoint is
+  `auth=session_auth`, and a new phone cannot be paired (`createPairingCode` is blocked in a
+  setup-only session). After the grace `must_set_up_first` stops the token with 401
+  `second_factor_required` (tested in `test_accounts_admin_rule_in_production.py`). Blocking
+  phones during the grace as well would cut off the scanning of a household for no gain in
+  admin power.
+- **The production value is pinned (review I1).** A test reads `brievie.settings` itself (not
+  `django.conf.settings`, which the conftest switch changes) and asserts the rule is on with 14
+  days; a second set of tests runs everyday admin flows (members, invitations, AI settings, the
+  log, back-up status, pairing, a reset link) with the rule on and a settled factor.
 

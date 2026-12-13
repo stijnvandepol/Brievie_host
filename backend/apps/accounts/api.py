@@ -324,10 +324,11 @@ def mark_notices_seen(request: HttpRequest, payload: NoticesSeenIn) -> Status[No
     " working. A server admin may do this for anyone; a workspace admin only for a member"
     " whose only workspace is theirs and who is no server admin (403 server_admin_only)."
     " A server admin needs two-step verification for this: 403 second_factor_required"
-    " without it, 403 second_factor_session_required for a session that did not pass the"
-    " code. 403 own_account for the caller's own account; 404 user_not_found for an unknown"
-    " account or one outside the caller's workspaces; 409 account_inactive; 429 after 30"
-    " links in 10 minutes by the same caller.",
+    " without it, 403 second_factor_too_new while the factor is less than 24 hours old (the"
+    " message names from when), 403 second_factor_session_required for a session that did"
+    " not type its code at sign-in or reauthenticate. 403 own_account for the caller's own"
+    " account; 404 user_not_found for an unknown account or one outside the caller's"
+    " workspaces; 409 account_inactive; 429 after 30 links in 10 minutes by the same caller.",
     operation_id="createPasswordReset",
 )
 def create_password_reset(
@@ -537,8 +538,10 @@ def remove_my_second_factor(request: HttpRequest, payload: RemoveSecondFactorIn)
     " the account ends, its paired devices are unpaired unless revoke_devices is false, the"
     " member gets a notice. The caller's own password (400 wrong_password, counted like a"
     " sign-in); 403 second_factor_required for a server admin without two-step"
-    " verification; 403 second_factor_session_required when the caller has two-step"
-    " verification but signed in without it; 404 second_factor_not_set when the account"
+    " verification, 403 second_factor_too_new while a server admin's factor is less than 24"
+    " hours old; 403 second_factor_session_required when the caller has two-step"
+    " verification but signed in without it (for a server admin: did not type its code at"
+    " sign-in or reauthenticate); 404 second_factor_not_set when the account"
     " has none. Clearing a server admin's factor starts that admin's 14 days to set a new"
     " one up." + ADMIN_ACTION,
     operation_id="clearUserSecondFactor",

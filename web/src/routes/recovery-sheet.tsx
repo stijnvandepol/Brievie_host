@@ -43,8 +43,12 @@ function RecoverySheetPage() {
       }
     },
   });
+  // An old sign-in, or a session that set the factor up but typed no code of it since:
+  // the password and the code again (which counts as typing the code).
   const needsPassword =
-    download.error instanceof ApiFailure && download.error.code === "reauthentication_required";
+    download.error instanceof ApiFailure &&
+    (download.error.code === "reauthentication_required" ||
+      download.error.code === "second_factor_session_required");
   const [password, setPassword] = useState("");
   // With two-step verification on, typing the password again asks the code as well.
   const me = useQuery(meQuery).data;

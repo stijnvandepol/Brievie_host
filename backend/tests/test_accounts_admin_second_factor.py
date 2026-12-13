@@ -26,6 +26,7 @@ from apps.accounts.models import (
 )
 from apps.accounts.second_factor import grace_day
 from apps.accounts.second_factor_policy import (
+    ADMIN_FACTOR_MIN_AGE,
     admin_grace_until,
     check_admin_power,
     in_grace,
@@ -37,7 +38,14 @@ from apps.backup.api import create_recovery_sheet
 from apps.common.errors import ApiError
 from tests.factories import TEST_PASSWORD, UserFactory
 from tests.helpers import SETUP_TOKEN, post_json
-from tests.second_factor_support import Factor, give_factor, password_step, signed_in_with_code
+from tests.second_factor_support import (
+    Factor,
+    give_factor,
+    give_settled_factor,
+    password_step,
+    secret_of,
+    signed_in_with_code,
+)
 
 START = datetime(2026, 12, 1, 9, tzinfo=UTC)
 
@@ -171,7 +179,6 @@ def test_signing_out_works_in_a_setup_only_session() -> None:
 
 def test_setting_the_factor_up_lifts_the_limit() -> None:
     from apps.accounts import totp
-    from tests.second_factor_support import secret_of
 
     user = in_grace_admin()
     client = Client()
@@ -315,10 +322,14 @@ def test_the_admin_power_check() -> None:
     with pytest.raises(ApiError) as missing:
         check_admin_power(user, session_key=None)
     give_factor(user)
+    with pytest.raises(ApiError) as too_new:
+        check_admin_power(user, session_key=None)
+    age_factor(user)
     with pytest.raises(ApiError) as not_passed:
         check_admin_power(user, session_key="no-such-session")
 
     assert (missing.value.status, missing.value.code) == (403, "second_factor_required")
+    assert (too_new.value.status, too_new.value.code) == (403, "second_factor_too_new")
     assert (not_passed.value.status, not_passed.value.code) == (
         403,
         "second_factor_session_required",
@@ -328,7 +339,7 @@ def test_the_admin_power_check() -> None:
 def test_a_reset_link_needs_the_admins_own_factor() -> None:
     rule_started(timezone.now() - timedelta(days=1))
     user = admin()
-    factor = give_factor(user)
+    factor = give_settled_factor(user)
     member = UserFactory.create()
 
     r = post_json(signed_in_with_code(user, factor), f"/users/{member.id}/password-reset")
@@ -340,7 +351,7 @@ def test_a_reset_link_needs_the_admins_own_factor() -> None:
 
 
 def with_code(user: User) -> tuple[Client, Factor]:
-    factor = give_factor(user)
+    factor = give_settled_factor(user)
     return signed_in_with_code(user, factor), factor
 
 
@@ -444,6 +455,225 @@ def test_a_grant_to_an_account_with_a_factor_sends_no_reminder() -> None:
     call_command("set_server_admin", "--email", user.email, stdout=StringIO())
 
     assert open_notices(user, AccountNotice.Code.SECOND_FACTOR_REQUIRED) == []
+
+
+# --- A factor set up with the password alone is no key to the master key (review C1) --
+
+
+def age_factor(user: User) -> None:
+    """Move the factor's confirmation back past `ADMIN_FACTOR_MIN_AGE`."""
+    SecondFactor.objects.filter(user=user).update(
+        confirmed_at=timezone.now() - ADMIN_FACTOR_MIN_AGE - timedelta(hours=1)
+    )
+
+
+def set_up_in_session(client: Client) -> Factor:
+    """As the set-up page does it: a secret for the app, then a code from it."""
+    from apps.accounts import totp
+
+    r = post_json(client, "/me/second-factor/setup")
+    assert r.status_code == 200, r.json()
+    secret = secret_of(r.json()["secret"])
+    code = totp.code_at(secret, totp.step_of(timezone.now()))
+    r = post_json(client, "/me/second-factor/setup/confirm", {"code": code})
+    assert r.status_code == 200, r.json()
+    return Factor(secret=secret, recovery_codes=r.json()["recovery_codes"])
+
+
+def master_key_and_take_over(client: Client, member: User) -> list[tuple[int, str]]:
+    """The sheet, a reset link and clearing a factor: status and code of each answer."""
+    answers = [
+        post_json(client, "/server/recovery-sheet"),
+        post_json(client, f"/users/{member.id}/password-reset"),
+        post_json(
+            client,
+            f"/users/{member.id}/second-factor/clear",
+            {"password": TEST_PASSWORD, "revoke_devices": False},
+        ),
+    ]
+    return [(r.status_code, r.json()["code"]) for r in answers]
+
+
+def test_a_factor_set_up_in_the_grace_session_does_not_open_the_master_key(
+    settings: Settings,
+) -> None:
+    # The review's attack: only the admin's password, the attacker's own app.
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    user = in_grace_admin()
+    member = UserFactory.create()
+    give_factor(member)
+    client = Client()
+    assert password_step(client, user) == 200
+    set_up_in_session(client)
+
+    assert master_key_and_take_over(client, member) == [(403, "second_factor_too_new")] * 3
+    assert not ServerAuditEvent.objects.filter(code=AuditCode.RECOVERY_SHEET_VIEWED).exists()
+    assert not ServerAuditEvent.objects.filter(code=AuditCode.SECOND_FACTOR_CLEARED).exists()
+
+
+def test_a_factor_set_up_at_the_pending_step_does_not_open_it_either(
+    settings: Settings,
+) -> None:
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    rule_started(timezone.now() - timedelta(days=15))
+    user = admin()
+    member = UserFactory.create()
+    client = Client()
+    r = post_json(client, "/auth/login", {"email": user.email, "password": TEST_PASSWORD})
+    assert (r.status_code, r.json()["step"]) == (202, "setup")
+    set_up_in_session(client)
+
+    assert master_key_and_take_over(client, member)[0] == (403, "second_factor_too_new")
+
+
+def test_the_too_new_answer_says_from_when() -> None:
+    user = admin()
+    give_factor(user)
+    confirmed = SecondFactor.objects.get(user=user).confirmed_at
+    assert confirmed is not None
+
+    with pytest.raises(ApiError) as caught:
+        check_admin_power(user, session_key=None)
+
+    when = timezone.localtime(confirmed + ADMIN_FACTOR_MIN_AGE)
+    assert f"{when:%H:%M}" in caught.value.message
+    assert str(when.day) in caught.value.message
+
+
+def test_a_day_later_the_set_up_session_still_does_not_count(settings: Settings) -> None:
+    # Setting the factor up marks the session for signing in, not for the master key.
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    user = in_grace_admin()
+    client = Client()
+    password_step(client, user)
+    set_up_in_session(client)
+    age_factor(user)
+
+    r = post_json(client, "/server/recovery-sheet")
+
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_session_required")
+
+
+def test_a_day_later_a_new_sign_in_with_the_code_opens_it(settings: Settings) -> None:
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    user = in_grace_admin()
+    client = Client()
+    password_step(client, user)
+    factor = set_up_in_session(client)
+    age_factor(user)
+    member = UserFactory.create()
+    give_factor(member)
+
+    fresh = signed_in_with_code(user, factor, offset=1)
+
+    assert post_json(fresh, "/server/recovery-sheet").status_code == 200
+    assert post_json(fresh, f"/users/{member.id}/password-reset").status_code == 201
+    r = post_json(
+        fresh,
+        f"/users/{member.id}/second-factor/clear",
+        {"password": TEST_PASSWORD, "revoke_devices": False},
+    )
+    assert r.status_code == 200, r.json()
+
+
+def test_a_day_later_reauthenticating_with_the_code_opens_it(settings: Settings) -> None:
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    user = in_grace_admin()
+    client = Client()
+    password_step(client, user)
+    factor = set_up_in_session(client)
+    age_factor(user)
+
+    r = post_json(
+        client,
+        "/auth/reauthenticate",
+        {"password": TEST_PASSWORD, "code": factor.code(offset=1)},
+    )
+    assert r.status_code == 204, r.json()
+
+    assert post_json(client, "/server/recovery-sheet").status_code == 200
+
+
+def test_replacing_the_factor_starts_the_day_again(settings: Settings) -> None:
+    from apps.accounts import totp
+
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    rule_started(timezone.now() - timedelta(days=60))
+    user = admin()
+    factor = give_settled_factor(user)
+    client = signed_in_with_code(user, factor)
+    assert post_json(client, "/server/recovery-sheet").status_code == 200
+
+    r = post_json(client, "/me/second-factor/replacement", {"code": factor.code(offset=1)})
+    assert r.status_code == 200, r.json()
+    secret = secret_of(r.json()["secret"])
+    code = totp.code_at(secret, totp.step_of(timezone.now()))
+    r = post_json(client, "/me/second-factor/replacement/confirm", {"code": code})
+    assert r.status_code == 200, r.json()
+
+    r = post_json(client, "/server/recovery-sheet")
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_too_new")
+
+
+def test_setting_a_factor_up_tells_the_admin_and_every_other_admin() -> None:
+    user = in_grace_admin()
+    other = admin()
+    gone = UserFactory.create(is_server_admin=True, is_active=False)
+    member = UserFactory.create()
+    client = Client()
+    password_step(client, user)
+
+    set_up_in_session(client)
+
+    [own] = open_notices(user, AccountNotice.Code.SECOND_FACTOR_SET_UP)
+    [told] = open_notices(other, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP)
+    assert told.actor_name == user.name
+    assert own.values == told.values == {}
+    assert open_notices(user, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP) == []
+    for nobody in (gone, member):
+        assert not AccountNotice.objects.filter(
+            user=nobody,
+            code__in=[
+                AccountNotice.Code.SECOND_FACTOR_SET_UP,
+                AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP,
+            ],
+        ).exists()
+
+
+def test_replacing_a_factor_tells_them_too() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    user = admin()
+    other = admin()
+    factor = give_settled_factor(user)
+    AccountNotice.objects.all().delete()
+    client = signed_in_with_code(user, factor)
+    from apps.accounts import totp
+
+    r = post_json(client, "/me/second-factor/replacement", {"code": factor.code(offset=1)})
+    secret = secret_of(r.json()["secret"])
+    code = totp.code_at(secret, totp.step_of(timezone.now()))
+    assert (
+        post_json(client, "/me/second-factor/replacement/confirm", {"code": code}).status_code
+        == 200
+    )
+
+    assert len(open_notices(user, AccountNotice.Code.SECOND_FACTOR_SET_UP)) == 1
+    assert len(open_notices(other, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP)) == 1
+
+
+def test_a_member_setting_a_factor_up_tells_nobody() -> None:
+    rule_started(timezone.now() - timedelta(days=1))
+    admin()
+    member = UserFactory.create()
+
+    give_factor(member)
+
+    assert not AccountNotice.objects.filter(
+        code__in=[
+            AccountNotice.Code.SECOND_FACTOR_SET_UP,
+            AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP,
+        ]
+    ).exists()
 
 
 # --- Helpers ----------------------------------------------------------------------------

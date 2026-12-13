@@ -11,9 +11,10 @@
 #   routes-check.sh session JAR  a signed-in server admin's view (getExternalAccess) at home with
 #                                forged address headers, and for the public name (closed unless
 #                                BRIEVIE_PUBLIC_WEB; then the admin's session, which passed the
-#                                second step, counts, a password sign-in gets the outside
-#                                sentence, and a forwarded address from an untrusted peer changes
-#                                nothing)
+#                                second step, counts, a throwaway session without the step counts
+#                                as none (and only because of that step), a password sign-in gets
+#                                the outside sentence, and a forwarded address from an untrusted
+#                                peer changes nothing)
 #   routes-check.sh oldenv       Caddy with only the 0.5.0 variable: the public name is still public
 #   routes-check.sh isolation    a request that reaches the api without Caddy counts as public
 #   routes-check.sh isolation-two
@@ -45,6 +46,40 @@ trap 'rm -rf "${work:?}"' EXIT
 # Which check failed: the line, never a value.
 set -E
 trap 'echo "routes-check.sh: a check failed at line $LINENO." >&2' ERR
+
+# A throwaway web session of a member without a factor, straight in the database from
+# inside the api container: `start` prints a new session key, `passed KEY` marks it as
+# having passed the second step, `end KEY` removes the session and switches the member off.
+probe_session() {
+	$API_EXEC python - "$@" <<'PY'
+import os, sys
+import django
+os.environ.setdefault("DJANGO_SETTINGS_MODULE", "brievie.settings")
+django.setup()
+from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
+from django.contrib.sessions.backends.db import SessionStore
+from django.utils import timezone
+from apps.accounts.models import User, UserSession
+EMAIL = "ci-probe@example.invalid"
+action = sys.argv[1]
+if action == "start":
+    user = User.objects.create_user(EMAIL, None, name="CI probe")
+    store = SessionStore()
+    store[SESSION_KEY] = str(user.pk)
+    store[BACKEND_SESSION_KEY] = "django.contrib.auth.backends.ModelBackend"
+    store[HASH_SESSION_KEY] = user.get_session_auth_hash()
+    store.create()
+    UserSession.objects.create(user=user, session_key=store.session_key, method="password",
+                               last_used_at=timezone.now())
+    print(store.session_key)
+elif action == "passed":
+    assert UserSession.objects.filter(session_key=sys.argv[2]).update(second_factor=True) == 1
+else:
+    UserSession.objects.filter(session_key=sys.argv[2]).delete()
+    SessionStore(session_key=sys.argv[2]).delete()
+    assert User.objects.filter(email=EMAIL).update(is_active=False) == 1
+PY
+}
 
 # A request as a user's own cloudflared sends it: the https port, Host = the public name.
 outside() {
@@ -253,10 +288,26 @@ seen = json.load(open(sys.argv[1]))["seen_as"]
 assert seen["client_ip"] == seen["peer_ip"], seen
 assert not seen["client_ip"].startswith("198.51.100."), seen
 PY
-		# (A session without the second step counts as none here: the backend tests show it,
-		# tests/test_accounts_signin_public_route.py. The admin here always has a factor, and
-		# such a session of an account with a factor is ended, so it is not tried on this jar,
-		# which later steps still use.)
+		# A session without the second step counts as none here. Tried on a throwaway session
+		# of a member without a factor (the admin's jar is used by later steps, and a session
+		# of an account with a factor that skipped the step is ended on its first request):
+		# at home it counts, for the public name it is none, and marked as having passed the
+		# second step it is let in, so the 401 is the step and nothing else.
+		probe=$(probe_session start)
+		echo "::add-mask::$probe"
+		code=$(curl --silent --insecure --cookie "sessionid=$probe" --output /dev/null \
+			--write-out '%{http_code}' "https://localhost$at/api/v1/me")
+		test "$code" = 200
+		code=$(outside --cookie "sessionid=$probe" --output "$work/probe.json" --write-out '%{http_code}' \
+			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/me")
+		test "$code" = 401
+		test "$(jq -r .code "$work/probe.json")" = not_authenticated
+		probe_session passed "$probe"
+		code=$(outside --cookie "sessionid=$probe" --output /dev/null --write-out '%{http_code}' \
+			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/me")
+		probe_session end "$probe"
+		test "$code" = 200
+		echo "Public route: a session without the second step is none; the same one past it counts."
 		# A password sign-in for the public name answers the outside sentence (an account
 		# without a factor gets the same answer as a wrong password).
 		wrong=$(head -c 18 /dev/urandom | base64)

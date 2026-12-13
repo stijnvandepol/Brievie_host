@@ -138,8 +138,10 @@ def confirm_my_replacement(request: HttpRequest, *, code: str) -> list[str]:
 
 def _keep_only_this_session(request: HttpRequest, user: User, *, client_ip: str | None) -> None:
     with transaction.atomic():
+        # Passed for signing in, but no code of an older factor was typed: the master key
+        # waits for a sign-in or `reauthenticate` with the code (review C1 of PR #145).
         UserSession.objects.filter(session_key=request.session.session_key).update(
-            second_factor=True
+            second_factor=True, code_passed_at=None
         )
         ended = end_sessions(user, except_key=request.session.session_key)
         if ended:

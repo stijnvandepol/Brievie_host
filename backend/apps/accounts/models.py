@@ -156,6 +156,11 @@ class UserSession(BaseModel):
     # True when this sign-in passed the second step (a code or a recovery code) or came
     # through the organisation's sign-in (SSO), which does its own.
     second_factor = models.BooleanField(default=False)
+    # When a code (or a recovery code) of the account's factor was last typed in this
+    # session: at sign-in or `reauthenticate`, never by setting the factor up or replacing
+    # it. A server admin's master-key and take-over actions need it later than the factor's
+    # `confirmed_at` (`second_factor_policy.check_admin_power`, review C1 of PR #145).
+    code_passed_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         return f"Session of {self.user_id}"
@@ -226,6 +231,13 @@ class AccountNotice(BaseModel):
         SECOND_FACTOR_LOCKED = "second_factor_locked", _("Inlogpoging zonder code")
         SECOND_FACTOR_REQUIRED = "second_factor_required", _("Tweestapsverificatie verplicht")
         SECOND_FACTOR_RECOVERY_USED = "second_factor_recovery_used", _("Herstelcode gebruikt")
+        # A server admin set a factor up or moved it to a new phone: the account itself, and
+        # every other server admin (review C1 of PR #145).
+        SECOND_FACTOR_SET_UP = "second_factor_set_up", _("Tweestapsverificatie ingesteld")
+        ADMIN_SECOND_FACTOR_SET_UP = (
+            "admin_second_factor_set_up",
+            _("Serverbeheerder stelde tweestapsverificatie in"),
+        )
         SERVER_ADMIN_GRANTED = "server_admin_granted", _("Serverbeheerder gemaakt")
         SERVER_ADMIN_REVOKED = "server_admin_revoked", _("Geen serverbeheerder meer")
         # Part B sends these four; nothing in part A does.

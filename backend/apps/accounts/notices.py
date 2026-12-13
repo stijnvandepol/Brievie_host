@@ -59,6 +59,14 @@ MESSAGES: dict[str, Promise] = {
         "Zet tweestapsverificatie aan vóór %(until)s. Daarna kun je pas inloggen als je het "
         "hebt aangezet."
     ),
+    Code.SECOND_FACTOR_SET_UP: _(
+        "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? "
+        "Laat het dan meteen wissen, door een andere serverbeheerder of op de server."
+    ),
+    Code.ADMIN_SECOND_FACTOR_SET_UP: _(
+        "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat "
+        "%(name)s dat zelf deed? Wis het dan meteen."
+    ),
     Code.SECOND_FACTOR_RECOVERY_USED: _(
         "Op %(date)s is met een herstelcode op je account ingelogd. Je hebt nog %(count)s "
         "herstelcodes."
@@ -147,6 +155,8 @@ NOTICE_VALUE_KEYS: Final[dict[str, frozenset[str]]] = {
     Code.SECOND_FACTOR_REQUIRED: frozenset({"until"}),
     # count: the recovery codes left; never a code.
     Code.SECOND_FACTOR_RECOVERY_USED: frozenset({"count"}),
+    Code.SECOND_FACTOR_SET_UP: frozenset(),
+    Code.ADMIN_SECOND_FACTOR_SET_UP: frozenset(),
     Code.EMERGENCY_ACCESS_SWITCHED_ON: frozenset({"workspace"}),
     Code.EMERGENCY_ACCESS_SWITCHED_OFF: frozenset({"workspace"}),
     Code.EMERGENCY_ACCESS_USED: frozenset({"count", "person"}),

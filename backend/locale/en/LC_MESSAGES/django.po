@@ -160,6 +160,14 @@ msgstr "Two-step verification required"
 msgid "Herstelcode gebruikt"
 msgstr "Recovery code used"
 
+#: apps/accounts/models.py
+msgid "Tweestapsverificatie ingesteld"
+msgstr "Two-step verification set up"
+
+#: apps/accounts/models.py
+msgid "Serverbeheerder stelde tweestapsverificatie in"
+msgstr "Server admin set up two-step verification"
+
 #: apps/accounts/models.py apps/audit/codes.py
 msgid "Serverbeheerder gemaakt"
 msgstr "Made server admin"
@@ -263,6 +271,16 @@ msgstr "On %(date)s someone tried to sign in with your password but did not have
 #, python-format
 msgid "Zet tweestapsverificatie aan vóór %(until)s. Daarna kun je pas inloggen als je het hebt aangezet."
 msgstr "Switch on two-step verification before %(until)s. After that you can only sign in once you have switched it on."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? Laat het dan meteen wissen, door een andere serverbeheerder of op de server."
+msgstr "On %(date)s, two-step verification was set up for your account. Was this not you? Then have it cleared straight away, by another server admin or on the server."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat %(name)s dat zelf deed? Wis het dan meteen."
+msgstr "%(name)s set up two-step verification on %(date)s. Not sure %(name)s did this themselves? Then clear it straight away."
 
 #: apps/accounts/notices.py
 #, python-format
@@ -457,7 +475,12 @@ msgstr "Start New phone again."
 msgid "Vul eerst je wachtwoord opnieuw in."
 msgstr "Enter your password again first."
 
-#: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/backup/api.py apps/devices/services.py
+#: apps/accounts/second_factor_policy.py
+#, python-format
+msgid "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf %(when)s, na opnieuw inloggen met je code."
+msgstr "Your two-step verification is less than a day old. You can do this from %(when)s, after signing in again with your code."
+
+#: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/devices/services.py
 msgid "Log opnieuw in met je code om dit te doen."
 msgstr "Sign in again with your code to do this."
 

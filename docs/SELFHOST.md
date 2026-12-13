@@ -21,8 +21,9 @@ Terminal tab (**Niet getest**).
 ## 1. In one minute
 
 1. Start the compose file (section 24). The first start makes the keys. In the web interface,
-   as a server admin: **Account, Herstelblad**. Download the recovery sheet, print it, keep it
-   off this machine, and remove the file (section 3).
+   as a server admin, a day after setting up two-step verification: **Account, Herstelblad**.
+   Download the recovery sheet, print it, keep it off this machine, and remove the file
+   (section 3).
 2. Plug in an external disk (or mount a NAS share) and mount it in the file at `/backup`:
    add `"/path/to/the/disk:/backup"` to the `volumes:` list and
    `BRIEVIE_BACKUP_AUTO_INIT: "true"` under `environment:`, then start the file again
@@ -63,8 +64,8 @@ back-ups go, and the steps of a restore. With a separate back-up password (secti
 it also shows that second secret.
 
 A server admin makes it in the web interface: **Account, Herstelblad**. It needs two-step
-verification on the admin's own account and a sign-in with the code (section 18): a password
-alone never gets the master key. Print it, or
+verification on the admin's own account, set up at least a day ago, and a sign-in with the
+code (section 18): a password alone never gets the master key. Print it, or
 keep it where this machine is not: a password manager, a safe, a relative. Then remove
 the file you downloaded: the master key is on it. You can make a new sheet whenever you
 need it.
@@ -148,8 +149,8 @@ folder on the system disk, and the "back-up" would sit next to the data it shoul
   `BRIEVIE_BACKUP_PASSWORD: "<your password>"` under `environment:` (or as a file,
   `BRIEVIE_BACKUP_PASSWORD_FILE`) **before the very first start** of the server: the first
   start puts it in the vault, and a server that already started keeps the password it has.
-  Then make the recovery sheet (**Account, Herstelblad**): it shows both secrets. Print it at
-  once and remove the file. A password with a quote or a line break is refused. This route is
+  Then make the recovery sheet (**Account, Herstelblad**, a day after setting up two-step
+  verification): it shows both secrets. Print it and remove the file. A password with a quote or a line break is refused. This route is
   not covered by a CI job in this form.
 - A half-finished set-up can simply be run again.
 
@@ -536,6 +537,12 @@ needs a sign-in with the code.
   until it is on. A server admin cannot switch their own two-step verification off (only move
   it to a new phone); when another admin clears it, the 14 days start again. Clearing it on the
   server (below) gives no new days: the next sign-in sets it up.
+  **A new factor waits a day** before the recovery sheet, a reset link for someone else and
+  clearing someone else's two-step verification: for 24 hours after a server admin sets it up
+  or moves it to a new phone, those answer "Je tweestapsverificatie is nog geen dag oud" with
+  the moment it can. After that, sign in again with the code (or type the password and code
+  again on the page). Every other server admin gets a notice when a server admin sets it up, so
+  a factor set up by someone who only had the password is noticed in time.
 - **Require it** for the server admins or for everyone with two lines under `environment:` of
   the compose file, then start it again (`docker compose up -d`):
 
@@ -883,8 +890,8 @@ under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
    `docker compose run --rm brievie manage prepare_setup_token --new`, then read it in the log
    of that command.
 4. Set up the account and its two-step verification (the setup asks for it: have an
-   authenticator app on your phone ready), then **Account, Herstelblad**: download the
-   recovery sheet, print it, keep it off the server (section 3). On the first start Brievie made the master key itself
+   authenticator app on your phone ready). A day later, signed in with the code, **Account,
+   Herstelblad**: download the recovery sheet, print it, keep it off the server (section 3). On the first start Brievie made the master key itself
    and keeps it in the Docker volume `secrets`; the sheet is the only other copy.
 5. Pair the iPhone (Apparaten), and set up a back-up (below).
 

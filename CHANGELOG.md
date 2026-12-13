@@ -29,6 +29,12 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   telefoon zetten. Een resetlink maken of de tweestapsverificatie van een ander wissen kan een
   serverbeheerder alleen met zijn eigen tweestapsverificatie.
 - `BRIEVIE_REQUIRE_SECOND_FACTOR: "none"` geldt niet meer voor serverbeheerders.
+- Na het aanzetten van tweestapsverificatie (of een nieuwe telefoon) wacht het herstelblad een
+  dag. Daarna log je opnieuw in met de code. Zo kan iemand met alleen je wachtwoord niet meteen
+  bij de hoofdsleutel, ook niet als hij zelf tweestapsverificatie aanzet. Hetzelfde geldt voor
+  een resetlink maken en de tweestapsverificatie van een ander wissen.
+- Zet een serverbeheerder tweestapsverificatie aan, dan krijgen hij en de andere
+  serverbeheerders een melding.
 
 ## [0.7.0] - 2026-12-08
 
