@@ -7,6 +7,17 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Beveiliging
+
+- **Thuis is alleen nog een adres uit je eigen netwerk of je VPN.** Tot nu toe telde elk verzoek
+  zonder proxy-kopjes als thuis. Wie poort 8443 op de router doorstuurde, of Brievie op een
+  server met een publiek IP-adres draaide, gaf zo iedereen op internet de thuisroute: inloggen
+  op de webinterface zonder tweede stap, en koppelen. Nu is alleen een verzoek van een adres
+  uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`,
+  `100.64-127.x` van Tailscale, en IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de
+  publieke route: alleen de app. Thuis en via VPN verandert er niets. Uitleg: docs/SELFHOST.md,
+  "Home is decided by the source address".
+
 ## [0.7.0] - 2026-12-08
 
 Brievie in één container: PostgreSQL zit nu in het Brievie-image, naast de rest. Je installeert

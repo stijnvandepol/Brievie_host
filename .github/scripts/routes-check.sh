@@ -109,6 +109,31 @@ for proxy in proxies:
         assert header.lower() in up, (header, up)
     assert up["x-brievie-client-ip"] == ["{http.vars.client_ip}"], up
 print(f"Caddy: {len(proxies)} proxies set the edge headers; one listener; no CF-Connecting-IP.")
+# Security audit, finding 1: the private route only from the home and VPN ranges, as Caddy
+# itself adapted the matcher (not a trusted proxy, and the source in the list).
+HOME = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10",
+        "fc00::/7", "fe80::/10"]
+private = []
+def routes(node):
+    if isinstance(node, dict):
+        handlers = node.get("handle")
+        if isinstance(handlers, list):
+            for handler in handlers:
+                if isinstance(handler, dict) and handler.get("handler") == "vars" \
+                        and handler.get("brievie_route") == "private":
+                    private.append(node.get("match"))
+        for value in node.values():
+            routes(value)
+    elif isinstance(node, list):
+        for value in node:
+            routes(value)
+routes(config)
+assert len(private) == 1, private
+match = private[0]
+assert isinstance(match, list) and len(match) == 1, match
+assert match[0]["remote_ip"]["ranges"] == HOME, match
+assert [m.get("remote_ip") for m in match[0]["not"]][0]["ranges"], match
+print("Caddy: the private route only from", " ".join(HOME), "and never a trusted proxy.")
 PY
 }
 

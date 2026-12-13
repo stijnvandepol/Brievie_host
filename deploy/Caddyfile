@@ -4,10 +4,12 @@
 # Caddy is the only door to the api and the only judge of the way a request came
 # ("Van buiten bereikbaar", docs/SELFHOST.md). It tells the api in headers it always
 # writes itself, overwriting whatever a client sent (snippet to_api):
-#   X-Brievie-Route      private (home network, VPN) or public (your own tunnel or reverse proxy)
+#   X-Brievie-Route      private (a source in the home network or a VPN) or public (your own
+#                        tunnel or reverse proxy, and any other source)
 #   X-Brievie-Client-IP  the client's address after Caddy's own trusted-proxy rules
 #   X-Brievie-Peer-IP    the direct peer (the settings page shows it)
-#   X-Brievie-Via        which way exactly: home, public_name, proxy, cloudflare, unknown_proxy
+#   X-Brievie-Via        which way exactly: home, outside, public_name, proxy, cloudflare,
+#                        unknown_proxy
 # Brievie runs no tunnel: your own cloudflared, Tailscale or reverse proxy forwards to the
 # https port below. Nobody reads CF-Connecting-IP; the client address is X-Forwarded-For,
 # believed only from BRIEVIE_TRUSTED_PROXIES.
@@ -66,7 +68,7 @@
 		header_up X-Brievie-Route {vars.brievie_route}
 		header_up X-Brievie-Client-IP {client_ip}
 		header_up X-Brievie-Peer-IP {remote_host}
-		# Which way exactly (home, public_name, proxy, cloudflare, unknown_proxy): the settings
+		# Which way exactly (home, outside, public_name, proxy, cloudflare, unknown_proxy): the settings
 		# page shows what it has seen.
 		header_up X-Brievie-Via {vars.brievie_via}
 		header_up Host {args[0]}
@@ -124,11 +126,22 @@
 
 	# The route, fail-closed and by name first (security review of PR #53): a request for
 	# the public name is always public, whatever its source, and so is one that carries
-	# Cloudflare's headers (your own cloudflared forwards here). Only the rest is
-	# private. The source address decides whose client address is believed
+	# Cloudflare's headers (your own cloudflared forwards here). Only the rest can be
+	# private, and only from a source in the home network or a VPN (security audit, finding
+	# 1): a router port-forward, a VPS or a NAS in a DMZ shows an internet address, and that
+	# is public. The source address also decides whose client address is believed
 	# (trusted_proxies above) and the HSTS of a request from your own proxy. Every vars
 	# has a matcher; Caddy keeps their order for vars, so a later match wins.
-	@direct not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
+	#
+	# Every source that is not your trusted proxy: public, unless a match below says home.
+	@outside not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
+	# Home: RFC 1918, IPv4 link-local, the CGNAT range of Tailscale, IPv6 unique local and
+	# link-local, and not your trusted proxy. Written out (not private_ranges) and equal to
+	# apps.access.route.HOME_NETWORKS, which checks the peer again. Loopback is not home.
+	@direct {
+		remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
+		not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
+	}
 	# A process on this machine's side: loopback and, in the two-container form, the
 	# container's own addresses (entry writes them). Any of them can be the source a process
 	# inside binds; each is public, as the spec says of 127.0.0.1, whatever
@@ -169,6 +182,11 @@
 	@via_proxy remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
 	@cf_ray header Cf-Ray *
 	@cf_client header Cf-Connecting-Ip *
+	vars @outside {
+		brievie_route public
+		brievie_via outside
+		brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}
+	}
 	vars @direct {
 		brievie_route private
 		brievie_via home

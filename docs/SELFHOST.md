@@ -1316,10 +1316,25 @@ The four hooks are lines under `environment:` of the compose file (section 24):
 | `BRIEVIE_TRUSTED_PROXIES` | the address(es) your tunnel or proxy connects from; only then is its `X-Forwarded-For` believed |
 | `BRIEVIE_PUBLIC_WEB` | the web interface on the public route (off: only the app works) |
 
-**Never forward a router port, or a plain TCP forwarder, to Brievie.** It adds no proxy header, so
-Brievie counts such a request as coming from home (private route: web sign-in without the
-second step, pairing). Use a VPN, a tunnel, or a reverse proxy that adds its headers, with
-`BRIEVIE_PUBLIC_HOSTNAME` set.
+**Never forward a router port, or a plain TCP forwarder, to Brievie.** Use a VPN, a tunnel, or a
+reverse proxy that adds its headers, with `BRIEVIE_PUBLIC_HOSTNAME` set.
+
+**Home is decided by the source address.** Only a request from an address of the home network
+or a VPN is the private route (web sign-in without the second step, pairing): `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10` (Tailscale) and the IPv6
+ranges `fc00::/7` and `fe80::/10`. Every other address is the public route (app only), also
+without any proxy header: a forwarded router port, a server with a public IP address (a VPS) or
+a NAS in a DMZ shows the visitor's internet address, and that is never home. The list is fixed;
+loopback (`127.0.0.1`, `::1`) is not home either. Two consequences:
+
+- A device on your home network that reaches Brievie from a public IPv6 address (some home
+  networks give every device one) gets the public route. Use the IPv4 address or name in
+  `BRIEVIE_HOSTNAME`.
+- Brievie sees the address Docker hands it. Where Docker hides the visitor behind its own
+  network's gateway (Docker Desktop, rootless Docker, Docker's userland proxy, for example for
+  IPv6 when the container network has no IPv6), every visitor looks like that gateway, a
+  `172.x` address, and so like home. That is the reason the rule above stays: never forward a
+  port to Brievie.
 
 Whatever you use forwards to Caddy's normal **https port** (`BRIEVIE_HTTPS_PORT`). There is no
 other listener. Through the public name **only the app works** by default: the web
@@ -1481,8 +1496,10 @@ api's log: `brievie.W005` for a public name without a trusted proxy).
 ### How it works (for the curious)
 
 Caddy is the only door. It writes three headers itself on every request to the api and
-overwrites what a client sent: `X-Brievie-Route` (`private` for the home and VPN names,
-`public` for the public name, a proxy's headers and your trusted proxy), `X-Brievie-Client-IP`
+overwrites what a client sent: `X-Brievie-Route` (`private` only for a source in the home or
+VPN ranges above, `public` for every other source, the public name, a proxy's headers and your
+trusted proxy; the api checks the source again and treats `private` from any other address as
+public), `X-Brievie-Client-IP`
 (the client's address after Caddy's own trust rules: `X-Forwarded-For` only from
 `BRIEVIE_TRUSTED_PROXIES`; nobody reads `CF-Connecting-IP`) and `X-Brievie-Peer-IP`. The api reads
 the address and the route only from those, so the sign-in limits count every visitor by their

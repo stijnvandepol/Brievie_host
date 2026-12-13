@@ -4950,3 +4950,32 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
+
+## 2026-12: The private route only from home and VPN source addresses (security audit, finding 1)
+
+- **Private is decided by the source address, not by the absence of proxy headers.** Before,
+  `@direct` in `deploy/Caddyfile` was every source that is not a trusted proxy, so a router
+  port-forward, a VPS or a NAS in a DMZ put internet visitors on the private route (password-only
+  web sign-in, pairing). Now `@outside` (every source that is not a trusted proxy) sets the
+  public route first, with via `outside`, and `@direct` sets private only for a source in
+  `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10`
+  that is not a trusted proxy. The later public matches (`@local`, a proxy's headers, the
+  public name, a trusted proxy, Cloudflare's headers) win over both as before.
+- **The ranges are written out, not Caddy's `private_ranges`.** That shorthand holds loopback and
+  lacks link-local and Tailscale's `100.64.0.0/10`; its meaning is Caddy's to change. Loopback is
+  not home: a process on the server's side is public (`@local`, review of PR #74).
+- **Django checks the peer again** (`apps.access.route.HOME_NETWORKS`, `from_home_network`):
+  `private` from a peer outside the same list, or without a peer, is public. Explicit networks,
+  never `ipaddress.is_private` (it counts documentation ranges such as `203.0.113.0/24` as
+  private). `tests/test_deploy_caddyfile.py` keeps the two lists equal.
+- **No configurable VPN range in this change.** A variable would have to reach Caddy through
+  `deploy/brievie/env/caddy` and the compose file, and Django through `settings.py`, with a
+  check that refuses wide ranges (as `BRIEVIE_TRUSTED_PROXIES` has). The fixed list covers
+  Tailscale (IPv4 and IPv6) and VPNs that hand out private addresses; a VPN or home network on
+  public addresses (a public IPv6 prefix) gets the public route, which fails closed. Open for
+  the owner.
+- **Not fixed here: Docker hiding the source.** Where Docker's userland proxy, Docker Desktop or
+  rootless Docker hands Caddy its gateway address (`172.x`) for every visitor, that address is
+  home. SELFHOST keeps "never forward a port" for that reason. The settings-page warning for an
+  `outside` request (the audit's suggestion) needs a sentence in `web/` and is a follow-up.
+
