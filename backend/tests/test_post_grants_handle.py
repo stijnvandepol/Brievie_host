@@ -56,6 +56,8 @@ READS: Final = (
     "downloadDocumentOriginal",
     "markDocumentRead",
     "markDocumentUnread",
+    # Which integrations the letter went to (export-integration slice 5).
+    "listDocumentDeliveries",
 )
 ALLOWED: Final = (
     "confirmDocument",
@@ -76,6 +78,8 @@ NEVER: Final = (
     "trashDocument",
     "updateDocumentDetails",
     "setDocumentVisibility",
+    # "Naar Paperless" passes the letter on (export-integration slice 5).
+    "sendDocument",
 )
 # Only on a letter in the trash (tested below on one).
 IN_TRASH: Final = ("restoreDocument", "purgeDocument")

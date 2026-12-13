@@ -266,7 +266,8 @@ _MEMBER_SESSION_ONLY = (
     "caller: a member (not a reader with the role viewer) who reads the letter. Brievie's "
     "courier sends it; `listDocumentDeliveries` shows how it went. A private letter needs "
     "`private_confirmed` (409 `document_private_needs_confirm`). Errors: 404 "
-    "`document_not_found`, `integration_not_found`; 403 `emergency_read_only`; 409 "
+    "`document_not_found`, `integration_not_found`; 403 `grant_not_allowed` (a letter seen "
+    "only through someone's grant), `emergency_read_only`; 409 "
     "`document_not_ready`, `integration_paused`, `already_sent` (send `again` for "
     '"Opnieuw sturen"); 429 after 60 sends a minute by one caller. '
     f"{_MEMBER_SESSION_ONLY}",

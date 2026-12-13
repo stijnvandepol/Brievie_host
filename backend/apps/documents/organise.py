@@ -321,9 +321,8 @@ def record_task_event(
 def record_payment_changed(document: Document, actor: User, fields: list[str]) -> None:
     """History entry for a person's change of a payment's details: which fields changed,
     in `note`, never their values (an IBAN is never in the history)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.TASK_PAYMENT_CHANGED,
         origin=DocumentEvent.Origin.USER,
         actor=actor,
@@ -528,9 +527,10 @@ def record_sent_to(
     S 8.1): written when the delivery is sent, not when it is queued. A rule's has origin
     `rule`, its name and no actor; `note` names the integration (the administrator's word,
     BSN-masked), never its address."""
-    DocumentEvent.objects.create(
-        workspace_id=workspace_id,
-        document_id=document_id,
+    # Through the one writer of history lines (`visibility.new_event`); the letter by its
+    # ids only, as the courier has them.
+    visibility.new_event(
+        Document(id=document_id, workspace_id=workspace_id),
         kind=DocumentEvent.Kind.SENT_TO,
         origin=origin,
         actor_id=actor_id,
