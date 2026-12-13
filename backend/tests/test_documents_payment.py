@@ -259,14 +259,27 @@ def test_reading_is_linear_on_100_000_characters(text: str) -> None:
         # Nearly a tie (within the margin) proposes neither.
         ("NL91 ABNA 0417 1643 00 betaal     NL86 INGB 0002 4455 88", NL, False),
         ("NL91 ABNA 0417 1643 00 betaal     NL86 INGB 0002 4455 88", "NL86INGB0002445588", False),
-        # Combining characters (NFC shortens the text) do not shift the distances.
+        # Combining characters (NFC shortens the text): in NFC the second account is 10
+        # characters from the word, a near tie, so neither is proposed. On the raw string
+        # it would be 18 away and the first account would win.
         (
-            "NL86 INGB 0002 4455 88 " + "e\u0301" * 20 + " betaal NL91 ABNA 0417 1643 00",
+            "NL91 ABNA 0417 1643 00 betaal " + "e\u0301" * 8 + " NL86 INGB 0002 4455 88",
+            NL,
+            False,
+        ),
+        (
+            "NL91 ABNA 0417 1643 00 betaal " + "e\u0301" * 8 + " NL86 INGB 0002 4455 88",
+            "NL86INGB0002445588",
+            False,
+        ),
+        # An account just outside the other one's window still counts as a rival.
+        (
+            "NL91 ABNA 0417 1643 00   betaal" + " " * 54 + "NL86 INGB 0002 4455 88",
             NL,
             True,
         ),
         (
-            "NL86 INGB 0002 4455 88 " + "e\u0301" * 20 + " betaal NL91 ABNA 0417 1643 00",
+            "NL91 ABNA 0417 1643 00   betaal" + " " * 54 + "NL86 INGB 0002 4455 88",
             "NL86INGB0002445588",
             False,
         ),
