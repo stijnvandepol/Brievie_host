@@ -43,7 +43,7 @@ MIN_UP_SECONDS = 5
 # update works until the limit.
 START_PERIOD_SECONDS = 540.0
 WORK_LIMIT_SECONDS = 6 * 3600.0
-_UP = re.compile(r"up \(pid \d+\) (\d+) seconds")
+_UP = re.compile(r"up \(pid \d+(?: pgid \d+)?\) (\d+) seconds")
 
 
 class _Unix(http.client.HTTPConnection):

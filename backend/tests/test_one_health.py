@@ -47,6 +47,12 @@ def test_every_supervised_service_is_judged(name: str) -> None:
 
 def test_a_running_service_is_fine() -> None:
     assert health.service_problem("caddy", UP) == ""
+    # s6-svstat 2.x of s6-overlay 3.2 also prints the process group.
+    assert health.service_problem("caddy", "up (pid 167 pgid 167) 288 seconds") == ""
+    assert (
+        health.service_problem("postgres", "up (pid 103 pgid 103) 298 seconds, ready 298 seconds")
+        == ""
+    )
 
 
 @pytest.mark.parametrize(
