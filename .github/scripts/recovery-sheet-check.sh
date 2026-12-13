@@ -4,10 +4,12 @@
 # two-step verification (a step of the setup for the first server admin: the sheet needs
 # it), which signs in, POST createRecoverySheet.
 #
-# A factor less than a day old gives no sheet (review C1 of PR #145): for 200 the script
-# first sees 403 second_factor_too_new, then moves the factor's confirmation back a day in
-# the database (AGE_FACTOR_SQL, a command that runs one SQL statement as postgres), signs
-# in again with the password and a code, and gets the sheet.
+# The setup's own session gets the sheet at once (re-review 2 R2-M6 of PR #145). Any other
+# session needs a factor at least a day old (review C1): for 200 the script then signs in
+# again in a new browser (password and a recovery code), sees 403 second_factor_too_new,
+# moves the factor's confirmation back a day in the database (AGE_FACTOR_SQL, a command that
+# runs one SQL statement as postgres), signs in once more with the password and a code, and
+# gets the sheet.
 #
 #   SETUP_TOKEN=<code> recovery-sheet-check.sh 409     a ./brievie install: refused
 #   SETUP_TOKEN=<code> MASTER_KEY_GROUPS="ab12 ..." AGE_FACTOR_SQL="docker exec ... psql ... -tAc" \
@@ -78,8 +80,28 @@ sheet() {
 		--output "$work/body" --write-out '%{http_code}' "$base/server/recovery-sheet"
 }
 
+sign_in_again() {
+	# $1: the JSON body of the second step. A new browser: an empty cookie jar.
+	rm -f "$work/jar"
+	jq -n '{email: "ci@example.invalid", password: $ENV.CI_PASSWORD}' > "$work/login.json"
+	status=$(curl_web --output "$work/login-answer.json" --write-out '%{http_code}' \
+		--data @"$work/login.json" "$base/auth/login")
+	test "$status" = 202 || { echo "Signing in again answered $status." >&2; exit 1; }
+	test "$(jq -r .step "$work/login-answer.json")" = code ||
+		{ echo "Signing in again asked no code." >&2; exit 1; }
+	printf '%s' "$1" > "$work/code.json"
+	status=$(curl_web --output /dev/null --write-out '%{http_code}' --data @"$work/code.json" \
+		"$base/auth/login/code")
+	test "$status" = 200 || { echo "The second step at sign-in answered $status." >&2; exit 1; }
+}
+
 if [ "$expected" = 200 ]; then
-	# The factor was set up a moment ago: not yet (the attack of review C1 of PR #145).
+	# The setup's own session: the sheet at once, the factor set up as a step of the setup.
+	status=$(sheet)
+	test "$status" = 200 || { echo "The setup's own session got no sheet: $status." >&2; exit 1; }
+	# Any other session with a factor set up a moment ago: not yet (the attack of review C1
+	# of PR #145). A recovery code, so the next code of the app stays unused.
+	sign_in_again "$(jq '{recovery_code: .recovery_codes[0]}' "$work/codes.json")"
 	status=$(sheet)
 	test "$status" = 403 || { echo "A new factor gave the sheet: $status." >&2; exit 1; }
 	test "$(jq -r .code "$work/body")" = second_factor_too_new ||
@@ -90,17 +112,7 @@ if [ "$expected" = 200 ]; then
 	moved=$($AGE_FACTOR_SQL "update accounts_secondfactor set confirmed_at = confirmed_at - interval '25 hours' returning 1")
 	moved=$(printf '%s\n' "$moved" | grep -cx 1 || true)
 	test "$moved" = 1 || { echo "Moving the factor back a day changed $moved rows, not one." >&2; exit 1; }
-	rm -f "$work/jar"
-	jq -n '{email: "ci@example.invalid", password: $ENV.CI_PASSWORD}' > "$work/login.json"
-	status=$(curl_web --output "$work/login-answer.json" --write-out '%{http_code}' \
-		--data @"$work/login.json" "$base/auth/login")
-	test "$status" = 202 || { echo "Signing in again answered $status." >&2; exit 1; }
-	test "$(jq -r .step "$work/login-answer.json")" = code ||
-		{ echo "Signing in again asked no code." >&2; exit 1; }
-	jq -n --arg code "$(totp_code 1)" '{code: $code}' > "$work/code.json"
-	status=$(curl_web --output /dev/null --write-out '%{http_code}' --data @"$work/code.json" \
-		"$base/auth/login/code")
-	test "$status" = 200 || { echo "The code at sign-in answered $status." >&2; exit 1; }
+	sign_in_again "$(jq -n --arg code "$(totp_code 1)" '{code: $code}')"
 fi
 
 status=$(sheet)
