@@ -10,7 +10,9 @@ memberships (of one workspace, id order) -> invitations -> active server admins 
 order, `FOR NO KEY UPDATE`) -> the member's own user row (`FOR NO KEY UPDATE`) -> that
 user's sessions, devices and reset links. Accepting an invitation takes invitation ->
 user; completing a reset takes user -> reset; `set_server_admin` takes server admins ->
-user. No path takes them the other way round.
+user. Clearing a server admin's factor takes memberships -> the invitations it made ->
+server admins -> user (`user_actions._locked_authority`), or invitations -> user (the
+command, `second_factor.clear_factor`). No path takes them the other way round.
 """
 
 from uuid import UUID

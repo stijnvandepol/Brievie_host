@@ -24,6 +24,7 @@ from apps.accounts.sessions import end_sessions, session_passed_second_factor
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditTarget, AuditValue, actor_from_request, record
 from apps.common.errors import ApiError
+from apps.workspaces.invitations import lock_open_invitations_made_by
 from apps.workspaces.locks import lock_memberships
 from apps.workspaces.models import Workspace
 
@@ -65,6 +66,11 @@ def _locked_authority(actor: User, target_id: UUID) -> AccountAuthority:
     workspaces = Workspace.objects.filter(memberships__user_id=target_id).order_by("id")
     for workspace in workspaces:
         lock_memberships(workspace)
+    target = User.objects.filter(pk=target_id).first()
+    if target is not None and admin_rule_applies(target):
+        # Then the invitations a server admin made: clearing its factor revokes the newer
+        # ones, and they come before the user row (re-review 3 I1 of PR #145).
+        lock_open_invitations_made_by(target_id)
     lock_active_server_admins()
     fresh = User.objects.filter(pk=actor.pk).first()
     if fresh is None:

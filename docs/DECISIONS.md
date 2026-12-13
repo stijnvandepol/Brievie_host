@@ -5069,7 +5069,10 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
     admin's membership as before, and cannot switch an account off.
   - **Clearing stops what the account handed out (R2-M4).** Clearing a server admin's factor
     also revokes the open invitations (audit reason `second_factor_cleared`) and reset links
-    that account made since the factor was confirmed.
+    that account made since the factor was confirmed. An invitation already accepted stays.
+    The invitations are locked before the account's row, in the lock order of
+    `apps.workspaces.members` (re-review 3 I1). The account action takes them between the
+    memberships and the server admins, and the command takes them first.
   - **`UserOut` validated again (R2-M3).** A response schema holding a made `UserOut` runs its
     resolvers again with that `UserOut` as `obj`. The resolvers now keep the value it already
     has.

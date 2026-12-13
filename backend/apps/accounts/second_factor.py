@@ -616,9 +616,17 @@ def clear_factor(
     from apps.accounts.resets import revoke_resets_made_by
     from apps.accounts.sessions import end_sessions
     from apps.devices.services import revoke_device
-    from apps.workspaces.invitations import revoke_invitations_made_since
+    from apps.workspaces.invitations import (
+        lock_open_invitations_made_by,
+        revoke_invitations_made_since,
+    )
 
     with transaction.atomic():
+        # The invitations before the account's row, in the lock order of
+        # `apps.workspaces.members` (re-review 3 I1). The account action has taken them in
+        # `user_actions._locked_authority` already, between the memberships and the server
+        # admins; the command takes them here, before the user row.
+        held = lock_open_invitations_made_by(user.id) if admin_rule_applies(user) else []
         User.objects.select_for_update(no_key=True).filter(pk=user.pk).first()
         factor = SecondFactor.objects.select_for_update().filter(user=user).first()
         if factor is None or factor.confirmed_at is None:
@@ -638,7 +646,7 @@ def clear_factor(
             user.save(update_fields=["password", "updated_at"])
             # And what the account handed out since the factor came: open invitations and
             # reset links (re-review 2 R2-M4).
-            revoke_invitations_made_since(user_id=user.id, since=confirmed_at, actor=actor)
+            revoke_invitations_made_since(held, since=confirmed_at, actor=actor)
             revoke_resets_made_by(user.id, since=confirmed_at)
         target = _target(user)
         ended = end_sessions(user, current=current)

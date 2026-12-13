@@ -446,21 +446,30 @@ def revoke_invitations_made_by(*, workspace_id: UUID, user_id: UUID, actor: Audi
     return len(invitations)
 
 
-def revoke_invitations_made_since(*, user_id: UUID, since: datetime, actor: AuditActor) -> int:
-    """Stop every open invitation `user_id` made from `since` on, in every workspace: when a
-    server admin's factor is cleared, what somebody with its password and an own factor
-    made in that time (a second account for themselves) stops with it (re-review 2 R2-M4
-    of PR #145). Returns how many."""
-    with transaction.atomic():
-        invitations = list(
-            Invitation.objects.select_for_update()
-            .filter(created_by_id=user_id, created_at__gte=since, accepted_at=None)
-            .filter(revoked_at=None)
-            .order_by("id")
-        )
-        for invitation in invitations:
-            _revoke(invitation, actor=actor, reason="second_factor_cleared")
-    return len(invitations)
+def lock_open_invitations_made_by(user_id: UUID) -> list[Invitation]:
+    """Lock every open invitation `user_id` made, in every workspace (id order). In the lock
+    order of `apps.workspaces.members` this comes after the memberships and before the
+    active server admins and the account's own row: clearing a server admin's factor takes
+    it there, before its user row, so it cannot deadlock with an accept (invitation ->
+    user) or a member change (re-review 3 I1 of PR #145). Must run inside a transaction."""
+    return list(
+        Invitation.objects.select_for_update()
+        .filter(created_by_id=user_id, accepted_at=None, revoked_at=None)
+        .order_by("id")
+    )
+
+
+def revoke_invitations_made_since(
+    held: list[Invitation], *, since: datetime, actor: AuditActor
+) -> int:
+    """Stop the invitations of `held` (locked by `lock_open_invitations_made_by`) made from
+    `since` on: when a server admin's factor is cleared, what somebody with its password
+    and an own factor made in that time stops with it (re-review 2 R2-M4 of PR #145). An
+    invitation already accepted stays: check the members. Returns how many."""
+    stopped = [invitation for invitation in held if invitation.created_at >= since]
+    for invitation in stopped:
+        _revoke(invitation, actor=actor, reason="second_factor_cleared")
+    return len(stopped)
 
 
 def revoke_invitations_bound_to(

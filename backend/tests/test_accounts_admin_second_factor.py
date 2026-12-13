@@ -1275,6 +1275,82 @@ def test_clearing_an_admins_factor_stops_what_it_handed_out_since() -> None:
     assert reset.revoked_at is not None
 
 
+def test_the_pairing_answer_keeps_the_admins_values() -> None:
+    # Re-review 3 M4: through the real endpoint, where Ninja validates the made `UserOut`
+    # again. Without the resolvers' `isinstance(obj, UserOut)` the second pass reads
+    # `is_active` off a `UserOut` and the due date is lost (or the answer is a 500).
+    from apps.devices.services import create_pairing_code
+
+    user = in_grace_admin()
+    _, code = create_pairing_code(user)
+
+    r = post_json(Client(), "/devices/pair", {"code": code, "device_name": "iPhone"})
+
+    assert r.status_code == 201, r.json()
+    paired = r.json()["user"]
+    assert paired["second_factor_due"] is not None
+    me = Client().get("/api/v1/me", headers={"Authorization": f"Bearer {r.json()['token']}"})
+    assert paired["second_factor_due"] == me.json()["second_factor_due"]
+    assert paired["is_server_admin"] is True
+
+
+def _lock_order(queries: list[str], target: User) -> tuple[int, int]:
+    """The index of the first lock of `target`'s invitations and of its user row."""
+
+    def names_target(query: str) -> bool:
+        return str(target.id) in query or target.id.hex in query
+
+    invitation = next(
+        i
+        for i, q in enumerate(queries)
+        if '"workspaces_invitation"' in q and "FOR UPDATE" in q and names_target(q)
+    )
+    user_row = next(
+        i
+        for i, q in enumerate(queries)
+        if '"accounts_user"' in q and "FOR NO KEY UPDATE" in q and names_target(q)
+    )
+    return invitation, user_row
+
+
+def test_clearing_takes_the_invitations_before_the_user_row() -> None:
+    # Re-review 3 I1: the lock order of `apps.workspaces.members` (invitations before the
+    # server admins and the user row), as an accept (invitation -> user) takes them.
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    rule_started(timezone.now() - timedelta(days=60))
+    a, b, _workspace = two_admin_household()
+    give_factor(a)
+    client = signed_in_with_code(b, give_settled_factor(b))
+
+    with CaptureQueriesContext(connection) as captured:
+        r = post_json(
+            client,
+            f"/users/{a.id}/second-factor/clear",
+            {"password": TEST_PASSWORD, "revoke_devices": False},
+        )
+
+    assert r.status_code == 200, r.json()
+    invitation, user_row = _lock_order([q["sql"] for q in captured.captured_queries], a)
+    assert invitation < user_row
+
+
+def test_the_command_takes_the_invitations_before_the_user_row() -> None:
+    from django.db import connection
+    from django.test.utils import CaptureQueriesContext
+
+    rule_started(timezone.now() - timedelta(days=60))
+    target = admin()
+    give_factor(target)
+
+    with CaptureQueriesContext(connection) as captured:
+        call_command("clear_second_factor", "--email", target.email, stdout=StringIO())
+
+    invitation, user_row = _lock_order([q["sql"] for q in captured.captured_queries], target)
+    assert invitation < user_row
+
+
 # --- Helpers ----------------------------------------------------------------------------
 
 
