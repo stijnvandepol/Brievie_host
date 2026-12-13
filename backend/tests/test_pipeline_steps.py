@@ -330,9 +330,12 @@ def test_default_provider_comes_from_the_workspace_settings(ws_a: Workspace) -> 
     # No settings row: AI is off.
     document = make_document(ws_a)
 
-    run_pipeline(ws_a.id, document.id)
+    run_pipeline(ws_a.id, document.id, today=lambda: TODAY)
 
-    assert state(ws_a, document) == ("needs_review", "", [])
+    # Without AI only plain reading proposes: here the letter's date.
+    status, failure, proposals = state(ws_a, document)
+    assert (status, failure) == ("needs_review", "")
+    assert [(p.field, p.provider) for p in proposals] == [("letter_date", "plain")]
 
 
 def test_document_of_another_workspace_is_not_processed(ws_a: Workspace, ws_b: Workspace) -> None:
