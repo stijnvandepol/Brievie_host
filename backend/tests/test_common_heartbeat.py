@@ -54,6 +54,11 @@ def test_it_stays_off_unless_the_run_script_asks(environ: dict[str, str]) -> Non
 def test_it_starts_when_asked(monkeypatch: pytest.MonkeyPatch) -> None:
     started: list[bool] = []
     sentinel = threading.Thread()
-    monkeypatch.setattr(heartbeat, "start", lambda: started.append(True) or sentinel)
+
+    def fake_start() -> threading.Thread:
+        started.append(True)
+        return sentinel
+
+    monkeypatch.setattr(heartbeat, "start", fake_start)
     assert heartbeat.start_if_enabled({"BRIEVIE_WORKER_HEARTBEAT": "1"}) is sentinel
     assert started == [True]
