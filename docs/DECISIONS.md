@@ -5093,7 +5093,7 @@ step keeps its own cut.
   (names of details to take away; same rights, same history line, 422 `validation_error` for an
   unknown name or one also given a value). With two accounts in one 60-character window, a pay
   instruction counts for the account it stands nearest to ("betaal aan NL1 of NL2" proposes NL1;
-  a tie, or an instruction nearer the other account, proposes neither); an account with another
+  a tie or a gap within 10 characters, or an instruction nearer the other account, proposes neither; spans and matches share one NFC-normalised string); an account with another
   one nearer to the instruction is still never proposed. Migration numbers: `documents/0037` and
   `0038` clash with the same numbers on `feat/build-b3..b5` and `feat/build-c4/c5`; the
   integration branch resolves them with merge migrations.

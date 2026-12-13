@@ -108,7 +108,8 @@ def pays_to(quote: str, iban: str) -> bool:
     `PAY_WINDOW` characters of where the quote prints it. With another account in the same
     window the instruction counts for the account it stands nearest to ("betaal aan NL.. of
     NL.." proposes the first; a tie, or a gap within `NEAR_MARGIN` characters, proposes
-    neither). A long passage that holds the instruction somewhere far from the account does not count (review of PR #133, I2).
+    neither). A long passage that holds the instruction somewhere far from the account
+    does not count (review of PR #133, I2).
     Linear: one window per printed IBAN, and only the neighbours that reach into it."""
     # One coordinate system: the spans and the instruction matches are both taken from the
     # NFC form (normalising can change the length).
