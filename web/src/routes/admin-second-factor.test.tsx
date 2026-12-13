@@ -16,7 +16,10 @@ const adminWithoutFactor = {
 };
 
 function asMe(me: object) {
-  server.use(http.get(`*${API}/me`, () => HttpResponse.json(me)), ...loggedInHandlers());
+  server.use(
+    http.get(`*${API}/me`, () => HttpResponse.json(me)),
+    ...loggedInHandlers(),
+  );
 }
 
 describe("a server admin without two-step verification", () => {
