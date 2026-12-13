@@ -68,6 +68,9 @@ INTERRUPTED: Final = "interrupted"
 # A secret is stored but does not open for this integration and address: nothing goes
 # without it (the integration is marked broken).
 SECRET_MISSING: Final = "secret_missing"  # noqa: S105 - a failure code
+# The stored key was sealed again while an attempt ran (same token or another): not a
+# refusal. The attempt is retried and `prepare` then opens the key as it is now.
+KEY_CHANGED: Final = "key_changed"
 
 HEALABLE: Final = frozenset(
     {
@@ -77,6 +80,7 @@ HEALABLE: Final = frozenset(
         outbound.RATE_LIMITED,
         outbound.ADDRESSES_UNKNOWN,
         INTERRUPTED,
+        KEY_CHANGED,
     }
 )
 # A manual run waits (its next batch later) at this many waiting deliveries for one
@@ -119,6 +123,9 @@ class Prepared:
     runs_as: UUID
     attempts: int
     secret: str = field(default="", repr=False)
+    # The sealed key as stored when `secret` was opened (ciphertext, not the token): `recheck`
+    # compares it instead of opening the key again, so the token is opened once per run.
+    sealed_secret: bytes = field(default=b"", repr=False)
 
 
 @dataclass(frozen=True)
@@ -488,6 +495,7 @@ def prepare(
             runs_as=member.user_id,
             attempts=delivery.attempts,
             secret=secret or "",
+            sealed_secret=bytes(integration.sealed_secret or b""),
         )
 
 
@@ -521,9 +529,9 @@ def recheck(prepared: Prepared) -> str:
             # are still the ones the administrator has now.
             or integration.plain_http != prepared.plain_http
             or integration.ca_pem != prepared.ca_pem
-            or (settings_service.open_secret(integration) or "") != prepared.secret
         ):
             return NO_LONGER_ALLOWED
+        key_changed = bytes(integration.sealed_secret or b"") != prepared.sealed_secret
         if integration.state == Integration.State.PAUSED:
             return INTEGRATION_PAUSED
         document = Document.objects.filter(id=delivery.document_id).first()
@@ -538,7 +546,8 @@ def recheck(prepared: Prepared) -> str:
             return INTEGRATION_PAUSED
         if not _may_send_as(member, delivery.document_id):
             return NO_LONGER_ALLOWED
-    return ""
+    # Only now: a key that was sealed again counts only when nothing else stops the letter.
+    return KEY_CHANGED if key_changed else ""
 
 
 def _give_up(delivery: OutboundDelivery, code: str, now: datetime) -> None:

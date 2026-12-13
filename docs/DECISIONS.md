@@ -5984,3 +5984,16 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
 - No new dependency.
 
 - Origin `rule` counts as automatic for the notice gate (`organise.RETENTION_AUTOMATIC_ORIGINS`); `AUTOMATIC_ORIGINS` itself is unchanged, as it also marks links `automatic`.
+
+- **Second review of PR #131, minors.** The checksum is asked twice: first (no name is made for
+  a copy Paperless holds), and again after the names, so a copy that arrived meanwhile is this
+  delivery's document and nothing is posted twice. The last `recheck` stands right before the
+  post, after that second ask. The first ask sends the letter's SHA-256 (a hash, to a server
+  that already holds the file) before any wall; accepted. `_poll_target` reads the delivery
+  under `FOR UPDATE`. The token is opened once per run, in `prepare`; `recheck` compares the
+  stored ciphertext (`Prepared.sealed_secret`). A key sealed again meanwhile (a re-save, a
+  rewrap, a restore) is not a refusal: `recheck` answers `key_changed` (healable) when nothing
+  else stops the letter, the attempt is retried and `prepare` opens the key as it is now; a
+  letter that may not go still skips. `skip_waiting` stays an integration's removal: a waiting
+  row of a switched-off account is skipped by its own job (`prepare`, no send), at the latest
+  after the longest retry delay (12 h).
