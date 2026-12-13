@@ -6007,3 +6007,24 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
   letter that may not go still skips. `skip_waiting` stays an integration's removal: a waiting
   row of a switched-off account is skipped by its own job (`prepare`, no send), at the latest
   after the longest retry delay (12 h).
+
+## 2026-12: quality gates (audit fix batch C)
+
+- **Coverage floors.** Backend `fail_under = 90` (CI measured 93%) in `[tool.coverage.report]`,
+  checked by `coverage report` in the `backend` job on the combined data; the shards run with
+  `--cov-fail-under=0` (a shard sees a sixth of the code). Web `thresholds` in
+  `vite.config.ts`: lines 90, statements 87, functions 90, branches 82 (measured 93.6, 90.7,
+  93.4, 85.3). The floors sit a few points below the measurement and only go up.
+- **Complexity gate: ruff `C901`, `max-complexity = 15`.** No new dependency (ruff is already the
+  linter). The functions over 15 today (`external_access_status`, `update_details`, `_start`,
+  `_run`, `build_steps`, `_record`, `link_member`, `_validate_condition`) keep a per-file ignore
+  for their file; the line goes when the function is split. Tests are exempt.
+- **Authorization matrix** (`tests/test_auth_matrix.py`): every operation of the OpenAPI schema
+  answers 401 without credentials unless it is on the reviewed list of anonymous operations, and
+  a device token gets 401 on every session-only operation. A new anonymous operation means a
+  change to that list, in review.
+- **A session that ends mid-use** (`web/src/api/session-expiry.ts`): a query or mutation that
+  answers `not_authenticated` sends the browser to `/login?redirect=<path and query>`; the login
+  screen follows `redirect` after sign-in, also after the second step, only when `safeRedirect`
+  (`web/src/safe-redirect.ts`) accepts it: one leading `/`, no `//`, no `\`, no control characters,
+  no scheme; anything else is the start page (no open redirect).
