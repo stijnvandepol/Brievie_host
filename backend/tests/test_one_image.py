@@ -243,7 +243,7 @@ def test_apt_archive_is_a_second_source() -> None:
         in text
     )
     assert text.count("[signed-by=/usr/share/keyrings/pgdg.asc]") == 2
-    key = next(line for line in instructions(BACKEND_DOCKERFILE) if line.startswith("ADD "))
+    key = next(line for line in instructions(BACKEND_DOCKERFILE) if "pgdg.asc" in line)
     assert re.search(r"--checksum=sha256:[0-9a-f]{64} ", key)
     assert "ACCC4CF8.asc /usr/share/keyrings/pgdg.asc" in key
     # The pin is a Debian 13 build and the sources follow the base's codename, so a base that

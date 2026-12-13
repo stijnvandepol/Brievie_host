@@ -1919,11 +1919,12 @@ jobs:
           .github/scripts/one-check.sh healthy "$container"
           for _ in $(seq 1 120); do
             status=$(sql "select status from procrastinate_jobs where id = $job")
-            [ "$status" = succeeded ] && break
+            # The workers delete a finished job (--delete-jobs successful): no row is success.
+            [ "$status" = succeeded ] || [ -z "$status" ] && break
             sleep 0.5
           done
-          echo "job $job after the next start: $status"
-          test "$status" = succeeded
+          echo "job $job after the next start: ${status:-deleted (it succeeded)}"
+          test "$status" = succeeded || test -z "$status"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
       - name: A stop during the emergency back-up takes seconds; the next start thaws and backs up again
         run: |
