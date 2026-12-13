@@ -250,11 +250,9 @@ def send(
     # hand-over, or the same file sent before): that document is this delivery's, and no
     # name is made for it (review of PR #131, M6: its tags are not changed).
     checksum = hashlib.sha256(letter.data).hexdigest()
-    there = paperless_api.find_document(client, checksum)
-    if there.code:
-        return Outcome(there.code)
-    if there.id is not None:
-        return Outcome(remote_id=f"{DOCUMENT_PREFIX}{there.id}")
+    held = _held(client, checksum)
+    if held is not None:
+        return held
 
     def may_create() -> bool:
         # M1: no name of a letter that may no longer go is made in Paperless.
@@ -283,6 +281,11 @@ def send(
     code = deliveries.recheck(prepared)
     if code:
         return Outcome(code, skipped=True)
+    # Asked again after the last wall: a copy that arrived while the names were looked up
+    # (another delivery, or a person) is this delivery's too, never a second import.
+    held = _held(client, checksum)
+    if held is not None:
+        return held
     task = paperless_api.post_document(
         client,
         paperless_api.Letter(
@@ -300,6 +303,17 @@ def send(
     if isinstance(task, paperless_api.Found):
         return Outcome(task.code or paperless_api.UNEXPECTED)
     return Outcome(remote_id=f"{TASK_PREFIX}{task}")
+
+
+def _held(client: paperless_api.Client, checksum: str) -> Outcome | None:
+    """The outcome when Paperless holds a document with exactly these bytes (or cannot say);
+    None when it holds none."""
+    there = paperless_api.find_document(client, checksum)
+    if there.code:
+        return Outcome(there.code)
+    if there.id is not None:
+        return Outcome(remote_id=f"{DOCUMENT_PREFIX}{there.id}")
+    return None
 
 
 def after_sent(delivery: OutboundDelivery) -> None:
@@ -327,11 +341,15 @@ def _poll_target(workspace_id: UUID, delivery_id: UUID) -> _Poll | None:
     """The task to ask about, with the consent and the token as they are now; None when
     there is nothing to ask (done, removed, or the integration may no longer be called)."""
     with transaction.atomic(), workspace_context(workspace_id, actor=SYSTEM):
-        delivery = OutboundDelivery.objects.filter(
-            id=delivery_id,
-            kind=OutboundDelivery.Kind.PAPERLESS,
-            state=OutboundDelivery.State.SENT,
-        ).first()
+        delivery = (
+            OutboundDelivery.objects.select_for_update()
+            .filter(
+                id=delivery_id,
+                kind=OutboundDelivery.Kind.PAPERLESS,
+                state=OutboundDelivery.State.SENT,
+            )
+            .first()
+        )
         if delivery is None or not delivery.remote_id.startswith(TASK_PREFIX):
             return None
         integration = (

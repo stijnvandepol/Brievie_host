@@ -119,6 +119,9 @@ class Prepared:
     runs_as: UUID
     attempts: int
     secret: str = field(default="", repr=False)
+    # The sealed key as stored when `secret` was opened (ciphertext, not the token): `recheck`
+    # compares it instead of opening the key again, so the token is opened once per run.
+    sealed_secret: bytes = field(default=b"", repr=False)
 
 
 @dataclass(frozen=True)
@@ -482,6 +485,7 @@ def prepare(
             runs_as=member.user_id,
             attempts=delivery.attempts,
             secret=secret or "",
+            sealed_secret=bytes(integration.sealed_secret or b""),
         )
 
 
@@ -515,7 +519,7 @@ def recheck(prepared: Prepared) -> str:
             # are still the ones the administrator has now.
             or integration.plain_http != prepared.plain_http
             or integration.ca_pem != prepared.ca_pem
-            or (settings_service.open_secret(integration) or "") != prepared.secret
+            or bytes(integration.sealed_secret or b"") != prepared.sealed_secret
         ):
             return NO_LONGER_ALLOWED
         if integration.state == Integration.State.PAUSED:

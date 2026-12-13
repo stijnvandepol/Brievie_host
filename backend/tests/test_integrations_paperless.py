@@ -7,6 +7,8 @@ from collections.abc import Callable
 from datetime import date, timedelta
 
 import pytest
+from django.db import connection
+from django.test.utils import CaptureQueriesContext
 from django.utils import timezone
 from procrastinate.contrib.django.models import ProcrastinateJob
 
@@ -14,7 +16,7 @@ from apps.accounts.models import User
 from apps.audit.services import AuditActor
 from apps.documents import visibility
 from apps.documents.models import Document, DocumentLabel, DocumentReader
-from apps.integrations import deliveries, paperless, paperless_api
+from apps.integrations import deliveries, paperless, paperless_api, settings_service
 from apps.integrations.deliveries import Outcome, Prepared, run_delivery
 from apps.integrations.models import Integration, OutboundDelivery
 from apps.integrations.sending import DOCUMENT_PREFIX, TASK_PREFIX
@@ -519,3 +521,62 @@ def test_the_last_poll_without_an_answer_marks_the_delivery_unconfirmed(
     paperless.confirm(world.workspace.id, row.id, last, ask=answers(paperless_api.TaskState()))
     after = delivery(world.workspace, row.id)
     assert (after.state, after.failure_code) == ("sent", "paperless_unconfirmed")
+
+
+# --- second review of PR #131, minor points ------------------------------------------------
+
+
+def test_a_copy_that_arrives_while_names_are_looked_up_is_not_imported_twice(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    """The checksum is asked again after the last wall: a copy another delivery made in
+    the meantime is this delivery's document and nothing is posted."""
+    import hashlib
+
+    fake.before["/api/tags/"] = lambda: fake.checksums.update({hashlib.sha256(PDF).hexdigest(): 88})
+    queued = queue(world, box, described(world, letter(world.workspace)))
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "sent"
+    assert [c for c in fake.calls if c.path.endswith("/post_document/")] == []
+    assert delivery(world.workspace, queued.id).remote_id == "doc:88"
+
+
+def test_the_checksum_is_not_asked_again_once_the_letter_may_not_go(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    document = described(world, letter(world.workspace, scanned_by=world.anne))
+    queued = queue(world, box, document)
+    fake.before["/api/tags/"] = lambda: make_private(world, document)
+    runs_skipped(world, queued, fake)
+    asked = [c for c in fake.calls if c.method == "GET" and c.path.endswith("/api/documents/")]
+    assert len(asked) == 1
+
+
+def test_the_token_is_opened_once_per_run(
+    world: Home, box: Integration, fake: FakePaperless, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    opened: list[object] = []
+    real = settings_service.open_secret
+
+    def counting(integration: Integration) -> str | None:
+        opened.append(integration.id)
+        return real(integration)
+
+    monkeypatch.setattr(settings_service, "open_secret", counting)
+    queued = queue(world, box, described(world, letter(world.workspace)))
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "sent"
+    # `prepare` once; every `recheck` of the run (one per name made, and the last wall)
+    # compares with that token, it never opens the sealed key again.
+    assert len(opened) == 1
+
+
+def test_the_poll_locks_the_delivery_row_it_may_write(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    """The poll's target is read under the row lock, like the write that follows."""
+    row = sent_row(world, box, fake)
+    with CaptureQueriesContext(connection) as queries:
+        target = paperless._poll_target(world.workspace.id, row.id)
+    assert target is not None
+    reads = [q["sql"] for q in queries if 'FROM "integrations_outbounddelivery"' in q["sql"]]
+    assert reads
+    assert all("FOR UPDATE" in sql for sql in reads)
