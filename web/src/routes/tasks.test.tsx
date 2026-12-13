@@ -54,6 +54,7 @@ function task(overrides: Partial<Item> = {}): Item {
     can_hand_over: true,
     can_release: false,
     wait_over: false,
+    alert_due: false,
     ...overrides,
   };
 }
@@ -100,6 +101,34 @@ describe("Mijn taken", () => {
     ]);
     const late = screen.getByRole("region", { name: "Te laat" });
     expect(within(late).getAllByRole("listitem")).toHaveLength(2);
+  });
+
+  it("Binnenkort comes first with the tasks in my heads-up, each task once", async () => {
+    const items = [
+      task({ description: "Te laat", group: "overdue", days_left: -2, alert_due: true }),
+      task({ description: "Deze week", group: "within_week", days_left: 3, alert_due: true }),
+      task({ description: "Volgende maand", group: "later", days_left: 30, alert_due: false }),
+    ];
+    server.use(...loggedInHandlers(), lists({ "mine/open": answer(items) }));
+    renderApp(path);
+    const headings = await screen.findAllByRole("heading", { level: 2 });
+    expect(headings.map((h) => h.textContent)).toEqual([
+      "Binnenkort (1)",
+      "Te laat (1)",
+      "Later (1)",
+    ]);
+    const coming = screen.getByRole("region", { name: "Binnenkort" });
+    expect(within(coming).getByRole("checkbox", { name: "Klaar: Deze week" })).toBeInTheDocument();
+    expect(screen.getAllByRole("checkbox", { name: "Klaar: Deze week" })).toHaveLength(1);
+    expect(screen.queryByRole("region", { name: "Binnen 7 dagen" })).not.toBeInTheDocument();
+  });
+
+  it("has no Binnenkort group when no task is in the heads-up", async () => {
+    const items = [task({ description: "Later", group: "later", days_left: 30 })];
+    server.use(...loggedInHandlers(), lists({ "mine/open": answer(items) }));
+    renderApp(path);
+    await screen.findByRole("region", { name: "Later" });
+    expect(screen.queryByRole("region", { name: "Binnenkort" })).not.toBeInTheDocument();
   });
 
   it("a row shows action, days left, amount, sender, for whom and the quote", async () => {

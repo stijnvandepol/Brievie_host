@@ -7,6 +7,13 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Toegevoegd
+
+- **Seintje voor een deadline.** Bij Instellingen, Seintjes kies je hoeveel dagen vooraf je een
+  seintje wilt (standaard 7 dagen, 2 dagen en op de dag; hoogstens vier momenten). In Mijn taken
+  staan die taken bovenaan onder "Binnenkort", en Mijn post zegt hoeveel het er zijn. Brievie
+  rekent dit uit als je de lijst opent en stuurt niets: geen e-mail, geen melding.
+
 ## [0.7.0] - 2026-12-08
 
 Brievie in één container: PostgreSQL zit nu in het Brievie-image, naast de rest. Je installeert

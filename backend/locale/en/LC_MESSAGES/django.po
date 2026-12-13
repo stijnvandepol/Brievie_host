@@ -454,6 +454,10 @@ msgid "Vul eerst je wachtwoord opnieuw in."
 msgstr "Enter your password again first."
 
 #: apps/accounts/services.py
+msgid "Kies hoogstens vier momenten uit de lijst."
+msgstr "Choose at most four moments from the list."
+
+#: apps/accounts/services.py
 msgid "Vul je naam in."
 msgstr "Enter your name."
 
