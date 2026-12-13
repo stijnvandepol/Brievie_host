@@ -1123,10 +1123,9 @@ def test_the_gateways_are_read_from_the_route_tables(tmp_path: Path) -> None:
 
 def test_docker_s_gateway_is_left_out_of_home_unless_the_owner_trusts_it() -> None:
     read = lambda: ["172.18.0.1/32"]  # noqa: E731
-    assert entry.gateway_ranges({}, read) == ["172.18.0.1/32"]
-    assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": "false"}, read) == [
-        "172.18.0.1/32"
-    ]
+    expected = ["172.18.0.1/32", "192.168.65.0/24", "10.0.2.0/24"]
+    assert entry.gateway_ranges({}, read) == expected
+    assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": "false"}, read) == expected
     for yes in ("true", "TRUE", "1", "yes"):
         assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": yes}, read) == []
 
@@ -1153,7 +1152,8 @@ def test_caddy_and_the_api_get_the_same_gateways(monkeypatch: pytest.MonkeyPatch
     monkeypatch.setattr(entry, "own_gateways", lambda: ["172.18.0.1/32", "fd00::1/128"])
     caddy = entry.environment_for("caddy", FULL, lists=LISTS)
     api = entry.environment_for("api", FULL, lists=LISTS)
-    assert caddy["BRIEVIE_DOCKER_GATEWAYS"] == "172.18.0.1/32 fd00::1/128"
+    listed = "172.18.0.1/32 fd00::1/128 192.168.65.0/24 10.0.2.0/24"
+    assert caddy["BRIEVIE_DOCKER_GATEWAYS"] == listed
     assert api["BRIEVIE_DOCKER_GATEWAYS"] == caddy["BRIEVIE_DOCKER_GATEWAYS"]
     for process in ("caddy", "api"):
         assert "BRIEVIE_DOCKER_GATEWAYS" in entry.allowed_names(process, lists=LISTS)
@@ -1161,7 +1161,7 @@ def test_caddy_and_the_api_get_the_same_gateways(monkeypatch: pytest.MonkeyPatch
     planted = {**FULL, "BRIEVIE_DOCKER_GATEWAYS": "203.0.113.9/32"}
     for process in ("caddy", "api"):
         derived = entry.environment_for(process, planted, lists=LISTS)
-        assert derived["BRIEVIE_DOCKER_GATEWAYS"] == "172.18.0.1/32 fd00::1/128"
+        assert derived["BRIEVIE_DOCKER_GATEWAYS"] == listed
     # The other processes need no list.
     for process in ("worker", "intake", "keeper", "init"):
         assert "BRIEVIE_DOCKER_GATEWAYS" not in entry.environment_for(process, FULL, lists=LISTS)

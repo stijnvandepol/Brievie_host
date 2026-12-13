@@ -21,6 +21,8 @@ when it passed the second step, and a password sign-in there needs one
 """
 
 import ipaddress
+import logging
+import time
 from collections.abc import Callable, Iterable
 from urllib.parse import urlsplit
 
@@ -39,6 +41,8 @@ from apps.access.route import is_docker_gateway, is_public_route, peer_ip, via
 from apps.common.errors import error_response
 from apps.common.net import client_ip
 from apps.devices.auth import DeviceTokenAuth
+
+logger = logging.getLogger(__name__)
 
 # Pairing is not here (security review of PR #53, point 5): the first pairing happens over
 # a CA-pinned connection, at home or through a VPN, never through a party that ends TLS.
@@ -201,6 +205,27 @@ class PublicRouteGate:
         return response
 
 
+GATEWAY_WARNING_EVERY = 3600.0  # seconds
+_gateway_warned_at: float | None = None
+
+
+def warn_gateway_only() -> None:
+    """One log line at WARNING, at most once an hour per process, while requests come from
+    Docker's gateway and the owner has not trusted it. The web is closed in exactly that case,
+    so the status page cannot be opened: the log is where the owner can still read it. No
+    address and no user data."""
+    global _gateway_warned_at
+    now = time.monotonic()
+    if _gateway_warned_at is not None and now - _gateway_warned_at < GATEWAY_WARNING_EVERY:
+        return
+    _gateway_warned_at = now
+    logger.warning(
+        "Brievie sees only Docker's own address for visitors, so it cannot tell home from "
+        "outside: devices at home count as outside. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true "
+        "only if no port on this machine is forwarded from the internet."
+    )
+
+
 def _is_real_peer(address: str) -> bool:
     """A peer address that is not empty, not malformed and not loopback."""
     try:
@@ -223,8 +248,11 @@ def observe(request: HttpRequest) -> None:
         # What the visitor's address is: Docker's gateway (the visitor is hidden), or a real
         # address of its own. Never stored beyond a time per kind (apps.access.observed).
         source = peer_ip(request)
-        if is_docker_gateway(source):
+        if settings.BRIEVIE_TRUST_DOCKER_GATEWAY:
+            pass  # nothing is hidden by decision: the warning has nothing to say
+        elif is_docker_gateway(source):
             observed.note("docker_gateway_peer")
+            warn_gateway_only()
         elif _is_real_peer(source):
             observed.note("other_peer")
     public_name = settings.BRIEVIE_PUBLIC_HOSTNAME.lower().rstrip(".")

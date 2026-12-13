@@ -141,3 +141,25 @@ def test_settings_hold_the_list_unless_the_owner_trusts_the_gateway() -> None:
         gateways.excluded_from_environment("", "172.18.0.1/32 nonsense")
     with pytest.raises(ValueError, match="IPv4 or IPv6 network"):
         gateways.excluded_from_environment("true", "nonsense")
+
+
+def test_the_hidden_visitor_ranges_are_added_once_after_the_gateways() -> None:
+    assert gateways.HIDDEN_VISITOR_RANGES == ("192.168.65.0/24", "10.0.2.0/24")
+    assert gateways.with_hidden_ranges(["172.18.0.1/32"]) == [
+        "172.18.0.1/32",
+        "192.168.65.0/24",
+        "10.0.2.0/24",
+    ]
+    assert gateways.with_hidden_ranges(["10.0.2.0/24"]) == ["10.0.2.0/24", "192.168.65.0/24"]
+    ranges = gateways.parse_ranges(" ".join(gateways.with_hidden_ranges([])))
+    for address in ("192.168.65.1", "192.168.65.254", "10.0.2.2", "10.0.2.100"):
+        assert gateways.contains(ranges, address), address
+    for address in ("192.168.1.30", "192.168.64.1", "10.0.3.2"):
+        assert not gateways.contains(ranges, address), address
+
+
+def test_only_a_range_that_names_something_counts_as_a_gateway_for_the_warning() -> None:
+    every = gateways.parse_ranges("0.0.0.0/0 ::/0")
+    assert gateways.known_ranges(every) == ()
+    listed = gateways.parse_ranges("172.18.0.1/32 10.0.2.0/24")
+    assert gateways.known_ranges(listed) == listed

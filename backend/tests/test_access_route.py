@@ -278,3 +278,21 @@ def test_when_the_gateways_could_not_be_read_nothing_is_home(settings: Settings)
     for peer in ("192.168.1.30", "10.0.0.7", "fd00::2"):
         request = request_with(HTTP_X_BRIEVIE_ROUTE="private", HTTP_X_BRIEVIE_PEER_IP=peer)
         assert is_public_route(request) is True, peer
+
+
+@pytest.mark.parametrize("claim", ["private", "Private", "private, public", ""])
+def test_django_rechecks_a_gateway_source_whatever_the_request_claims(
+    settings: Settings, claim: str
+) -> None:
+    """Caddy marks the route itself, so this is the second wall: a gateway source is public
+    even when the route header says private (a forged or older Caddy), and without Caddy's
+    mark at all."""
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_DOCKER_GATEWAYS = parse_ranges("172.18.0.1/32 192.168.65.0/24 10.0.2.0/24")
+    for peer in ("172.18.0.1", "192.168.65.1", "10.0.2.2"):
+        request = request_with(HTTP_X_BRIEVIE_ROUTE=claim, HTTP_X_BRIEVIE_PEER_IP=peer)
+        assert is_public_route(request) is True, peer
+    # Not even Caddy's own marker: a request that did not come from Caddy is public.
+    request = RequestFactory().get("/", REMOTE_ADDR="203.0.113.9")
+    request.META.update(HTTP_X_BRIEVIE_ROUTE="private", HTTP_X_BRIEVIE_PEER_IP="192.168.1.30")
+    assert is_public_route(request) is True

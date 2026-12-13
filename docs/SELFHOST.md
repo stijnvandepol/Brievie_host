@@ -1344,7 +1344,12 @@ loopback (`127.0.0.1`, `::1`) is not home either. Two consequences:
   warns that Brievie sees only the address of Docker itself. If **no port of this machine is
   forwarded from the internet** (no router port-forward, no tunnel that connects to this
   machine's own ports), add `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` of your
-  compose file; the gateway then counts as home, as it did in 0.7.0. Never do that while a
+  compose file; the gateway then counts as home, as it did in 0.7.0. The same list leaves out
+  the default networks of Docker Desktop (`192.168.65.0/24`) and rootless Docker
+  (`10.0.2.0/24`). The switch is not a guarantee: a hidden visitor that shows another address
+  stays home. A browser on the server itself reaches Brievie through Docker's userland proxy and
+  arrives as the gateway too. Because the web is closed in this case, Brievie also logs a
+  warning (at most once an hour); read it with `docker compose logs brievie`. Never do that while a
   port is forwarded: every visitor from the internet would be home.
 
 Whatever you use forwards to Caddy's normal **https port** (`BRIEVIE_HTTPS_PORT`). There is no

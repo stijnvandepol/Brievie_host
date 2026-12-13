@@ -565,3 +565,68 @@ def test_a_process_inside_through_the_proxy_way_is_noted_as_neither() -> None:
     Client().get("/api/v1/health", headers={**GATEWAY, "X-Brievie-Via": "proxy"})
     assert observed.last_seen("docker_gateway_peer") is None
     assert observed.last_seen("other_peer") is None
+
+
+@pytest.fixture
+def log_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """A clock the tests move; the rate limit starts open."""
+    from apps.access import middleware
+
+    now = [1000.0]
+    monkeypatch.setattr(middleware.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr(middleware, "_gateway_warned_at", None)
+    return now
+
+
+@pytest.mark.usefixtures("gateway_known", "fresh_notes")
+def test_a_gateway_only_visitor_gets_one_warning_in_the_log_an_hour(
+    caplog: pytest.LogCaptureFixture, log_clock: list[float]
+) -> None:
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="apps.access.middleware")
+    for _ in range(5):
+        Client().get("/api/v1/health", headers=GATEWAY)
+    lines = [r for r in caplog.records if "BRIEVIE_TRUST_DOCKER_GATEWAY" in r.getMessage()]
+    assert len(lines) == 1
+    assert lines[0].levelno == logging.WARNING
+    message = lines[0].getMessage()
+    assert "only if no port" in message
+    assert "172.18.0.1" not in message
+    log_clock[0] += 3599
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert len([r for r in caplog.records if "BRIEVIE_TRUST" in r.getMessage()]) == 1
+    log_clock[0] += 2
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert len([r for r in caplog.records if "BRIEVIE_TRUST" in r.getMessage()]) == 2
+
+
+@pytest.mark.usefixtures("gateway_known", "fresh_notes")
+def test_no_warning_for_another_address_or_when_the_gateway_is_trusted(
+    caplog: pytest.LogCaptureFixture, log_clock: list[float], settings: Settings
+) -> None:
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="apps.access.middleware")
+    Client().get("/api/v1/health", headers=OTHER)
+    settings.BRIEVIE_TRUST_DOCKER_GATEWAY = True
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert not [r for r in caplog.records if "BRIEVIE_TRUST" in r.getMessage()]
+
+
+@pytest.mark.usefixtures("gateway_known", "fresh_notes")
+def test_while_the_gateway_is_trusted_nothing_is_noted(settings: Settings) -> None:
+    from apps.access import observed
+
+    settings.BRIEVIE_TRUST_DOCKER_GATEWAY = True
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert observed.last_seen("other_peer") is None
+    assert observed.last_seen("docker_gateway_peer") is None
+
+
+@pytest.mark.usefixtures("gateway_known")
+def test_a_forged_private_route_from_the_gateway_is_still_closed() -> None:
+    headers = {**GATEWAY, "X-Brievie-Route": "private", "X-Brievie-Via": "home"}
+    assert_refused(
+        Client().post("/api/v1/auth/login", {}, content_type="application/json", headers=headers)
+    )

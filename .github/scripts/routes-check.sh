@@ -22,9 +22,10 @@
 #                                inside through Caddy is public; PostgreSQL publishes nothing
 #   routes-check.sh isolation-one
 #                                the same for the one-container form: one service, 8443 only
-#   routes-check.sh gateway      BRIEVIE_TRUST_DOCKER_GATEWAY off: Caddy and the api hold the same
-#                                gateway list, and the runner's request (it comes from Docker's
-#                                gateway) is the public route
+#   routes-check.sh gateway public|home
+#                                the runner's request (it comes from Docker's gateway) is the public
+#                                route with BRIEVIE_TRUST_DOCKER_GATEWAY off, the home route with it
+#                                on; Caddy and the api hold the same gateway list
 #
 # Needs COMPOSE, PUBLIC_HOST (the public name the stack serves), VPN_HOST and RUNNER_TEMP.
 # The two-container form sets CADDY_EXEC and API_EXEC (how to run a command as Caddy and as
@@ -536,26 +537,40 @@ PY
 	echo "Isolation (two containers): only 8080/8443, the socket for Caddy only, inside is public."
 }
 
-# With BRIEVIE_TRUST_DOCKER_GATEWAY off (the one-stack job sets it so for this check) Docker's
-# gateway is not home. The runner reaches https://localhost through that gateway, so its
-# request is public: pairing answers pair_at_home, which only the public route does. Caddy and
-# the api get the one list `entry` derived.
+# Docker's gateway and the route (the one-stack job runs it twice, once with
+# BRIEVIE_TRUST_DOCKER_GATEWAY off: `public`, once on: `home`). The runner reaches
+# https://localhost through the gateway. Pairing says the route exactly: the public route
+# answers 403 pair_at_home, the home route anything else (a body without that code, not 403).
+# Caddy and the api get the one list `entry` derived; it must name the gateway (a range that
+# matches no home address would mean it was not found) while off, and none while on.
 check_gateway() {
+	expect=${1:?usage: routes-check.sh gateway public|home}
 	caddy_list=$($CADDY_EXEC sh -c 'echo "$BRIEVIE_DOCKER_GATEWAYS"')
 	api_list=$($API_EXEC sh -c 'echo "$BRIEVIE_DOCKER_GATEWAYS"')
 	test -n "$caddy_list"
-	test "$caddy_list" = "$api_list"
-	# A range that matches no home address would mean the gateway was not found.
-	test "$caddy_list" != 127.0.0.1/32
-	answer=$(curl --silent --insecure --retry 10 --retry-delay 2 --retry-all-errors --request POST \
-		--header 'Content-Type: application/json' "https://localhost$at/api/v1/devices/pairing-challenges")
-	test "$(jq -r .code <<<"$answer")" = pair_at_home
-	echo "Docker's gateway is not home while BRIEVIE_TRUST_DOCKER_GATEWAY is off: public route."
+	if [ "$expect" = public ]; then
+		test "$caddy_list" = "$api_list"
+		test "$caddy_list" != 127.0.0.1/32
+	else
+		test "$caddy_list" = 127.0.0.1/32
+		test -z "$api_list"
+	fi
+	code=$(curl --silent --insecure --retry 10 --retry-delay 2 --retry-all-errors --request POST \
+		--header 'Content-Type: application/json' --output "$work/gw.json" --write-out '%{http_code}' \
+		"https://localhost$at/api/v1/devices/pairing-challenges")
+	if [ "$expect" = public ]; then
+		test "$code" = 403
+		test "$(jq -r .code "$work/gw.json")" = pair_at_home
+	else
+		test "$code" != 403
+		test "$(jq -r '.code // ""' "$work/gw.json")" != pair_at_home
+	fi
+	echo "Docker's gateway with BRIEVIE_TRUST_DOCKER_GATEWAY: the $expect route."
 }
 
 case ${1:-} in
 caddy) check_caddy ;;
-gateway) check_gateway ;;
+gateway) check_gateway "${2:-}" ;;
 isolation) check_isolation ;;
 isolation-two) check_isolation_two ;;
 isolation-one) FORM=one check_isolation_two ;;
@@ -563,7 +578,7 @@ oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
 *)
-	echo "usage: routes-check.sh caddy|gateway|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|gateway public|home|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
 	exit 2
 	;;
 esac

@@ -25,8 +25,12 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   op de pagina Van buiten bereikbaar de waarschuwing dat Brievie alleen het adres van Docker
   ziet, en staat er op die computer geen enkele poort open naar internet, voeg dan
   `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` toe onder `environment` in je compose-bestand. Op
-  gewoon Linux-Docker (een NAS, een server) verandert er niets: daar houdt Brievie het adres van
-  het apparaat.
+  gewoon Linux-Docker (een NAS, een server) houdt een apparaat zijn eigen adres. Een browser op
+  de server zelf (localhost, via Dockers userland-proxy) komt wel als de gateway binnen en
+  krijgt dan de publieke route. Ook de standaardnetwerken van Docker Desktop
+  (`192.168.65.0/24`) en rootless Docker (`10.0.2.0/24`) tellen niet meer als thuis. Staat een
+  LAN van jou op zo'n bereik, zet dan ook de schakelaar. De waarschuwing staat ook in het
+  logboek van de server (maximaal één keer per uur).
 
 ### Beveiliging
 

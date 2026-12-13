@@ -123,11 +123,24 @@ def caddy_value(ranges: Iterable[str]) -> str:
     return " ".join(ranges) or NO_RANGE
 
 
-def single_addresses(networks: Iterable[Network]) -> tuple[Network, ...]:
-    """The ranges of `networks` that are one address: the gateways `entry` read. The
-    fail-closed list (`EVERY_ADDRESS`, when the route tables could not be read) holds none,
-    so it never passes for "the visitor is Docker's gateway"."""
-    return tuple(network for network in networks if network.prefixlen == network.max_prefixlen)
+# Where the visitor is hidden behind an address that is not a gateway of the container's own
+# networks, the default ranges of the tools that do it (not read from the machine; the owner
+# who really uses one of them as a home network sets BRIEVIE_TRUST_DOCKER_GATEWAY):
+# - Docker Desktop's VM network, 192.168.65.0/24 (the VM's gateway is 192.168.65.1);
+# - rootless Docker's slirp4netns, 10.0.2.0/24 (its gateway is 10.0.2.2).
+HIDDEN_VISITOR_RANGES = ("192.168.65.0/24", "10.0.2.0/24")
+
+
+def with_hidden_ranges(gateways: Iterable[str]) -> list[str]:
+    """`gateways` and the default hidden-visitor ranges, once each."""
+    return list(dict.fromkeys([*gateways, *HIDDEN_VISITOR_RANGES]))
+
+
+def known_ranges(networks: Iterable[Network]) -> tuple[Network, ...]:
+    """The ranges of `networks` that name a gateway or a hidden-visitor range. The
+    fail-closed list (`EVERY_ADDRESS`, when the route tables could not be read) holds none
+    (prefix 0), so it never passes for "the visitor is Docker's gateway"."""
+    return tuple(network for network in networks if network.prefixlen > 0)
 
 
 def contains(networks: Iterable[Network], address: str) -> bool:

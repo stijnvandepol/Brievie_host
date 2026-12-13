@@ -8,6 +8,7 @@ from django.core.exceptions import ImproperlyConfigured
 from apps.access.addresses import derive as _derive_addresses
 from apps.access.gateways import Network as _Network
 from apps.access.gateways import excluded_from_environment as _excluded_from_environment
+from apps.access.gateways import is_trusted as _is_trusted
 from apps.common import secrets as _secrets
 from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
@@ -311,7 +312,9 @@ BRIEVIE_TRUSTED_PROXIES_WIDE: bool = env.bool("BRIEVIE_TRUSTED_PROXIES_WIDE", de
 # (Docker Desktop, rootless Docker, the userland proxy) every visitor looks like that
 # address, also one that came through a port forwarded from the internet, so it is public.
 # On: only when no port of this machine is forwarded from the internet (apps.access.gateways).
-BRIEVIE_TRUST_DOCKER_GATEWAY: bool = env.bool("BRIEVIE_TRUST_DOCKER_GATEWAY", default=False)
+BRIEVIE_TRUST_DOCKER_GATEWAY: bool = _is_trusted(
+    env.str("BRIEVIE_TRUST_DOCKER_GATEWAY", default="")
+)
 
 
 # The gateways of the container's networks, ranges separated by spaces: derived by `entry`

@@ -22,7 +22,7 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.http import HttpRequest
 
-from apps.access.gateways import contains, single_addresses
+from apps.access.gateways import contains, known_ranges
 from apps.common.net import from_caddy
 
 PRIVATE = "private"
@@ -79,7 +79,7 @@ def is_docker_gateway(address: str) -> bool:
     """Whether `address` is one of the gateways that `entry` read (not the fail-closed list
     that stands for every address), and the owner has not said to trust it. The one that
     explains to the owner why home devices look like they are outside."""
-    return contains(single_addresses(settings.BRIEVIE_DOCKER_GATEWAYS), address)
+    return contains(known_ranges(settings.BRIEVIE_DOCKER_GATEWAYS), address)
 
 
 def _normal_host(value: str) -> str:

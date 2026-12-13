@@ -381,7 +381,9 @@ def test_the_jobs_trust_the_gateway_and_one_step_proves_it_is_not_home_otherwise
         "\n      - name:", 1
     )[0]
     assert 'BRIEVIE_TRUST_DOCKER_GATEWAY: "false"' in step
-    assert "routes-check.sh gateway" in step
+    assert "routes-check.sh gateway public" in step
+    assert "routes-check.sh gateway home" in step
+    assert step.index("gateway public") < step.index("gateway home")
     routes = (ROOT / ".github" / "scripts" / "routes-check.sh").read_text()
-    assert "gateway) check_gateway ;;" in routes
+    assert 'gateway) check_gateway "${2:-}" ;;' in routes
     assert "pair_at_home" in routes.split("check_gateway() {", 1)[1].split("\n}\n", 1)[0]

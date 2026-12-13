@@ -443,7 +443,7 @@ def gateway_ranges(
     if gateways.is_trusted(environ.get(TRUST_GATEWAY, "")):
         return []
     try:
-        return (read or own_gateways)()
+        return gateways.with_hidden_ranges((read or own_gateways)())
     except AddressesUnknownError as error:
         print(
             f"brievie entry: the container's gateways could not be read ({error}); every source"

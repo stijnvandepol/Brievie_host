@@ -4983,7 +4983,9 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   gets the public route, which fails closed. Open for the owner.
 - **Docker's own gateway is not home unless the owner says so** (owner decision, option (a) of the
   review of PR #142): `BRIEVIE_TRUST_DOCKER_GATEWAY`, default `false`, an api setting
-  (`env/api`) with a line in the compose file, `.env.example` and SELFHOST. Where Docker hides
+  (`env/api`), written up in `.env.example`, SELFHOST and CHANGELOG. The compose file
+  (`deploy/brievie/docker-compose.yml`) has no line for it, on purpose (SELFHOST shows it byte
+  for byte): the owner adds `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` by hand. Where Docker hides
   the visitor (Docker Desktop, rootless Docker, the userland proxy for a connection from the host
   itself, IPv6 to an IPv4-only network) every visitor shows the gateway of the container's
   network, an address on the home list, so a visitor from a forwarded port would be home.
@@ -5003,6 +5005,21 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   - Default is a behaviour change for Docker Desktop and rootless Docker (CHANGELOG): pairing at
     home needs the switch. On Linux Docker (a NAS, a server) a forwarded IPv4 port keeps the
     visitor's address and nothing changes.
+  - Hidden-visitor ranges (review of the first change): a hidden visitor can also show an address
+    that is no gateway of the container's own networks, so `entry` adds two default ranges to
+    the same list (Caddy and the api, `gateways.HIDDEN_VISITOR_RANGES`): `192.168.65.0/24`, the
+    network of Docker Desktop's VM (its gateway is `192.168.65.1`), and `10.0.2.0/24`, the
+    default network of slirp4netns, which rootless Docker uses (its gateway is `10.0.2.2`). Both
+    are the defaults documented by Docker Desktop and by the slirp4netns README; they were
+    not measured on a machine here (no Docker Desktop or rootless host). rootlesskit's other
+    port driver and pasta take the container's own gateway or the host address and need no entry.
+    A home LAN that really uses one of these ranges must set the switch. Not a guarantee: another
+    hidden address is still home; the switch is the owner's statement either way.
+  - The status page cannot be opened in exactly the case it warns about (the web is closed on
+    the public route), so `docker_gateway_only` is also a log line at WARNING, at most once an
+    hour per process, when a request from the gateway is seen with the switch off. It names the
+    switch and the condition "only if no port on this machine is forwarded from the internet",
+    and holds no address. While the switch is on nothing is noted.
   - Warning: `docker_gateway_only` (level warning, the page "Van buiten bereikbaar") while the
     switch is off, a request came from a gateway, and no request came from any other real
     address (`observed` kinds `docker_gateway_peer` and `other_peer`; a kind and a time, no
