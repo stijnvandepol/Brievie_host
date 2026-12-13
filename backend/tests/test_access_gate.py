@@ -573,7 +573,7 @@ def log_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
     from apps.access import middleware
 
     now = [1000.0]
-    monkeypatch.setattr(middleware.time, "monotonic", lambda: now[0])
+    monkeypatch.setattr("apps.access.middleware.time.monotonic", lambda: now[0])
     monkeypatch.setattr(middleware, "_gateway_warned_at", None)
     return now
 
