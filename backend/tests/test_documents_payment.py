@@ -244,6 +244,39 @@ def test_reading_is_linear_on_100_000_characters(text: str) -> None:
         ),
         # The instruction is too far away.
         ("NL86 INGB 0002 4455 88 " + "x" * 70 + " betaal", "NL86INGB0002445588", False),
+        # Two accounts close together: neither is proposed, whichever the word is nearer to.
+        ("Betaal aan NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88", NL, False),
+        (
+            "Betaal aan NL91 ABNA 0417 1643 00 of NL86 INGB 0002 4455 88",
+            "NL86INGB0002445588",
+            False,
+        ),
+        # The other account is outside the account's own window but within the word's.
+        (
+            "NL91 ABNA 0417 1643 00   betaal" + " " * 54 + "NL86 INGB 0002 4455 88",
+            NL,
+            False,
+        ),
+        (
+            "NL91 ABNA 0417 1643 00   betaal" + " " * 54 + "NL86 INGB 0002 4455 88",
+            "NL86INGB0002445588",
+            False,
+        ),
+        # Combining characters (NFC shortens the text) do not move the other account out of
+        # reach: on the raw string it would be 80 characters away, in NFC it is 40.
+        (
+            "NL91 ABNA 0417 1643 00 betaal " + "e\u0301" * 40 + " NL86 INGB 0002 4455 88",
+            NL,
+            False,
+        ),
+        # The window's edge (60 characters after the account) cuts a longer word that starts
+        # with a pay word: "betaling" ends exactly at the edge, but the word goes on.
+        ("NL91 ABNA 0417 1643 00" + " " * 52 + "betalingsachterstand", NL, False),
+        ("NL91 ABNA 0417 1643 00" + " " * 52 + "betaling", NL, True),
+        ("NL91 ABNA 0417 1643 00" + " " * 50 + "betaling", NL, True),
+        # The window's start cuts a longer word that ends with a pay word ("xbetaal").
+        ("x" + "betaal" + " " * 54 + "NL91 ABNA 0417 1643 00", NL, False),
+        ("x " + "betaal" + " " * 53 + "NL91 ABNA 0417 1643 00", NL, True),
         # The account is not in the quote.
         ("Maak het bedrag over op NL91 ABNA 0417 1643 00", "NL86INGB0002445588", False),
     ],

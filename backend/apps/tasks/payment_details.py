@@ -32,17 +32,26 @@ class PaymentDetails:
     payee_name: str = ""
     iban: str = ""
     payment_reference: str = ""
+    # Details to take away (`PAYEE`, `IBAN`, `REFERENCE`): only a person asks for it.
+    clear: tuple[str, ...] = ()
 
     @property
     def empty(self) -> bool:
         return not (self.payee_name or self.iban or self.payment_reference)
 
 
-def parse(*, payee_name: str, iban: str, payment_reference: str) -> PaymentDetails:
+def parse(
+    *, payee_name: str, iban: str, payment_reference: str, clear: tuple[str, ...] = ()
+) -> PaymentDetails:
     """The details a person confirmed, checked: 422 `iban_invalid` for an IBAN that fails
     mod 97 (or is not a SEPA IBAN), 422 `payment_reference_invalid` for 16 digits with a
     wrong check digit. A value the BSN masking would change is refused rather than stored
-    as `[BSN]`: a copied reference must be the letter's own."""
+    as `[BSN]`: a copied reference must be the letter's own. `clear` names details to take
+    away: 422 `validation_error` for an unknown name or one that is also given a value."""
+    given = {PAYEE: payee_name.strip(), IBAN: iban.strip(), REFERENCE: payment_reference.strip()}
+    for name in clear:
+        if name not in given or given[name]:
+            raise ApiError(422, "validation_error", _("Deze gegevens kunnen we niet wissen."))
     payee = " ".join(payee_name.split())
     if payee and (mask_bsns(payee) != payee or len(payee) > payment.PAYEE_MAX):
         raise ApiError(422, "validation_error", _("Deze naam kunnen we niet opslaan."))
@@ -58,7 +67,12 @@ def parse(*, payee_name: str, iban: str, payment_reference: str) -> PaymentDetai
             "payment_reference_invalid",
             _("Dit betalingskenmerk klopt niet. Kijk het na in de brief."),
         )
-    return PaymentDetails(payee_name=payee, iban=account, payment_reference=reference)
+    return PaymentDetails(
+        payee_name=payee,
+        iban=account,
+        payment_reference=reference,
+        clear=tuple(dict.fromkeys(clear)),
+    )
 
 
 def require_pay_task(task_type: str, details: PaymentDetails) -> None:
@@ -87,32 +101,43 @@ REFERENCE: Final = "payment_reference"
 
 def changes(task: Task, details: PaymentDetails) -> list[str]:
     """Which of the task's details `details` would change, in a fixed order. An empty
-    value changes nothing: a confirm never clears or wipes a detail."""
+    value changes nothing: a confirm never wipes a detail by leaving it out; only a name
+    in `details.clear` takes a detail away (and only when the task holds it)."""
     changed: list[str] = []
-    if details.payee_name and details.payee_name != task.payee_name:
+    if (details.payee_name and details.payee_name != task.payee_name) or (
+        PAYEE in details.clear and task.payee_name
+    ):
         changed.append(PAYEE)
-    if details.iban and iban_digest(task.workspace_id, details.iban) != task.iban_digest:
+    if (details.iban and iban_digest(task.workspace_id, details.iban) != task.iban_digest) or (
+        IBAN in details.clear and task.iban_digest
+    ):
         changed.append(IBAN)
-    if details.payment_reference and details.payment_reference != task.payment_reference:
+    if (details.payment_reference and details.payment_reference != task.payment_reference) or (
+        REFERENCE in details.clear and task.payment_reference
+    ):
         changed.append(REFERENCE)
     return changed
 
 
 def apply(task: Task, details: PaymentDetails) -> list[str]:
-    """Put the non-empty `details` that differ on `task` (not saved); the fields to save,
-    none when nothing changes. Needs the workspace's context (its key). Empty details
-    clear nothing: they are not a confirm."""
+    """Put the non-empty `details` that differ on `task`, and take away the ones named in
+    `details.clear` (not saved); the fields to save, none when nothing changes. Needs the
+    workspace's context (its key). Empty details clear nothing: they are not a confirm."""
     changed = changes(task, details)
     if not changed:
         return []
     fields = ["updated_at"]
     if PAYEE in changed:
-        task.payee_name = details.payee_name
+        task.payee_name = details.payee_name if PAYEE not in details.clear else ""
         fields.append("payee_name")
     if REFERENCE in changed:
-        task.payment_reference = details.payment_reference
+        task.payment_reference = details.payment_reference if REFERENCE not in details.clear else ""
         fields.append("payment_reference")
-    if IBAN in changed:
+    if IBAN in changed and IBAN in details.clear:
+        task.iban_sealed = None
+        task.iban_digest = ""
+        fields += ["iban_sealed", "iban_digest"]
+    elif IBAN in changed:
         task.iban_sealed = crypto.seal(
             workspace_key(task.workspace_id),
             details.iban.encode("ascii"),

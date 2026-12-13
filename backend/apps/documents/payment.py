@@ -6,6 +6,7 @@ betalingskenmerk is never cut). Every pattern here has bounded quantifiers and n
 nested: linear in the text.
 """
 
+import bisect
 import re
 import unicodedata
 from decimal import Decimal
@@ -93,12 +94,38 @@ def names_pay_instruction(quote: str) -> bool:
     return bool(_PAY_INSTRUCTION.search(unicodedata.normalize("NFC", quote)))
 
 
+def _rival_near(
+    spans: list[tuple[int, int, str]], starts: list[int], word: re.Match[str], iban: str
+) -> bool:
+    """Whether another account is printed within `PAY_WINDOW` characters of the pay
+    instruction (so it is not clear which one is meant). Only the spans that reach into
+    that window are looked at: a bounded few, since printed IBANs do not overlap."""
+    low, high = word.start() - PAY_WINDOW, word.end() + PAY_WINDOW
+    first = bisect.bisect_right(starts, word.start())
+    for index in range(first - 1, -1, -1):
+        if spans[index][1] <= low:
+            break
+        if spans[index][2] != iban:
+            return True
+    for index in range(first, len(spans)):
+        if spans[index][0] >= high:
+            break
+        if spans[index][2] != iban:
+            return True
+    return False
+
+
 def pays_to(quote: str, iban: str) -> bool:
     """Whether `quote` says to pay to `iban` itself: a pay instruction within
-    `PAY_WINDOW` characters of where the quote prints it, and no other account in that
-    window. A long passage that holds the instruction somewhere and two accounts does not
-    count (review of PR #133, I2). Linear: one window per printed IBAN."""
+    `PAY_WINDOW` characters of where the quote prints it, and no other account within
+    that window of the account or of the instruction. Two accounts close together
+    ("betaal aan NL.. of NL..") propose neither: the person fills in the one meant. A long
+    passage that holds the instruction somewhere and two accounts does not count (review
+    of PR #133, I2). Linear: one window per printed IBAN, a bounded few neighbours each."""
+    # One coordinate system: the spans and the instruction matches come from the same string.
+    quote = unicodedata.normalize("NFC", quote)
     spans = iban_spans(quote)  # in order, not overlapping
+    starts = [start for start, _end, _found in spans]
     for index, (start, end, found) in enumerate(spans):
         if found != iban:
             continue
@@ -113,9 +140,16 @@ def pays_to(quote: str, iban: str) -> bool:
         while after < len(spans) and spans[after][0] < high:
             near.append(spans[after][2])
             after += 1
-        crowded = any(other != iban for other in near)
-        if not crowded and names_pay_instruction(quote[low:high]):
-            return True
+        if any(other != iban for other in near):
+            continue
+        # The real text, not a slice: `endpos` would make the cut look like the end of the
+        # text, so a longer word cut at `high` could pass for a pay word. A word counts
+        # when it lies wholly inside the window.
+        for word in _PAY_INSTRUCTION.finditer(quote, low):
+            if word.end() > high:
+                break
+            if not _rival_near(spans, starts, word, iban):
+                return True
     return False
 
 
