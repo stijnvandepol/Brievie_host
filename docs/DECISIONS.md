@@ -5945,3 +5945,12 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
   must be printed as one number in the quote and the letter (`reference_spans`), never pieced
   together from the quote's digits; other numeric references stand alone (no digit glued on). The AI trial set was not run for these fields.
 - No new dependency.
+
+## 2026-12: Setup checklist derives from history
+
+- The lines "Herstelblad bewaard" and "Back-up gemaakt" read the server audit row
+  `recovery_sheet_viewed` and the back-up history. Both can expire (audit purge, trimmed
+  history), so a line may reopen after the retention term. Accepted: nothing new is stored for
+  it, and a reopened line only asks the admin to do a cheap step again.
+- "Alleen ik" is a per-browser marker (`localStorage`), not server state.
+- Not built: "Inloggen via organisatie" (`sso_enabled` is always false until slice 4).

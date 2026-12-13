@@ -71,6 +71,29 @@ class SetupStatusOut(Schema):
     needs_setup: bool
 
 
+class SetupChecklistOut(Schema):
+    """What is still to do after the installation: booleans, one count, no name or path."""
+
+    # The recovery sheet was made once.
+    recovery_sheet: bool = False
+    # A back-up has succeeded.
+    backup: bool = False
+    # The caller has an app paired.
+    device_paired: bool = False
+    # Other persons (not departments) and open invitations without a person, in the
+    # caller's first workspace.
+    people: int = 0
+    # A letter the caller may see has arrived.
+    first_letter: bool = False
+    # The server has a scan folder (`/scan`), and the first workspace switched it on.
+    scan_folder_mounted: bool = False
+    scan_folder_on: bool = False
+    # off, external or local: a choice, never "not done".
+    ai_mode: str = "off"
+    # Always false until sign-in through the organisation exists.
+    sso_enabled: bool = False
+
+
 class SetupIn(InputSchema):
     # The installation code from the server log or BRIEVIE_SETUP_TOKEN.
     setup_token: str = Field(min_length=1, max_length=200)

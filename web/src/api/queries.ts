@@ -670,3 +670,14 @@ export const externalAccessQuery = queryOptions({
   },
   gcTime: 0,
 });
+
+/** "Wat staat er nog open?" after the installation: server admins only; always fresh. */
+export const setupChecklistQuery = queryOptions({
+  queryKey: ["server", "setup-checklist"],
+  queryFn: async () => {
+    const { data, error } = await api.GET("/api/v1/server/setup-checklist");
+    if (error !== undefined || !data) throw new ApiFailure(error);
+    return data;
+  },
+  gcTime: 0,
+});

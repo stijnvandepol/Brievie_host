@@ -519,6 +519,7 @@ msgstr "aan"
 
 #: src/routes/security.tsx
 #: src/routes/server-external-access.tsx
+#: src/routes/setup-summary.tsx
 msgid "Aan"
 msgstr "Aan"
 
@@ -534,6 +535,14 @@ msgstr "Aan jou gegeven door {0}"
 #: src/components/assign-dialog.tsx
 msgid "Aan wie geef je deze taak?"
 msgstr "Aan wie geef je deze taak?"
+
+#: src/routes/setup-summary.tsx
+msgid "Aan, met een externe dienst"
+msgstr "Aan, met een externe dienst"
+
+#: src/routes/setup-summary.tsx
+msgid "Aan, op het eigen netwerk"
+msgstr "Aan, op het eigen netwerk"
 
 #: src/routes/visibility.tsx
 msgid "Aan: {admins} zien alle post die niet privé is. Uit: zij regelen wie wat ziet, en lezen alleen post op hun eigen naam of van hun afdeling, post zonder naam als niemand anders die verdeelt, en met noodtoegang een uur lang andere post."
@@ -728,6 +737,7 @@ msgstr "Afzender of titel"
 
 #: src/routes/ai.tsx
 #: src/routes/settings.tsx
+#: src/routes/setup-summary.tsx
 msgid "AI"
 msgstr "AI"
 
@@ -844,6 +854,10 @@ msgstr "Alleen dit adres kan de uitnodiging gebruiken."
 msgid "Alleen een beheerder kan regels wijzigen."
 msgstr "Alleen een beheerder kan regels wijzigen."
 
+#: src/routes/setup-summary.tsx
+msgid "Alleen ik"
+msgstr "Alleen ik"
+
 #: src/components/snooze-dialog.tsx
 msgid "Alleen jij ziet dat je dit uitstelt. Op die dag staat de taak weer in je lijst. Uitstellen kan tot de datum van de taak."
 msgstr "Alleen jij ziet dat je dit uitstelt. Op die dag staat de taak weer in je lijst. Uitstellen kan tot de datum van de taak."
@@ -929,6 +943,10 @@ msgstr "Als"
 msgid "Als dubbele brief naar de prullenbak verplaatst door {by}"
 msgstr "Als dubbele brief naar de prullenbak verplaatst door {by}"
 
+#: src/routes/setup-summary.tsx
+msgid "Als je wilt"
+msgstr "Als je wilt"
+
 #: src/routes/server-external-access.tsx
 msgid "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
 msgstr "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
@@ -962,6 +980,10 @@ msgstr "Annuleren"
 #: src/routes/integrations.tsx
 msgid "API-sleutel van Paperless"
 msgstr "API-sleutel van Paperless"
+
+#: src/routes/setup-summary.tsx
+msgid "App gekoppeld"
+msgstr "App gekoppeld"
 
 #: src/components/device-table.tsx
 msgid "App-versie"
@@ -1101,6 +1123,10 @@ msgstr "Automatisering"
 msgid "Back-up"
 msgstr "Back-up"
 
+#: src/routes/setup-summary.tsx
+msgid "Back-up gemaakt"
+msgstr "Back-up gemaakt"
+
 #: src/components/audit-codes.ts
 msgid "Back-up gevraagd"
 msgstr "Back-up gevraagd"
@@ -1172,6 +1198,10 @@ msgstr "Beheerders lezen alle post"
 #: src/routes/search.tsx
 msgid "Bekijk het archief"
 msgstr "Bekijk het archief"
+
+#: src/routes/settings.tsx
+msgid "Bekijk wat nog open staat"
+msgstr "Bekijk wat nog open staat"
 
 #: src/components/document-deliveries.tsx
 msgid "bekijken"
@@ -2141,6 +2171,10 @@ msgstr "Dit document wordt nog gelezen."
 msgid "Dit lid"
 msgstr "Dit lid"
 
+#: src/routes/setup-summary.tsx
+msgid "Dit moet nog"
+msgstr "Dit moet nog"
+
 #: src/routes/rule-editor.tsx
 msgid "Dit voorbeeld bestaat niet (meer)."
 msgstr "Dit voorbeeld bestaat niet (meer)."
@@ -2300,6 +2334,10 @@ msgstr "Een werkruimte heeft eigen post en eigen leden, bijvoorbeeld Thuis of je
 msgid "Een werkruimte heeft eigen post, eigen leden en eigen instellingen, bijvoorbeeld Thuis naast je bedrijf. Jij wordt de beheerder."
 msgstr "Een werkruimte heeft eigen post, eigen leden en eigen instellingen, bijvoorbeeld Thuis naast je bedrijf. Jij wordt de beheerder."
 
+#: src/routes/setup-summary.tsx
+msgid "Eerste brief binnen"
+msgstr "Eerste brief binnen"
+
 #: src/components/payment-block.tsx
 msgid "Eerste keer dat we dit rekeningnummer zien bij deze afzender."
 msgstr "Eerste keer dat we dit rekeningnummer zien bij deze afzender."
@@ -2423,6 +2461,10 @@ msgstr "Er ligt niets op te pakken."
 #: src/routes/backup.tsx
 msgid "Er loopt een back-up. Dit scherm ververst zichzelf."
 msgstr "Er loopt een back-up. Dit scherm ververst zichzelf."
+
+#: src/routes/settings.tsx
+msgid "Er staat nog iets open na de installatie: een herstelblad, een back-up, een app, mensen of de eerste brief."
+msgstr "Er staat nog iets open na de installatie: een herstelblad, een back-up, een app, mensen of de eerste brief."
 
 #: src/components/delivery-failure.ts
 msgid "Er wachten te veel brieven. Brievie stuurt nieuwe pas als de rij korter is."
@@ -2788,6 +2830,10 @@ msgstr "Herstelblad"
 msgid "Herstelblad bekeken"
 msgstr "Herstelblad bekeken"
 
+#: src/routes/setup-summary.tsx
+msgid "Herstelblad bewaard"
+msgstr "Herstelblad bewaard"
+
 #: src/routes/recovery-sheet.tsx
 msgid "Herstelblad downloaden"
 msgstr "Herstelblad downloaden"
@@ -3124,6 +3170,10 @@ msgstr "Inloggen via organisatie"
 #: src/routes/server-audit-log.tsx
 msgid "Inloggen, apparaten en instellingen van de hele server. Er staat nooit de inhoud van een brief in."
 msgstr "Inloggen, apparaten en instellingen van de hele server. Er staat nooit de inhoud van een brief in."
+
+#: src/routes/settings.tsx
+msgid "Installatie afronden"
+msgstr "Installatie afronden"
 
 #: src/routes/setup.tsx
 msgid "Installatiecode"
@@ -3586,6 +3636,7 @@ msgstr "Kies minstens 12 tekens."
 #: src/components/reset-link-dialog.tsx
 #: src/routes/departments.tsx
 #: src/routes/integrations.tsx
+#: src/routes/setup-summary.tsx
 msgid "Klaar"
 msgstr "Klaar"
 
@@ -4003,6 +4054,10 @@ msgid "Mensen"
 msgstr "Mensen"
 
 #: src/routes/setup-summary.tsx
+msgid "Mensen toegevoegd"
+msgstr "Mensen toegevoegd"
+
+#: src/routes/setup-summary.tsx
 msgid "Mensen toevoegen"
 msgstr "Mensen toevoegen"
 
@@ -4378,6 +4433,10 @@ msgstr "nog geen"
 #: src/routes/archive.tsx
 msgid "Nog niets in je archief."
 msgstr "Nog niets in je archief."
+
+#: src/routes/setup-summary.tsx
+msgid "Nog te doen"
+msgstr "Nog te doen"
 
 #: src/routes/scan-folder.tsx
 msgid "Nog zonder map"
@@ -5085,6 +5144,7 @@ msgstr "Scan met de Brievie-app"
 
 #: src/routes/scan-folder.tsx
 #: src/routes/settings.tsx
+#: src/routes/setup-summary.tsx
 msgid "Scanmap"
 msgstr "Scanmap"
 
@@ -5577,6 +5637,7 @@ msgstr "uit"
 #: src/routes/automations.tsx
 #: src/routes/security.tsx
 #: src/routes/server-external-access.tsx
+#: src/routes/setup-summary.tsx
 msgid "Uit"
 msgstr "Uit"
 

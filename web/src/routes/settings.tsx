@@ -4,12 +4,18 @@ import { createRoute, Link } from "@tanstack/react-router";
 import { type ReactNode, useId, useState } from "react";
 import { Label, Radio, RadioGroup, Switch } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
-import { scanFolderQuery, workspaceSettingsQuery } from "../api/queries";
+import {
+  meQuery,
+  scanFolderQuery,
+  setupChecklistQuery,
+  workspaceSettingsQuery,
+} from "../api/queries";
 import type { components } from "../api/schema";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { PrivacySettings } from "../components/privacy-settings";
 import { Loading } from "../components/ui";
 import { isLocale, LANGUAGE_NAMES, LOCALES } from "../i18n";
+import { isAlone, openRequiredCount } from "../setup-checklist";
 import { workspaceRoute } from "./workspace";
 
 /** A link to a page that lives under Instellingen (spec S 4.2): what it is and the link. */
@@ -40,6 +46,7 @@ function Entry({
  */
 function SettingsPage() {
   usePageTitle(t`Instellingen`);
+  const { data: me } = useQuery(meQuery);
   const { workspace } = settingsRoute.useRouteContext();
   const admin = workspace.role === "admin";
   const params = { workspaceId: workspace.id };
@@ -53,6 +60,7 @@ function SettingsPage() {
             : t`Je account, je apparaten en wie je post kan zien.`
         }
       />
+      {me?.is_server_admin ? <SetupEntry workspaceId={workspace.id} admin={admin} /> : null}
       <Entry
         id="settings-account"
         title={t`Jouw account`}
@@ -119,6 +127,25 @@ function SettingsPage() {
       ) : null}
       {admin ? <WorkspaceSettings workspace={workspace} /> : null}
     </Shell>
+  );
+}
+
+/** The checklist of the installation, for a server admin, while a required line is open. */
+function SetupEntry({ workspaceId, admin }: { workspaceId: string; admin: boolean }) {
+  const checklist = useQuery(setupChecklistQuery);
+  if (!checklist.data) return null;
+  const open = openRequiredCount(checklist.data, isAlone(workspaceId), admin);
+  if (open === 0) return null;
+  return (
+    <Entry
+      id="settings-setup"
+      title={t`Installatie afronden`}
+      text={t`Er staat nog iets open na de installatie: een herstelblad, een back-up, een app, mensen of de eerste brief.`}
+    >
+      <Link to="/w/$workspaceId/ingesteld" params={{ workspaceId }} className="button secondary">
+        {t`Bekijk wat nog open staat`}
+      </Link>
+    </Entry>
   );
 }
 
