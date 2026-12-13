@@ -62,6 +62,11 @@ msgstr "There is no account with this email address."
 msgid "De tweestapsverificatie is gewist. Alle sessies van dit account zijn beëindigd; %(count)s apparaten zijn ontkoppeld."
 msgstr "Two-step verification is cleared. Every session of this account has ended; %(count)s devices are unpaired."
 
+#: apps/accounts/management/commands/clear_second_factor.py
+#, python-format
+msgid "Het wachtwoord van deze serverbeheerder werkt niet meer. Kies een nieuw wachtwoord met de opdracht reset_password --email %(email)s."
+msgstr "This server admin's password no longer works. Choose a new password with the command reset_password --email %(email)s."
+
 #: apps/accounts/management/commands/reset_password.py
 msgid "Nieuw wachtwoord: "
 msgstr "New password: "
@@ -274,13 +279,13 @@ msgstr "Switch on two-step verification before %(until)s. After that you can onl
 
 #: apps/accounts/notices.py
 #, python-format
-msgid "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? Laat het dan meteen wissen, door een andere serverbeheerder of op de server."
-msgstr "On %(date)s, two-step verification was set up for your account. Was this not you? Then have it cleared straight away, by another server admin or on the server."
+msgid "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? Laat je tweestapsverificatie dan meteen wissen, door een andere serverbeheerder of op de server, en kies een nieuw wachtwoord."
+msgstr "On %(date)s, two-step verification was set up for your account. Was this not you? Then have your two-step verification cleared straight away, by another server admin or on the server, and choose a new password."
 
 #: apps/accounts/notices.py
 #, python-format
-msgid "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat %(name)s dat zelf deed? Wis het dan meteen."
-msgstr "%(name)s set up two-step verification on %(date)s. Not sure %(name)s did this themselves? Then clear it straight away."
+msgid "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat %(name)s dat zelf deed? Wis dan meteen de tweestapsverificatie van %(name)s en maak een herstellink, zodat %(name)s een nieuw wachtwoord kiest."
+msgstr "%(name)s set up two-step verification on %(date)s. Not sure %(name)s did this themselves? Then clear %(name)s's two-step verification straight away and make a reset link, so %(name)s chooses a new password."
 
 #: apps/accounts/notices.py
 #, python-format

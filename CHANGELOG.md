@@ -33,8 +33,14 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   dag. Daarna log je opnieuw in met de code. Zo kan iemand met alleen je wachtwoord niet meteen
   bij de hoofdsleutel, ook niet als hij zelf tweestapsverificatie aanzet. Hetzelfde geldt voor
   een resetlink maken en de tweestapsverificatie van een ander wissen.
-- Zet een serverbeheerder tweestapsverificatie aan, dan krijgen hij en de andere
-  serverbeheerders een melding.
+- Zet een serverbeheerder tweestapsverificatie aan, dan krijgen de andere serverbeheerders een
+  melding. Het account zelf krijgt een melding die 7 dagen blijft staan, ook op de gekoppelde
+  telefoons zodra de app die laat zien.
+- Een andere serverbeheerder uitloggen, zijn apparaten intrekken, zijn rol veranderen, hem uit
+  een werkruimte halen en een telefoon koppelen: ook dat wacht een dag na nieuwe
+  tweestapsverificatie. Na de update vraagt Brievie daarvoor één keer je wachtwoord en code.
+- Wis je de tweestapsverificatie van een serverbeheerder, dan werkt ook zijn wachtwoord niet
+  meer. Maak daarna een herstellink, of gebruik `reset_password` op de server.
 
 ## [0.7.0] - 2026-12-08
 

@@ -20,7 +20,13 @@ from apps.access.services import server_addresses
 from apps.accounts.authority import account_authority
 from apps.accounts.models import AccountNotice, User, UserSession
 from apps.accounts.notices import notify
-from apps.accounts.second_factor_policy import has_factor, must_set_up_first
+from apps.accounts.second_factor_policy import (
+    admin_rule_applies,
+    check_admin_power,
+    check_power_over,
+    has_factor,
+    must_set_up_first,
+)
 from apps.accounts.services import current_user
 from apps.accounts.sessions import recently_authenticated, session_passed_second_factor
 from apps.audit.codes import AuditCode, TargetKind
@@ -130,7 +136,11 @@ def issue_pairing_code(request: HttpRequest) -> IssuedPairingCode:
             "second_factor_required",
             _("Stel eerst tweestapsverificatie in op de webinterface."),
         )
-    if has_factor(user) and not session_passed_second_factor(request):
+    if admin_rule_applies(user):
+        # A server admin's phone: a factor at least a day old and a session that typed its
+        # code, as for the master key (review M-d of PR #145).
+        check_admin_power(user, session_key=request.session.session_key)
+    elif has_factor(user) and not session_passed_second_factor(request):
         raise ApiError(
             403,
             "second_factor_session_required",
@@ -509,6 +519,7 @@ def revoke_user_device(request: HttpRequest, *, target_id: UUID, device_id: UUID
     with transaction.atomic():
         authority = account_authority(actor, target_id)
         target = authority.target
+        check_power_over(actor.id, target, session_key=request.session.session_key)
         device = Device.objects.filter(id=device_id, user=target, revoked_at__isnull=True).first()
         if device is None:
             raise ApiError(404, "device_not_found", _("We kunnen dit apparaat niet vinden."))

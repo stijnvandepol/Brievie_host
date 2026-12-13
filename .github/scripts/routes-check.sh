@@ -299,6 +299,8 @@ PY
 		# second step it is let in, so the 401 is the step and nothing else.
 		probe=$(probe_session start | tail -n 1)
 		echo "::add-mask::$probe"
+		# Removed again on any way out of this check, a failed assertion included.
+		trap 'probe_session end "$probe" || true; rm -rf "${work:?}"' EXIT
 		code=$(curl --silent --insecure --cookie "sessionid=$probe" --output /dev/null \
 			--write-out '%{http_code}' "https://localhost$at/api/v1/me")
 		test "$code" = 200
@@ -310,6 +312,7 @@ PY
 		code=$(outside --cookie "sessionid=$probe" --output /dev/null --write-out '%{http_code}' \
 			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/me")
 		probe_session end "$probe"
+		trap 'rm -rf "${work:?}"' EXIT
 		test "$code" = 200
 		echo "Public route: a session without the second step is none; the same one past it counts."
 		# A password sign-in for the public name answers the outside sentence (an account

@@ -38,7 +38,10 @@ router = Router(tags=["devices"])
         "A session that signed in more than 15 minutes ago answers 403 "
         "reauthentication_required: call reauthenticate first. "
         "The response carries the code once and is not stored (Cache-Control: no-store). "
-        "server_link opens the app without the code: it pairs with a proof."
+        "server_link opens the app without the code: it pairs with a proof. A server admin "
+        "needs a factor confirmed at least 24 hours ago and a session that typed its code at "
+        "sign-in or reauthenticate (403 second_factor_too_new, "
+        "second_factor_session_required)."
     ),
     operation_id="createPairingCode",
 )

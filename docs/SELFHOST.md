@@ -537,12 +537,28 @@ needs a sign-in with the code.
   until it is on. A server admin cannot switch their own two-step verification off (only move
   it to a new phone); when another admin clears it, the 14 days start again. Clearing it on the
   server (below) gives no new days: the next sign-in sets it up.
-  **A new factor waits a day** before the recovery sheet, a reset link for someone else and
-  clearing someone else's two-step verification: for 24 hours after a server admin sets it up
-  or moves it to a new phone, those answer "Je tweestapsverificatie is nog geen dag oud" with
-  the moment it can. After that, sign in again with the code (or type the password and code
-  again on the page). Every other server admin gets a notice when a server admin sets it up, so
-  a factor set up by someone who only had the password is noticed in time.
+  **A new factor waits a day** before the recovery sheet, a reset link for someone else,
+  clearing someone else's two-step verification, pairing a phone, and anything done to another
+  server admin (ending their sessions, revoking their devices, changing their role, removing
+  them from a workspace): for 24 hours after a server admin sets it up or moves it to a new
+  phone, those answer "Je tweestapsverificatie is nog geen dag oud" with the moment it can.
+  After that, sign in again with the code (or type the password and code again where the page
+  asks). A fresh install therefore pairs its first phone and prints the recovery sheet a day
+  after the setup.
+
+  **Somebody set up two-step verification on an admin account?** Every other server admin gets
+  a notice, and the account itself gets one that cannot be dismissed for 7 days. The
+  account's paired phones get the same sentence in `getMe` (`security_alert`), once the app
+  shows it. Then do both: **clear the factor** (another server admin, under Mensen, or on the
+  server with `clear_second_factor`) **and set a new password** (a reset link from another
+  server admin, or `reset_password` on the server). Clearing a server admin's factor stops
+  its password already, so whoever had the password cannot simply set up a factor again.
+
+  **With one server admin** the only notice goes to that account, where the person who set the
+  factor up is signed in. The signal you get is that you were signed out and that signing in
+  now asks a code you do not have. Do not wait: on the server, run `clear_second_factor` and
+  then `reset_password` for your address. Brievie has no mail or other channel to warn you
+  outside the server; with two server admins, the other one is warned.
 - **Require it** for the server admins or for everyone with two lines under `environment:` of
   the compose file, then start it again (`docker compose up -d`):
 

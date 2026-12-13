@@ -205,6 +205,7 @@ def test_login_success_returns_the_user_and_a_session(client: Client) -> None:
         "reading_unavailable_reason": "",
         "second_factor_due": None,
         "second_factor_setup_only": False,
+        "security_alert": None,
     }
     assert client.get("/api/v1/me").status_code == 200
 

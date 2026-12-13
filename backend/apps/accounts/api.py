@@ -45,6 +45,7 @@ from apps.accounts.schemas import (
 )
 from apps.accounts.second_factor import SetupSecret
 from apps.accounts.second_factor_account import SecondFactorStatus
+from apps.accounts.second_factor_policy import ADMIN_POWER_GUARD
 from apps.accounts.services import SessionView
 from apps.accounts.signin import SignInResult, StepNeeded
 from apps.common.errors import ApiError
@@ -376,6 +377,7 @@ ADMIN_ACTION = (
     auth=session_auth,
     description=WEB_SESSION_ONLY
     + " Ends every web session of the account; the member gets a notice."
+    + ADMIN_POWER_GUARD
     + ADMIN_ACTION,
     operation_id="endUserSessions",
 )
@@ -401,7 +403,7 @@ def list_user_devices(request: HttpRequest, user_id: UUID) -> list[Device]:
     auth=session_auth,
     description=WEB_SESSION_ONLY
     + " Revokes the device; the member gets a notice. 404 device_not_found when the"
-    " account has no such active device." + ADMIN_ACTION,
+    " account has no such active device." + ADMIN_POWER_GUARD + ADMIN_ACTION,
     operation_id="revokeUserDevice",
 )
 def revoke_user_device(request: HttpRequest, user_id: UUID, device_id: UUID) -> Status[None]:
@@ -549,13 +551,16 @@ def remove_my_second_factor(request: HttpRequest, payload: RemoveSecondFactorIn)
 def clear_user_second_factor(
     request: HttpRequest, user_id: UUID, payload: ClearSecondFactorIn
 ) -> ClearSecondFactorOut:
-    revoked = user_actions.clear_user_second_factor(
+    cleared = user_actions.clear_user_second_factor(
         request,
         target_id=user_id,
         password=payload.password,
         revoke_devices=payload.revoke_devices,
     )
-    return ClearSecondFactorOut(devices_revoked=revoked)
+    return ClearSecondFactorOut(
+        devices_revoked=cleared.devices_revoked,
+        new_password_needed=cleared.new_password_needed,
+    )
 
 
 @router.post(

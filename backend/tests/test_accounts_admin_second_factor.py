@@ -36,6 +36,7 @@ from apps.audit.codes import AuditCode
 from apps.audit.models import ServerAuditEvent
 from apps.backup.api import create_recovery_sheet
 from apps.common.errors import ApiError
+from apps.workspaces.models import Workspace
 from tests.factories import TEST_PASSWORD, UserFactory
 from tests.helpers import SETUP_TOKEN, post_json
 from tests.second_factor_support import (
@@ -518,12 +519,13 @@ def test_a_factor_set_up_at_the_pending_step_does_not_open_it_either(
     rule_started(timezone.now() - timedelta(days=15))
     user = admin()
     member = UserFactory.create()
+    give_factor(member)
     client = Client()
     r = post_json(client, "/auth/login", {"email": user.email, "password": TEST_PASSWORD})
     assert (r.status_code, r.json()["step"]) == (202, "setup")
     set_up_in_session(client)
 
-    assert master_key_and_take_over(client, member)[0] == (403, "second_factor_too_new")
+    assert master_key_and_take_over(client, member) == [(403, "second_factor_too_new")] * 3
 
 
 def test_the_too_new_answer_says_from_when() -> None:
@@ -674,6 +676,292 @@ def test_a_member_setting_a_factor_up_tells_nobody() -> None:
             AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP,
         ]
     ).exists()
+
+
+# --- Round 2: the other admins, the sole admin, and getting the attacker out ----------
+
+
+def two_admin_household() -> tuple[User, User, Workspace]:
+    """A and B, both server admins and both admins of the one workspace."""
+    from apps.workspaces.models import Membership
+    from apps.workspaces.services import create_workspace
+
+    a = admin()
+    b = UserFactory.create(name="Bram", is_server_admin=True)
+    workspace = create_workspace(name="Thuis", kind="home", admin=a)
+    Membership.objects.create(user=b, workspace=workspace, role=Membership.Role.ADMIN)
+    return a, b, workspace
+
+
+def actions_on_the_other_admin(client: Client, b: User, ws: Workspace) -> list[tuple[int, str]]:
+    from apps.devices.services import create_pairing_code, pair_device
+
+    _, code = create_pairing_code(b)
+    device, _token = pair_device(code=code, device_name="iPhone")
+    answers = [
+        client.put(
+            f"/api/v1/workspaces/{ws.id}/members/{b.id}/role",
+            {"role": "member", "confirmed": True},
+            content_type="application/json",
+        ),
+        client.delete(f"/api/v1/users/{b.id}/sessions"),
+        client.delete(f"/api/v1/users/{b.id}/devices/{device.id}"),
+        client.delete(f"/api/v1/workspaces/{ws.id}/members/{b.id}"),
+    ]
+    return [(r.status_code, r.json()["code"]) for r in answers]
+
+
+def test_a_fresh_factor_cannot_lock_the_other_admin_out() -> None:
+    # Review I-A: only A's password, an own factor, then at once against B.
+    rule_started(timezone.now() - timedelta(days=1))
+    a, b, workspace = two_admin_household()
+    Client().force_login(b)
+    UserSession.objects.filter(user=b).update(second_factor=True)
+    attacker = Client()
+    assert password_step(attacker, a) == 200
+    set_up_in_session(attacker)
+
+    assert (
+        actions_on_the_other_admin(attacker, b, workspace) == [(403, "second_factor_too_new")] * 4
+    )
+    b.refresh_from_db()
+    assert b.is_active
+    assert UserSession.objects.filter(user=b).exists()
+    assert open_notices(b, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP) != []
+
+
+def test_a_day_later_the_set_up_session_still_cannot_remove_the_other_admin() -> None:
+    rule_started(timezone.now() - timedelta(days=1))
+    a, b, workspace = two_admin_household()
+    attacker = Client()
+    password_step(attacker, a)
+    set_up_in_session(attacker)
+    age_factor(a)
+
+    r = attacker.delete(f"/api/v1/workspaces/{workspace.id}/members/{b.id}")
+
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_session_required")
+
+
+def test_with_a_settled_factor_and_the_code_an_admin_removes_another() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    a, b, workspace = two_admin_household()
+    client = signed_in_with_code(a, give_settled_factor(a))
+
+    r = client.delete(f"/api/v1/workspaces/{workspace.id}/members/{b.id}")
+
+    assert r.status_code == 204, r.content
+    b.refresh_from_db()
+    assert not b.is_active
+
+
+def test_a_member_is_not_held_up_by_the_admin_rule() -> None:
+    from apps.workspaces.models import Membership
+
+    rule_started(timezone.now() - timedelta(days=60))
+    a, _b, workspace = two_admin_household()
+    member = UserFactory.create()
+    Membership.objects.create(user=member, workspace=workspace, role=Membership.Role.MEMBER)
+    client = signed_in_with_code(a, give_factor(a))
+
+    assert client.delete(f"/api/v1/users/{member.id}/sessions").status_code == 204
+
+
+def test_a_fresh_factor_pairs_no_phone() -> None:
+    # Review M-d: a phone of a server admin waits for the day and the code too.
+    user = in_grace_admin()
+    client = Client()
+    password_step(client, user)
+    set_up_in_session(client)
+
+    r = post_json(client, "/devices/pairing-codes")
+
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_too_new")
+
+
+def test_the_set_up_notice_stays_for_seven_days() -> None:
+    # Review I-B: with one admin the notice goes to the account itself.
+    user = in_grace_admin()
+    client = Client()
+    password_step(client, user)
+    set_up_in_session(client)
+    [notice] = open_notices(user, AccountNotice.Code.SECOND_FACTOR_SET_UP)
+
+    [shown] = [n for n in client.get("/api/v1/me/notices").json() if n["id"] == str(notice.id)]
+    assert shown["can_dismiss"] is False
+    post_json(client, "/me/notices/seen", {"notice_ids": [str(notice.id)]})
+    assert open_notices(user, AccountNotice.Code.SECOND_FACTOR_SET_UP) == [notice]
+
+    AccountNotice.objects.filter(pk=notice.pk).update(
+        created_at=timezone.now() - timedelta(days=7, minutes=1)
+    )
+    post_json(client, "/me/notices/seen", {"notice_ids": [str(notice.id)]})
+    assert open_notices(user, AccountNotice.Code.SECOND_FACTOR_SET_UP) == []
+
+
+def test_the_owners_paired_phone_reads_the_alert() -> None:
+    from apps.devices.services import create_pairing_code, pair_device
+
+    user = in_grace_admin()
+    _, code = create_pairing_code(user)
+    _device, token = pair_device(code=code, device_name="iPhone")
+    phone = {"Authorization": f"Bearer {token}"}
+    assert Client().get("/api/v1/me", headers=phone).json()["security_alert"] is None
+    attacker = Client()
+    password_step(attacker, user)
+    set_up_in_session(attacker)
+
+    alert = Client().get("/api/v1/me", headers=phone).json()["security_alert"]
+
+    assert "tweestapsverificatie" in alert
+    assert "nieuw wachtwoord" in alert
+
+
+def test_the_first_admin_gets_no_warning_for_the_setups_own_factor(settings: Settings) -> None:
+    # Review M-a.
+    settings.BRIEVIE_SETUP_TOKEN = SETUP_TOKEN
+    client = Client()
+    body = {
+        "setup_token": SETUP_TOKEN,
+        "email": "beheer@example.nl",
+        "password": "een-lang-wachtwoord-2026",
+        "name": "Anna",
+        "workspace_name": "Thuis",
+        "workspace_kind": "home",
+    }
+    assert post_json(client, "/setup", body).status_code == 202
+
+    set_up_in_session(client)
+
+    assert not AccountNotice.objects.filter(code=AccountNotice.Code.SECOND_FACTOR_SET_UP).exists()
+
+
+def test_clearing_an_admins_factor_stops_its_password_too() -> None:
+    # Review I-C: the attacker with the password cannot set a factor up again.
+    rule_started(timezone.now() - timedelta(days=60))
+    a, b, _workspace = two_admin_household()
+    give_factor(a)
+    Client().force_login(a)
+    client = signed_in_with_code(b, give_settled_factor(b))
+
+    r = post_json(
+        client,
+        f"/users/{a.id}/second-factor/clear",
+        {"password": TEST_PASSWORD, "revoke_devices": True},
+    )
+
+    assert r.status_code == 200, r.json()
+    assert r.json()["new_password_needed"] is True
+    a.refresh_from_db()
+    assert not a.has_usable_password()
+    assert not UserSession.objects.filter(user=a).exists()
+    login = post_json(Client(), "/auth/login", {"email": a.email, "password": TEST_PASSWORD})
+    assert login.status_code == 401
+    # The other admin makes the reset link that brings the real owner back.
+    assert post_json(client, f"/users/{a.id}/password-reset").status_code == 201
+
+
+def test_the_command_clearing_an_admins_factor_stops_its_password_too() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    target = admin()
+    give_factor(target)
+    out = StringIO()
+
+    call_command("clear_second_factor", "--email", target.email, stdout=out)
+
+    target.refresh_from_db()
+    assert not target.has_usable_password()
+    assert "reset_password --email" in out.getvalue()
+
+
+def test_clearing_a_members_factor_keeps_the_password() -> None:
+    from apps.workspaces.models import Membership
+
+    rule_started(timezone.now() - timedelta(days=60))
+    a, _b, workspace = two_admin_household()
+    member = UserFactory.create()
+    Membership.objects.create(user=member, workspace=workspace, role=Membership.Role.MEMBER)
+    give_factor(member)
+    client = signed_in_with_code(a, give_settled_factor(a))
+
+    r = post_json(
+        client,
+        f"/users/{member.id}/second-factor/clear",
+        {"password": TEST_PASSWORD, "revoke_devices": True},
+    )
+
+    assert r.json() == {"devices_revoked": 0, "new_password_needed": False}
+    member.refresh_from_db()
+    assert member.has_usable_password()
+
+
+# --- Round 2: the gaps of review M-e ----------------------------------------------------
+
+
+def test_a_day_after_a_replacement_the_replacing_session_still_does_not_count(
+    settings: Settings,
+) -> None:
+    from apps.accounts import totp
+
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    rule_started(timezone.now() - timedelta(days=60))
+    user = admin()
+    factor = give_settled_factor(user)
+    client = signed_in_with_code(user, factor)
+    r = post_json(client, "/me/second-factor/replacement", {"code": factor.code(offset=1)})
+    secret = secret_of(r.json()["secret"])
+    code = totp.code_at(secret, totp.step_of(timezone.now()))
+    assert (
+        post_json(client, "/me/second-factor/replacement/confirm", {"code": code}).status_code
+        == 200
+    )
+    age_factor(user)
+
+    r = post_json(client, "/server/recovery-sheet")
+
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_session_required")
+
+
+def test_a_session_from_before_the_update_does_not_count() -> None:
+    user = admin()
+    give_settled_factor(user)
+    request = _request_with_session(user, second_factor=True)
+
+    with pytest.raises(ApiError) as caught:
+        check_admin_power(user, session_key=request.session.session_key)
+
+    assert caught.value.code == "second_factor_session_required"
+
+
+def test_an_sso_session_does_not_count() -> None:
+    user = admin()
+    give_settled_factor(user)
+    UserSession.objects.create(
+        user=user,
+        session_key="sso-admin",
+        method="sso",
+        last_used_at=timezone.now(),
+        second_factor=True,
+    )
+
+    with pytest.raises(ApiError) as caught:
+        check_admin_power(user, session_key="sso-admin")
+
+    assert caught.value.code == "second_factor_session_required"
+
+
+def test_a_recovery_code_at_sign_in_counts(settings: Settings) -> None:
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    rule_started(timezone.now() - timedelta(days=60))
+    user = admin()
+    factor = give_settled_factor(user)
+    client = Client()
+    assert password_step(client, user) == 202
+    r = post_json(client, "/auth/login/code", {"recovery_code": factor.recovery_codes[0]})
+    assert r.status_code == 200, r.json()
+
+    assert UserSession.objects.get(user=user).code_passed_at is not None
+    assert post_json(client, "/server/recovery-sheet").status_code == 200
 
 
 # --- Helpers ----------------------------------------------------------------------------

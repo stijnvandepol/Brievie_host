@@ -1136,6 +1136,7 @@ msgstr "Protected with a password"
 msgid "Beveiliging"
 msgstr "Security"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/pair-app.tsx
 #: src/routes/recovery-sheet.tsx
@@ -1504,6 +1505,7 @@ msgstr "Code"
 msgid "Code invullen"
 msgstr "Enter the code"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/pair-app.tsx
 #: src/routes/recovery-sheet.tsx
@@ -2611,6 +2613,10 @@ msgstr "the kind of mail is {type}"
 #: src/components/rule-sentence.ts
 msgid "het soort post niet {type} is"
 msgstr "the kind of mail is not {type}"
+
+#: src/routes/member-devices.tsx
+msgid "Het wachtwoord van {who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat {who} een nieuw wachtwoord kiest."
+msgstr "The password of {who} no longer works either. Make a reset link under People, so {who} chooses a new password."
 
 #: src/routes/duplicate.tsx
 msgid "Het zijn twee brieven"
@@ -5298,6 +5304,10 @@ msgstr "Enter the name of the model, as the service calls it."
 msgid "Vul in"
 msgstr "Fill in"
 
+#: src/components/code-again.tsx
+msgid "Vul je wachtwoord en de code uit de app opnieuw in. Daarna gaat het verder."
+msgstr "Type your password and the code from the app again. Then it continues."
+
 #: src/routes/pair-app.tsx
 msgid "Vul je wachtwoord in voordat je een telefoon koppelt. Zo weten we dat jij het bent."
 msgstr "Enter your password before you pair a phone. That way we know it's you."
@@ -5375,6 +5385,7 @@ msgstr "Waiting…"
 msgid "Wachten voorbij sinds {waitDay}"
 msgstr "Waiting ended on {waitDay}"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/invitation.tsx
 #: src/routes/login.tsx

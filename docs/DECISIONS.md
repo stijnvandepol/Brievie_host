@@ -5012,4 +5012,34 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   `django.conf.settings`, which the conftest switch changes) and asserts the rule is on with 14
   days; a second set of tests runs everyday admin flows (members, invitations, AI settings, the
   log, back-up status, pairing, a reset link) with the rule on and a settled factor.
+- **Round 2 (re-review of PR #145).** The day is a detection window, so it must not be
+  blinded:
+  - **The other admins cannot be locked out from a fresh factor (I-A).**
+    `second_factor_policy.check_power_over` puts the `check_admin_power` conditions on every
+    action against another active server admin: `endUserSessions`, `revokeUserDevice`,
+    `updateMemberRole` and `removeMember` (which switches the account off with the last
+    membership). Members and the actor's own account are not held up.
+  - **`createPairingCode` too (M-d).** A server admin's phone waits for the day and a session
+    that typed the code. So a new install pairs its first phone a day after the setup. That is
+    the price of not letting a password-only enrolment add a device.
+  - **The account's own notice stays (I-B).** `second_factor_set_up` cannot be dismissed for
+    `FACTOR_NOTICE_KEPT` (7 days), by anybody. `getMe` carries its sentence as
+    `security_alert` for 7 days. `getMe` is the one account read a device token has: device
+    tokens may not read notices, a choice made earlier and tested. So the owner's
+    already-paired phones can show it. The iOS app has to be changed to show the field; it
+    is not in this repository. There is no mail or other channel outside the server, so with
+    one server admin the defence stays "notice the sign-out and act on the server". SELFHOST
+    says so.
+  - **Clearing evicts (I-C).** `clear_factor` makes a server admin's password unusable,
+    whether another admin clears it (`clearUserSecondFactor` answers `new_password_needed`)
+    or the CLI does (`clear_second_factor` prints the `reset_password` line). Every session
+    already ended. So whoever had the old password cannot set up a factor again. The real
+    owner comes back through a reset link or `reset_password`. The notice texts say "clear the
+    factor and choose a new password".
+  - **No warning for the setup's own factor (M-a).** The self-notice is skipped when the
+    account never signed in before (`last_login` empty): the first admin during the server's
+    setup. The other admins are still told.
+  - **The web asks for the password and code in place (M-b).** `ConfirmDialog` and the role
+    dialog show a password-and-code form on `second_factor_session_required`, then run the
+    action again (`components/code-again.tsx`).
 

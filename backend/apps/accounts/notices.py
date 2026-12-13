@@ -3,7 +3,7 @@ shown until you dismiss it."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 from typing import Final
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -61,11 +61,13 @@ MESSAGES: dict[str, Promise] = {
     ),
     Code.SECOND_FACTOR_SET_UP: _(
         "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? "
-        "Laat het dan meteen wissen, door een andere serverbeheerder of op de server."
+        "Laat je tweestapsverificatie dan meteen wissen, door een andere serverbeheerder of "
+        "op de server, en kies een nieuw wachtwoord."
     ),
     Code.ADMIN_SECOND_FACTOR_SET_UP: _(
         "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat "
-        "%(name)s dat zelf deed? Wis het dan meteen."
+        "%(name)s dat zelf deed? Wis dan meteen de tweestapsverificatie van %(name)s en maak "
+        "een herstellink, zodat %(name)s een nieuw wachtwoord kiest."
     ),
     Code.SECOND_FACTOR_RECOVERY_USED: _(
         "Op %(date)s is met een herstelcode op je account ingelogd. Je hebt nog %(count)s "
@@ -242,14 +244,39 @@ def notice_message(notice: AccountNotice) -> str:
     return str(message) % values
 
 
+# How long the notice that a server admin's factor was set up stays, whoever is signed in
+# (review I-B of PR #145): with one server admin it goes to the account itself, where
+# somebody who set a factor up with only the password would otherwise dismiss it.
+FACTOR_NOTICE_KEPT = timedelta(days=7)
+
+
 def can_dismiss(notice: AccountNotice, session: UserSession | None) -> bool:
     """Whoever completed a reset cannot hide that it happened (D 21): a session that the
-    reset itself started cannot dismiss the reset notice."""
+    reset itself started cannot dismiss the reset notice. Nobody dismisses
+    `second_factor_set_up` in its first `FACTOR_NOTICE_KEPT`."""
+    if notice.code == Code.SECOND_FACTOR_SET_UP:
+        return timezone.now() - notice.created_at >= FACTOR_NOTICE_KEPT
     return not (
         notice.code == Code.PASSWORD_RESET_COMPLETED
         and session is not None
         and session.created_via == UserSession.Via.RESET
     )
+
+
+def security_alert(user: User) -> str | None:
+    """The newest `second_factor_set_up` notice of the account younger than
+    `FACTOR_NOTICE_KEPT`, as a sentence (seen or not), for `getMe`: the account's paired
+    phones read it too, and they belong to the real owner (review I-B)."""
+    notice = (
+        AccountNotice.objects.filter(
+            user=user,
+            code=Code.SECOND_FACTOR_SET_UP,
+            created_at__gt=timezone.now() - FACTOR_NOTICE_KEPT,
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    return notice_message(notice) if notice is not None else None
 
 
 def _current_session(request: HttpRequest) -> UserSession | None:

@@ -88,7 +88,8 @@ if [ "$expected" = 200 ]; then
 	# browser (an empty cookie jar).
 	: "${AGE_FACTOR_SQL:?set AGE_FACTOR_SQL}"
 	moved=$($AGE_FACTOR_SQL "update accounts_secondfactor set confirmed_at = confirmed_at - interval '25 hours' returning 1")
-	printf '%s\n' "$moved" | grep -qx 1 || { echo "Moving the factor back a day failed." >&2; exit 1; }
+	moved=$(printf '%s\n' "$moved" | grep -cx 1 || true)
+	test "$moved" = 1 || { echo "Moving the factor back a day changed $moved rows, not one." >&2; exit 1; }
 	rm -f "$work/jar"
 	jq -n '{email: "ci@example.invalid", password: $ENV.CI_PASSWORD}' > "$work/login.json"
 	status=$(curl_web --output "$work/login-answer.json" --write-out '%{http_code}' \

@@ -598,7 +598,8 @@ def clear_factor(
     workspace_id: UUID | None = None,
 ) -> int:
     """Clear a lost factor (an admin, or the server's command): the factor and its
-    recovery codes go, every session of the account ends, its paired devices are unpaired
+    recovery codes go, a server admin's password stops (a new one through a reset link or
+    `reset_password`), every session of the account ends, its paired devices are unpaired
     when asked, the log records it and the account gets a notice. Answers how many devices
     were unpaired. 404 `second_factor_not_set` when the account has none.
 
@@ -618,6 +619,12 @@ def clear_factor(
             )
         factor.delete()
         RecoveryCode.objects.filter(user=user).delete()
+        if admin_rule_applies(user):
+            # A server admin's factor may have been set up by somebody with its password
+            # (review I-C of PR #145): the password stops too, so a new one is chosen
+            # through a reset link or `reset_password` before anybody sets a factor up again.
+            user.set_unusable_password()
+            user.save(update_fields=["password", "updated_at"])
         target = _target(user)
         ended = end_sessions(user, current=current)
         if ended:
@@ -795,7 +802,11 @@ def tell_admins_of_a_new_factor(user: User) -> None:
     (review C1 of PR #145)."""
     if not admin_rule_applies(user):
         return
-    notify(user, AccountNotice.Code.SECOND_FACTOR_SET_UP, actor_name=user.name)
+    # Not for the account's very first sign-in (the first admin during the server's setup,
+    # review M-a): nobody else could have been signed in to it before.
+    signed_in_before = User.objects.filter(pk=user.pk, last_login__isnull=False).exists()
+    if signed_in_before:
+        notify(user, AccountNotice.Code.SECOND_FACTOR_SET_UP, actor_name=user.name)
     others = User.objects.filter(is_server_admin=True, is_active=True).exclude(pk=user.pk)
     for other in others:
         notify(other, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP, actor_name=user.name)

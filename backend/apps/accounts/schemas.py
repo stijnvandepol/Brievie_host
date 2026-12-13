@@ -8,6 +8,7 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.access import reading
+from apps.accounts import notices
 from apps.accounts.models import SecondFactor, User
 from apps.accounts.second_factor_policy import admin_second_factor_due, session_setup_only
 from apps.common.schemas import InputSchema
@@ -37,6 +38,14 @@ class UserOut(Schema):
     # during the grace period); every other operation answers 403
     # second_factor_setup_required.
     second_factor_setup_only: bool = False
+    # For seven days after two-step verification was set up on this account (a server
+    # admin's): the notice's sentence, also for the account's paired phones, which cannot
+    # read notices. Null otherwise.
+    security_alert: str | None = None
+
+    @staticmethod
+    def resolve_security_alert(obj: User) -> str | None:
+        return notices.security_alert(obj)
 
     @staticmethod
     def resolve_has_second_factor(obj: User) -> bool:
@@ -229,6 +238,8 @@ class ClearSecondFactorIn(InputSchema):
 
 class ClearSecondFactorOut(Schema):
     devices_revoked: int = 0
+    # A server admin's password stops with the factor: make a reset link next.
+    new_password_needed: bool = False
 
 
 class ReplaceSecondFactorIn(InputSchema):

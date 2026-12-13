@@ -21,6 +21,7 @@ setting it up, as for any rule. When both rules ask, the earlier end counts.
 
 from dataclasses import dataclass
 from datetime import datetime, timedelta
+from uuid import UUID
 from zoneinfo import ZoneInfo
 
 from django.conf import settings
@@ -219,6 +220,13 @@ ADMIN_FACTOR_MIN_AGE = timedelta(hours=24)
 
 _MOMENT_ZONE = ZoneInfo("Europe/Amsterdam")
 
+# For the OpenAPI descriptions of the actions `check_power_over` guards.
+ADMIN_POWER_GUARD = (
+    " Against another server admin the caller needs a factor confirmed at least 24 hours"
+    " ago and a session that typed its code at sign-in or reauthenticate: 403"
+    " second_factor_required, second_factor_too_new or second_factor_session_required."
+)
+
 
 def check_admin_power(user: User, *, session_key: str | None, now: datetime | None = None) -> None:
     """Before a server admin's action that reaches the master key or another account (the
@@ -266,3 +274,18 @@ def check_admin_power(user: User, *, session_key: str | None, now: datetime | No
             "second_factor_session_required",
             _("Log opnieuw in met je code om dit te doen."),
         )
+
+
+def check_power_over(actor_id: UUID, target: User, *, session_key: str | None) -> None:
+    """Before an action on another server admin's account or rights (ending its sessions,
+    revoking its devices, removing it from a workspace or switching it off, changing its
+    role): the same conditions as `check_admin_power` for the actor. Otherwise somebody
+    with only one admin's password sets up a factor and at once locks the other admins
+    out, who were to notice it (review I-A of PR #145). Nothing for the actor's own
+    account, or for a target the server-admin rule does not apply to."""
+    if target.pk == actor_id or not admin_rule_applies(target):
+        return
+    actor = User.objects.filter(pk=actor_id).first()
+    if actor is None:
+        raise admin_factor_missing()
+    check_admin_power(actor, session_key=session_key)
