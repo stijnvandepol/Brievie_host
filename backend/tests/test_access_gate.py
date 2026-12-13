@@ -16,7 +16,8 @@ from tests.factories import UserFactory
 from tests.members_support import as_user, bearer, paired
 
 PUBLIC = {"X-Brievie-Route": "public"}
-PRIVATE = {"X-Brievie-Route": "private"}
+# Private only from a home peer (apps.access.route.from_home_network).
+PRIVATE = {"X-Brievie-Route": "private", "X-Brievie-Peer-IP": "192.168.1.30"}
 SENTENCE = "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis of via VPN."
 
 CADDY_PEERS = {"127.0.0.1"}
