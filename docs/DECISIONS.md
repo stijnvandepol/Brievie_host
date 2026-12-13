@@ -4968,4 +4968,6 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   change to that list, in review.
 - **A session that ends mid-use** (`web/src/api/session-expiry.ts`): a query or mutation that
   answers `not_authenticated` sends the browser to `/login?redirect=<path and query>`; the login
-  screen still has to read `redirect` (a follow-up in `routes/login.tsx`).
+  screen follows `redirect` after sign-in, also after the second step, only when `safeRedirect`
+  (`web/src/safe-redirect.ts`) accepts it: one leading `/`, no `//`, no `\`, no control characters,
+  no scheme; anything else is the start page (no open redirect).
