@@ -275,6 +275,15 @@ if BRIEVIE_REQUIRE_SECOND_FACTOR not in SECOND_FACTOR_RULES:
 BRIEVIE_SECOND_FACTOR_GRACE_DAYS: int = env.int("BRIEVIE_SECOND_FACTOR_GRACE_DAYS", default=7)
 if not 0 <= BRIEVIE_SECOND_FACTOR_GRACE_DAYS <= 30:
     raise ImproperlyConfigured("BRIEVIE_SECOND_FACTOR_GRACE_DAYS must be between 0 and 30.")
+# A server admin always needs a second factor (owner decision, security audit finding 2:
+# an admin password alone must not reach the master key), whatever the rule above says.
+# Not a setting: nothing in the environment reads it. Only the test suite switches it off
+# for the tests written before the rule (tests/conftest.py); the rule's own tests switch it
+# on. The admin's grace period counts 14 days from the later of the moment the server
+# first ran with this rule (`AdminFactorRuleStart`) and the moment the account became a
+# server admin (`User.server_admin_since`); during it a session can only set the factor up.
+BRIEVIE_ADMINS_NEED_SECOND_FACTOR = True
+BRIEVIE_ADMIN_SECOND_FACTOR_GRACE_DAYS = 14
 
 # Server switch for the AI autopilot (a workspace's own switches only count while this is on).
 BRIEVIE_AI_AUTOPILOT_ALLOWED: bool = env.bool("BRIEVIE_AI_AUTOPILOT_ALLOWED", default=True)

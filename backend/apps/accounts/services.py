@@ -195,6 +195,8 @@ def setup_server(
                 _("De installatiecode klopt niet. Je vindt hem in het log van de server."),
             )
         user = build_user(email=email, name=name, password=password, is_server_admin=True)
+        # The moment of the grant (the first admin sets its factor up during the setup).
+        user.server_admin_since = timezone.now()
         user.save()
         workspace = create_workspace(
             name=_required(workspace_name, _("Geef de werkruimte een naam.")),

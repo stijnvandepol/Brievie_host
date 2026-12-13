@@ -7,7 +7,7 @@ from django.utils.translation import gettext as _
 from ninja import Router, Status
 
 from apps.accounts.auth import session_auth
-from apps.accounts.second_factor_policy import has_factor
+from apps.accounts.second_factor_policy import admin_factor_missing, has_factor
 from apps.accounts.services import current_user
 from apps.accounts.sessions import recently_authenticated, session_passed_second_factor
 from apps.audit.codes import AuditCode
@@ -44,9 +44,10 @@ _HTML_RESPONSE = {
         "Web session only: a bearer token answers 401 not_authenticated; a session without "
         "a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet "
         "carries the master key: the session must have signed in or called reauthenticate "
-        "within 15 minutes (403 reauthentication_required), and with two-step verification "
-        "on it must have passed the code (403 second_factor_session_required). Answers the "
-        "page as a download "
+        "within 15 minutes (403 reauthentication_required). The caller needs two-step "
+        "verification: without a confirmed factor 403 second_factor_required (checked first, "
+        "nothing is made), and the session must have passed the code (403 "
+        "second_factor_session_required). Answers the page as a download "
         "(Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 "
         "recovery_sheet_not_here on a server that is not a compose install: there the sheet "
         "is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would "
@@ -55,6 +56,10 @@ _HTML_RESPONSE = {
 )
 def create_recovery_sheet(request: HttpRequest) -> HttpResponse:
     _server_admin(request)
+    # The master key: never on the password alone (security audit finding 2). Without a
+    # confirmed factor 403 second_factor_required, before anything else is looked at.
+    if not has_factor(current_user(request)):
+        raise admin_factor_missing()
     if not settings.BRIEVIE_COMPOSE_INSTALL:
         raise ApiError(
             409,
@@ -65,7 +70,7 @@ def create_recovery_sheet(request: HttpRequest) -> HttpResponse:
         raise ApiError(403, "reauthentication_required", _("Vul eerst je wachtwoord opnieuw in."))
     # The master key, so as pairing: with two-step verification on, only a session that
     # passed the code (security review of PR #52, point 6).
-    if has_factor(current_user(request)) and not session_passed_second_factor(request):
+    if not session_passed_second_factor(request):
         raise ApiError(
             403,
             "second_factor_session_required",

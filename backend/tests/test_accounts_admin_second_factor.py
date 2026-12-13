@@ -1,0 +1,467 @@
+"""A server admin needs a second factor (security audit finding 2, owner decision of
+2026-12-13): 14 days of grace from the later of the rule's start and the grant, a session
+that can only set the factor up during them, the set-up path after them, the first admin
+sets one up during the setup, and the recovery sheet and the account actions refuse an
+admin without one."""
+
+from datetime import UTC, datetime, timedelta
+from io import StringIO
+
+import pytest
+from django.contrib.sessions.middleware import SessionMiddleware
+from django.core.management import call_command
+from django.http import HttpRequest, HttpResponse
+from django.test import Client, RequestFactory
+from django.utils import timezone
+from pytest_django import Settings
+
+from apps.accounts.auth import SETUP_ONLY_OPERATIONS
+from apps.accounts.jobs import keep_second_factor_rules
+from apps.accounts.models import (
+    AccountNotice,
+    AdminFactorRuleStart,
+    SecondFactor,
+    User,
+    UserSession,
+)
+from apps.accounts.second_factor import grace_day
+from apps.accounts.second_factor_policy import (
+    admin_grace_until,
+    check_admin_power,
+    in_grace,
+    requirement_for,
+)
+from apps.audit.codes import AuditCode
+from apps.audit.models import ServerAuditEvent
+from apps.backup.api import create_recovery_sheet
+from apps.common.errors import ApiError
+from tests.factories import TEST_PASSWORD, UserFactory
+from tests.helpers import SETUP_TOKEN, post_json
+from tests.second_factor_support import Factor, give_factor, password_step, signed_in_with_code
+
+START = datetime(2026, 12, 1, 9, tzinfo=UTC)
+
+
+@pytest.fixture(autouse=True)
+def admin_rule(settings: Settings) -> None:
+    settings.BRIEVIE_ADMINS_NEED_SECOND_FACTOR = True
+    settings.BRIEVIE_REQUIRE_SECOND_FACTOR = "none"
+    settings.PASSWORD_HASHERS = ["django.contrib.auth.hashers.MD5PasswordHasher"]
+
+
+def rule_started(moment: datetime) -> None:
+    AdminFactorRuleStart.objects.update_or_create(singleton=True, defaults={"started_at": moment})
+
+
+def admin(*, since: datetime | None = None) -> User:
+    return UserFactory.create(name="Beheer", is_server_admin=True, server_admin_since=since)
+
+
+def open_notices(user: User, code: str) -> list[AccountNotice]:
+    return list(AccountNotice.objects.filter(user=user, code=code, seen_at__isnull=True))
+
+
+# --- The grace period, a pure function ------------------------------------------------
+
+
+def test_the_grace_counts_from_the_rule_start_for_an_admin_of_before() -> None:
+    assert admin_grace_until(rule_started_at=START, admin_since=None, days=14) == START + timedelta(
+        days=14
+    )
+
+
+def test_the_grace_counts_from_the_later_of_rule_start_and_grant() -> None:
+    later = START + timedelta(days=5)
+    earlier = START - timedelta(days=30)
+
+    assert admin_grace_until(rule_started_at=START, admin_since=later, days=14) == later + (
+        timedelta(days=14)
+    )
+    assert admin_grace_until(rule_started_at=START, admin_since=earlier, days=14) == START + (
+        timedelta(days=14)
+    )
+
+
+# --- Who is asked, and until when -----------------------------------------------------
+
+
+def test_an_admin_is_asked_whatever_the_server_rule_says() -> None:
+    rule_started(START)
+    user = admin()
+    member = UserFactory.create()
+
+    requirement = requirement_for(user, now=START + timedelta(days=1))
+
+    assert requirement.required
+    assert requirement.by_server
+    assert requirement.grace_until == START + timedelta(days=14)
+    assert not requirement_for(member, now=START).required
+
+
+def test_with_a_factor_an_admin_is_never_in_grace() -> None:
+    rule_started(START)
+    user = admin()
+    SecondFactor.objects.create(user=user, secret_sealed=b"x", confirmed_at=START)
+
+    requirement = requirement_for(user, now=START)
+
+    assert requirement.required
+    assert requirement.grace_until is None
+
+
+def test_the_earlier_end_wins_when_the_server_rule_asks_too(settings: Settings) -> None:
+    settings.BRIEVIE_REQUIRE_SECOND_FACTOR = "everyone"
+    settings.BRIEVIE_SECOND_FACTOR_GRACE_DAYS = 7
+    rule_started(START)
+    user = admin()
+    User.objects.filter(pk=user.pk).update(second_factor_required_since=START)
+    user.refresh_from_db()
+
+    assert requirement_for(user, now=START).grace_until == START + timedelta(days=7)
+
+
+def test_the_rule_off_in_the_test_run_asks_nothing(settings: Settings) -> None:
+    settings.BRIEVIE_ADMINS_NEED_SECOND_FACTOR = False
+    rule_started(START)
+
+    assert not requirement_for(admin(), now=START).required
+
+
+# --- Signing in during the grace: a session that can only set the factor up ----------
+
+
+def in_grace_admin() -> User:
+    rule_started(timezone.now() - timedelta(days=1))
+    return admin()
+
+
+def test_during_the_grace_an_admin_signs_in_to_a_setup_only_session() -> None:
+    user = in_grace_admin()
+    client = Client()
+
+    assert password_step(client, user) == 200
+
+    me = client.get("/api/v1/me").json()
+    assert me["second_factor_setup_only"] is True
+    assert me["second_factor_due"] is not None
+    r = client.get("/api/v1/workspaces")
+    assert (r.status_code, r.json()["code"]) == (403, "second_factor_setup_required")
+    assert client.get("/api/v1/server/audit-events").status_code == 403
+    assert client.get("/api/v1/me/second-factor").status_code == 200
+    assert client.get("/api/v1/me/notices").status_code == 200
+
+
+def test_the_grace_sign_in_leaves_a_notice_with_the_day() -> None:
+    user = in_grace_admin()
+    password_step(Client(), user)
+
+    [notice] = open_notices(user, AccountNotice.Code.SECOND_FACTOR_REQUIRED)
+    due = requirement_for(user, now=timezone.now()).grace_until
+    assert due is not None
+    assert notice.values == {"until": grace_day(due)}
+
+
+def test_signing_out_works_in_a_setup_only_session() -> None:
+    client = Client()
+    password_step(client, in_grace_admin())
+
+    assert post_json(client, "/auth/logout").status_code == 204
+    assert client.get("/api/v1/me").status_code == 401
+
+
+def test_setting_the_factor_up_lifts_the_limit() -> None:
+    from apps.accounts import totp
+    from tests.second_factor_support import secret_of
+
+    user = in_grace_admin()
+    client = Client()
+    password_step(client, user)
+
+    secret = secret_of(post_json(client, "/me/second-factor/setup").json()["secret"])
+    code = totp.code_at(secret, totp.step_of(timezone.now()))
+    assert post_json(client, "/me/second-factor/setup/confirm", {"code": code}).status_code == 200
+
+    assert client.get("/api/v1/workspaces").status_code == 200
+    me = client.get("/api/v1/me").json()
+    assert (me["second_factor_setup_only"], me["second_factor_due"]) == (False, None)
+
+
+def test_a_member_who_is_no_admin_is_not_limited() -> None:
+    rule_started(timezone.now() - timedelta(days=1))
+    member = UserFactory.create()
+    client = Client()
+    password_step(client, member)
+
+    assert client.get("/api/v1/workspaces").status_code == 200
+    assert client.get("/api/v1/me").json()["second_factor_setup_only"] is False
+
+
+def test_an_sso_session_counts_as_having_passed_the_second_step() -> None:
+    from apps.accounts.second_factor_policy import session_setup_only
+
+    user = in_grace_admin()
+    UserSession.objects.create(
+        user=user,
+        session_key="sso-session",
+        method="sso",
+        last_used_at=timezone.now(),
+        second_factor=True,
+    )
+
+    assert not session_setup_only(user, session_key="sso-session")
+    assert session_setup_only(user, session_key="another-session")
+
+
+def test_every_allowed_operation_exists() -> None:
+    from apps.access.middleware import operations
+    from brievie.api import api
+
+    known = {operation.operation_id for operation in operations(api)}
+
+    assert known >= SETUP_ONLY_OPERATIONS
+    assert "createRecoverySheet" not in SETUP_ONLY_OPERATIONS
+    assert "createPairingCode" not in SETUP_ONLY_OPERATIONS
+
+
+# --- After the grace: the set-up path, as for any rule --------------------------------
+
+
+def test_after_the_grace_the_sign_in_leads_to_setting_up() -> None:
+    rule_started(timezone.now() - timedelta(days=15))
+    user = admin()
+    client = Client()
+
+    r = post_json(client, "/auth/login", {"email": user.email, "password": TEST_PASSWORD})
+
+    assert (r.status_code, r.json()["step"]) == (202, "setup")
+    assert client.get("/api/v1/me").status_code == 401
+
+
+def test_a_new_admin_has_fourteen_days_from_the_grant() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    user = admin(since=timezone.now() - timedelta(days=2))
+
+    requirement = requirement_for(user, now=timezone.now())
+
+    assert in_grace(requirement, now=timezone.now())
+    assert password_step(Client(), user) == 200
+
+
+def test_after_the_grace_the_job_ends_the_sessions_without_the_second_step() -> None:
+    rule_started(timezone.now() - timedelta(days=15))
+    user = admin()
+    Client().force_login(user)
+    assert UserSession.objects.filter(user=user).count() == 1
+
+    keep_second_factor_rules(timezone.now())
+
+    assert not UserSession.objects.filter(user=user).exists()
+    row = ServerAuditEvent.objects.get(code=AuditCode.SESSION_ENDED)
+    assert row.values == {"count": 1, "reason": "second_factor_required"}
+
+
+def test_during_the_grace_the_job_reminds_once() -> None:
+    user = in_grace_admin()
+
+    keep_second_factor_rules(timezone.now())
+    keep_second_factor_rules(timezone.now())
+
+    assert len(open_notices(user, AccountNotice.Code.SECOND_FACTOR_REQUIRED)) == 1
+
+
+# --- The first admin sets the factor up during the setup ------------------------------
+
+
+def test_the_setup_asks_the_first_admin_to_set_up_a_factor(settings: Settings) -> None:
+    settings.BRIEVIE_SETUP_TOKEN = SETUP_TOKEN
+    client = Client()
+    body = {
+        "setup_token": SETUP_TOKEN,
+        "email": "beheer@example.nl",
+        "password": "een-lang-wachtwoord-2026",
+        "name": "Anna",
+        "workspace_name": "Thuis",
+        "workspace_kind": "home",
+    }
+
+    r = post_json(client, "/setup", body)
+
+    assert (r.status_code, r.json()["step"]) == (202, "setup")
+    assert client.get("/api/v1/me").status_code == 401
+    user = User.objects.get()
+    assert user.is_server_admin
+    assert user.server_admin_since is not None
+    # The pending set-up is the way in, as after a grace period.
+    assert client.get("/api/v1/me/second-factor").status_code == 200
+
+
+# --- The recovery sheet and the account actions ---------------------------------------
+
+
+def test_the_recovery_sheet_refuses_an_admin_without_a_factor(settings: Settings) -> None:
+    settings.BRIEVIE_COMPOSE_INSTALL = True
+    user = in_grace_admin()
+    request = _request_with_session(user, second_factor=False)
+
+    with pytest.raises(ApiError) as caught:
+        create_recovery_sheet(request)
+
+    assert (caught.value.status, caught.value.code) == (403, "second_factor_required")
+    assert not ServerAuditEvent.objects.filter(code=AuditCode.RECOVERY_SHEET_VIEWED).exists()
+
+
+def test_the_admin_power_check() -> None:
+    user = admin()
+    with pytest.raises(ApiError) as missing:
+        check_admin_power(user, session_key=None)
+    give_factor(user)
+    with pytest.raises(ApiError) as not_passed:
+        check_admin_power(user, session_key="no-such-session")
+
+    assert (missing.value.status, missing.value.code) == (403, "second_factor_required")
+    assert (not_passed.value.status, not_passed.value.code) == (
+        403,
+        "second_factor_session_required",
+    )
+
+
+def test_a_reset_link_needs_the_admins_own_factor() -> None:
+    rule_started(timezone.now() - timedelta(days=1))
+    user = admin()
+    factor = give_factor(user)
+    member = UserFactory.create()
+
+    r = post_json(signed_in_with_code(user, factor), f"/users/{member.id}/password-reset")
+
+    assert r.status_code == 201, r.json()
+
+
+# --- The last factor, and clearing another admin's ------------------------------------
+
+
+def with_code(user: User) -> tuple[Client, Factor]:
+    factor = give_factor(user)
+    return signed_in_with_code(user, factor), factor
+
+
+def test_an_admin_cannot_remove_its_own_last_factor() -> None:
+    rule_started(timezone.now() - timedelta(days=1))
+    user = admin()
+    client, factor = with_code(user)
+
+    r = client.delete(
+        "/api/v1/me/second-factor",
+        {"password": TEST_PASSWORD, "code": factor.code(offset=1)},
+        content_type="application/json",
+    )
+
+    assert (r.status_code, r.json()["code"]) == (409, "second_factor_required")
+    assert SecondFactor.objects.filter(user=user, confirmed_at__isnull=False).exists()
+
+
+def test_once_no_admin_the_factor_can_be_removed() -> None:
+    rule_started(timezone.now() - timedelta(days=1))
+    admin()
+    user = admin()
+    client, factor = with_code(user)
+    call_command("set_server_admin", "--email", user.email, "--remove", stdout=StringIO())
+
+    r = client.delete(
+        "/api/v1/me/second-factor",
+        {"password": TEST_PASSWORD, "code": factor.code(offset=1)},
+        content_type="application/json",
+    )
+
+    assert r.status_code == 204
+
+
+def test_an_admin_clearing_another_admins_factor_starts_its_grace_again() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    actor = admin()
+    client, _factor = with_code(actor)
+    target = admin(since=timezone.now() - timedelta(days=60))
+    give_factor(target)
+    before = timezone.now()
+
+    r = post_json(
+        client,
+        f"/users/{target.id}/second-factor/clear",
+        {"password": TEST_PASSWORD, "revoke_devices": False},
+    )
+
+    assert r.status_code == 200, r.json()
+    target.refresh_from_db()
+    assert target.server_admin_since is not None
+    assert target.server_admin_since >= before
+    requirement = requirement_for(target, now=timezone.now())
+    assert in_grace(requirement, now=timezone.now())
+    assert ServerAuditEvent.objects.filter(
+        code=AuditCode.SECOND_FACTOR_CLEARED, target_id=target.id
+    ).exists()
+    assert len(open_notices(target, AccountNotice.Code.SECOND_FACTOR_REQUIRED)) == 1
+
+
+def test_the_command_clearing_a_factor_gives_no_new_grace() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    since = timezone.now() - timedelta(days=60)
+    target = admin(since=since)
+    give_factor(target)
+
+    call_command("clear_second_factor", "--email", target.email, stdout=StringIO())
+
+    target.refresh_from_db()
+    assert target.server_admin_since == since
+
+
+# --- Granting on the server's command line --------------------------------------------
+
+
+def test_the_command_starts_the_grace_with_a_notice_and_a_log_row() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    admin()
+    user = UserFactory.create(email="anne@example.nl")
+    before = timezone.now()
+
+    call_command("set_server_admin", "--email", user.email, stdout=StringIO())
+
+    user.refresh_from_db()
+    assert user.is_server_admin
+    assert user.server_admin_since is not None
+    assert user.server_admin_since >= before
+    due = requirement_for(user, now=timezone.now()).grace_until
+    assert due == user.server_admin_since + timedelta(days=14)
+    [notice] = open_notices(user, AccountNotice.Code.SECOND_FACTOR_REQUIRED)
+    assert notice.values == {"until": grace_day(due)}
+    rows = ServerAuditEvent.objects.filter(code=AuditCode.SERVER_ADMIN_GRANTED, target_id=user.id)
+    assert rows.count() == 1
+
+
+def test_a_grant_to_an_account_with_a_factor_sends_no_reminder() -> None:
+    rule_started(timezone.now() - timedelta(days=60))
+    user = UserFactory.create()
+    give_factor(user)
+
+    call_command("set_server_admin", "--email", user.email, stdout=StringIO())
+
+    assert open_notices(user, AccountNotice.Code.SECOND_FACTOR_REQUIRED) == []
+
+
+# --- Helpers ----------------------------------------------------------------------------
+
+
+def _request_with_session(user: User, *, second_factor: bool) -> HttpRequest:
+
+    request = RequestFactory().post("/api/v1/server/recovery-sheet")
+    SessionMiddleware(lambda r: HttpResponse()).process_request(request)
+    request.session.save()
+    request.user = user
+    key = request.session.session_key
+    assert key is not None
+    UserSession.objects.create(
+        user=user,
+        session_key=key,
+        method="password",
+        last_used_at=timezone.now(),
+        second_factor=second_factor,
+    )
+    return request

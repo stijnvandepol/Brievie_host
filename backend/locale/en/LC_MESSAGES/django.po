@@ -29,6 +29,10 @@ msgstr "There must always be at least one server admin. That is why this account
 msgid "Vul de code uit de app in, of een herstelcode."
 msgstr "Enter the code from the app, or a recovery code."
 
+#: apps/accounts/auth.py apps/accounts/second_factor_policy.py
+msgid "Zet eerst tweestapsverificatie aan. Als serverbeheerder heb je dat nodig."
+msgstr "Switch on two-step verification first. As a server admin, you need it."
+
 #: apps/accounts/auth.py
 msgid "Je sessie is niet meer geldig voor deze pagina. Ververs de pagina en probeer het opnieuw."
 msgstr "Your session is no longer valid for this page. Refresh the page and try again."
@@ -453,6 +457,10 @@ msgstr "Start New phone again."
 msgid "Vul eerst je wachtwoord opnieuw in."
 msgstr "Enter your password again first."
 
+#: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/backup/api.py apps/devices/services.py
+msgid "Log opnieuw in met je code om dit te doen."
+msgstr "Sign in again with your code to do this."
+
 #: apps/accounts/services.py
 msgid "Vul je naam in."
 msgstr "Enter your name."
@@ -505,10 +513,6 @@ msgstr "Unknown browser"
 #, python-format
 msgid "%(browser)s op %(system)s"
 msgstr "%(browser)s on %(system)s"
-
-#: apps/accounts/user_actions.py apps/backup/api.py apps/devices/services.py
-msgid "Log opnieuw in met je code om dit te doen."
-msgstr "Sign in again with your code to do this."
 
 #: apps/audit/api.py
 msgid "Deze gebeurtenis kennen we niet."

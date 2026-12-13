@@ -12,7 +12,7 @@ from apps.accounts.authority import AccountAuthority, account_authority
 from apps.accounts.models import AccountNotice, User
 from apps.accounts.notices import notify
 from apps.accounts.second_factor import clear_factor
-from apps.accounts.second_factor_policy import has_factor
+from apps.accounts.second_factor_policy import admin_factor_missing, admin_rule_applies, has_factor
 from apps.accounts.services import check_own_password, current_user, lock_active_server_admins
 from apps.accounts.sessions import end_sessions, session_passed_second_factor
 from apps.audit.codes import AuditCode, TargetKind
@@ -75,6 +75,9 @@ def clear_user_second_factor(
     its devices are unpaired when asked, the logs record it and the member gets a notice.
     Answers how many devices were unpaired."""
     actor = current_user(request)
+    if admin_rule_applies(actor) and not has_factor(actor):
+        # A server admin without a factor never takes over another account (audit finding 2).
+        raise admin_factor_missing()
     if has_factor(actor) and not session_passed_second_factor(request):
         raise ApiError(
             403,
