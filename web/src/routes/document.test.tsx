@@ -41,6 +41,7 @@ const task = {
   can_hand_over: true,
   can_release: false,
   wait_over: false,
+  through_grant: false,
 };
 const path = `/w/${workspace.id}/post/${documentSummary.id}`;
 

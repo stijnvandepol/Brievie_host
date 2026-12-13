@@ -18,7 +18,7 @@ from apps.audit.services import AuditActor
 from apps.people import post_grants
 from apps.people import services as people
 from apps.people.models import Person, PostGrant
-from apps.workspaces import members
+from apps.workspaces import members, visibility_settings
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Membership
 from tests.post_grants_support import piet_gives_hans
@@ -94,6 +94,56 @@ def test_arm_ignores_a_grant_on_a_department() -> None:
             ]
         )
     assert "finance_letter" not in o.visible(o.plain.id)
+
+
+def _raw(o: Office, **fields: object) -> None:
+    """A grant row of a shape no service writes, around the model's checks."""
+    with as_actor(o.workspace, SYSTEM):
+        PostGrant.objects.bulk_create([PostGrant(workspace=o.workspace, grantee=o.hr, **fields)])
+
+
+def test_arm_closes_an_admins_grant_on_a_linked_person() -> None:
+    """Re-review N5: an admin's grant holds only while the person has no account. Piet is
+    linked, so a row `origin = admin` on him gives Hans nothing, at the SQL wall alone."""
+    o = office()
+    _raw(o, person=o.persons["Piet"], granted_by=o.admin, origin=PostGrant.Origin.ADMIN)
+    assert "own_piet" not in o.visible(o.hr.id)
+
+
+def test_arm_closes_a_persons_grant_without_a_giver() -> None:
+    """Re-review N5: a person's own grant whose giver is gone (`granted_by` NULL, the user
+    deleted) gives nothing: NULL never equals the person's account."""
+    o = office()
+    _raw(o, person=o.persons["Piet"], granted_by=None, origin=PostGrant.Origin.PERSON)
+    assert "own_piet" not in o.visible(o.hr.id)
+    # The same row with its giver does open, so the test above is no accident.
+    with as_actor(o.workspace, SYSTEM):
+        PostGrant.objects.filter(person=o.persons["Piet"]).update(granted_by=o.plain)
+    assert "own_piet" in o.visible(o.hr.id)
+
+
+def test_an_invitation_preview_keeps_no_grant_books() -> None:
+    """Re-review N5: previewing an invitation for Jan (no account) runs the accept's own
+    step, which ends an admin's grant on Jan (`person_activated`) and audits it; the preview
+    rolls all of it back: the grant stays open, no audit row stays, Hans keeps the sight."""
+    o = office()
+    _raw(o, person=o.persons["Jan"], granted_by=o.admin, origin=PostGrant.Origin.ADMIN)
+    assert "person_without_account" in o.visible(o.hr.id)
+    with as_actor(o.workspace, SYSTEM):
+        audit_before = WorkspaceAuditEvent.objects.count()
+    with as_actor(o.workspace, o.admin.id):
+        visibility_settings.preview_request(
+            workspace=o.workspace,
+            proposal=visibility_settings.Proposal(),
+            member_change=visibility_settings.invitation_change(
+                role=Membership.Role.MEMBER, person_id=o.persons["Jan"].id
+            ),
+            actor=AuditActor.for_user(o.admin),
+        )
+    with as_actor(o.workspace, SYSTEM):
+        assert WorkspaceAuditEvent.objects.count() == audit_before
+        assert not PostGrant.objects.filter(ended_at__isnull=False).exists()
+    assert "person_without_account" in o.visible(o.hr.id)
 
 
 # --- the services: the books ------------------------------------------------------------

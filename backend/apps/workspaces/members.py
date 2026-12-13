@@ -283,8 +283,11 @@ def _unlink_and_unassign(
         Person.objects.filter(id__in=[p.id for p in managed]).update(
             managed_by=None, updated_at=now
         )
-        release_member(workspace_id=workspace.id, user_id=user_id)
+        # Their grants end before their tasks are touched: the order of `post_grants.end`
+        # (grant rows, then tasks), so the two never wait on each other (re-review of
+        # PR #124, N2).
         on_member_removed(workspace.id, user_id)
+        release_member(workspace_id=workspace.id, user_id=user_id)
         # Their own export goes with them (its files once this transaction commits).
         remove_member_exports(workspace.id, user_id)
     return persons, managed

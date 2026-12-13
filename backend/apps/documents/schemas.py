@@ -235,6 +235,8 @@ class TaskOut(Schema):
     waiting_until: date | None = None
     wait_over: bool = False
     snoozed_until: date | None = None
+    # As `TaskItemOut`: the caller sees the letter only through someone's grant.
+    through_grant: bool = False
 
 
 class SuggestionOut(Schema):
