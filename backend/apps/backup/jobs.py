@@ -1,5 +1,6 @@
 """Background jobs of the back-up (Procrastinate queue `backup`, served by the keeper)."""
 
+import time
 from datetime import datetime
 from uuid import UUID
 
@@ -50,6 +51,23 @@ def is_backup_hour(timestamp: int, *, hour: int) -> bool:
     return before.date() == now.date() and before.hour < hour < now.hour
 
 
+def backup_due(timestamp: int, *, now: int, hour: int) -> bool:
+    """Pure: whether a tick deferred for `timestamp` and run at `now` asks for the night's
+    back-up: when any hourly tick from `timestamp` up to `now` is the back-up's
+    (`is_backup_hour`). A tick can run late (keeper busy or stopped), and while it waits its
+    queueing lock keeps the later ticks out of the queue; the back-up hour among them must
+    still count, as it did with one tick a night. At most two days are looked at: any day
+    holds the hour."""
+    tick = timestamp
+    last = min(now, timestamp + 48 * 3600)
+    while True:
+        if is_backup_hour(tick, hour=hour):
+            return True
+        tick += 3600
+        if tick > last:
+            return False
+
+
 # Procrastinate reads a cron in UTC, and the hour is server time (audit, operations #7):
 # a tick at half past every hour, and the job acts only in BRIEVIE_BACKUP_HOUR (default 2
 # in the night).
@@ -60,5 +78,5 @@ def nightly_backup(timestamp: int) -> None:
     """Ask for the night's back-up in its hour: only with a destination, and not when one
     finished in the last 20 hours. The back-up itself is the same job `./brievie backup`
     queues."""
-    if is_backup_hour(timestamp, hour=settings.BRIEVIE_BACKUP_HOUR):
+    if backup_due(timestamp, now=int(time.time()), hour=settings.BRIEVIE_BACKUP_HOUR):
         schedule.request_nightly()

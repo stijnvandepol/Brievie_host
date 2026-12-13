@@ -433,3 +433,32 @@ def test_a_server_error_while_storing_answers_500_and_stores_nothing(
     # of somebody else's for rollback.
     assert _count(ws_a) == 0
     assert _files() == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_real_upload_checks_with_no_transaction_and_commits_the_letter(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No test transaction around it: the real autocommit path. Nothing is open while
+    PDFium counts, the letter is committed, and the connection no longer carries the
+    workspace afterwards."""
+    client = _client(admin_of(ws_a))
+    open_during_check: list[bool] = []
+    real = sandbox.count_pdf_pages
+
+    def counting(data: bytes, *, timeout: float) -> int:
+        open_during_check.append(connection.in_atomic_block)
+        return real(data, timeout=timeout)
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", counting)
+
+    r = _send(client, ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 201, r.content  # type: ignore[attr-defined]
+    assert open_during_check == [False]
+    assert _count(ws_a) == 1
+    with connection.cursor() as c:
+        c.execute("SELECT current_setting('brievie.workspace_id', true)")
+        row = c.fetchone()
+    assert row is not None
+    assert row[0] in (None, "")

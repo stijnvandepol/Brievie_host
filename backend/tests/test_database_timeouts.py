@@ -39,7 +39,7 @@ def test_the_app_connections_get_the_three_limits_by_default() -> None:
     assert "-c jit=off" in result.stdout
     assert "-c lock_timeout=15s" in result.stdout
     assert "-c statement_timeout=120s" in result.stdout
-    assert "-c idle_in_transaction_session_timeout=120s" in result.stdout
+    assert "-c idle_in_transaction_session_timeout=15min" in result.stdout
 
 
 def test_each_limit_can_be_changed_or_switched_off() -> None:
@@ -93,4 +93,4 @@ def test_the_test_connection_runs_with_the_limits() -> None:
         idle = c.fetchone()
     assert lock == ("15s",)
     assert statement == ("2min",)
-    assert idle == ("2min",)
+    assert idle == ("15min",)

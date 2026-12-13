@@ -1,5 +1,6 @@
 """The nightly back-up: asked for only with a destination and only when one is due."""
 
+import time
 from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
@@ -95,6 +96,19 @@ def test_another_hour_is_read_in_local_time_too() -> None:
     assert jobs.is_backup_hour(_utc("2026-01-15T23:30:00"), hour=0)
 
 
+def test_a_tick_that_runs_late_still_counts_the_hour_it_waited_through() -> None:
+    """While a tick waits (keeper busy or stopped), its queueing lock keeps the later ticks
+    out; the back-up hour among them still counts when it finally runs."""
+    stale = _utc("2026-01-15T00:30:00")  # 01:30 in Amsterdam
+    assert jobs.backup_due(stale, now=_utc("2026-01-15T03:05:00"), hour=2)
+    assert not jobs.backup_due(stale, now=_utc("2026-01-15T01:05:00"), hour=2)
+    # On time, only its own hour decides.
+    assert jobs.backup_due(_utc("2026-01-15T01:30:00"), now=_utc("2026-01-15T01:30:02"), hour=2)
+    assert not jobs.backup_due(_utc("2026-01-15T02:30:00"), now=_utc("2026-01-15T02:30:02"), hour=2)
+    # Down for days: one look at the next two days is enough.
+    assert jobs.backup_due(stale, now=_utc("2026-01-20T12:00:00"), hour=2)
+
+
 def test_the_job_asks_for_the_backup_only_in_its_hour(
     settings: Settings, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -102,8 +116,10 @@ def test_the_job_asks_for_the_backup_only_in_its_hour(
     asked: list[bool] = []
     monkeypatch.setattr(schedule, "request_nightly", lambda: asked.append(True))
 
+    monkeypatch.setattr(time, "time", lambda: _utc("2026-01-15T00:30:05"))
     jobs.nightly_backup(timestamp=_utc("2026-01-15T00:30:00"))
     assert asked == []
+    monkeypatch.setattr(time, "time", lambda: _utc("2026-01-15T01:30:05"))
     jobs.nightly_backup(timestamp=_utc("2026-01-15T01:30:00"))
     assert asked == [True]
 

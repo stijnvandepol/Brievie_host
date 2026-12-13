@@ -202,7 +202,9 @@ if BRIEVIE_INIT_WRITABLE:
     _db_options["options"] = f"{_db_options['options']} -c default_transaction_read_only=off"
 # Time limits on the app's connections (requests and the workers; DECISIONS 2026-12
 # "Database time limits"): a wait for a lock, one statement, and a transaction left idle
-# end with an error instead of freezing every request that wants the same rows. The
+# end with an error instead of freezing every request that wants the same rows. The idle
+# limit is generous: a request transaction opens before Ninja reads a slow phone's upload
+# from the socket (authentication queries first), and that wait counts as idle. The
 # owner role (migrations) and `init`'s writable sessions run without them. The back-up's
 # pg_dump and a restore use connections of their own (apps.backup.database), not these.
 _DURATION = re.compile(r"\d{1,9}(ms|s|min)?")
@@ -220,7 +222,7 @@ if not (_use_owner_role or BRIEVIE_INIT_WRITABLE):
         "lock_timeout": _db_duration("BRIEVIE_DB_LOCK_TIMEOUT", "15s"),
         "statement_timeout": _db_duration("BRIEVIE_DB_STATEMENT_TIMEOUT", "120s"),
         "idle_in_transaction_session_timeout": _db_duration(
-            "BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT", "120s"
+            "BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT", "15min"
         ),
     }
     _db_options["options"] = " ".join(

@@ -4955,13 +4955,16 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 
 - **Database time limits.** The app's connections (api, worker, keeper, intake: every process
   that uses `DATABASES["default"]` as the app role) start with `lock_timeout=15s`,
-  `statement_timeout=120s` and `idle_in_transaction_session_timeout=120s` in libpq's
+  `statement_timeout=120s` and `idle_in_transaction_session_timeout=15min` in libpq's
   `options` (settings.py, next to `jit=off`). One stuck transaction or a long lock no longer
   freezes every request that wants the same rows. The values are conservative: 120 s is
   gunicorn's own `--timeout`, so a statement that runs longer was already lost for a request;
-  the jobs work in short transactions (pipeline, intake `prepare`, exports per letter, back-up
-  bookkeeping), and the idle limit measures each pause between statements, not a whole
-  transaction. Exempt: the owner role (`BRIEVIE_DB_ROLE=owner`: migrations in `init` and
+  the jobs work in short transactions (read for: pipeline steps, intake `prepare`, exports per
+  letter, back-up bookkeeping, audit and session purges), and the idle limit measures each
+  pause between statements, not a whole transaction. The idle limit is generous on purpose: an
+  atomic request opens its transaction when authentication queries, before Ninja reads the body,
+  so a slow phone's upload (`createDocument`, up to the upload limit, streamed by Caddy) counts
+  as idle; 15 minutes still ends a transaction that hangs for good. Exempt: the owner role (`BRIEVIE_DB_ROLE=owner`: migrations in `init` and
   `make migrate`) and `init`'s writable sessions (`BRIEVIE_INIT_WRITABLE`, the update's back-up
   phase). Not affected: `pg_dump` and its counting transaction and the restore use connections
   of their own (`apps.backup.database`, the back-up and superuser roles). The session-level
@@ -4993,11 +4996,15 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - **AI calls have a total deadline** on top of httpx's per-operation timeouts: 120 s for the
   OpenAI-compatible API (2 x the 60 s read timeout), 240 s for Claude (2 x 120 s). It is set
   with the clients' event hooks, so the SDK's own client keeps its proxies and socket options;
-  a call ends at most one read timeout past the deadline. `apps.pipeline.providers` imports
+  once the headers are in, a call ends at most one read timeout past the deadline. The header
+  phase itself is bounded per read, not in total (the hooks run when the headers are complete):
+  a server that drips header bytes is not cut at the deadline. `apps.pipeline.providers` imports
   `httpx2` (the HTTP library of the `anthropic` SDK, already installed with it) for the hook's
   types: no new package.
 - **The nightly back-up runs at `BRIEVIE_BACKUP_HOUR` in server time (TIME_ZONE).**
   Procrastinate reads a cron in UTC, so the job ticks at half past every hour and acts only in
   the chosen local hour (`apps.backup.jobs.is_backup_hour`, pure). When summer time skips the
   hour, the first tick after the gap counts; when winter time repeats it, the 20-hour rule keeps
-  it to one back-up.
+  it to one back-up. A tick that runs late (keeper busy or stopped; its queueing lock keeps the
+  later ticks out meanwhile) counts every hour it waited through (`backup_due`), so a late
+  keeper still makes the night's back-up, as the single nightly tick did.
