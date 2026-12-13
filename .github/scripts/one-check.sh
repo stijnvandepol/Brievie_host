@@ -375,7 +375,17 @@ def parser_pids() -> list[int]:
             continue
         if b"/app/deploy/brievie/parser" in argv:
             found.append(int(entry))
-    return found
+    # The server forks a child per request, and a child shows the server's command line until
+    # it execs its tool: only a process whose parent is none of them is a server.
+    servers = []
+    for pid in found:
+        try:
+            parent = int(status(pid)["PPid"])
+        except (OSError, KeyError, ValueError):
+            continue
+        if parent not in found:
+            servers.append(pid)
+    return servers
 
 
 deadline = time.monotonic() + 60
@@ -2044,6 +2054,11 @@ for line in sys.stdin:
 for path, (owner, mode, kind, links, target) in sorted(entries.items()):
     volume = path.split("/")[2]
     top = path.count("/") == 2
+    if volume == "authority" and path.endswith(".tmp"):
+        # The publisher (caddy-publish-root.sh) is running while this listing is made and
+        # copies a key through "<name>.tmp": 0600 until its chmod, then renamed. The files
+        # it leaves behind are judged under their own names.
+        continue
     if volume == "documents":
         if top and PHASE == "stopped":
             want(path, f"{KEEPER}:{KEEPER}", "755")
