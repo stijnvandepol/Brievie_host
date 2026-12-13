@@ -49,7 +49,6 @@ EPC_MAX_BYTES = 331
 QUOTE_MAX = 200
 # How close a pay instruction must stand to the IBAN it is about.
 PAY_WINDOW = 60
-NEAR_MARGIN = 10
 _EPC_REMITTANCE_MAX = 140
 _EPC_AMOUNT_MAX = Decimal("999999999.99")
 
@@ -95,63 +94,58 @@ def names_pay_instruction(quote: str) -> bool:
     return bool(_PAY_INSTRUCTION.search(unicodedata.normalize("NFC", quote)))
 
 
-def _gap(start: int, end: int, other_start: int, other_end: int) -> int:
-    """The characters between two spans; 0 when they touch or overlap."""
-    if other_end <= start:
-        return start - other_end
-    if other_start >= end:
-        return other_start - end
-    return 0
-
-
-def _instruction_winner(
-    spans: list[tuple[int, int, str]], starts: list[int], word: re.Match[str]
-) -> str:
-    """The account a pay instruction is for: the one it stands nearest to within
-    `PAY_WINDOW`, and more than `NEAR_MARGIN` characters nearer than every other account
-    in the quote; "" otherwise (fail closed). Only spans that can still matter are looked
-    at (a gap of at most `PAY_WINDOW + NEAR_MARGIN`): a bounded few, since printed IBANs
-    do not overlap."""
-    limit = PAY_WINDOW + NEAR_MARGIN
+def _rival_near(
+    spans: list[tuple[int, int, str]], starts: list[int], word: re.Match[str], iban: str
+) -> bool:
+    """Whether another account is printed within `PAY_WINDOW` characters of the pay
+    instruction (so it is not clear which one is meant). Only the spans that reach into
+    that window are looked at: a bounded few, since printed IBANs do not overlap."""
+    low, high = word.start() - PAY_WINDOW, word.end() + PAY_WINDOW
     first = bisect.bisect_right(starts, word.start())
-    best: dict[str, int] = {}
-    index = first - 1
-    while index >= 0 and word.start() - spans[index][1] <= limit:
-        gap = _gap(spans[index][0], spans[index][1], word.start(), word.end())
-        best[spans[index][2]] = min(gap, best.get(spans[index][2], gap))
-        index -= 1
-    index = first
-    while index < len(spans) and spans[index][0] - word.end() <= limit:
-        gap = _gap(spans[index][0], spans[index][1], word.start(), word.end())
-        best[spans[index][2]] = min(gap, best.get(spans[index][2], gap))
-        index += 1
-    ranked = sorted((gap, account) for account, gap in best.items())
-    if not ranked or ranked[0][0] > PAY_WINDOW:
-        return ""
-    if len(ranked) > 1 and ranked[1][0] - ranked[0][0] <= NEAR_MARGIN:
-        return ""
-    return ranked[0][1]
+    for index in range(first - 1, -1, -1):
+        if spans[index][1] <= low:
+            break
+        if spans[index][2] != iban:
+            return True
+    for index in range(first, len(spans)):
+        if spans[index][0] >= high:
+            break
+        if spans[index][2] != iban:
+            return True
+    return False
 
 
 def pays_to(quote: str, iban: str) -> bool:
     """Whether `quote` says to pay to `iban` itself: a pay instruction within
-    `PAY_WINDOW` characters of where the quote prints it, and clearly nearer to it than to
-    every other account in the quote ("betaal aan NL.. of NL.." proposes the first; a tie,
-    or a gap within `NEAR_MARGIN` characters, proposes neither). Decided per instruction
-    over all printed accounts at once. A long passage that holds the instruction somewhere
-    far from the account does not count (review of PR #133, I2).
-    Linear: one pass over the instructions, each looking at a bounded few accounts."""
-    # One coordinate system: the spans and the instruction matches are both taken from the
-    # NFC form (normalising can change the length).
+    `PAY_WINDOW` characters of where the quote prints it, and no other account within
+    that window of the account or of the instruction. Two accounts close together
+    ("betaal aan NL.. of NL..") propose neither: the person fills in the one meant. A long
+    passage that holds the instruction somewhere and two accounts does not count (review
+    of PR #133, I2). Linear: one window per printed IBAN, a bounded few neighbours each."""
+    # One coordinate system: the spans and the instruction matches come from the same string.
     quote = unicodedata.normalize("NFC", quote)
     spans = iban_spans(quote)  # in order, not overlapping
-    if not any(found == iban for _start, _end, found in spans):
-        return False
     starts = [start for start, _end, _found in spans]
-    return any(
-        _instruction_winner(spans, starts, word) == iban
-        for word in _PAY_INSTRUCTION.finditer(quote)
-    )
+    for index, (start, end, found) in enumerate(spans):
+        if found != iban:
+            continue
+        low, high = max(0, start - PAY_WINDOW), end + PAY_WINDOW
+        # Only the neighbours that reach into the window: a bounded few.
+        near = []
+        before = index - 1
+        while before >= 0 and spans[before][1] > low:
+            near.append(spans[before][2])
+            before -= 1
+        after = index + 1
+        while after < len(spans) and spans[after][0] < high:
+            near.append(spans[after][2])
+            after += 1
+        if any(other != iban for other in near):
+            continue
+        for word in _PAY_INSTRUCTION.finditer(quote, low, high):
+            if not _rival_near(spans, starts, word, iban):
+                return True
+    return False
 
 
 def collected_by_direct_debit(text: str) -> bool:
