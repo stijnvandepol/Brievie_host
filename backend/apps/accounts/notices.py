@@ -263,13 +263,13 @@ def can_dismiss(notice: AccountNotice, session: UserSession | None) -> bool:
     )
 
 
-def security_alert(user: User) -> str | None:
+def security_alert(user_id: UUID) -> str | None:
     """The newest `second_factor_set_up` notice of the account younger than
     `FACTOR_NOTICE_KEPT`, as a sentence (seen or not), for `getMe`: the account's paired
     phones read it too, and they belong to the real owner (review I-B)."""
     notice = (
         AccountNotice.objects.filter(
-            user=user,
+            user_id=user_id,
             code=Code.SECOND_FACTOR_SET_UP,
             created_at__gt=timezone.now() - FACTOR_NOTICE_KEPT,
         )

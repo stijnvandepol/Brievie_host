@@ -45,7 +45,8 @@ class UserOut(Schema):
 
     @staticmethod
     def resolve_security_alert(obj: User) -> str | None:
-        return notices.security_alert(obj)
+        # By id: `PairOut` validates an already made `UserOut` again (its resolvers too).
+        return notices.security_alert(obj.id)
 
     @staticmethod
     def resolve_has_second_factor(obj: User) -> bool:
