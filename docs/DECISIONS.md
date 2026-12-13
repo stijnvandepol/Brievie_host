@@ -4972,7 +4972,9 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   the process env lists (`deploy/brievie/env/*`, frozen by `test_one_env_lists_frozen.py`), so a
   compose install runs the defaults; adding them there is a follow-up decision. A lock wait past
   the limit answers 409 `try_again` like a deadlock (`is_try_again`); a statement past it is a
-  500 logged by type. `CONN_MAX_AGE` stays 0 (not part of this change).
+  500 logged by type. Something that legitimately needs longer lifts the limit on its own
+  session or transaction (`SET LOCAL statement_timeout = 0`); the scale measurement's seeding
+  (`tests/perf/data.build`) does. `CONN_MAX_AGE` stays 0 (not part of this change).
 - **The browser upload holds no transaction during the PDF check.** `uploadDocumentFile` is out
   of ATOMIC_REQUESTS (`mark_non_atomic` in `brievie/urls.py`, as health and external access).
   `apps.intake.services.add_file_from_browser` checks membership in a short transaction, counts
