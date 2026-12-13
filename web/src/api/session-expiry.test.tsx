@@ -34,8 +34,9 @@ describe("a session that ends while a page is open", () => {
   it("sends a rejected save to the login screen and keeps the page as the target", async () => {
     let signedIn = true;
     server.use(
-      ...loggedInHandlers(),
+      // First: the first handler that matches answers.
       http.get(`*${API}/me`, () => (signedIn ? HttpResponse.json(user) : ended())),
+      ...loggedInHandlers(),
       http.post(`*${API}/me/password`, () => {
         signedIn = false;
         return ended();
