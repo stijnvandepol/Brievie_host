@@ -28,6 +28,7 @@ def on_member_added(
     if person_id is None:
         return
     from apps.documents import visibility
+    from apps.people import post_grants
     from apps.tasks.assignment import release_unseeing_assignees
 
     with system_actor():
@@ -36,6 +37,9 @@ def on_member_added(
         if person is None or user is None:
             return
         visibility.recompute_where(workspace_id=workspace_id, person_id=person_id)
+        # The person has an account now: grants that held only while it had none end
+        # (security review of PR #124, I1).
+        post_grants.end_for_link_change(workspace_id, person_id, user_id)
         visibility.record_grant(person, grantee=user, actor_user_id=created_by_id)
         # The person's post is the new member's now: whoever sorted it no longer sees it,
         # and their assignments there end at once (Mijn taken S 5.3).
@@ -43,11 +47,16 @@ def on_member_added(
 
 
 def on_member_removed(workspace_id: UUID, user_id: UUID) -> None:
-    """A member leaves or is removed, inside that transaction: their reader rows, shares
-    and department memberships go (the person link went before this call)."""
+    """A member leaves or is removed, inside that transaction: their post grants end, and
+    their reader rows, shares and department memberships go (the person link went before
+    this call)."""
     from apps.documents import visibility
+    from apps.people import post_grants
     from apps.tasks.assignment import release_unseeing_assignees
 
+    # Their grants end before anything else goes (security review of PR #124, I1 and I2):
+    # as receiver, and the ones they gave on a person no longer theirs.
+    post_grants.end_for_member(workspace_id, user_id)
     visibility.forget_member(workspace_id, user_id)
     # The member's own assignments went with `release_member`; nobody else lost sight,
     # but the release keeps the rule "no assignment outlives sight" in one place.

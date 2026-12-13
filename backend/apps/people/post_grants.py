@@ -1,0 +1,548 @@
+"""Toegang tot je post: give, change and end a post grant (spec 2026-12-09 S 4, S 6, S 7).
+
+A person gives a member sight of the post on their name, at a level, until an end. The
+grant itself is an arm of the letter policy (`brievie_my_post_ids`), with its end as a
+predicate, so this module never decides sight: it checks who may do what, writes the row
+as the system and writes the audit row. Nothing here logs a name, a letter or a reason.
+
+Slice G (plan Task 5): the giver is the person themselves (signed in, linked to the
+person), the receiver a member, the level `see`. `handle` and private post answer 422
+`grant_level_unavailable` until the slices that allow them (ruling P10).
+"""
+
+import json
+from dataclasses import dataclass
+from datetime import datetime
+from uuid import UUID
+from zoneinfo import ZoneInfo
+
+from django.db import IntegrityError, models, transaction
+from django.http import HttpRequest
+from django.utils import timezone
+from django.utils.crypto import constant_time_compare
+from django.utils.translation import gettext as _
+
+from apps.accounts.models import User
+from apps.audit.codes import AuditCode, TargetKind
+from apps.audit.services import AuditActor, AuditTarget, record
+from apps.common.errors import ApiError
+from apps.documents import visibility
+from apps.documents.models import Document
+from apps.people.models import Person, PostGrant
+from apps.tasks.assignment import release_unseeing_assignees
+from apps.workspaces.context import system_actor
+from apps.workspaces.models import Membership, Workspace
+from apps.workspaces.visibility_rules import person_category
+from apps.workspaces.visibility_settings import (
+    confirmation_required,
+    confirmation_token,
+    preview_outdated,
+    snapshot,
+)
+
+# The day an end falls on, in the audit row, is a day in the Netherlands.
+_ZONE = ZoneInfo("Europe/Amsterdam")
+_LEVEL_RANK = {PostGrant.Level.SEE: 0, PostGrant.Level.HANDLE: 1}
+# Ended by someone who may: the person, the receiver, an admin. The others are the system's.
+_BY_PEOPLE = frozenset(
+    {PostGrant.EndReason.PERSON, PostGrant.EndReason.GRANTEE, PostGrant.EndReason.ADMIN}
+)
+
+
+@dataclass(frozen=True)
+class GrantPreview:
+    """What the receiver gains (S 6, `previewPostGrant`): the categories of S 4.4, the
+    letters on the person's name the giver sees (not private, private), and the token a
+    confirmation sends back."""
+
+    categories: list[str]
+    letter_count: int
+    private_count: int
+    token: str
+
+
+# --- errors -----------------------------------------------------------------------------
+
+
+def grant_not_found() -> ApiError:
+    return ApiError(404, "grant_not_found", _("We kunnen deze toegang niet vinden."))
+
+
+def _forbidden() -> ApiError:
+    return ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
+
+
+def _level_unavailable() -> ApiError:
+    return ApiError(422, "grant_level_unavailable", _("Dit kan nog niet."))
+
+
+# --- checks -----------------------------------------------------------------------------
+
+
+def _member_name(workspace_id: UUID, user_id: UUID) -> str:
+    """A member as the log names them: their person's name, else the account's."""
+    name = (
+        Person.objects.filter(workspace_id=workspace_id, user_id=user_id)
+        .values_list("display_name", flat=True)
+        .first()
+    )
+    if name is not None:
+        return str(name)
+    return str(User.objects.filter(id=user_id).values_list("name", flat=True).first() or "")
+
+
+def _until(ends_at: datetime | None) -> str:
+    return "" if ends_at is None else timezone.localtime(ends_at, _ZONE).date().isoformat()
+
+
+def _check_level(level: str, includes_private: bool) -> None:
+    if level not in PostGrant.Level.values:
+        raise ApiError(422, "validation_error", _("Kies meekijken of helpen."))
+    # Slice G: looking along only, never private post (ruling P10).
+    if level != PostGrant.Level.SEE or includes_private:
+        raise _level_unavailable()
+
+
+def _check_end(ends_at: datetime | None) -> None:
+    """Between full members a grant may have no end (B5); an end lies in the future."""
+    if ends_at is not None and ends_at <= timezone.now():
+        raise ApiError(422, "validation_error", _("Kies een einddatum in de toekomst."))
+
+
+def _giver_person(workspace: Workspace, person: Person, actor: AuditActor) -> None:
+    """Only the person gives access to the post on their own name (S 4.5). A department
+    gets no grant: its members see its post already (409 `grant_on_department`)."""
+    if person.workspace_id != workspace.id:
+        raise ApiError(404, "person_not_found", _("We kunnen deze persoon niet vinden."))
+    if person.kind == Person.Kind.DEPARTMENT:
+        raise ApiError(
+            409,
+            "grant_on_department",
+            _("Een afdeling geeft geen toegang. Wie in de afdeling zit, ziet de post al."),
+        )
+    if actor.user_id is None or person.user_id != actor.user_id:
+        raise _forbidden()
+
+
+def _receiver(workspace: Workspace, grantee: User, actor: AuditActor) -> None:
+    if grantee.id == actor.user_id:
+        raise ApiError(409, "cannot_grant_self", _("Je kunt jezelf geen toegang geven."))
+    if not Membership.objects.filter(workspace=workspace, user=grantee).exists():
+        raise ApiError(404, "member_not_found", _("We kunnen dit lid niet vinden."))
+
+
+def _grant_exists(workspace_id: UUID, grantee: User) -> ApiError:
+    return ApiError(
+        409,
+        "grant_exists",
+        _("%(name)s heeft al toegang; wijzig die.")
+        % {"name": _member_name(workspace_id, grantee.id)},
+    )
+
+
+# --- the preview ------------------------------------------------------------------------
+
+
+def _change_key(**values: object) -> str:
+    return json.dumps({"post_grant": values}, sort_keys=True, default=str)
+
+
+def _give_key(
+    person: Person, grantee: User, level: str, ends_at: datetime | None, includes_private: bool
+) -> str:
+    return _change_key(
+        kind="give",
+        person=person.id,
+        grantee=grantee.id,
+        level=level,
+        until=ends_at.isoformat() if ends_at else "",
+        private=includes_private,
+    )
+
+
+def _change_grant_key(grant: PostGrant, level: str, ends_at: datetime | None) -> str:
+    """The change and the state it starts from, so a token for an older state is outdated."""
+    return _change_key(
+        kind="change",
+        grant=grant.id,
+        level_was=grant.level,
+        until_was=grant.ends_at.isoformat() if grant.ends_at else "",
+        level=level,
+        until=ends_at.isoformat() if ends_at else "",
+    )
+
+
+def _token(workspace: Workspace, actor: AuditActor, change: str) -> str:
+    return confirmation_token(
+        workspace_id=workspace.id, actor_id=actor.user_id, change=change, before=snapshot(workspace)
+    )
+
+
+def _require_confirmation(
+    workspace: Workspace, actor: AuditActor, change: str, *, confirmed: bool, preview_token: str
+) -> None:
+    """409 `confirmation_required` without the confirmation; 409 `preview_outdated` when
+    the token was not given for this change, by this person, in this state (R S 4.4)."""
+    if not confirmed:
+        raise confirmation_required()
+    if not constant_time_compare(preview_token, _token(workspace, actor, change)):
+        raise preview_outdated()
+
+
+def _letter_counts(workspace: Workspace, person: Person, actor: AuditActor) -> tuple[int, int]:
+    """The letters on the person's name that the giver sees (through the seam, as the
+    giver): not private, and private. Never a count of letters the giver cannot read."""
+    if actor.user_id is None:
+        raise _forbidden()
+    membership = Membership.objects.filter(workspace=workspace, user_id=actor.user_id).first()
+    if membership is None:
+        raise _forbidden()
+    letters = visibility.visible_documents(membership).filter(addressee_ids__overlap=[person.id])
+    counted = letters.aggregate(
+        open=models.Count("id", filter=models.Q(visibility=Document.Visibility.WORKSPACE)),
+        private=models.Count("id", filter=models.Q(visibility=Document.Visibility.RESTRICTED)),
+    )
+    return int(counted["open"] or 0), int(counted["private"] or 0)
+
+
+def preview(
+    *,
+    workspace: Workspace,
+    person: Person,
+    grantee: User,
+    level: str,
+    ends_at: datetime | None,
+    includes_private: bool,
+    actor: AuditActor,
+) -> GrantPreview:
+    """What `grantee` will see when the person gives this grant, and the token that
+    confirms exactly this grant (`give`). Writes nothing. The same checks as `give`."""
+    _check_level(level, includes_private)
+    _check_end(ends_at)
+    _giver_person(workspace, person, actor)
+    _receiver(workspace, grantee, actor)
+    letters, private = _letter_counts(workspace, person, actor)
+    return GrantPreview(
+        categories=[person_category(person.id)],
+        letter_count=letters,
+        private_count=private,
+        token=_token(
+            workspace, actor, _give_key(person, grantee, level, ends_at, includes_private)
+        ),
+    )
+
+
+def preview_change(
+    grant: PostGrant, *, level: str, ends_at: datetime | None, actor: AuditActor
+) -> GrantPreview:
+    """The preview of a change that gives more (a later or no end, a higher level)."""
+    workspace = grant.workspace
+    _check_level(level, grant.includes_private)
+    _check_end(ends_at)
+    person = Person.objects.get(id=grant.person_id)
+    _giver_person(workspace, person, actor)
+    letters, private = _letter_counts(workspace, person, actor)
+    return GrantPreview(
+        categories=[person_category(person.id)],
+        letter_count=letters,
+        private_count=private,
+        token=_token(workspace, actor, _change_grant_key(grant, level, ends_at)),
+    )
+
+
+# --- give, change, end ------------------------------------------------------------------
+
+
+def active_for(person: Person) -> "models.QuerySet[PostGrant]":
+    """The person's grants that give sight now (not ended, not suspended, no end or an end
+    after now), as the current actor: the table's policy decides which rows they read."""
+    now = timezone.now()
+    return PostGrant.objects.filter(
+        person=person, ended_at__isnull=True, suspended_at__isnull=True
+    ).filter(models.Q(ends_at__isnull=True) | models.Q(ends_at__gt=now))
+
+
+def give(
+    *,
+    workspace: Workspace,
+    person: Person,
+    grantee: User,
+    level: str,
+    ends_at: datetime | None,
+    includes_private: bool,
+    confirmed: bool,
+    preview_token: str,
+    actor: AuditActor,
+    request: HttpRequest | None = None,
+) -> PostGrant:
+    """The person gives `grantee` sight of the post on their name (S 4.5). Every gain is
+    previewed and confirmed (409 `confirmation_required`, `preview_outdated`). 409
+    `grant_exists` for an open grant to the same member ("wijzig die"). One audit row
+    `post_grant_created`. `request` is kept for the private-post slice (the password typed
+    again, B6)."""
+    del request  # Private post (B6) needs it; slice G refuses private post above.
+    _check_level(level, includes_private)
+    _check_end(ends_at)
+    with transaction.atomic():
+        _giver_person(workspace, person, actor)
+        _receiver(workspace, grantee, actor)
+        with system_actor():
+            locked = Person.objects.select_for_update(no_key=True).get(id=person.id)
+            # An open row whose end passed (no job ran yet) gives nothing: close it, so
+            # it does not answer "heeft al toegang" (security review of PR #124, M4).
+            _end_rows(
+                PostGrant.objects.filter(
+                    person=locked,
+                    grantee=grantee,
+                    ended_at__isnull=True,
+                    ends_at__lte=timezone.now(),
+                ),
+                reason=PostGrant.EndReason.EXPIRED,
+                actor=AuditActor.system(),
+            )
+            if PostGrant.objects.filter(
+                person=locked, grantee=grantee, ended_at__isnull=True
+            ).exists():
+                raise _grant_exists(workspace.id, grantee)
+        _require_confirmation(
+            workspace,
+            actor,
+            _give_key(person, grantee, level, ends_at, includes_private),
+            confirmed=confirmed,
+            preview_token=preview_token,
+        )
+        try:
+            with transaction.atomic(), system_actor():
+                grant = PostGrant.objects.create(
+                    workspace=workspace,
+                    person=locked,
+                    grantee=grantee,
+                    level=level,
+                    includes_private=includes_private,
+                    ends_at=ends_at,
+                    granted_by_id=actor.user_id,
+                    granted_by_name=actor.name,
+                    origin=PostGrant.Origin.PERSON,
+                )
+        except IntegrityError:
+            raise _grant_exists(workspace.id, grantee) from None
+        record(
+            AuditCode.POST_GRANT_CREATED,
+            actor=actor,
+            target=AuditTarget(TargetKind.PERSON, locked.id, locked.display_name),
+            workspace_id=workspace.id,
+            values={
+                "member": _member_name(workspace.id, grantee.id),
+                "level": level,
+                "until": _until(ends_at),
+                "private": includes_private,
+                "by": PostGrant.Origin.PERSON,
+            },
+        )
+    return grant
+
+
+def find(workspace: Workspace, grant_id: UUID) -> PostGrant:
+    """An open grant as the current actor may read it (the table's policy: the person,
+    the receiver, an admin); 404 `grant_not_found` for any other, also an ended one."""
+    grant = (
+        PostGrant.objects.filter(workspace=workspace, id=grant_id, ended_at__isnull=True)
+        .select_related("workspace")
+        .first()
+    )
+    if grant is None:
+        raise grant_not_found()
+    return grant
+
+
+def _locked(grant: PostGrant) -> PostGrant:
+    """The row locked for a change, as the system (a user cannot lock it: only the system
+    writes grants). Ended meanwhile: not found."""
+    with system_actor():
+        locked = (
+            PostGrant.objects.select_for_update(of=("self",))
+            .select_related("workspace", "person")
+            .filter(id=grant.id, ended_at__isnull=True)
+            .first()
+        )
+    if locked is None:
+        raise grant_not_found()
+    return locked
+
+
+def _gives_more(grant: PostGrant, level: str, ends_at: datetime | None) -> bool:
+    if _LEVEL_RANK[PostGrant.Level(level)] > _LEVEL_RANK[PostGrant.Level(grant.level)]:
+        return True
+    if ends_at is None:
+        return grant.ends_at is not None
+    return grant.ends_at is not None and ends_at > grant.ends_at
+
+
+def change(
+    grant: PostGrant,
+    *,
+    level: str,
+    ends_at: datetime | None,
+    confirmed: bool,
+    preview_token: str,
+    actor: AuditActor,
+) -> PostGrant:
+    """The person changes the level or the end (S 6, `updatePostGrant`). A shorter end or
+    a lower level needs no confirmation; a later end, no end or a higher level is a gain and
+    needs the preview again. Nothing changed writes nothing. One audit row
+    `post_grant_changed`; a lower level releases what the receiver may no longer do."""
+    workspace = grant.workspace
+    _check_level(level, grant.includes_private)
+    _check_end(ends_at)
+    with transaction.atomic():
+        locked = _locked(grant)
+        _giver_person(workspace, locked.person, actor)
+        if locked.level == level and locked.ends_at == ends_at:
+            return locked
+        if _gives_more(locked, level, ends_at):
+            _require_confirmation(
+                workspace,
+                actor,
+                _change_grant_key(locked, level, ends_at),
+                confirmed=confirmed,
+                preview_token=preview_token,
+            )
+        lowered = _LEVEL_RANK[PostGrant.Level(level)] < _LEVEL_RANK[PostGrant.Level(locked.level)]
+        locked.level = level
+        locked.ends_at = ends_at
+        with system_actor():
+            locked.save(update_fields=["level", "ends_at", "updated_at"])
+        record(
+            AuditCode.POST_GRANT_CHANGED,
+            actor=actor,
+            target=AuditTarget(TargetKind.PERSON, locked.person_id, locked.person.display_name),
+            workspace_id=workspace.id,
+            values={
+                "member": _member_name(workspace.id, locked.grantee_id),
+                "level": level,
+                "until": _until(ends_at),
+            },
+        )
+        if lowered:
+            release_unseeing_assignees(workspace_id=workspace.id)
+    return locked
+
+
+def _may_end(grant: PostGrant, reason: str, actor: AuditActor) -> bool:
+    if reason not in _BY_PEOPLE:
+        return actor.user_id is None
+    if reason == PostGrant.EndReason.PERSON:
+        return actor.user_id is not None and grant.person.user_id == actor.user_id
+    if reason == PostGrant.EndReason.GRANTEE:
+        return actor.user_id is not None and grant.grantee_id == actor.user_id
+    if actor.user_id is None:
+        return False
+    return Membership.objects.filter(
+        workspace_id=grant.workspace_id, user_id=actor.user_id, role=Membership.Role.ADMIN
+    ).exists()
+
+
+def end_reason_for(grant: PostGrant, user_id: UUID) -> str:
+    """Who `user_id` is to the grant, as an end reason: the person, the receiver or an
+    admin (in that order); "" for nobody who may end it."""
+    if grant.person.user_id == user_id:
+        return PostGrant.EndReason.PERSON
+    if grant.grantee_id == user_id:
+        return PostGrant.EndReason.GRANTEE
+    if Membership.objects.filter(
+        workspace_id=grant.workspace_id, user_id=user_id, role=Membership.Role.ADMIN
+    ).exists():
+        return PostGrant.EndReason.ADMIN
+    return ""
+
+
+def end(grant: PostGrant, *, reason: str, actor: AuditActor) -> None:
+    """End the grant now (S 4.8): by the person, the receiver ("Ik stop met helpen") or an
+    admin, each with their own reason; the other reasons are the system's. Sight ends with
+    the row (the arm reads `ended_at`); the receiver's assignments on letters they no longer
+    read are released. One audit row `post_grant_ended`. 404 `grant_not_found` for anyone
+    else, and for a grant that ended meanwhile."""
+    if reason not in PostGrant.EndReason.values:
+        raise ValueError(f"Not an end reason: {reason!r}")
+    with transaction.atomic():
+        locked = _locked(grant)
+        if not _may_end(locked, reason, actor):
+            raise grant_not_found()
+        with system_actor():
+            _end_rows(PostGrant.objects.filter(id=locked.id), reason=reason, actor=actor)
+        # After `ended_at` is written: the release asks who still reads each letter.
+        release_unseeing_assignees(workspace_id=locked.workspace_id)
+
+
+def _end_rows(grants: "models.QuerySet[PostGrant]", *, reason: str, actor: AuditActor) -> int:
+    """End these open grants now, as the caller decided (run as the system), one audit row
+    `post_grant_ended` each. No release: the caller releases once. The number ended."""
+    rows = list(
+        grants.filter(ended_at__isnull=True)
+        .select_for_update(of=("self",))
+        .select_related("person")
+        .order_by("id")
+    )
+    now = timezone.now()
+    for grant in rows:
+        grant.ended_at = now
+        grant.end_reason = reason
+        grant.save(update_fields=["ended_at", "end_reason", "updated_at"])
+        record(
+            AuditCode.POST_GRANT_ENDED,
+            actor=actor,
+            target=AuditTarget(TargetKind.PERSON, grant.person_id, grant.person.display_name),
+            workspace_id=grant.workspace_id,
+            values={
+                "member": _member_name(grant.workspace_id, grant.grantee_id),
+                "reason": reason,
+            },
+        )
+    return len(rows)
+
+
+def end_for_member(workspace_id: UUID, user_id: UUID) -> int:
+    """A member left or was removed (inside that transaction, after their person links
+    went): their grants as receiver end (`member_removed`), and so do the grants they gave
+    on a person no longer theirs (`person_unlinked`). As the system, audited; the caller
+    releases. The SQL arm closed both already (I1); this keeps the books and makes sure a
+    new invitation brings nothing back."""
+    with transaction.atomic(), system_actor():
+        ended = _end_rows(
+            PostGrant.objects.filter(workspace_id=workspace_id, grantee_id=user_id),
+            reason=PostGrant.EndReason.MEMBER_REMOVED,
+            actor=AuditActor.system(),
+        )
+        return ended + _end_rows(
+            PostGrant.objects.filter(
+                workspace_id=workspace_id,
+                origin=PostGrant.Origin.PERSON,
+                granted_by_id=user_id,
+            ).exclude(person__user_id=user_id),
+            reason=PostGrant.EndReason.PERSON_UNLINKED,
+            actor=AuditActor.system(),
+        )
+
+
+def end_for_link_change(workspace_id: UUID, person_id: UUID, user_id: UUID | None) -> int:
+    """The person was linked to `user_id` (None: unlinked), inside that change: every open
+    grant on the person that no longer holds ends, as the system, audited. A person's own
+    grant holds only while the person is linked to its giver (`person_unlinked`); an
+    admin's only while the person has no account, and none to the newly linked account
+    (`person_activated`). The caller releases."""
+    with transaction.atomic(), system_actor():
+        grants = PostGrant.objects.filter(workspace_id=workspace_id, person_id=person_id)
+        ended = _end_rows(
+            grants.filter(origin=PostGrant.Origin.PERSON).exclude(granted_by_id=user_id)
+            if user_id is not None
+            else grants.filter(origin=PostGrant.Origin.PERSON),
+            reason=PostGrant.EndReason.PERSON_UNLINKED,
+            actor=AuditActor.system(),
+        )
+        if user_id is None:
+            return ended
+        return ended + _end_rows(
+            grants.filter(models.Q(origin=PostGrant.Origin.ADMIN) | models.Q(grantee_id=user_id)),
+            reason=PostGrant.EndReason.PERSON_ACTIVATED,
+            actor=AuditActor.system(),
+        )

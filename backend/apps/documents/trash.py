@@ -109,6 +109,7 @@ def trash_document(
             if already is None:
                 raise _not_found()
             return already
+        visibility.require_not_through_grant(document)
         visibility.require_editable(document)
         move_to_trash(document, user=user, actor=actor)
     return document
@@ -238,6 +239,7 @@ def purge_now(*, membership: Membership, actor: AuditActor, document_id: UUID) -
         )
         if document is None:
             raise _not_found()
+        visibility.require_not_through_grant(document)
         visibility.require_editable(document)
         verdict = retention.check_removal(document, step="purge")
         if not verdict.allowed:
@@ -267,6 +269,9 @@ def empty_trash(*, membership: Membership, actor: AuditActor, up_to: datetime | 
         for document in documents.order_by("trashed_at", "id"):
             # A letter the admin sees only through emergency access stays: that access reads.
             if visibility.only_through_emergency(document):
+                continue
+            # Nor one seen only through someone's grant: a grant never purges.
+            if visibility.only_through_grant(document):
                 continue
             if mark_for_purge(document, actor=actor, reason="emptied"):
                 marked += 1

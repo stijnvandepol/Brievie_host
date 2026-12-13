@@ -940,7 +940,8 @@ def retry_processing(*, workspace: Workspace, document_id: UUID) -> Document:
         )
         if document is None:
             raise ApiError(404, "document_not_found", _("We kunnen dit document niet vinden."))
-        # Never sent to the AI again by someone with emergency access only.
+        # Never sent to the AI again by someone with emergency access or a grant only.
+        visibility.require_not_through_grant(document)
         visibility.require_editable(document)
         own_failed = (
             document.kind == Document.Kind.DOCUMENT
@@ -1010,7 +1011,7 @@ def set_document_addressees(
 ) -> Document:
     """The document's addressees become exactly `person_ids`."""
     with transaction.atomic():
-        document = _lock_for_organising(workspace, document_id)
+        document = _lock_for_organising(workspace, document_id, passes_on=True)
         with visibility.keep_own_access(document), visibility.addressee_scope(document):
             organise.set_addressees(document=document, person_ids=person_ids, actor=user)
     return document
@@ -1039,6 +1040,8 @@ def accept_suggestion(
         if suggestion.label is not None:
             organise.add_label(document, suggestion.label, actor=user, origin=origin)
         elif suggestion.person is not None:
+            # Another addressee: never through someone's grant.
+            visibility.require_not_through_grant(document)
             if suggestion.person.archived_at is not None:
                 raise ApiError(
                     422,
@@ -1057,7 +1060,7 @@ def accept_new_person_suggestion(
 ) -> Document:
     """A member makes the person the AI proposed and puts the letter on them."""
     with transaction.atomic():
-        document = _lock_for_organising(membership.workspace, document_id)
+        document = _lock_for_organising(membership.workspace, document_id, passes_on=True)
         new_persons.accept(document, suggestion_id, actor=actor, actor_role=membership.role)
     return document
 
@@ -1103,9 +1106,13 @@ def _lock_own_membership(workspace: Workspace) -> None:
         lock_own_membership(workspace.id, actor)
 
 
-def _lock_for_organising(workspace: Workspace, document_id: UUID) -> Document:
+def _lock_for_organising(
+    workspace: Workspace, document_id: UUID, *, passes_on: bool = False
+) -> Document:
     """The document, locked after the caller's membership (the lock order); refused while
-    it is still being processed."""
+    it is still being processed. `passes_on`: the change decides who reads the letter
+    (addressees, private, public, "Delen met"), which a grant never allows (403
+    `grant_not_allowed`, spec 2026-12-09 S 4.3), asked before the read-only check."""
     _lock_own_membership(workspace)
     document = (
         Document.objects.select_for_update(no_key=True)
@@ -1120,6 +1127,8 @@ def _lock_for_organising(workspace: Workspace, document_id: UUID) -> Document:
             "document_processing",
             _("Dit document wordt nog verwerkt. Probeer het zo opnieuw."),
         )
+    if passes_on:
+        visibility.require_not_through_grant(document)
     visibility.require_editable(document)
     return document
 
@@ -1206,7 +1215,7 @@ def set_document_visibility(
     if visibility_value not in Document.Visibility.values:
         raise ApiError(422, "validation_error", _("Kies privé of zichtbaar voor iedereen."))
     with transaction.atomic():
-        document = _lock_for_organising(workspace, document_id)
+        document = _lock_for_organising(workspace, document_id, passes_on=True)
         if visibility_value == Document.Visibility.RESTRICTED:
             if document.visibility != Document.Visibility.RESTRICTED:
                 made = visibility.make_private(
