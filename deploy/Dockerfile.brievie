@@ -189,8 +189,10 @@ RUN set -eu \
     && find / -xdev -type f -perm /6000 -exec chmod ug-s {} + \
     && test -z "$(find / -xdev -type f -perm /6000)"
 
-# Healthy when the start was not refused and the api answers through its socket, asked as
-# Caddy (deploy/brievie/health). The compose file needs no health check of its own.
+# Healthy when the start was not refused, every supervised service runs and the api answers
+# through its socket, asked as Caddy (deploy/brievie/health). A long update (the check, the
+# back-up, the migrations) is "starting", then healthy while the work lives, so an autoheal
+# sidecar does not kill it. The compose file needs no health check of its own.
 HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=10m \
     CMD ["/app/deploy/brievie/health"]
 

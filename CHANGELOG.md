@@ -29,6 +29,12 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   bevestigt ze ("Klopt"), nooit de autopiloot. Brievie zegt of het rekeningnummer hetzelfde is als
   bij eerdere brieven van die afzender, en waarschuwt als het anders is. Het IBAN wordt versleuteld
   opgeslagen.
+- De gezondheidscontrole van de container kijkt nu ook of Caddy antwoordt op zijn eigen
+  https-poort en of de worker de laatste vijf minuten een hartslag heeft geschreven.
+- Mislukte achtergrondtaken worden na 30 dagen 's nachts opgeruimd; geslaagde gingen al weg.
+- De tijdslimieten van de database (`BRIEVIE_DB_LOCK_TIMEOUT`, `BRIEVIE_DB_STATEMENT_TIMEOUT`,
+  `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT`) staan nu in het overzicht van instellingen in
+  docs/SELFHOST.md en kunnen in het compose-bestand worden gezet.
 
 ## [0.7.0] - 2026-12-08
 
