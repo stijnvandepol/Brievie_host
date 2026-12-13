@@ -48,6 +48,7 @@ EPC_MAX_BYTES = 331
 QUOTE_MAX = 200
 # How close a pay instruction must stand to the IBAN it is about.
 PAY_WINDOW = 60
+NEAR_MARGIN = 10
 _EPC_REMITTANCE_MAX = 140
 _EPC_AMOUNT_MAX = Decimal("999999999.99")
 
@@ -106,9 +107,12 @@ def pays_to(quote: str, iban: str) -> bool:
     """Whether `quote` says to pay to `iban` itself: a pay instruction within
     `PAY_WINDOW` characters of where the quote prints it. With another account in the same
     window the instruction counts for the account it stands nearest to ("betaal aan NL.. of
-    NL.." proposes the first; a tie proposes neither). A long passage that holds the
-    instruction somewhere far from the account does not count (review of PR #133, I2).
+    NL.." proposes the first; a tie, or a gap within `NEAR_MARGIN` characters, proposes
+    neither). A long passage that holds the instruction somewhere far from the account does not count (review of PR #133, I2).
     Linear: one window per printed IBAN, and only the neighbours that reach into it."""
+    # One coordinate system: the spans and the instruction matches are both taken from the
+    # NFC form (normalising can change the length).
+    quote = unicodedata.normalize("NFC", quote)
     spans = iban_spans(quote)  # in order, not overlapping
     for index, (start, end, found) in enumerate(spans):
         if found != iban:
@@ -126,10 +130,12 @@ def pays_to(quote: str, iban: str) -> bool:
             if spans[after][2] != iban:
                 near.append((spans[after][0], spans[after][1]))
             after += 1
-        for word in _PAY_INSTRUCTION.finditer(unicodedata.normalize("NFC", quote[low:high])):
-            own = _gap(start, end, low + word.start(), low + word.end())
+        for word in _PAY_INSTRUCTION.finditer(quote, low, high):
+            own = _gap(start, end, word.start(), word.end())
+            # Fail closed: an instruction that is not clearly nearer (by `NEAR_MARGIN`
+            # characters) proposes neither account.
             if all(
-                own < _gap(other_start, other_end, low + word.start(), low + word.end())
+                own + NEAR_MARGIN < _gap(other_start, other_end, word.start(), word.end())
                 for other_start, other_end in near
             ):
                 return True

@@ -256,6 +256,20 @@ def test_reading_is_linear_on_100_000_characters(text: str) -> None:
         # A tie proposes neither.
         ("NL91 ABNA 0417 1643 00 betaal NL86 INGB 0002 4455 88", NL, False),
         ("NL91 ABNA 0417 1643 00 betaal NL86 INGB 0002 4455 88", "NL86INGB0002445588", False),
+        # Nearly a tie (within the margin) proposes neither.
+        ("NL91 ABNA 0417 1643 00 betaal     NL86 INGB 0002 4455 88", NL, False),
+        ("NL91 ABNA 0417 1643 00 betaal     NL86 INGB 0002 4455 88", "NL86INGB0002445588", False),
+        # Combining characters (NFC shortens the text) do not shift the distances.
+        (
+            "NL86 INGB 0002 4455 88 " + "e\u0301" * 20 + " betaal NL91 ABNA 0417 1643 00",
+            NL,
+            True,
+        ),
+        (
+            "NL86 INGB 0002 4455 88 " + "e\u0301" * 20 + " betaal NL91 ABNA 0417 1643 00",
+            "NL86INGB0002445588",
+            False,
+        ),
         # The account is not in the quote.
         ("Maak het bedrag over op NL91 ABNA 0417 1643 00", "NL86INGB0002445588", False),
     ],
