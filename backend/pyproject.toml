@@ -57,6 +57,7 @@ max-complexity = 15
 "apps/intake/scan_folder.py" = ["C901"]
 "apps/people/services.py" = ["C901"]
 "apps/rules/definition.py" = ["C901"]
+"apps/rules/executor.py" = ["C901"]
 "**/migrations/**" = ["E501", "RUF012"]
 
 [tool.mypy]

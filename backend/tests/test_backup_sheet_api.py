@@ -35,6 +35,7 @@ def holds_key(data: str | bytes) -> bool:
     text = data.decode(errors="replace") if isinstance(data, bytes) else data
     return any(leak in text for leak in KEY_LEAKS)
 
+
 # The sheet needs the admin's own second factor (security audit finding 2): the admins
 # here have one, and sign in with the code.
 _FACTORS: dict[UUID, Factor] = {}

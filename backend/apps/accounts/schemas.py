@@ -44,6 +44,7 @@ class UserOut(Schema):
     @staticmethod
     def resolve_has_alert_setting(obj: User) -> bool:
         return True
+
     # A server admin without two-step verification, while its grace period runs: the end
     # of it (ISO 8601), for the banner. None otherwise.
     second_factor_due: str | None = None
