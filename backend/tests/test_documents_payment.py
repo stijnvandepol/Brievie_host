@@ -269,6 +269,14 @@ def test_reading_is_linear_on_100_000_characters(text: str) -> None:
             NL,
             False,
         ),
+        # The window's edge (60 characters after the account) cuts a longer word that starts
+        # with a pay word: "betaling" ends exactly at the edge, but the word goes on.
+        ("NL91 ABNA 0417 1643 00" + " " * 52 + "betalingsachterstand", NL, False),
+        ("NL91 ABNA 0417 1643 00" + " " * 52 + "betaling", NL, True),
+        ("NL91 ABNA 0417 1643 00" + " " * 50 + "betaling", NL, True),
+        # The window's start cuts a longer word that ends with a pay word ("xbetaal").
+        ("x" + "betaal" + " " * 54 + "NL91 ABNA 0417 1643 00", NL, False),
+        ("x " + "betaal" + " " * 53 + "NL91 ABNA 0417 1643 00", NL, True),
         # The account is not in the quote.
         ("Maak het bedrag over op NL91 ABNA 0417 1643 00", "NL86INGB0002445588", False),
     ],
