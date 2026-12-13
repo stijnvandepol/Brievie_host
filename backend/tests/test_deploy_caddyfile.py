@@ -284,8 +284,9 @@ def test_the_private_route_is_only_for_home_and_vpn_source_addresses() -> None:
     """Security audit, finding 1: the route failed open. Any source without a proxy's
     headers was home, so a router port-forward or a VPS put the internet on the private
     route (password-only sign-in, pairing). Now only a source in the home ranges (RFC 1918,
-    link-local, Tailscale's CGNAT range, IPv6 ULA and link-local) that is not a trusted proxy
-    is private; every other source is public first."""
+    IPv4 link-local, IPv6 ULA and link-local) that is not a trusted proxy is private, and
+    Tailscale's CGNAT range only for the VPN name (`@vpn`); every other source is public
+    first."""
     from apps.access.route import HOME_NETWORKS
 
     assert home_ranges() == [str(network) for network in HOME_NETWORKS]
@@ -309,8 +310,31 @@ def test_the_private_route_is_only_for_home_and_vpn_source_addresses() -> None:
     assert first_vars
     assert first_vars.group(1) == "outside"
     assert home.index("vars @outside {") < home.index("vars @direct {")
-    # The route is never set private anywhere else.
-    assert code(CADDYFILE).count("brievie_route private") == 1
+    # The route is set private only there and for the VPN name.
+    assert code(CADDYFILE).count("brievie_route private") == 2
+
+
+def test_tailscales_cgnat_range_is_home_only_for_the_vpn_name() -> None:
+    """Security review of PR #142: 100.64.0.0/10 is also the CGNAT range of ISPs. It is home
+    only for a request to BRIEVIE_VPN_HOSTNAME (entry derives the match; a name that resolves
+    nowhere while unset), from a source that is not a trusted proxy."""
+    from apps.access.route import VPN_NETWORKS
+
+    vpn = [line.split() for line in code(block("\t@vpn {")).splitlines() if line.strip()]
+    assert vpn == [
+        ["remote_ip", *(str(network) for network in VPN_NETWORKS)],
+        ["host", "{$BRIEVIE_VPN_HOST_MATCH:vpn-hostname-not-set.invalid}"],
+        ["not", "remote_ip", "{$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}"],
+    ], vpn
+    variables = block("vars @vpn {")
+    assert "brievie_route private" in variables
+    assert "brievie_via home" in variables
+    assert "brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}" in variables
+    home = site_home()
+    # After the public default and before every public match, which wins over it.
+    assert home.index("vars @outside {") < home.index("vars @vpn {")
+    for name in ("local", "proxied_xff", "public_name", "via_proxy", "cf_ray", "cf_client"):
+        assert home.index("vars @vpn {") < home.index(f"vars @{name} {{"), name
 
 
 def test_every_request_gets_a_route_via_and_hsts() -> None:

@@ -1151,6 +1151,18 @@ def test_caddy_gets_the_defaults_of_the_nine_service_file() -> None:
     without = {k: v for k, v in FULL.items() if k != "BRIEVIE_PUBLIC_HOSTNAME"}
     caddy = entry.environment_for("caddy", without, lists=LISTS)
     assert caddy["BRIEVIE_PUBLIC_HOST_MATCH"] == "public-hostname-not-set.invalid"
+    # The VPN name Caddy matches for Tailscale's CGNAT range (security review of PR #142):
+    # a name that resolves nowhere while unset or empty, and the container cannot set it.
+    for vpn in ({}, {"BRIEVIE_VPN_HOSTNAME": ""}, {"BRIEVIE_VPN_HOSTNAME": "  "}):
+        caddy = entry.environment_for("caddy", {**without, **vpn}, lists=LISTS)
+        assert caddy["BRIEVIE_VPN_HOST_MATCH"] == "vpn-hostname-not-set.invalid"
+    named = {**FULL, "BRIEVIE_VPN_HOSTNAME": "nas.tail1234.ts.net"}
+    assert entry.environment_for("caddy", named, lists=LISTS)["BRIEVIE_VPN_HOST_MATCH"] == (
+        "nas.tail1234.ts.net"
+    )
+    planted = {**FULL, "BRIEVIE_VPN_HOST_MATCH": "evil.example"}
+    caddy = entry.environment_for("caddy", planted, lists=LISTS)
+    assert caddy["BRIEVIE_VPN_HOST_MATCH"] != "evil.example"
     set_ = {**FULL, "BRIEVIE_MAX_UPLOAD_BYTES": "1000", "BRIEVIE_TRUSTED_PROXIES": "10.0.0.0/8"}
     caddy = entry.environment_for("caddy", set_, lists=LISTS)
     assert caddy["BRIEVIE_MAX_UPLOAD_BYTES"] == "1000"

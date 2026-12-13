@@ -5,7 +5,13 @@ from django.http import HttpRequest
 from django.test import RequestFactory
 from pytest_django import Settings
 
-from apps.access.route import HOME_NETWORKS, from_home_network, is_public_route, peer_ip
+from apps.access.route import (
+    HOME_NETWORKS,
+    VPN_NETWORKS,
+    from_home_network,
+    is_public_route,
+    peer_ip,
+)
 
 CADDY_PEERS = {"172.18.0.5"}
 
@@ -43,8 +49,10 @@ def test_behind_caddy_the_route_header_decides(
     assert is_public_route(request) is public
 
 
-# The home network and the VPN: the ranges deploy/Caddyfile calls home (@direct). Loopback
-# is not among them: a process on the server's own side is public (@local).
+# The home network and a VPN on private addresses: the ranges deploy/Caddyfile calls home
+# (@direct). Loopback is not among them: a process on the server's own side is public
+# (@local). Tailscale's IPv4 range is CGNAT, which ISPs use too: home only for the VPN name
+# (VPN_PEERS below).
 HOME_PEERS = [
     "10.0.0.7",
     "10.255.255.254",
@@ -53,9 +61,6 @@ HOME_PEERS = [
     "172.31.255.254",
     "192.168.1.30",
     "169.254.10.20",
-    "100.64.0.1",  # Tailscale's addresses (CGNAT)
-    "100.101.102.103",
-    "100.127.255.254",
     "fd7a:115c:a1e0::1",  # Tailscale's IPv6
     "fd00::30",
     "fc00::1",
@@ -71,6 +76,7 @@ OUTSIDE_PEERS = [
     "192.0.2.7",
     "8.8.8.8",
     "100.63.255.255",
+    "100.64.0.1",  # CGNAT: not home by itself (VPN_PEERS)
     "100.128.0.0",
     "172.15.255.255",
     "172.32.0.0",
@@ -111,10 +117,10 @@ def test_the_home_networks_are_exactly_these() -> None:
         "172.16.0.0/12",
         "192.168.0.0/16",
         "169.254.0.0/16",
-        "100.64.0.0/10",
         "fc00::/7",
         "fe80::/10",
     ]
+    assert [str(network) for network in VPN_NETWORKS] == ["100.64.0.0/10"]
 
 
 @pytest.mark.parametrize("peer", HOME_PEERS)
@@ -148,6 +154,49 @@ def test_the_client_address_does_not_make_a_route_private(settings: Settings) ->
         HTTP_X_BRIEVIE_CLIENT_IP="192.168.1.30",
     )
     assert is_public_route(request) is True
+
+
+# Tailscale's IPv4 addresses (CGNAT, 100.64.0.0/10), which ISPs also hand out.
+VPN_PEERS = ["100.64.0.1", "100.101.102.103", "100.127.255.254", "::ffff:100.101.102.103"]
+VPN_NAME = "nas.tail1234.ts.net"
+
+
+def vpn_request(peer: str, host: str) -> HttpRequest:
+    return request_with(HTTP_X_BRIEVIE_ROUTE="private", HTTP_X_BRIEVIE_PEER_IP=peer, HTTP_HOST=host)
+
+
+@pytest.mark.parametrize("peer", VPN_PEERS)
+@pytest.mark.parametrize("host", [VPN_NAME, f"{VPN_NAME}:8443", "NAS.tail1234.ts.net."])
+def test_a_cgnat_peer_is_private_only_for_the_vpn_name(
+    settings: Settings, peer: str, host: str
+) -> None:
+    # Security review of PR #142: 100.64.0.0/10 is also the CGNAT range of ISPs, so it is
+    # home only where the install names its VPN (BRIEVIE_VPN_HOSTNAME) and for that name.
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_VPN_HOSTNAME = VPN_NAME
+    assert is_public_route(vpn_request(peer, host)) is False
+
+
+@pytest.mark.parametrize("peer", VPN_PEERS)
+@pytest.mark.parametrize("host", ["192.168.1.20", "192.168.1.20:8443", "brievie.example.nl", ""])
+def test_a_cgnat_peer_for_another_name_is_public(settings: Settings, peer: str, host: str) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_VPN_HOSTNAME = VPN_NAME
+    assert is_public_route(vpn_request(peer, host)) is True
+
+
+@pytest.mark.parametrize("peer", VPN_PEERS)
+def test_a_cgnat_peer_without_a_vpn_name_is_public(settings: Settings, peer: str) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_VPN_HOSTNAME = ""
+    assert is_public_route(vpn_request(peer, "192.168.1.20:8443")) is True
+    assert is_public_route(vpn_request(peer, "")) is True
+
+
+def test_the_vpn_name_does_not_make_an_internet_peer_private(settings: Settings) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_VPN_HOSTNAME = VPN_NAME
+    assert is_public_route(vpn_request("203.0.113.9", VPN_NAME)) is True
 
 
 def test_without_caddy_the_peer_does_not_matter(settings: Settings) -> None:

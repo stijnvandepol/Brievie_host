@@ -111,8 +111,9 @@ for proxy in proxies:
 print(f"Caddy: {len(proxies)} proxies set the edge headers; one listener; no CF-Connecting-IP.")
 # Security audit, finding 1: the private route only from the home and VPN ranges, as Caddy
 # itself adapted the matcher (not a trusted proxy, and the source in the list).
-HOME = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "100.64.0.0/10",
-        "fc00::/7", "fe80::/10"]
+HOME = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7",
+        "fe80::/10"]
+VPN = ["100.64.0.0/10"]
 private = []
 def routes(node):
     if isinstance(node, dict):
@@ -128,12 +129,17 @@ def routes(node):
         for value in node:
             routes(value)
 routes(config)
-assert len(private) == 1, private
-match = private[0]
-assert isinstance(match, list) and len(match) == 1, match
-assert match[0]["remote_ip"]["ranges"] == HOME, match
-assert [m.get("remote_ip") for m in match[0]["not"]][0]["ranges"], match
-print("Caddy: the private route only from", " ".join(HOME), "and never a trusted proxy.")
+assert len(private) == 2, private
+ranges = sorted(tuple(match[0]["remote_ip"]["ranges"]) for match in private)
+assert ranges == sorted([tuple(HOME), tuple(VPN)]), private
+for match in private:
+    assert isinstance(match, list) and len(match) == 1, match
+    assert match[0]["not"][0]["remote_ip"]["ranges"], match
+    if match[0]["remote_ip"]["ranges"] == VPN:
+        # Tailscale's CGNAT range only for the VPN name (never for any Host).
+        assert match[0]["host"], match
+print("Caddy: the private route only from", " ".join(HOME), "(", " ".join(VPN),
+      "for the VPN name ) and never a trusted proxy.")
 PY
 }
 
