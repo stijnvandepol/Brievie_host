@@ -514,3 +514,94 @@ def test_the_iban_check_folds_the_case_of_the_sender_only(client: Client) -> Non
     client.force_login(h.anne)
     # "ENECO" counts for "eneco"; "Eneco Zakelijk" is another sender.
     assert _check(client, h, later) == "differs"
+
+
+# Minors of the second review of PR #133.
+
+
+def test_a_task_made_at_review_with_payment_data_writes_the_history_line(
+    client_a: Client, ws_a: Workspace
+) -> None:
+    document_id = _in_review(client_a, ws_a)
+    r = confirm(client_a, ws_a.id, document_id, review_body(tasks=[_paying()]))
+    assert r.status_code == 200, r.json()
+    (event,) = _events(ws_a)
+    assert str(event.document_id) == document_id
+    assert event.actor_id == admin_of(ws_a).id
+    assert event.note == "payee_name,iban,payment_reference"
+    for value in (IBAN, "0417", REFERENCE, "Belastingdienst"):
+        assert value not in event.note
+
+
+def test_a_task_made_at_review_without_payment_data_writes_no_such_line(
+    client_a: Client, ws_a: Workspace
+) -> None:
+    document_id = _in_review(client_a, ws_a)
+    r = confirm(client_a, ws_a.id, document_id, review_body(tasks=[task()]))
+    assert r.status_code == 200, r.json()
+    assert _events(ws_a) == []
+
+
+def test_klopt_can_clear_a_detail_that_was_set(client_a: Client, ws_a: Workspace) -> None:
+    stored = _confirmed(client_a, ws_a)
+    r = post_json(client_a, _pay_url(ws_a, stored.id), {"clear": ["iban"]})
+    assert r.status_code == 200, r.json()
+    (after,) = _tasks(ws_a)
+    assert after.iban_sealed is None
+    assert after.iban_digest == ""
+    assert after.payee_name == "Belastingdienst"
+    assert after.payment_reference == REFERENCE
+    assert r.json()["has_payment_details"] is True
+    assert [e.note for e in _events(ws_a)] == ["payee_name,iban,payment_reference", "iban"]
+    # Clearing what is not there changes nothing and writes nothing.
+    again = post_json(client_a, _pay_url(ws_a, stored.id), {"clear": ["iban"]})
+    assert again.status_code == 200
+    assert len(_events(ws_a)) == 2
+
+
+def test_klopt_can_clear_everything_and_replace_in_one_go(
+    client_a: Client, ws_a: Workspace
+) -> None:
+    stored = _confirmed(client_a, ws_a)
+    body = {"clear": ["payee_name", "payment_reference"], "iban": OTHER_IBAN}
+    r = post_json(client_a, _pay_url(ws_a, stored.id), body)
+    assert r.status_code == 200, r.json()
+    (after,) = _tasks(ws_a)
+    assert (after.payee_name, after.payment_reference) == ("", "")
+    assert after.iban_digest == payment_details.iban_digest(ws_a.id, OTHER_IBAN)
+    r = post_json(
+        client_a, _pay_url(ws_a, stored.id), {"clear": ["iban", "payee_name", "payment_reference"]}
+    )
+    assert r.json()["has_payment_details"] is False
+    (gone,) = _tasks(ws_a)
+    assert (gone.payee_name, gone.payment_reference, gone.iban_digest) == ("", "", "")
+    assert gone.iban_sealed is None
+    assert _events(ws_a)[-1].note == "payee_name,iban"
+
+
+@pytest.mark.parametrize(
+    "body",
+    [
+        {"clear": ["nonsense"]},
+        {"clear": ["iban"], "iban": IBAN},
+        {"clear": ["payee_name"], "payee_name": "X"},
+    ],
+)
+def test_klopt_refuses_an_unknown_or_contradicting_clear(
+    client_a: Client, ws_a: Workspace, body: dict[str, object]
+) -> None:
+    stored = _confirmed(client_a, ws_a)
+    r = post_json(client_a, _pay_url(ws_a, stored.id), body)
+    assert r.status_code == 422
+    assert r.json()["code"] == "validation_error"
+    (after,) = _tasks(ws_a)
+    assert after.iban_digest == stored.iban_digest
+
+
+def test_clearing_follows_the_same_rights_as_an_edit(client: Client) -> None:
+    h = home()
+    given = _assigned_payment(h, h.carla)
+    client.force_login(h.bob)
+    r = post_json(client, _pay_url(h.workspace, given.id), {"clear": ["iban"]})
+    assert r.status_code == 403
+    assert r.json()["code"] == "forbidden"

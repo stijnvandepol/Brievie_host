@@ -5083,11 +5083,20 @@ step keeps its own cut.
   ("Klopt" on a letter the AI confirmed). `confirm_automatically` refuses a task with any payment
   field, and the autopilot never builds one.
 - **A change never wipes and always leaves a trace** (review of PR #133, I1). Only a filled-in value
-  that differs changes; an empty or partial body clears nothing (a detail cannot be removed, only
-  replaced). Every change writes one history line on the letter, `task_payment_changed`, with the
+  that differs changes; an empty or partial body clears nothing (a detail is removed only by naming
+  it in `clear`, second review of PR #133). Every change writes one history line on the letter, `task_payment_changed`, with the
   actor and the names of the changed fields in `note`, never a value. No audit row: the audit log's
   closed list is for administration (members, devices, settings, exports), and a payment detail is
   letter content like a task's date (`task_deadline_set` is history only too).
+- **Second review of PR #133, minors.** A task made at review with payment data writes the same
+  `task_payment_changed` line as an edit (fields only). `confirmTaskPayment` takes `clear`
+  (names of details to take away; same rights, same history line, 422 `validation_error` for an
+  unknown name or one also given a value). With two accounts in one 60-character window, a pay
+  instruction counts for the account it stands nearest to ("betaal aan NL1 of NL2" proposes NL1;
+  a tie, or an instruction nearer the other account, proposes neither); an account with another
+  one nearer to the instruction is still never proposed. Migration numbers: `documents/0037` and
+  `0038` clash with the same numbers on `feat/build-b3..b5` and `feat/build-c4/c5`; the
+  integration branch resolves them with merge migrations.
 - **Who may change them** (my reading of "the assignee or an editor who may work the task"): a task
   given to a member is changed by that member or a workspace admin (403 `forbidden` for the others);
   a task given to nobody by every member who may edit the letter, as for ticking it off or filling

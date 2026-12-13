@@ -138,6 +138,9 @@ class PaymentIn(InputSchema):
     payee_name: str = Field(default="", max_length=70)
     iban: str = Field(default="", max_length=50)
     payment_reference: str = Field(default="", max_length=35)
+    # Details to take away: any of "payee_name", "iban", "payment_reference". Only a name
+    # given here clears; an empty value above never does. Not together with its value.
+    clear: list[str] = Field(default_factory=list, max_length=3)
 
 
 class DeadlineIn(InputSchema):

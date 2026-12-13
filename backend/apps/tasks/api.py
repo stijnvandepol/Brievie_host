@@ -292,7 +292,9 @@ def set_task_deadline(
     description=(
         '"Klopt": a person confirms the payment details of a `pay` task (spec "From letter '
         'to done" S 8.2), as shown or corrected. Only a filled-in value that differs '
-        "changes; an empty or partial body clears nothing. Each change writes a "
+        "changes; an empty or partial body clears nothing. `clear` lists details to take away "
+        '("payee_name", "iban", "payment_reference"; 422 `validation_error` for another name '
+        "or one given a value too). Each change writes a "
         "`task_payment_changed` event (which fields, never a value). The member the task is "
         "given to may, or every member who may edit the letter while it is given to nobody; "
         "an admin always (403 `forbidden` otherwise). Only a person does "
@@ -311,6 +313,7 @@ def confirm_task_payment(
         payee_name=payload.payee_name,
         iban=payload.iban,
         payment_reference=payload.payment_reference,
+        clear=tuple(payload.clear),
     )
     task = services.confirm_payment(
         membership=membership, user=current_user(request), task_id=task_id, details=details
