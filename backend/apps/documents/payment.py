@@ -142,7 +142,12 @@ def pays_to(quote: str, iban: str) -> bool:
             after += 1
         if any(other != iban for other in near):
             continue
-        for word in _PAY_INSTRUCTION.finditer(quote, low, high):
+        # The real text, not a slice: `endpos` would make the cut look like the end of the
+        # text, so a longer word cut at `high` could pass for a pay word. A word counts
+        # when it lies wholly inside the window.
+        for word in _PAY_INSTRUCTION.finditer(quote, low):
+            if word.end() > high:
+                break
             if not _rival_near(spans, starts, word, iban):
                 return True
     return False
