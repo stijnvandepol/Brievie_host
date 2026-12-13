@@ -13,6 +13,7 @@ from django.test import Client
 from django.urls import resolve
 from pytest_django import Settings
 
+from apps.documents import reading
 from apps.documents.models import Document
 from apps.intake import sandbox
 from apps.intake import services as intake_services
@@ -422,7 +423,7 @@ def test_a_server_error_while_storing_answers_500_and_stores_nothing(
     def broken(document: object, user: object) -> None:
         raise RuntimeError("kapot")
 
-    monkeypatch.setattr(intake_services.reading, "mark_scanned", broken)
+    monkeypatch.setattr(reading, "mark_scanned", broken)
 
     r = _send(_client(admin_of(ws_a)), ws_a.id, make_pdf(["Een brief"]))
 

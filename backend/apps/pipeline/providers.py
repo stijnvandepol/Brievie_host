@@ -1,6 +1,8 @@
 """The AI services that read a letter. One interface, with a fake in the tests."""
 
 import logging
+import time
+from collections.abc import Callable, Iterator
 from functools import cache
 from pathlib import Path
 from typing import Protocol
@@ -8,6 +10,7 @@ from urllib.parse import urlsplit
 
 import anthropic
 import httpx
+import httpx2
 
 from apps.pipeline.choices import ExtractionRequest, choices_block
 from apps.pipeline.errors import PermanentError, PipelineError, RetryableError
@@ -41,6 +44,66 @@ _SUMMARY_LANGUAGE: dict[str, dict[str, str]] = {
 }
 
 
+Clock = Callable[[], float]
+_DEADLINE = "brievie_deadline"
+
+
+class DeadlinePassedError(Exception):
+    """The call took longer than its total deadline (`_Deadline`)."""
+
+
+class _DeadlineStream(httpx.SyncByteStream, httpx2.SyncByteStream):
+    """The answer's body, cut off once the call's deadline has passed."""
+
+    def __init__(
+        self, inner: httpx.SyncByteStream | httpx2.SyncByteStream, deadline: float, clock: Clock
+    ) -> None:
+        self._inner = inner
+        self._deadline = deadline
+        self._clock = clock
+
+    def __iter__(self) -> Iterator[bytes]:
+        for chunk in self._inner:
+            if self._clock() > self._deadline:
+                raise DeadlinePassedError
+            yield chunk
+
+    def close(self) -> None:
+        self._inner.close()
+
+
+class _Deadline:
+    """A total deadline per call, on top of httpx's timeouts, which hold per operation
+    (connect, each read): a server that sends a byte now and then would otherwise hold
+    the one pipeline worker for as long as it likes (audit, operations #6).
+
+    Event hooks of the client, so it works with the SDK's own client too (its settings,
+    proxies and socket options stay as they are): the request hook starts the clock, the
+    response hook refuses an answer whose headers came too late and wraps its body, which
+    is checked after every piece. So a call ends at most one read timeout past the
+    deadline (the read that was waiting when it passed)."""
+
+    def __init__(self, total: float, clock: Clock) -> None:
+        self._total = total
+        self._clock = clock
+
+    def hooks(self) -> dict[str, list[Callable[..., object]]]:
+        return {"request": [self.start], "response": [self.check]}
+
+    def start(self, request: httpx.Request | httpx2.Request) -> None:
+        request.extensions[_DEADLINE] = self._clock() + self._total
+
+    def check(self, response: httpx.Response | httpx2.Response) -> None:
+        deadline = response.request.extensions.get(_DEADLINE)
+        if not isinstance(deadline, float):
+            return
+        if self._clock() > deadline:
+            raise DeadlinePassedError
+        stream = response.stream
+        if isinstance(stream, httpx.SyncByteStream | httpx2.SyncByteStream):
+            response.stream = _DeadlineStream(stream, deadline, self._clock)
+
+
 class ProviderUnavailable(RetryableError):  # noqa: N818 - named for what happened
     """The service did not answer, or asked us to come back later."""
 
@@ -71,11 +134,15 @@ class OpenAICompatibleProvider:
         api_key: str | None,
         model: str,
         timeout: float = 60.0,
+        total_timeout: float = 120.0,
         transport: httpx.BaseTransport | None = None,
+        clock: Clock = time.monotonic,
     ) -> None:
         self._url = base_url.rstrip("/") + "/chat/completions"
         self._api_key = api_key
         self._timeout = timeout
+        self.total_timeout = total_timeout
+        self._deadline = _Deadline(total_timeout, clock)
         self._transport = transport
         self.name = urlsplit(base_url).hostname or "unknown"
         self.model = model
@@ -101,9 +168,13 @@ class OpenAICompatibleProvider:
         # Errors are raised `from None`: httpx's own exceptions and the response body
         # can carry the key or the letter, and must not travel with ours.
         try:
-            with httpx.Client(timeout=self._timeout, transport=self._transport) as client:
+            with httpx.Client(
+                timeout=self._timeout,
+                transport=self._transport,
+                event_hooks=self._deadline.hooks(),
+            ) as client:
                 response = client.post(self._url, json=body, headers=headers)
-        except httpx.HTTPError:
+        except (httpx.HTTPError, DeadlinePassedError):
             raise ProviderUnavailable from None
         if response.status_code == 429 or response.status_code >= 500:
             raise ProviderUnavailable
@@ -130,11 +201,19 @@ class AnthropicProvider:
         api_key: str | None,
         model: str,
         timeout: float = 120.0,
+        total_timeout: float = 240.0,
         http_client: anthropic.DefaultHttpxClient | None = None,
+        clock: Clock = time.monotonic,
     ) -> None:
         # The SDK's own client follows redirects: a redirect would carry the letter to a
         # host nobody agreed to. The OpenAI-compatible client does not follow them either.
         http_client = http_client or anthropic.DefaultHttpxClient(follow_redirects=False)
+        # The total deadline per call; the SDK turns its error into APIConnectionError.
+        self.total_timeout = total_timeout
+        hooks = _Deadline(total_timeout, clock).hooks()
+        http_client.event_hooks = {
+            name: [*http_client.event_hooks.get(name, []), *added] for name, added in hooks.items()
+        }
         # The job queue retries, not the SDK.
         self._client = anthropic.Anthropic(
             api_key=api_key,

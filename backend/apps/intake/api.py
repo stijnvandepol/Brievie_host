@@ -16,8 +16,6 @@ from apps.accounts.services import current_user
 from apps.audit.services import actor_from_request
 from apps.common.errors import ApiError
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
-from apps.documents import services as document_services
-from apps.documents.models import Document
 from apps.documents.schemas import DocumentOut, FileMetadataIn
 from apps.documents.upload_limits import check_file_upload_limits
 from apps.intake import services
@@ -96,9 +94,9 @@ def upload_document_file(
     metadata: Form[str],
     file: File[UploadedFile],
 ) -> Status[DocumentOut]:
-    membership = workspace_member(request, workspace_id, min_role=Membership.Role.MEMBER)
+    # No request transaction here (brievie/urls.py): the service opens short ones around
+    # the PDF check, which runs with none open.
     user = current_user(request)
-    check_file_upload_limits(request, workspace_id=workspace_id, user_id=user.id)
     try:
         parsed = FileMetadataIn.model_validate_json(metadata)
     except ValidationError:
@@ -107,19 +105,26 @@ def upload_document_file(
         ) from None
     if file.size is not None and file.size > settings.BRIEVIE_MAX_UPLOAD_BYTES:
         raise refusal(FileRefusedError("file_too_large"))
+
+    def member() -> Membership:
+        return workspace_member(request, workspace_id, min_role=Membership.Role.MEMBER)
+
+    def check_limits() -> None:
+        check_file_upload_limits(request, workspace_id=workspace_id, user_id=user.id)
+
     try:
-        document, created = services.create_document_from_file(
-            workspace=membership.workspace,
-            data=file.read(),
+        document, created = services.add_file_from_browser(
+            member=member,
+            check_limits=check_limits,
+            read=file.read,
             metadata=parsed,
-            source=Document.Source.UPLOAD,
             scanned_by=user,
             original_name=file.name or "",
             actor=actor_from_request(request),
         )
     except FileRefusedError as error:
         raise refusal(error) from None
-    return Status(201 if created else 200, document_services.document_out(document))
+    return Status(201 if created else 200, document)
 
 
 @router.get(

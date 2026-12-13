@@ -4,6 +4,7 @@ makes the pages (`apps.intake.prepare`)."""
 
 import hashlib
 import shutil
+from collections.abc import Callable
 from pathlib import Path
 from uuid import UUID
 
@@ -19,7 +20,7 @@ from apps.common.errors import ApiError
 from apps.documents import intake, organise, own, reading, visibility
 from apps.documents import services as document_services
 from apps.documents.models import Document, DocumentEvent
-from apps.documents.schemas import FileMetadataIn
+from apps.documents.schemas import DocumentOut, FileMetadataIn
 from apps.documents.storage import DocumentStorage, default_storage
 from apps.intake.files import (
     CheckedFile,
@@ -33,6 +34,51 @@ from apps.pipeline.jobs import defer_processing
 from apps.workspaces.context import system_actor
 from apps.workspaces.keys import workspace_key
 from apps.workspaces.models import Membership, Workspace
+
+
+def add_file_from_browser(
+    *,
+    member: Callable[[], Membership],
+    check_limits: Callable[[], None],
+    read: Callable[[], bytes],
+    metadata: FileMetadataIn,
+    scanned_by: User,
+    original_name: str,
+    actor: AuditActor,
+) -> tuple[DocumentOut, bool]:
+    """A file from a browser (`uploadDocumentFile`), as a new document; `True` when new.
+
+    The view runs outside ATOMIC_REQUESTS (brievie/urls.py) and this holds no transaction
+    open while the file is checked: the PDF check runs PDFium in a child process for up
+    to 5 s, and a connection idle in a transaction meanwhile holds its locks and snapshot
+    (audit, architecture #2). So: `member` (404/403) in a short transaction of its own;
+    `check_limits` (429) outside every transaction, so a refused file still counts; then
+    the check; then one transaction that reads the membership again (a member removed
+    meanwhile stores nothing, and it scopes row-level security), stores the letter and
+    answers it. Raises `FileRefusedError` for a refused file.
+    """
+    with transaction.atomic():
+        member()
+    check_limits()
+    data = read()
+    checked = check_file(
+        data,
+        max_bytes=settings.BRIEVIE_MAX_UPLOAD_BYTES,
+        max_pages=settings.BRIEVIE_MAX_PAGES,
+    )
+    with transaction.atomic():
+        membership = member()
+        document, created = create_document_from_file(
+            workspace=membership.workspace,
+            data=data,
+            metadata=metadata,
+            source=Document.Source.UPLOAD,
+            scanned_by=scanned_by,
+            original_name=original_name,
+            actor=actor,
+            checked=checked,
+        )
+        return document_services.document_out(document), created
 
 
 class PersonGoneError(Exception):
