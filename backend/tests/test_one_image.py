@@ -663,7 +663,7 @@ def test_the_build_images_and_pnpm_are_pinned_by_digest_or_checksum() -> None:
     assert uv is not None
     assert re.fullmatch(r"ghcr\.io/astral-sh/uv:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", uv[1])
     assert re.search(
-        r"^ADD --checksum=sha256:[0-9a-f]{64} https://registry\.npmjs\.org/pnpm/-/pnpm-"
+        r"^ADD --checksum=sha256:[0-9a-f]{64}\s+https://registry\.npmjs\.org/pnpm/-/pnpm-"
         r"(\d+\.\d+\.\d+)\.tgz /tmp/pnpm\.tgz$",
         text,
         re.M,
