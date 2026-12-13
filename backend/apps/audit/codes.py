@@ -172,7 +172,8 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.RULE_CREATED: _NONE,
     AuditCode.RULE_CHANGED: _NONE,
     AuditCode.RULE_DELETED: _NONE,
-    AuditCode.RULE_RUN: _NONE,
+    # count: how many letters a run on chosen letters was asked for.
+    AuditCode.RULE_RUN: frozenset({"count"}),
     AuditCode.LABEL_DELETED: _NONE,
     AuditCode.PERSON_DELETED: _NONE,
     AuditCode.PERSON_CREATED: _NONE,

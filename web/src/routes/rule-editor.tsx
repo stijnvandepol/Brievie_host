@@ -451,6 +451,12 @@ function RuleForm({
     justCreated && rule ? rule.active : null,
   );
   const [running, setRunning] = useState(false);
+  // The form as it was last saved (or loaded): a test result can be applied to chosen
+  // letters only while the form is still that saved rule.
+  const [savedKey, setSavedKey] = useState<string | null>(null);
+  // The letters of the test result that are ticked.
+  const [chosen, setChosen] = useState<ReadonlySet<string>>(new Set());
+  const [chosenRunning, setChosenRunning] = useState(false);
   // The flag has done its job (the offer is in state): a reload must not show the offer again.
   // biome-ignore lint/correctness/useExhaustiveDependencies: once, on mount.
   useEffect(() => {
@@ -526,6 +532,7 @@ function RuleForm({
     onSuccess: async (saved) => {
       setSavedId(saved.id);
       setSavedActive(saved.active);
+      setSavedKey(JSON.stringify(body()));
       setRunning(false);
       await queryClient.invalidateQueries({ queryKey: rulesQuery(workspaceId).queryKey });
       // A reload must not show an empty form, and a second save must change this rule.
@@ -551,7 +558,11 @@ function RuleForm({
       if (error !== undefined || !data) throw new ApiFailure(error);
       return data;
     },
-    onSuccess: (data) => setLimited(data.total_count > data.checked_count),
+    onSuccess: (data) => {
+      setLimited(data.total_count > data.checked_count);
+      setChosen(new Set(data.documents.map((document) => document.id)));
+      setChosenRunning(false);
+    },
   });
 
   const run = useMutation({
@@ -565,15 +576,38 @@ function RuleForm({
     onSuccess: () => setRunning(true),
   });
 
+  const runChosen = useMutation({
+    mutationFn: async () => {
+      if (!savedId) return;
+      const { error } = await api.POST(
+        "/api/v1/workspaces/{workspace_id}/rules/{rule_id}/run-on-documents",
+        {
+          params: { path: { workspace_id: workspaceId, rule_id: savedId } },
+          body: { document_ids: [...chosen] },
+        },
+      );
+      if (error !== undefined) throw new ApiFailure(error);
+    },
+    onSuccess: () => setChosenRunning(true),
+  });
+
   // A result belongs to the form it tested: any edit makes it stale.
   const formKey = JSON.stringify(body());
+  // biome-ignore lint/correctness/useExhaustiveDependencies: once, on mount: the loaded rule.
+  useEffect(() => {
+    if (rule) setSavedKey(formKey);
+  }, []);
+  const canApplyChosen = savedId !== null && savedKey === formKey && active;
   const { reset: resetTest } = test;
+  const { reset: resetChosenRun } = runChosen;
   // biome-ignore lint/correctness/useExhaustiveDependencies: the key is the trigger.
   useEffect(() => {
     resetTest();
+    resetChosenRun();
+    setChosenRunning(false);
     setBlocked(null);
     setLimited(false);
-  }, [formKey, resetTest]);
+  }, [formKey, resetTest, resetChosenRun]);
 
   const resultRef = useRef<HTMLElement>(null);
   const hasResult = test.data !== undefined;
@@ -751,7 +785,7 @@ function RuleForm({
           {blocked}
         </MessageBar>
       ) : null}
-      <ErrorAlert error={save.error ?? test.error ?? run.error} />
+      <ErrorAlert error={save.error ?? test.error ?? run.error ?? runChosen.error} />
 
       <div className="form-actions">
         <Button
@@ -801,7 +835,55 @@ function RuleForm({
             labels={choices.labels}
             caption={t`Brieven die passen`}
             empty={t`Geen brieven passen.`}
+            fragment={
+              canApplyChosen
+                ? (document) => {
+                    const sender = document.sender || t`Onbekende afzender`;
+                    return (
+                      <input
+                        type="checkbox"
+                        aria-label={t`Kies brief van ${sender}`}
+                        checked={chosen.has(document.id)}
+                        disabled={chosenRunning}
+                        onChange={(event) => {
+                          const next = new Set(chosen);
+                          if (event.currentTarget.checked) next.add(document.id);
+                          else next.delete(document.id);
+                          setChosen(next);
+                        }}
+                      />
+                    );
+                  }
+                : undefined
+            }
           />
+          {test.data.documents.length === 0 ? null : canApplyChosen ? (
+            chosenRunning ? (
+              <MessageBar intent="info" role="status">
+                {t`Bezig. Je ziet het resultaat bij de brieven zelf.`}
+              </MessageBar>
+            ) : (
+              <Button
+                className="button"
+                isPending={runChosen.isPending}
+                isDisabled={chosen.size === 0}
+                onPress={() => {
+                  runChosen.reset();
+                  runChosen.mutate();
+                }}
+              >
+                <Icon name="play" />
+                {plural(chosen.size, {
+                  one: "Toepassen op # gekozen brief",
+                  other: "Toepassen op # gekozen brieven",
+                })}
+              </Button>
+            )
+          ) : (
+            <p className="muted">
+              {t`Sla de regel op en zet hem aan om hem op gekozen brieven toe te passen.`}
+            </p>
+          )}
         </section>
       ) : null}
 

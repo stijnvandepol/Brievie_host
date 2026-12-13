@@ -112,6 +112,70 @@ def apply_rule_batch(
             defer_rule_run(workspace_id, rule_id, user_id=user_id, after=ids[-1])
 
 
+@app.task(name="apply_rule_to_documents", queue=QUEUE, priority=RULE_RUN_PRIORITY)
+def apply_rule_to_documents(
+    *, workspace_id: str, rule_id: str, user_id: str, document_ids: list[str]
+) -> None:
+    apply_rule_to_chosen_batch(
+        UUID(workspace_id),
+        UUID(rule_id),
+        user_id=UUID(user_id),
+        document_ids=[UUID(value) for value in document_ids],
+    )
+
+
+def defer_rule_on_documents(
+    workspace_id: UUID, rule_id: UUID, *, user_id: UUID, document_ids: list[UUID]
+) -> None:
+    """Queue applying the rule to the chosen letters, inside the caller's transaction, as
+    the member `user_id` who chose them. No queueing lock: two choices are two asks."""
+    apply_rule_to_documents.defer(
+        workspace_id=str(workspace_id),
+        rule_id=str(rule_id),
+        user_id=str(user_id),
+        document_ids=[str(value) for value in document_ids],
+    )
+
+
+def apply_rule_to_chosen_batch(
+    workspace_id: UUID, rule_id: UUID, *, user_id: UUID, document_ids: list[UUID]
+) -> None:
+    """The first `BATCH_SIZE` of the chosen letters in one transaction; the rest is queued
+    as a new job, so a waiting letter goes first.
+
+    As the walk over all letters: the batch runs as the member who chose (R7), so an id
+    they may not see is simply not found; the rule is read again, and once it is deleted or
+    switched off the rest stops; own documents, trashed letters and letters being
+    processed are skipped.
+    """
+    batch, rest = document_ids[:BATCH_SIZE], document_ids[BATCH_SIZE:]
+    if not batch:
+        return
+    if not Membership.objects.filter(workspace_id=workspace_id, user_id=user_id).exists():
+        logger.info("Rule run skipped: the member left")
+        return
+    with workspace_context(workspace_id, actor=user_id):
+        spec = _active_spec(workspace_id, rule_id)
+        if spec is None:
+            return
+        locked = (
+            Document.objects.filter(
+                LIVE, workspace_id=workspace_id, id__in=batch, kind=Document.Kind.LETTER
+            )
+            .exclude(status=Document.Status.PROCESSING)
+            .select_for_update(no_key=True)
+            .order_by("id")
+        )
+        for document in locked:
+            execute(
+                document,
+                evaluate(facts_for(document), [spec]),
+                trigger=RuleRun.Trigger.MANUAL,
+            )
+        if rest:
+            defer_rule_on_documents(workspace_id, rule_id, user_id=user_id, document_ids=rest)
+
+
 def _active_spec(workspace_id: UUID, rule_id: UUID) -> RuleSpec | None:
     rule = Rule.objects.filter(workspace_id=workspace_id, id=rule_id, active=True).first()
     spec = to_spec(rule) if rule is not None else None

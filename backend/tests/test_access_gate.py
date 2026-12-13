@@ -244,6 +244,7 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "retryDocumentProcessing",
         "revokeDevice",
         "runRule",
+        "runRuleOnDocuments",
         "searchDocuments",
         "setDocumentAddressees",
         "setDocumentLabels",
