@@ -4962,3 +4962,17 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   image. The build needs the Go module proxy; go.sum of Caddy still verifies every other module.
 - No Trivy ignore. Remove the stage and copy from a digest-pinned `caddy` image again once a
   release has `klauspost/compress` >= 1.20.2.
+
+### Post-claim: a fresh install killed before the claim
+
+- **A cluster the start step made is claimed at once, a found one after the gate.** `StartStepDatabase.start`
+  writes the claim line right after `initdb` (then the marker). Before, a `kill -9` or power cut
+  between `initdb` and `claim_step` left a cluster whose early or empty `postmaster.pid` was judged
+  another server's (`judge_pid_file` trusts that file only on a claimed cluster), so the install
+  stayed refused (`old_database_running`). A fresh cluster has no old container to stop and no
+  gate to wait for; a cluster found on the volume (0.6.0, before the marker) keeps the order of
+  S 6.3 (gate, back-up, ownership, claim). Brievie's own server reads its own `config_file`, so
+  the line changes nothing for it. A claim that cannot be written is `failed:database` (no new
+  sentence); every refusal of `judge_volume` is unchanged. No CI leg added: the existing
+  `one-shutdown` kill legs do not cover a kill before the claim, and a new one would need a
+  hook inside `initdb`.
