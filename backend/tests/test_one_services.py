@@ -137,6 +137,17 @@ def test_each_queue_has_its_process(name: str, queue: str, checks_key: bool) -> 
     assert ("python manage.py check_master_key" in text) is checks_key
 
 
+@pytest.mark.parametrize("name", ["worker", "intake", "keeper"])
+def test_a_finished_job_is_deleted_and_a_failed_one_kept(name: str) -> None:
+    """Audit ops #4: Procrastinate keeps every job row. `successful` drops the ones that
+    ended well (the minute and five-minute periodic jobs would add ~800k rows a year); a
+    failed job stays for diagnosis."""
+    text = run(name)
+    assert "--delete-jobs successful" in text
+    assert "--delete-jobs always" not in text
+    assert "--delete-jobs never" not in text
+
+
 def test_caddy_runs_the_repositorys_caddyfile_as_itself() -> None:
     text = run("caddy")
     assert "/usr/bin/caddy run --config /etc/caddy/Caddyfile --adapter caddyfile" in text
@@ -184,6 +195,8 @@ def test_the_image_has_a_health_check_through_the_socket() -> None:
     # Healthy only once init-migrate wrote `ready` (T7): an outcome is a start still going.
     assert "READY" in text
     assert "STATE_OK" not in text
+    # Audit ops #5: the supervised services too (the behaviour is in test_one_health.py).
+    assert "s6-svstat" in text
 
 
 def test_the_supervisor_waits_for_the_services_without_a_time_limit() -> None:

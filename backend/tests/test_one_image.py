@@ -648,3 +648,27 @@ def test_the_stack_checks_stop_lock_and_refusal_guard_of_the_review() -> None:
     assert "no-database-process)" in ONE_CHECK
     secrets = (ROOT / ".github" / "scripts" / "compose-secrets-check.sh").read_text()
     assert "The vault has no $need." in secrets
+
+
+def test_the_build_images_and_pnpm_are_pinned_by_digest_or_checksum() -> None:
+    """Audit security: the uv image is pinned by digest like every other image, and pnpm is
+    fetched as a tarball whose sha256 the build checks (an `npm install pnpm@x` trusts the
+    registry's answer at build time)."""
+    uv = re.search(r"^COPY --from=(ghcr\.io/astral-sh/uv:\S+) ", BACKEND_DOCKERFILE, re.M)
+    assert uv is not None
+    assert re.fullmatch(r"ghcr\.io/astral-sh/uv:\d+\.\d+\.\d+@sha256:[0-9a-f]{64}", uv[1])
+    assert re.search(
+        r"^ADD --checksum=sha256:[0-9a-f]{64} https://registry\.npmjs\.org/pnpm/-/pnpm-"
+        r"(\d+\.\d+\.\d+)\.tgz /tmp/pnpm\.tgz$",
+        BACKEND_DOCKERFILE,
+        re.M,
+    )
+    assert "npm install --global pnpm@" not in BACKEND_DOCKERFILE
+    assert "npm install --global /tmp/pnpm.tgz" in BACKEND_DOCKERFILE
+
+
+def test_the_pnpm_in_the_dockerfile_is_the_one_of_web_package_json() -> None:
+    found = re.search(r"/pnpm-(\d+\.\d+\.\d+)\.tgz", BACKEND_DOCKERFILE)
+    assert found is not None
+    package = (ROOT / "web" / "package.json").read_text()
+    assert f'"packageManager": "pnpm@{found[1]}"' in package

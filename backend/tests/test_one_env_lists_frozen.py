@@ -40,7 +40,6 @@ FROZEN: dict[str, tuple[str, ...]] = {
         "BRIEVIE_VPN_HOSTNAME",
         "CSRF_COOKIE_SECURE",
         "CSRF_TRUSTED_ORIGINS",
-        "DEBUG",
         "SESSION_COOKIE_SECURE",
     ),
     "caddy": (

@@ -649,7 +649,7 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
     environ = {
         **ENVIRON,
         "BRIEVIE_HOSTNAME": "brievie.test",
-        "DEBUG": "false",
+        "DEBUG": "true",
         "LANG": "C.UTF-8",
         "PYTHONUNBUFFERED": "1",
         "BRIEVIE_LAYOUT": "one",
@@ -660,7 +660,8 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
     api = entry.environment_for("api", environ, lists=LISTS)
     assert api["BRIEVIE_SETUP_TOKEN"] == ENVIRON["BRIEVIE_SETUP_TOKEN"]
     assert api["BRIEVIE_HOSTNAME"] == "brievie.test"
-    assert api["DEBUG"] == "false"
+    # Audit security 7: a server never runs with DEBUG, so the container's value never gets in.
+    assert "DEBUG" not in api
     # The fixed values win over the container's.
     assert api["BRIEVIE_STRICT_SECRET_FILES"] == "true"
     assert api["SECRET_KEY_FILE"] == "/run/brievie/keys/api/secret_key"
