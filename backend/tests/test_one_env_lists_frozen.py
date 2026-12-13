@@ -68,10 +68,16 @@ FROZEN: dict[str, tuple[str, ...]] = {
         "BRIEVIE_VERSION",
     ),
     # Export-integration S 5.1 (2026-12, after the oracle): what the worker needs to open a
-    # letter, nothing of the web or the back-up.
+    # letter, nothing of the back-up; the server's names and port make the letter link a
+    # webhook carries (S 7.3, slice 4).
     "courier": (
         "BRIEVIE_COMPOSE_REVISION",
         "BRIEVIE_HOSTNAME",
+        "BRIEVIE_HTTPS_PORT",
+        "BRIEVIE_PUBLIC_HOSTNAME",
+        "BRIEVIE_PUBLIC_URLS",
+        "BRIEVIE_PUBLIC_WEB",
+        "BRIEVIE_VPN_HOSTNAME",
     ),
     "intake": (
         "BRIEVIE_COMPOSE_REVISION",

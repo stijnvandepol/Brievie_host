@@ -85,7 +85,7 @@ def test_create_appends_and_lists_in_order(client_a: Client, ws_a: Workspace) ->
     )
     assert created["conditions"] == [{"field": "text", "op": "contains_word", "value": "APK"}]
     assert created["actions"] == [
-        {"type": "add_label", "label_id": str(auto.id), "person_id": None}
+        {"type": "add_label", "label_id": str(auto.id), "person_id": None, "integration_id": None}
     ]
     assert (created["applied_count"], created["proposed_count"]) == (0, 0)
     rows = client_a.get(rules_url(ws_a.id)).json()

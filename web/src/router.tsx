@@ -11,6 +11,7 @@ import { documentRoute } from "./routes/document";
 import { duplicateRoute } from "./routes/duplicate";
 import { homeRoute } from "./routes/home";
 import { inboxRoute } from "./routes/inbox";
+import { integrationsRoute } from "./routes/integrations";
 import { invitationRoute } from "./routes/invitation";
 import { labelsRoute } from "./routes/labels";
 import { languageRoute } from "./routes/language";
@@ -84,6 +85,7 @@ const routeTree = rootRoute.addChildren([
     automationsRoute,
     aiRoute,
     scanFolderRoute,
+    integrationsRoute,
     newRuleRoute,
     ruleRoute,
   ]),

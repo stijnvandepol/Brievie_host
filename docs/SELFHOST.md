@@ -356,6 +356,80 @@ container (supplementary gid 100), and that files the scanner makes can be remov
 group. When the page says it cannot read or write, note the owner and group it shows and
 the Machtiging screen; the fix is the folder's rights or `BRIEVIE_SCAN_GID`.
 
+## 11c. Koppelingen: a webhook for a rule
+
+A rule with the action "Versturen naar" can pass a letter on to another system, such as a
+ticket system or an n8n workflow. An administrator adds the webhook under Instellingen →
+Koppelingen; nothing is sent before the administrator agrees to the address on that page.
+
+What goes and when:
+
+- A rule sends only when it works automatically, and only when a person confirms the letter
+  or an administrator applies the rule to existing post. A letter the AI autopilot confirmed is
+  never sent by a rule, and a private letter never.
+- The message holds no content: ids, the time and a link to the letter. The link opens only
+  for someone who signs in to Brievie and may read that letter.
+- Sending happens in the `courier` process, never during the page's request. A receiver that
+  is down gets the message again later (after 1, 5, 15, 60 and 240 minutes and 12 hours). The
+  page shows the last success, the last error and how many letters wait.
+- The address is checked at every call: no loopback, link-local, Brievie's own addresses, no
+  redirect followed. `http://` only with the tick "Zonder https" and only to a private address.
+
+The message is a `POST` with `Content-Type: application/json`:
+
+```json
+{"version":1,"event":"letter","delivery":"<id>","workspace":"<id>","letter":"<id>","link":"https://brievie.example.lan/w/<workspace>/post/<letter>","sent_at":"2026-12-09T09:15:00+00:00"}
+```
+
+"Test" on the page sends `"event":"test"` without `letter` and `link`. Two headers come with it:
+
+- `Brievie-Delivery: <id>`: the same for every attempt of one delivery, also in the body as
+  `delivery`. A receiver that sees an id again drops it (an attempt can be cut off after the
+  receiver already took it). Drop repeats on the body's `delivery`: the header is not signed,
+  so someone who saw one request could replay it with another header value.
+- `Brievie-Signature: t=<unix time>,v1=<hex>`, where `<hex>` is HMAC-SHA256 with the secret
+  (the text shown once, as UTF-8) over `<t>.<body>`: the time, a dot and the exact bytes of
+  the body. Check it before using anything, with a constant-time compare, and refuse a `t`
+  more than 5 minutes from your clock.
+
+The secret is shown once when the webhook is made, when the address changes and with "Nieuw
+geheim". Brievie keeps it sealed and never shows or logs it again. Any 2xx answer counts as
+received; a 3xx is not followed.
+
+### Example: n8n
+
+1. A **Webhook** node, HTTP method `POST`. Under **Add Option** switch on **Raw Body**, so
+   the next node gets the body as the exact bytes Brievie signed (as a binary field; look at
+   the node's output in a test run for its name, `data` in the example below).
+2. A **Code** node (JavaScript). n8n allows `require('crypto')` only with the environment
+   variable `NODE_FUNCTION_ALLOW_BUILTIN=crypto` on n8n (with external task runners: in the
+   runners' configuration). Keep the secret out of the workflow where you can: n8n blocks
+   `$env` in the Code node by default (`N8N_BLOCK_ENV_ACCESS_IN_NODE`).
+
+```js
+const crypto = require('crypto');
+const secret = '<the secret shown once>'; // better: from a credential (see step 2)
+const item = $input.first();
+const raw = await this.helpers.getBinaryDataBuffer(0, 'data');
+const header = item.json.headers['brievie-signature'] || '';
+const parts = Object.fromEntries(header.split(',').map((p) => p.split('=', 2)));
+const t = Number(parts.t);
+if (!Number.isInteger(t) || Math.abs(Date.now() / 1000 - t) > 300) {
+  throw new Error('signature too old or missing');
+}
+const expected = crypto.createHmac('sha256', secret).update(`${t}.`).update(raw).digest();
+const given = Buffer.from(parts.v1 || '', 'hex');
+if (given.length !== expected.length || !crypto.timingSafeEqual(given, expected)) {
+  throw new Error('signature does not match');
+}
+const message = JSON.parse(raw.toString('utf8'));
+return [{ json: message }]; // `delivery` comes from the signed body, never from a header
+```
+
+3. Drop a repeat on the body's `delivery` (for example with n8n's **Remove Duplicates** node across
+   executions, or a lookup in your ticket system) before making a ticket.
+4. Make the ticket with the `link`; it opens the letter in Brievie for whoever may read it.
+
 ## 12. Not verified yet
 
 Tested on GitHub's Linux runners (the `one-*` jobs, section 24, "Not verified yet") and, before
@@ -374,6 +448,8 @@ retention with the real restic over one minute. Not yet proven on real hardware 
 - `sweep_storage --delete` with real loose files, and a back-up that is "gemaakt,
   maar niet compleet";
 - S3 with object lock, and a REST server in append-only mode in daily use.
+- the n8n example of section 11c against a live n8n (whether n8n lower-cases header names,
+  and the name of the raw body's binary field in your version).
 
 ## 13. Koppelen via een link
 

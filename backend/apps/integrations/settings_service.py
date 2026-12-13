@@ -102,12 +102,16 @@ def consent_in_force(integration: Integration) -> bool:
 def check_address(address: str, *, plain_http: bool) -> outbound.Target:
     """The address taken apart, or `IntegrationError` (`address_invalid`, `address_refused`).
 
-    Only the form is judged here (no lookup inside a transaction); where the name points is
-    judged again at every call (`apps.common.outbound.judge`)."""
+    Only the form and a numeric address are judged here (no lookup inside a transaction);
+    where a name points is judged again at every call (`apps.common.outbound.judge`)."""
     target = outbound.parse_target(address)
     if isinstance(target, outbound.Verdict):
         raise IntegrationError(target.code)
     if target.scheme == "http" and not plain_http:
+        raise IntegrationError(outbound.REFUSED)
+    # An address typed as a number is judged now (no lookup needed): loopback, link-local
+    # (cloud metadata), multicast and the like are refused before anything is saved.
+    if target.literal is not None and outbound.judge_one(target.literal, ()):
         raise IntegrationError(outbound.REFUSED)
     return target
 
@@ -154,9 +158,26 @@ def configure(
         elif Integration.objects.filter(workspace_id=workspace_id).count() >= MAX_INTEGRATIONS:
             raise IntegrationError("integrations_max")
         row = current or Integration(id=uuid.uuid4(), workspace_id=workspace_id, kind=kind)
-        granted = current is None or current.consented_address != address
+        # A paused integration (its owner is no longer an administrator) starts again only
+        # by a new consent for the same address: the actor becomes its owner.
+        granted = (
+            current is None
+            or current.consented_address != address
+            or (current.state == Integration.State.PAUSED and consent_address == address)
+        )
         if granted and consent_address != address:
             raise ConsentRequiredError()
+        # A new secret repairs what a secret that no longer opens broke (`secret_missing`,
+        # review of PR #129, I1). The consent stays: same address, same certificate, same tick.
+        repaired = (
+            not granted
+            and current is not None
+            and current.state == Integration.State.BROKEN
+            and bool(secret)
+            and current.address == address
+            and current.ca_pem == ca_pem.strip()
+            and current.plain_http == plain_http
+        )
         sealed: bytes | None
         if secret:
             sealed = crypto.seal(
@@ -178,9 +199,15 @@ def configure(
             row.owner_id = actor.user_id
             row.state = Integration.State.ACTIVE
             row.failure_code = ""
+        elif repaired:
+            row.state = Integration.State.ACTIVE
+            row.failure_code = ""
         row.save()
         if granted:
-            _record(row, target, address, granted=True, actor=actor)
+            event = _record(row, target, address, granted=True, actor=actor)
+            # The consent in force: a delivery queued under another one is not sent.
+            row.consent_id = event.id
+            row.save(update_fields=["consent_id", "updated_at"])
     return row
 
 
@@ -198,7 +225,8 @@ def withdraw(*, workspace_id: UUID, integration_id: UUID, actor: Actor) -> bool:
         address = row.consented_address
         target = outbound.parse_target(address)
         row.consented_address = ""
-        row.save(update_fields=["consented_address", "updated_at"])
+        row.consent_id = None
+        row.save(update_fields=["consented_address", "consent_id", "updated_at"])
         if isinstance(target, outbound.Target):
             _record(row, target, address, granted=False, actor=actor)
     return True
@@ -222,8 +250,8 @@ def mark_broken(integration: Integration, code: str) -> None:
 
 def _record(
     row: Integration, target: outbound.Target, address: str, *, granted: bool, actor: Actor
-) -> None:
-    OutboundConsentEvent.objects.create(
+) -> OutboundConsentEvent:
+    return OutboundConsentEvent.objects.create(
         workspace_id=row.workspace_id,
         integration_id=row.id,
         kind=row.kind,
@@ -240,7 +268,9 @@ def _record(
 def mark_success(integration: Integration) -> None:
     """A delivery went: the integration works (again)."""
     integration.last_success_at = timezone.now()
-    fields = ["last_success_at", "updated_at"]
+    integration.last_failure_code = ""
+    integration.last_failure_at = None
+    fields = ["last_success_at", "last_failure_code", "last_failure_at", "updated_at"]
     if integration.state == Integration.State.BROKEN:
         integration.state = Integration.State.ACTIVE
         integration.failure_code = ""

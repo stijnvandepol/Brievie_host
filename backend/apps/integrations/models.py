@@ -48,6 +48,18 @@ class Integration(WorkspaceModel):
     state = models.CharField(max_length=10, choices=State.choices, default=State.ACTIVE)
     failure_code = models.CharField(max_length=40, blank=True, default="")
     last_success_at = models.DateTimeField(null=True, blank=True)
+    # The last delivery's failure since the last success (a code, never a body), shown on
+    # the Koppelingen page; "" after a success. Written by the delivery job.
+    last_failure_code = models.CharField(max_length=40, blank=True, default="")
+    last_failure_at = models.DateTimeField(null=True, blank=True)
+    # "Verbinding testen" (a courier job): its code ("" = it answered 2xx) and when; null
+    # before the first test.
+    last_test_code = models.CharField(max_length=40, blank=True, default="")
+    last_test_at = models.DateTimeField(null=True, blank=True)
+    # The consent in force (`OutboundConsentEvent.id`); null without one. Written only by
+    # `settings_service`, with `consented_address`. A delivery keeps the one it was queued
+    # under and is skipped when another is in force by its turn (review of PR #127, M10).
+    consent_id = models.UUIDField(null=True, blank=True)
     # Per kind, closed keys (the kinds' own slices add them).
     options = models.JSONField(default=dict, blank=True)
 
@@ -106,6 +118,14 @@ class OutboundDelivery(WorkspaceModel):
         WEBHOOK = "webhook", _("Webhook")
         MAIL = "mail", _("Mail")
 
+    class Origin(models.TextChoices):
+        # A member's own button (`sendDocument`, slice 5): runs as that member.
+        MEMBER = "member", _("Lid")
+        # A rule on the `confirmed` trigger: runs as the integration's owner.
+        RULE = "rule", _("Regel")
+        # A member ran a rule by hand ("Toepassen op ..."): runs as that member.
+        RULE_RUN = "rule_run", _("Regel met de hand")
+
     class State(models.TextChoices):
         WAITING = "waiting", _("Wacht")
         SENT = "sent", _("Verstuurd")
@@ -128,10 +148,23 @@ class OutboundDelivery(WorkspaceModel):
     failure_code = models.CharField(max_length=40, blank=True, default="")
     # Paperless's task or document id; "" for a webhook or a mail.
     remote_id = models.CharField(max_length=100, blank=True, default="")
-    # The member who asked; null for a rule on confirm (it runs as the integration's owner).
+    # Who caused it, and so whom the call runs as and which walls apply (S 5.6). Stored, not
+    # read from an empty `started_by` (review of PR #127, M7): a member's delivery whose
+    # account went stays a member's delivery, and is skipped.
+    origin = models.CharField(max_length=10, choices=Origin.choices, default=Origin.MEMBER)
+    # The member who asked or ran the rule; null for a rule on confirm (it runs as the
+    # integration's owner).
     started_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+    # The rule that queued it, and its name as it was (for the letter's history line
+    # `sent_to`); null and "" for a member's own button.
+    rule = models.ForeignKey(
+        "rules.Rule", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    rule_name = models.TextField(blank=True, default="")
+    # The consent in force when it was queued (`Integration.consent_id`).
+    consent_id = models.UUIDField(null=True, blank=True)
     # The member read "Deze brief is privé" and still sent it (only their own button).
     private_confirmed = models.BooleanField(default=False)
     # Set when an attempt is counted and about to call; cleared when its outcome is written.
@@ -139,7 +172,7 @@ class OutboundDelivery(WorkspaceModel):
     started_at = models.DateTimeField(null=True, blank=True)
     finished_at = models.DateTimeField(null=True, blank=True)
 
-    same_workspace_fields = ("integration", "document")
+    same_workspace_fields = ("integration", "document", "rule")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

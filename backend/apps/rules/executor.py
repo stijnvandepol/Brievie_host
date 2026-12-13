@@ -19,9 +19,11 @@ from apps.documents.models import (
     DocumentSuggestion,
 )
 from apps.documents.organise import ADDRESSEES_MAX, LABELS_MAX
+from apps.integrations import deliveries
+from apps.integrations.models import Integration, OutboundDelivery
 from apps.labels.models import Label
 from apps.people.models import Person
-from apps.rules.engine import MAKE_PRIVATE, Evaluation, PlannedAction
+from apps.rules.engine import MAKE_PRIVATE, SEND_TO, Evaluation, PlannedAction
 from apps.rules.models import Rule, RuleRun
 
 _ADD_LABEL = DocumentSuggestion.Action.ADD_LABEL
@@ -31,9 +33,20 @@ _ADD_ADDRESSEE = DocumentSuggestion.Action.ADD_ADDRESSEE
 RULE_CONFIDENCE = Decimal("1")
 
 
-def execute(document: Document, evaluation: Evaluation, *, trigger: str) -> None:
+def execute(
+    document: Document,
+    evaluation: Evaluation,
+    *,
+    trigger: str,
+    started_by: UUID | None = None,
+) -> None:
     """Apply the `auto` actions and record the `propose` ones; one `RuleRun` per rule
     that changed or proposed something.
+
+    A planned `send_to` becomes a delivery only on the `confirmed` trigger (as the
+    integration's owner; never for a letter the autopilot confirmed) and in a manual run
+    (as `started_by`, the member who ran it), never on `processed` and never for a private
+    letter (export-integration spec S 8.1, S 5.6).
 
     A target that no longer exists or is archived is skipped, and so is a change the
     user dismissed on this document. When one target is both proposed and applied in
@@ -69,9 +82,14 @@ def execute(document: Document, evaluation: Evaluation, *, trigger: str) -> None
             - DocumentAddressee.objects.filter(document=document).count(),
         }
         outcomes: dict[UUID, str] = {}
+        # Last, after this run's own changes (a rule may make the letter private first).
+        sends: list[tuple[PlannedAction, Rule]] = []
         for action in planned:
             rule = rules.get(action.rule_id)
             if rule is None:
+                continue
+            if action.action == SEND_TO:
+                sends.append((action, rule))
                 continue
             if action.action == MAKE_PRIVATE:
                 # Ruling d: nobody to read it, nothing changes, so no run is recorded.
@@ -97,6 +115,9 @@ def execute(document: Document, evaluation: Evaluation, *, trigger: str) -> None
                 (action.action, action.target_id) not in applied or action.mode == Rule.Mode.AUTO
             ) and _propose(document, action, target, rule):
                 outcomes.setdefault(rule.id, RuleRun.Outcome.PROPOSED)
+        for action, rule in sends:
+            if _send(document, action, rule, trigger=trigger, started_by=started_by):
+                outcomes[rule.id] = RuleRun.Outcome.APPLIED
         # A letter processed again had its open proposals cleared and made anew; the
         # rule proposed it before, so it counts once.
         proposed_before = set(
@@ -116,6 +137,58 @@ def execute(document: Document, evaluation: Evaluation, *, trigger: str) -> None
                 trigger=trigger,
                 outcome=outcome,
             )
+
+
+def _send(
+    document: Document,
+    action: PlannedAction,
+    rule: Rule,
+    *,
+    trigger: str,
+    started_by: UUID | None,
+) -> bool:
+    """Queue the delivery of a planned `send_to`; whether one was queued."""
+    if trigger == RuleRun.Trigger.CONFIRMED:
+        # A confirm by the autopilot sends nothing: no person looked at the letter.
+        if document.confirmed_by_ai:
+            return False
+        origin, starter = OutboundDelivery.Origin.RULE, None
+    elif trigger == RuleRun.Trigger.MANUAL and started_by is not None:
+        # A manual run sends only a confirmed letter (review of PR #129, N12): one nobody
+        # checked yet goes by the confirm trigger once a person confirms it.
+        if document.status != Document.Status.DONE:
+            return False
+        origin, starter = OutboundDelivery.Origin.RULE_RUN, started_by
+    else:
+        return False
+    if (
+        action.target_id is None
+        or document.kind != Document.Kind.LETTER
+        or document.visibility == Document.Visibility.RESTRICTED
+    ):
+        return False
+    kind = (
+        Integration.objects.filter(
+            workspace_id=document.workspace_id,
+            id=action.target_id,
+            state=Integration.State.ACTIVE,
+        )
+        .values_list("kind", flat=True)
+        .first()
+    )
+    if kind is None:
+        return False
+    queued = deliveries.queue_delivery(
+        workspace_id=document.workspace_id,
+        document_id=document.id,
+        kind=kind,
+        integration_id=action.target_id,
+        origin=origin,
+        started_by=starter,
+        rule_id=rule.id,
+        rule_name=rule.name,
+    )
+    return queued is not None and queued.state == OutboundDelivery.State.WAITING
 
 
 def _make_private(document: Document, rule: Rule) -> bool:

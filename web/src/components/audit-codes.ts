@@ -64,6 +64,10 @@ export const WORKSPACE_CODES = [
   "document_restored",
   "document_purged",
   "retention_changed",
+  "integration_created",
+  "integration_changed",
+  "integration_deleted",
+  "integration_consent_given",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -182,6 +186,14 @@ function knownLabel(code: AuditCodeName): string {
       return t`Brief definitief verwijderd`;
     case "retention_changed":
       return t`Bewaren tot gewijzigd`;
+    case "integration_created":
+      return t`Koppeling toegevoegd`;
+    case "integration_changed":
+      return t`Koppeling gewijzigd`;
+    case "integration_deleted":
+      return t`Koppeling verwijderd`;
+    case "integration_consent_given":
+      return t`Toestemming voor koppeling gegeven`;
   }
 }
 
@@ -222,6 +234,8 @@ export function targetKindLabel(kind: string): string {
       return t`Werkruimte`;
     case "export":
       return t`Export`;
+    case "integration":
+      return t`Koppeling`;
     default:
       return kind;
   }

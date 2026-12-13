@@ -249,11 +249,16 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "post_grant_created",
         "post_grant_changed",
         "post_grant_ended",
+        # Koppelingen (export-integration slice 4): the id, the kind or the setting only.
+        "integration_created",
+        "integration_changed",
+        "integration_deleted",
+        "integration_consent_given",
     }
 
 
 NAMED_TARGET_KINDS = ["user", "person", "invitation", "device", "workspace"]
-ID_ONLY_TARGET_KINDS = ["label", "rule", "document", "export", "session"]
+ID_ONLY_TARGET_KINDS = ["label", "rule", "document", "export", "session", "integration"]
 
 
 def test_every_target_kind_is_decided() -> None:

@@ -8,7 +8,7 @@ from collections.abc import Sequence
 from dataclasses import replace
 from uuid import UUID
 
-from django.db.models import QuerySet
+from django.db.models import F, QuerySet
 
 from apps.documents.models import (
     Document,
@@ -17,10 +17,11 @@ from apps.documents.models import (
     DocumentSuggestion,
     Extraction,
 )
+from apps.integrations.models import Integration
 from apps.labels.models import Label
 from apps.people.models import Person
 from apps.rules.definition import to_spec
-from apps.rules.engine import MAKE_PRIVATE, DocumentFacts, RuleSpec
+from apps.rules.engine import MAKE_PRIVATE, SEND_TO, DocumentFacts, RuleSpec
 from apps.rules.models import Rule
 
 
@@ -124,9 +125,24 @@ def active_specs(workspace_id: UUID) -> list[RuleSpec]:
     return plannable(workspace_id, specs)
 
 
+def sending_integration_ids(workspace_id: UUID) -> set[UUID]:
+    """The integrations a `send_to` may name: active, with the consent in force for their
+    address (export-integration spec S 8.1)."""
+    return set(
+        Integration.objects.filter(
+            workspace_id=workspace_id,
+            state=Integration.State.ACTIVE,
+            address=F("consented_address"),
+        )
+        .exclude(address="")
+        .values_list("id", flat=True)
+    )
+
+
 def plannable(workspace_id: UUID, specs: list[RuleSpec]) -> list[RuleSpec]:
-    """`specs` without the actions whose label no longer exists or whose person no longer
-    exists or is archived, so the engine never plans them and no later rule builds on them.
+    """`specs` without the actions whose label no longer exists, whose person no longer
+    exists or is archived, or whose integration is gone, stopped or without consent, so
+    the engine never plans them and no later rule builds on them.
     """
     if not specs:
         return specs
@@ -137,6 +153,12 @@ def plannable(workspace_id: UUID, specs: list[RuleSpec]) -> list[RuleSpec]:
             "id", flat=True
         )
     )
+    sending = (
+        sending_integration_ids(workspace_id)
+        if any(action.type == SEND_TO for spec in specs for action in spec.actions)
+        else set()
+    )
+    targets = {"add_label": label_ids, SEND_TO: sending}
     return [
         replace(
             spec,
@@ -144,7 +166,7 @@ def plannable(workspace_id: UUID, specs: list[RuleSpec]) -> list[RuleSpec]:
                 action
                 for action in spec.actions
                 if action.type == MAKE_PRIVATE
-                or action.target_id in (label_ids if action.type == "add_label" else person_ids)
+                or action.target_id in targets.get(action.type, person_ids)
             ),
         )
         for spec in specs

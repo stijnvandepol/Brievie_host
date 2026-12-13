@@ -1,15 +1,18 @@
 """Background job: apply one rule to a workspace's existing documents (design 9.4)."""
 
 import logging
+from datetime import datetime
 from uuid import UUID
 
+from django.utils import timezone
 from procrastinate.contrib.django import app
 
 from apps.common.queueing import defer_once
 from apps.documents.models import LIVE, Document
+from apps.integrations import deliveries
 from apps.pipeline.jobs import QUEUE
 from apps.rules.definition import to_spec
-from apps.rules.engine import RuleSpec, evaluate
+from apps.rules.engine import SEND_TO, RuleSpec, evaluate
 from apps.rules.executor import execute
 from apps.rules.facts import facts_for, plannable
 from apps.rules.models import Rule, RuleRun
@@ -19,6 +22,10 @@ from apps.workspaces.models import Membership
 logger = logging.getLogger(__name__)
 
 BATCH_SIZE = 50
+# A batch queues its deliveries in its one transaction, each under an advisory lock that
+# lasts until the transaction ends (`deliveries.queue_delivery`): a rule that sends to
+# several integrations walks fewer letters per batch, so a batch holds at most this many.
+SEND_LOCKS_PER_BATCH = 50
 
 # The queue has one worker. Procrastinate 3 fetches the waiting job with the highest
 # priority first (`ORDER BY priority DESC, id ASC` in `procrastinate_fetch_job`), and
@@ -44,7 +51,12 @@ def apply_rule_to_existing(
 
 
 def defer_rule_run(
-    workspace_id: UUID, rule_id: UUID, *, user_id: UUID, after: UUID | None = None
+    workspace_id: UUID,
+    rule_id: UUID,
+    *,
+    user_id: UUID,
+    after: UUID | None = None,
+    at: datetime | None = None,
 ) -> bool:
     """Queue a run of the rule from the document after `after` (from the start when None),
     inside the caller's transaction, as the member `user_id` who started it (R7). False
@@ -52,6 +64,7 @@ def defer_rule_run(
 
     One waiting run per rule (the queueing lock covers waiting jobs only): a second click
     while the first waits is the same ask, and a running job can queue its next batch.
+    `at` starts it later (the throttle).
     """
     arguments = {
         "workspace_id": str(workspace_id),
@@ -62,8 +75,36 @@ def defer_rule_run(
         arguments["after"] = str(after)
     lock = f"rule-{rule_id}"
     return defer_once(
-        lock, lambda: apply_rule_to_existing.configure(queueing_lock=lock).defer(**arguments)
+        lock,
+        lambda: apply_rule_to_existing.configure(queueing_lock=lock, schedule_at=at).defer(
+            **arguments
+        ),
     )
+
+
+def sending_targets(spec: RuleSpec) -> frozenset[UUID]:
+    """The integrations the rule's `send_to` actions name."""
+    return frozenset(
+        action.target_id
+        for action in spec.actions
+        if action.type == SEND_TO and action.target_id is not None
+    )
+
+
+def batch_size(spec: RuleSpec) -> int:
+    """Letters per batch: `BATCH_SIZE`, fewer for a rule that sends to several integrations
+    (at most `SEND_LOCKS_PER_BATCH` deliveries queued in one transaction)."""
+    sends = len(sending_targets(spec))
+    if not sends:
+        return BATCH_SIZE
+    return max(1, min(BATCH_SIZE, SEND_LOCKS_PER_BATCH // sends))
+
+
+def throttled(workspace_id: UUID, spec: RuleSpec) -> bool:
+    """Whether a manual run of `spec` waits: an integration it sends to has
+    `deliveries.THROTTLE_AT` waiting deliveries (spec S 5.5). Every job that walks letters
+    for a manual run asks this before its batch (`tests/test_rules_throttle_callers.py`)."""
+    return deliveries.any_should_wait(workspace_id, sending_targets(spec))
 
 
 def apply_rule_batch(
@@ -85,13 +126,26 @@ def apply_rule_batch(
         spec = _active_spec(workspace_id, rule_id)
         if spec is None:
             return
+        if throttled(workspace_id, spec):
+            # A throttle, not a cap: this batch tries again later, from the same letter,
+            # so "send the whole archive" drains at the receiver's pace.
+            defer_rule_run(
+                workspace_id,
+                rule_id,
+                user_id=user_id,
+                after=after,
+                at=timezone.now() + deliveries.THROTTLE_WAIT,
+            )
+            logger.info("Rule run waits: an integration it sends to has a full queue")
+            return
+        size = batch_size(spec)
         # Letters only: no rule runs on an own document (archive spec S 6.2).
         documents = Document.objects.filter(
             LIVE, workspace_id=workspace_id, kind=Document.Kind.LETTER
         ).exclude(status=Document.Status.PROCESSING)
         if after is not None:
             documents = documents.filter(id__gt=after)
-        ids = list(documents.order_by("id").values_list("id", flat=True)[:BATCH_SIZE])
+        ids = list(documents.order_by("id").values_list("id", flat=True)[:size])
         if not ids:
             return
         locked = (
@@ -105,8 +159,9 @@ def apply_rule_batch(
                 document,
                 evaluate(facts_for(document), [spec]),
                 trigger=RuleRun.Trigger.MANUAL,
+                started_by=user_id,
             )
-        if len(ids) == BATCH_SIZE:
+        if len(ids) == size:
             # Refused when the rule was run again meanwhile: that run starts from the
             # beginning and covers the rest.
             defer_rule_run(workspace_id, rule_id, user_id=user_id, after=ids[-1])
