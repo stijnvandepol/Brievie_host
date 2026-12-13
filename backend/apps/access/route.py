@@ -10,6 +10,10 @@ Private is only for a source in the home network or a VPN on private addresses
 and for Tailscale's CGNAT range (`VPN_NETWORKS`) only on the install's VPN name (`@vpn`;
 security review of PR #142). Caddy marks every other source public itself; Django checks the
 peer again, so a Caddy that says private for an internet address still gets the closed way.
+
+Docker's own gateway is not home unless `BRIEVIE_TRUST_DOCKER_GATEWAY` (apps.access.gateways):
+where Docker hides the visitor, every visitor, also one from a forwarded port, shows that
+address. Caddy leaves it out of `@direct` and Django, with the same list from `entry`, too.
 """
 
 import ipaddress
@@ -18,6 +22,7 @@ from urllib.parse import urlsplit
 from django.conf import settings
 from django.http import HttpRequest
 
+from apps.access.gateways import contains, single_addresses
 from apps.common.net import from_caddy
 
 PRIVATE = "private"
@@ -64,6 +69,19 @@ def from_home_network(address: str) -> bool:
     return _in(address, HOME_NETWORKS)
 
 
+def from_docker_gateway(address: str) -> bool:
+    """Whether `address` is the gateway of one of the container's networks and the owner has
+    not said to trust it (`BRIEVIE_TRUST_DOCKER_GATEWAY`; then the list is empty)."""
+    return contains(settings.BRIEVIE_DOCKER_GATEWAYS, address)
+
+
+def is_docker_gateway(address: str) -> bool:
+    """Whether `address` is one of the gateways that `entry` read (not the fail-closed list
+    that stands for every address), and the owner has not said to trust it. The one that
+    explains to the owner why home devices look like they are outside."""
+    return contains(single_addresses(settings.BRIEVIE_DOCKER_GATEWAYS), address)
+
+
 def _normal_host(value: str) -> str:
     try:
         host = urlsplit(f"//{value.strip()}").hostname or ""
@@ -90,6 +108,8 @@ def is_public_route(request: HttpRequest) -> bool:
     if request.META.get("HTTP_X_BRIEVIE_ROUTE") != PRIVATE:
         return True
     peer = str(request.META.get("HTTP_X_BRIEVIE_PEER_IP", ""))
+    if from_docker_gateway(peer):
+        return True
     if from_home_network(peer):
         return False
     return not (_in(peer, VPN_NETWORKS) and _for_the_vpn_name(request))

@@ -17,6 +17,17 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 - **Een apparaat thuis met een publiek IPv6-adres krijgt de publieke route.** Gebruik in
   `BRIEVIE_HOSTNAME` het IPv4-adres of een naam die naar het IPv4-adres wijst.
 
+- **Docker Desktop, rootless Docker of een poort van de Docker-gateway: zet
+  `BRIEVIE_TRUST_DOCKER_GATEWAY` om thuis te koppelen.** Het adres van Docker zelf (de gateway
+  van het netwerk van de container, vaak `172.x.0.1`) telt niet meer als thuis. Waar Docker de
+  bezoeker verbergt (Docker Desktop, rootless Docker, de userland-proxy) lijkt elk apparaat
+  op dat adres, ook een apparaat dat via een doorgestuurde poort van internet komt. Zie je
+  op de pagina Van buiten bereikbaar de waarschuwing dat Brievie alleen het adres van Docker
+  ziet, en staat er op die computer geen enkele poort open naar internet, voeg dan
+  `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` toe onder `environment` in je compose-bestand. Op
+  gewoon Linux-Docker (een NAS, een server) verandert er niets: daar houdt Brievie het adres van
+  het apparaat.
+
 ### Beveiliging
 
 - **Thuis is alleen nog een adres uit je eigen netwerk of je VPN.** Tot nu toe telde elk verzoek

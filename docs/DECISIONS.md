@@ -4981,20 +4981,39 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   `settings.py`, with a check that refuses wide ranges (as E003 does for
   `BRIEVIE_TRUSTED_PROXIES`). A home network or VPN on public addresses (a public IPv6 prefix)
   gets the public route, which fails closed. Open for the owner.
-- **Not done, owner decision: Docker hiding the source.** Where Docker's userland proxy (IPv6 to
-  an IPv4-only container network, a connection from the host itself), Docker Desktop or rootless
-  Docker hands Caddy its gateway address (`172.x`) for every visitor, that address is home. The
-  security review of PR #142 suggests excluding the gateway (entry can read it from
-  `/proc/net/route`, like `BRIEVIE_LOCAL_ADDRESSES`). Measured against what it breaks:
-  - every home device on Docker Desktop and rootless Docker becomes public (no pairing, the web
-    only with `BRIEVIE_PUBLIC_WEB` and a second step), and so does a browser on the server
-    itself;
-  - CI: every `https://localhost` request in `routes-check.sh` (listeners, session) and the
-    setup and sign-in of the stack jobs come from the runner through the gateway; they would
-    have to come from a sibling container on the compose network instead.
-  The options are (a) exclude the gateway by default with an opt-in to count it as home
-  (entry.py, env/caddy, settings.py, ci.yml and routes-check.sh), or (b) keep it home and keep
-  the rule "never forward a port" (SELFHOST). This change does (b). On a normal Linux Docker
-  (a NAS, a server) a forwarded IPv4 port keeps the visitor's address, so the fix holds there.
+- **Docker's own gateway is not home unless the owner says so** (owner decision, option (a) of the
+  review of PR #142): `BRIEVIE_TRUST_DOCKER_GATEWAY`, default `false`, an api setting
+  (`env/api`) with a line in the compose file, `.env.example` and SELFHOST. Where Docker hides
+  the visitor (Docker Desktop, rootless Docker, the userland proxy for a connection from the host
+  itself, IPv6 to an IPv4-only network) every visitor shows the gateway of the container's
+  network, an address on the home list, so a visitor from a forwarded port would be home.
+  - `entry` reads the gateways once from `/proc/net/route` and `/proc/net/ipv6_route` (the
+    default gateway, the next hop of every route, and the first address of every network the
+    container is on, any range) and writes the same list as `BRIEVIE_DOCKER_GATEWAYS` for Caddy
+    and the api (`apps.access.gateways`, pure). Caddy leaves it out of `@direct` and `@vpn` in the
+    same `not remote_ip` as the trusted proxies (so the gateway falls to `@outside`: public); the
+    api rechecks the peer against the same list (`route.is_public_route`). Both ways, only the
+    gateway is excluded, never the rest of the home list.
+  - Trusted (`true`): `entry` writes a range that matches no home address (`127.0.0.1/32`) for
+    Caddy and an empty list for the api; the gateway is home exactly as before.
+  - Fail closed: if the route table cannot be read, the list is every address (`0.0.0.0/0 ::/0`),
+    so nothing is home, with one log line (an errno name, no address), until `/proc/net` can be
+    read or the owner trusts the gateway. That list is never called "the gateway" (the warning
+    below needs a real gateway).
+  - Default is a behaviour change for Docker Desktop and rootless Docker (CHANGELOG): pairing at
+    home needs the switch. On Linux Docker (a NAS, a server) a forwarded IPv4 port keeps the
+    visitor's address and nothing changes.
+  - Warning: `docker_gateway_only` (level warning, the page "Van buiten bereikbaar") while the
+    switch is off, a request came from a gateway, and no request came from any other real
+    address (`observed` kinds `docker_gateway_peer` and `other_peer`; a kind and a time, no
+    address, in the same cache as the other kinds, seven days). Because the web is closed on the
+    public route, the 403 page the gateway's visitor gets (HTML only, never the JSON) also names
+    the switch. Nothing new is logged.
+  - CI: the runner reaches `https://localhost` through the gateway, so the override's default,
+    the file the move jobs derive and the one-stack job trust it; one one-stack step turns it off
+    and asserts the public route (`routes-check.sh gateway`: Caddy and the api hold the same list,
+    pairing answers `pair_at_home`). No sibling container.
+  - Not done: a configurable `BRIEVIE_HOME_NETWORKS`, and a status line for the fail-closed case
+    (the one log line says it).
 - **No settings-page warning yet** for an `outside` request (the audit's suggestion): it needs a
   sentence in `web/`. A follow-up.

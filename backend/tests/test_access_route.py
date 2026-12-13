@@ -5,6 +5,7 @@ from django.http import HttpRequest
 from django.test import RequestFactory
 from pytest_django import Settings
 
+from apps.access.gateways import parse_ranges
 from apps.access.route import (
     HOME_NETWORKS,
     VPN_NETWORKS,
@@ -228,3 +229,52 @@ def test_peer_ip_behind_caddy_is_caddys_peer(settings: Settings) -> None:
 def test_peer_ip_without_caddy_is_the_remote_address(settings: Settings) -> None:
     settings.BRIEVIE_BEHIND_CADDY = False
     assert peer_ip(request_with(HTTP_X_BRIEVIE_PEER_IP="192.168.1.5")) == "172.18.0.5"
+
+
+# Docker's gateway (BRIEVIE_DOCKER_GATEWAYS, which entry derives and Caddy gets as well): home
+# by its address, but not home where Docker hides the visitor, unless the owner says so.
+GATEWAYS = parse_ranges("172.18.0.1/32 fd00::1/128")
+
+
+@pytest.mark.parametrize("peer", ["172.18.0.1", "::ffff:172.18.0.1", "fd00::1"])
+def test_private_from_docker_s_gateway_is_public(settings: Settings, peer: str) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_DOCKER_GATEWAYS = GATEWAYS
+    request = request_with(HTTP_X_BRIEVIE_ROUTE="private", HTTP_X_BRIEVIE_PEER_IP=peer)
+    assert is_public_route(request) is True
+
+
+@pytest.mark.parametrize("peer", ["172.18.0.2", "192.168.1.30", "10.0.0.7", "fd00::2"])
+def test_another_home_peer_stays_home_when_the_gateway_is_listed(
+    settings: Settings, peer: str
+) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_DOCKER_GATEWAYS = GATEWAYS
+    request = request_with(HTTP_X_BRIEVIE_ROUTE="private", HTTP_X_BRIEVIE_PEER_IP=peer)
+    assert is_public_route(request) is False
+
+
+def test_the_gateway_counts_as_home_when_the_list_is_empty(settings: Settings) -> None:
+    """`BRIEVIE_TRUST_DOCKER_GATEWAY=true`: the list is empty, the gateway is a home peer."""
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_DOCKER_GATEWAYS = ()
+    request = request_with(HTTP_X_BRIEVIE_ROUTE="private", HTTP_X_BRIEVIE_PEER_IP="172.18.0.1")
+    assert is_public_route(request) is False
+
+
+def test_a_gateway_on_the_vpn_range_is_public_too(settings: Settings) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_VPN_HOSTNAME = VPN_NAME
+    settings.BRIEVIE_DOCKER_GATEWAYS = parse_ranges("100.64.0.1/32")
+    request = request_with(
+        HTTP_X_BRIEVIE_ROUTE="private", HTTP_X_BRIEVIE_PEER_IP="100.64.0.1", HTTP_HOST=VPN_NAME
+    )
+    assert is_public_route(request) is True
+
+
+def test_when_the_gateways_could_not_be_read_nothing_is_home(settings: Settings) -> None:
+    settings.BRIEVIE_BEHIND_CADDY = True
+    settings.BRIEVIE_DOCKER_GATEWAYS = parse_ranges("0.0.0.0/0 ::/0")
+    for peer in ("192.168.1.30", "10.0.0.7", "fd00::2"):
+        request = request_with(HTTP_X_BRIEVIE_ROUTE="private", HTTP_X_BRIEVIE_PEER_IP=peer)
+        assert is_public_route(request) is True, peer

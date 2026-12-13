@@ -360,3 +360,28 @@ def test_volumes_list_fails_on_a_volume_that_lists_nothing(tmp_path: Path) -> No
     done = _volumes_list(tmp_path, names, empty="brievie_v3")
     assert done.returncode != 0
     assert "brievie_v3 listed nothing" in done.stderr
+
+
+# --- Docker's gateway is not home, except where a job says so ---------------------------
+
+
+def test_the_jobs_trust_the_gateway_and_one_step_proves_it_is_not_home_otherwise() -> None:
+    """The runner reaches https://localhost through Docker's gateway. The user's file leaves
+    the gateway out of home, so every CI form of it trusts the gateway (the override's default,
+    the file the move jobs derive), and one step of one-stack turns that off and asserts the
+    public route."""
+    override = (ROOT / "deploy" / "brievie" / "ci.override.yml").read_text()
+    assert "BRIEVIE_TRUST_DOCKER_GATEWAY: ${BRIEVIE_TRUST_DOCKER_GATEWAY:-true}" in override
+    moves = (ROOT / ".github" / "scripts" / "one-move-lib.sh").read_text()
+    assert 'BRIEVIE_TRUST_DOCKER_GATEWAY: "true"' in moves
+    stack = job("one-stack")
+    header = stack.split("steps:", 1)[0]
+    assert 'BRIEVIE_TRUST_DOCKER_GATEWAY: "true"' in header
+    step = stack[stack.index("- name: With BRIEVIE_TRUST_DOCKER_GATEWAY off") :].split(
+        "\n      - name:", 1
+    )[0]
+    assert 'BRIEVIE_TRUST_DOCKER_GATEWAY: "false"' in step
+    assert "routes-check.sh gateway" in step
+    routes = (ROOT / ".github" / "scripts" / "routes-check.sh").read_text()
+    assert "gateway) check_gateway ;;" in routes
+    assert "pair_at_home" in routes.split("check_gateway() {", 1)[1].split("\n}\n", 1)[0]

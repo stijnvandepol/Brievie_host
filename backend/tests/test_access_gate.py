@@ -489,3 +489,79 @@ def test_making_a_pairing_code_stays_closed_on_the_public_route_with_the_public_
     )
     assert response.status_code == 403
     assert response.json()["code"] == "pair_at_home"
+
+
+# --- Docker's gateway: not home, and the page says why ----------------------------------
+
+GATEWAY = {
+    "X-Brievie-Route": "public",
+    "X-Brievie-Via": "outside",
+    "X-Brievie-Peer-IP": "172.18.0.1",
+}
+OTHER = {**GATEWAY, "X-Brievie-Peer-IP": "203.0.113.9"}
+HINT = "BRIEVIE_TRUST_DOCKER_GATEWAY=true"
+
+
+@pytest.fixture
+def gateway_known(settings: Settings) -> None:
+    from apps.access.gateways import parse_ranges
+
+    settings.BRIEVIE_DOCKER_GATEWAYS = parse_ranges("172.18.0.1/32")
+
+
+@pytest.mark.usefixtures("gateway_known")
+def test_the_closed_page_names_the_switch_for_the_gateway_only() -> None:
+    page = Client().get("/instellingen", headers=GATEWAY).content.decode()
+    assert SENTENCE in page
+    assert HINT in page
+    other = Client().get("/instellingen", headers=OTHER).content.decode()
+    assert SENTENCE in other
+    assert HINT not in other
+
+
+@pytest.mark.usefixtures("gateway_known")
+def test_the_closed_page_says_it_in_english_too() -> None:
+    page = Client().get("/", headers={**GATEWAY, "Accept-Language": "en"}).content.decode()
+    assert "Brievie sees only the address of Docker itself" in page
+    assert HINT in page
+
+
+def test_the_page_is_unchanged_while_no_gateway_is_listed() -> None:
+    assert HINT not in Client().get("/instellingen", headers=GATEWAY).content.decode()
+
+
+@pytest.mark.usefixtures("gateway_known")
+def test_the_json_answers_are_unchanged_for_the_gateway() -> None:
+    assert_refused(
+        Client().post("/api/v1/auth/login", {}, content_type="application/json", headers=GATEWAY)
+    )
+
+
+@pytest.mark.usefixtures("fresh_notes", "gateway_known")
+def test_the_gateway_and_any_other_address_are_noted_apart() -> None:
+    from apps.access import observed
+
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert observed.last_seen("docker_gateway_peer") is not None
+    assert observed.last_seen("other_peer") is None
+    Client().get("/api/v1/health", headers=OTHER)
+    assert observed.last_seen("other_peer") is not None
+
+
+@pytest.mark.usefixtures("fresh_notes", "gateway_known")
+@pytest.mark.parametrize("peer", ["", "127.0.0.1", "::1", "not an address"])
+def test_a_missing_or_loopback_peer_is_no_other_address(peer: str) -> None:
+    from apps.access import observed
+
+    Client().get("/api/v1/health", headers={**GATEWAY, "X-Brievie-Peer-IP": peer})
+    assert observed.last_seen("other_peer") is None
+    assert observed.last_seen("docker_gateway_peer") is None
+
+
+@pytest.mark.usefixtures("fresh_notes", "gateway_known")
+def test_a_process_inside_through_the_proxy_way_is_noted_as_neither() -> None:
+    from apps.access import observed
+
+    Client().get("/api/v1/health", headers={**GATEWAY, "X-Brievie-Via": "proxy"})
+    assert observed.last_seen("docker_gateway_peer") is None
+    assert observed.last_seen("other_peer") is None

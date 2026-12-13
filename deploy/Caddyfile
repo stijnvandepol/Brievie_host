@@ -138,9 +138,13 @@
 	# Home: RFC 1918, IPv4 link-local, IPv6 unique local and link-local (Tailscale's IPv6
 	# too), and not your trusted proxy. Written out (not private_ranges) and equal to
 	# apps.access.route.HOME_NETWORKS, which checks the peer again. Loopback is not home.
+	# And not Docker's own gateway (BRIEVIE_DOCKER_GATEWAYS, which entry derives from the
+	# container's routes, the same list the api gets): where Docker hides the visitor every
+	# visitor shows it, also one from a forwarded port. The owner can say it is home
+	# (BRIEVIE_TRUST_DOCKER_GATEWAY); entry then writes a range that matches no home address.
 	@direct {
 		remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10
-		not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
+		not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32} {$BRIEVIE_DOCKER_GATEWAYS:127.0.0.1/32}
 	}
 	# Tailscale's IPv4 range is also the CGNAT range of ISPs: home only for the server's own
 	# VPN name (entry derives the match from BRIEVIE_VPN_HOSTNAME; a name that resolves
@@ -148,7 +152,7 @@
 	@vpn {
 		remote_ip 100.64.0.0/10
 		host {$BRIEVIE_VPN_HOST_MATCH:vpn-hostname-not-set.invalid}
-		not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
+		not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32} {$BRIEVIE_DOCKER_GATEWAYS:127.0.0.1/32}
 	}
 	# A process on this machine's side: loopback and, in the two-container form, the
 	# container's own addresses (entry writes them). Any of them can be the source a process

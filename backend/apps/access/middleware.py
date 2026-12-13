@@ -20,6 +20,7 @@ when it passed the second step, and a password sign-in there needs one
 (`apps.accounts.signin`).
 """
 
+import ipaddress
 from collections.abc import Callable, Iterable
 from urllib.parse import urlsplit
 
@@ -34,7 +35,7 @@ from ninja.constants import NOT_SET
 from ninja.operation import Operation, PathView
 
 from apps.access import observed
-from apps.access.route import is_public_route, peer_ip, via
+from apps.access.route import is_docker_gateway, is_public_route, peer_ip, via
 from apps.common.errors import error_response
 from apps.common.net import client_ip
 from apps.devices.auth import DeviceTokenAuth
@@ -138,10 +139,26 @@ def _sentence() -> str:
     return _("Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis of via VPN.")
 
 
-def _page() -> HttpResponse:
+def _gateway_sentence() -> str:
+    return _(
+        "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat "
+        "thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen "
+        "als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+    )
+
+
+def _from_gateway(request: HttpRequest) -> bool:
+    """Whether Caddy says the request came from Docker's gateway (not home: see
+    `apps.access.gateways`). The page then says why, since it cannot be told apart."""
+    return via(request) == "outside" and is_docker_gateway(peer_ip(request))
+
+
+def _page(*, gateway: bool = False) -> HttpResponse:
     language = translation.get_language()
     title = escape(_("Alleen de app"))
     body = escape(_sentence())
+    if gateway:
+        body += f"</p><p>{escape(_gateway_sentence())}"
     html = (
         f'<!doctype html><html lang="{escape(language)}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
@@ -180,9 +197,17 @@ class PublicRouteGate:
             elif is_api:
                 response = error_response(403, CODE, _sentence())
             else:
-                response = _page()
+                response = _page(gateway=_from_gateway(request))
         response["Cache-Control"] = "no-store"
         return response
+
+
+def _is_real_peer(address: str) -> bool:
+    """A peer address that is not empty, not malformed and not loopback."""
+    try:
+        return not ipaddress.ip_address(address).is_loopback
+    except ValueError:
+        return False
 
 
 def observe(request: HttpRequest) -> None:
@@ -195,6 +220,14 @@ def observe(request: HttpRequest) -> None:
     if way == "proxy" and client_ip(request) == peer_ip(request):
         # From a trusted proxy without a forwarded client: Docker's own gateway, likely.
         observed.note("proxy_without_forwarding")
+    if way in ("home", "outside"):
+        # What the visitor's address is: Docker's gateway (the visitor is hidden), or a real
+        # address of its own. Never stored beyond a time per kind (apps.access.observed).
+        source = peer_ip(request)
+        if is_docker_gateway(source):
+            observed.note("docker_gateway_peer")
+        elif _is_real_peer(source):
+            observed.note("other_peer")
     public_name = settings.BRIEVIE_PUBLIC_HOSTNAME.lower().rstrip(".")
     if way in ("proxy", "cloudflare") and public_name:
         # The proxy did not pass the original Host on (CSRF then fails for the web).

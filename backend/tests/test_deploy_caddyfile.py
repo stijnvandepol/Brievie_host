@@ -269,13 +269,18 @@ def test_a_proxys_header_from_an_untrusted_source_is_public(header: str) -> None
     assert home.index("vars @direct {") < home.index(f"vars @proxied_{match.group(1)} {{")
 
 
+# What `@direct` and `@vpn` leave out: your trusted proxy and Docker's gateway (one `not`, so
+# Caddy adapts it to one list).
+NOT_HOME = ["{$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}", "{$BRIEVIE_DOCKER_GATEWAYS:127.0.0.1/32}"]
+
+
 def home_ranges() -> list[str]:
     """The source ranges of `@direct`: the only ones that are ever the private route."""
     direct = block("\t@direct {")
     lines = [line.split() for line in code(direct).splitlines() if line.strip()]
     assert lines == [
         ["remote_ip", *lines[0][1:]],
-        ["not", "remote_ip", "{$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}"],
+        ["not", "remote_ip", *NOT_HOME],
     ], lines
     return lines[0][1:]
 
@@ -314,6 +319,16 @@ def test_the_private_route_is_only_for_home_and_vpn_source_addresses() -> None:
     assert code(CADDYFILE).count("brievie_route private") == 2
 
 
+def test_docker_gateways_are_never_home_unless_the_owner_says_so() -> None:
+    """Both home matchers leave out BRIEVIE_DOCKER_GATEWAYS, which entry derives (and gives
+    the api too): the gateways of the container's networks, or a range that matches no home
+    address while the owner trusts the gateway (BRIEVIE_TRUST_DOCKER_GATEWAY)."""
+    for matcher in ("\t@direct {", "\t@vpn {"):
+        assert " ".join(["not remote_ip", *NOT_HOME]) in block(matcher), matcher
+    # A source that is not home falls to `@outside`: public.
+    assert code(CADDYFILE).count("BRIEVIE_DOCKER_GATEWAYS") == 2
+
+
 def test_tailscales_cgnat_range_is_home_only_for_the_vpn_name() -> None:
     """Security review of PR #142: 100.64.0.0/10 is also the CGNAT range of ISPs. It is home
     only for a request to BRIEVIE_VPN_HOSTNAME (entry derives the match; a name that resolves
@@ -324,7 +339,7 @@ def test_tailscales_cgnat_range_is_home_only_for_the_vpn_name() -> None:
     assert vpn == [
         ["remote_ip", *(str(network) for network in VPN_NETWORKS)],
         ["host", "{$BRIEVIE_VPN_HOST_MATCH:vpn-hostname-not-set.invalid}"],
-        ["not", "remote_ip", "{$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}"],
+        ["not", "remote_ip", *NOT_HOME],
     ], vpn
     variables = block("vars @vpn {")
     assert "brievie_route private" in variables

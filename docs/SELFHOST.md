@@ -1336,8 +1336,16 @@ loopback (`127.0.0.1`, `::1`) is not home either. Two consequences:
 - Brievie sees the address Docker hands it. Where Docker hides the visitor behind its own
   network's gateway (Docker Desktop, rootless Docker, Docker's userland proxy, for example for
   IPv6 when the container network has no IPv6), every visitor looks like that gateway, a
-  `172.x` address, and so like home. That is the reason the rule above stays: never forward a
-  port to Brievie.
+  `172.x` address, and a visitor from a forwarded port would look like a device at home. So
+  **Docker's own gateway does not count as home** (`BRIEVIE_TRUST_DOCKER_GATEWAY`, default
+  `false`): it gets the public route. On Linux Docker (a NAS, a server) a visitor on your network
+  keeps their own address and nothing changes. On Docker Desktop and rootless Docker every
+  device looks like the gateway, so pairing at home fails and the page "Van buiten bereikbaar"
+  warns that Brievie sees only the address of Docker itself. If **no port of this machine is
+  forwarded from the internet** (no router port-forward, no tunnel that connects to this
+  machine's own ports), add `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` of your
+  compose file; the gateway then counts as home, as it did in 0.7.0. Never do that while a
+  port is forwarded: every visitor from the internet would be home.
 
 Whatever you use forwards to Caddy's normal **https port** (`BRIEVIE_HTTPS_PORT`). There is no
 other listener. Through the public name **only the app works** by default: the web
@@ -1570,6 +1578,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_TRUSTED_PROXIES` | the address(es) your own tunnel or reverse proxy connects from, CIDR, space separated | empty (none) | | | `192.168.1.20/32` | `192.168.1.5/32` |
 | `BRIEVIE_TRUSTED_PROXIES_WIDE` | allow a trusted range wider than a /24 or /64 (never everything) | `false` | | | | |
 | `BRIEVIE_PUBLIC_WEB` | web interface and web sign-in on the public address (sign-in there needs two-step verification) | `false` | | | `false` | `false` |
+| `BRIEVIE_TRUST_DOCKER_GATEWAY` | count Docker's own gateway address as home (Docker Desktop, rootless Docker); only when no port is forwarded from the internet | `false` | `true` | | | |
 | `BRIEVIE_HSTS_SECONDS` | HSTS for the home and VPN names; keep 0 with the private CA | `0` | | | | |
 | `BRIEVIE_MAX_BODY_BYTES` | largest request body | `2621440` | | | | |
 | `BRIEVIE_MAX_UPLOAD_BYTES` | largest scan upload; at most 100 MB behind Cloudflare | `33554432` | | | | |
