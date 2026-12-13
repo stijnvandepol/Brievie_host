@@ -115,6 +115,7 @@ const given: Grant = {
   origin: "person",
   suspended: false,
   last_opened_at: "2026-12-03T10:00:00Z",
+  preset: "",
 };
 const received: Grant = {
   ...given,
@@ -188,6 +189,13 @@ describe("Toegang tot je post", () => {
     await vi.waitFor(() => expect(ended).toEqual([given.id]));
   });
 
+  it("a substitute is marked Vervanger", async () => {
+    server.use(...grantHandlers([{ ...given, level: "handle", preset: "substitute" }]));
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    expect(within(block).getByText("Vervanger")).toBeInTheDocument();
+  });
+
   it("a paused grant says Gepauzeerd na herstel", async () => {
     server.use(...grantHandlers([{ ...given, suspended: true }]));
     renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
@@ -231,16 +239,71 @@ describe("Toegang tot je post", () => {
     expect(
       await within(dialog).findByText("Anne kan je post dan langer bekijken. Klopt dat?"),
     ).toBeInTheDocument();
+    // Review M10: the confirmation says how many letters that is.
+    expect(
+      within(dialog).getByText("Anne ziet dan 3 brieven op jouw naam, geen privépost."),
+    ).toBeInTheDocument();
     await u.click(within(dialog).getByRole("button", { name: "Bevestigen" }));
     await vi.waitFor(() => expect(bodies).toHaveLength(2));
     const end = "2027-02-01T22:59:59.000Z";
-    expect(bodies[0]).toEqual({ level: "", ends_at: end, confirmed: false, preview_token: "" });
+    expect(bodies[0]).toEqual({
+      level: "",
+      ends_at: end,
+      no_end: false,
+      confirmed: false,
+      preview_token: "",
+    });
     expect(bodies[1]).toEqual({
       level: "",
       ends_at: end,
+      no_end: false,
       confirmed: true,
       preview_token: "token-1",
     });
+  });
+
+  it("an emptied end date is sent as no_end, never as a null that keeps the end", async () => {
+    const bodies: Record<string, unknown>[] = [];
+    server.use(
+      http.patch(`${base}/post-grants/:grantId`, async ({ request }) => {
+        bodies.push((await request.json()) as Record<string, unknown>);
+        return HttpResponse.json(
+          { code: "confirmation_required", message: "Bevestig eerst." },
+          { status: 409 },
+        );
+      }),
+      http.post(`${base}/post-grants/preview`, () =>
+        HttpResponse.json({
+          categories: [],
+          letter_count: 1,
+          private_count: 0,
+          preview_token: "token-1",
+        }),
+      ),
+      ...grantHandlers([given]),
+    );
+    const u = userEvent.setup();
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    await u.click(within(block).getByRole("button", { name: "Wijzigen" }));
+    const dialog = await screen.findByRole("dialog", { name: "Toegang van Anne wijzigen" });
+    fireEvent.change(within(dialog).getByLabelText("Tot en met"), { target: { value: "" } });
+    await u.click(within(dialog).getByRole("button", { name: "Opslaan" }));
+    await vi.waitFor(() => expect(bodies).toHaveLength(1));
+    expect(bodies[0]).toMatchObject({ ends_at: null, no_end: true });
+    expect(
+      await within(dialog).findByText("Anne ziet dan 1 brief op jouw naam, geen privépost."),
+    ).toBeInTheDocument();
+  });
+
+  it("Iemand toegang geven is there before any access was given", async () => {
+    server.use(...grantHandlers([]));
+    renderApp(`/w/${workspace.id}/wie-ziet-mijn-post`);
+    const block = await screen.findByRole("region", { name: "Toegang die jij gaf" });
+    expect(
+      within(block).getByText("Je hebt nog niemand toegang tot je post gegeven."),
+    ).toBeInTheDocument();
+    expect(within(block).getByRole("button", { name: "Iemand toegang geven" })).toBeInTheDocument();
   });
 
   it("a failed persons query says so instead of hiding the access given", async () => {

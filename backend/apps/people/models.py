@@ -212,6 +212,10 @@ class PostGrant(WorkspaceModel):
     class SuspendedReason(models.TextChoices):
         RESTORE = "restore", _("Back-up teruggezet")
 
+    class Preset(models.TextChoices):
+        # A colleague during a holiday (B5): an end date is required, at most 90 days.
+        SUBSTITUTE = "substitute", _("Vervanger")
+
     person = models.ForeignKey(Person, on_delete=models.CASCADE, related_name="post_grants")
     grantee = models.ForeignKey(
         settings.AUTH_USER_MODEL, on_delete=models.CASCADE, related_name="+"
@@ -242,6 +246,10 @@ class PostGrant(WorkspaceModel):
     # grant (review of PR #126, I1). One moment, never which letter; written only by
     # `post_grants.note_opening`, never erased by "Markeer als ongelezen".
     last_opened_through_at = models.DateTimeField(null=True, blank=True)
+    # The dialog's preset (plan Task 14): "" or `substitute` ("Vervanger"), whose end is
+    # capped (`post_grants`). Set at giving, never changed. Also a database default ''
+    # (migration 0010) for raw inserts.
+    preset = models.CharField(max_length=20, choices=Preset.choices, blank=True, default="")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

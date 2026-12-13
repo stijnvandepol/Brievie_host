@@ -995,6 +995,27 @@ def reopen_document(*, workspace: Workspace, user: User, document_id: UUID) -> D
         if document is None:
             raise ApiError(404, "document_not_found", _("We kunnen dit document niet vinden."))
         visibility.require_editable(document)
+        # Through a grant, a review back must not give the scanner sight of the person's
+        # letter that is not theirs (review of PR #128, I2): the scanner arm would outlive
+        # the grant's end.
+        scanner = document.scanned_by_id
+        if (
+            scanner is not None
+            and visibility.only_through_grant(document)
+            and not visibility.owns_without_scanning(document.id, scanner)
+        ):
+            # Say why (re-review of PR #128, minor 2): the code stays `grant_not_allowed`.
+            if scanner == user.id:
+                message = _(
+                    "Je hebt deze brief gescand met toegang van een ander. Opnieuw "
+                    "controleren laat je aan de persoon zelf."
+                )
+            else:
+                message = _(
+                    "Iemand anders heeft deze brief gescand en zou hem dan weer zien. Met "
+                    "toegang van een ander kan dat niet: laat dit aan de persoon zelf."
+                )
+            raise ApiError(403, "grant_not_allowed", message)
         if document.status != Document.Status.DONE or not document.confirmed_by_ai:
             raise ApiError(
                 409,
@@ -1086,6 +1107,8 @@ def dismiss_new_person_suggestion(
     """Say no to a proposed new person; the name is not proposed on this letter again."""
     with transaction.atomic():
         document = _lock_for_organising(workspace, document_id)
+        # Who the letter is for stays the person's (spec 2026-12-09 S 4.3).
+        visibility.require_not_through_grant(document)
         new_persons.dismiss(document, suggestion_id)
     return document
 
@@ -1095,6 +1118,9 @@ def dismiss_suggestion(*, workspace: Workspace, document_id: UUID, suggestion_id
     with transaction.atomic():
         document = _lock_for_organising(workspace, document_id)
         suggestion = _suggestion(document, suggestion_id)
+        if suggestion.person is not None:
+            # An addressee proposal said no to stays no: never through someone's grant.
+            visibility.require_not_through_grant(document)
         if suggestion.state == DocumentSuggestion.State.OPEN:
             suggestions.mark_dismissed(
                 document, suggestion.action, suggestions.target_id_of(suggestion)
@@ -1238,17 +1264,20 @@ def set_document_visibility(
                 )
                 if made == "made_private":
                     # An earlier share not sent again ends here: nobody stays a reader
-                    # silently (security review of PR #40). The scanner and the caller
-                    # keep the shares `make_private` gave them.
-                    keep = set(shared_user_ids) | {user.id}
-                    if document.scanned_by_id is not None:
-                        keep.add(document.scanned_by_id)
+                    # silently (security review of PR #40). Whoever `make_private` kept
+                    # (the scanner, the caller, the admins) keeps that share, as kept; a
+                    # helper it left out is never added back (re-review 3 of PR #128, I1).
+                    keep = set(shared_user_ids) | visibility.kept_share_ids(document)
                     members = set(
                         Membership.objects.filter(
                             workspace=workspace, user_id__in=keep
                         ).values_list("user_id", flat=True)
                     )
-                    visibility.set_shares(document, user_ids=keep & members, actor=actor)
+                    visibility.set_shares(
+                        document,
+                        user_ids=keep & members,
+                        actor=actor,
+                    )
             else:
                 visibility.set_shares(document, user_ids=shared_user_ids, actor=actor)
         else:

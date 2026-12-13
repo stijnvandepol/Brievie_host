@@ -79,6 +79,9 @@ VISIBILITY_POLICIES = (
 # a back-up that has the migration that made it, so a 0.7.0 back-up still restores.
 OWN_POST_IDS_FUNCTION = "brievie_own_post_ids"
 OWN_POST_IDS_MIGRATION = ("workspaces", "0011_visibility_grants")
+# "May edit" with a `handle` grant (plan Task 12): without it nobody could edit a letter.
+HANDLE_POST_IDS_FUNCTION = "brievie_handle_post_ids"
+HANDLE_POST_IDS_MIGRATION = ("workspaces", "0012_handle_post_ids")
 POST_GRANT_TABLE = "people_postgrant"
 POST_GRANT_MIGRATION = ("people", "0007_postgrant")
 POST_GRANT_POLICIES = (
@@ -115,7 +118,15 @@ def privacy_problems(conn: psycopg.Connection[tuple[object, ...]]) -> list[str]:
     own_post_ids = not _applied(conn, *OWN_POST_IDS_MIGRATION) or _has_function(
         conn, OWN_POST_IDS_FUNCTION
     )
-    if functions is None or functions[0] != len(VISIBILITY_FUNCTIONS) or not own_post_ids:
+    handle_post_ids = not _applied(conn, *HANDLE_POST_IDS_MIGRATION) or _has_function(
+        conn, HANDLE_POST_IDS_FUNCTION
+    )
+    if (
+        functions is None
+        or functions[0] != len(VISIBILITY_FUNCTIONS)
+        or not own_post_ids
+        or not handle_post_ids
+    ):
         problems.append(_("De database mist de functies voor wie welke post ziet."))
     children = [
         str(row[0]).strip('"')

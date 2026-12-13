@@ -567,7 +567,15 @@ class DocumentLabel(WorkspaceModel):
 class DocumentEvent(WorkspaceModel):
     """One change in a document's history. Names are copied so they outlive a delete."""
 
-    same_workspace_fields = ("document", "person", "label", "rule", "undoes", "related_document")
+    same_workspace_fields = (
+        "document",
+        "person",
+        "label",
+        "rule",
+        "undoes",
+        "related_document",
+        "on_behalf_of",
+    )
 
     class Kind(models.TextChoices):
         LABEL_ADDED = "label_added"
@@ -667,6 +675,14 @@ class DocumentEvent(WorkspaceModel):
     )
     # The day an event names (`task_waiting`: until when).
     on_date = models.DateField(null=True, blank=True)
+    # "Namens" (spec 2026-12-09 S 4.4): the person whose grant opened the letter to the
+    # actor when they made the change ("Anne namens Mama"). A mention only: the actor stays
+    # the member. Written only by `visibility.new_event`; the name is a copy, like
+    # `person_name`. Also a database default '' (migration 0037) for raw inserts.
+    on_behalf_of = models.ForeignKey(
+        "people.Person", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
+    )
+    on_behalf_of_name = models.TextField(blank=True, default="")
 
     class Meta:
         ordering: ClassVar[list[str]] = ["-created_at", "-id"]
@@ -685,6 +701,23 @@ class DocumentShare(WorkspaceModel):
     created_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+
+    class KeptAs(models.TextChoices):
+        """Why `make_private` made the share (re-review 2 of PR #128, I2): "" somebody chose
+        it ("Delen met"); `scanner` or `actor` the letter's scanner or the member whose
+        request made it private was kept as a reader; `admin` an admin reads it because a
+        helper was left out and nobody else could. Only a `scanner` or `actor` share is
+        taken away when a person who once helped its holder is named on the letter."""
+
+        # Internal values, never shown: the labels are the names.
+        CHOSEN = ""
+        SCANNER = "scanner"
+        ACTOR = "actor"
+        # Nobody else could read it once a helper was left out: the admins do.
+        ADMIN = "admin"
+
+    # Set once, when the share is made; never changed. A database default '' as well.
+    kept_as = models.CharField(max_length=20, choices=KeptAs.choices, blank=True, default="")
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
