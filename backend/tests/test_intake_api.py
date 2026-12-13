@@ -462,3 +462,51 @@ def test_a_real_upload_checks_with_no_transaction_and_commits_the_letter(
         row = c.fetchone()
     assert row is not None
     assert row[0] in (None, "")
+
+
+# --- rights before anything else (no 422/413 for who may not upload) ---
+
+
+def test_somebody_outside_the_workspace_with_broken_metadata_gets_404(
+    ws_a: Workspace, ws_b: Workspace
+) -> None:
+    r = _client(admin_of(ws_b)).post(
+        _url(ws_a.id),
+        {
+            "metadata": "geen json",
+            "file": SimpleUploadedFile("brief.pdf", make_pdf(["x"]), content_type="text/plain"),
+        },
+    )
+    assert r.status_code == 404
+    assert r.json()["code"] == "workspace_not_found"
+
+
+def test_a_viewer_with_broken_metadata_gets_403(ws_a: Workspace) -> None:
+    viewer = UserFactory.create()
+    Membership.objects.create(user=viewer, workspace=ws_a, role="viewer")
+    r = _client(viewer).post(
+        _url(ws_a.id),
+        {
+            "metadata": "geen json",
+            "file": SimpleUploadedFile("brief.pdf", make_pdf(["x"]), content_type="text/plain"),
+        },
+    )
+    assert r.status_code == 403
+    assert r.json()["code"] == "forbidden"
+
+
+def test_broken_metadata_from_a_member_counts_against_the_limit(
+    ws_a: Workspace, settings: Settings
+) -> None:
+    """The order of before the audit fix: rights, limits, then the metadata."""
+    settings.BRIEVIE_FILE_UPLOADS_PER_MEMBER = "1/10m"
+    client = _client(admin_of(ws_a))
+    first = client.post(
+        _url(ws_a.id),
+        {
+            "metadata": "geen json",
+            "file": SimpleUploadedFile("brief.pdf", make_pdf(["x"]), content_type="text/plain"),
+        },
+    )
+    assert first.status_code == 422
+    assert _send(client, ws_a.id, make_pdf(["Een brief"])).status_code == 429  # type: ignore[attr-defined]
