@@ -14,6 +14,7 @@ from procrastinate.contrib.django.models import ProcrastinateJob
 
 from apps.accounts.models import User
 from apps.audit.services import AuditActor
+from apps.common import crypto
 from apps.documents import visibility
 from apps.documents.models import Document, DocumentLabel, DocumentReader
 from apps.integrations import deliveries, paperless, paperless_api, settings_service
@@ -22,6 +23,7 @@ from apps.integrations.models import Integration, OutboundDelivery
 from apps.integrations.sending import DOCUMENT_PREFIX, TASK_PREFIX
 from apps.labels.models import Label
 from apps.workspaces.context import SYSTEM, workspace_context
+from apps.workspaces.keys import workspace_key
 from apps.workspaces.models import Membership
 from tests.documents_support import trashed
 from tests.integrations_support import delivery, make_integration
@@ -540,17 +542,6 @@ def test_a_copy_that_arrives_while_names_are_looked_up_is_not_imported_twice(
     assert delivery(world.workspace, queued.id).remote_id == "doc:88"
 
 
-def test_the_checksum_is_not_asked_again_once_the_letter_may_not_go(
-    world: Home, box: Integration, fake: FakePaperless
-) -> None:
-    document = described(world, letter(world.workspace, scanned_by=world.anne))
-    queued = queue(world, box, document)
-    fake.before["/api/tags/"] = lambda: make_private(world, document)
-    runs_skipped(world, queued, fake)
-    asked = [c for c in fake.calls if c.method == "GET" and c.path.endswith("/api/documents/")]
-    assert len(asked) == 1
-
-
 def test_the_token_is_opened_once_per_run(
     world: Home, box: Integration, fake: FakePaperless, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -580,3 +571,65 @@ def test_the_poll_locks_the_delivery_row_it_may_write(
     reads = [q["sql"] for q in queries if 'FROM "integrations_outbounddelivery"' in q["sql"]]
     assert reads
     assert all("FOR UPDATE" in sql for sql in reads)
+
+
+def reseal(world: Home, box: Integration) -> None:
+    """The same token sealed again (a re-save, or a rewrap): other bytes, same key."""
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        Integration.objects.filter(id=box.id).update(
+            sealed_secret=crypto.seal(
+                workspace_key(world.workspace.id),
+                TOKEN.encode(),
+                aad=settings_service.secret_aad(box.kind, world.workspace.id, box.id, box.address),
+            )
+        )
+
+
+def test_a_key_sealed_again_mid_call_is_tried_again_not_skipped(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    queued = queue(world, box, described(world, letter(world.workspace)))
+    fake.before["/api/tags/"] = lambda: reseal(world, box)
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "waiting"
+    row = delivery(world.workspace, queued.id)
+    assert (row.state, row.failure_code) == ("waiting", "key_changed")
+    assert row.next_attempt_at is not None
+    assert fake.posted() == []
+    # The next attempt opens the key as it is now and sends.
+    fake.before.clear()
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        OutboundDelivery.objects.filter(id=queued.id).update(next_attempt_at=None)
+    assert run_delivery(world.workspace.id, queued.id, senders=senders(fake)) == "sent"
+    assert len(fake.posted()) == 1
+
+
+def test_a_key_sealed_again_does_not_hide_a_letter_that_may_not_go(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    document = described(world, letter(world.workspace, scanned_by=world.anne))
+    queued = queue(world, box, document)
+
+    def both() -> None:
+        reseal(world, box)
+        make_private(world, document)
+
+    fake.before["/api/tags/"] = both
+    runs_skipped(world, queued, fake)
+
+
+def test_the_last_wall_stands_right_before_the_post(
+    world: Home, box: Integration, fake: FakePaperless
+) -> None:
+    """A letter made private while the checksum is asked the second time never leaves."""
+    document = described(world, letter(world.workspace, scanned_by=world.anne))
+    queued = queue(world, box, document)
+    asked: list[int] = []
+
+    def second_ask() -> None:
+        asked.append(1)
+        if len(asked) == 2:
+            make_private(world, document)
+
+    fake.before["/api/documents/"] = second_ask
+    runs_skipped(world, queued, fake)
+    assert len(asked) == 2

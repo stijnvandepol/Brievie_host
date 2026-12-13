@@ -5279,13 +5279,15 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
   - M5: `recheck` also compares `plain_http`, `ca_pem` and the key that opens now with the
     ones the attempt prepared; a change skips it (`no_longer_allowed`). The call itself can
     still race a change (seconds), as for the address.
-- **Second review of PR #131, minors.** The checksum is asked twice: first (no name is made for a
-  copy Paperless holds), and again right after the last `recheck`, before the hand-over, so a copy
-  that arrived meanwhile is this delivery's document and nothing is posted twice. The first ask
-  still sends the letter's SHA-256 (a hash only, to a server that already holds the same file)
-  before the last wall; accepted. `_poll_target` reads the delivery under `FOR UPDATE`. The token
-  is opened once per run, in `prepare`; `recheck` compares the stored ciphertext
-  (`Prepared.sealed_secret`) instead of opening it again, so a re-saved key (new nonce) also
-  skips the attempt in flight. `skip_waiting` stays what it is (an integration's removal): a
-  waiting row of a switched-off account is not skipped at deactivation but by its own job
-  (`prepare`, no send), at the latest after the longest retry delay (12 h).
+- **Second review of PR #131, minors.** The checksum is asked twice: first (no name is made for
+  a copy Paperless holds), and again after the names, so a copy that arrived meanwhile is this
+  delivery's document and nothing is posted twice. The last `recheck` stands right before the
+  post, after that second ask. The first ask sends the letter's SHA-256 (a hash, to a server
+  that already holds the file) before any wall; accepted. `_poll_target` reads the delivery
+  under `FOR UPDATE`. The token is opened once per run, in `prepare`; `recheck` compares the
+  stored ciphertext (`Prepared.sealed_secret`). A key sealed again meanwhile (a re-save, a
+  rewrap, a restore) is not a refusal: `recheck` answers `key_changed` (healable) when nothing
+  else stops the letter, the attempt is retried and `prepare` opens the key as it is now; a
+  letter that may not go still skips. `skip_waiting` stays an integration's removal: a waiting
+  row of a switched-off account is skipped by its own job (`prepare`, no send), at the latest
+  after the longest retry delay (12 h).

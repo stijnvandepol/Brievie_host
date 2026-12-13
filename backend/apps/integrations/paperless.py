@@ -270,22 +270,22 @@ def send(
             continue
         found = paperless_api.find_or_create(client, kind, name, may_create=may_create)
         if found.code == paperless_api.STOPPED:
-            return Outcome(deliveries.recheck(prepared) or NO_LONGER_ALLOWED, skipped=True)
+            return _stopped(deliveries.recheck(prepared) or NO_LONGER_ALLOWED)
         if found.code:
             return Outcome(found.code)
         if kind != paperless_api.TAGS:
             names[kind] = found.id
         elif found.id is not None and found.id not in tags:
             tags.append(found.id)
-    # The last wall, right before the letter leaves (N7).
-    code = deliveries.recheck(prepared)
-    if code:
-        return Outcome(code, skipped=True)
-    # Asked again after the last wall: a copy that arrived while the names were looked up
-    # (another delivery, or a person) is this delivery's too, never a second import.
+    # Asked again after the names: a copy that arrived meanwhile (another delivery, or a
+    # person) is this delivery's too, never a second import.
     held = _held(client, checksum)
     if held is not None:
         return held
+    # The last wall, right before the letter leaves (N7): nothing between it and the post.
+    code = deliveries.recheck(prepared)
+    if code:
+        return _stopped(code)
     task = paperless_api.post_document(
         client,
         paperless_api.Letter(
@@ -303,6 +303,12 @@ def send(
     if isinstance(task, paperless_api.Found):
         return Outcome(task.code or paperless_api.UNEXPECTED)
     return Outcome(remote_id=f"{TASK_PREFIX}{task}")
+
+
+def _stopped(code: str) -> Outcome:
+    """The outcome of a recheck that said no: a skip, except a key sealed again meanwhile,
+    which is tried again (the next attempt opens the key as it is now)."""
+    return Outcome(code, skipped=code != deliveries.KEY_CHANGED)
 
 
 def _held(client: paperless_api.Client, checksum: str) -> Outcome | None:
