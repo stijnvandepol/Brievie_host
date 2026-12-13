@@ -92,6 +92,9 @@ class AuditCode(models.TextChoices):
     # Every open grant pauses when a back-up is restored (B13); written afterwards by the
     # bookkeeping job, as the system (the restore step itself runs before any service).
     POST_GRANT_SUSPENDED = "post_grant_suspended", _("Toegang tot post gepauzeerd")
+    # A member's own "Naar Paperless": the letter by its id, the kind of the integration
+    # only (a rule's sends are in the letter's history, not one row each).
+    DOCUMENT_SENT = "document_sent", _("Brief verstuurd naar een koppeling")
 
 
 class ActorKind(models.TextChoices):
@@ -232,4 +235,6 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.INTEGRATION_CONSENT_GIVEN: frozenset({"kind"}),
     # reason: restore.
     AuditCode.POST_GRANT_SUSPENDED: frozenset({"member", "reason"}),
+    # integration_kind: paperless.
+    AuditCode.DOCUMENT_SENT: frozenset({"integration_kind"}),
 }

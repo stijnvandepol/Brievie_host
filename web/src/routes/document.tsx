@@ -18,6 +18,7 @@ import { refreshAfterTrash, trashDocument } from "../api/trash";
 import { ActionCard } from "../components/action-card";
 import { ConfirmAction, ConfirmDialog } from "../components/confirm-dialog";
 import { DocumentAccess } from "../components/document-access";
+import { DocumentDeliveries } from "../components/document-deliveries";
 import { DocumentDetails, isRetained } from "../components/document-details-form";
 import { DocumentHistory } from "../components/document-history";
 import {
@@ -533,6 +534,11 @@ function DocumentView({
           />
         ) : null}
         <DocumentAccess workspaceId={workspaceId} documentId={document.id} />
+        <DocumentDeliveries
+          workspaceId={workspaceId}
+          documentId={document.id}
+          isPrivate={restricted}
+        />
         <DocumentHistory workspaceId={workspaceId} documentId={document.id} canEdit={canEdit} />
         <details className="panel letter-text">
           <summary>{own ? t`Tekst van het document` : t`Tekst van de brief`}</summary>

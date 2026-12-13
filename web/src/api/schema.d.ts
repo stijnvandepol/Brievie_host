@@ -1194,6 +1194,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Document Deliveries
+         * @description Where the letter was sent (newest first, at most 50: state, kind, when, the integration's name; a link to the Paperless document for administrators only), and where the caller may send it (`targets`). For every reader of the letter; 404 `document_not_found` otherwise. Web session only (a device token answers 401); on the public route only a session that passed the second step.
+         */
+        get: operations["listDocumentDeliveries"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/documents/{document_id}/details": {
         parameters: {
             query?: never;
@@ -1440,6 +1460,26 @@ export interface paths {
         put?: never;
         /** Retry Document Processing */
         post: operations["retryDocumentProcessing"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Document
+         * @description Send one letter to a Paperless integration ("Naar Paperless"), as the caller: a member (not a reader with the role viewer) who reads the letter. Brievie's courier sends it; `listDocumentDeliveries` shows how it went. A private letter needs `private_confirmed` (409 `document_private_needs_confirm`). Errors: 404 `document_not_found`, `integration_not_found`; 403 `emergency_read_only`; 409 `document_not_ready`, `integration_paused`, `already_sent` (send `again` for "Opnieuw sturen"); 429 after 60 sends a minute by one caller. Web session only (a device token answers 401); on the public route only a session that passed the second step.
+         */
+        post: operations["sendDocument"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3343,6 +3383,50 @@ export interface components {
              */
             deadline?: string | null;
         };
+        /** DeliveryOut */
+        DeliveryOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Failure Code
+             * @default
+             */
+            failure_code: string;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * In Paperless
+             * @default false
+             */
+            in_paperless: boolean;
+            /**
+             * Integration Id
+             * Format: uuid
+             */
+            integration_id?: string | null;
+            /** Integration Name */
+            integration_name: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Link
+             * @default
+             */
+            link: string;
+            /** State */
+            state: string;
+        };
         /** DepartmentMemberIn */
         DepartmentMemberIn: {
             /**
@@ -3403,6 +3487,13 @@ export interface components {
         DocumentAccessOut: {
             /** Viewers */
             viewers: components["schemas"]["DocumentViewerOut"][];
+        };
+        /** DocumentDeliveriesOut */
+        DocumentDeliveriesOut: {
+            /** Deliveries */
+            deliveries: components["schemas"]["DeliveryOut"][];
+            /** Targets */
+            targets: components["schemas"]["SendTargetOut"][];
         };
         /**
          * DocumentDetailsIn
@@ -4445,6 +4536,11 @@ export interface components {
              * @default false
              */
             plain_http: boolean;
+            /**
+             * Token
+             * @default
+             */
+            token: string;
         };
         /** IntegrationOut */
         IntegrationOut: {
@@ -4559,6 +4655,8 @@ export interface components {
             name?: string | null;
             /** Plain Http */
             plain_http?: boolean | null;
+            /** Token */
+            token?: string | null;
         };
         /** InvitationIn */
         InvitationIn: {
@@ -6124,6 +6222,36 @@ export interface components {
             route: string;
             /** Secure */
             secure: boolean;
+        };
+        /** SendDocumentIn */
+        SendDocumentIn: {
+            /**
+             * Again
+             * @default false
+             */
+            again: boolean;
+            /**
+             * Integration Id
+             * Format: uuid
+             */
+            integration_id: string;
+            /**
+             * Private Confirmed
+             * @default false
+             */
+            private_confirmed: boolean;
+        };
+        /** SendTargetOut */
+        SendTargetOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
         };
         /** ServerAddressesOut */
         ServerAddressesOut: {
@@ -11348,6 +11476,56 @@ export interface operations {
             };
         };
     };
+    listDocumentDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDeliveriesOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     updateDocumentDetails: {
         parameters: {
             query?: never;
@@ -12204,6 +12382,114 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    sendDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendDocumentIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

@@ -8,7 +8,7 @@ from procrastinate import JobContext
 from procrastinate.contrib.django import app
 from procrastinate.jobs import Status
 
-from apps.integrations import webhook
+from apps.integrations import paperless, webhook
 from apps.integrations.deliveries import (
     SECRET_MISSING,
     CheckTarget,
@@ -34,7 +34,9 @@ def deliver(*, workspace_id: str, delivery_id: str) -> None:
 
 
 def _checker(target: CheckTarget) -> str:
-    """One kind's test call (Paperless's `GET /api/` comes with slice 5)."""
+    """One kind's test call: a signed `test` event, or one authenticated read of Paperless."""
+    if target.kind == Integration.Kind.PAPERLESS:
+        return paperless.check_connection(target)
     if target.kind == Integration.Kind.WEBHOOK:
         # Never signed with an empty key (review of PR #129, N8), as `webhook.send`.
         if not target.secret:
@@ -47,6 +49,13 @@ def _checker(target: CheckTarget) -> str:
             ca_pem=target.ca_pem,
         )
     return "unsupported"
+
+
+@app.task(name="confirm_paperless", queue=QUEUE)
+def confirm_paperless(*, workspace_id: str, delivery_id: str, round_number: int) -> None:
+    """Which document a handed-over letter became in Paperless (30 s, 2 and 10 minutes after
+    the hand-over; `apps.integrations.paperless.confirm`). Ids only."""
+    paperless.confirm(UUID(workspace_id), UUID(delivery_id), round_number)
 
 
 @app.task(name="check_integration", queue=QUEUE)

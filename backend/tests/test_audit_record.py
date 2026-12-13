@@ -256,6 +256,8 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "integration_consent_given",
         # Every open grant pauses after a restore (spec 2026-12-09 B13, plan Task 15).
         "post_grant_suspended",
+        # A member's own "Naar Paperless" (slice 5): the letter by id, the kind only.
+        "document_sent",
     }
 
 

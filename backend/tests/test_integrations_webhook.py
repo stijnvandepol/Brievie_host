@@ -11,7 +11,7 @@ import pytest
 from django.test import override_settings
 
 from apps.common import outbound
-from apps.integrations import deliveries, webhook
+from apps.integrations import deliveries, paperless, webhook
 from apps.integrations.deliveries import Prepared
 from apps.integrations.models import Integration
 
@@ -164,5 +164,5 @@ def test_the_sender_needs_a_secret() -> None:
 
 def test_the_webhook_sender_is_registered_in_every_process() -> None:
     assert deliveries.SENDERS[Integration.Kind.WEBHOOK] is webhook.send
-    # Paperless joins with slice 5: until then it cannot be added.
-    assert Integration.Kind.PAPERLESS not in deliveries.SENDERS
+    # Paperless joined with slice 5.
+    assert deliveries.SENDERS[Integration.Kind.PAPERLESS] is paperless.send
