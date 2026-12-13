@@ -5,7 +5,10 @@ its socket, asked as Caddy.
 Docker runs it as root with the container's capabilities. It reads this start's state and:
 
 - `ready`: every supervised service (PostgreSQL, Caddy, worker, keeper, intake) must be up
-  and not just restarted (`s6-svstat`, nothing secret), then the api answers
+  and not just restarted (`s6-svstat`, nothing secret); Caddy completes a TLS handshake on
+  its own port inside the container (it has no admin endpoint); the worker has touched its
+  heartbeat file (`apps.common.heartbeat`) within five minutes, once it has been up that long;
+  then the api answers
   GET /api/v1/health through /run/brievie/api/api.sock, asked with the Host the api expects
   (taken from the api's own environment) as Caddy's uid, gid and group `web`.
 - a refusal or a failure (`refused:`, `failed:`): unhealthy, always.
@@ -23,13 +26,16 @@ import http.client
 import os
 import re
 import socket
+import ssl
 import subprocess
 import sys
+import time
 from collections.abc import Callable
+from pathlib import Path
 
 sys.path.insert(0, "/app")
 
-from apps.common import ids  # noqa: E402
+from apps.common import heartbeat, ids  # noqa: E402
 from apps.installer import entry  # noqa: E402
 
 SOCKET = "/run/brievie/api/api.sock"
@@ -43,6 +49,10 @@ MIN_UP_SECONDS = 5
 # update works until the limit.
 START_PERIOD_SECONDS = 540.0
 WORK_LIMIT_SECONDS = 6 * 3600.0
+# The worker touches its heartbeat every 30 s (a thread, so a long OCR job does not hide it).
+HEARTBEAT_MAX_AGE_SECONDS = 300.0
+# Caddy's https port inside this container (the admin endpoint is off).
+CADDY_TLS_PORT = int(entry.FIXED_VALUES["caddy"]["BRIEVIE_CADDY_HTTPS"])
 _UP = re.compile(r"up \(pid \d+(?: pgid \d+)?\) (\d+) seconds")
 
 
@@ -94,6 +104,44 @@ def services_problem(ask: Callable[[str], str | None] = svstat) -> str:
         problem = service_problem(name, text)
         if problem:
             return problem
+    return ""
+
+
+def tls_answers(name: str, port: int, timeout: float = 3.0) -> bool:
+    """Caddy completes a TLS handshake on the loopback port (any certificate: it is Caddy's
+    own private CA, and nothing is sent)."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        with (
+            socket.create_connection(("127.0.0.1", port), timeout=timeout) as raw,
+            context.wrap_socket(raw, server_hostname=name) as tls,
+        ):
+            return tls.version() is not None
+    except (OSError, ValueError):
+        return False
+
+
+def heartbeat_age(path: Path = heartbeat.HEARTBEAT_FILE, now: float | None = None) -> float | None:
+    """Seconds since the worker touched its heartbeat, or None when there is no file."""
+    try:
+        modified = path.stat().st_mtime
+    except OSError:
+        return None
+    return max(0.0, (time.time() if now is None else now) - modified)
+
+
+def heartbeat_problem(worker_text: str, age: float | None) -> str:
+    """"" while the worker is younger than the limit (it has had no time to beat, or just
+    restarted) or its heartbeat is fresh; a worker that is down is `services_problem`'s."""
+    found = _UP.match(worker_text)
+    if found is None or int(found[1]) < HEARTBEAT_MAX_AGE_SECONDS:
+        return ""
+    if age is None:
+        return "the worker has written no heartbeat"
+    if age > HEARTBEAT_MAX_AGE_SECONDS:
+        return f"the worker's heartbeat is {int(age // 60)} minutes old"
     return ""
 
 
@@ -173,6 +221,15 @@ def main() -> int:
         environment = entry.read_environment("api")
     except entry.EnvironmentListError:
         return 1
+    if not tls_answers(host(environment), CADDY_TLS_PORT):
+        print("brievie: caddy does not answer on its https port")
+        return 1
+    worker = svstat("worker")
+    if worker is not None:
+        problem = heartbeat_problem(worker, heartbeat_age())
+        if problem:
+            print(f"brievie: {problem}")
+            return 1
     os.setgroups([ids.CADDY, ids.WEB_GID])
     os.setgid(ids.CADDY)
     os.setuid(ids.CADDY)

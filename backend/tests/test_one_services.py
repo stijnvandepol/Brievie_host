@@ -137,6 +137,14 @@ def test_each_queue_has_its_process(name: str, queue: str, checks_key: bool) -> 
     assert ("python manage.py check_master_key" in text) is checks_key
 
 
+def test_only_the_worker_beats_for_the_health_check() -> None:
+    assert "exec env BRIEVIE_WORKER_HEARTBEAT=1 python manage.py procrastinate worker" in run(
+        "worker"
+    )
+    for name in ("intake", "keeper", "api"):
+        assert "BRIEVIE_WORKER_HEARTBEAT" not in run(name)
+
+
 @pytest.mark.parametrize("name", ["worker", "intake", "keeper"])
 def test_a_finished_job_is_deleted_and_a_failed_one_kept(name: str) -> None:
     """Audit ops #4: Procrastinate keeps every job row. `successful` drops the ones that

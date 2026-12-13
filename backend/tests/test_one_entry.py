@@ -903,6 +903,8 @@ def test_the_run_directories_of_the_services(tmp_path: Path) -> None:
         # not the shared /tmp, where any uid could make the name first (PR #74, runtime L1).
         "keeper-home": (ids.KEEPER, ids.KEEPER, 0o700),
         "parser-tmp": (ids.PARSER, ids.PARSER, 0o700),
+        # The worker's heartbeat file, read by the health check (audit ops #5).
+        "worker-state": (ids.WORKER, ids.WORKER, 0o700),
     }
 
 

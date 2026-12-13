@@ -739,7 +739,11 @@ real hardware, an update with a remote destination, and two releases in a row ov
 
 - **"starting" for a long time.** The health check says "starting" for the first ten minutes
   and "healthy" when Brievie is ready: the api answers and PostgreSQL, Caddy, the worker, the
-  keeper and intake all run (a service that is down or keeps restarting makes it "unhealthy").
+  keeper and intake all run, Caddy completes a TLS handshake on its own port, and the worker
+  has written its heartbeat in the last five minutes (a service that is down or keeps
+  restarting, a Caddy that does not answer, or a worker that has been up for more than five
+  minutes without a recent heartbeat makes it "unhealthy"; the heartbeat is a file the worker
+  touches every 30 seconds, also while it works on a long letter).
   A first start, or an update with the emergency back-up of a large archive on a NAS disk,
   takes minutes. While the check, the back-up or the migrations still work, the container
   stays out of "unhealthy" after those ten minutes too (up to six hours), so that a tool that
@@ -1568,6 +1572,9 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_SCAN_DIR` | a leftover of the old forms: in the compose file the scan folder is the `/scan` mount (only `intake` sees it) | empty: none | | | | |
 | `BRIEVIE_SCAN_GID` | the group that may read and write the scan folder | `100` | | | | |
 | `BRIEVIE_AUDIT_RETENTION_DAYS` | days the audit log keeps rows (at least 90) | `365` | | | | |
+| `BRIEVIE_DB_LOCK_TIMEOUT` | longest wait for a database lock (`15s`, `500ms`, `1min`; `0` is off) | `15s` | | | | |
+| `BRIEVIE_DB_STATEMENT_TIMEOUT` | longest time one database statement may run | `120s` | | | | |
+| `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT` | longest time a database transaction may sit idle | `15min` | | | | |
 | `BRIEVIE_SESSION_IDLE_DAYS` / `BRIEVIE_SESSION_MAX_DAYS` | web session limits | `14` / `90` | | | | |
 | `BRIEVIE_AI_AUTOPILOT_ALLOWED` | may workspaces switch on the autopilot | `true` | | | | |
 | `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on | `none` / `7` | | | | |

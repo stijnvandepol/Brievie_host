@@ -2,7 +2,9 @@
 # The worker: Procrastinate's queue `pipeline` (letters on arrival). It asks the parser for
 # every page of a stranger's file. umask 0007: the documents tree is the group `data`'s.
 # --delete-jobs successful: a finished job row goes (the periodic jobs would add ~800k rows a
-# year); a failed one stays for diagnosis.
+# year); a failed one stays for diagnosis, and the nightly `prune_failed_jobs` removes it after
+# 30 days. BRIEVIE_WORKER_HEARTBEAT=1: the process touches its heartbeat file for the health
+# check (apps.common.heartbeat).
 umask 0007
 cd /app
-exec /app/deploy/brievie/run-as worker /bin/sh -c 'python manage.py check_master_key && exec python manage.py procrastinate worker --queues pipeline --delete-jobs successful'
+exec /app/deploy/brievie/run-as worker /bin/sh -c 'python manage.py check_master_key && exec env BRIEVIE_WORKER_HEARTBEAT=1 python manage.py procrastinate worker --queues pipeline --delete-jobs successful'

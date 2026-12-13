@@ -686,6 +686,9 @@ jobs:
           $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode > "$RUNNER_TEMP/one-stack.log"
           test -s "$RUNNER_TEMP/one-stack.log"
           if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/one-stack.log"; then exit 1; fi
+      # Audit ops #5: the health check also judges Caddy's own port and the worker's heartbeat.
+      - name: The health check turns red for a stopped Caddy and a stale or missing worker heartbeat
+        run: .github/scripts/one-check.sh health-signals "$($COMPOSE ps -q brievie)"
       # S 12.1 (review I3): the file's own port end to end, on a new install: the start told
       # 8443, requests to https://localhost:8443 with that origin. The sign-in (setup) and the
       # recovery sheet pass CSRF with the port in the origin and an origin without it is

@@ -3,6 +3,9 @@ services (a dead Caddy, worker, keeper, intake or PostgreSQL) and about a long u
 (audit ops #5, #9). The script is loaded as a module; nothing runs, no database is used.
 """
 
+import os
+import socket
+import threading
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
@@ -122,3 +125,56 @@ def test_the_age_of_the_container_comes_from_pid_1() -> None:
     line = "1 (entry (x)) " + " ".join(fields)
     assert health.container_age(line, uptime=1000.0, ticks=100) == 500.0
     assert health.container_age("", uptime=1000.0, ticks=100) == 0.0
+
+
+def test_a_worker_without_a_recent_heartbeat_is_a_problem() -> None:
+    old = "up (pid 9 pgid 9) 900 seconds, ready 900 seconds"
+    assert health.heartbeat_problem(old, 20.0) == ""
+    assert health.heartbeat_problem(old, 300.0) == ""
+    assert health.heartbeat_problem(old, 301.0) == "the worker's heartbeat is 5 minutes old"
+    assert health.heartbeat_problem(old, None) == "the worker has written no heartbeat"
+
+
+def test_a_young_worker_has_had_no_time_to_beat() -> None:
+    young = "up (pid 9) 120 seconds, ready 120 seconds"
+    assert health.heartbeat_problem(young, None) == ""
+    assert health.heartbeat_problem(young, 9999.0) == ""
+
+
+def test_a_down_worker_is_left_to_the_service_check() -> None:
+    assert health.heartbeat_problem("down (exitcode 1) 2 seconds", None) == ""
+
+
+def test_the_age_of_the_heartbeat_comes_from_the_file(tmp_path: Path) -> None:
+    path = tmp_path / "heartbeat"
+    assert health.heartbeat_age(path, now=1000.0) is None
+    path.touch()
+    os.utime(path, (400, 400))
+    assert health.heartbeat_age(path, now=1000.0) == 600.0
+    assert health.heartbeat_age(path, now=100.0) == 0.0
+
+
+def test_caddy_that_does_not_listen_is_a_problem() -> None:
+    with socket.socket() as probe:
+        probe.bind(("127.0.0.1", 0))
+        port = probe.getsockname()[1]
+    assert health.tls_answers("localhost", port, timeout=1.0) is False
+
+
+def test_a_listener_that_does_not_speak_tls_is_not_caddy() -> None:
+    with socket.socket() as server:
+        server.bind(("127.0.0.1", 0))
+        server.listen(1)
+
+        def hang_up() -> None:
+            connection, _ = server.accept()
+            connection.close()
+
+        thread = threading.Thread(target=hang_up, daemon=True)
+        thread.start()
+        assert health.tls_answers("localhost", server.getsockname()[1], timeout=2.0) is False
+        thread.join(timeout=5)
+
+
+def test_caddys_own_port_is_the_one_inside_the_container() -> None:
+    assert health.CADDY_TLS_PORT == 8443

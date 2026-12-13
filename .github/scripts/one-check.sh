@@ -2147,7 +2147,48 @@ image_size() {
   passed "compressed size $label: $delta bytes over 0.6.0 (budget 100 MB)"
 }
 
+# --- audit ops #5: what the health check sees besides the api ---------------------------
+
+# Caddy that does not answer (stopped, so s6 still calls it up) and a worker whose heartbeat is
+# old or gone must turn the check red, each with its own words; with both back, it is healthy.
+# The worker's heartbeat counts only once it has been up five minutes, so this waits for that.
+health_signals() {
+  local container=$1 up="" out
+  wait_healthy "$container"
+  for _ in $(seq 1 420); do
+    up=$(docker exec "$container" /command/s6-svstat /run/service/worker | sed -n 's/^up (pid [0-9]*\( pgid [0-9]*\)\{0,1\}) \([0-9]*\) seconds.*/\2/p')
+    [ "${up:-0}" -ge 305 ] && break
+    sleep 1
+  done
+  [ "${up:-0}" -ge 305 ] || fail "$container: the worker was never up for 305 s (up '$up')"
+  docker exec "$container" /app/deploy/brievie/health >/dev/null ||
+    fail "$container: unhealthy though the worker has beaten for over five minutes"
+  passed "health: a worker that beats keeps the container healthy"
+
+  # An old heartbeat, then none, in one call each so the thread's next beat cannot come between.
+  out=$(docker exec "$container" sh -c 'touch -d "@$(( $(date +%s) - 600 ))" /run/brievie/worker-state/heartbeat && /app/deploy/brievie/health' 2>&1) &&
+    fail "$container: healthy with a heartbeat ten minutes old"
+  echo "$out" | grep -q "heartbeat is" || fail "$container: an old heartbeat is not named: $out"
+  out=$(docker exec "$container" sh -c 'rm -f /run/brievie/worker-state/heartbeat && /app/deploy/brievie/health' 2>&1) &&
+    fail "$container: healthy without a heartbeat"
+  echo "$out" | grep -q "no heartbeat" || fail "$container: a missing heartbeat is not named: $out"
+  passed "health: an old or missing heartbeat is unhealthy"
+
+  # Caddy stopped (SIGSTOP): s6 sees it up, the port accepts, but no handshake completes.
+  docker exec "$container" sh -c 'for d in /proc/[0-9]*; do [ "$(cat "$d/comm" 2>/dev/null)" = caddy ] && kill -STOP "${d#/proc/}"; done; true'
+  out=$(docker exec "$container" /app/deploy/brievie/health 2>&1) && {
+    docker exec "$container" sh -c 'for d in /proc/[0-9]*; do [ "$(cat "$d/comm" 2>/dev/null)" = caddy ] && kill -CONT "${d#/proc/}"; done; true'
+    fail "$container: healthy with Caddy stopped"
+  }
+  docker exec "$container" sh -c 'for d in /proc/[0-9]*; do [ "$(cat "$d/comm" 2>/dev/null)" = caddy ] && kill -CONT "${d#/proc/}"; done; true'
+  echo "$out" | grep -q "caddy does not answer" || fail "$container: a stopped Caddy is not named: $out"
+  passed "health: a Caddy that does not answer is unhealthy"
+  wait_healthy "$container"
+  passed "health: healthy again once the heartbeat and Caddy are back"
+}
+
 case "${1:-}" in
+  health-signals) health_signals "${2:?container name}" ;;
   healthy) wait_healthy "${2:?container name}" ;;
   proof) proof "${2:?container name}" ;;
   stack) stack "${2:?container name}" ;;

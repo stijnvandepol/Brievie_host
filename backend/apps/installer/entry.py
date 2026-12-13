@@ -613,6 +613,8 @@ RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
     # the shared /tmp any uid could make the name first (review of PR #74, runtime L1).
     (KEEPER_HOME, ids.KEEPER, ids.KEEPER, 0o700),
     ("parser-tmp", ids.PARSER, ids.PARSER, 0o700),
+    # The worker's heartbeat file (apps.common.heartbeat), which the health check reads as root.
+    ("worker-state", ids.WORKER, ids.WORKER, 0o700),
 )
 
 
