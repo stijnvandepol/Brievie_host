@@ -354,6 +354,52 @@ def test_a_manual_run_waits_five_minutes_while_its_integration_has_a_full_queue(
     assert later.scheduled_at >= before + timedelta(minutes=5) - timedelta(seconds=1)
 
 
+def test_a_run_on_chosen_letters_waits_too_while_its_integration_has_a_full_queue(
+    world: Home, hook: Integration, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """`runRuleOnDocuments` walks letters for a manual run as well: the same throttle, and
+    the same letters again later (integration of PR #122 with #129)."""
+    monkeypatch.setattr(deliveries, "THROTTLE_AT", 1)
+    rule = sending_rule(world, hook)
+    first = make_document(world.workspace, "Uw factuur")
+    with workspace_context(world.workspace.id, actor=world.anne.id):
+        deliveries.queue_delivery(
+            workspace_id=world.workspace.id,
+            document_id=first.id,
+            kind=hook.kind,
+            integration_id=hook.id,
+            origin="member",
+            started_by=world.anne.id,
+        )
+    chosen = [make_document(world.workspace, "Nog een factuur", status="done").id]
+    before = timezone.now()
+    jobs.apply_rule_to_chosen_batch(
+        world.workspace.id, rule.id, user_id=world.anne.id, document_ids=chosen
+    )
+    assert len(rows(world)) == 1  # nothing more queued
+    [later] = ProcrastinateJob.objects.filter(
+        task_name="apply_rule_to_documents", args__rule_id=str(rule.id), status="todo"
+    )
+    assert later.args["document_ids"] == [str(i) for i in chosen]
+    assert later.args["user_id"] == str(world.anne.id)
+    assert later.scheduled_at is not None
+    assert later.scheduled_at >= before + timedelta(minutes=5) - timedelta(seconds=1)
+
+
+def test_a_run_on_chosen_letters_sends_as_the_member_who_chose(
+    world: Home, hook: Integration
+) -> None:
+    rule = sending_rule(world, hook)
+    letter = make_document(world.workspace, "Uw factuur", status="done")
+    with workspace_context(world.workspace.id, actor=SYSTEM):
+        Document.objects.filter(id=letter.id).update(confirmed_by_ai=True)
+    jobs.apply_rule_to_chosen_batch(
+        world.workspace.id, rule.id, user_id=world.anne.id, document_ids=[letter.id]
+    )
+    [row] = rows(world)
+    assert (row.origin, row.started_by_id) == ("rule_run", world.anne.id)
+
+
 def test_only_a_rule_that_sends_to_a_full_integration_is_throttled(
     world: Home, hook: Integration, monkeypatch: pytest.MonkeyPatch
 ) -> None:

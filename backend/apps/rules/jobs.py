@@ -180,11 +180,17 @@ def apply_rule_to_documents(
 
 
 def defer_rule_on_documents(
-    workspace_id: UUID, rule_id: UUID, *, user_id: UUID, document_ids: list[UUID]
+    workspace_id: UUID,
+    rule_id: UUID,
+    *,
+    user_id: UUID,
+    document_ids: list[UUID],
+    at: datetime | None = None,
 ) -> None:
     """Queue applying the rule to the chosen letters, inside the caller's transaction, as
-    the member `user_id` who chose them. No queueing lock: two choices are two asks."""
-    apply_rule_to_documents.defer(
+    the member `user_id` who chose them. No queueing lock: two choices are two asks. `at`
+    starts it later (the throttle)."""
+    apply_rule_to_documents.configure(schedule_at=at).defer(
         workspace_id=str(workspace_id),
         rule_id=str(rule_id),
         user_id=str(user_id),
@@ -195,16 +201,16 @@ def defer_rule_on_documents(
 def apply_rule_to_chosen_batch(
     workspace_id: UUID, rule_id: UUID, *, user_id: UUID, document_ids: list[UUID]
 ) -> None:
-    """The first `BATCH_SIZE` of the chosen letters in one transaction; the rest is queued
-    as a new job, so a waiting letter goes first.
+    """The first `batch_size` of the chosen letters in one transaction; the rest is queued
+    as a new job, so a waiting letter goes first. A rule that sends to an integration with a
+    full queue waits and tries the same letters again later (the throttle, spec S 5.5).
 
     As the walk over all letters: the batch runs as the member who chose (R7), so an id
     they may not see is simply not found; the rule is read again, and once it is deleted or
     switched off the rest stops; own documents, trashed letters and letters being
     processed are skipped.
     """
-    batch, rest = document_ids[:BATCH_SIZE], document_ids[BATCH_SIZE:]
-    if not batch:
+    if not document_ids:
         return
     if not Membership.objects.filter(workspace_id=workspace_id, user_id=user_id).exists():
         logger.info("Rule run skipped: the member left")
@@ -213,6 +219,18 @@ def apply_rule_to_chosen_batch(
         spec = _active_spec(workspace_id, rule_id)
         if spec is None:
             return
+        if throttled(workspace_id, spec):
+            defer_rule_on_documents(
+                workspace_id,
+                rule_id,
+                user_id=user_id,
+                document_ids=document_ids,
+                at=timezone.now() + deliveries.THROTTLE_WAIT,
+            )
+            logger.info("Rule run waits: an integration it sends to has a full queue")
+            return
+        size = batch_size(spec)
+        batch, rest = document_ids[:size], document_ids[size:]
         locked = (
             Document.objects.filter(
                 LIVE, workspace_id=workspace_id, id__in=batch, kind=Document.Kind.LETTER
@@ -226,6 +244,7 @@ def apply_rule_to_chosen_batch(
                 document,
                 evaluate(facts_for(document), [spec]),
                 trigger=RuleRun.Trigger.MANUAL,
+                started_by=user_id,
             )
         if rest:
             defer_rule_on_documents(workspace_id, rule_id, user_id=user_id, document_ids=rest)
