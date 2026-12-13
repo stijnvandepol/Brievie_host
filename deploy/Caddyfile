@@ -135,11 +135,19 @@
 	#
 	# Every source that is not your trusted proxy: public, unless a match below says home.
 	@outside not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
-	# Home: RFC 1918, IPv4 link-local, the CGNAT range of Tailscale, IPv6 unique local and
-	# link-local, and not your trusted proxy. Written out (not private_ranges) and equal to
+	# Home: RFC 1918, IPv4 link-local, IPv6 unique local and link-local (Tailscale's IPv6
+	# too), and not your trusted proxy. Written out (not private_ranges) and equal to
 	# apps.access.route.HOME_NETWORKS, which checks the peer again. Loopback is not home.
 	@direct {
-		remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10
+		remote_ip 10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10
+		not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
+	}
+	# Tailscale's IPv4 range is also the CGNAT range of ISPs: home only for the server's own
+	# VPN name (entry derives the match from BRIEVIE_VPN_HOSTNAME; a name that resolves
+	# nowhere while unset). Equal to apps.access.route.VPN_NETWORKS.
+	@vpn {
+		remote_ip 100.64.0.0/10
+		host {$BRIEVIE_VPN_HOST_MATCH:vpn-hostname-not-set.invalid}
 		not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
 	}
 	# A process on this machine's side: loopback and, in the two-container form, the
@@ -188,6 +196,11 @@
 		brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}
 	}
 	vars @direct {
+		brievie_route private
+		brievie_via home
+		brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}
+	}
+	vars @vpn {
 		brievie_route private
 		brievie_via home
 		brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}

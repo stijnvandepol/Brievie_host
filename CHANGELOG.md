@@ -7,16 +7,25 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Voor je bijwerkt
+
+- **Tailscale op de NAS: zet `BRIEVIE_VPN_HOSTNAME`.** Een Tailscale-adres (`100.x.y.z`) is
+  alleen nog thuis voor die naam. Internetproviders gebruiken dezelfde adressen ook. Zonder
+  die regel, of via een andere naam, krijgt een apparaat via Tailscale de publieke route:
+  alleen de app, en koppelen lukt niet. Gebruik je het `100.x.y.z`-adres zelf, zet dan dat
+  adres in `BRIEVIE_VPN_HOSTNAME`. Uitleg: docs/SELFHOST.md, "Tailscale on the NAS".
+- **Een apparaat thuis met een publiek IPv6-adres krijgt de publieke route.** Gebruik in
+  `BRIEVIE_HOSTNAME` het IPv4-adres of een naam die naar het IPv4-adres wijst.
+
 ### Beveiliging
 
 - **Thuis is alleen nog een adres uit je eigen netwerk of je VPN.** Tot nu toe telde elk verzoek
   zonder proxy-kopjes als thuis. Wie poort 8443 op de router doorstuurde, of Brievie op een
   server met een publiek IP-adres draaide, gaf zo iedereen op internet de thuisroute: inloggen
   op de webinterface zonder tweede stap, en koppelen. Nu is alleen een verzoek van een adres
-  uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`,
-  `100.64-127.x` van Tailscale, en IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de
-  publieke route: alleen de app. Thuis en via VPN verandert er niets. Uitleg: docs/SELFHOST.md,
-  "Home is decided by the source address".
+  uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, en
+  IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de publieke route: alleen de app.
+  Uitleg: docs/SELFHOST.md, "Home is decided by the source address".
 
 ## [0.7.0] - 2026-12-08
 

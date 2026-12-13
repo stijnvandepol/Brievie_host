@@ -4958,24 +4958,43 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   port-forward, a VPS or a NAS in a DMZ put internet visitors on the private route (password-only
   web sign-in, pairing). Now `@outside` (every source that is not a trusted proxy) sets the
   public route first, with via `outside`, and `@direct` sets private only for a source in
-  `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 100.64.0.0/10 fc00::/7 fe80::/10`
-  that is not a trusted proxy. The later public matches (`@local`, a proxy's headers, the
-  public name, a trusted proxy, Cloudflare's headers) win over both as before.
+  `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10` that is not a
+  trusted proxy. The later public matches (`@local`, a proxy's headers, the public name, a
+  trusted proxy, Cloudflare's headers) win over both as before.
+- **Tailscale's IPv4 range only for the VPN name** (security review of PR #142). `100.64.0.0/10`
+  is also the CGNAT range of ISPs. `@vpn` makes it private only for a request whose Host is
+  `BRIEVIE_VPN_HOSTNAME` (entry derives `BRIEVIE_VPN_HOST_MATCH`, a name that resolves nowhere
+  while unset or empty, as for the public name), from a source that is not a trusted proxy.
+  Django does the same (`VPN_NETWORKS`, `settings.BRIEVIE_VPN_HOSTNAME`). The existing setting
+  is the switch, so no new variable; SELFHOST already told Tailscale users to set it, and the
+  CHANGELOG says so before the update. Tailscale's IPv6 range is in `fc00::/7`.
 - **The ranges are written out, not Caddy's `private_ranges`.** That shorthand holds loopback and
-  lacks link-local and Tailscale's `100.64.0.0/10`; its meaning is Caddy's to change. Loopback is
-  not home: a process on the server's side is public (`@local`, review of PR #74).
+  lacks link-local; its meaning is Caddy's to change. Loopback is not home: a process on the
+  server's side is public (`@local`, review of PR #74).
 - **Django checks the peer again** (`apps.access.route.HOME_NETWORKS`, `from_home_network`):
-  `private` from a peer outside the same list, or without a peer, is public. Explicit networks,
+  `private` from a peer outside the same lists, or without a peer, is public. Explicit networks,
   never `ipaddress.is_private` (it counts documentation ranges such as `203.0.113.0/24` as
-  private). `tests/test_deploy_caddyfile.py` keeps the two lists equal.
-- **No configurable VPN range in this change.** A variable would have to reach Caddy through
-  `deploy/brievie/env/caddy` and the compose file, and Django through `settings.py`, with a
-  check that refuses wide ranges (as `BRIEVIE_TRUSTED_PROXIES` has). The fixed list covers
-  Tailscale (IPv4 and IPv6) and VPNs that hand out private addresses; a VPN or home network on
-  public addresses (a public IPv6 prefix) gets the public route, which fails closed. Open for
-  the owner.
-- **Not fixed here: Docker hiding the source.** Where Docker's userland proxy, Docker Desktop or
-  rootless Docker hands Caddy its gateway address (`172.x`) for every visitor, that address is
-  home. SELFHOST keeps "never forward a port" for that reason. The settings-page warning for an
-  `outside` request (the audit's suggestion) needs a sentence in `web/` and is a follow-up.
-
+  private). `tests/test_deploy_caddyfile.py` keeps the lists equal, and `routes-check.sh caddy`
+  asserts them in Caddy's own adapted config.
+- **Not done: a configurable home range (`BRIEVIE_HOME_NETWORKS`).** It would have to reach
+  Caddy through `deploy/brievie/env/caddy` and the compose file, and Django through
+  `settings.py`, with a check that refuses wide ranges (as E003 does for
+  `BRIEVIE_TRUSTED_PROXIES`). A home network or VPN on public addresses (a public IPv6 prefix)
+  gets the public route, which fails closed. Open for the owner.
+- **Not done, owner decision: Docker hiding the source.** Where Docker's userland proxy (IPv6 to
+  an IPv4-only container network, a connection from the host itself), Docker Desktop or rootless
+  Docker hands Caddy its gateway address (`172.x`) for every visitor, that address is home. The
+  security review of PR #142 suggests excluding the gateway (entry can read it from
+  `/proc/net/route`, like `BRIEVIE_LOCAL_ADDRESSES`). Measured against what it breaks:
+  - every home device on Docker Desktop and rootless Docker becomes public (no pairing, the web
+    only with `BRIEVIE_PUBLIC_WEB` and a second step), and so does a browser on the server
+    itself;
+  - CI: every `https://localhost` request in `routes-check.sh` (listeners, session) and the
+    setup and sign-in of the stack jobs come from the runner through the gateway; they would
+    have to come from a sibling container on the compose network instead.
+  The options are (a) exclude the gateway by default with an opt-in to count it as home
+  (entry.py, env/caddy, settings.py, ci.yml and routes-check.sh), or (b) keep it home and keep
+  the rule "never forward a port" (SELFHOST). This change does (b). On a normal Linux Docker
+  (a NAS, a server) a forwarded IPv4 port keeps the visitor's address, so the fix holds there.
+- **No settings-page warning yet** for an `outside` request (the audit's suggestion): it needs a
+  sentence in `web/`. A follow-up.

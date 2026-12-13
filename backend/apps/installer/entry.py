@@ -295,12 +295,17 @@ DEFAULTS: dict[str, dict[str, str]] = {
     "init": {"BRIEVIE_HTTPS_PORT": "8443"},
 }
 PUBLIC_NAME_UNSET = "public-hostname-not-set.invalid"
+# Caddy's @vpn while BRIEVIE_VPN_HOSTNAME is unset or empty: a name that resolves nowhere, so
+# Tailscale's CGNAT range is never home then (security review of PR #142).
+VPN_NAME_UNSET = "vpn-hostname-not-set.invalid"
 SCAN_GID = "BRIEVIE_SCAN_GID"
 SCAN_GID_DEFAULT = "100"
 SCAN_ROOT = "/scan"
 # Names the start derives from the container's environment for one process.
 DERIVED_NAMES: dict[str, frozenset[str]] = {
-    "caddy": frozenset({"BRIEVIE_PUBLIC_HOST_MATCH", "BRIEVIE_LOCAL_ADDRESSES"}),
+    "caddy": frozenset(
+        {"BRIEVIE_PUBLIC_HOST_MATCH", "BRIEVIE_VPN_HOST_MATCH", "BRIEVIE_LOCAL_ADDRESSES"}
+    ),
     "intake": frozenset({SCAN_GID}),
 }
 _NAME_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
@@ -451,11 +456,14 @@ def flags_step() -> None:
 def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
     """What the nine-service file derived from another setting: the public name Caddy
     matches (a name that resolves nowhere while unset), and intake's scan group; and for
-    Caddy the addresses a process inside can connect from (`local_addresses`)."""
+    Caddy the VPN name it matches for Tailscale's range (the same while unset) and the
+    addresses a process inside can connect from (`local_addresses`)."""
     if process == "caddy":
         public = environ.get("BRIEVIE_PUBLIC_HOSTNAME", "").strip()
+        vpn = environ.get("BRIEVIE_VPN_HOSTNAME", "").strip()
         return {
             "BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET,
+            "BRIEVIE_VPN_HOST_MATCH": vpn or VPN_NAME_UNSET,
             "BRIEVIE_LOCAL_ADDRESSES": local_addresses(),
         }
     if process == "intake":

@@ -1321,8 +1321,11 @@ reverse proxy that adds its headers, with `BRIEVIE_PUBLIC_HOSTNAME` set.
 
 **Home is decided by the source address.** Only a request from an address of the home network
 or a VPN is the private route (web sign-in without the second step, pairing): `10.0.0.0/8`,
-`172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16`, `100.64.0.0/10` (Tailscale) and the IPv6
-ranges `fc00::/7` and `fe80::/10`. Every other address is the public route (app only), also
+`172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` and the IPv6 ranges `fc00::/7` and
+`fe80::/10`. Tailscale's IPv4 addresses (`100.64.0.0/10`) are also what internet providers use
+for carrier-grade NAT, so they are home **only for the name in `BRIEVIE_VPN_HOSTNAME`** (see
+"Tailscale on the NAS"); without that name they are the public route. Every other address is
+the public route (app only), also
 without any proxy header: a forwarded router port, a server with a public IP address (a VPS) or
 a NAS in a DMZ shows the visitor's internet address, and that is never home. The list is fixed;
 loopback (`127.0.0.1`, `::1`) is not home either. Two consequences:
@@ -1426,6 +1429,12 @@ Caddy serves that name with the same certificate authority, so the paired app ne
 new. Prefer the MagicDNS name over the `100.x.y.z` address: an iPhone checks the name in the
 certificate. This is the private route (like home); nothing is public.
 
+**`BRIEVIE_VPN_HOSTNAME` is required for this.** A Tailscale address (`100.x.y.z`) is home only
+for a request to that name; without the line, or through another name, a Tailscale device gets
+the public route (app only, no pairing). If you reach the NAS by its `100.x.y.z` address, put
+that address in `BRIEVIE_VPN_HOSTNAME`. A Tailscale subnet router needs nothing: it passes the
+request on from its own home network address.
+
 ### Own reverse proxy
 
 Your proxy ends TLS with its own public certificate and forwards to
@@ -1496,8 +1505,8 @@ api's log: `brievie.W005` for a public name without a trusted proxy).
 ### How it works (for the curious)
 
 Caddy is the only door. It writes three headers itself on every request to the api and
-overwrites what a client sent: `X-Brievie-Route` (`private` only for a source in the home or
-VPN ranges above, `public` for every other source, the public name, a proxy's headers and your
+overwrites what a client sent: `X-Brievie-Route` (`private` only for a source in the home
+ranges above, or a Tailscale address for the VPN name, `public` for every other source, the public name, a proxy's headers and your
 trusted proxy; the api checks the source again and treats `private` from any other address as
 public), `X-Brievie-Client-IP`
 (the client's address after Caddy's own trust rules: `X-Forwarded-For` only from
