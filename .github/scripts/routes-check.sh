@@ -386,9 +386,9 @@ def tried(name: str) -> str:
     answer = os.read(read_end, 64).decode()
     os.waitpid(child, 0)
     return answer
-seen = {name: tried(name) for name in ("worker", "intake", "keeper", "parser", "publish", "init", "caddy")}
+seen = {name: tried(name) for name in ("worker", "intake", "courier", "keeper", "parser", "publish", "init", "caddy")}
 print("The api's socket per uid:", seen)
-for name in ("worker", "intake", "keeper", "parser", "publish", "init"):
+for name in ("worker", "intake", "courier", "keeper", "parser", "publish", "init"):
     assert seen[name] == "EACCES", (name, seen[name])
 assert seen["caddy"].startswith("HTTP/1."), seen["caddy"]
 PY

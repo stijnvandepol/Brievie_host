@@ -967,7 +967,7 @@ def test_only_the_api_is_a_compose_install() -> None:
 def test_the_database_addresses_per_process() -> None:
     app = "postgres://brievie_app@//run/postgresql/brievie"
     backup = "postgres://brievie_backup@//run/postgresql/brievie"
-    for process in ("worker", "intake"):
+    for process in ("worker", "intake", "courier"):
         environment = entry.environment_for(process, FULL, lists=LISTS)
         assert environment["DATABASE_URL"] == app, process
         assert "DATABASE_BACKUP_URL" not in environment, process
@@ -1277,7 +1277,7 @@ def test_another_process_never_gets_the_scan_group(tmp_path: Path) -> None:
     root = tmp_path / "env"
     state = tmp_path / "state"
     entry.write_environments({**FULL, "BRIEVIE_SCAN_GID": "1000"}, root=root, lists=LISTS)
-    for process in ("api", "worker", "keeper", "caddy", "parser", "publish", "init"):
+    for process in ("api", "worker", "courier", "keeper", "caddy", "parser", "publish", "init"):
         # init (the one-shot init-migrate) runs on the check's outcome, the others on ready.
         entry.write_state("outcome:same" if process == "init" else READY, state)
         seen: list[list[str]] = []

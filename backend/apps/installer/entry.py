@@ -243,6 +243,7 @@ FIXED_VALUES: dict[str, dict[str, str]] = {
     },
     "worker": {"DATABASE_URL": _APP_URL},
     "intake": {"DATABASE_URL": _APP_URL},
+    "courier": {"DATABASE_URL": _APP_URL},
     "keeper": {
         "DATABASE_URL": _APP_URL,
         "DATABASE_BACKUP_URL": _BACKUP_URL,

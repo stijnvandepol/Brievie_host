@@ -87,7 +87,7 @@ def expect(what: str, got: object, want: object) -> None:
         problems.append(f"{what}: {got!r}, expected {want!r}")
 
 
-EXPECTED = ("postgres", "api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+EXPECTED = ("postgres", "api", "worker", "intake", "courier", "keeper", "caddy", "publish", "parser")
 
 
 def service_of(argv: list[bytes], uid: int) -> str | None:
@@ -99,7 +99,10 @@ def service_of(argv: list[bytes], uid: int) -> str | None:
     if uid == ids.API and any(a.endswith(b"gunicorn") for a in argv[:2]):
         return "api"
     if b"procrastinate" in argv:
-        for name, queue in (("worker", b"pipeline"), ("intake", b"intake"), ("keeper", b"backup")):
+        for name, queue in (
+            ("worker", b"pipeline"), ("intake", b"intake"), ("courier", b"outbound,mail"),
+            ("keeper", b"backup"),
+        ):
             if queue in argv and uid == ids.PROCESSES[name].uid:
                 return name
     if uid == ids.CADDY and argv[0] == b"/usr/bin/caddy":
@@ -750,7 +753,7 @@ def opened(path: str, *, directory: bool = False) -> int:
         return error.errno or 255
 
 
-EXPECTED = ("postgres", "api", "worker", "intake", "keeper", "caddy", "publish", "parser")
+EXPECTED = ("postgres", "api", "worker", "intake", "courier", "keeper", "caddy", "publish", "parser")
 
 
 def service_of(argv: list[bytes], uid: int) -> str | None:
@@ -762,7 +765,10 @@ def service_of(argv: list[bytes], uid: int) -> str | None:
     if uid == ids.API and any(a.endswith(b"gunicorn") for a in argv[:2]):
         return "api"
     if b"procrastinate" in argv:
-        for name, queue in (("worker", b"pipeline"), ("intake", b"intake"), ("keeper", b"backup")):
+        for name, queue in (
+            ("worker", b"pipeline"), ("intake", b"intake"), ("courier", b"outbound,mail"),
+            ("keeper", b"backup"),
+        ):
             if queue in argv and uid == ids.PROCESSES[name].uid:
                 return name
     if uid == ids.CADDY and argv[0] == b"/usr/bin/caddy":
@@ -1191,7 +1197,7 @@ def connect_errno(name: str) -> int:
 
 for name in ("parser", "caddy", "publish"):
     expect(f"{name} on /run/postgresql", errno.errorcode.get(connect_errno(name)), "EACCES")
-for name in ("api", "worker", "intake", "keeper", "init"):
+for name in ("api", "worker", "intake", "courier", "keeper", "init"):
     expect(f"{name} on /run/postgresql", connect_errno(name), 0)
 
 # (4) The peer matrix of S 5.5: a uid reaches exactly the roles of the table; root (one-off
@@ -1199,6 +1205,7 @@ for name in ("api", "worker", "intake", "keeper", "init"):
 roles = ("brievie_app", "brievie_owner", "brievie_backup", "postgres")
 allowed = {
     "api": {"brievie_app"}, "worker": {"brievie_app"}, "intake": {"brievie_app"},
+    "courier": {"brievie_app"},
     "keeper": {"brievie_app", "brievie_backup"},
     "init": {"brievie_owner", "brievie_backup", "postgres"},
     "postgres": {"postgres"},
@@ -1468,13 +1475,28 @@ else:
     print("a file of the worker:", info.st_uid, info.st_gid, oct(stat.S_IMODE(info.st_mode)))
     if (info.st_uid, info.st_gid, stat.S_IMODE(info.st_mode)) != (ids.WORKER, ids.DATA_GID, 0o660):
         problems.append("the worker's file is not worker:data 0660")
-    for name in ("keeper", "api", "intake"):
+    for name in ("keeper", "api", "intake", "courier"):
         if as_process(name, read) != 0:
             problems.append(f"{name} cannot read the worker's file")
     for name in ("caddy", "parser", "publish", "init"):
         if as_process(name, read) != 100 + errno.EACCES:
             problems.append(f"{name} is not refused the worker's file")
     os.unlink(NAME)
+
+
+# courier judges every outgoing address against the container's own (apps.common.outbound,
+# export-integration S 5.2): it reads them from /proc/net as its own uid, or refuses every call.
+from apps.installer.entry import own_addresses as read_own  # noqa: E402
+
+
+def own_addresses() -> int:
+    return 0 if read_own() else 1
+
+
+if as_process("courier", own_addresses) != 0:
+    problems.append("courier cannot read its own addresses from /proc/net")
+else:
+    print("courier reads its own addresses from /proc/net")
 if problems:
     print("\n".join(problems), file=sys.stderr)
     sys.exit(1)
@@ -1638,7 +1660,7 @@ def listed(uid: int, gid: int, groups: list[int]) -> str:
     return {0: "read", 1: "EACCES"}.get(os.waitstatus_to_exitcode(status), "other")
 
 
-for name in ("intake", "api", "worker", "caddy", "parser"):
+for name in ("intake", "api", "worker", "courier", "caddy", "parser"):
     row = ids.PROCESSES[name]
     groups = groups_of(row.uid)
     if groups is None:
@@ -1754,7 +1776,7 @@ check(os.getgrouplist("postgres", 999) == [999], "postgres is in no group but it
 check(not os.path.exists("/etc/ssl/private/ssl-cert-snakeoil.key"), "no generated private key (ssl-cert-snakeoil.key) in the image")
 db = grp.getgrnam("db")
 check(db.gr_gid == 10014, "group db is 10014")
-check(sorted(db.gr_mem) == ["api", "init", "intake", "keeper", "worker"], f"members of db: {sorted(db.gr_mem)}")
+check(sorted(db.gr_mem) == ["api", "courier", "init", "intake", "keeper", "worker"], f"members of db: {sorted(db.gr_mem)}")
 
 # --- the locale (S 4.1): exactly en_US.UTF-8 besides the built-in ones ---
 locales = subprocess.run(["locale", "-a"], capture_output=True, text=True).stdout.split()
@@ -1865,12 +1887,12 @@ try:
     # S 5.5, every pair: a uid reaches exactly the roles of the table.
     allowed = {
         ("api", "brievie_app"), ("worker", "brievie_app"), ("intake", "brievie_app"),
-        ("keeper", "brievie_app"), ("keeper", "brievie_backup"),
+        ("courier", "brievie_app"), ("keeper", "brievie_app"), ("keeper", "brievie_backup"),
         ("init", "brievie_owner"), ("init", "brievie_backup"), ("init", "postgres"),
         ("postgres", "postgres"),
     }
     roles = ("brievie_app", "brievie_owner", "brievie_backup", "postgres")
-    for user in ("api", "worker", "intake", "keeper", "init", "postgres"):
+    for user in ("api", "worker", "intake", "courier", "keeper", "init", "postgres"):
         for role in roles:
             result = psql(user, role)
             got = result.stdout.strip() == role and result.returncode == 0
