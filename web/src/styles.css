@@ -2553,6 +2553,27 @@ input[type="checkbox"]:checked:disabled {
   gap: var(--s-xs) var(--s-s);
 }
 
+/* "Betalen": the rows to copy; the value and its button wrap at the largest text size. */
+.action-card-block .payment-rows {
+  padding-right: 0;
+  padding-left: 0;
+}
+
+.payment-rows dd {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-s);
+}
+
+.payment-value {
+  font-variant-numeric: tabular-nums;
+}
+
+.payment-task + .payment-task {
+  margin-top: var(--s-m);
+}
+
 .suggestion-list {
   display: flex;
   flex-direction: column;

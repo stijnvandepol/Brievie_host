@@ -186,6 +186,7 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "assignTask",
         "completeTask",
         "confirmDocument",
+        "confirmTaskPayment",
         "countLetterStatuses",
         "countMyTasks",
         "createDocument",

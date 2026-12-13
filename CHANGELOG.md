@@ -13,6 +13,15 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   seintje wilt (standaard 7 dagen, 2 dagen en op de dag; hoogstens vier momenten). In Mijn taken
   staan die taken bovenaan onder "Binnenkort", en Mijn post zegt hoeveel het er zijn. Brievie
   rekent dit uit als je de lijst opent en stuurt niets: geen e-mail, geen melding.
+- **Bezwaartermijn als voorstel.** Noemt een beschikking of aanslag bezwaar zonder datum, dan stelt
+  Brievie bij het nakijken voor: zes weken na de datum van de brief. Jij bevestigt het; de
+  autopiloot doet dat nooit. De kaart zegt hoe de datum is berekend en dat een datum in de brief
+  zelf voorgaat.
+- **Betaalgegevens om over te nemen.** Bij een betaaltaak staan naar wie, het IBAN, het bedrag, het
+  betalingskenmerk en de uiterste datum, elk met een knop om te kopiëren. Alleen een persoon
+  bevestigt ze ("Klopt"), nooit de autopiloot. Brievie zegt of het rekeningnummer hetzelfde is als
+  bij eerdere brieven van die afzender, en waarschuwt als het anders is. Het IBAN wordt versleuteld
+  opgeslagen.
 
 ## [0.7.0] - 2026-12-08
 

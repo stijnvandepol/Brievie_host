@@ -52,6 +52,8 @@ const needsDate: Item = {
   wait_over: false,
   alert_due: false,
   through_grant: false,
+  deadline_rule: "",
+  has_payment_details: false,
 };
 
 function myTasks(items: () => Item[]) {

@@ -34,7 +34,8 @@ function useTick(workspaceId: string) {
 
 /**
  * Where a task's date comes from, in words (never by colour): "Staat in de brief" with a
- * "Waar staat dit?" button that shows the letter's own words, or "Zelf ingevuld". Nothing for
+ * "Waar staat dit?" button that shows the letter's own words, "Berekend" for the objection
+ * term Brievie counted (with the letter's bezwaar sentence), or "Zelf ingevuld". Nothing for
  * a task without a date or from another source.
  */
 function DateSource({ task }: { task: Task }) {
@@ -44,11 +45,14 @@ function DateSource({ task }: { task: Task }) {
   if (task.deadline_source === "manual") {
     return <span className="muted small">{t`Zelf ingevuld`}</span>;
   }
-  if (task.deadline_source !== "in_document") return null;
+  const calculated = task.deadline_source === "calculated" && task.deadline_rule === "awb_6_7";
+  if (task.deadline_source !== "in_document" && !calculated) return null;
   const quote = task.deadline_quote;
   return (
     <span className="task-source">
-      <span className="muted small">{t`Staat in de brief`}</span>
+      <span className="muted small">
+        {calculated ? t`Berekend: zes weken na de datum van de brief` : t`Staat in de brief`}
+      </span>
       {quote ? (
         <>
           <button

@@ -56,6 +56,8 @@ function task(overrides: Partial<Item> = {}): Item {
     wait_over: false,
     alert_due: false,
     through_grant: false,
+    deadline_rule: "",
+    has_payment_details: false,
     ...overrides,
   };
 }
