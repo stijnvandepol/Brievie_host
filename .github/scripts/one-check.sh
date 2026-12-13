@@ -1091,6 +1091,10 @@ wait_healthy() {
     [ "$health" = healthy ] && return 0
     sleep 2
   done
+  echo "$container: the health check says: $(docker exec "$container" /app/deploy/brievie/health 2>&1 | head -c 400)"
+  for name in postgres caddy worker keeper intake; do
+    echo "$container: $name: $(docker exec "$container" /command/s6-svstat "/run/service/$name" 2>&1 | head -c 200)"
+  done
   fail "$container: health '$health' after 300 s"
 }
 
