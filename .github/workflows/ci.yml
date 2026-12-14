@@ -718,11 +718,11 @@ jobs:
           BRIEVIE_TRUST_DOCKER_GATEWAY: "false"
         run: |
           set -euo pipefail
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           .github/scripts/routes-check.sh gateway public
           # The positive control: the same request, the same runner, with the switch on is home.
-          BRIEVIE_TRUST_DOCKER_GATEWAY=true $COMPOSE up -d
+          BRIEVIE_TRUST_DOCKER_GATEWAY=true .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           .github/scripts/routes-check.sh gateway home
       # Constraint 8 (review M1): the readiness probe asks as a role root is mapped to.
