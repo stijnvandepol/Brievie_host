@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -202,6 +203,34 @@ _db_options["options"] = f"{_db_options.get('options', '')} -c jit=off".strip()
 BRIEVIE_INIT_WRITABLE: bool = env.bool("BRIEVIE_INIT_WRITABLE", default=False)
 if BRIEVIE_INIT_WRITABLE:
     _db_options["options"] = f"{_db_options['options']} -c default_transaction_read_only=off"
+# Time limits on the app's connections (requests and the workers; DECISIONS 2026-12
+# "Database time limits"): a wait for a lock, one statement, and a transaction left idle
+# end with an error instead of freezing every request that wants the same rows. The idle
+# limit is generous: a request transaction opens before Ninja reads a slow phone's upload
+# from the socket (authentication queries first), and that wait counts as idle. The
+# owner role (migrations) and `init`'s writable sessions run without them. The back-up's
+# pg_dump and a restore use connections of their own (apps.backup.database), not these.
+_DURATION = re.compile(r"\d{1,9}(ms|s|min)?")
+
+
+def _db_duration(name: str, default: str) -> str:
+    value = str(env.str(name, default=default))
+    if not _DURATION.fullmatch(value):
+        raise ImproperlyConfigured(f"{name} must be a number with ms, s or min (0 is off).")
+    return value
+
+
+if not (_use_owner_role or BRIEVIE_INIT_WRITABLE):
+    _limits = {
+        "lock_timeout": _db_duration("BRIEVIE_DB_LOCK_TIMEOUT", "15s"),
+        "statement_timeout": _db_duration("BRIEVIE_DB_STATEMENT_TIMEOUT", "120s"),
+        "idle_in_transaction_session_timeout": _db_duration(
+            "BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT", "15min"
+        ),
+    }
+    _db_options["options"] = " ".join(
+        [str(_db_options["options"]), *(f"-c {key}={value}" for key, value in _limits.items())]
+    )
 DATABASES["default"]["OPTIONS"] = _db_options
 
 # The database cache is shared by all gunicorn workers (throttle counts).
@@ -480,9 +509,9 @@ BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY: str = _secret(
 )
 BRIEVIE_BACKUP_REST_USERNAME: str = env.str("BRIEVIE_BACKUP_REST_USERNAME", default="")
 BRIEVIE_BACKUP_REST_PASSWORD: str = _secret("BRIEVIE_BACKUP_REST_PASSWORD", default="")
-# The hour (server time, 0-23) of the nightly back-up that the keeper makes once a
-# destination is set (apps.backup.schedule). At most one every 20 hours, also after a
-# back-up made by hand.
+# The hour (server time: TIME_ZONE, 0-23; apps.backup.jobs.is_backup_hour) of the nightly
+# back-up that the keeper makes once a destination is set (apps.backup.schedule). At most
+# one every 20 hours, also after a back-up made by hand.
 BRIEVIE_BACKUP_HOUR: int = env.int("BRIEVIE_BACKUP_HOUR", default=2)
 if not 0 <= BRIEVIE_BACKUP_HOUR <= 23:
     raise ImproperlyConfigured("BRIEVIE_BACKUP_HOUR must be between 0 and 23.")

@@ -8,9 +8,12 @@ from pathlib import Path
 import pytest
 from django.conf import settings as django_settings
 from django.core.files.uploadedfile import SimpleUploadedFile
+from django.db import connection
 from django.test import Client
+from django.urls import resolve
 from pytest_django import Settings
 
+from apps.documents import reading
 from apps.documents.models import Document
 from apps.intake import sandbox
 from apps.intake import services as intake_services
@@ -318,3 +321,195 @@ def test_a_parser_that_is_away_answers_503_not_unreadable(
     }
     assert _count(ws_a) == 0
     assert _files() == []
+
+
+# --- no request transaction while the file is checked (audit, architecture #2) ---
+
+
+def _spy_on_the_pdf_check(monkeypatch: pytest.MonkeyPatch) -> list[int]:
+    """The depth of open transactions each time PDFium is asked to count pages."""
+    depths: list[int] = []
+    real = sandbox.count_pdf_pages
+
+    def counting(data: bytes, *, timeout: float) -> int:
+        depths.append(len(connection.atomic_blocks))
+        return real(data, timeout=timeout)
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", counting)
+    return depths
+
+
+def test_the_upload_view_is_out_of_the_request_transaction() -> None:
+    func = resolve(_url(uuid.uuid4())).func
+    assert func._non_atomic_requests == {"default"}  # type: ignore[attr-defined]
+
+
+def test_the_pdf_check_runs_with_no_transaction_of_the_request_open(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The PDF check takes up to 5 s in a child process: no connection may sit idle in a
+    transaction (and hold its locks and snapshot) meanwhile. The test's own transaction is
+    the only one open while PDFium counts."""
+    client = _client(admin_of(ws_a))
+    depths = _spy_on_the_pdf_check(monkeypatch)
+    outside = len(connection.atomic_blocks)
+
+    r = _send(client, ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 201, r.content  # type: ignore[attr-defined]
+    assert depths == [outside]
+    assert _count(ws_a) == 1
+
+
+def test_somebody_outside_the_workspace_never_reaches_the_pdf_check(
+    ws_a: Workspace, ws_b: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    depths = _spy_on_the_pdf_check(monkeypatch)
+
+    r = _send(_client(admin_of(ws_b)), ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 404  # type: ignore[attr-defined]
+    assert depths == []
+    assert _count(ws_a) == 0
+
+
+def test_a_viewer_never_reaches_the_pdf_check(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    viewer = UserFactory.create()
+    Membership.objects.create(user=viewer, workspace=ws_a, role="viewer")
+    depths = _spy_on_the_pdf_check(monkeypatch)
+
+    r = _send(_client(viewer), ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 403  # type: ignore[attr-defined]
+    assert depths == []
+
+
+def test_a_member_removed_during_the_check_stores_nothing(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The membership is read again in the transaction that stores the letter."""
+    member = UserFactory.create()
+    membership = Membership.objects.create(user=member, workspace=ws_a, role="member")
+    real = sandbox.count_pdf_pages
+
+    def removed_meanwhile(data: bytes, *, timeout: float) -> int:
+        Membership.objects.filter(id=membership.id).delete()
+        return real(data, timeout=timeout)
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", removed_meanwhile)
+
+    r = _send(_client(member), ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 404  # type: ignore[attr-defined]
+    assert _count(ws_a) == 0
+    assert _files() == []
+
+
+def test_refused_files_still_count_against_the_limit(ws_a: Workspace, settings: Settings) -> None:
+    """The limit is counted outside every transaction a refusal rolls back: a stream of
+    broken files costs the sender its uploads, as before."""
+    settings.BRIEVIE_FILE_UPLOADS_PER_MEMBER = "2/10m"
+    client = _client(admin_of(ws_a))
+
+    codes = [_send(client, ws_a.id, b"GIF89a" + bytes(40)).status_code for _ in range(2)]  # type: ignore[attr-defined]
+    last = _send(client, ws_a.id, make_pdf(["Een brief"]))
+
+    assert codes == [422, 422]
+    assert last.status_code == 429  # type: ignore[attr-defined]
+
+
+def test_a_server_error_while_storing_answers_500_and_stores_nothing(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def broken(document: object, user: object) -> None:
+        raise RuntimeError("kapot")
+
+    monkeypatch.setattr(reading, "mark_scanned", broken)
+
+    r = _send(_client(admin_of(ws_a)), ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 500  # type: ignore[attr-defined]
+    assert r.json()["code"] == "internal_error"  # type: ignore[attr-defined]
+    # The test's own transaction is still usable: the error handler marked no transaction
+    # of somebody else's for rollback.
+    assert _count(ws_a) == 0
+    assert _files() == []
+
+
+@pytest.mark.django_db(transaction=True)
+def test_a_real_upload_checks_with_no_transaction_and_commits_the_letter(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """No test transaction around it: the real autocommit path. Nothing is open while
+    PDFium counts, the letter is committed, and the connection no longer carries the
+    workspace afterwards."""
+    client = _client(admin_of(ws_a))
+    open_during_check: list[bool] = []
+    real = sandbox.count_pdf_pages
+
+    def counting(data: bytes, *, timeout: float) -> int:
+        open_during_check.append(connection.in_atomic_block)
+        return real(data, timeout=timeout)
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", counting)
+
+    r = _send(client, ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 201, r.content  # type: ignore[attr-defined]
+    assert open_during_check == [False]
+    assert _count(ws_a) == 1
+    with connection.cursor() as c:
+        c.execute("SELECT current_setting('brievie.workspace_id', true)")
+        row = c.fetchone()
+    assert row is not None
+    assert row[0] in (None, "")
+
+
+# --- rights before anything else (no 422/413 for who may not upload) ---
+
+
+def test_somebody_outside_the_workspace_with_broken_metadata_gets_404(
+    ws_a: Workspace, ws_b: Workspace
+) -> None:
+    r = _client(admin_of(ws_b)).post(
+        _url(ws_a.id),
+        {
+            "metadata": "geen json",
+            "file": SimpleUploadedFile("brief.pdf", make_pdf(["x"]), content_type="text/plain"),
+        },
+    )
+    assert r.status_code == 404
+    assert r.json()["code"] == "workspace_not_found"
+
+
+def test_a_viewer_with_broken_metadata_gets_403(ws_a: Workspace) -> None:
+    viewer = UserFactory.create()
+    Membership.objects.create(user=viewer, workspace=ws_a, role="viewer")
+    r = _client(viewer).post(
+        _url(ws_a.id),
+        {
+            "metadata": "geen json",
+            "file": SimpleUploadedFile("brief.pdf", make_pdf(["x"]), content_type="text/plain"),
+        },
+    )
+    assert r.status_code == 403
+    assert r.json()["code"] == "forbidden"
+
+
+def test_broken_metadata_from_a_member_counts_against_the_limit(
+    ws_a: Workspace, settings: Settings
+) -> None:
+    """The order of before the audit fix: rights, limits, then the metadata."""
+    settings.BRIEVIE_FILE_UPLOADS_PER_MEMBER = "1/10m"
+    client = _client(admin_of(ws_a))
+    first = client.post(
+        _url(ws_a.id),
+        {
+            "metadata": "geen json",
+            "file": SimpleUploadedFile("brief.pdf", make_pdf(["x"]), content_type="text/plain"),
+        },
+    )
+    assert first.status_code == 422
+    assert _send(client, ws_a.id, make_pdf(["Een brief"])).status_code == 429  # type: ignore[attr-defined]

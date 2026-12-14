@@ -1,5 +1,6 @@
 import json
 import uuid
+from collections.abc import Iterator
 
 import httpx
 import pytest
@@ -435,3 +436,69 @@ def test_a_key_sealed_before_the_binding_must_be_typed_again(ws_a: Workspace) ->
                 model="",
                 api_key=None,
             )
+
+
+# --- a total deadline per call (audit, operations #6) ---
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_slow_drip_answer_stops_at_the_total_deadline() -> None:
+    """httpx's timeouts are per read: a server that sends a byte every 50 s never trips the
+    60 s read timeout and would hold the one pipeline worker for as long as it likes."""
+    clock = FakeClock()
+    served: list[int] = []
+
+    class Drip(httpx.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            for n in range(100):
+                clock.now += 50
+                served.append(n)
+                yield b" "
+
+    transport = httpx.MockTransport(lambda request: httpx.Response(200, stream=Drip()))
+
+    with pytest.raises(ProviderUnavailable) as excinfo:
+        provider(transport, clock=clock, total_timeout=120.0).extract(ExtractionRequest("x"))
+
+    assert excinfo.value.__cause__ is None
+    assert excinfo.value.__suppress_context__
+    # 50, 100, 150: the third piece is past the deadline and ends the call.
+    assert len(served) == 3
+
+
+def test_an_answer_that_starts_after_the_deadline_is_unavailable() -> None:
+    clock = FakeClock()
+
+    def late(request: httpx.Request) -> httpx.Response:
+        clock.now += 121
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    with pytest.raises(ProviderUnavailable):
+        provider(httpx.MockTransport(late), clock=clock, total_timeout=120.0).extract(
+            ExtractionRequest("x")
+        )
+
+
+def test_the_deadline_counts_per_call() -> None:
+    clock = FakeClock()
+
+    def slow(request: httpx.Request) -> httpx.Response:
+        clock.now += 100
+        return httpx.Response(200, json={"choices": [{"message": {"content": "{}"}}]})
+
+    built = provider(httpx.MockTransport(slow), clock=clock, total_timeout=120.0)
+
+    assert built.extract(ExtractionRequest("x")) == "{}"
+    assert built.extract(ExtractionRequest("x")) == "{}"
+
+
+def test_the_default_deadline_is_twice_the_read_timeout() -> None:
+    built = provider(httpx.MockTransport(lambda request: httpx.Response(200)))
+    assert built.total_timeout == 120.0
