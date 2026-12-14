@@ -149,6 +149,17 @@ the translation. Add a line before introducing a new domain term.
 | Scanmap | scan folder (`ScanFolderSettings`, `apps.intake.scan_folder`; env `BRIEVIE_SCAN_DIR`; never "inbox", which is Te doen/Inbox) |
 | map per persoon / afdeling | scan subfolder (`ScanFolder`) |
 | mislukt (map) | `mislukt/`, the folder of refused files (`scan_rules.RESERVED`) |
+| Wat moet je doen? (kaart) | action card (web `ActionCard`); the question people ask, SPEC 10 step 10 |
+| Seintje (… dagen vooraf) | heads-up (`deadline_alert`, `User.alert_days`, `apps.tasks.alerts`); never "herinnering", which is a letter type and `remind_days` |
+| Binnenkort (groep in Mijn taken) | coming up: the open tasks of part `mine` whose `alert_due` is true |
+| Agendalink | calendar link (`CalendarFeed`) |
+| Betaalgegevens | payment details (`payee_name`, `iban`, `payment_reference`) |
+| Betalingskenmerk | payment reference (`payment_reference`) |
+| Bezwaar maken kan tot | objection possible until (`object` task, `deadline_rule`) |
+| Bewaartermijn (standaard) | retention period, default (`Workspace.retention_years`, `Label.retention_years`); "Bewaren tot" stays the date |
+| Notitie | note (`DocumentNote`) |
+| Opslagcontrole | storage check (`apps.documents.integrity`, `IntegrityRound`) |
+| Als je niets doet | if you do nothing (`consequence`, an extraction field) |
 
 ## English in the interface
 
@@ -281,3 +292,14 @@ the request that creates the workspace and keep that name.
 | Document toevoegen | Add document | An own document by upload, with its archive fields. |
 | Origineel (downloaden) | Original (download original) | The file as it was uploaded, kept next to the pages. |
 | Scanmap | Scan folder | Phase 2 of the intake; `scan` in code (not "inbox"). |
+| Wat moet je doen? | What do you need to do? | The card on a confirmed letter. |
+| Seintje, … dagen vooraf | Heads-up, … days ahead | One setting per person (Settings, Your account); nothing is sent, the list shows it. Not "reminder" (a letter type). |
+| Binnenkort | Coming up | Group at the top of My tasks. |
+| Agendalink | Calendar link | Not "iCal" or "feed". |
+| Betaalgegevens | Payment details | |
+| Betalingskenmerk | Payment reference | |
+| Bezwaar maken kan tot | Objection possible until | |
+| Bewaartermijn (standaard) | Retention period (default) | "Bewaren tot" stays "Keep until". |
+| Notitie | Note | Shared with everyone who sees the letter. |
+| Opslagcontrole | Storage check | Not "integrity". |
+| Als je niets doet | If you do nothing | Shown only when the letter says so. |
