@@ -41,9 +41,8 @@ def external(workspace: Workspace, base_url: str) -> object:
 
 @pytest.mark.parametrize("url", NOT_PUBLIC)
 def test_external_refuses_a_non_public_ip_literal(ws_a: Workspace, url: str) -> None:
-    with workspace_context(ws_a.id, actor=SYSTEM):
-        with pytest.raises(AiSettingsError) as caught:
-            external(ws_a, url)
+    with workspace_context(ws_a.id, actor=SYSTEM), pytest.raises(AiSettingsError) as caught:
+        external(ws_a, url)
 
     assert caught.value.reason == "not_public"
 
