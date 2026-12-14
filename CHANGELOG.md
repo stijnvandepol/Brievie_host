@@ -41,6 +41,14 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, en
   IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de publieke route: alleen de app.
   Uitleg: docs/SELFHOST.md, "Home is decided by the source address".
+### Toegevoegd
+
+- De gezondheidscontrole van de container kijkt nu ook of Caddy antwoordt op zijn eigen
+  https-poort en of de worker de laatste vijf minuten een hartslag heeft geschreven.
+- Mislukte achtergrondtaken worden na 30 dagen 's nachts opgeruimd; geslaagde gingen al weg.
+- De tijdslimieten van de database (`BRIEVIE_DB_LOCK_TIMEOUT`, `BRIEVIE_DB_STATEMENT_TIMEOUT`,
+  `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT`) staan nu in het overzicht van instellingen in
+  docs/SELFHOST.md en kunnen in het compose-bestand worden gezet.
 
 ## [0.7.0] - 2026-12-08
 

@@ -649,7 +649,7 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
     environ = {
         **ENVIRON,
         "BRIEVIE_HOSTNAME": "brievie.test",
-        "DEBUG": "false",
+        "DEBUG": "true",
         "LANG": "C.UTF-8",
         "PYTHONUNBUFFERED": "1",
         "BRIEVIE_LAYOUT": "one",
@@ -660,7 +660,8 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
     api = entry.environment_for("api", environ, lists=LISTS)
     assert api["BRIEVIE_SETUP_TOKEN"] == ENVIRON["BRIEVIE_SETUP_TOKEN"]
     assert api["BRIEVIE_HOSTNAME"] == "brievie.test"
-    assert api["DEBUG"] == "false"
+    # Audit security 7: a server never runs with DEBUG, so the container's value never gets in.
+    assert "DEBUG" not in api
     # The fixed values win over the container's.
     assert api["BRIEVIE_STRICT_SECRET_FILES"] == "true"
     assert api["SECRET_KEY_FILE"] == "/run/brievie/keys/api/secret_key"
@@ -902,6 +903,8 @@ def test_the_run_directories_of_the_services(tmp_path: Path) -> None:
         # not the shared /tmp, where any uid could make the name first (PR #74, runtime L1).
         "keeper-home": (ids.KEEPER, ids.KEEPER, 0o700),
         "parser-tmp": (ids.PARSER, ids.PARSER, 0o700),
+        # The worker's heartbeat file, read by the health check (audit ops #5).
+        "worker-state": (ids.WORKER, ids.WORKER, 0o700),
     }
 
 
@@ -2334,6 +2337,7 @@ def _made_cluster(root: Path) -> None:
     pgdata.mkdir(parents=True, mode=0o700)
     pgdata.chmod(0o700)
     (pgdata / "PG_VERSION").write_text("18\n")
+    (pgdata / "postgresql.conf").write_text("#listen_addresses = 'localhost'\n")
 
 
 def _failed_initdb(root: Path) -> None:
@@ -2398,6 +2402,60 @@ def test_a_first_initdb_that_failed_starts_again_on_the_same_files(tmp_path: Pat
     assert _judge(tmp_path) == ""
     _run_start(_start_step(tmp_path))
     assert (tmp_path / "config" / database_server.MARKER).exists()
+
+
+def test_a_cluster_the_start_made_is_claimed_before_the_server_starts(tmp_path: Path) -> None:
+    """A kill after `initdb` and before the claim step must be a normal restart: the fresh
+    cluster holds the claim line (and the marker) when `start` returns, so a postmaster.pid an
+    early kill left is judged Brievie's (`judge_pid_file`, `claimed`)."""
+    _first_start_wrote_its_keys(tmp_path)
+    pgdata = tmp_path / "pg" / "18" / "docker"
+    seen: list[bool] = []
+
+    def server(descriptor: int) -> FakeServer:
+        seen.append(database_server.is_claimed(pgdata))
+        return FakeServer(descriptor)
+
+    database = entry.StartStepDatabase(
+        pgroot=tmp_path / "pg",
+        config=tmp_path / "config",
+        initdb=_made_cluster,
+        marker_owner=OWNER,
+        server=server,
+    )
+    database._lock = os.open(tmp_path / "lock", os.O_RDWR | os.O_CREAT, 0o600)
+    _run_start(database)
+    assert seen == [True]
+    assert database_server.is_claimed(pgdata)
+    assert (tmp_path / "config" / database_server.MARKER).exists()
+    pid = database_server.PidFile("", "")
+    assert database_server.judge_pid_file(pid, claimed=True) == "remove_then_start"
+
+
+def test_a_cluster_that_is_not_claimable_stops_the_start_without_a_marker(
+    tmp_path: Path,
+) -> None:
+    _first_start_wrote_its_keys(tmp_path)
+
+    def cluster_without_conf(root: Path) -> None:
+        _made_cluster(root)
+        (root / "18" / "docker" / "postgresql.conf").unlink()
+
+    with pytest.raises(database_server.DatabaseStartError):
+        _run_start(_start_step(tmp_path, cluster_without_conf))
+    assert not (tmp_path / "config" / database_server.MARKER).exists()
+
+
+def test_a_cluster_found_is_not_claimed_by_the_start(tmp_path: Path) -> None:
+    """Only a cluster the start made is claimed at once; a found one waits for the gate."""
+    _first_start_wrote_its_keys(tmp_path)
+    _made_cluster(tmp_path / "pg")
+
+    def no_initdb(root: Path) -> None:
+        raise AssertionError("an existing cluster is never made again")
+
+    _run_start(_start_step(tmp_path, no_initdb))
+    assert not database_server.is_claimed(tmp_path / "pg" / "18" / "docker")
 
 
 def test_the_marker_next_to_an_empty_volume_is_a_lost_database(tmp_path: Path) -> None:

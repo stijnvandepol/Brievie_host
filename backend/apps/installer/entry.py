@@ -682,6 +682,8 @@ RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
     # the shared /tmp any uid could make the name first (review of PR #74, runtime L1).
     (KEEPER_HOME, ids.KEEPER, ids.KEEPER, 0o700),
     ("parser-tmp", ids.PARSER, ids.PARSER, 0o700),
+    # The worker's heartbeat file (apps.common.heartbeat), which the health check reads as root.
+    ("worker-state", ids.WORKER, ids.WORKER, 0o700),
 )
 
 
@@ -1751,8 +1753,19 @@ class StartStepDatabase:
                 database_server.initdb(self._pgroot, run_as_postgres)
             else:
                 self._initdb(self._pgroot)
-            # A cluster it found gets its marker after the gate (`claim_step`): the only
-            # write before the gate is the lock file (S 6.2; Task 9, job one-orphan).
+            # A cluster it found gets its claim and marker after the gate (`claim_step`): the
+            # only write before the gate is the lock file (S 6.2; Task 9, job one-orphan). One
+            # it just made has no gate to wait for, and is claimed at once: a kill at any
+            # later point leaves a claimed cluster, so an early `postmaster.pid` is stale
+            # (`judge_pid_file`) and the next start is a normal restart.
+            try:
+                database_server.write_claim(pgdata)
+            except OSError as error:
+                print(
+                    f"brievie entry: the claim not written ({type(error).__name__})",
+                    file=sys.stderr,
+                )
+                raise database_server.DatabaseStartError("database") from None
             owner = self._marker_owner or database_server.MARKER_OWNER
             try:
                 database_server.write_marker(self._config, owner=owner)
