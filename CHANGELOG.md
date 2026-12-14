@@ -7,6 +7,8 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.7.0] - 2026-12-14
+
 ### Toegevoegd
 
 - **Afzender en datum zonder AI.** Staat AI uit, dan stelt Brievie toch de afzender en de
