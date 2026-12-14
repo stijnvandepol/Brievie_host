@@ -3380,6 +3380,11 @@ export interface components {
              */
             proposed_document_type: string;
             /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
+            /**
              * Proposed Letter Date
              * Format: date
              */
@@ -3542,6 +3547,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -3777,6 +3787,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -4473,6 +4488,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -6136,6 +6156,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date

@@ -49,7 +49,8 @@ first (`min_upgrade_from` of 0.7.0 is 0.6.0).
 - **Explanation and tasks.** With AI on, the server asks the AI service what the letter is
   about, checks every answer against the letter text (a deadline must be quoted from
   it), and offers the result for review. Nothing becomes a task until a person confirms
-  it. With AI off you fill in the review yourself.
+  it. With AI off the server still proposes the letter's date and a sender you confirmed
+  before; you fill in the rest of the review yourself.
 - **Ordering.** Post is addressed to persons (with name variants), carries labels and
   can be ordered by rules. A new workspace starts with a set of labels and rules for
   *Thuis* (home) or *Organisatie* (business). A rule builder with a test run, suggestions you

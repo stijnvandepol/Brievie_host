@@ -239,14 +239,6 @@ def test_document_confirmed_during_the_ai_call_is_left_alone(ws_a: Workspace) ->
     assert state(ws_a, document) == ("done", "", [])
 
 
-def test_ai_off_gives_needs_review_without_proposals(ws_a: Workspace) -> None:
-    document = make_document(ws_a)
-
-    run(ws_a, document, None)
-
-    assert state(ws_a, document) == ("needs_review", "", [])
-
-
 def test_provider_gets_masked_text_even_when_storage_was_not(ws_a: Workspace) -> None:
     # Review Focus 4: a row written without the intake's masking.
     document = make_document(ws_a, text="Uw BSN 111222333. " + TEXT)
@@ -262,9 +254,12 @@ def test_default_provider_comes_from_the_workspace_settings(ws_a: Workspace) -> 
     # No settings row: AI is off.
     document = make_document(ws_a)
 
-    run_pipeline(ws_a.id, document.id)
+    run_pipeline(ws_a.id, document.id, today=lambda: TODAY)
 
-    assert state(ws_a, document) == ("needs_review", "", [])
+    # Without AI only plain reading proposes: here the letter's date.
+    status, failure, proposals = state(ws_a, document)
+    assert (status, failure) == ("needs_review", "")
+    assert [(p.field, p.provider) for p in proposals] == [("letter_date", "plain")]
 
 
 def test_document_of_another_workspace_is_not_processed(ws_a: Workspace, ws_b: Workspace) -> None:

@@ -2450,6 +2450,10 @@ msgstr "History"
 msgid "Gestart"
 msgstr "Started"
 
+#: src/routes/document.tsx
+msgid "Gevonden in de tekst"
+msgstr "Found in the text"
+
 #: src/components/notice-bar.tsx
 msgid "Gezien"
 msgstr "Seen"

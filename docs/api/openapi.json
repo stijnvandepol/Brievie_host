@@ -1226,6 +1226,11 @@
             "title": "Proposed Document Type",
             "type": "string"
           },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
+          },
           "proposed_letter_date": {
             "format": "date",
             "title": "Proposed Letter Date",
@@ -1488,6 +1493,11 @@
             "default": "",
             "title": "Proposed Document Type",
             "type": "string"
+          },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
           },
           "proposed_letter_date": {
             "format": "date",
@@ -1843,6 +1853,11 @@
             "default": "",
             "title": "Proposed Document Type",
             "type": "string"
+          },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
           },
           "proposed_letter_date": {
             "format": "date",
@@ -3032,6 +3047,11 @@
             "default": "",
             "title": "Proposed Document Type",
             "type": "string"
+          },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
           },
           "proposed_letter_date": {
             "format": "date",
@@ -5917,6 +5937,11 @@
             "default": "",
             "title": "Proposed Document Type",
             "type": "string"
+          },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
           },
           "proposed_letter_date": {
             "format": "date",
