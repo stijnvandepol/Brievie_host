@@ -5,6 +5,7 @@ from django.utils.translation import gettext as _
 
 from apps.accounts.models import User, normalise_email
 from apps.accounts.second_factor import clear_factor
+from apps.accounts.second_factor_policy import admin_rule_applies
 from apps.audit.services import AuditActor
 from apps.common.errors import ApiError
 
@@ -14,7 +15,7 @@ class Command(BaseCommand):
         "Clear the two-step verification of an account whose phone is lost (a server admin "
         "who cannot sign in). Every session of the account ends and its paired devices are "
         "unpaired (--keep-devices keeps them); the account gets a notice and the log records "
-        "it."
+        "it. A server admin's password stops too: choose a new one with reset_password."
     )
 
     def add_arguments(self, parser: ArgumentParser) -> None:
@@ -29,6 +30,7 @@ class Command(BaseCommand):
         user = User.objects.filter(email=normalise_email(email)).first()
         if user is None:
             raise CommandError(_("Er is geen account met dit e-mailadres."))
+        server_admin = admin_rule_applies(user)
         try:
             revoked = clear_factor(
                 user,
@@ -46,3 +48,11 @@ class Command(BaseCommand):
             )
             % {"count": revoked}
         )
+        if server_admin:
+            self.stdout.write(
+                _(
+                    "Het wachtwoord van deze serverbeheerder werkt niet meer. Kies een nieuw "
+                    "wachtwoord met de opdracht reset_password --email %(email)s."
+                )
+                % {"email": user.email}
+            )

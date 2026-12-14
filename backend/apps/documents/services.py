@@ -53,6 +53,7 @@ from apps.documents.schemas import (
 from apps.documents.storage import default_storage
 from apps.people.models import Person
 from apps.pipeline.jobs import defer_processing
+from apps.pipeline.plain_reading import PROVIDER as PLAIN_PROVIDER
 from apps.tasks import letter_sync, nl_terms, payment_details
 from apps.tasks.facts import member_facts
 from apps.tasks.letter_state import LetterStatus, status_of
@@ -188,13 +189,34 @@ def _headline_proposals(document: Document) -> dict[str, str]:
     A value found nowhere in the letter (confidence 0) is no proposal to show; a type or
     date that does not parse is left out. Uses `HEADLINE_PROPOSALS` when prefetched.
     """
+    return {field: row.value for field, row in _headline_rows(document).items()}
+
+
+def _proposed_from_text(document: Document) -> bool:
+    """Whether every headline proposal the summary shows came from plain reading (no AI),
+    and there is at least one."""
+    rows = _headline_rows(document)
+    shown = [
+        row
+        for field, row in rows.items()
+        if not (
+            (field == Extraction.Field.SENDER and document.sender)
+            or (field == Extraction.Field.DOCUMENT_TYPE and document.document_type)
+            or (field == Extraction.Field.LETTER_DATE and document.letter_date)
+        )
+    ]
+    return bool(shown) and all(row.provider == PLAIN_PROVIDER for row in shown)
+
+
+def _headline_rows(document: Document) -> dict[str, Extraction]:
+    """`_headline_proposals` with the rows themselves (their provider included)."""
     if document.confirmed_at is not None:
         return {}
     rows: list[Extraction] | None = getattr(document, "headline_proposals", None)
     if rows is None:
         models.prefetch_related_objects([document], HEADLINE_PROPOSALS)
         rows = getattr(document, "headline_proposals", [])
-    best: dict[str, str] = {}
+    best: dict[str, Extraction] = {}
     for row in rows:
         if row.field in best or not row.value:
             continue
@@ -204,7 +226,7 @@ def _headline_proposals(document: Document) -> dict[str, str]:
             continue
         if row.field == Extraction.Field.LETTER_DATE and _iso_date(row.value) is None:
             continue
-        best[row.field] = row.value
+        best[row.field] = row
     return best
 
 
@@ -776,6 +798,7 @@ def _summary_out(
         proposed_letter_date=None
         if document.letter_date
         else _iso_date(proposed.get(Extraction.Field.LETTER_DATE, "")),
+        proposed_from_text=_proposed_from_text(document),
         open_duplicate_count=open_duplicate_count,
         visibility=document.visibility,
         reader_names=reader_names or [],

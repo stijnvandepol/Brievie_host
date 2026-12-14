@@ -7,6 +7,7 @@ from ninja.params import functions as ninja_params
 from apps.accounts.api import SECOND_STEP, step_out
 from apps.accounts.auth import session_auth
 from apps.accounts.schemas import AcceptedInvitationOut, SignInStepOut, UserOut
+from apps.accounts.second_factor_policy import ADMIN_POWER_GUARD
 from apps.accounts.services import current_user
 from apps.accounts.signin import StepNeeded
 from apps.audit.services import actor_from_request
@@ -197,6 +198,7 @@ def preview_visibility_change(
             sorts_post=payload.member_sorts_post,
         ),
         actor=actor_from_request(request),
+        session_key=request.session.session_key,
     )
     return VisibilityPreviewOut(
         changes=[
@@ -293,7 +295,7 @@ def list_members(request: HttpRequest, workspace_id: UUID) -> list[MemberOut]:
     " demoting the only admin. A demoted admin's open invitations and reset links stop. When"
     " somebody gains sight by it (a new admin while admins read all post, a new fallback"
     " sorter): 409 confirmation_required without `confirmed`, 409 preview_outdated for an"
-    " old preview's token (`previewVisibilityChange`). A viewer sorts no post.",
+    " old preview's token (`previewVisibilityChange`). A viewer sorts no post." + ADMIN_POWER_GUARD,
     operation_id="updateMemberRole",
 )
 def update_member_role(
@@ -307,6 +309,7 @@ def update_member_role(
         actor=actor_from_request(request),
         confirmed=payload.confirmed,
         preview_token=payload.preview_token,
+        session_key=request.session.session_key,
     )
     viewer = current_user(request)
     return services.list_members(membership.workspace, viewer=viewer, user_id=user_id)[0]
@@ -357,7 +360,8 @@ def update_member_sorts_post(
     " their tasks here lose their assignee. With their last membership the account is"
     " switched off: its sessions end and its devices stop. 403 server_admin_only when that"
     " would switch off a server admin and the caller is none; 404 member_not_found; 409"
-    " last_admin for the only admin of the workspace, or the last server admin.",
+    " last_admin for the only admin of the workspace, or the last server admin."
+    + ADMIN_POWER_GUARD,
     operation_id="removeMember",
 )
 def remove_member(request: HttpRequest, workspace_id: UUID, user_id: UUID) -> Status[None]:

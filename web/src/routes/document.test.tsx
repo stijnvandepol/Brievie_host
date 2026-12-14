@@ -131,6 +131,34 @@ describe("document", () => {
     expect(screen.queryByRole("heading", { name: "Voorstel van de AI" })).not.toBeInTheDocument();
   });
 
+  it("names plain reading's fields 'Gevonden in de tekst', without AI", async () => {
+    server.use(
+      ...loggedInHandlers(),
+      ...documentHandlers({
+        ...documentDetail,
+        status: "needs_review",
+        proposals: [
+          {
+            confidence: "0.500",
+            deadline_rule: "",
+            field: "letter_date",
+            group: 0,
+            model: "",
+            needs_attention: false,
+            provider: "plain",
+            quote: "Datum 3 november 2026",
+            value: "2026-11-03",
+          },
+        ],
+      }),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByRole("heading", { name: "Gevonden in de tekst" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Wat de AI las" })).not.toBeInTheDocument();
+  });
+
   it("shows sender, summary, tasks and the letter text", async () => {
     server.use(...loggedInHandlers(), ...documentHandlers());
     renderApp(path);

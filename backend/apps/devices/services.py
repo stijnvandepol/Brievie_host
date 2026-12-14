@@ -20,7 +20,13 @@ from apps.access.services import server_addresses
 from apps.accounts.authority import account_authority
 from apps.accounts.models import AccountNotice, User, UserSession
 from apps.accounts.notices import notify
-from apps.accounts.second_factor_policy import has_factor, must_set_up_first
+from apps.accounts.second_factor_policy import (
+    admin_rule_applies,
+    check_admin_power,
+    check_power_over,
+    has_factor,
+    must_set_up_first,
+)
 from apps.accounts.services import current_user
 from apps.accounts.sessions import recently_authenticated, session_passed_second_factor
 from apps.audit.codes import AuditCode, TargetKind
@@ -130,7 +136,12 @@ def issue_pairing_code(request: HttpRequest) -> IssuedPairingCode:
             "second_factor_required",
             _("Stel eerst tweestapsverificatie in op de webinterface."),
         )
-    if has_factor(user) and not session_passed_second_factor(request):
+    if admin_rule_applies(user):
+        # A server admin's phone: a factor at least a day old and a session that typed its
+        # code, as for the master key (review M-d of PR #145).
+        # The server's own setup session counts at once (re-review 2 R2-M6).
+        check_admin_power(user, session_key=request.session.session_key, first_setup_counts=True)
+    elif has_factor(user) and not session_passed_second_factor(request):
         raise ApiError(
             403,
             "second_factor_session_required",
@@ -476,6 +487,20 @@ def list_devices(user: User) -> list[Device]:
     ]
 
 
+def revoke_own_device(request: HttpRequest, device_id: UUID) -> None:
+    """Revoke one of the caller's own devices (`revokeDevice`). A server admin needs the
+    conditions of `check_admin_power` for it, except a phone that signs itself off:
+    otherwise a fresh session with only the password and an own factor unpairs the owner's
+    phones, the one channel that shows them the warning (`UserOut.security_alert`;
+    re-review 2 R2-I2 of PR #145)."""
+    user = current_user(request)
+    calling = getattr(request, "device", None)
+    itself = isinstance(calling, Device) and calling.id == device_id
+    if admin_rule_applies(user) and not itself:
+        check_admin_power(user, session_key=request.session.session_key)
+    revoke_device(user, device_id, actor=actor_from_request(request))
+
+
 def revoke_device(user: User, device_id: UUID, *, actor: AuditActor) -> None:
     """Revoke `user`'s device and log `device_revoked` with `actor`; 404 when there is no
     such active device."""
@@ -509,6 +534,7 @@ def revoke_user_device(request: HttpRequest, *, target_id: UUID, device_id: UUID
     with transaction.atomic():
         authority = account_authority(actor, target_id)
         target = authority.target
+        check_power_over(actor.id, target, session_key=request.session.session_key)
         device = Device.objects.filter(id=device_id, user=target, revoked_at__isnull=True).first()
         if device is None:
             raise ApiError(404, "device_not_found", _("We kunnen dit apparaat niet vinden."))

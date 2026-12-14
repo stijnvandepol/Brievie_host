@@ -2,6 +2,7 @@
 authority comes from `apps.accounts.authority`, the member gets a notice and the logs
 record it."""
 
+from dataclasses import dataclass
 from uuid import UUID
 
 from django.db import transaction
@@ -12,12 +13,18 @@ from apps.accounts.authority import AccountAuthority, account_authority
 from apps.accounts.models import AccountNotice, User
 from apps.accounts.notices import notify
 from apps.accounts.second_factor import clear_factor
-from apps.accounts.second_factor_policy import has_factor
+from apps.accounts.second_factor_policy import (
+    admin_rule_applies,
+    check_admin_power,
+    check_power_over,
+    has_factor,
+)
 from apps.accounts.services import check_own_password, current_user, lock_active_server_admins
 from apps.accounts.sessions import end_sessions, session_passed_second_factor
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditTarget, AuditValue, actor_from_request, record
 from apps.common.errors import ApiError
+from apps.workspaces.invitations import lock_open_invitations_made_by
 from apps.workspaces.locks import lock_memberships
 from apps.workspaces.models import Workspace
 
@@ -32,6 +39,7 @@ def end_user_sessions(request: HttpRequest, *, target_id: UUID) -> None:
     with transaction.atomic():
         authority = account_authority(actor, target_id)
         target = authority.target
+        check_power_over(actor.id, target, session_key=request.session.session_key)
         ended = end_sessions(target, current=request)
         if not ended:
             return
@@ -58,6 +66,11 @@ def _locked_authority(actor: User, target_id: UUID) -> AccountAuthority:
     workspaces = Workspace.objects.filter(memberships__user_id=target_id).order_by("id")
     for workspace in workspaces:
         lock_memberships(workspace)
+    target = User.objects.filter(pk=target_id).first()
+    if target is not None and admin_rule_applies(target):
+        # Then the invitations a server admin made: clearing its factor revokes the newer
+        # ones, and they come before the user row (re-review 3 I1 of PR #145).
+        lock_open_invitations_made_by(target_id)
     lock_active_server_admins()
     fresh = User.objects.filter(pk=actor.pk).first()
     if fresh is None:
@@ -66,16 +79,28 @@ def _locked_authority(actor: User, target_id: UUID) -> AccountAuthority:
     return account_authority(fresh, target_id)
 
 
+@dataclass(frozen=True)
+class ClearedFactor:
+    devices_revoked: int
+    # A server admin's password stopped with the factor (review I-C of PR #145).
+    new_password_needed: bool
+
+
 def clear_user_second_factor(
     request: HttpRequest, *, target_id: UUID, password: str, revoke_devices: bool
-) -> int:
+) -> ClearedFactor:
     """Clear another person's lost second factor (S 7): the admin's own password again
     (counted like a sign-in), from a session that passed the second step when the admin
     has one; the authority rule of account actions; every session of the account ends,
     its devices are unpaired when asked, the logs record it and the member gets a notice.
-    Answers how many devices were unpaired."""
+    Answers how many devices were unpaired, and whether the account (a server admin's)
+    needs a new password now."""
     actor = current_user(request)
-    if has_factor(actor) and not session_passed_second_factor(request):
+    if admin_rule_applies(actor):
+        # A server admin takes over another account only with a factor at least a day old
+        # and a session that typed its code (audit finding 2, review C1 of PR #145).
+        check_admin_power(actor, session_key=request.session.session_key)
+    elif has_factor(actor) and not session_passed_second_factor(request):
         raise ApiError(
             403,
             "second_factor_session_required",
@@ -84,7 +109,8 @@ def clear_user_second_factor(
     check_own_password(request, actor, password, via="second_factor_clear")
     with transaction.atomic():
         authority = _locked_authority(actor, target_id)
-        return clear_factor(
+        new_password_needed = admin_rule_applies(authority.target)
+        revoked = clear_factor(
             authority.target,
             revoke_devices=revoke_devices,
             via="admin",
@@ -93,3 +119,4 @@ def clear_user_second_factor(
             current=request,
             workspace_id=authority.workspace_id,
         )
+    return ClearedFactor(devices_revoked=revoked, new_password_needed=new_password_needed)

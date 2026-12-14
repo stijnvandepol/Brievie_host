@@ -223,6 +223,53 @@ def test_check_trusted_proxy_without_forwarding(home: Settings) -> None:
     assert "trusted_proxy_without_forwarding" not in codes(forwarded)
 
 
+def at_the_gateway(home: Settings) -> None:
+    """Docker hides the visitor: the gateway is known and not trusted."""
+    from apps.access.gateways import parse_ranges
+
+    home.BRIEVIE_TRUST_DOCKER_GATEWAY = False
+    home.BRIEVIE_DOCKER_GATEWAYS = parse_ranges("172.18.0.1/32")
+
+
+def test_check_docker_gateway_only_from_this_request(home: Settings) -> None:
+    at_the_gateway(home)
+    from_gateway = request(route="public", peer="172.18.0.1", client="172.18.0.1")
+    assert "docker_gateway_only" in codes(from_gateway)
+    # Another home address is a real visitor: nothing is hidden.
+    assert "docker_gateway_only" not in codes(request(peer="192.168.1.30"))
+
+
+def test_check_docker_gateway_only_from_what_was_seen(home: Settings) -> None:
+    at_the_gateway(home)
+    assert "docker_gateway_only" not in codes()
+    SEEN["docker_gateway_peer"] = datetime.now(UTC)
+    assert "docker_gateway_only" in codes()
+    # Once any other address was seen, the visitors' own addresses reach Brievie.
+    SEEN["other_peer"] = datetime.now(UTC)
+    assert "docker_gateway_only" not in codes()
+
+
+def test_no_docker_gateway_check_when_the_owner_trusts_it(home: Settings) -> None:
+    at_the_gateway(home)
+    SEEN["docker_gateway_peer"] = datetime.now(UTC)
+    assert "docker_gateway_only" in codes()
+    home.BRIEVIE_TRUST_DOCKER_GATEWAY = True
+    assert "docker_gateway_only" not in codes()
+
+
+def test_the_fail_closed_list_is_not_called_the_docker_gateway(home: Settings) -> None:
+    """When the gateways could not be read every address is excluded; that says nothing about
+    what Docker shows, so the gateway sentence stays away."""
+    from apps.access.gateways import parse_ranges
+
+    home.BRIEVIE_DOCKER_GATEWAYS = parse_ranges("0.0.0.0/0 ::/0")
+    assert "docker_gateway_only" not in codes(request(peer="172.18.0.1"))
+
+
+def test_the_docker_gateway_check_is_a_warning() -> None:
+    assert status.CHECK_LEVELS["docker_gateway_only"] == "warning"
+
+
 def test_check_app_update_needed_lists_no_device_names(home: Settings) -> None:
     with_public(home)
     home.BRIEVIE_TRUSTED_PROXIES = ["192.168.1.5/32"]
