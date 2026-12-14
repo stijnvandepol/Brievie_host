@@ -4950,3 +4950,15 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   of the nine-service move now needs `database --release` between the stop and the owners
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
+
+## 2026-12: Caddy rebuilt with klauspost/compress 1.20.2
+
+- The released Caddy 2.11.9 binary bundles `klauspost/compress` 1.20.1: Trivy reports
+  CVE-2026-116591 (HIGH, fixed in 1.20.2) and the CI `image` job fails. Caddy's `master`
+  has 1.20.3 but no release carries it yet (latest is 2.11.9, checked 2026-12-11).
+- The brievie image builds Caddy in a stage on `caddy:2.11.9-builder` (pinned by digest) with
+  `xcaddy build v2.11.9 --replace github.com/klauspost/compress=...@v1.20.2`. No new
+  dependency: the same module at a fixed patch version; xcaddy ships in the pinned builder
+  image. The build needs the Go module proxy; go.sum of Caddy still verifies every other module.
+- No Trivy ignore. Remove the stage and copy from a digest-pinned `caddy` image again once a
+  release has `klauspost/compress` >= 1.20.2.
