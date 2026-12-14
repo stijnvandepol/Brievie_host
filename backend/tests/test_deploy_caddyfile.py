@@ -182,7 +182,7 @@ def test_the_route_on_443_is_decided_by_name_first_and_fails_closed() -> None:
     # Security review of PR #53, point 1: the public name is public whatever its source,
     # and Cloudflare's headers on :443 make a request public too.
     home = site_home()
-    assert "@direct not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}" in home
+    assert "@outside not remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}" in home
     assert OLD_AND_NEW_MATCH in home
     assert "@via_proxy remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}" in home
     assert "@cf_ray header Cf-Ray *" in home
@@ -201,7 +201,7 @@ def test_the_route_on_443_is_decided_by_name_first_and_fails_closed() -> None:
     assert not re.search(r"^\tvars \{", home, re.MULTILINE)
     order = [
         home.index(f"vars @{name} {{")
-        for name in ("direct", "public_name", "via_proxy", "cf_ray", "cf_client")
+        for name in ("outside", "direct", "public_name", "via_proxy", "cf_ray", "cf_client")
     ]
     assert order == sorted(order)
     assert "header_up X-Brievie-Via {vars.brievie_via}" in block("(to_api) {")
@@ -267,3 +267,105 @@ def test_a_proxys_header_from_an_untrusted_source_is_public(header: str) -> None
     assert "brievie_via unknown_proxy" in variables
     # After the private default, so it wins over it.
     assert home.index("vars @direct {") < home.index(f"vars @proxied_{match.group(1)} {{")
+
+
+# What `@direct` and `@vpn` leave out: your trusted proxy and Docker's gateway (one `not`, so
+# Caddy adapts it to one list).
+NOT_HOME = ["{$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}", "{$BRIEVIE_DOCKER_GATEWAYS:127.0.0.1/32}"]
+
+
+def home_ranges() -> list[str]:
+    """The source ranges of `@direct`: the only ones that are ever the private route."""
+    direct = block("\t@direct {")
+    lines = [line.split() for line in code(direct).splitlines() if line.strip()]
+    assert lines == [
+        ["remote_ip", *lines[0][1:]],
+        ["not", "remote_ip", *NOT_HOME],
+    ], lines
+    return lines[0][1:]
+
+
+def test_the_private_route_is_only_for_home_and_vpn_source_addresses() -> None:
+    """Security audit, finding 1: the route failed open. Any source without a proxy's
+    headers was home, so a router port-forward or a VPS put the internet on the private
+    route (password-only sign-in, pairing). Now only a source in the home ranges (RFC 1918,
+    IPv4 link-local, IPv6 ULA and link-local) that is not a trusted proxy is private, and
+    Tailscale's CGNAT range only for the VPN name (`@vpn`); every other source is public
+    first."""
+    from apps.access.route import HOME_NETWORKS
+
+    assert home_ranges() == [str(network) for network in HOME_NETWORKS]
+    # No shorthand whose meaning Caddy may change, no environment variable, no range that
+    # holds loopback or the internet.
+    for value in home_ranges():
+        assert value[0].isalnum(), value
+        assert "{" not in value, value
+    direct = block("vars @direct {")
+    assert "brievie_route private" in direct
+    assert "brievie_via home" in direct
+    assert "brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}" in direct
+    # Every other source not trusted as a proxy: public, before anything else, so each later
+    # match (home, a proxy's header, the public name, Cloudflare) only refines it.
+    outside = block("vars @outside {")
+    assert "brievie_route public" in outside
+    assert "brievie_via outside" in outside
+    assert "brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}" in outside
+    home = site_home()
+    first_vars = re.search(r"^\tvars @(\w+) \{", home, re.MULTILINE)
+    assert first_vars
+    assert first_vars.group(1) == "outside"
+    assert home.index("vars @outside {") < home.index("vars @direct {")
+    # The route is set private only there and for the VPN name.
+    assert code(CADDYFILE).count("brievie_route private") == 2
+
+
+def test_docker_gateways_are_never_home_unless_the_owner_says_so() -> None:
+    """Both home matchers leave out BRIEVIE_DOCKER_GATEWAYS, which entry derives (and gives
+    the api too): the gateways of the container's networks, or a range that matches no home
+    address while the owner trusts the gateway (BRIEVIE_TRUST_DOCKER_GATEWAY)."""
+    for matcher in ("\t@direct {", "\t@vpn {"):
+        assert " ".join(["not remote_ip", *NOT_HOME]) in block(matcher), matcher
+    # A source that is not home falls to `@outside`: public.
+    assert code(CADDYFILE).count("BRIEVIE_DOCKER_GATEWAYS") == 2
+
+
+def test_tailscales_cgnat_range_is_home_only_for_the_vpn_name() -> None:
+    """Security review of PR #142: 100.64.0.0/10 is also the CGNAT range of ISPs. It is home
+    only for a request to BRIEVIE_VPN_HOSTNAME (entry derives the match; a name that resolves
+    nowhere while unset), from a source that is not a trusted proxy."""
+    from apps.access.route import VPN_NETWORKS
+
+    vpn = [line.split() for line in code(block("\t@vpn {")).splitlines() if line.strip()]
+    assert vpn == [
+        ["remote_ip", *(str(network) for network in VPN_NETWORKS)],
+        ["host", "{$BRIEVIE_VPN_HOST_MATCH:vpn-hostname-not-set.invalid}"],
+        ["not", "remote_ip", *NOT_HOME],
+    ], vpn
+    variables = block("vars @vpn {")
+    assert "brievie_route private" in variables
+    assert "brievie_via home" in variables
+    assert "brievie_hsts {$BRIEVIE_HSTS_SECONDS:0}" in variables
+    home = site_home()
+    # After the public default and before every public match, which wins over it.
+    assert home.index("vars @outside {") < home.index("vars @vpn {")
+    for name in ("local", "proxied_xff", "public_name", "via_proxy", "cf_ray", "cf_client"):
+        assert home.index("vars @vpn {") < home.index(f"vars @{name} {{"), name
+
+
+def test_every_request_gets_a_route_via_and_hsts() -> None:
+    """`@outside` (not a trusted proxy) and `@via_proxy` (a trusted proxy) together cover
+    every source, and each sets all three: no request reaches the api with an empty route
+    or sends `max-age=` without a value."""
+    home = site_home()
+    assert "@via_proxy remote_ip {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}" in home
+    for name in ("outside", "via_proxy"):
+        variables = block(f"vars @{name} {{")
+        for key in ("brievie_route", "brievie_via", "brievie_hsts"):
+            assert key in variables, (name, key)
+
+
+def test_each_via_caddy_writes_is_one_django_knows() -> None:
+    from apps.access.route import VIAS
+
+    written = set(re.findall(r"brievie_via (\w+)", code(CADDYFILE)))
+    assert written == set(VIAS)

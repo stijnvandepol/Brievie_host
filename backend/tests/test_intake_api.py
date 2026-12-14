@@ -235,7 +235,10 @@ def test_a_missing_or_damaged_original_answers_cleanly(ws_a: Workspace, damage: 
     if damage == "missing":
         stored.unlink()
     else:
-        stored.write_bytes(stored.read_bytes()[:-1] + b"x")
+        # Flip the last byte: the sealed file ends in a random byte, and writing a fixed one
+        # left it as it was in 1 run of 256.
+        data = stored.read_bytes()
+        stored.write_bytes(data[:-1] + bytes([data[-1] ^ 0xFF]))
 
     r = client.get(f"/api/v1/workspaces/{ws_a.id}/documents/{created['id']}/original")
 

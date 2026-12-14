@@ -737,17 +737,29 @@ real hardware, an update with a remote destination, and two releases in a row ov
 
 ## 22. A container that is slow or seems stuck
 
-- **"starting" for a long time.** The health check allows ten minutes of starting before it
-  says "unhealthy", and says "healthy" at once when Brievie is ready. A first start, or an update
-  with the emergency back-up of a large archive on a NAS disk, takes minutes. Read
-  `docker compose logs brievie`: it says what the container does.
+- **"starting" for a long time.** The health check says "starting" for the first ten minutes
+  and "healthy" when Brievie is ready: the api answers and PostgreSQL, Caddy, the worker, the
+  keeper and intake all run, Caddy completes a TLS handshake on its own port, and the worker
+  has written its heartbeat in the last five minutes (a service that is down or keeps
+  restarting, a Caddy that does not answer, or a worker that has been up for more than five
+  minutes without a recent heartbeat makes it "unhealthy"; the heartbeat is a file the worker
+  touches every 30 seconds, also while it works on a long letter).
+  A first start, or an update with the emergency back-up of a large archive on a NAS disk,
+  takes minutes. While the check, the back-up or the migrations still work, the container
+  stays out of "unhealthy" after those ten minutes too (up to six hours), so that a tool that
+  restarts unhealthy containers does not kill an update halfway; it then says "healthy" before
+  Brievie answers, so judge by the log. When nothing works on the start any more (a failed
+  migration) it is "unhealthy" again. Read `docker compose logs brievie`: it says what the
+  container does.
 - **"unhealthy", nothing answers.** A refusal (section 21): the log has the reason as one Dutch
   sentence, the container is idle and changes nothing. Fix the cause or put the old version back.
-- **`docker compose stop` takes a minute and more.** On purpose: the worker finishes its job,
-  the keeper its back-up, and PostgreSQL gets a clean (fast) shutdown, which writes a checkpoint
-  on a slow disk. The file says `stop_grace_period: 100s`; keep that line. A stop that Docker
-  cuts short is a crash for PostgreSQL: the next start recovers, and no committed letter is
-  lost.
+- **`docker compose stop` takes a minute and more.** On purpose: the worker and the keeper
+  get 60 seconds to finish their job, and PostgreSQL gets a clean (fast) shutdown, which writes
+  a checkpoint on a slow disk. A job that is still busy after 60 seconds is cut off, a long
+  back-up too: the next start picks it up again, but the back-up starts over (restic keeps
+  what it already uploaded). The file says `stop_grace_period: 100s`; keep that line. A stop
+  that Docker cuts short is a crash for PostgreSQL: the next start recovers, and no committed
+  letter is lost.
 - **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
   shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 
@@ -806,7 +818,7 @@ An installation of 0.6.0 moves to this file in section 24a. The nine-service fil
 name: brievie
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.6.0
+    image: ghcr.io/stijnvandepol/brievie:0.7.0
     restart: unless-stopped
     stop_grace_period: 100s
     environment:
@@ -1316,10 +1328,41 @@ The four hooks are lines under `environment:` of the compose file (section 24):
 | `BRIEVIE_TRUSTED_PROXIES` | the address(es) your tunnel or proxy connects from; only then is its `X-Forwarded-For` believed |
 | `BRIEVIE_PUBLIC_WEB` | the web interface on the public route (off: only the app works) |
 
-**Never forward a router port, or a plain TCP forwarder, to Brievie.** It adds no proxy header, so
-Brievie counts such a request as coming from home (private route: web sign-in without the
-second step, pairing). Use a VPN, a tunnel, or a reverse proxy that adds its headers, with
-`BRIEVIE_PUBLIC_HOSTNAME` set.
+**Never forward a router port, or a plain TCP forwarder, to Brievie.** Use a VPN, a tunnel, or a
+reverse proxy that adds its headers, with `BRIEVIE_PUBLIC_HOSTNAME` set.
+
+**Home is decided by the source address.** Only a request from an address of the home network
+or a VPN is the private route (web sign-in without the second step, pairing): `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` and the IPv6 ranges `fc00::/7` and
+`fe80::/10`. Tailscale's IPv4 addresses (`100.64.0.0/10`) are also what internet providers use
+for carrier-grade NAT, so they are home **only for the name in `BRIEVIE_VPN_HOSTNAME`** (see
+"Tailscale on the NAS"); without that name they are the public route. Every other address is
+the public route (app only), also
+without any proxy header: a forwarded router port, a server with a public IP address (a VPS) or
+a NAS in a DMZ shows the visitor's internet address, and that is never home. The list is fixed;
+loopback (`127.0.0.1`, `::1`) is not home either. Two consequences:
+
+- A device on your home network that reaches Brievie from a public IPv6 address (some home
+  networks give every device one) gets the public route. Use the IPv4 address or name in
+  `BRIEVIE_HOSTNAME`.
+- Brievie sees the address Docker hands it. Where Docker hides the visitor behind its own
+  network's gateway (Docker Desktop, rootless Docker, Docker's userland proxy, for example for
+  IPv6 when the container network has no IPv6), every visitor looks like that gateway, a
+  `172.x` address, and a visitor from a forwarded port would look like a device at home. So
+  **Docker's own gateway does not count as home** (`BRIEVIE_TRUST_DOCKER_GATEWAY`, default
+  `false`): it gets the public route. On Linux Docker (a NAS, a server) a visitor on your network
+  keeps their own address and nothing changes. On Docker Desktop and rootless Docker every
+  device looks like the gateway, so pairing at home fails and the page "Van buiten bereikbaar"
+  warns that Brievie sees only the address of Docker itself. If **no port of this machine is
+  forwarded from the internet** (no router port-forward, no tunnel that connects to this
+  machine's own ports), add `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` of your
+  compose file; the gateway then counts as home, as it did in 0.7.0. The same list leaves out
+  the default networks of Docker Desktop (`192.168.65.0/24`) and rootless Docker
+  (`10.0.2.0/24`). The switch is not a guarantee: a hidden visitor that shows another address
+  stays home. A browser on the server itself reaches Brievie through Docker's userland proxy and
+  arrives as the gateway too. Because the web is closed in this case, Brievie also logs a
+  warning (at most once an hour); read it with `docker compose logs brievie`. Never do that while a
+  port is forwarded: every visitor from the internet would be home.
 
 Whatever you use forwards to Caddy's normal **https port** (`BRIEVIE_HTTPS_PORT`). There is no
 other listener. Through the public name **only the app works** by default: the web
@@ -1411,6 +1454,12 @@ Caddy serves that name with the same certificate authority, so the paired app ne
 new. Prefer the MagicDNS name over the `100.x.y.z` address: an iPhone checks the name in the
 certificate. This is the private route (like home); nothing is public.
 
+**`BRIEVIE_VPN_HOSTNAME` is required for this.** A Tailscale address (`100.x.y.z`) is home only
+for a request to that name; without the line, or through another name, a Tailscale device gets
+the public route (app only, no pairing). If you reach the NAS by its `100.x.y.z` address, put
+that address in `BRIEVIE_VPN_HOSTNAME`. A Tailscale subnet router needs nothing: it passes the
+request on from its own home network address.
+
 ### Own reverse proxy
 
 Your proxy ends TLS with its own public certificate and forwards to
@@ -1481,8 +1530,10 @@ api's log: `brievie.W005` for a public name without a trusted proxy).
 ### How it works (for the curious)
 
 Caddy is the only door. It writes three headers itself on every request to the api and
-overwrites what a client sent: `X-Brievie-Route` (`private` for the home and VPN names,
-`public` for the public name, a proxy's headers and your trusted proxy), `X-Brievie-Client-IP`
+overwrites what a client sent: `X-Brievie-Route` (`private` only for a source in the home
+ranges above, or a Tailscale address for the VPN name, `public` for every other source, the public name, a proxy's headers and your
+trusted proxy; the api checks the source again and treats `private` from any other address as
+public), `X-Brievie-Client-IP`
 (the client's address after Caddy's own trust rules: `X-Forwarded-For` only from
 `BRIEVIE_TRUSTED_PROXIES`; nobody reads `CF-Connecting-IP`) and `X-Brievie-Peer-IP`. The api reads
 the address and the route only from those, so the sign-in limits count every visitor by their
@@ -1534,7 +1585,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_PUBLISH_POSTGRES` | publish PostgreSQL on 127.0.0.1 (development) | off | | | | |
 | `DATABASE_URL`, `DATABASE_OWNER_URL` | development only: host-side URLs for `make test` / `make migrate` | made | | | | |
 | `SECRET_KEY` | Django secret, at least 50 characters | made | | | | |
-| `DEBUG` | never true on a server | `false` | | | | |
+| `DEBUG` | development only (`make dev`): the one-container image never passes it on, a server never runs with debug pages | `false` | | | | |
 | `CSRF_TRUSTED_ORIGINS` | extra https origins; normally not needed | empty | | | | |
 | `BRIEVIE_HTTP_PORT` | a leftover of the old forms in `deploy/.env.example`: the compose file publishes no http port | `80` | | | | |
 | `BRIEVIE_HTTPS_PORT` | host port for https; part of the home address; the same number as the left of `ports` | `8443` | | | | |
@@ -1544,6 +1595,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_TRUSTED_PROXIES` | the address(es) your own tunnel or reverse proxy connects from, CIDR, space separated | empty (none) | | | `192.168.1.20/32` | `192.168.1.5/32` |
 | `BRIEVIE_TRUSTED_PROXIES_WIDE` | allow a trusted range wider than a /24 or /64 (never everything) | `false` | | | | |
 | `BRIEVIE_PUBLIC_WEB` | web interface and web sign-in on the public address (sign-in there needs two-step verification) | `false` | | | `false` | `false` |
+| `BRIEVIE_TRUST_DOCKER_GATEWAY` | count Docker's own gateway address as home (Docker Desktop, rootless Docker); only when no port is forwarded from the internet | `false` | `true` | | | |
 | `BRIEVIE_HSTS_SECONDS` | HSTS for the home and VPN names; keep 0 with the private CA | `0` | | | | |
 | `BRIEVIE_MAX_BODY_BYTES` | largest request body | `2621440` | | | | |
 | `BRIEVIE_MAX_UPLOAD_BYTES` | largest scan upload; at most 100 MB behind Cloudflare | `33554432` | | | | |
@@ -1560,6 +1612,9 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_SCAN_DIR` | a leftover of the old forms: in the compose file the scan folder is the `/scan` mount (only `intake` sees it) | empty: none | | | | |
 | `BRIEVIE_SCAN_GID` | the group that may read and write the scan folder | `100` | | | | |
 | `BRIEVIE_AUDIT_RETENTION_DAYS` | days the audit log keeps rows (at least 90) | `365` | | | | |
+| `BRIEVIE_DB_LOCK_TIMEOUT` | longest wait for a database lock (`15s`, `500ms`, `1min`; `0` is off) | `15s` | | | | |
+| `BRIEVIE_DB_STATEMENT_TIMEOUT` | longest time one database statement may run | `120s` | | | | |
+| `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT` | longest time a database transaction may sit idle | `15min` | | | | |
 | `BRIEVIE_SESSION_IDLE_DAYS` / `BRIEVIE_SESSION_MAX_DAYS` | web session limits | `14` / `90` | | | | |
 | `BRIEVIE_AI_AUTOPILOT_ALLOWED` | may workspaces switch on the autopilot | `true` | | | | |
 | `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on | `none` / `7` | | | | |

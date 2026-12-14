@@ -1460,6 +1460,10 @@ msgid "Brievie zette een herinnering in Mijn taken: geldig tot {until}"
 msgstr "Brievie put a reminder in My tasks: valid until {until}"
 
 #: src/routes/server-external-access.tsx
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether a device is at home or outside. That is why every device counts as outside: pairing at home does not work. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true only if no port on this machine is forwarded from the internet."
+
+#: src/routes/server-external-access.tsx
 msgid "BRIEVIE_HOSTNAME eindigt op .local. Zo'n naam werkt niet via een VPN. Gebruik voor een VPN een vast IP-adres, of zet BRIEVIE_VPN_HOSTNAME."
 msgstr "BRIEVIE_HOSTNAME ends in .local. Such a name does not work through a VPN. For a VPN, use a fixed IP address, or set BRIEVIE_VPN_HOSTNAME."
 
