@@ -239,6 +239,12 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.db.DatabaseCache",
         "LOCATION": "brievie_cache",
+        # Django culls on overflow, and culls by key order, not by age (expired rows go
+        # first). The default bound is 300 rows, which a few hundred client addresses fill.
+        # 100000 is far above the live counters of one install. CULL_FREQUENCY 0 would not
+        # help: Django reads it as "clear the whole table when full", which wipes every
+        # throttle counter at once (and could be triggered on purpose). 3 drops a third.
+        "OPTIONS": {"MAX_ENTRIES": 100_000, "CULL_FREQUENCY": 3},
     }
 }
 
