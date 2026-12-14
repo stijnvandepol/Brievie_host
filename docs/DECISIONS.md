@@ -5138,6 +5138,57 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - No Trivy ignore. Remove the stage and copy from a digest-pinned `caddy` image again once a
   release has `klauspost/compress` >= 1.20.2.
 
+## 2026-12-13: Plain reading without AI (sender and letter date)
+
+- **Why.** With AI `off` (or no provider) the pipeline stored no proposals at all, so every
+  letter to check read "Binnengekomen om ..." in the iOS list and the review's letter date
+  started as today. `apps.pipeline.plain_reading` (pure, like `apps.rules.engine`) now reads
+  the sender and the letter date from the text, and `run_pipeline` stores them as ordinary
+  `Extraction` rows (provider `plain`, a stable value, no model). The list's
+  `proposed_sender` and `proposed_letter_date` and the review's proposals already read those
+  rows whatever the provider. With a provider nothing changes.
+- **Never "AI".** The summary has `proposed_from_text` (additive, default false): true when
+  the proposals it shows all come from plain reading. The web detail then heads them
+  "Gevonden in de tekst" / "Found in the text", not "Wat de AI las"; iOS can do the same
+  (or read `ProposalOut.provider == "plain"`).
+- **Only known senders, and only ones the scanner may see.** A sender is proposed only when
+  a sender confirmed before has its words, whole and ignoring case and accents, in the new
+  letter's letterhead (`rules.engine.letterhead`). The known senders are read **as the member
+  who scanned the letter**, through `visibility.visible_documents`: confirmed in the last two
+  years, live, and not private (also not a private letter that member reads). So an upload
+  cannot ask whether a letter hidden from its uploader exists (a yes/no oracle over other
+  members' post), and a private letter's sender never shows on a letter others read. A letter
+  without a scanner (scan folder) gets no sender proposal. Guessing a name from an unknown
+  first line would propose an address, a department or a slogan as often as a sender;
+  learning new senders is left for later.
+- **One sender or none.** Only when exactly one known sender matches, or the longest match
+  holds every other one as whole words ("Belastingdienst" in "Belastingdienst Toeslagen").
+  Two unrelated matches give none: the letterhead holds the reader's address block. A known
+  sender that is, or is part of, the workspace's name or a person's name or variant never
+  counts. A sender of at most three characters ("ING", "KPN", "NS") counts only written
+  exactly so, as a whole word, in the first three lines, on a line that is not the address
+  block (no "T.a.v."/"Dhr."/... opening, no postcode); "ing." (the title) is no ING.
+- **The letter date blocks rather than guesses.** A labelled date ("Datum", "Dagtekening")
+  in the first 3000 characters, on its line or with the label alone on the line above
+  (column layouts); else the first date in the letterhead, also after a place of one or two
+  capitalised words ("Amsterdam, ..."); else, anywhere in the first 3000 characters, a place
+  and a date that make up their whole line ("Teststad, 11 december 2026" below the address
+  block, after the first blank line, where Dutch letters often put it; not in running text).
+  An unlabelled date with a word before it on its line
+  or on the line above that points elsewhere is passed over: betalen, uiterlijk, uiterste,
+  vóór/voor, uw brief, brief van, d.d., ontvangen, ingang, afspraak, periode, t/m, tot,
+  vanaf, sinds, per, op, geldig, termijn, nummer/nr/kenmerk, a weekday, a compound ending in
+  -datum/-nummer/-kenmerk (Vervaldatum, Uiterste betaaldatum, Factuurnummer), or a range
+  dash. So are a date after today, older than two years, and a two-digit year ("03-12-26":
+  no century is guessed). Linear-time regexes in bounded windows (40 characters before, 25
+  after).
+- **Never automatic.** The confidence is 0.500: above 0, so the list and the review show it,
+  and below `AUTO_APPLY_FROM` and `PRESELECT_FROM`. The autopilot stays off without a
+  provider, as before. Rules never see a plain sender (`rules.facts` skips provider `plain`):
+  a rule's sender condition and every automatic rule action see only a confirmed sender or
+  the letterhead words, exactly as before. `mark_failed` still stores no proposals (a
+  follow-up: without a provider a failure comes from a non-AI step).
+
 ## 2026-12: a server admin needs a second factor (security audit finding 2)
 
 - **Always, not a setting.** `BRIEVIE_ADMINS_NEED_SECOND_FACTOR` is a constant in

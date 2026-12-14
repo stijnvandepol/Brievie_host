@@ -7,6 +7,14 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Toegevoegd
+
+- **Afzender en datum zonder AI.** Staat AI uit, dan stelt Brievie toch de afzender en de
+  datum van een brief voor: een afzender die al eerder is bevestigd bij een brief die de
+  scanner mag zien (geen privébrief) en die bovenaan de nieuwe brief staat, en de datum van de
+  brief zelf (geen betaaltermijn, geboortedatum of datum van je eigen brief). Bij twijfel
+  stelt Brievie niets voor. De web-app noemt dit "Gevonden in de tekst". Je controleert ze
+  zoals altijd; Brievie en je regels nemen er nooit zelf iets van over.
 ### Voor je bijwerkt
 
 - **Tailscale op de NAS: zet `BRIEVIE_VPN_HOSTNAME`.** Een Tailscale-adres (`100.x.y.z`) is
