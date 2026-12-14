@@ -1460,6 +1460,10 @@ msgid "Brievie zette een herinnering in Mijn taken: geldig tot {until}"
 msgstr "Brievie zette een herinnering in Mijn taken: geldig tot {until}"
 
 #: src/routes/server-external-access.tsx
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+
+#: src/routes/server-external-access.tsx
 msgid "BRIEVIE_HOSTNAME eindigt op .local. Zo'n naam werkt niet via een VPN. Gebruik voor een VPN een vast IP-adres, of zet BRIEVIE_VPN_HOSTNAME."
 msgstr "BRIEVIE_HOSTNAME eindigt op .local. Zo'n naam werkt niet via een VPN. Gebruik voor een VPN een vast IP-adres, of zet BRIEVIE_VPN_HOSTNAME."
 

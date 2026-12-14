@@ -15,6 +15,48 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   brief zelf (geen betaaltermijn, geboortedatum of datum van je eigen brief). Bij twijfel
   stelt Brievie niets voor. De web-app noemt dit "Gevonden in de tekst". Je controleert ze
   zoals altijd; Brievie en je regels nemen er nooit zelf iets van over.
+### Voor je bijwerkt
+
+- **Tailscale op de NAS: zet `BRIEVIE_VPN_HOSTNAME`.** Een Tailscale-adres (`100.x.y.z`) is
+  alleen nog thuis voor die naam. Internetproviders gebruiken dezelfde adressen ook. Zonder
+  die regel, of via een andere naam, krijgt een apparaat via Tailscale de publieke route:
+  alleen de app, en koppelen lukt niet. Gebruik je het `100.x.y.z`-adres zelf, zet dan dat
+  adres in `BRIEVIE_VPN_HOSTNAME`. Uitleg: docs/SELFHOST.md, "Tailscale on the NAS".
+- **Een apparaat thuis met een publiek IPv6-adres krijgt de publieke route.** Gebruik in
+  `BRIEVIE_HOSTNAME` het IPv4-adres of een naam die naar het IPv4-adres wijst.
+
+- **Docker Desktop, rootless Docker of een poort van de Docker-gateway: zet
+  `BRIEVIE_TRUST_DOCKER_GATEWAY` om thuis te koppelen.** Het adres van Docker zelf (de gateway
+  van het netwerk van de container, vaak `172.x.0.1`) telt niet meer als thuis. Waar Docker de
+  bezoeker verbergt (Docker Desktop, rootless Docker, de userland-proxy) lijkt elk apparaat
+  op dat adres, ook een apparaat dat via een doorgestuurde poort van internet komt. Zie je
+  op de pagina Van buiten bereikbaar de waarschuwing dat Brievie alleen het adres van Docker
+  ziet, en staat er op die computer geen enkele poort open naar internet, voeg dan
+  `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` toe onder `environment` in je compose-bestand. Op
+  gewoon Linux-Docker (een NAS, een server) houdt een apparaat zijn eigen adres. Een browser op
+  de server zelf (localhost, via Dockers userland-proxy) komt wel als de gateway binnen en
+  krijgt dan de publieke route. Ook de standaardnetwerken van Docker Desktop
+  (`192.168.65.0/24`) en rootless Docker (`10.0.2.0/24`) tellen niet meer als thuis. Staat een
+  LAN van jou op zo'n bereik, zet dan ook de schakelaar. De waarschuwing staat ook in het
+  logboek van de server (maximaal één keer per uur).
+
+### Beveiliging
+
+- **Thuis is alleen nog een adres uit je eigen netwerk of je VPN.** Tot nu toe telde elk verzoek
+  zonder proxy-kopjes als thuis. Wie poort 8443 op de router doorstuurde, of Brievie op een
+  server met een publiek IP-adres draaide, gaf zo iedereen op internet de thuisroute: inloggen
+  op de webinterface zonder tweede stap, en koppelen. Nu is alleen een verzoek van een adres
+  uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, en
+  IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de publieke route: alleen de app.
+  Uitleg: docs/SELFHOST.md, "Home is decided by the source address".
+### Toegevoegd
+
+- De gezondheidscontrole van de container kijkt nu ook of Caddy antwoordt op zijn eigen
+  https-poort en of de worker de laatste vijf minuten een hartslag heeft geschreven.
+- Mislukte achtergrondtaken worden na 30 dagen 's nachts opgeruimd; geslaagde gingen al weg.
+- De tijdslimieten van de database (`BRIEVIE_DB_LOCK_TIMEOUT`, `BRIEVIE_DB_STATEMENT_TIMEOUT`,
+  `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT`) staan nu in het overzicht van instellingen in
+  docs/SELFHOST.md en kunnen in het compose-bestand worden gezet.
 
 ## [0.7.0] - 2026-12-08
 

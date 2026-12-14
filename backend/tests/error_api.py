@@ -8,7 +8,7 @@ from django.core.exceptions import (
     SuspiciousOperation,
     ValidationError,
 )
-from django.db import OperationalError
+from django.db import IntegrityError, OperationalError
 from django.http import Http404, HttpRequest
 from django.urls import path
 from ninja import NinjaAPI, Schema
@@ -16,6 +16,7 @@ from ninja.errors import AuthenticationError, AuthorizationError, HttpError, Thr
 from psycopg import errors as pg_errors
 
 from apps.common.errors import ApiError, install_error_handlers
+from apps.common.health import mark_non_atomic
 from apps.workspaces.models import Workspace
 
 errors_api = NinjaAPI(urls_namespace="test-errors")
@@ -120,4 +121,29 @@ def database_down(request: HttpRequest) -> None:
     _database_failure(RuntimeError("connection lost"))
 
 
-urlpatterns = [path("api/", errors_api.urls)]
+@errors_api.get("/lock-timeout", auth=None)
+def lock_timeout(request: HttpRequest) -> None:
+    _database_failure(pg_errors.LockNotAvailable("canceling statement due to lock timeout"))
+
+
+@errors_api.get("/statement-timeout", auth=None)
+def statement_timeout(request: HttpRequest) -> None:
+    _database_failure(pg_errors.QueryCanceled("canceling statement due to statement timeout"))
+
+
+@errors_api.get("/crash-with-detail", auth=None)
+def crash_with_detail(request: HttpRequest) -> None:
+    # What psycopg says about a unique violation: the row's values in DETAIL.
+    raise IntegrityError(
+        'duplicate key value violates unique constraint "accounts_user_email_key"\n'
+        "DETAIL:  Key (email)=(jan@example.nl) already exists. Brief van de Belastingdienst"
+    )
+
+
+@errors_api.get("/crash-non-atomic", auth=None)
+def crash_non_atomic(request: HttpRequest) -> None:
+    Workspace.objects.create(name="Al bewaard", kind="home")
+    raise RuntimeError("boom")
+
+
+urlpatterns = [path("api/", mark_non_atomic(errors_api.urls, "crash-non-atomic"))]

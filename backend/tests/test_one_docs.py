@@ -5,6 +5,7 @@ Text only: no database, no YAML parser, files under the repository root.
 """
 
 import re
+import tomllib
 from pathlib import Path
 
 import pytest
@@ -37,6 +38,27 @@ def test_selfhost_shows_the_compose_file_once_and_byte_for_byte() -> None:
     # Nothing but that file is shown as a compose file anywhere else in SELFHOST.
     others = [b for b in SELFHOST.split("```")[1::2] if b.startswith("yaml\nname: brievie\n")]
     assert len(others) == 1
+
+
+def test_the_file_in_selfhost_is_the_deployed_file_with_its_image_version() -> None:
+    """Audit ops #3: the version of the pasted file is not exempt, or section 24 lags a release
+    and an admin who pastes it gets the old image."""
+    blocks = [block[len("yaml\n") :] for block in INSTALL.split("```")[1::2]]
+    (shown,) = [block for block in blocks if block.startswith("name: brievie\n")]
+    assert shown == COMPOSE
+    version = tomllib.loads((ROOT / "backend" / "pyproject.toml").read_text())["project"]["version"]
+    assert f"    image: ghcr.io/stijnvandepol/brievie:{version}\n" in shown
+
+
+def test_the_stop_text_does_not_promise_more_than_the_kill_timeouts_allow() -> None:
+    """Audit ops #8: the worker and the keeper are killed 60 s after the stop signal."""
+    for name in ("worker", "keeper"):
+        assert (ROOT / "deploy/brievie/s6-rc.d" / name / "timeout-kill").read_text() == "60000\n"
+    stop = SELFHOST.split("`docker compose stop` takes a minute and more.**", 1)[1]
+    stop = stop.split("\n- **", 1)[0].split("\n\n", 1)[0]
+    assert "finishes its back-up" not in stop
+    assert "60 seconds" in stop
+    assert "100s" in stop
 
 
 def test_every_synology_portainer_unraid_or_container_manager_line_says_not_tried() -> None:

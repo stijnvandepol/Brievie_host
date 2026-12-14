@@ -10,6 +10,10 @@ msgid "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis o
 msgstr "Only the Brievie app works at this address. Use the web interface at home or through a VPN."
 
 #: apps/access/middleware.py
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true in the compose file, but only if no port on this machine is forwarded from the internet."
+
+#: apps/access/middleware.py
 msgid "Alleen de app"
 msgstr "Only the app"
 

@@ -554,7 +554,9 @@ def test_reset_password_command_revokes_devices_and_open_links(
 
 
 def test_change_password_keeps_the_devices() -> None:
-    user = UserFactory.create()
+    # A fixed name: the factory's random Dutch name can be too like the new password (the
+    # similarity rule answers 422), about 2 in 100000 names.
+    user = UserFactory.create(name="Test Gebruiker")
     _, phone = paired(user)
     body = {"current_password": TEST_PASSWORD, "new_password": NEW_PASSWORD}
 
