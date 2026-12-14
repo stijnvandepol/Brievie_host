@@ -5188,3 +5188,131 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   a rule's sender condition and every automatic rule action see only a confirmed sender or
   the letterhead words, exactly as before. `mark_failed` still stores no proposals (a
   follow-up: without a provider a failure comes from a non-AI step).
+
+## 2026-12: a server admin needs a second factor (security audit finding 2)
+
+- **Always, not a setting.** `BRIEVIE_ADMINS_NEED_SECOND_FACTOR` is a constant in
+  `settings.py` that nothing in the environment reads (as `BRIEVIE_SECOND_FACTOR_AVAILABLE`):
+  `BRIEVIE_REQUIRE_SECOND_FACTOR=none` no longer exempts server admins. The test suite switches
+  it off for the tests written before the rule (`tests/conftest.py`); the rule's own tests
+  (`tests/test_accounts_admin_second_factor.py`) and `test_backup_sheet_api.py` switch it on or
+  do not depend on it. A test-only switch was chosen over giving every test admin a factor:
+  about 70 tests sign admins in by password, and the rule's behaviour is covered in one place.
+- **Grace from the later of two moments, 14 days.** `AdminFactorRuleStart` (one row, written by
+  migration 0019, as `TokenExpiryStart`) and `User.server_admin_since` (set on the grant by
+  `account_state._set_flag`, at setup, and again when another admin clears the factor). Not
+  `second_factor_required_since`: that one is never cleared by design, and the owner wants a
+  restart when an admin clears an admin's factor. When `BRIEVIE_REQUIRE_SECOND_FACTOR` also asks,
+  the earlier end wins. Clearing on the command line (`clear_second_factor`) gives no new days:
+  the next sign-in sets the factor up (the locked-out admin's way back stays as it was).
+- **During the grace a session can only set the factor up.** `SessionAuth` refuses every
+  operation outside `SETUP_ONLY_OPERATIONS` with 403 `second_factor_setup_required` (never 401,
+  which the web reads as signed out) for a server admin without a confirmed factor whose session
+  passed no second step (an SSO session did). Notices, the language and signing out stay open.
+  Device tokens of the admin keep working until the grace ends (`must_set_up_first`), and a new
+  phone cannot be paired in the meantime.
+- **The first admin gets no grace**: `begin_sign_in` with `via=setup` answers the pending step
+  `setup`, which the setup page already showed.
+- **`createRecoverySheet`** answers 403 `second_factor_required` without a confirmed factor,
+  first and always (not behind the test switch), and refuses a session that did not pass the
+  code. `createPasswordReset` and `clearUserSecondFactor` refuse a server-admin actor without a
+  factor (`check_admin_power`, under the rule). Removing one's own last factor as a server admin
+  stays the existing 409 `second_factor_required` of `remove_factor`.
+- **No new audit code**: the grant (`server_admin_granted`) and the clear
+  (`second_factor_cleared`) already record what starts a grace; the reminder is the existing
+  notice `second_factor_required` with the day.
+- **The master key waits a day after a new factor (review C1 of PR #145).** With the password
+  alone somebody can set up a factor of their own during the grace or at the pending `setup`
+  step (trust on first use). So `createRecoverySheet`, `createPasswordReset` and
+  `clearUserSecondFactor` need, for a server admin (`check_admin_power`): a factor confirmed at
+  least `ADMIN_FACTOR_MIN_AGE` (24 hours) ago, else 403 `second_factor_too_new` naming from
+  when; and a session that typed a code of that factor after it was confirmed, at sign-in or
+  `reauthenticate` (`UserSession.code_passed_at`, migration 0020), else 403
+  `second_factor_session_required`. Confirming a set-up or a new phone marks the session as
+  passed for signing in but clears `code_passed_at` (`SecondFactorPassed.by_setup`,
+  `_keep_only_this_session`); a new phone starts the day again (`confirmed_at` moves). When a
+  server admin sets up or replaces a factor, the account gets `second_factor_set_up` and every
+  other active server admin `admin_second_factor_set_up` (two notices; the audit row
+  `second_factor_added` already exists, so no new audit code). The day is a constant, not a
+  setting; the CI stack moves the factor back in the database to reach the sheet. A day was
+  chosen over 72 hours: long enough for a notice to be seen on a working day, short enough not
+  to stand in the way of a first install (the sheet can wait a day; nothing else does).
+- **Device tokens keep member access during the grace (review I2, accepted by the owner).** The
+  setup-only gate is in `SessionAuth` only. A phone paired before the update, or before an admin
+  clear, keeps working for the 14 days, but every operation a device token can reach is a member
+  or workspace operation: every server-admin, people-admin and backup endpoint is
+  `auth=session_auth`, and a new phone cannot be paired (`createPairingCode` is blocked in a
+  setup-only session). After the grace `must_set_up_first` stops the token with 401
+  `second_factor_required` (tested in `test_accounts_admin_rule_in_production.py`). Blocking
+  phones during the grace as well would cut off the scanning of a household for no gain in
+  admin power.
+- **The production value is pinned (review I1).** A test reads `brievie.settings` itself (not
+  `django.conf.settings`, which the conftest switch changes) and asserts the rule is on with 14
+  days; a second set of tests runs everyday admin flows (members, invitations, AI settings, the
+  log, back-up status, pairing, a reset link) with the rule on and a settled factor.
+- **Round 2 (re-review of PR #145).** The day is a detection window, so it must not be
+  blinded:
+  - **The other admins cannot be locked out from a fresh factor (I-A).**
+    `second_factor_policy.check_power_over` puts the `check_admin_power` conditions on every
+    action against another active server admin: `endUserSessions`, `revokeUserDevice`,
+    `updateMemberRole` and `removeMember` (which switches the account off with the last
+    membership). Members and the actor's own account are not held up.
+  - **`createPairingCode` too (M-d).** A server admin's phone waits for the day and a session
+    that typed the code. So a new install pairs its first phone a day after the setup. That is
+    the price of not letting a password-only enrolment add a device.
+  - **The account's own notice stays (I-B).** `second_factor_set_up` cannot be dismissed for
+    `FACTOR_NOTICE_KEPT` (7 days), by anybody. `getMe` carries its sentence as
+    `security_alert` for 7 days. `getMe` is the one account read a device token has: device
+    tokens may not read notices, a choice made earlier and tested. So the owner's
+    already-paired phones can show it. The iOS app has to be changed to show the field; it
+    is not in this repository. There is no mail or other channel outside the server, so with
+    one server admin the defence stays "notice the sign-out and act on the server". SELFHOST
+    says so.
+  - **Clearing evicts (I-C).** `clear_factor` makes a server admin's password unusable,
+    whether another admin clears it (`clearUserSecondFactor` answers `new_password_needed`)
+    or the CLI does (`clear_second_factor` prints the `reset_password` line). Every session
+    already ended. So whoever had the old password cannot set up a factor again. The real
+    owner comes back through a reset link or `reset_password`. The notice texts say "clear the
+    factor and choose a new password".
+  - **No warning for the setup's own factor (M-a).** The self-notice is skipped only on the
+    server's own setup: the pending step `setup` with via `setup` (only `setupServer` makes
+    it), and no other active server admin. A first version keyed on an empty `last_login`
+    failed open for an admin who never signed in (made on the command line, password known);
+    that account is warned now, as everyone else.
+  - **The web asks for the password and code in place (M-b).** `ConfirmDialog` and the role
+    dialog show a password-and-code form on `second_factor_session_required`, then run the
+    action again (`components/code-again.tsx`).
+- **Round 3 (re-review 2 of PR #145).**
+  - **The preview judges as the change (R2-I1).** `previewVisibilityChange` passes the
+    session to `change_role`, so a role change of another server admin that needs
+    confirmation is judged in the preview by the same `check_power_over` as the write. The
+    preview no longer answers 403 for ever.
+  - **Own devices too (R2-I2).** `revokeDevice` puts the `check_admin_power` conditions on a
+    server admin, so a fresh session cannot unpair the owner's phones, the channel of
+    `security_alert`. A phone that signs itself off (its own token, its own device) is
+    exempt. Another phone is revoked from the web, by another admin, or on the server.
+  - **The server's own setup counts at once (R2-M6).** For `createPairingCode` and the
+    recovery sheet only, never for an action on another account, the session that
+    `setupServer` started passes without the day. All of these must hold:
+    - `created_via` `setup`, with the second step passed;
+    - the current factor was confirmed at that session's pending step, so before the session
+      started, and within an hour of the account being made;
+    - no other active server admin exists.
+
+    Only `setupServer` makes such a session, while no account exists and only with the setup
+    token from the server's volume. Whoever holds that token can print the sheet on the server
+    anyway. No count or age alone decides it, unlike the first M-a version, which failed open.
+  - **Workspace admins keep their rule (R2-M1).** `check_power_over` applies only to an actor
+    under the server-admin rule. A workspace admin who is no server admin acts on a server
+    admin's membership as before, and cannot switch an account off.
+  - **Clearing stops what the account handed out (R2-M4).** Clearing a server admin's factor
+    also revokes the open invitations (audit reason `second_factor_cleared`) and reset links
+    that account made since the factor was confirmed. An invitation already accepted stays.
+    The invitations are locked before the account's row, in the lock order of
+    `apps.workspaces.members` (re-review 3 I1). The account action takes them between the
+    memberships and the server admins, and the command takes them first.
+  - **`UserOut` validated again (R2-M3).** A response schema holding a made `UserOut` runs its
+    resolvers again with that `UserOut` as `obj`. The resolvers now keep the value it already
+    has.
+  - **Kept:** the 7-day undismissable notice (R2-M5), as it is.
+

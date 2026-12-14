@@ -21,8 +21,9 @@ Terminal tab (**Niet getest**).
 ## 1. In one minute
 
 1. Start the compose file (section 24). The first start makes the keys. In the web interface,
-   as a server admin: **Account, Herstelblad**. Download the recovery sheet, print it, keep it
-   off this machine, and remove the file (section 3).
+   as a server admin, a day after setting up two-step verification: **Account, Herstelblad**.
+   Download the recovery sheet, print it, keep it off this machine, and remove the file
+   (section 3).
 2. Plug in an external disk (or mount a NAS share) and mount it in the file at `/backup`:
    add `"/path/to/the/disk:/backup"` to the `volumes:` list and
    `BRIEVIE_BACKUP_AUTO_INIT: "true"` under `environment:`, then start the file again
@@ -62,7 +63,9 @@ of four characters, the fingerprint of the server's certificate authority, where
 back-ups go, and the steps of a restore. With a separate back-up password (section 5)
 it also shows that second secret.
 
-A server admin makes it in the web interface: **Account, Herstelblad**. Print it, or
+A server admin makes it in the web interface: **Account, Herstelblad**. It needs two-step
+verification on the admin's own account, set up at least a day ago, and a sign-in with the
+code (section 18): a password alone never gets the master key. Print it, or
 keep it where this machine is not: a password manager, a safe, a relative. Then remove
 the file you downloaded: the master key is on it. You can make a new sheet whenever you
 need it.
@@ -146,8 +149,8 @@ folder on the system disk, and the "back-up" would sit next to the data it shoul
   `BRIEVIE_BACKUP_PASSWORD: "<your password>"` under `environment:` (or as a file,
   `BRIEVIE_BACKUP_PASSWORD_FILE`) **before the very first start** of the server: the first
   start puts it in the vault, and a server that already started keeps the password it has.
-  Then make the recovery sheet (**Account, Herstelblad**): it shows both secrets. Print it at
-  once and remove the file. A password with a quote or a line break is refused. This route is
+  Then make the recovery sheet (**Account, Herstelblad**, a day after setting up two-step
+  verification): it shows both secrets. Print it and remove the file. A password with a quote or a line break is refused. This route is
   not covered by a CI job in this form.
 - A half-finished set-up can simply be run again.
 
@@ -523,6 +526,44 @@ Passwords app on an iPhone). Setting it up gives ten recovery codes, shown once:
 on paper or in a password manager. Paired phones keep working; pairing a new phone then
 needs a sign-in with the code.
 
+- **A server admin always needs it**, whatever the lines below say: a server admin's password
+  alone must never reach the master key (the recovery sheet) or another account (a reset link,
+  clearing a factor). The first admin sets it up as a step of the setup. Any other server admin
+  has **14 days** from the later of the update that brought this rule and the day the account
+  became a server admin (`brievie-manage set_server_admin`). In those days the admin gets a
+  notice with the last day and a banner on every page, and a sign-in without the code can only
+  set it up (and sign out); everything else answers "Zet eerst tweestapsverificatie aan". After
+  the last day, signing in leads straight to setting it up, and the admin's paired phones stop
+  until it is on. A server admin cannot switch their own two-step verification off (only move
+  it to a new phone); when another admin clears it, the 14 days start again. Clearing it on the
+  server (below) gives no new days: the next sign-in sets it up.
+  **A new factor waits a day** before the recovery sheet, a reset link for someone else,
+  clearing someone else's two-step verification, pairing a phone, and anything done to another
+  server admin (ending their sessions, revoking their devices, changing their role, removing
+  them from a workspace): for 24 hours after a server admin sets it up or moves it to a new
+  phone, those answer "Je tweestapsverificatie is nog geen dag oud" with the moment it can.
+  After that, sign in again with the code (or type the password and code again where the page
+  asks). Revoking one of your own devices from the web waits the same way; a phone can always
+  sign itself off. One exception: right after a fresh install, the setup's own session pairs
+  the first phone and prints the recovery sheet at once. This holds while it is the only server
+  admin and its two-step verification was set up during the setup. A new sign-in waits the day
+  as usual.
+
+  **Somebody set up two-step verification on an admin account?** Every other server admin gets
+  a notice, and the account itself gets one that cannot be dismissed for 7 days. The
+  account's paired phones get the same sentence in `getMe` (`security_alert`), once the app
+  shows it. Then do both: **clear the factor** (another server admin, under Mensen, or on the
+  server with `clear_second_factor`) **and set a new password** (a reset link from another
+  server admin, or `reset_password` on the server). Clearing a server admin's factor stops
+  its password already, so whoever had the password cannot simply set up a factor again. It
+  also revokes the open invitations and reset links that account made since the factor was set
+  up. Check **Mensen** for members who joined in those days.
+
+  **With one server admin** the only notice goes to that account, where the person who set the
+  factor up is signed in. The signal you get is that you were signed out and that signing in
+  now asks a code you do not have. Do not wait: on the server, run `clear_second_factor` and
+  then `reset_password` for your address. Brievie has no mail or other channel to warn you
+  outside the server; with two server admins, the other one is warned.
 - **Require it** for the server admins or for everyone with two lines under `environment:` of
   the compose file, then start it again (`docker compose up -d`):
 
@@ -881,8 +922,9 @@ under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
    again, or stop Brievie and make a new code:
    `docker compose run --rm brievie manage prepare_setup_token --new`, then read it in the log
    of that command.
-4. Set up the account, then **Account, Herstelblad**: download the recovery sheet, print it,
-   keep it off the server (section 3). On the first start Brievie made the master key itself
+4. Set up the account and its two-step verification (the setup asks for it: have an
+   authenticator app on your phone ready). A day later, signed in with the code, **Account,
+   Herstelblad**: download the recovery sheet, print it, keep it off the server (section 3). On the first start Brievie made the master key itself
    and keeps it in the Docker volume `secrets`; the sheet is the only other copy.
 5. Pair the iPhone (Apparaten), and set up a back-up (below).
 
@@ -1617,7 +1659,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT` | longest time a database transaction may sit idle | `15min` | | | | |
 | `BRIEVIE_SESSION_IDLE_DAYS` / `BRIEVIE_SESSION_MAX_DAYS` | web session limits | `14` / `90` | | | | |
 | `BRIEVIE_AI_AUTOPILOT_ALLOWED` | may workspaces switch on the autopilot | `true` | | | | |
-| `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on | `none` / `7` | | | | |
+| `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on; a server admin needs it always (14 days, section 18) | `none` / `7` | | | | |
 | `BRIEVIE_SETUP_TOKEN` | installation code for the first setup | empty (printed once) | | | | |
 | `ALLOWED_HOSTS`, `BRIEVIE_PUBLIC_URLS` | overrides; normally derived from the names above | derived | | | | |
 | `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | only for local http development | `true` | | | | |

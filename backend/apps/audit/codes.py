@@ -158,7 +158,7 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.INVITATION_CREATED: frozenset({"role", "expires_in_days"}),
     # reason: admin, renewed, creator_lost_role, member_removed, superseded,
     # person_archived, replaced (a newer link for the same person), person_unlinked,
-    # person_deleted.
+    # person_deleted, second_factor_cleared (the maker's factor was cleared).
     AuditCode.INVITATION_REVOKED: frozenset({"reason"}),
     AuditCode.INVITATION_ACCEPTED: frozenset({"role", "new_account", "account_reactivated"}),
     AuditCode.MEMBER_ROLE_CHANGED: frozenset({"from", "to"}),

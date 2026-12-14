@@ -54,6 +54,11 @@ class User(AbstractBaseUser, PermissionsMixin, BaseModel):
     # Since when a rule asks this account for a second factor (two-step sign-in, S 5):
     # the grace period counts from here. Null while no rule asks it.
     second_factor_required_since = models.DateTimeField(null=True, blank=True)
+    # Since when the account is a server admin, or since when an admin cleared its factor:
+    # with `AdminFactorRuleStart` it starts the 14 days to add a second factor
+    # (`second_factor_policy.admin_grace_until`). Null for an account that was a server
+    # admin before the rule (the rule's start counts then) or never was one.
+    server_admin_since = models.DateTimeField(null=True, blank=True)
 
     objects: ClassVar[UserManager] = UserManager()
 
@@ -95,6 +100,31 @@ class SetupToken(BaseModel):
         return "Setup token"
 
 
+class AdminFactorRuleStart(BaseModel):
+    """The moment the server first ran with the rule that a server admin needs a second
+    factor (`BRIEVIE_ADMINS_NEED_SECOND_FACTOR`). One row, written by the migration: an
+    admin who was one before the update has 14 days from here, not from the day of the
+    grant."""
+
+    started_at = models.DateTimeField()
+    # Always True; the unique constraint keeps the table at one row.
+    singleton = models.BooleanField(default=True, editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["singleton"], name="accounts_adminfactorrulestart_singleton"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(singleton=True),
+                name="accounts_adminfactorrulestart_singleton_true",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return "Admin second-factor rule start"
+
+
 class UserSession(BaseModel):
     """One signed-in web session (D 7.2): Django's session row plus what the user sees.
 
@@ -126,6 +156,11 @@ class UserSession(BaseModel):
     # True when this sign-in passed the second step (a code or a recovery code) or came
     # through the organisation's sign-in (SSO), which does its own.
     second_factor = models.BooleanField(default=False)
+    # When a code (or a recovery code) of the account's factor was last typed in this
+    # session: at sign-in or `reauthenticate`, never by setting the factor up or replacing
+    # it. A server admin's master-key and take-over actions need it later than the factor's
+    # `confirmed_at` (`second_factor_policy.check_admin_power`, review C1 of PR #145).
+    code_passed_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         return f"Session of {self.user_id}"
@@ -196,6 +231,13 @@ class AccountNotice(BaseModel):
         SECOND_FACTOR_LOCKED = "second_factor_locked", _("Inlogpoging zonder code")
         SECOND_FACTOR_REQUIRED = "second_factor_required", _("Tweestapsverificatie verplicht")
         SECOND_FACTOR_RECOVERY_USED = "second_factor_recovery_used", _("Herstelcode gebruikt")
+        # A server admin set a factor up or moved it to a new phone: the account itself, and
+        # every other server admin (review C1 of PR #145).
+        SECOND_FACTOR_SET_UP = "second_factor_set_up", _("Tweestapsverificatie ingesteld")
+        ADMIN_SECOND_FACTOR_SET_UP = (
+            "admin_second_factor_set_up",
+            _("Serverbeheerder stelde tweestapsverificatie in"),
+        )
         SERVER_ADMIN_GRANTED = "server_admin_granted", _("Serverbeheerder gemaakt")
         SERVER_ADMIN_REVOKED = "server_admin_revoked", _("Geen serverbeheerder meer")
         # Part B sends these four; nothing in part A does.

@@ -7,7 +7,6 @@ from apps.access.services import server_addresses
 from apps.accounts.auth import session_auth
 from apps.accounts.schemas import UserOut
 from apps.accounts.services import current_user
-from apps.audit.services import actor_from_request
 from apps.common.net import valid_client_ip
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.common.throttling import CallerThrottle, ClientAddressThrottle
@@ -38,7 +37,11 @@ router = Router(tags=["devices"])
         "A session that signed in more than 15 minutes ago answers 403 "
         "reauthentication_required: call reauthenticate first. "
         "The response carries the code once and is not stored (Cache-Control: no-store). "
-        "server_link opens the app without the code: it pairs with a proof."
+        "server_link opens the app without the code: it pairs with a proof. A server admin "
+        "needs a factor confirmed at least 24 hours ago and a session that typed its code at "
+        "sign-in or reauthenticate (403 second_factor_too_new, "
+        "second_factor_session_required); the session of the server's own setup, with the "
+        "factor set up there within an hour and no other server admin, counts at once."
     ),
     operation_id="createPairingCode",
 )
@@ -145,10 +148,16 @@ def list_devices(request: HttpRequest) -> list[Device]:
 @router.delete(
     "/devices/{device_id}",
     response={204: None, 404: ErrorOut, **SESSION_WRITE_ERRORS},
+    description=(
+        "Revoke one of your own devices. A server admin needs a factor confirmed at least 24"
+        " hours ago and a session that typed its code at sign-in or reauthenticate (403"
+        " second_factor_required, second_factor_too_new or second_factor_session_required),"
+        " except a device token revoking its own device."
+    ),
     operation_id="revokeDevice",
 )
 def revoke_device(request: HttpRequest, device_id: UUID) -> Status[None]:
-    services.revoke_device(current_user(request), device_id, actor=actor_from_request(request))
+    services.revoke_own_device(request, device_id)
     return Status(204, None)
 
 

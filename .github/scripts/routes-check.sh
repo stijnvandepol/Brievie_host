@@ -10,10 +10,11 @@
 #                                it, 413s, forged route headers, the VPN name, a request without SNI
 #   routes-check.sh session JAR  a signed-in server admin's view (getExternalAccess) at home with
 #                                forged address headers, and for the public name (closed unless
-#                                BRIEVIE_PUBLIC_WEB; then a session started at home without the
-#                                second step counts as none (and only because of that step), a
-#                                password sign-in gets the outside sentence, and a forwarded
-#                                address from an untrusted peer changes nothing)
+#                                BRIEVIE_PUBLIC_WEB; then the admin's session, which passed the
+#                                second step, counts, a throwaway session without the step counts
+#                                as none (and only because of that step), a password sign-in gets
+#                                the outside sentence, and a forwarded address from an untrusted
+#                                peer changes nothing)
 #   routes-check.sh oldenv       Caddy with only the 0.5.0 variable: the public name is still public
 #   routes-check.sh isolation    a request that reaches the api without Caddy counts as public
 #   routes-check.sh isolation-two
@@ -50,17 +51,41 @@ trap 'rm -rf "${work:?}"' EXIT
 set -E
 trap 'echo "routes-check.sh: a check failed at line $LINENO." >&2' ERR
 
-# Whether the session with key $1 counts as having passed the second step ($2: True|False),
-# straight in the database from inside the api container. Fails unless one row changed.
-mark_passed() {
-	$API_EXEC python - "$1" "$2" <<'PY'
+# A throwaway web session of a member without a factor, straight in the database from
+# inside the api container: `start` prints a new session key, `passed KEY` marks it as
+# having passed the second step, `end KEY` removes the session and switches the member off.
+probe_session() {
+	$API_EXEC python - "$@" <<'PY'
 import os, sys
 import django
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "brievie.settings")
 django.setup()
-from apps.accounts.models import UserSession
-key, passed = sys.argv[1], sys.argv[2] == "True"
-assert UserSession.objects.filter(session_key=key).update(second_factor=passed) == 1
+from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
+from django.contrib.sessions.backends.db import SessionStore
+from django.utils import timezone
+from apps.accounts.models import User, UserSession
+import uuid
+action = sys.argv[1]
+if action == "start":
+    email = f"ci-probe-{uuid.uuid4().hex[:12]}@example.invalid"
+    user = User.objects.create_user(email, None, name="CI probe")
+    store = SessionStore()
+    store[SESSION_KEY] = str(user.pk)
+    store[BACKEND_SESSION_KEY] = "django.contrib.auth.backends.ModelBackend"
+    store[HASH_SESSION_KEY] = user.get_session_auth_hash()
+    store.create()
+    UserSession.objects.create(user=user, session_key=store.session_key, method="password",
+                               last_used_at=timezone.now())
+    print(store.session_key)
+elif action == "passed":
+    assert UserSession.objects.filter(session_key=sys.argv[2]).update(second_factor=True) == 1
+else:
+    row = UserSession.objects.select_related("user").get(session_key=sys.argv[2])
+    user = row.user
+    row.delete()
+    SessionStore(session_key=sys.argv[2]).delete()
+    user.is_active = False
+    user.save(update_fields=["is_active", "updated_at"])
 PY
 }
 
@@ -276,11 +301,11 @@ PY
 		--header 'X-Forwarded-For: 198.51.100.1' \
 		https://localhost$at/api/v1/server/external-access)
 	if [ "${PUBLIC_WEB:-false}" = true ]; then
-		# The session began at home without the second step: on the public route it does not
-		# count (two-step plan Task 13), so this is the public route.
-		test "$code" = 401
-		test "$(jq -r .code "$work/cf.json")" = not_authenticated
-		echo "Cloudflare's and a proxy's headers on :443: public, a session without the code is none."
+		# The admin's session passed the second step (setting it up is a step of the setup), so
+		# it counts on the public route too: what it saw is the public route.
+		test "$code" = 200
+		test "$(jq -r .seen_as.route "$work/cf.json")" = public
+		echo "Cloudflare's and a proxy's headers on :443: public."
 	else
 		test "$code" = 403
 		test "$(jq -r .code "$work/cf.json")" = public_web_off
@@ -292,15 +317,7 @@ PY
 	code=$(outside --cookie "sessionid=$session" --output "$work/pub.json" --write-out '%{http_code}' \
 		"${forward[@]}" "https://$PUBLIC_HOST/api/v1/server/external-access")
 	if [ "${PUBLIC_WEB:-false}" = true ]; then
-		# The web is on outside, but the home session without the second step does not count.
-		test "$code" = 401
-		test "$(jq -r .code "$work/pub.json")" = not_authenticated
-		# The cookie did arrive: the same request for the same session, marked as having
-		# passed the second step, is let in. So the 401 above is the session refused.
-		mark_passed "$session" True
-		code=$(outside --cookie "sessionid=$session" --output "$work/pub.json" --write-out '%{http_code}' \
-			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/server/external-access")
-		mark_passed "$session" False
+		# The web is on outside and the session passed the second step: it is let in.
 		test "$code" = 200
 		test "$(jq -r .seen_as.route "$work/pub.json")" = public
 		# The forwarded address of an untrusted peer is not believed: the visitor is the peer.
@@ -310,6 +327,29 @@ seen = json.load(open(sys.argv[1]))["seen_as"]
 assert seen["client_ip"] == seen["peer_ip"], seen
 assert not seen["client_ip"].startswith("198.51.100."), seen
 PY
+		# A session without the second step counts as none here. Tried on a throwaway session
+		# of a member without a factor (the admin's jar is used by later steps, and a session
+		# of an account with a factor that skipped the step is ended on its first request):
+		# at home it counts, for the public name it is none, and marked as having passed the
+		# second step it is let in, so the 401 is the step and nothing else.
+		probe=$(probe_session start | tail -n 1)
+		echo "::add-mask::$probe"
+		# Removed again on any way out of this check, a failed assertion included.
+		trap 'probe_session end "$probe" || true; rm -rf "${work:?}"' EXIT
+		code=$(curl --silent --insecure --cookie "sessionid=$probe" --output /dev/null \
+			--write-out '%{http_code}' "https://localhost$at/api/v1/me")
+		test "$code" = 200
+		code=$(outside --cookie "sessionid=$probe" --output "$work/probe.json" --write-out '%{http_code}' \
+			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/me")
+		test "$code" = 401
+		test "$(jq -r .code "$work/probe.json")" = not_authenticated
+		probe_session passed "$probe"
+		code=$(outside --cookie "sessionid=$probe" --output /dev/null --write-out '%{http_code}' \
+			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/me")
+		probe_session end "$probe"
+		trap 'rm -rf "${work:?}"' EXIT
+		test "$code" = 200
+		echo "Public route: a session without the second step is none; the same one past it counts."
 		# A password sign-in for the public name answers the outside sentence (an account
 		# without a factor gets the same answer as a wrong password).
 		wrong=$(head -c 18 /dev/urandom | base64)

@@ -23,6 +23,7 @@ function MemberDevicesPage() {
   const [password, setPassword] = useState("");
   const [revokeDevices, setRevokeDevices] = useState(true);
   const [cleared, setCleared] = useState<number | null>(null);
+  const [newPassword, setNewPassword] = useState(false);
 
   async function clearSecondFactor() {
     const { data, error } = await api.POST("/api/v1/users/{user_id}/second-factor/clear", {
@@ -32,6 +33,7 @@ function MemberDevicesPage() {
     if (error !== undefined || !data) throw new ApiFailure(error);
     setPassword("");
     setCleared(data.devices_revoked);
+    setNewPassword(data.new_password_needed === true);
   }
 
   async function endSessions() {
@@ -41,6 +43,8 @@ function MemberDevicesPage() {
     if (!response.ok) throw new ApiFailure(error);
     setEnded(true);
   }
+
+  const passwordNote = t`Het wachtwoord van ${who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat ${who} een nieuw wachtwoord kiest.`;
 
   return (
     <Shell workspace={workspace}>
@@ -80,6 +84,7 @@ function MemberDevicesPage() {
         {cleared !== null ? (
           <MessageBar intent="success" role="status">
             {t`De tweestapsverificatie van ${who} is gewist. ${cleared} apparaten zijn ontkoppeld.`}
+            {newPassword ? ` ${passwordNote}` : null}
           </MessageBar>
         ) : null}
         <div>

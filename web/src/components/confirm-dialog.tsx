@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation } from "@tanstack/react-query";
 import { type ReactNode, useEffect, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { CodeAgain, needsCodeAgain } from "./code-again";
 import { Icon, type IconName } from "./icons";
 import { ErrorAlert } from "./page";
 
@@ -9,6 +10,8 @@ import { ErrorAlert } from "./page";
  * A question before something that cannot be taken back: one sentence that names what
  * follows. The dialog stays open while the call runs and when it fails, with the server's
  * own sentence, so a refusal ("you are the last admin") is read where the question was asked.
+ * When the server asks for the code again (`second_factor_session_required`), the password
+ * and code are typed here and the action runs again.
  */
 export function ConfirmDialog({
   isOpen,
@@ -49,7 +52,11 @@ export function ConfirmDialog({
             {title}
           </Heading>
           {children}
-          <ErrorAlert error={run.error} />
+          {needsCodeAgain(run.error) ? (
+            <CodeAgain onDone={() => run.mutate()} />
+          ) : (
+            <ErrorAlert error={run.error} />
+          )}
           <div className="dialog-actions">
             <Button autoFocus className="button secondary" onPress={() => onOpenChange(false)}>
               {t`Annuleren`}

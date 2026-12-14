@@ -39,6 +39,13 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   (`192.168.65.0/24`) en rootless Docker (`10.0.2.0/24`) tellen niet meer als thuis. Staat een
   LAN van jou op zo'n bereik, zet dan ook de schakelaar. De waarschuwing staat ook in het
   logboek van de server (maximaal één keer per uur).
+- **Een serverbeheerder heeft nu altijd tweestapsverificatie nodig.** Met alleen het wachtwoord
+  van een serverbeheerder kon iemand het herstelblad downloaden, en daarop staat de
+  hoofdsleutel. Na de update heeft elke serverbeheerder zonder tweestapsverificatie **14 dagen**
+  om het aan te zetten (**Account, Beveiliging**). In die dagen zie je een melding met de laatste
+  dag en een balk op elke pagina, en kun je na het inloggen alleen tweestapsverificatie aanzetten
+  of uitloggen. Daarna gaat inloggen meteen naar het aanzetten, en werken je gekoppelde telefoons
+  pas weer als het aan staat. Zet het dus nu aan. Uitleg: docs/SELFHOST.md, sectie 18.
 
 ### Beveiliging
 
@@ -49,6 +56,34 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, en
   IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de publieke route: alleen de app.
   Uitleg: docs/SELFHOST.md, "Home is decided by the source address".
+- Het herstelblad krijg je alleen met tweestapsverificatie, en na inloggen met de code. Zonder
+  tweestapsverificatie legt de pagina uit wat je eerst moet doen.
+- Bij de eerste installatie zet je tweestapsverificatie aan als stap van het instellen.
+- Wie serverbeheerder wordt (`brievie-manage set_server_admin`) krijgt 14 dagen en een melding
+  met de laatste dag. Wist een andere beheerder je tweestapsverificatie, dan krijg je opnieuw 14
+  dagen.
+- Een serverbeheerder kan zijn eigen tweestapsverificatie niet uitzetten, alleen naar een nieuwe
+  telefoon zetten. Een resetlink maken of de tweestapsverificatie van een ander wissen kan een
+  serverbeheerder alleen met zijn eigen tweestapsverificatie.
+- `BRIEVIE_REQUIRE_SECOND_FACTOR: "none"` geldt niet meer voor serverbeheerders.
+- Na het aanzetten van tweestapsverificatie (of een nieuwe telefoon) wacht het herstelblad een
+  dag. Daarna log je opnieuw in met de code. Zo kan iemand met alleen je wachtwoord niet meteen
+  bij de hoofdsleutel, ook niet als hij zelf tweestapsverificatie aanzet. Hetzelfde geldt voor
+  een resetlink maken en de tweestapsverificatie van een ander wissen.
+- Zet een serverbeheerder tweestapsverificatie aan, dan krijgen de andere serverbeheerders een
+  melding. Het account zelf krijgt een melding die 7 dagen blijft staan, ook op de gekoppelde
+  telefoons zodra de app die laat zien.
+- Een andere serverbeheerder uitloggen, zijn apparaten intrekken, zijn rol veranderen, hem uit
+  een werkruimte halen en een telefoon koppelen: ook dat wacht een dag na nieuwe
+  tweestapsverificatie. Na de update vraagt Brievie daarvoor één keer je wachtwoord en code.
+- Wis je de tweestapsverificatie van een serverbeheerder, dan werkt ook zijn wachtwoord niet
+  meer. Maak daarna een herstellink, of gebruik `reset_password` op de server. Ook de open
+  uitnodigingen en resetlinks die dat account sinds de tweestapsverificatie maakte, stoppen.
+- Een serverbeheerder trekt zijn eigen apparaten pas een dag na nieuwe tweestapsverificatie in,
+  na inloggen met de code. Een telefoon kan zichzelf altijd afmelden.
+- Direct na de installatie koppel je je eerste telefoon en maak je het herstelblad zonder een
+  dag te wachten, in de sessie van de installatie zelf.
+
 ### Toegevoegd
 
 - De gezondheidscontrole van de container kijkt nu ook of Caddy antwoordt op zijn eigen

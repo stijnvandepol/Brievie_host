@@ -664,7 +664,10 @@ jobs:
           echo "::add-mask::$key"
           groups=$(printf '%s' "$key" | fold -w 4 | paste -sd' ' -)
           echo "::add-mask::$groups"
-          SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$RUNNER_TEMP/jar" .github/scripts/recovery-sheet-check.sh 200
+          # A factor a day old, as far as the server knows (review C1 of PR #145).
+          container=$($COMPOSE ps -q brievie)
+          AGE_FACTOR_SQL="docker exec $container /usr/lib/postgresql/18/bin/psql -h /run/postgresql -U postgres -d brievie -tAc" \
+            SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$RUNNER_TEMP/jar" .github/scripts/recovery-sheet-check.sh 200
       - name: The routes of the compose file, unchanged, and the walls of one container
         run: |
           set -euo pipefail
@@ -753,7 +756,10 @@ jobs:
           groups=$(printf '%s' "$key" | fold -w 4 | paste -sd' ' -)
           echo "::add-mask::$groups"
           jar=$RUNNER_TEMP/jar8443
-          SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$jar" .github/scripts/recovery-sheet-check.sh 200
+          # A factor a day old, as far as the server knows (review C1 of PR #145).
+          container=$($COMPOSE ps -q brievie)
+          AGE_FACTOR_SQL="docker exec $container /usr/lib/postgresql/18/bin/psql -h /run/postgresql -U postgres -d brievie -tAc" \
+            SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$jar" .github/scripts/recovery-sheet-check.sh 200
           token=$(awk '$6 == "csrftoken" { print $7 }' "$jar" | tail -n 1)
           test -n "$token"
           pair() {
