@@ -19,11 +19,13 @@ from apps.documents import (
     member_export,
     own,
     reading,
+    retention_backfill,
     review,
     search,
     services,
     trash,
 )
+from apps.documents.jobs import defer_retention_backfill
 from apps.documents.models import DocumentEvent, Folder, MemberExport
 from apps.documents.schemas import (
     AddresseesIn,
@@ -54,6 +56,7 @@ from apps.documents.schemas import (
     MarkReadOut,
     MenuCountsOut,
     MyExportOut,
+    RetentionBackfillOut,
     TrashedDocumentOut,
     TrashListOut,
     UploadMetadataIn,
@@ -215,7 +218,8 @@ def list_documents(
     description=(
         "Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, "
         "filtered by the body: as `listDocuments` with `archived=true`, plus `sender` "
-        "(exactly, a value of `getArchiveFacets`). A POST so a sender's name is never in a "
+        "(exactly, a value of `getArchiveFacets`) and `retention_over` (only documents whose "
+        '"Bewaren tot" is before today). A POST so a sender\'s name is never in a '
         "URL, a log line or the browser's history. Reads only; 422 `validation_error` for "
         "an unknown kind, type, year or status."
     ),
@@ -238,6 +242,7 @@ def list_archive(
             sender=payload.sender,
             archived=True,
             expiring=payload.expiring,
+            retention_over=payload.retention_over,
         ),
     )
     return services.document_summaries_out(membership, documents)
@@ -944,6 +949,44 @@ def purge_document(request: HttpRequest, workspace_id: UUID, document_id: UUID) 
         membership=membership, actor=actor_from_request(request), document_id=document_id
     )
     return Status(204, None)
+
+
+_RETENTION_BACKFILL = "/workspaces/{workspace_id}/retention/backfill"
+
+
+@router.get(
+    _RETENTION_BACKFILL,
+    response={200: RetentionBackfillOut, 404: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    operation_id="getRetentionBackfill",
+    description=WEB_SESSION_ONLY
+    + ' For the workspace\'s admins. How many letters the caller sees whose "Bewaren tot"'
+    " the workspace's default or a label's term would lengthen: the number on the button"
+    ' "Ook toepassen op bestaande brieven". Reads only; nothing is stored.',
+)
+def get_retention_backfill(request: HttpRequest, workspace_id: UUID) -> RetentionBackfillOut:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    return RetentionBackfillOut(count=retention_backfill.preview_count(membership))
+
+
+@router.post(
+    _RETENTION_BACKFILL,
+    response={200: RetentionBackfillOut, 404: ErrorOut, **SESSION_WRITE_ERRORS},
+    auth=session_auth,
+    operation_id="runRetentionBackfill",
+    description=WEB_SESSION_ONLY
+    + " For the workspace's admins. Queue the run that gives the letters confirmed before the"
+    ' default existed their "Bewaren tot" (the longest of the workspace\'s default and their'
+    " labels' terms; a date is never shortened). A job does it in batches, as the system, for"
+    " every letter of the workspace; asking again while one waits queues nothing more. One"
+    " row in the log with the count (`retention_backfill_run`). Answers the count"
+    " `getRetentionBackfill` gives.",
+)
+def run_retention_backfill(request: HttpRequest, workspace_id: UUID) -> RetentionBackfillOut:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    count = retention_backfill.preview_count(membership)
+    defer_retention_backfill(workspace_id)
+    return RetentionBackfillOut(count=count)
 
 
 def _my_export_out(membership: Membership, export: MemberExport | None) -> MyExportOut:

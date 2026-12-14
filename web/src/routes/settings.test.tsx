@@ -1,4 +1,4 @@
-import { screen, within } from "@testing-library/react";
+import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
@@ -37,6 +37,67 @@ describe("settings", () => {
     expect(await screen.findByRole("status")).toHaveTextContent("Opgeslagen");
     expect(body).toEqual({ allow_member_export: false });
     expect(toggle).not.toBeChecked();
+  });
+
+  it("an admin sets the default retention years and applies it to existing letters", async () => {
+    const puts: unknown[] = [];
+    let applied = 0;
+    server.use(
+      ...loggedInHandlers(),
+      http.get(`${base}/settings`, () =>
+        HttpResponse.json({ allow_member_export: true, retention_years: 5 }),
+      ),
+      http.put(`${base}/settings`, async ({ request }) => {
+        puts.push(await request.json());
+        return HttpResponse.json({ allow_member_export: true, retention_years: 7 });
+      }),
+      http.get(`${base}/retention/backfill`, () => HttpResponse.json({ count: 3 })),
+      http.post(`${base}/retention/backfill`, () => {
+        applied += 1;
+        return HttpResponse.json({ count: 3 });
+      }),
+    );
+    const u = userEvent.setup();
+    renderApp(path);
+    const years = await screen.findByRole("spinbutton", { name: "Jaren bewaren" });
+    expect(years).toHaveValue(5);
+    expect(
+      screen.getByText("Advies, geen wet. Laat dit controleren door je boekhouder."),
+    ).toBeVisible();
+    await u.clear(years);
+    await u.type(years, "7");
+    await u.tab();
+    await waitFor(() => expect(puts).toEqual([{ retention_years: 7 }]));
+    await u.click(
+      await screen.findByRole("button", { name: "Ook toepassen op bestaande brieven (3)" }),
+    );
+    const dialog = await screen.findByRole("alertdialog");
+    await u.click(within(dialog).getByRole("button", { name: "Toepassen" }));
+    await waitFor(() => expect(applied).toBe(1));
+  });
+
+  it("switching the default off sends clear_retention_years", async () => {
+    const puts: unknown[] = [];
+    server.use(
+      ...loggedInHandlers(),
+      http.get(`${base}/settings`, () =>
+        HttpResponse.json({ allow_member_export: true, retention_years: 5 }),
+      ),
+      http.put(`${base}/settings`, async ({ request }) => {
+        puts.push(await request.json());
+        return HttpResponse.json({ allow_member_export: true, retention_years: null });
+      }),
+      http.get(`${base}/retention/backfill`, () => HttpResponse.json({ count: 0 })),
+    );
+    const u = userEvent.setup();
+    renderApp(path);
+    await u.click(
+      await screen.findByRole("switch", {
+        name: "Geef elke bevestigde brief een standaard bewaartermijn",
+      }),
+    );
+    await waitFor(() => expect(puts).toEqual([{ clear_retention_years: true }]));
+    expect(screen.queryByRole("spinbutton", { name: "Jaren bewaren" })).not.toBeInTheDocument();
   });
 
   it("links to the log", async () => {

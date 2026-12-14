@@ -17,6 +17,9 @@ class LabelOut(Schema):
     # The department the label belongs to (offered to its members and admins only);
     # null for a label for everyone.
     department_id: UUID | None = None
+    # The label's own retention term in years (1 to 30); null: none. A letter with the label is
+    # kept at least that long (spec S 9.1).
+    retention_years: int | None = None
 
 
 class LabelIn(InputSchema):
@@ -25,6 +28,8 @@ class LabelIn(InputSchema):
     color: str = "grey"
     # A label of this department (admins and its leads); null for everyone.
     department_id: UUID | None = None
+    # Admins only (403 `forbidden`); 1 to 30 (422 `retention_years_invalid`).
+    retention_years: int | None = None
 
 
 class LabelUpdateIn(InputSchema):
@@ -34,3 +39,7 @@ class LabelUpdateIn(InputSchema):
     # Left out: the label keeps its department. Sent: the label moves (null: for
     # everyone); admins and leads of the departments concerned.
     department_id: UUID | None = None
+    # Admins only: the label's own retention term in years (1 to 30; 422
+    # `retention_years_invalid`). Left out: unchanged; `clear_retention_years`: none.
+    retention_years: int | None = None
+    clear_retention_years: bool | None = None

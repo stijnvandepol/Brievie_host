@@ -18,7 +18,7 @@ from django.utils.translation import gettext as _
 from apps.accounts.models import User
 from apps.audit.services import AuditActor
 from apps.common.errors import ApiError
-from apps.documents import suggestions, visibility
+from apps.documents import retention, suggestions, visibility
 from apps.documents.models import (
     Document,
     DocumentAddressee,
@@ -53,6 +53,10 @@ AUTOMATIC_ORIGINS = (
     DocumentEvent.Origin.RULE_AUTOPILOT,
     DocumentEvent.Origin.WATCH_FOLDER,
 )
+
+# Who counts as "nobody did it" for the default retention (notice version 3): the
+# autopilot's origins, and a rule's own (`rule`), whose links stay marked as a person's.
+RETENTION_AUTOMATIC_ORIGINS = (*AUTOMATIC_ORIGINS, DocumentEvent.Origin.RULE)
 
 _ADD_LABEL = DocumentSuggestion.Action.ADD_LABEL
 _ADD_ADDRESSEE = DocumentSuggestion.Action.ADD_ADDRESSEE
@@ -199,6 +203,10 @@ def set_labels(
                 origin=_origin_for(label_id, origin, suggested_ids),
             )
             suggestions.mark_accepted(document, _ADD_LABEL, label_id)
+        # A person's touch of the labels also gives a letter the autopilot confirmed under an
+        # older notice its default retention (spec S 9.1); a no-op for anything else.
+        if origin not in RETENTION_AUTOMATIC_ORIGINS:
+            retention.apply_default(document)
 
 
 def add_label(
@@ -227,6 +235,10 @@ def add_label(
         _write_event(
             document, DocumentEvent.Kind.LABEL_ADDED, actor, origin, label=label, rule=rule
         )
+        if label.retention_years is not None:
+            # A label with years may lengthen the letter's "Bewaren tot" (spec S 9.1). Only
+            # the autopilot's own origins need the notice that says it does this.
+            retention.apply_default(document, automatic=origin in RETENTION_AUTOMATIC_ORIGINS)
         if label.system_key == ZORG and _care_is_private(document):
             # The Zorg label arriving makes the letter private (S 4.6, PB T17); a proposal
             # of it does not. Nobody to read it: it stays visible (ruling d).
@@ -571,6 +583,17 @@ def record_retention_changed(document: Document, *, actor: User, until: date | N
         DocumentEvent.Kind.RETENTION_CHANGED,
         actor,
         DocumentEvent.Origin.USER,
+        on_date=until,
+    )
+
+
+def record_retention_default(document: Document, *, until: date) -> None:
+    """The system gave the letter a default "Bewaren tot" (spec S 9.1): no actor, nobody did."""
+    _write_event(
+        document,
+        DocumentEvent.Kind.RETENTION_CHANGED,
+        None,
+        DocumentEvent.Origin.SYSTEM,
         on_date=until,
     )
 

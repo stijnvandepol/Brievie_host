@@ -115,6 +115,16 @@ function TrashPage() {
     null,
   );
   const count = items.length;
+  // The letters a term keeps in the trash, and the earliest end of those terms.
+  const retained = items.flatMap((letter) =>
+    letter.retain_until && isRetained(letter.retain_until) ? [letter.retain_until] : [],
+  );
+  const retainedCount = retained.length;
+  const earliest = retained.reduce<string | null>(
+    (first, day) => (first === null || day < first ? day : first),
+    null,
+  );
+  const firstRetained = earliest ? longDate.format(new Date(`${earliest}T12:00:00`)) : "";
   // Every letter the empty takes, also beyond the listed ones (the list stops at LIST_CAP).
   const emptyCount = Math.max(trash.data?.total ?? 0, count);
 
@@ -138,9 +148,11 @@ function TrashPage() {
           ) : null
         }
       />
-      {isAdmin ? (
+      {retainedCount > 0 && firstRetained ? (
         <MessageBar intent="info">
-          {t`Brievie houdt nog geen bewaartermijn bij. Moet je een brief bewaren, bijvoorbeeld een factuur voor de belasting? Let daar dan zelf op voordat je hem wist.`}
+          {retainedCount === 1
+            ? t`1 brief blijft in de prullenbak tot zijn bewaartermijn voorbij is (tot ${firstRetained}).`
+            : t`${retainedCount} brieven blijven in de prullenbak tot hun bewaartermijn voorbij is (de eerste tot ${firstRetained}).`}
         </MessageBar>
       ) : null}
       {restoredOne ? (

@@ -98,7 +98,7 @@ def labels_of_the_workspace() -> list[tuple[str, str]]:
         )
 
 
-def test_setup_home_creates_the_ten_labels(client: Client) -> None:
+def test_setup_home_creates_the_eleven_labels(client: Client) -> None:
     assert post(client, "/setup", SETUP_BODY).status_code == 201
 
     assert labels_of_the_workspace() == [
@@ -111,6 +111,7 @@ def test_setup_home_creates_the_ten_labels(client: Client) -> None:
         ("Inkomen", "inkomen"),
         ("Verzekering", "verzekering"),
         ("Wonen", "wonen"),
+        ("Woning", "woning"),
         ("Zorg", "zorg"),
     ]
 
@@ -132,6 +133,7 @@ def test_setup_business_with_extra_labels(client: Client) -> None:
         ("Huisvesting", "huisvesting"),
         ("Inkoop", "inkoop"),
         ("KVK en overheid", "kvk"),
+        ("Onroerend goed", "onroerend_goed"),
         ("Personeel", "personeel"),
         ("Sales", ""),
         ("Team [BSN]", ""),
@@ -158,7 +160,7 @@ def test_old_setup_body_without_extra_labels_still_works(client: Client) -> None
     r = post(client, "/setup", {**SETUP_BODY, "workspace_kind": "business"})
 
     assert r.status_code == 201
-    assert len(labels_of_the_workspace()) == 9
+    assert len(labels_of_the_workspace()) == 10
 
 
 @pytest.mark.django_db(transaction=True)

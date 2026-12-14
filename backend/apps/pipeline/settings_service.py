@@ -94,13 +94,15 @@ class AutopilotError(ValueError):
 class Autopilot:
     """The autopilot switches. `allowed` is the server switch. `notice_outdated`: a switch
     is on but was agreed to under an older notice. `rule_labels`: the autopilot may apply a
-    rule's label proposal (the notice that says so was agreed to)."""
+    rule's label proposal (the notice that says so was agreed to). `retention`: what the
+    autopilot confirms or labels also gets the default "Bewaren tot" (notice version 3)."""
 
     organise: bool
     confirm: bool
     allowed: bool
     notice_outdated: bool = False
     rule_labels: bool = False
+    retention: bool = False
 
 
 @dataclass(frozen=True)
@@ -349,9 +351,14 @@ def _record_switch(workspace_id: UUID, actor: Actor, name: str, value: bool) -> 
 
 # The version of `autopilot_notice`. Raise it when the notice says the autopilot does
 # more: a switch agreed to under an older version asks again (`notice_outdated`).
-AUTOPILOT_NOTICE_VERSION = 2
+AUTOPILOT_NOTICE_VERSION = 3
 # From this notice version on, the autopilot may apply a rule's label proposal.
 RULE_LABELS_FROM_NOTICE = 2
+# From this notice version on, a letter the autopilot confirms (or a label it applies) also
+# gets the workspace's default "Bewaren tot" (spec S 9.1, Besluit B1). Under an older notice
+# nothing is set by itself: the first person's touch of the letter (a confirm, a change of
+# its labels) or the admin's "Ook toepassen op bestaande brieven" does it.
+RETENTION_FROM_NOTICE = 3
 
 
 def autopilot(workspace_id: UUID) -> Autopilot:
@@ -366,6 +373,7 @@ def autopilot(workspace_id: UUID) -> Autopilot:
         allowed=_autopilot_allowed(),
         notice_outdated=(organise or confirm) and version < AUTOPILOT_NOTICE_VERSION,
         rule_labels=organise and version >= RULE_LABELS_FROM_NOTICE,
+        retention=(organise or confirm) and version >= RETENTION_FROM_NOTICE,
     )
 
 
@@ -384,6 +392,7 @@ def autopilot_in_force(workspace_id: UUID) -> Autopilot:
         allowed=stored.allowed,
         notice_outdated=stored.notice_outdated,
         rule_labels=on and stored.rule_labels,
+        retention=on and stored.retention,
     )
 
 
@@ -416,6 +425,8 @@ def autopilot_notice() -> str:
         "Brievie bevestigt een brief alleen als het de afzender, de datum en elke termijn "
         "in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in "
         "een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n"
+        "\n"
+        "Een brief die Brievie zelf bevestigt, krijgt ook de bewaartermijn van de werkruimte.\n"
         "\n"
         "Toch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n"
         "\n"

@@ -749,6 +749,18 @@ msgid "Bewaren tot gewijzigd"
 msgstr "Keep until changed"
 
 #: apps/audit/codes.py
+msgid "Standaard bewaartermijn gewijzigd"
+msgstr "Default retention period changed"
+
+#: apps/audit/codes.py
+msgid "Bewaartermijn van een label gewijzigd"
+msgstr "Retention period of a label changed"
+
+#: apps/audit/codes.py
+msgid "Bewaartermijn toegepast op bestaande brieven"
+msgstr "Retention period applied to existing letters"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
@@ -768,7 +780,7 @@ msgstr "Session"
 msgid "Regel"
 msgstr "Rule"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/documents/models.py
 msgid "Label"
 msgstr "Label"
 
@@ -1864,6 +1876,18 @@ msgstr "Normal"
 msgid "Privé"
 msgstr "Private"
 
+#: apps/documents/models.py
+msgid "Onbekend"
+msgstr "Unknown"
+
+#: apps/documents/models.py
+msgid "Met de hand"
+msgstr "By hand"
+
+#: apps/documents/models.py
+msgid "Standaard van de werkruimte"
+msgstr "The workspace's default"
+
 #: apps/documents/new_persons.py apps/documents/services.py
 msgid "We kunnen dit voorstel niet vinden."
 msgstr "We can't find this suggestion."
@@ -2641,6 +2665,10 @@ msgid "Abonnementen"
 msgstr "Subscriptions"
 
 #: apps/labels/presets.py
+msgid "Woning"
+msgstr "Property"
+
+#: apps/labels/presets.py
 msgid "Inkoop"
 msgstr "Purchases"
 
@@ -2663,6 +2691,10 @@ msgstr "KVK and government"
 #: apps/labels/presets.py
 msgid "Huisvesting"
 msgstr "Premises"
+
+#: apps/labels/presets.py
+msgid "Onroerend goed"
+msgstr "Real estate"
 
 #: apps/labels/services.py
 msgid "We kunnen dit label niet vinden."
@@ -2688,6 +2720,10 @@ msgstr "There is already a label with this name."
 #: apps/labels/services.py
 msgid "Kies een afdeling."
 msgstr "Choose a department."
+
+#: apps/labels/services.py apps/workspaces/settings_service.py
+msgid "Kies een bewaartermijn van 1 tot 30 jaar."
+msgstr "Choose a retention period of 1 to 30 years."
 
 #: apps/labels/services.py
 msgid "Deze werkruimte heeft het grootste aantal labels. Verwijder er eerst een."
@@ -2908,8 +2944,8 @@ msgid "Verenigde Staten"
 msgstr "United States"
 
 #: apps/pipeline/settings_service.py
-msgid "Je zet de AI-autopilot aan. Lees dit eerst.\n\nBrievie zet brieven dan zelf onder personen en labels. Zet je ook \"Brieven zelf bevestigen\" aan? Dan bevestigt Brievie brieven ook zelf, zonder dat iemand eerst kijkt.\n\nEen label dat een regel voorstelt, zet Brievie er dan ook zelf op. Maar alleen als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel.\n\nEen regel op \"Automatisch toepassen\" zet een label altijd zelf op.\n\nDe AI leest wat er in de brief staat en gelooft dat. Maar een brief kan fout zijn, of je misleiden. Dan klopt ook de afzender, de datum of de taak niet.\n\nBrievie bevestigt een brief alleen als het de afzender, de datum en elke termijn in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n\nToch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n\nAlles wat Brievie zelf doet, krijgt het kenmerk \"Automatisch door AI\" (een label van een regel: \"Automatisch door regel\"). Je kunt het terugdraaien. Of je controleert de brief zelf met \"Zelf controleren\".\n"
-msgstr "You are switching on the AI autopilot. Read this first.\n\nBrievie then puts letters under persons and labels by itself. Do you also switch on \"Confirm letters automatically\"? Then Brievie also confirms letters by itself, without anyone looking first.\n\nA label that a rule suggests is then also added by Brievie itself. But only if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion.\n\nA rule set to \"Apply automatically\" always adds its label by itself.\n\nThe AI reads what is in the letter and believes it. But a letter can be wrong, or mislead you. Then the sender, the date or the task is wrong too.\n\nBrievie only confirms a letter if it found the sender, the date and every deadline in the letter itself. Does the letter name a deadline that Brievie cannot put in a task with a date? Then Brievie leaves the letter for you.\n\nStill, Brievie can miss something. Is a letter important? Then read the letter yourself.\n\nEverything Brievie does by itself is marked \"Automatically by AI\" (a label from a rule: \"Automatically by rule\"). You can undo it. Or you check the letter yourself with \"Check it yourself\".\n"
+msgid "Je zet de AI-autopilot aan. Lees dit eerst.\n\nBrievie zet brieven dan zelf onder personen en labels. Zet je ook \"Brieven zelf bevestigen\" aan? Dan bevestigt Brievie brieven ook zelf, zonder dat iemand eerst kijkt.\n\nEen label dat een regel voorstelt, zet Brievie er dan ook zelf op. Maar alleen als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel.\n\nEen regel op \"Automatisch toepassen\" zet een label altijd zelf op.\n\nDe AI leest wat er in de brief staat en gelooft dat. Maar een brief kan fout zijn, of je misleiden. Dan klopt ook de afzender, de datum of de taak niet.\n\nBrievie bevestigt een brief alleen als het de afzender, de datum en elke termijn in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n\nEen brief die Brievie zelf bevestigt, krijgt ook de bewaartermijn van de werkruimte.\n\nToch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n\nAlles wat Brievie zelf doet, krijgt het kenmerk \"Automatisch door AI\" (een label van een regel: \"Automatisch door regel\"). Je kunt het terugdraaien. Of je controleert de brief zelf met \"Zelf controleren\".\n"
+msgstr "You are switching on the AI autopilot. Read this first.\n\nBrievie then puts letters under persons and labels by itself. Do you also switch on \"Confirm letters automatically\"? Then Brievie also confirms letters by itself, without anyone looking first.\n\nA label that a rule suggests is then also added by Brievie itself. But only if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion.\n\nA rule set to \"Apply automatically\" always adds its label by itself.\n\nThe AI reads what is in the letter and believes it. But a letter can be wrong, or mislead you. Then the sender, the date or the task is wrong too.\n\nBrievie only confirms a letter if it found the sender, the date and every deadline in the letter itself. Does the letter name a deadline that Brievie cannot put in a task with a date? Then Brievie leaves the letter for you.\n\nA letter that Brievie confirms by itself also gets the workspace's retention period.\n\nStill, Brievie can miss something. Is a letter important? Then read the letter yourself.\n\nEverything Brievie does by itself is marked \"Automatically by AI\" (a label from a rule: \"Automatically by rule\"). You can undo it. Or you check the letter yourself with \"Check it yourself\".\n"
 
 #: apps/pipeline/settings_service.py
 msgid "onbekend. Zoek zelf op in welk land deze dienst staat."

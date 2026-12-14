@@ -143,6 +143,14 @@ class Document(WorkspaceModel):
         # Private: only its reader rows (S 4.8).
         RESTRICTED = "restricted", gettext_lazy("Privé")
 
+    class RetainSource(models.TextChoices):
+        """Where `retain_until` comes from (spec S 9.1)."""
+
+        NONE = "", gettext_lazy("Onbekend")
+        MANUAL = "manual", gettext_lazy("Met de hand")
+        DEFAULT = "default", gettext_lazy("Standaard van de werkruimte")
+        LABEL = "label", gettext_lazy("Label")
+
     # Chosen by the uploading client: a repeated upload finds the same document.
     client_id = models.UUIDField()
     # Letter (post) or own document; never changes. No `db_default` (PB decision 5); the
@@ -157,6 +165,12 @@ class Document(WorkspaceModel):
     remind_days = models.PositiveSmallIntegerField(default=30)
     # "Bewaren tot": no permanent delete before this day (`retention.check_removal`).
     retain_until = models.DateField(null=True, blank=True)
+    # Where `retain_until` comes from (spec S 9.1): `manual` (a person set it), `default` (the
+    # workspace's years), `label` (a label's years); empty with a date: set by hand before the
+    # defaults existed. Also a database default '' (migration 0039) for raw inserts.
+    retain_until_source = models.CharField(
+        max_length=10, choices=RetainSource.choices, blank=True, default=RetainSource.NONE
+    )
     scanned_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )

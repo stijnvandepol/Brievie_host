@@ -277,9 +277,15 @@ may see the letter see it in the trash.
   in the question before "Definitief verwijderen" and "Prullenbak legen".
 - **An export made before stays.** A member's export made before the purge stays on the
   server until its 24 hours are over; a downloaded one is the member's own file.
-- Brievie does not watch a retention term yet (for example the fiscal duty to keep an
-  invoice): an admin who purges early must mind that themselves. The web says so on the
-  trash page.
+- **The retention term ("Bewaren tot").** A letter with a term that has not passed stays in
+  the trash and is not purged. A workspace may have a default (home 5 years, organisation 7;
+  an admin changes or removes it), and a label may have its own; Brievie sets "Bewaren tot"
+  to 31 December of the letter's year plus the longest of them when a person confirms the
+  letter or adds such a label, never earlier than a date already there. The autopilot does
+  this only for an admin who agreed to autopilot notice version 3. This is advice, not law:
+  the owner's bookkeeper decides the real terms. The term is a date on the letter; it holds
+  no document content. "Ook toepassen op bestaande brieven" runs as the system over every
+  letter of the workspace, private ones included, and writes one row in the log with the count.
 
 ## Duplicate letters
 

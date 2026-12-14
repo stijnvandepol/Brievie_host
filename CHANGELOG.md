@@ -9,6 +9,13 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ### Toegevoegd
 
+- **Standaard bewaartermijn.** Een bevestigde brief krijgt "Bewaren tot": 31 december van het jaar
+  van de brief plus 5 jaar (thuis) of 7 jaar (organisatie). Beheerders wijzigen of zetten dit uit bij
+  Instellingen, Bewaartermijn, en geven een label een eigen termijn (de nieuwe labels Woning en
+  Onroerend goed krijgen 10 jaar). Een datum wordt nooit korter. "Ook toepassen op bestaande
+  brieven" verlengt oudere brieven in één keer. In het Archief filter je op "Bewaartermijn voorbij".
+  De autopiloot zet de termijn alleen als een beheerder de nieuwe tekst (versie 3) heeft
+  geaccepteerd. Dit is advies, geen wet: laat het controleren door je boekhouder.
 - **Seintje voor een deadline.** Bij Instellingen, Seintjes kies je hoeveel dagen vooraf je een
   seintje wilt (standaard 7 dagen, 2 dagen en op de dag; hoogstens vier momenten). In Mijn taken
   staan die taken bovenaan onder "Binnenkort", en Mijn post zegt hoeveel het er zijn. Brievie
