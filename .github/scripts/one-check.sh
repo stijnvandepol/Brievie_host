@@ -2181,11 +2181,22 @@ health_signals() {
   passed "health: a worker that beats keeps the container healthy"
 
   # An old heartbeat, then none, in one call each so the thread's next beat cannot come between.
-  out=$(docker exec "$container" sh -c 'touch -d "@$(( $(date +%s) - 600 ))" /run/brievie/worker-state/heartbeat && /app/deploy/brievie/health' 2>&1) &&
-    fail "$container: healthy with a heartbeat ten minutes old"
+  # The worker thread can still beat between the `touch`/`rm` and the health call, so each
+  # check tries up to five times and fails only when every try was healthy: a real bug is
+  # healthy every time, the race only now and then.
+  unhealthy_without() {
+    local shell_command=$1 attempt
+    out=""
+    for attempt in 1 2 3 4 5; do
+      out=$(docker exec "$container" sh -c "$shell_command" 2>&1) || return 0
+    done
+    return 1
+  }
+  unhealthy_without 'touch -d "@$(( $(date +%s) - 600 ))" /run/brievie/worker-state/heartbeat && /app/deploy/brievie/health' ||
+    fail "$container: healthy with a heartbeat ten minutes old (five tries)"
   echo "$out" | grep -q "heartbeat is" || fail "$container: an old heartbeat is not named: $out"
-  out=$(docker exec "$container" sh -c 'rm -f /run/brievie/worker-state/heartbeat && /app/deploy/brievie/health' 2>&1) &&
-    fail "$container: healthy without a heartbeat"
+  unhealthy_without 'rm -f /run/brievie/worker-state/heartbeat && /app/deploy/brievie/health' ||
+    fail "$container: healthy without a heartbeat (five tries)"
   echo "$out" | grep -q "no heartbeat" || fail "$container: a missing heartbeat is not named: $out"
   passed "health: an old or missing heartbeat is unhealthy"
 
