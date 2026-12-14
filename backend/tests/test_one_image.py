@@ -70,13 +70,25 @@ def test_s6_overlay_is_pinned_by_version_and_checksum() -> None:
     assert "chmod u-s" in DOCKERFILE
 
 
-def test_caddy_is_the_binary_of_a_caddy_image_pinned_by_digest() -> None:
-    copy = re.search(
-        r"^COPY --from=(caddy:2\.11\.\d+@sha256:[0-9a-f]{64}) /usr/bin/caddy /usr/bin/caddy$",
-        DOCKERFILE,
-        re.M,
+def test_caddy_is_built_by_xcaddy_with_a_fixed_compress_on_a_builder_pinned_by_digest() -> None:
+    assert re.search(
+        r"^FROM caddy:2\.11\.\d+-builder@sha256:[0-9a-f]{64} AS caddy$", DOCKERFILE, re.M
     )
-    assert copy
+    build = re.search(
+        r"^RUN xcaddy build v2\.11\.\d+ .*?--output /tmp/caddy \\\n"
+        r".*?cat /tmp/caddy > /usr/bin/caddy \\\n    && chmod 0755 /usr/bin/caddy",
+        DOCKERFILE,
+        re.M | re.S,
+    )
+    assert build
+    # klauspost/compress 1.20.1 (in the released Caddy binary) is CVE-2026-116591: 1.20.2 or later.
+    version = re.search(
+        r"--replace github\.com/klauspost/compress=github\.com/klauspost/compress@v1\.(\d+)\.(\d+)",
+        build.group(0),
+    )
+    assert version
+    assert (int(version.group(1)), int(version.group(2))) >= (20, 2)
+    assert re.search(r"^COPY --from=caddy /usr/bin/caddy /usr/bin/caddy$", DOCKERFILE, re.M)
 
 
 def test_it_is_the_backend_image_of_the_same_commit_and_starts_as_root() -> None:
