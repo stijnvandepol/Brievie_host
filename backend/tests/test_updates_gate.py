@@ -12,7 +12,7 @@ from apps.updates.gate import (
     reason_code,
     revision_refusal,
 )
-from apps.updates.release import Decision, Release, Version, refusal_message
+from apps.updates.release import REASONS, Decision, Release, Version, refusal_message
 
 ROOT = Path(__file__).resolve().parents[2]
 
@@ -31,7 +31,7 @@ def decide(
     database_major: int | None = 18,
     unknown_migrations: bool = False,
     compose_revision: int = 1,
-    accepted_revisions: frozenset[int] = ACCEPTED_REVISIONS["services"],
+    accepted_revisions: frozenset[int] = frozenset({1}),
     adopt_version: Version | None = None,
     has_data: bool = True,
     free_bytes: int = 10,
@@ -88,13 +88,13 @@ def test_compose_revision_both_directions() -> None:
     assert new == GateDecision("refused", "compose_too_new")
 
 
-def test_the_accepted_revisions_per_layout() -> None:
-    assert {"services": frozenset({1}), "two": frozenset({2})} == ACCEPTED_REVISIONS
-    assert accepted_for("services") == frozenset({1})
-    assert accepted_for("two") == frozenset({2})
-    # An image that names no layout, or one this code does not know, is the nine services.
-    assert accepted_for("") == frozenset({1})
-    assert accepted_for("three") == frozenset({1})
+def test_the_accepted_revisions() -> None:
+    # Task 11: the files of 0.6.0 ("1" the nine services, "2" the two containers) are gone.
+    assert {"one": frozenset({3})} == ACCEPTED_REVISIONS
+    assert accepted_for("one") == frozenset({3})
+    # Whatever older form the layout names (or nothing), this image accepts the same file.
+    for layout in ("services", "two", "", "three"):
+        assert accepted_for(layout) == frozenset({3}), layout
 
 
 def test_a_revision_against_a_set() -> None:
@@ -110,14 +110,25 @@ def test_a_revision_against_a_set() -> None:
     assert revision_refusal(3, frozenset({1, 3})) == ""
 
 
-def test_the_two_container_image_accepts_two_and_refuses_one_and_nothing() -> None:
-    two = accepted_for("two")
-    assert decide(compose_revision=2, accepted_revisions=two) == GateDecision("update")
-    assert decide(compose_revision=1, accepted_revisions=two).code == "compose_too_old"
-    assert decide(compose_revision=0, accepted_revisions=two).code == "compose_too_old"
-    assert decide(compose_revision=3, accepted_revisions=two).code == "compose_too_new"
-    # The nine-service image refuses the two-container file.
-    assert decide(compose_revision=2).code == "compose_too_new"
+def test_one_accepts_only_3() -> None:
+    one = accepted_for("one")
+    assert one == frozenset({3})
+    assert decide(compose_revision=3, accepted_revisions=one) == GateDecision("update")
+    for revision, code in ((2, "compose_too_old"), (1, "compose_too_old"), (0, "compose_too_old")):
+        assert decide(compose_revision=revision, accepted_revisions=one).code == code
+    assert decide(compose_revision=4, accepted_revisions=one).code == "compose_too_new"
+    # The two-container file (revision 2) and the nine-service file (1) on the one-container
+    # image: too old, and the sentence names the new file.
+    assert reason_code("compose_too_old", "one") == "compose_too_old_one"
+    assert reason_code("compose_too_new", "one") == "compose_too_new"
+    text = refusal_message(
+        Decision("refused", reason_code("compose_too_old", "one")),
+        installed=v("0.6.0"),
+        target=v("0.7.0"),
+        postgres_major=18,
+    )
+    assert "brievie.com/nl/install" in text
+    assert text.endswith("Er is niets veranderd.")
 
 
 def test_a_downgrade_still_wins_over_a_revision() -> None:
@@ -125,20 +136,12 @@ def test_a_downgrade_still_wins_over_a_revision() -> None:
     assert result == GateDecision("refused", "downgrade")
 
 
-def test_the_old_form_on_the_new_image_names_the_new_file() -> None:
-    assert reason_code("compose_too_old", "two") == "compose_too_old_two"
+def test_only_the_one_container_image_names_the_new_file() -> None:
+    # The two-container image's own code went with that form (final review I4 cut 1).
+    assert reason_code("compose_too_old", "two") == "compose_too_old"
     assert reason_code("compose_too_old", "services") == "compose_too_old"
-    assert reason_code("compose_too_new", "two") == "compose_too_new"
-    text = refusal_message(
-        Decision("refused", reason_code("compose_too_old", "two")),
-        installed=v("0.5.0"),
-        target=v("0.5.0"),
-        postgres_major=18,
-    )
-    assert text == (
-        "Dit bestand hoort bij de oude vorm van Brievie. Gebruik het nieuwe bestand van "
-        "brievie.com/nl/install. Er is niets veranderd."
-    )
+    assert reason_code("compose_too_new", "one") == "compose_too_new"
+    assert "compose_too_old_two" not in REASONS
 
 
 def test_space_one_below_the_need_refuses_only_for_an_update() -> None:
@@ -202,7 +205,7 @@ def test_every_refusal_has_a_dutch_sentence_that_ends_in_nothing_changed() -> No
         "jump_too_large",
         "postgres_major_differs",
         "compose_too_old",
-        "compose_too_old_two",
+        "compose_too_old_one",
         "compose_too_new",
         "no_space",
         "adopt_needed",
@@ -233,7 +236,7 @@ def test_dockerfile_carries_the_release_and_the_revision() -> None:
     # (gate.ACCEPTED_REVISIONS), and only the standalone compose file says "compose install".
     assert "BRIEVIE_COMPOSE" not in text
     assert "BRIEVIE_LAYOUT" not in text
-    assert gate.accepted_for("") == gate.ACCEPTED_REVISIONS["services"]
+    assert gate.accepted_for("") == gate.ACCEPTED_REVISIONS["one"]
 
 
 def test_the_old_single_revision_is_gone() -> None:

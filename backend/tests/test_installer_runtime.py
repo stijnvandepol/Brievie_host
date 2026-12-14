@@ -55,10 +55,10 @@ def test_the_command_refuses_to_run_as_another_role_than_the_owner(
 @pytest.mark.parametrize(
     ("layout", "accepted", "expected"),
     [
-        ("two", frozenset({2}), "two"),
-        ("", frozenset({1}), "services"),
-        ("services", frozenset({1}), "services"),
-        ("something-else", frozenset({1}), "services"),
+        ("two", frozenset({3}), "two"),
+        ("", frozenset({3}), "services"),
+        ("services", frozenset({3}), "services"),
+        ("something-else", frozenset({3}), "services"),
     ],
 )
 def test_the_layout_and_its_revisions_come_from_the_image(
@@ -72,7 +72,7 @@ def test_the_layout_and_its_revisions_come_from_the_image(
         "PORT": "5432",
     }
     environ = {
-        "BRIEVIE_COMPOSE_REVISION": "2",
+        "BRIEVIE_COMPOSE_REVISION": "3",
         "DATABASE_OWNER_PASSWORD": secrets.token_hex(16),
         "DATABASE_PASSWORD": secrets.token_hex(16),
         "DATABASE_BACKUP_PASSWORD": secrets.token_hex(16),
@@ -80,7 +80,7 @@ def test_the_layout_and_its_revisions_come_from_the_image(
     if layout:
         environ["BRIEVIE_LAYOUT"] = layout
     deps = runtime.build_deps(environ, say=lambda _line: None, complain=lambda _line: None)
-    assert deps.compose_revision == 2
+    assert deps.compose_revision == 3
     assert deps.accepted_revisions == accepted
     assert deps.layout == expected
 
@@ -109,7 +109,7 @@ def init_environ() -> dict[str, str]:
     """What `init` reads: its three database passwords, never a back-up password."""
     return {
         "BRIEVIE_LAYOUT": "two",
-        "BRIEVIE_COMPOSE_REVISION": "2",
+        "BRIEVIE_COMPOSE_REVISION": "3",
         "DATABASE_OWNER_PASSWORD": secrets.token_hex(16),
         "DATABASE_PASSWORD": secrets.token_hex(16),
         "DATABASE_BACKUP_PASSWORD": secrets.token_hex(16),
@@ -152,7 +152,10 @@ def test_the_keepers_phase_is_built_without_a_superuser_or_owner_password(
         deps.connect("postgres")
 
 
-@pytest.mark.parametrize(("layout", "mount"), [("two", "/update-backup"), ("services", "/backup")])
+@pytest.mark.parametrize(
+    ("layout", "mount"),
+    [("two", "/update-backup"), ("one", "/update-backup"), ("services", "/backup")],
+)
 def test_the_fallback_of_an_update_goes_to_the_volume_of_its_layout(
     settings: Settings, monkeypatch: pytest.MonkeyPatch, layout: str, mount: str
 ) -> None:

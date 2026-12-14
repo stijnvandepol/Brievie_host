@@ -7,10 +7,186 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
-### Opgelost
+### Toegevoegd
 
-- De proxy-image neemt de BusyBox-beveiligingsfix van Alpine over (CVE-2026-140044), zodat de
-  imagescan weer groen is.
+- **Afzender en datum zonder AI.** Staat AI uit, dan stelt Brievie toch de afzender en de
+  datum van een brief voor: een afzender die al eerder is bevestigd bij een brief die de
+  scanner mag zien (geen privébrief) en die bovenaan de nieuwe brief staat, en de datum van de
+  brief zelf (geen betaaltermijn, geboortedatum of datum van je eigen brief). Bij twijfel
+  stelt Brievie niets voor. De web-app noemt dit "Gevonden in de tekst". Je controleert ze
+  zoals altijd; Brievie en je regels nemen er nooit zelf iets van over.
+### Voor je bijwerkt
+
+- **Tailscale op de NAS: zet `BRIEVIE_VPN_HOSTNAME`.** Een Tailscale-adres (`100.x.y.z`) is
+  alleen nog thuis voor die naam. Internetproviders gebruiken dezelfde adressen ook. Zonder
+  die regel, of via een andere naam, krijgt een apparaat via Tailscale de publieke route:
+  alleen de app, en koppelen lukt niet. Gebruik je het `100.x.y.z`-adres zelf, zet dan dat
+  adres in `BRIEVIE_VPN_HOSTNAME`. Uitleg: docs/SELFHOST.md, "Tailscale on the NAS".
+- **Een apparaat thuis met een publiek IPv6-adres krijgt de publieke route.** Gebruik in
+  `BRIEVIE_HOSTNAME` het IPv4-adres of een naam die naar het IPv4-adres wijst.
+
+- **Docker Desktop, rootless Docker of een poort van de Docker-gateway: zet
+  `BRIEVIE_TRUST_DOCKER_GATEWAY` om thuis te koppelen.** Het adres van Docker zelf (de gateway
+  van het netwerk van de container, vaak `172.x.0.1`) telt niet meer als thuis. Waar Docker de
+  bezoeker verbergt (Docker Desktop, rootless Docker, de userland-proxy) lijkt elk apparaat
+  op dat adres, ook een apparaat dat via een doorgestuurde poort van internet komt. Zie je
+  op de pagina Van buiten bereikbaar de waarschuwing dat Brievie alleen het adres van Docker
+  ziet, en staat er op die computer geen enkele poort open naar internet, voeg dan
+  `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` toe onder `environment` in je compose-bestand. Op
+  gewoon Linux-Docker (een NAS, een server) houdt een apparaat zijn eigen adres. Een browser op
+  de server zelf (localhost, via Dockers userland-proxy) komt wel als de gateway binnen en
+  krijgt dan de publieke route. Ook de standaardnetwerken van Docker Desktop
+  (`192.168.65.0/24`) en rootless Docker (`10.0.2.0/24`) tellen niet meer als thuis. Staat een
+  LAN van jou op zo'n bereik, zet dan ook de schakelaar. De waarschuwing staat ook in het
+  logboek van de server (maximaal één keer per uur).
+- **Een serverbeheerder heeft nu altijd tweestapsverificatie nodig.** Met alleen het wachtwoord
+  van een serverbeheerder kon iemand het herstelblad downloaden, en daarop staat de
+  hoofdsleutel. Na de update heeft elke serverbeheerder zonder tweestapsverificatie **14 dagen**
+  om het aan te zetten (**Account, Beveiliging**). In die dagen zie je een melding met de laatste
+  dag en een balk op elke pagina, en kun je na het inloggen alleen tweestapsverificatie aanzetten
+  of uitloggen. Daarna gaat inloggen meteen naar het aanzetten, en werken je gekoppelde telefoons
+  pas weer als het aan staat. Zet het dus nu aan. Uitleg: docs/SELFHOST.md, sectie 18.
+
+### Beveiliging
+
+- **Thuis is alleen nog een adres uit je eigen netwerk of je VPN.** Tot nu toe telde elk verzoek
+  zonder proxy-kopjes als thuis. Wie poort 8443 op de router doorstuurde, of Brievie op een
+  server met een publiek IP-adres draaide, gaf zo iedereen op internet de thuisroute: inloggen
+  op de webinterface zonder tweede stap, en koppelen. Nu is alleen een verzoek van een adres
+  uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, en
+  IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de publieke route: alleen de app.
+  Uitleg: docs/SELFHOST.md, "Home is decided by the source address".
+- Het herstelblad krijg je alleen met tweestapsverificatie, en na inloggen met de code. Zonder
+  tweestapsverificatie legt de pagina uit wat je eerst moet doen.
+- Bij de eerste installatie zet je tweestapsverificatie aan als stap van het instellen.
+- Wie serverbeheerder wordt (`brievie-manage set_server_admin`) krijgt 14 dagen en een melding
+  met de laatste dag. Wist een andere beheerder je tweestapsverificatie, dan krijg je opnieuw 14
+  dagen.
+- Een serverbeheerder kan zijn eigen tweestapsverificatie niet uitzetten, alleen naar een nieuwe
+  telefoon zetten. Een resetlink maken of de tweestapsverificatie van een ander wissen kan een
+  serverbeheerder alleen met zijn eigen tweestapsverificatie.
+- `BRIEVIE_REQUIRE_SECOND_FACTOR: "none"` geldt niet meer voor serverbeheerders.
+- Na het aanzetten van tweestapsverificatie (of een nieuwe telefoon) wacht het herstelblad een
+  dag. Daarna log je opnieuw in met de code. Zo kan iemand met alleen je wachtwoord niet meteen
+  bij de hoofdsleutel, ook niet als hij zelf tweestapsverificatie aanzet. Hetzelfde geldt voor
+  een resetlink maken en de tweestapsverificatie van een ander wissen.
+- Zet een serverbeheerder tweestapsverificatie aan, dan krijgen de andere serverbeheerders een
+  melding. Het account zelf krijgt een melding die 7 dagen blijft staan, ook op de gekoppelde
+  telefoons zodra de app die laat zien.
+- Een andere serverbeheerder uitloggen, zijn apparaten intrekken, zijn rol veranderen, hem uit
+  een werkruimte halen en een telefoon koppelen: ook dat wacht een dag na nieuwe
+  tweestapsverificatie. Na de update vraagt Brievie daarvoor één keer je wachtwoord en code.
+- Wis je de tweestapsverificatie van een serverbeheerder, dan werkt ook zijn wachtwoord niet
+  meer. Maak daarna een herstellink, of gebruik `reset_password` op de server. Ook de open
+  uitnodigingen en resetlinks die dat account sinds de tweestapsverificatie maakte, stoppen.
+- Een serverbeheerder trekt zijn eigen apparaten pas een dag na nieuwe tweestapsverificatie in,
+  na inloggen met de code. Een telefoon kan zichzelf altijd afmelden.
+- Direct na de installatie koppel je je eerste telefoon en maak je het herstelblad zonder een
+  dag te wachten, in de sessie van de installatie zelf.
+
+### Toegevoegd
+
+- De gezondheidscontrole van de container kijkt nu ook of Caddy antwoordt op zijn eigen
+  https-poort en of de worker de laatste vijf minuten een hartslag heeft geschreven.
+- Mislukte achtergrondtaken worden na 30 dagen 's nachts opgeruimd; geslaagde gingen al weg.
+- De tijdslimieten van de database (`BRIEVIE_DB_LOCK_TIMEOUT`, `BRIEVIE_DB_STATEMENT_TIMEOUT`,
+  `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT`) staan nu in het overzicht van instellingen in
+  docs/SELFHOST.md en kunnen in het compose-bestand worden gezet.
+
+## [0.7.0] - 2026-12-08
+
+Brievie in één container: PostgreSQL zit nu in het Brievie-image, naast de rest. Je installeert
+met één bestand van 21 regels.
+
+### Voor je bijwerkt
+
+- **Brievie is nu één container.** Het gewone `postgres:18`-image van 0.6.0 is niet meer nodig:
+  PostgreSQL 18 draait in het image `ghcr.io/stijnvandepol/brievie`, als eigen gebruiker en
+  zonder netwerkpoort. Je installeert met één bestand, `deploy/brievie/docker-compose.yml`
+  (elke versie heeft het als bijlage `brievie-compose.yml`): plak het in je Docker-programma
+  of typ `docker compose up -d`. Uitleg: docs/SELFHOST.md, sectie 24. Op Synology, Portainer en
+  Unraid: **Niet getest**.
+- **Werk eerst bij naar 0.6.0.** 0.7.0 gaat alleen verder vanaf 0.6.0. Heb je een oudere
+  versie, dan weigert Brievie ("Werk eerst bij naar 0.6.0") en verandert er niets.
+- **Van 0.6.0 naar 0.7.0 kost een paar minuten en je verliest niets.** Volumes, de
+  certificaatautoriteit (gekoppelde iPhones), de back-upplek en je gegevens blijven. Hoe het
+  moet staat in docs/SELFHOST.md, sectie 24a. In het kort:
+  1. Maak een back-up (**Account, Back-up**, "Nu back-uppen") en print het herstelblad.
+  2. Stop met `docker compose down`. **Nooit `-v`**: dat haalt al je gegevens weg. **Pas je
+     bestaande project aan en maak geen nieuw project**: een nieuw project met een andere naam
+     krijgt nieuwe, lege volumes en je brieven blijven achter in de oude.
+  3. Vervang het bestand door dat van 0.7.0 en **neem je eigen waarden over**: de `ports`-regel
+     en `BRIEVIE_HTTPS_PORT` precies zoals ze waren, je `/backup`-regel en je `/scan`-regel, en
+     elke regel die je zelf onder `environment:` zette. **Houd je `/backup`-regel.** Laat je hem
+     weg, dan gaan back-ups naar de schijf van Brievie zelf; Brievie waarschuwt daar pas bij
+     de start erna voor, omdat 0.6.0 niet bewaarde of de map gekoppeld was. Het oude bestand met
+     alleen een nieuw versienummer wordt geweigerd ("Dit compose-bestand is te oud").
+  4. Start met `docker compose up -d --remove-orphans`: de oude `postgres`-container hoort er
+     niet meer bij en moet weg.
+  5. Brievie maakt eerst de back-up `pre-update-0.7.0`, controleert die en past daarna pas de
+     database aan. Bij een groot archief kost dat minuten; de container staat dan op "starting".
+  6. Daarna kun je het volume `secrets-postgres` weghalen
+     (`docker volume rm brievie_secrets-postgres`): het hoort bij de oude `postgres`-container.
+- **De weg terug.** Na een weigering (de container blijft aan, zonder diensten, en
+  `docker compose logs brievie` zegt waarom) zet je het 0.6.0-bestand terug en start je het;
+  er is dan niets veranderd. Na de eerste start van 0.7.0, vóór de migraties klaar zijn:
+  `docker compose stop brievie`, `docker compose run --rm brievie database --release`, en dan
+  het 0.6.0-bestand terug. Is een migratie al begonnen, dan zet je daarna met het 0.6.0-bestand
+  de back-up `pre-update-0.7.0` terug (`restore_install`, zie sectie 24a, "The way back").
+  Wat na die back-up binnenkwam, is dan weg.
+- **De poort is nu 8443 en er is geen poort 80 meer.** Je iPhone bereikt de server op het adres
+  en de poort van de koppeling; een andere poort betekent opnieuw koppelen. Neem daarom je
+  oude poort over (zie stap 3). Wie `http://<naam>` typt, krijgt geen antwoord meer: gebruik
+  `https://<naam>:8443`. Je eigen VPN, tunnel of proxy stuurt door naar die https-poort.
+- **Met het bestand met negen diensten of met `./brievie`:** werk eerst bij naar 0.6.0 en ga dan
+  verder met sectie 24a (voor `./brievie`: `./brievie move`, `import-keys` en
+  `BRIEVIE_ADOPT_VERSION: "0.7.0"`). Die vormen bestaan niet meer.
+- **Een nieuwe PostgreSQL-versie komt nu alleen mee met een nieuwe Brievie-versie.** In 0.6.0 kreeg
+  je die door `postgres:18` opnieuw op te halen. Nu doet een bot een patchrelease (de
+  versienotitie zegt "PostgreSQL 18.N: beveiligings- en foutoplossingen") en werk je bij door het
+  versienummer in je bestand te verhogen.
+
+### Toegevoegd
+
+- `docker compose exec brievie brievie-manage <opdracht>`: beheeropdrachten op een draaiende
+  server (`reset_password`, `set_server_admin`, `configure_ai`, `backup_init`, `backup_status`,
+  `sweep_storage`). Een lijst die dicht is: andere opdrachten worden geweigerd.
+- Brievie weigert te starten op gegevens die niet kloppen, voordat er iets verandert: een
+  database in een verkeerde map of van een andere hoofdversie, een database die leeg is naast
+  bestaande brieven (`database_missing`), twee servers op dezelfde map (`database_in_use`) en een
+  oude `postgres`-container die nog draait (`old_database_running`). De reden staat als één
+  Nederlandse zin in `docker compose logs brievie`.
+- Een serverbeheerder ziet een waarschuwing als de back-upmap niet meer gekoppeld is, of de
+  https-poort veranderd is terwijl er iPhones gekoppeld zijn, en of er nog een oud
+  `secrets-postgres`-volume kan zijn.
+- Brievie zegt duidelijk "Brieven lezen is op deze server niet beschikbaar" als de server de
+  `parser` niet veilig kan afschermen (een NAS zonder seccomp-filters), in plaats van brieven te
+  laten wachten zonder uitleg.
+
+### Gewijzigd
+
+- De standaardpoort is 8443 (`BRIEVIE_HTTPS_PORT`), zonder poort 80. Het bestand heeft geen
+  commentaarregels meer; de uitleg staat in docs/SELFHOST.md.
+- Stoppen duurt langer: `stop_grace_period` is 100 seconden, zodat de worker en de back-up klaar
+  zijn en PostgreSQL netjes afsluit. Houd die regel.
+- Het logboek van PostgreSQL staat in hetzelfde `docker compose logs brievie`. Zoektermen en
+  SQL-opdrachten staan niet in dat logboek, maar een foutmelding van PostgreSQL kan soms een waarde
+  noemen; docs/PRIVACY.md zegt welke.
+- Een release geeft alleen nog het image `brievie` uit, met een SBOM (`brievie-X.Y.Z.spdx.json`)
+  en een bestand `brievie-compose.digest.yml` dat dat image op digest vastlegt.
+
+### Verwijderd
+
+- `./brievie`, het bestand met negen diensten (`deploy/compose/`), de images `brievie-backend`
+  en `brievie-proxy` en het aparte `postgres`-image van 0.6.0. De gegevens van die vormen
+  verhuizen mee (sectie 24a); de bestanden werken niet met 0.7.0.
+
+### Beveiliging
+
+- De database heeft geen netwerkpoort meer, alleen een socket voor de onderdelen die erbij
+  horen. Elk onderdeel verbindt als zijn eigen databaserol, op grond van zijn gebruiker, en geen
+  rol heeft een wachtwoord dat ergens in een bestand of een adres staat. De `parser`, Caddy en
+  het publiceren kunnen de database niet eens openen.
 
 ## [0.6.0] - 2026-12-02
 

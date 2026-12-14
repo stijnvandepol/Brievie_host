@@ -44,7 +44,7 @@ def test_sheet_holds_name_date_key_fingerprint_destination(
     assert "ab" * 32 in html
     assert "/Volumes/Back &amp; Up" in html
     assert data.created_on == date.today()
-    assert html.count("./brievie restore") >= 1
+    assert html.count("restore_install") >= 1
     assert "Herstel gelukt" in html
 
 
@@ -153,7 +153,7 @@ def test_text_names_both_secrets_only_with_a_separate_password(settings: object)
     plain = sheet.render_sheet(sheet.sheet_data())
     assert "Zonder deze sleutel kan niemand de back-up openen." in plain
     assert "het aparte wachtwoord" not in plain
-    assert "./brievie restore" in plain
+    assert "restore_install" in plain
     assert "Herstel gelukt." in plain
 
     settings.BRIEVIE_BACKUP_PASSWORD = "eigen-wachtwoord-1"  # type: ignore[attr-defined]
@@ -162,8 +162,8 @@ def test_text_names_both_secrets_only_with_a_separate_password(settings: object)
         "Zonder deze sleutel en het aparte wachtwoord kan niemand de back-up openen. "
         "De makers van Brievie ook niet."
     ) in both
-    assert "vraagt dan om twee dingen" in both
-    assert "./brievie restore" in both
+    assert "het aparte wachtwoord" in both
+    assert "restore_install" in both
     assert "Herstel gelukt." in both
 
 
@@ -191,3 +191,18 @@ def test_the_last_step_quotes_the_final_line() -> None:
     )
     assert "Open Brievie daarna zoals je gewend bent." in plain
     assert "je Herstel gelukt. ziet" not in plain
+
+
+def test_a_separate_password_is_put_in_place_before_import_keys() -> None:
+    """Review I1: `import-keys` fills every missing vault file, so a password added after it
+    is ignored. The printed step names the password line first, then the import, then the
+    restore; and the sheet says not to start the new install yet."""
+    steps = sheet._restore_steps(separate_password=True)
+    ask = steps[2]
+    assert ask.index("BRIEVIE_BACKUP_PASSWORD") < ask.index("import-keys")
+    assert ask.index("import-keys") < ask.index("restore_install")
+    assert "BRIEVIE_MASTER_KEY" in ask
+    assert "import-keys" not in steps[0]
+    assert "nog niet" in steps[0]
+    plain = sheet._restore_steps(separate_password=False)[2]
+    assert "BRIEVIE_BACKUP_PASSWORD" not in plain

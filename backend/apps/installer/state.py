@@ -1,12 +1,16 @@
-"""The state of a start in the two-container form (spec S 6.2, 6.3; plan T7).
+"""The state of a start in the supervised forms (two containers S 6.2, 6.3; one container
+S 6.2, 6.4).
 
 One word in `/run/brievie/state` (tmpfs: gone when the container stops), read by the
 services' run scripts (`entry.become`), the health check and the phases:
 
 - `outcome:<fresh|same|update|adopt>`: the check let the start go on; `init-migrate` may run;
 - `ready`: migrated and recorded; the services start;
-- `refused:<code>`: the gate (or the key step) refused; nothing was changed;
-- `failed:<step>`: a step failed (`check`, `backup`, `migrate`, or one of `entry`'s own).
+- `refused:<code>`: the gate, the key step or (form one) the judgement of the database volume
+  refused; nothing was changed;
+- `failed:<step>`: a step failed (`check`, `backup`, `migrate`, or one of `entry`'s own:
+  `keys`, `ownership`, `settings`, `environment`, `capabilities`, `entry`, and in form one
+  `database` (`initdb`, the start-step server or its stop) and `claim`).
 
 Never a value of a setting, a key or a path: a state is a plain word (`write` refuses
 anything else). `entry` (root) makes the file and hands it to `init`, whose two phases write

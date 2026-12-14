@@ -72,7 +72,7 @@ def get_external_access(request: HttpRequest, response: HttpResponse) -> Externa
             client_ip=found.seen_as.client_ip,
             peer_ip=found.seen_as.peer_ip,
         ),
-        checks=[CheckOut(code=c.code, level=c.level) for c in found.checks],
+        checks=[CheckOut(code=c.code, level=c.level, value=c.value) for c in found.checks],
         docs_url=found.docs_url,
         untrusted_public_name_peer=found.untrusted_public_name_peer,
     )

@@ -8,6 +8,7 @@ from django.conf import settings
 from django.http import HttpRequest
 
 from apps.common import ids
+from apps.common.layout import supervised
 
 logger = logging.getLogger(__name__)
 _not_caddy_logged_at = -60.0
@@ -63,7 +64,7 @@ def _caddy_over_the_socket(request: HttpRequest) -> bool:
     """The two-container form: the api listens only on a unix socket (gunicorn's
     REMOTE_ADDR is "" there), and the request is Caddy's when the socket's peer is Caddy's
     uid. Anything else, also any doubt, is not Caddy."""
-    if settings.BRIEVIE_LAYOUT != "two":
+    if not supervised(str(settings.BRIEVIE_LAYOUT)):
         return False
     sock = request.META.get("gunicorn.socket")
     if not isinstance(sock, socket.socket) or sock.family != socket.AF_UNIX:

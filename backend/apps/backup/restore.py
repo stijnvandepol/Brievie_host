@@ -44,6 +44,7 @@ from apps.backup.manifest import (
 from apps.backup.queue import settle_restored_queue
 from apps.backup.services import INSTALLATION_ID_NAME, location_secrets
 from apps.common import crypto
+from apps.common.layout import supervised
 from apps.installer import ownership
 
 logger = logging.getLogger(__name__)
@@ -745,7 +746,7 @@ def _clean_restored(directory: Path, fixed: Path | None) -> int:
     descriptor = safepaths.open_dir_nofollow(directory, expect=expected)
     try:
         cleaned = safepaths.clean_tree(descriptor, owner=owner)
-        if fixed is not None and layout == ownership.LAYOUT_TWO:
+        if fixed is not None and supervised(layout):
             ownership.settle_open(descriptor, ownership.rule_for(fixed))
     finally:
         os.close(descriptor)
@@ -834,7 +835,7 @@ def settle_caddy_volume(target: Path) -> None:
     10005 and the volume's root already looks right, so the ownership step of the next start
     would skip it. Done before the restore says it succeeded, so an interrupted one-off leaves
     nothing for a start to miss."""
-    if str(settings.BRIEVIE_LAYOUT) != ownership.LAYOUT_TWO:
+    if not supervised(str(settings.BRIEVIE_LAYOUT)):
         return
     volume = safepaths.require_caddy_authority_dir(target).parents[3]
     expected = safepaths.identity(volume)

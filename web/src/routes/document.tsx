@@ -33,6 +33,7 @@ import { LabelPicker, useSetLabels } from "../components/label-picker";
 import { ErrorAlert, focusPageHeading, PageHeader, Shell, usePageTitle } from "../components/page";
 import { PersonPicker, useSetAddressees } from "../components/person-picker";
 import { PrivateLock } from "../components/private-lock";
+import { ReadingNotice } from "../components/reading-notice";
 import { ShareDialog, useSetVisibility } from "../components/share-dialog";
 import { NewPersonList, SuggestionList } from "../components/suggestion-list";
 import { TaskList } from "../components/task-list";
@@ -72,12 +73,16 @@ function proposalLabel(field: string): string {
   }
 }
 
+// Proposals of plain reading (AI off): Brievie read them from the text itself, no AI.
+const PLAIN_PROVIDER = "plain";
+
 function Proposals({ proposals }: { proposals: Proposal[] }) {
   if (proposals.length === 0) return null;
+  const fromText = proposals.every((proposal) => proposal.provider === PLAIN_PROVIDER);
   return (
     <section className="panel" aria-labelledby="proposals-heading">
       <div className="panel-head">
-        <h2 id="proposals-heading">{t`Wat de AI las`}</h2>
+        <h2 id="proposals-heading">{fromText ? t`Gevonden in de tekst` : t`Wat de AI las`}</h2>
       </div>
       <dl className="detail-list">
         {proposals.map((proposal) => (
@@ -600,6 +605,7 @@ function DocumentPage() {
           ) : undefined
         }
       />
+      <ReadingNotice />
       <ErrorAlert error={reading.error} />
       {isPending ? <Loading /> : null}
       {error instanceof ApiFailure && error.code === "document_in_trash" ? (

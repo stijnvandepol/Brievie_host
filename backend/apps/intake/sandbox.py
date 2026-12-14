@@ -38,6 +38,7 @@ import sys
 import tempfile
 from pathlib import Path
 
+from apps.common.layout import supervised
 from apps.intake.parsers import ParsedPage
 
 # The parser script; it imports no Django and nothing of this project.
@@ -76,7 +77,19 @@ class ParserUnavailableError(Exception):
 
 def in_two_layout() -> bool:
     """The image says which form runs (`BRIEVIE_LAYOUT`, set in deploy/Dockerfile.brievie)."""
-    return os.environ.get("BRIEVIE_LAYOUT", "") == "two"
+    return supervised(os.environ.get("BRIEVIE_LAYOUT", ""))
+
+
+def child_refused() -> bool:
+    """True where a parse in a child of ours (or Tesseract run directly) must not happen:
+    inside the image (`BRIEVIE_IN_CONTAINER=1`) with a layout other than `one`. The image
+    and every process the entry starts say `one`; only a raw `exec` with an overridden
+    `BRIEVIE_LAYOUT` gets here, and a child of root without the `nosocket` filter is no
+    sandbox. Fail closed: nothing is parsed. The child form stays for the tests and for a
+    host without the image (its removal is on the final cleanup list)."""
+    return (
+        os.environ.get("BRIEVIE_IN_CONTAINER") == "1" and os.environ.get("BRIEVIE_LAYOUT") != "one"
+    )
 
 
 def _child_env() -> dict[str, str]:
@@ -181,6 +194,8 @@ def _run(
 ) -> dict[str, object]:
     """One request, in the form this image runs: the parser process, or a child of ours."""
     command, limit = command_for(operation, kind, max_pages, timeout)
+    if child_refused():
+        raise ParserUnavailableError("no parser in this layout")
     if in_two_layout():
         from apps.parser import client  # the socket's side; nothing of it in the old form
 

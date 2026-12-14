@@ -1,11 +1,12 @@
-"""Moving from a ./brievie install: the file deploy/init-env.sh makes imports as it is.
+"""Moving from a ./brievie install: its deploy/.env imports as it is.
 
-Files only under tmp_path (the real moving, with Docker, is the CI job `adopt`).
+The 0.6.0 wrapper made that file with the example plus random secrets; tools/dev/dev-env.py
+makes the same shape. Files only under tmp_path (the real moving, with Docker, is the CI job
+`one-adopt`).
 """
 
+import importlib.util
 import os
-import shutil
-import subprocess
 from pathlib import Path
 
 import pytest
@@ -14,28 +15,24 @@ from apps.common import crypto
 from apps.installer import init_secrets
 from apps.installer.init_secrets import VAULT_NAMES, Layout, parse_import, run
 
-DEPLOY = Path(__file__).resolve().parents[2] / "deploy"
+ROOT = Path(__file__).resolve().parents[2]
+DEPLOY = ROOT / "deploy"
 OWNER = (os.getuid(), os.getgid())
 ROLES = ("postgres", "api", "keeper")
 
 
 @pytest.fixture
 def wrapper_env(tmp_path: Path) -> Path:
-    """The deploy/.env the wrapper's own script makes, with the keys it makes."""
+    """A deploy/.env of the shape the wrapper made: the example with fresh secrets."""
+    spec = importlib.util.spec_from_file_location("dev_env", ROOT / "tools" / "dev" / "dev-env.py")
+    assert spec is not None
+    assert spec.loader is not None
+    module = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(module)
     target = tmp_path / "deploy"
     target.mkdir()
-    for name in ("init-env.sh", ".env.example"):
-        shutil.copy(DEPLOY / name, target / name)
-    subprocess.run(  # noqa: S603
-        ["/bin/sh", str(target / "init-env.sh")],
-        capture_output=True,
-        check=True,
-        stdin=subprocess.DEVNULL,
-        env={
-            "PATH": "/usr/bin:/bin:/usr/local/bin:/opt/homebrew/bin",
-            "BRIEVIE_HOSTNAME": "mijnnas.local",
-        },
-    )
+    example = (DEPLOY / ".env.example").read_text()
+    (target / ".env").write_text(module.render(example), encoding="utf-8")
     return target / ".env"
 
 
@@ -53,7 +50,7 @@ def layout(root: Path) -> Layout:
     )
 
 
-def test_what_init_env_makes_passes_the_import(wrapper_env: Path) -> None:
+def test_what_the_wrapper_made_passes_the_import(wrapper_env: Path) -> None:
     values = parse_import(wrapper_env.read_text())
     assert set(values) >= {
         "master_key",

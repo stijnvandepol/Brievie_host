@@ -15,7 +15,7 @@ CODEQL = (WORKFLOWS / "codeql.yml").read_text()
 FAILED = (WORKFLOWS / "audit-failed.yml").read_text()
 
 AUDITED = ["audit-python", "audit-node", "secrets", "workflows", "image", "dast"]
-CODE_ONLY = ["backend", "web", "stack", "restore", "update", "ocr-gate"]
+CODE_ONLY = ["backend", "web", "one-stack", "one-restore", "one-update", "ocr-gate"]
 
 
 def job(text: str, name: str) -> str:
@@ -88,7 +88,13 @@ def test_the_issue_job_runs_only_on_the_schedule_and_asks_for_issues_write_only(
         assert "uses: ./.github/workflows/audit-failed.yml" in block
     needs = re.search(r"needs: \[(.*?)\]", job(CI, "audit-failed"))
     assert needs
-    assert [n.strip() for n in needs.group(1).split(",")] == AUDITED
+    # The PostgreSQL patch trigger (one container Task 10) is audited too: a newer minor that
+    # no bot can open a pull request for is a failure somebody has to read.
+    assert [n.strip() for n in needs.group(1).split(",")] == [
+        *AUDITED,
+        "postgres-minor",
+        "postgres-pr",
+    ]
     assert "needs: [analyze]" in job(CODEQL, "audit-failed")
 
 

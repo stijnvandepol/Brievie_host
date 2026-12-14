@@ -29,6 +29,16 @@ _LABELLED = re.compile(rf"(?<!\d)\d(?:[{_SEP_CHARS}]{{0,3}}\d){{7,8}}(?!\d)")
 _LABEL = re.compile(r"bsn|burgerservicenummer", re.IGNORECASE)
 # How far after the word "BSN" a number still counts as labelled.
 _LABEL_REACH = 30
+# A UUID in its canonical form (8-4-4-4-12 hex digits, ASCII hyphens, a version digit 1 to 8
+# and the RFC 4122 variant), as Python and PostgreSQL print an id. Its groups can hold nine
+# digits that pass the elfproef (`…-6df157844791`), so a log line about a document lost part
+# of its id. A candidate that lies wholly inside such a token is not a BSN; one that starts
+# or ends outside it still is. Bounded quantifiers, nothing nested: linear.
+_HEX = "[0-9a-fA-F]"
+_UUID = re.compile(
+    rf"(?<![0-9a-zA-Z-]){_HEX}{{8}}-{_HEX}{{4}}-[1-8]{_HEX}{{3}}-[89abAB]{_HEX}{{3}}-{_HEX}{{12}}"
+    r"(?![0-9a-zA-Z-])"
+)
 
 
 def passes_elfproef(digits: str) -> bool:
@@ -79,7 +89,24 @@ def find_bsns(text: str) -> list[tuple[int, int]]:
         labelled = index < len(windows) and windows[index][0] <= match.start()
         if labelled or passes_elfproef(re.sub(r"\D", "", match.group())):
             spans.append(match.span())
-    return _merged(spans)
+    return _merged(_outside_uuids(text, spans))
+
+
+def _outside_uuids(text: str, spans: list[tuple[int, int]]) -> list[tuple[int, int]]:
+    """`spans` (sorted) without those that lie wholly inside a UUID. One pass over the UUIDs
+    of the text and one pointer: both lists are in order."""
+    uuids = [match.span() for match in _UUID.finditer(text)]
+    if not uuids:
+        return spans
+    kept: list[tuple[int, int]] = []
+    index = 0
+    for start, end in sorted(spans):
+        while index < len(uuids) and uuids[index][1] <= start:
+            index += 1
+        inside = index < len(uuids) and uuids[index][0] <= start and end <= uuids[index][1]
+        if not inside:
+            kept.append((start, end))
+    return kept
 
 
 def _merged(spans: list[tuple[int, int]]) -> list[tuple[int, int]]:

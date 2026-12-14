@@ -1,6 +1,6 @@
 [project]
 name = "brievie"
-version = "0.6.0"
+version = "0.7.0"
 description = "Brievie host: keeps, explains and tracks the mail of a household or small business."
 requires-python = ">=3.13"
 license = "AGPL-3.0-or-later"
@@ -39,10 +39,23 @@ target-version = "py313"
 line-length = 100
 
 [tool.ruff.lint]
-select = ["E", "W", "F", "I", "B", "UP", "N", "S", "BLE", "DJ", "PT", "SIM", "RUF", "ANN"]
+select = ["E", "W", "F", "I", "B", "UP", "N", "S", "BLE", "DJ", "PT", "SIM", "RUF", "ANN", "C901"]
+
+[tool.ruff.lint.mccabe]
+max-complexity = 15
 
 [tool.ruff.lint.per-file-ignores]
-"tests/**" = ["S101", "S105", "S106"]
+"tests/**" = ["S101", "S105", "S106", "C901"]
+# The known hotspots over the limit today (docs/DECISIONS.md, 2026-12 complexity gate):
+# split them, then remove the line. A new function over 15 anywhere else fails `make lint`.
+"apps/access/status.py" = ["C901"]
+"apps/documents/own.py" = ["C901"]
+"apps/installer/entry.py" = ["C901"]
+"apps/installer/init_secrets.py" = ["C901"]
+"apps/installer/restore_runtime.py" = ["C901"]
+"apps/intake/scan_folder.py" = ["C901"]
+"apps/people/services.py" = ["C901"]
+"apps/rules/definition.py" = ["C901"]
 "**/migrations/**" = ["E501", "RUF012"]
 
 [tool.mypy]
@@ -74,13 +87,16 @@ omit = ["tests/*", "*/migrations/*", "manage.py"]
 [tool.coverage.report]
 show_missing = true
 skip_covered = true
-# THE ONE PLACE for the backend's minimum: set `fail_under = <percent>` here, from the
-# first CI run's total. Until then coverage is reported, never enforced.
+# THE ONE PLACE for the backend's minimum. CI measured 93% (run 48115354226); the floor sits
+# three points below, so a drop in coverage fails the combine step. Ratchet it up, never down.
+fail_under = 90
 
 [tool.pytest.ini_options]
 DJANGO_SETTINGS_MODULE = "brievie.settings"
 testpaths = ["tests"]
-addopts = "--strict-markers -p tests.backup_support"
+# A shard covers a sixth of the code: pytest-cov must not apply `fail_under` to it. The
+# combined report (`coverage report` in the backend job) does.
+addopts = "--strict-markers -p tests.backup_support --cov-fail-under=0"
 markers = [
     "tesseract: reads with the real tesseract binary (skipped where it is not installed)",
 ]

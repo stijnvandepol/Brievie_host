@@ -7,9 +7,9 @@ from django.utils.translation import gettext as _
 from ninja import Router, Status
 
 from apps.accounts.auth import session_auth
-from apps.accounts.second_factor_policy import has_factor
+from apps.accounts.second_factor_policy import admin_factor_missing, check_admin_power, has_factor
 from apps.accounts.services import current_user
-from apps.accounts.sessions import recently_authenticated, session_passed_second_factor
+from apps.accounts.sessions import recently_authenticated
 from apps.audit.codes import AuditCode
 from apps.audit.services import actor_from_request, record
 from apps.backup import schedule, sheet
@@ -44,10 +44,15 @@ _HTML_RESPONSE = {
         "Web session only: a bearer token answers 401 not_authenticated; a session without "
         "a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet "
         "carries the master key: the session must have signed in or called reauthenticate "
-        "within 15 minutes (403 reauthentication_required), and with two-step verification "
-        "on it must have passed the code (403 second_factor_session_required). Answers the "
-        "page as a download "
-        "(Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 "
+        "within 15 minutes (403 reauthentication_required). The caller needs two-step "
+        "verification: without a confirmed factor 403 second_factor_required (checked first, "
+        "nothing is made); a factor confirmed less than 24 hours ago (set up or moved to a "
+        "new phone) answers 403 second_factor_too_new, whose message names from when; the "
+        "session must have typed a code of that factor at sign-in or reauthenticate, not "
+        "only when setting it up (403 second_factor_session_required). The session of the "
+        "server's own setup, with the factor set up there within an hour and no other server "
+        "admin, counts at once. Answers the page as "
+        "a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 "
         "recovery_sheet_not_here on a server that is not a compose install: there the sheet "
         "is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would "
         "be cached and logged on the way."
@@ -55,22 +60,24 @@ _HTML_RESPONSE = {
 )
 def create_recovery_sheet(request: HttpRequest) -> HttpResponse:
     _server_admin(request)
+    # The master key: never on the password alone (security audit finding 2). Without a
+    # confirmed factor 403 second_factor_required, before anything else is looked at.
+    if not has_factor(current_user(request)):
+        raise admin_factor_missing()
     if not settings.BRIEVIE_COMPOSE_INSTALL:
         raise ApiError(
             409,
             "recovery_sheet_not_here",
-            _("Op deze server maak je het herstelblad met ./brievie recovery-sheet."),
+            _("Het herstelblad is er alleen bij een installatie met een compose-bestand."),
         )
     if not recently_authenticated(request):
         raise ApiError(403, "reauthentication_required", _("Vul eerst je wachtwoord opnieuw in."))
-    # The master key, so as pairing: with two-step verification on, only a session that
-    # passed the code (security review of PR #52, point 6).
-    if has_factor(current_user(request)) and not session_passed_second_factor(request):
-        raise ApiError(
-            403,
-            "second_factor_session_required",
-            _("Log opnieuw in met je code om dit te doen."),
-        )
+    # The master key: a factor at least a day old, and a session that typed its code at
+    # sign-in or reauthenticate (security review of PR #52, point 6; review C1 of PR #145).
+    # The server's own setup session counts at once (re-review 2 R2-M6 of PR #145).
+    check_admin_power(
+        current_user(request), session_key=request.session.session_key, first_setup_counts=True
+    )
     # Rendering first: a sheet that cannot be made is not recorded as shown. The key is
     # in `page` only; nothing below logs or echoes it.
     page = sheet.render_sheet(sheet.sheet_data())

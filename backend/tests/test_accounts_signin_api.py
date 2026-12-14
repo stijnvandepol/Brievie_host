@@ -201,6 +201,11 @@ def test_the_answer_holds_no_code_or_secret(user: User, factor: Factor) -> None:
         "explanation_language",
         "is_server_admin",
         "has_second_factor",
+        "reading_available",
+        "reading_unavailable_reason",
+        "second_factor_due",
+        "second_factor_setup_only",
+        "security_alert",
     }
 
 

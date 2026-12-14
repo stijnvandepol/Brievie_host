@@ -8,6 +8,7 @@ import io
 import json
 import os
 import shutil
+import subprocess
 import sys
 import time
 from collections.abc import Iterator
@@ -438,3 +439,55 @@ def test_a_page_over_its_own_limit_is_refused(monkeypatch: pytest.MonkeyPatch) -
     assert len(sandbox.pages_from({"ok": True, "pages": [{"jpeg": small}]}, max_pages=2)) == 1
     with pytest.raises(IsolationError):
         sandbox.pages_from({"ok": True, "pages": [{"jpeg": small}, {"jpeg": large}]}, max_pages=2)
+
+
+# --- fail closed inside the image (review of Task 11, I1) -----------------------------------
+
+
+@pytest.mark.parametrize("layout", [None, "services", "two", ""])
+def test_inside_the_image_a_layout_other_than_one_parses_nothing(
+    monkeypatch: pytest.MonkeyPatch, layout: str | None
+) -> None:
+    monkeypatch.setenv("BRIEVIE_IN_CONTAINER", "1")
+    if layout is None:
+        monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    else:
+        monkeypatch.setenv("BRIEVIE_LAYOUT", layout)
+
+    def never(*args: object, **kwargs: object) -> object:
+        raise AssertionError("a child was started")
+
+    monkeypatch.setattr(sandbox, "execute", never)
+    with pytest.raises(ParserUnavailableError):
+        sandbox.count_pdf_pages(make_pdf(["x"]), timeout=5)
+    with pytest.raises(ParserUnavailableError):
+        sandbox.read_text(make_jpeg(40, 40), timeout=5)
+
+
+@pytest.mark.parametrize("layout", [None, "services", "two", ""])
+def test_inside_the_image_tesseract_does_not_run_directly_either(
+    monkeypatch: pytest.MonkeyPatch, layout: str | None
+) -> None:
+    from apps.intake import ocr
+
+    monkeypatch.setenv("BRIEVIE_IN_CONTAINER", "1")
+    if layout is None:
+        monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    else:
+        monkeypatch.setenv("BRIEVIE_LAYOUT", layout)
+
+    def never(*args: object, **kwargs: object) -> object:
+        raise AssertionError("tesseract was started")
+
+    monkeypatch.setattr(subprocess, "run", never)
+    with pytest.raises(ocr.OcrFailedError):
+        TesseractOcr(timeout=5).read(make_jpeg(40, 40), timeout=5)
+
+
+def test_outside_the_image_the_child_form_is_still_there(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.delenv("BRIEVIE_IN_CONTAINER", raising=False)
+    monkeypatch.delenv("BRIEVIE_LAYOUT", raising=False)
+    assert sandbox.child_refused() is False
+    monkeypatch.setenv("BRIEVIE_IN_CONTAINER", "1")
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "one")
+    assert sandbox.child_refused() is False

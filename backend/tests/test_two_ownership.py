@@ -7,7 +7,6 @@ never opened.
 
 import dataclasses
 import os
-import re
 import stat
 from collections.abc import Callable
 from pathlib import Path
@@ -77,6 +76,10 @@ def test_the_plan_is_the_spec() -> None:
         ),
         Path("/data/documents"): Rule(
             Path("/data/documents"), ids.API, ids.DATA_GID, 0o2770, 0o660, True
+        ),
+        # Task 9 (one container S 8.2): the root of PostgreSQL's volume only, not the tree.
+        Path("/var/lib/postgresql"): Rule(
+            Path("/var/lib/postgresql"), ids.POSTGRES, ids.POSTGRES, 0o700, None, False
         ),
     }
 
@@ -493,6 +496,16 @@ class Spies:
             drop_capabilities=record("drop_capabilities"),  # type: ignore[arg-type]
             execve=record("execve"),  # type: ignore[arg-type]
             execvpe=record("execvpe"),  # type: ignore[arg-type]
+            # PostgreSQL's start step (test_one_entry.py); none changes an owner.
+            brievie_data=lambda: False,
+            judge_volume=lambda _: "",
+            postgres_directory=lambda: None,
+            lock=lambda: None,
+            start_server=lambda: None,
+            stop_server=lambda: None,
+            claim=lambda: None,
+            thaw=lambda _: None,
+            stop_signals=lambda _: None,
         )
 
 
@@ -590,38 +603,6 @@ def test_the_ownership_step_reports_a_refused_root_as_false(
     assert entry.ownership_step() is False
 
 
-# --- the CI proof (job two-proof, `two-check.sh owners`) ------------------------------------
-
-REPO = Path(__file__).resolve().parents[2]
-
-
-def test_the_job_proves_a_stopped_pass_and_cleans_up_after_itself() -> None:
-    ci = (REPO / ".github" / "workflows" / "ci.yml").read_text()
-    check = (REPO / ".github" / "scripts" / "two-check.sh").read_text()
-    # The job up to the next one (plan T6 put two-stack, two-oldest and two-scan after it).
-    block = re.split(r"\n  [\w-]+:\n", ci.split("\n  two-proof:\n", 1)[1], maxsplit=1)[0]
-
-    assert 'test "$RUNNER_ENVIRONMENT" = github-hosted' in block
-    assert ".github/scripts/two-check.sh owners brievie/brievie:ci" in block
-    stop = block.rsplit("- name: Stop", 1)[1]
-    assert 'sudo chattr -i "$root"' in stop
-    for volume in ("documents", "authority", "caddy-data", "update-backup", "backup", "secrets"):
-        assert volume in stop
-        assert volume in check.split("OWNER_VOLUMES=", 1)[1].split("\n", 1)[0]
-    for needle in (
-        "chown -R 10001:10001",
-        'sudo chattr +i "$(documents_root)"',
-        "wait_state two-owners failed:ownership",
-        "ownership stopped (EPERM)",
-        'owners_expect "$image" stopped',
-        'sudo chattr -i "$(documents_root)"',
-        'owners_expect "$image" done',
-        "0 changed, 6 volumes already right, 0 left alone",
-        "/backup/keep",
-    ):
-        assert needle in check, needle
-
-
 def test_a_root_on_a_read_only_file_system_is_skipped(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -648,8 +629,9 @@ def test_a_root_on_a_read_only_file_system_is_skipped(
 def test_a_mode_the_kernel_did_not_keep_stops_the_pass(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
-    # Measured in two-proof: without CAP_FSETID a setgid bit is dropped silently when root is
-    # not in the directory's group. The pass must then stop, not mark the root done.
+    # Measured on the real image (the former job two-proof): without CAP_FSETID a setgid
+    # bit is dropped silently when root is not in the directory's group. The pass must then
+    # stop, not mark the root done.
     root = tmp_path / "documents"
     root.mkdir()
     old_tree(root)
@@ -679,3 +661,49 @@ def test_the_count_line_reaches_the_log_before_the_supervisor_is_execd(
     assert entry.ownership_step() is True
     assert flushed == [True]
     assert "3 changed, 5 volumes already right, 1 left alone" in capsys.readouterr().out
+
+
+def test_a_moved_0_6_0_pgdata_root_becomes_999_0700_and_the_cluster_is_not_walked(
+    tmp_path: Path,
+) -> None:
+    """Task 9 (Task 6 review, Minor 5): the official image leaves `/var/lib/postgresql` at
+    `1777`. The pass gives the root to uid 999 with `0700` and never enters the cluster below
+    it (the volume judge refuses a cluster with another owner rather than re-owning it)."""
+    root = tmp_path / "postgresql"
+    cluster = root / "18" / "docker"
+    cluster.mkdir(parents=True)
+    (cluster / "PG_VERSION").write_text("18\n")
+    os.chmod(root, 0o1777)  # noqa: S103 - the official image's root, as found
+    rule = dataclasses.replace(
+        {rule.root: rule for rule in ownership.PLAN}[Path("/var/lib/postgresql")], root=root
+    )
+    chowns = Chowns()
+
+    report = ownership.apply([rule], chown=chowns)
+
+    assert mode(root) == 0o700
+    assert report.changed == 1
+    # Only the root was given an owner: nothing below it.
+    assert [call[1:] for call in chowns.calls] == [(ids.POSTGRES, ids.POSTGRES)]
+
+
+def test_the_gate_job_proves_the_re_owning_of_a_0_6_0_tree_in_the_image() -> None:
+    """The in-image proof of the pass (it ran as `two-check.sh owners` before 0.7.0): wired
+    into one-gate, with the halves that matter asserted in the script's text."""
+    root = Path(__file__).resolve().parents[2]
+    ci = (root / ".github" / "workflows" / "ci.yml").read_text()
+    gate = ci.split("\n  one-gate:\n", 1)[1].split("\n  # ", 1)[0]
+    assert ".github/scripts/one-check.sh owners brievie/brievie:ci" in gate
+    script = (root / ".github" / "scripts" / "one-check.sh").read_text()
+    owners = script.split("\nowners() {", 1)[1].split("\n}\n", 1)[0]
+    for needle in (
+        "sudo chattr +i",
+        "ownership stopped (EPERM)",
+        "failed:ownership",
+        "a service started",
+        "0 changed, 7 volumes already right, 0 left alone",
+    ):
+        assert needle in owners, needle
+    listing = script.split("\nowners_fill_old_form() {", 1)[1]
+    for needle in ("ln -s /backup/keep", "ln -s /backup ", "mkfifo", "chmod 4755", "chmod 6755"):
+        assert needle in listing, needle

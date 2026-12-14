@@ -34,6 +34,8 @@ class CheckOut(Schema):
     code: str
     # ok | warning | problem
     level: str
+    # A word the sentence shows (the PostgreSQL version of `postgres_version`); "" otherwise.
+    value: str = ""
 
 
 class ExternalAccessOut(Schema):

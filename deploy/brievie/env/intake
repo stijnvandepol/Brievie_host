@@ -1,5 +1,8 @@
 # The variables intake gets from the container's environment (spec S 3.5); nothing else.
 # Fixed values (the image's, the key files, strict secret files) come from entry.py.
 BRIEVIE_COMPOSE_REVISION
+BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT
+BRIEVIE_DB_LOCK_TIMEOUT
+BRIEVIE_DB_STATEMENT_TIMEOUT
 BRIEVIE_HOSTNAME
 BRIEVIE_MAX_UPLOAD_BYTES

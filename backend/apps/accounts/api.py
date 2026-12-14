@@ -45,6 +45,7 @@ from apps.accounts.schemas import (
 )
 from apps.accounts.second_factor import SetupSecret
 from apps.accounts.second_factor_account import SecondFactorStatus
+from apps.accounts.second_factor_policy import ADMIN_POWER_GUARD
 from apps.accounts.services import SessionView
 from apps.accounts.signin import SignInResult, StepNeeded
 from apps.common.errors import ApiError
@@ -190,7 +191,17 @@ def logout(request: HttpRequest) -> Status[None]:
     return Status(204, None)
 
 
-@router.get("/me", response={200: UserOut, **AUTH_ERRORS}, operation_id="getMe")
+@router.get(
+    "/me",
+    response={200: UserOut, **AUTH_ERRORS},
+    operation_id="getMe",
+    description=(
+        "The signed-in account. A server admin needs two-step verification: without it,"
+        " second_factor_due is the end of the grace period and second_factor_setup_only says"
+        " that this session may only set it up (every other operation answers 403"
+        " second_factor_setup_required, except notices, language and signing out)."
+    ),
+)
 def get_me(request: HttpRequest) -> User:
     return services.current_user(request)
 
@@ -313,9 +324,12 @@ def mark_notices_seen(request: HttpRequest, payload: NoticesSeenIn) -> Status[No
     " the token is in its fragment and is shown only here. An earlier unused link stops"
     " working. A server admin may do this for anyone; a workspace admin only for a member"
     " whose only workspace is theirs and who is no server admin (403 server_admin_only)."
-    " 403 own_account for the caller's own account; 404 user_not_found for an unknown"
-    " account or one outside the caller's workspaces; 409 account_inactive; 429 after 30"
-    " links in 10 minutes by the same caller.",
+    " A server admin needs two-step verification for this: 403 second_factor_required"
+    " without it, 403 second_factor_too_new while the factor is less than 24 hours old (the"
+    " message names from when), 403 second_factor_session_required for a session that did"
+    " not type its code at sign-in or reauthenticate. 403 own_account for the caller's own"
+    " account; 404 user_not_found for an unknown account or one outside the caller's"
+    " workspaces; 409 account_inactive; 429 after 30 links in 10 minutes by the same caller.",
     operation_id="createPasswordReset",
 )
 def create_password_reset(
@@ -363,6 +377,7 @@ ADMIN_ACTION = (
     auth=session_auth,
     description=WEB_SESSION_ONLY
     + " Ends every web session of the account; the member gets a notice."
+    + ADMIN_POWER_GUARD
     + ADMIN_ACTION,
     operation_id="endUserSessions",
 )
@@ -388,7 +403,7 @@ def list_user_devices(request: HttpRequest, user_id: UUID) -> list[Device]:
     auth=session_auth,
     description=WEB_SESSION_ONLY
     + " Revokes the device; the member gets a notice. 404 device_not_found when the"
-    " account has no such active device." + ADMIN_ACTION,
+    " account has no such active device." + ADMIN_POWER_GUARD + ADMIN_ACTION,
     operation_id="revokeUserDevice",
 )
 def revoke_user_device(request: HttpRequest, user_id: UUID, device_id: UUID) -> Status[None]:
@@ -499,7 +514,8 @@ def renew_recovery_codes(
     description=WEB_SESSION_ONLY
     + " Switch two-step verification off with the password and a code; every other"
     " session ends. 400 wrong_password (counted like a sign-in), 400"
-    " second_factor_invalid; 409 second_factor_required while a rule asks it.",
+    " second_factor_invalid; 409 second_factor_required while a rule asks it (always for a"
+    " server admin: removing the factor is refused until the account is no server admin).",
     operation_id="removeMySecondFactor",
 )
 def remove_my_second_factor(request: HttpRequest, payload: RemoveSecondFactorIn) -> Status[None]:
@@ -523,21 +539,28 @@ def remove_my_second_factor(request: HttpRequest, payload: RemoveSecondFactorIn)
     + " Clear the two-step verification of somebody who lost their phone: every session of"
     " the account ends, its paired devices are unpaired unless revoke_devices is false, the"
     " member gets a notice. The caller's own password (400 wrong_password, counted like a"
-    " sign-in); 403 second_factor_session_required when the caller has two-step"
-    " verification but signed in without it; 404 second_factor_not_set when the account"
-    " has none." + ADMIN_ACTION,
+    " sign-in); 403 second_factor_required for a server admin without two-step"
+    " verification, 403 second_factor_too_new while a server admin's factor is less than 24"
+    " hours old; 403 second_factor_session_required when the caller has two-step"
+    " verification but signed in without it (for a server admin: did not type its code at"
+    " sign-in or reauthenticate); 404 second_factor_not_set when the account"
+    " has none. Clearing a server admin's factor starts that admin's 14 days to set a new"
+    " one up." + ADMIN_ACTION,
     operation_id="clearUserSecondFactor",
 )
 def clear_user_second_factor(
     request: HttpRequest, user_id: UUID, payload: ClearSecondFactorIn
 ) -> ClearSecondFactorOut:
-    revoked = user_actions.clear_user_second_factor(
+    cleared = user_actions.clear_user_second_factor(
         request,
         target_id=user_id,
         password=payload.password,
         revoke_devices=payload.revoke_devices,
     )
-    return ClearSecondFactorOut(devices_revoked=revoked)
+    return ClearSecondFactorOut(
+        devices_revoked=cleared.devices_revoked,
+        new_password_needed=cleared.new_password_needed,
+    )
 
 
 @router.post(

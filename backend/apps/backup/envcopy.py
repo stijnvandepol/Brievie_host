@@ -138,7 +138,7 @@ def restored_env(
     and every `COMPOSE_*` and `DOCKER_*` key are dropped and listed in `dropped`, and
     the back-up password is set in the line that holds it. The back-up folder is
     written only when `backup_dir_host` is given.
-    Adds the master key and new superuser and owner passwords (hex, as init-env.sh makes
+    Adds the master key and new superuser and owner passwords (hex, as the 0.6.0 init-env.sh made
     them): the dump holds no password, so the new database takes these.
     `backup_password` is what opened the repository, so the keeper, which has no master
     key, can make back-ups after the restore.

@@ -16,6 +16,7 @@ from django.db import DatabaseError
 from django.http.request import validate_host
 from django.utils.translation import gettext as _
 
+from apps.access import gateways as gateway_lists
 from apps.access.addresses import name_problems
 
 # Every secret in deploy/.env.example contains this: a server that still uses one is
@@ -115,36 +116,14 @@ _DOCKER_NETWORKS = ipaddress.ip_network("172.16.0.0/12")
 ROUTE_TABLE = Path("/proc/net/route")
 
 
-def _hex_address(value: str) -> ipaddress.IPv4Address:
-    # /proc/net/route writes addresses as little-endian hexadecimal.
-    return ipaddress.IPv4Address(int.from_bytes(bytes.fromhex(value), "little"))
-
-
 def docker_gateways(table: Path = ROUTE_TABLE) -> set[ipaddress.IPv4Address]:
     """The gateways of this container's own networks, whatever their range: the default
     gateway, and the first address of every network it is on (Docker's gateway). Empty
     outside Linux or when the table cannot be read."""
     try:
-        lines = table.read_text().splitlines()[1:]
+        return gateway_lists.ipv4_gateways(table.read_text())
     except OSError:
         return set()
-    found: set[ipaddress.IPv4Address] = set()
-    for line in lines:
-        fields = line.split()
-        if len(fields) < 8:
-            continue
-        try:
-            destination, gateway, mask = (
-                _hex_address(f) for f in (fields[1], fields[2], fields[7])
-            )
-        except ValueError:
-            continue
-        if int(gateway):
-            found.add(gateway)
-        elif int(destination):
-            network = ipaddress.IPv4Network(f"{destination}/{mask}", strict=False)
-            found.add(network.network_address + 1)
-    return found
 
 
 def trusted_proxy_problem(entry: str, *, allow_wide: bool) -> str:
@@ -265,7 +244,8 @@ def check_second_factor_rule(
             _("Nog geen serverbeheerder heeft tweestapsverificatie aan."),
             hint=_(
                 "Zet het aan onder Beveiliging, of houd een herstelcode bij de hand. Op de "
-                "server wist `manage.py clear_second_factor` het voor wie de telefoon kwijt is."
+                "server wist `docker compose run --rm brievie manage clear_second_factor` het voor "
+                "wie de telefoon kwijt is (docs/SELFHOST.md, sectie 18)."
             ),
             id="brievie.W004",
         )

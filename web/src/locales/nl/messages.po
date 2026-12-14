@@ -849,6 +849,10 @@ msgstr "Als"
 msgid "Als dubbele brief naar de prullenbak verplaatst door {by}"
 msgstr "Als dubbele brief naar de prullenbak verplaatst door {by}"
 
+#: src/components/second-factor-due.tsx
+msgid "Als serverbeheerder heb je tweestapsverificatie nodig. Zet het aan vóór {until}."
+msgstr "Als serverbeheerder heb je tweestapsverificatie nodig. Zet het aan vóór {until}."
+
 #: src/routes/server-external-access.tsx
 msgid "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
 msgstr "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
@@ -1132,6 +1136,7 @@ msgstr "Beveiligd met een wachtwoord"
 msgid "Beveiliging"
 msgstr "Beveiliging"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/pair-app.tsx
 #: src/routes/recovery-sheet.tsx
@@ -1338,6 +1343,14 @@ msgstr "Brieven in de prullenbak worden na {days} dagen voorgoed gewist. Tot die
 msgid "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser."
 msgstr "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser."
 
+#: src/components/reading-notice.tsx
+msgid "Brieven lezen is op deze server niet beschikbaar."
+msgstr "Brieven lezen is op deze server niet beschikbaar."
+
+#: src/routes/server-external-access.tsx
+msgid "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
+msgstr "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
+
 #. placeholder {0}: person.document_count
 #: src/routes/people-detail.tsx
 msgid "Brieven van {name} ({0})"
@@ -1452,6 +1465,10 @@ msgid "Brievie zette een herinnering in Mijn taken: geldig tot {until}"
 msgstr "Brievie zette een herinnering in Mijn taken: geldig tot {until}"
 
 #: src/routes/server-external-access.tsx
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+
+#: src/routes/server-external-access.tsx
 msgid "BRIEVIE_HOSTNAME eindigt op .local. Zo'n naam werkt niet via een VPN. Gebruik voor een VPN een vast IP-adres, of zet BRIEVIE_VPN_HOSTNAME."
 msgstr "BRIEVIE_HOSTNAME eindigt op .local. Zo'n naam werkt niet via een VPN. Gebruik voor een VPN een vast IP-adres, of zet BRIEVIE_VPN_HOSTNAME."
 
@@ -1492,6 +1509,7 @@ msgstr "Code"
 msgid "Code invullen"
 msgstr "Code invullen"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/pair-app.tsx
 #: src/routes/recovery-sheet.tsx
@@ -1607,6 +1625,10 @@ msgstr "de afzender"
 msgid "De afzender"
 msgstr "De afzender"
 
+#: src/routes/server-external-access.tsx
+msgid "De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van Brievie zelf. Zet de regel voor /backup terug in het compose-bestand als dat niet de bedoeling is."
+msgstr "De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van Brievie zelf. Zet de regel voor /backup terug in het compose-bestand als dat niet de bedoeling is."
+
 #: src/components/autopilot-panel.tsx
 msgid "De beheerder van de server heeft automatisch verwerken uitgezet. Hier kun je het niet aanzetten."
 msgstr "De beheerder van de server heeft automatisch verwerken uitgezet. Hier kun je het niet aanzetten."
@@ -1686,6 +1708,10 @@ msgstr "De export werd groter dan deze server toestaat. Vraag de serverbeheerder
 #: src/routes/labels.tsx
 msgid "de groep"
 msgstr "de groep"
+
+#: src/routes/server-external-access.tsx
+msgid "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug."
+msgstr "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug."
 
 #: src/routes/backup.tsx
 msgid "De instellingen voor de back-up spreken elkaar tegen: je kunt een map óf een adres instellen, niet allebei."
@@ -2050,6 +2076,10 @@ msgstr "Een brief met het label Zorg wordt dan vanzelf privé. Brieven die er al
 #: src/routes/scan-folder.tsx
 msgid "Een brief uit de map van een persoon of afdeling komt direct bij die persoon of afdeling. Wie hem verder ziet, volgt 'Wie ziet wat' van deze werkruimte."
 msgstr "Een brief uit de map van een persoon of afdeling komt direct bij die persoon of afdeling. Wie hem verder ziet, volgt 'Wie ziet wat' van deze werkruimte."
+
+#: src/routes/server-external-access.tsx
+msgid "Een database sorteert tekst met een andere versie van de sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op tekst kan onbetrouwbaar zijn. Een latere versie van Brievie laat je dat herstellen met manage reindex_text."
+msgstr "Een database sorteert tekst met een andere versie van de sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op tekst kan onbetrouwbaar zijn. Een latere versie van Brievie laat je dat herstellen met manage reindex_text."
 
 #: src/routes/security.tsx
 msgid "Een gekoppelde telefoon blijft werken als je tweestapsverificatie aanzet. Wil je opnieuw beginnen? Ontkoppel hem bij Apparaten."
@@ -2426,6 +2456,10 @@ msgstr "Geschiedenis"
 msgid "Gestart"
 msgstr "Gestart"
 
+#: src/routes/document.tsx
+msgid "Gevonden in de tekst"
+msgstr "Gevonden in de tekst"
+
 #: src/components/notice-bar.tsx
 msgid "Gezien"
 msgstr "Gezien"
@@ -2572,6 +2606,10 @@ msgstr "Het herstelblad is gedownload."
 msgid "Het is dezelfde brief"
 msgstr "Het is dezelfde brief"
 
+#: src/routes/server-external-access.tsx
+msgid "Het oude volume secrets-postgres uit versie 0.6 kan nog bestaan. Brievie gebruikt het niet meer; het bevat alleen een oud wachtwoord dat nergens meer opent. Je kunt het verwijderen."
+msgstr "Het oude volume secrets-postgres uit versie 0.6 kan nog bestaan. Brievie gebruikt het niet meer; het bevat alleen een oud wachtwoord dat nergens meer opent. Je kunt het verwijderen."
+
 #: src/components/rule-sentence.ts
 msgid "Het soort post"
 msgstr "Het soort post"
@@ -2583,6 +2621,10 @@ msgstr "het soort post {type} is"
 #: src/components/rule-sentence.ts
 msgid "het soort post niet {type} is"
 msgstr "het soort post niet {type} is"
+
+#: src/routes/member-devices.tsx
+msgid "Het wachtwoord van {who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat {who} een nieuw wachtwoord kiest."
+msgstr "Het wachtwoord van {who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat {who} een nieuw wachtwoord kiest."
 
 #: src/routes/duplicate.tsx
 msgid "Het zijn twee brieven"
@@ -4269,6 +4311,10 @@ msgstr "Post op jouw naam staat hier zodra hij is gescand en verdeeld."
 msgid "Post zonder naam"
 msgstr "Post zonder naam"
 
+#: src/routes/server-external-access.tsx
+msgid "PostgreSQL {value} draait in deze container."
+msgstr "PostgreSQL {value} draait in deze container."
+
 #: src/components/privacy-settings.tsx
 #: src/components/private-lock.tsx
 #: src/routes/visibility.tsx
@@ -4672,6 +4718,10 @@ msgstr "Tekst van het document"
 msgid "Telefoon kwijt? Gebruik een herstelcode."
 msgstr "Telefoon kwijt? Gebruik een herstelcode."
 
+#: src/routes/server-external-access.tsx
+msgid "Ter info"
+msgstr "Ter info"
+
 #: src/components/task-wait.tsx
 msgid "termijn was {term}"
 msgstr "termijn was {term}"
@@ -4826,8 +4876,10 @@ msgstr "Tweestapsverificatie"
 msgid "Tweestapsverificatie aangezet"
 msgstr "Tweestapsverificatie aangezet"
 
+#: src/components/second-factor-due.tsx
 #: src/components/second-factor-setup.tsx
 #: src/components/sign-in-code.tsx
+#: src/routes/recovery-sheet.tsx
 msgid "Tweestapsverificatie aanzetten"
 msgstr "Tweestapsverificatie aanzetten"
 
@@ -5176,6 +5228,10 @@ msgstr "Voor {others}"
 msgid "Voor een bedrijf, praktijk of vereniging. Ieder ziet zijn eigen post en die van zijn afdeling."
 msgstr "Voor een bedrijf, praktijk of vereniging. Ieder ziet zijn eigen post en die van zijn afdeling."
 
+#: src/routes/recovery-sheet.tsx
+msgid "Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden."
+msgstr "Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden."
+
 #: src/routes/setup.tsx
 msgid "Voor jezelf en je gezin. Iedereen ziet alle post, behalve wat privé is."
 msgstr "Voor jezelf en je gezin. Iedereen ziet alle post, behalve wat privé is."
@@ -5256,6 +5312,10 @@ msgstr "Vul de naam van het model in, zoals de dienst die noemt."
 msgid "Vul in"
 msgstr "Vul in"
 
+#: src/components/code-again.tsx
+msgid "Vul je wachtwoord en de code uit de app opnieuw in. Daarna gaat het verder."
+msgstr "Vul je wachtwoord en de code uit de app opnieuw in. Daarna gaat het verder."
+
 #: src/routes/pair-app.tsx
 msgid "Vul je wachtwoord in voordat je een telefoon koppelt. Zo weten we dat jij het bent."
 msgstr "Vul je wachtwoord in voordat je een telefoon koppelt. Zo weten we dat jij het bent."
@@ -5333,6 +5393,7 @@ msgstr "Wacht…"
 msgid "Wachten voorbij sinds {waitDay}"
 msgstr "Wachten voorbij sinds {waitDay}"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/invitation.tsx
 #: src/routes/login.tsx

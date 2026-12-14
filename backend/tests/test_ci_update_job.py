@@ -1,7 +1,7 @@
-"""The CI job `update` and the throwaway releases it makes (update-releases.py).
+"""The throwaway releases the CI jobs `one-update` and `one-switch` use (update-releases.py).
 
-The job runs only on a GitHub runner. These tests read it as text and run the release
-maker against a git repository in tmp_path; nothing here starts docker.
+The jobs run only on a GitHub runner. These tests run the release maker against a git
+repository in tmp_path; nothing here starts docker.
 """
 
 import json
@@ -14,11 +14,7 @@ from pathlib import Path
 import pytest
 
 ROOT = Path(__file__).resolve().parents[2]
-CI = (ROOT / ".github" / "workflows" / "ci.yml").read_text()
 MAKER = ROOT / ".github" / "scripts" / "update-releases.py"
-JOB = re.search(r"^  update:\n(.*?)(?=^  [\w-]+:\n|\Z)", CI, re.M | re.S)
-assert JOB
-UPDATE = JOB.group(0)
 GIT_ENV = {
     "GIT_AUTHOR_NAME": "Test",
     "GIT_AUTHOR_EMAIL": "test@example.invalid",
@@ -61,7 +57,6 @@ def source(tmp_path: Path) -> Path:
         "backend/uv.lock",
         "deploy/release.json",
         "deploy/brievie/docker-compose.yml",
-        "deploy/brievie/docker-compose.move.yml",
         "CHANGELOG.md",
         "backend/apps/updates/migrations/__init__.py",
         "backend/apps/updates/migrations/0001_initial.py",
@@ -118,27 +113,23 @@ def test_two_releases_on_top_of_the_installed_one(source: Path) -> None:
             version_at(source, f"v{good}", name)
 
 
-def test_each_release_names_its_own_two_container_image(source: Path) -> None:
-    """`./brievie move` refuses a two-container file of another version than the one that
-    runs; job two-adopt moves an install after `./brievie update` (review of PR #74)."""
+def test_each_release_names_its_own_image_in_the_users_file(source: Path) -> None:
+    """`./brievie move` refuses a file of another version than the one that runs; the jobs
+    that move to the one-container file start each release from it (Task 9)."""
     done = make(source)
     assert done.returncode == 0, done.stderr
     lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
     for name in ("installed", "good", "bad"):
-        for path in ("deploy/brievie/docker-compose.yml", "deploy/brievie/docker-compose.move.yml"):
-            text = version_at(source, f"v{lines[name]}", path)
-            assert f"    image: ghcr.io/stijnvandepol/brievie:{lines[name]} # <--" in text, (
-                name,
-                path,
-            )
+        text = version_at(source, f"v{lines[name]}", "deploy/brievie/docker-compose.yml")
+        assert f"    image: ghcr.io/stijnvandepol/brievie:{lines[name]}\n" in text, name
 
 
-def test_the_two_container_layout_adds_a_slow_release_before_the_failing_one(
+def test_the_one_layout_adds_a_slow_release_before_the_failing_one(
     source: Path,
 ) -> None:
-    """Job two-update (plan T7) interrupts an update while it migrates: a release whose
+    """Job one-update interrupts an update while it migrates: a release whose
     migration takes minutes, between the good one and the failing one."""
-    done = make(source, "--layout", "two")
+    done = make(source, "--layout", "one")
     assert done.returncode == 0, done.stderr
     lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
     assert set(lines) == {"installed", "good", "slow", "bad", "broken"}
@@ -184,7 +175,7 @@ def test_a_base_sets_the_installed_version_whatever_the_repositorys(
 ) -> None:
     """Re-review of PR #74, N3: two-switch must stay below 0.6.0 and two-update above it,
     also on the commit that bumps the repository to 0.6.0."""
-    done = make(source, "--layout", "two", "--base", base)
+    done = make(source, "--layout", "one", "--base", base)
     assert done.returncode == 0, done.stderr
     lines = dict(line.split("=", 1) for line in done.stdout.splitlines())
     major, minor, patch = (int(part) for part in base.split("."))
@@ -195,7 +186,7 @@ def test_a_base_sets_the_installed_version_whatever_the_repositorys(
         source, f"v{base}", "backend/uv.lock"
     )
     compose = version_at(source, f"v{base}", "deploy/brievie/docker-compose.yml")
-    assert f"    image: ghcr.io/stijnvandepol/brievie:{base} # <--" in compose
+    assert f"    image: ghcr.io/stijnvandepol/brievie:{base}\n" in compose
     release = json.loads(version_at(source, f"v{lines['good']}", "deploy/release.json"))
     assert release["min_upgrade_from"] == base
 
@@ -226,40 +217,3 @@ def test_a_clone_of_a_remote_repository_is_refused(source: Path) -> None:
     done = make(source)
     assert done.returncode == 1
     assert git(source, "tag", "-l") == ""
-
-
-# --- the job ----------------------------------------------------------------------------
-
-
-def test_the_job_is_code_only_github_hosted_and_bounded() -> None:
-    header = UPDATE.split("steps:", 1)[0]
-    assert "!= 'schedule'" in header
-    assert "timeout-minutes:" in header
-    assert "permissions:" not in header  # the workflow's contents: read
-    assert UPDATE.index('test "$RUNNER_ENVIRONMENT" = github-hosted') < UPDATE.index("./brievie")
-    assert "persist-credentials: false" in UPDATE
-
-
-def test_the_way_back_is_typed_as_printed() -> None:
-    assert 'grep -qx "  git checkout v$GOOD"' in UPDATE
-    printed = '"  ./brievie restore pre-update-$BAD --replace --skip-safety-backup"'
-    assert f"grep -qx {printed}" in UPDATE
-    assert 'checkout -q "v$GOOD"' in UPDATE
-    assert './brievie restore "pre-update-$BAD" --replace --skip-safety-backup' in UPDATE
-    assert 'test "$rc" = 3' in UPDATE
-    # The runner runs bash with -e: a failing command ends the step unless it is caught.
-    failing = next(line for line in UPDATE.splitlines() if './brievie update "$BAD"' in line)
-    assert failing.rstrip().endswith("|| rc=$?"), failing
-
-
-def test_the_master_key_never_is_an_argument() -> None:
-    assert '< "$RUNNER_TEMP/master-key"' in UPDATE
-    assert "BRIEVIE_RESTORE_MASTER_KEY" not in UPDATE
-    assert 'echo "::add-mask::$key"' in UPDATE
-
-
-def test_nothing_is_pushed_and_the_stack_goes_at_the_end() -> None:
-    code = "\n".join(line for line in UPDATE.splitlines() if not line.lstrip().startswith("#"))
-    assert "git push" not in code
-    assert code.count("down --volumes") == 1
-    assert code.index("down --volumes") > code.index("Take the way back")

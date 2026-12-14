@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -6,7 +7,11 @@ import environ
 from django.core.exceptions import ImproperlyConfigured
 
 from apps.access.addresses import derive as _derive_addresses
+from apps.access.gateways import Network as _Network
+from apps.access.gateways import excluded_from_environment as _excluded_from_environment
+from apps.access.gateways import is_trusted as _is_trusted
 from apps.common import secrets as _secrets
+from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
 
 BASE_DIR = Path(__file__).resolve().parent.parent
@@ -50,7 +55,8 @@ if _secret_key_problem:
 BRIEVIE_HOSTNAME: str = env.str("BRIEVIE_HOSTNAME", default="")
 BRIEVIE_VPN_HOSTNAME: str = env.str("BRIEVIE_VPN_HOSTNAME", default="")
 BRIEVIE_PUBLIC_HOSTNAME: str = env.str("BRIEVIE_PUBLIC_HOSTNAME", default="")
-BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=443)
+# S 12.1: the one-container file publishes 8443; the two-container files pass their own value.
+BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=8443)
 # Nothing is derived without a home name (a developer's test run): today's defaults.
 _addresses = (
     _derive_addresses(
@@ -151,7 +157,7 @@ TEMPLATES = [
     },
 ]
 
-# Two PostgreSQL roles (see deploy/postgres-init/01-roles.sh). Requests use the
+# Two PostgreSQL roles (see tools/dev/create-roles.sh). Requests use the
 # app role, which can only read and write rows. The owner role owns the schema;
 # only the one-shot migrate container (BRIEVIE_DB_ROLE=owner) and the test run
 # (tests/conftest.py) get its credentials, never the serving process.
@@ -197,6 +203,34 @@ _db_options["options"] = f"{_db_options.get('options', '')} -c jit=off".strip()
 BRIEVIE_INIT_WRITABLE: bool = env.bool("BRIEVIE_INIT_WRITABLE", default=False)
 if BRIEVIE_INIT_WRITABLE:
     _db_options["options"] = f"{_db_options['options']} -c default_transaction_read_only=off"
+# Time limits on the app's connections (requests and the workers; DECISIONS 2026-12
+# "Database time limits"): a wait for a lock, one statement, and a transaction left idle
+# end with an error instead of freezing every request that wants the same rows. The idle
+# limit is generous: a request transaction opens before Ninja reads a slow phone's upload
+# from the socket (authentication queries first), and that wait counts as idle. The
+# owner role (migrations) and `init`'s writable sessions run without them. The back-up's
+# pg_dump and a restore use connections of their own (apps.backup.database), not these.
+_DURATION = re.compile(r"\d{1,9}(ms|s|min)?")
+
+
+def _db_duration(name: str, default: str) -> str:
+    value = str(env.str(name, default=default))
+    if not _DURATION.fullmatch(value):
+        raise ImproperlyConfigured(f"{name} must be a number with ms, s or min (0 is off).")
+    return value
+
+
+if not (_use_owner_role or BRIEVIE_INIT_WRITABLE):
+    _limits = {
+        "lock_timeout": _db_duration("BRIEVIE_DB_LOCK_TIMEOUT", "15s"),
+        "statement_timeout": _db_duration("BRIEVIE_DB_STATEMENT_TIMEOUT", "120s"),
+        "idle_in_transaction_session_timeout": _db_duration(
+            "BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT", "15min"
+        ),
+    }
+    _db_options["options"] = " ".join(
+        [str(_db_options["options"]), *(f"-c {key}={value}" for key, value in _limits.items())]
+    )
 DATABASES["default"]["OPTIONS"] = _db_options
 
 # The database cache is shared by all gunicorn workers (throttle counts).
@@ -273,6 +307,15 @@ if BRIEVIE_REQUIRE_SECOND_FACTOR not in SECOND_FACTOR_RULES:
 BRIEVIE_SECOND_FACTOR_GRACE_DAYS: int = env.int("BRIEVIE_SECOND_FACTOR_GRACE_DAYS", default=7)
 if not 0 <= BRIEVIE_SECOND_FACTOR_GRACE_DAYS <= 30:
     raise ImproperlyConfigured("BRIEVIE_SECOND_FACTOR_GRACE_DAYS must be between 0 and 30.")
+# A server admin always needs a second factor (owner decision, security audit finding 2:
+# an admin password alone must not reach the master key), whatever the rule above says.
+# Not a setting: nothing in the environment reads it. Only the test suite switches it off
+# for the tests written before the rule (tests/conftest.py); the rule's own tests switch it
+# on. The admin's grace period counts 14 days from the later of the moment the server
+# first ran with this rule (`AdminFactorRuleStart`) and the moment the account became a
+# server admin (`User.server_admin_since`); during it a session can only set the factor up.
+BRIEVIE_ADMINS_NEED_SECOND_FACTOR = True
+BRIEVIE_ADMIN_SECOND_FACTOR_GRACE_DAYS = 14
 
 # Server switch for the AI autopilot (a workspace's own switches only count while this is on).
 BRIEVIE_AI_AUTOPILOT_ALLOWED: bool = env.bool("BRIEVIE_AI_AUTOPILOT_ALLOWED", default=True)
@@ -303,6 +346,30 @@ BRIEVIE_TRUSTED_PROXIES: list[str] = env.str("BRIEVIE_TRUSTED_PROXIES", default=
 # A trusted range wider than a /24 (IPv4) or /64 (IPv6) only when this says so
 # (apps.common.checks.check_trusted_proxies); 0.0.0.0/0 and ::/0 never.
 BRIEVIE_TRUSTED_PROXIES_WIDE: bool = env.bool("BRIEVIE_TRUSTED_PROXIES_WIDE", default=False)
+# Whether Docker's own gateway address counts as home. Off: where Docker hides the visitor
+# (Docker Desktop, rootless Docker, the userland proxy) every visitor looks like that
+# address, also one that came through a port forwarded from the internet, so it is public.
+# On: only when no port of this machine is forwarded from the internet (apps.access.gateways).
+BRIEVIE_TRUST_DOCKER_GATEWAY: bool = _is_trusted(
+    env.str("BRIEVIE_TRUST_DOCKER_GATEWAY", default="")
+)
+
+
+# The gateways of the container's networks, ranges separated by spaces: derived by `entry`
+# from the container's route tables (the same list Caddy gets); empty while the owner trusts
+# the gateway. Not a setting of the owner. A token that is no range stops the api.
+def _docker_gateways() -> tuple[_Network, ...]:
+    try:
+        return _excluded_from_environment(
+            env.str("BRIEVIE_TRUST_DOCKER_GATEWAY", default=""),
+            env.str("BRIEVIE_DOCKER_GATEWAYS", default=""),
+        )
+    except ValueError:
+        raise ImproperlyConfigured("BRIEVIE_DOCKER_GATEWAYS is not a list of ranges.") from None
+
+
+BRIEVIE_DOCKER_GATEWAYS: tuple[_Network, ...] = _docker_gateways()
+
 # Whether the public route requires a second step for a password sign-in (B2). It does
 # (apps.accounts.signin, two-step plan Task 13): with BRIEVIE_PUBLIC_WEB on, an account
 # without a factor cannot sign in there, and a web session counts there only when it
@@ -409,8 +476,9 @@ BRIEVIE_MASTER_KEY: str = _secret("BRIEVIE_MASTER_KEY", default="")
 # The restic binary for back-ups (apps.backup.restic).
 BRIEVIE_RESTIC_BINARY: str = env.str("BRIEVIE_RESTIC_BINARY", default="restic")
 
-# Which form runs this process: "two" (the two-container image sets it) or "services" (the
-# nine-service file, ./brievie). Who owns the volumes follows it (apps.installer.ownership).
+# Which form runs this process: "one" (the image sets it). The default "services" is the
+# unset layout of a host and of the tests: the sandbox's child form, refused inside the image.
+# Who owns the volumes follows it (apps.installer.ownership).
 BRIEVIE_LAYOUT: str = env.str("BRIEVIE_LAYOUT", default="services")
 
 # Encrypted document files. A volume in Compose; never a path elsewhere in the code.
@@ -423,7 +491,7 @@ BRIEVIE_SCAN_ROOT: str = env.str("BRIEVIE_SCAN_ROOT", default="/scan")
 # The two-container form has no variable for it: the share is there when /scan is a mount.
 BRIEVIE_SCAN_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_SCAN_ROOT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_SCAN_DIR_SET", default=False)
 )
 BRIEVIE_SCAN_STABLE_SECONDS: int = env.int("BRIEVIE_SCAN_STABLE_SECONDS", default=60)
@@ -438,7 +506,7 @@ BRIEVIE_BACKUP_MOUNT: str = env.str("BRIEVIE_BACKUP_MOUNT", default="/backup")
 # The two-container form, likewise: a back-up folder is there when /backup is a mount.
 BRIEVIE_BACKUP_DIR_SET: bool = (
     _is_mount_point(BRIEVIE_BACKUP_MOUNT)
-    if BRIEVIE_LAYOUT == "two"
+    if _supervised(BRIEVIE_LAYOUT)
     else env.bool("BRIEVIE_BACKUP_DIR_SET", default=False)
 )
 # The back-up folder as the host knows it (for the recovery sheet only).
@@ -450,9 +518,9 @@ BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY: str = _secret(
 )
 BRIEVIE_BACKUP_REST_USERNAME: str = env.str("BRIEVIE_BACKUP_REST_USERNAME", default="")
 BRIEVIE_BACKUP_REST_PASSWORD: str = _secret("BRIEVIE_BACKUP_REST_PASSWORD", default="")
-# The hour (server time, 0-23) of the nightly back-up that the keeper makes once a
-# destination is set (apps.backup.schedule). At most one every 20 hours, also after a
-# back-up made by hand.
+# The hour (server time: TIME_ZONE, 0-23; apps.backup.jobs.is_backup_hour) of the nightly
+# back-up that the keeper makes once a destination is set (apps.backup.schedule). At most
+# one every 20 hours, also after a back-up made by hand.
 BRIEVIE_BACKUP_HOUR: int = env.int("BRIEVIE_BACKUP_HOUR", default=2)
 if not 0 <= BRIEVIE_BACKUP_HOUR <= 23:
     raise ImproperlyConfigured("BRIEVIE_BACKUP_HOUR must be between 0 and 23.")
@@ -461,8 +529,8 @@ if not 0 <= BRIEVIE_BACKUP_HOUR <= 23:
 BRIEVIE_BACKUP_AUTO_INIT: bool = env.bool("BRIEVIE_BACKUP_AUTO_INIT", default=False)
 BRIEVIE_BACKUP_CONFIG_DIR: str = env.str("BRIEVIE_BACKUP_CONFIG_DIR", default="/data/backup-config")
 BRIEVIE_AUTHORITY_COPY_DIR: str = env.str("BRIEVIE_AUTHORITY_COPY_DIR", default="/data/authority")
-# True only where the standalone compose file (deploy/compose/docker-compose.yml) says so;
-# never set by the image or by `deploy/docker-compose.yml`. The web interface offers the
+# True only where the compose file of an install (deploy/brievie/docker-compose.yml) says so;
+# never set by the image or by `deploy/docker-compose.dev.yml`. The web interface offers the
 # recovery sheet only there: the api of a `./brievie` install lacks what the sheet needs.
 BRIEVIE_COMPOSE_INSTALL: bool = env.bool("BRIEVIE_COMPOSE_INSTALL", default=False)
 

@@ -27,7 +27,7 @@ def _test_role_is_subject_to_rls() -> None:
 def test_a_state_is_written_and_read_back(tmp_path: Path) -> None:
     state = StateFile(tmp_path / "state")
     assert state.read() == ""
-    for value in ("outcome:update", "refused:compose_too_old_two", "failed:migrate", READY):
+    for value in ("outcome:update", "refused:compose_too_old_one", "failed:migrate", READY):
         state.write(value)
         assert state.read() == value
     assert stat.S_IMODE((tmp_path / "state").stat().st_mode) == 0o644

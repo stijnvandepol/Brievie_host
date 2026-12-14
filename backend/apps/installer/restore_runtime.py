@@ -13,6 +13,7 @@ from apps.backup import restore, safepaths, verify
 from apps.backup.errors import BackupError
 from apps.backup.manifest import MANIFEST_NAME
 from apps.common import crypto
+from apps.common.layout import ONE, supervised
 from apps.installer import init_secrets, ownership, restore_install
 from apps.installer.database import (
     Connect,
@@ -33,7 +34,7 @@ VAULT_TWO = Path("/vault")
 def vault_for(layout: str) -> Path:
     """Where the installation id of this machine is read: the old admin container mounts
     the vault at /run/brievie; in the two-container form it is /vault."""
-    return VAULT_TWO if layout == restore_install.LAYOUT_TWO else VAULT
+    return VAULT_TWO if supervised(layout) else VAULT
 
 
 def _guard(error: BackupError) -> StepError:
@@ -52,12 +53,23 @@ def use_update_backup_without_destination() -> None:
     """Two-container form, no destination of the user's (no folder at /backup, no remote
     repository): the back-up to restore is the one an update made in the volume
     `update-backup`, mounted at /update-backup (as `runtime.backup_for` writes it)."""
-    if str(settings.BRIEVIE_LAYOUT) != restore_install.LAYOUT_TWO:
+    if not supervised(str(settings.BRIEVIE_LAYOUT)):
         return
     if settings.BRIEVIE_BACKUP_DIR_SET or str(settings.BRIEVIE_BACKUP_REPOSITORY).strip():
         return
     settings.BRIEVIE_BACKUP_DIR_SET = True
     settings.BRIEVIE_BACKUP_MOUNT = str(safepaths.UPDATE_BACKUP_MOUNT)
+
+
+def unreachable_sentence(layout: str) -> str:
+    """The database does not answer. Form two names its own PostgreSQL container; in form one
+    the restore runs its own server (`entry`), so it failed to start or stopped."""
+    if layout == ONE:
+        return _(
+            "De database van Brievie is niet bereikbaar. Kijk in de log van de container wat "
+            "er misging en probeer het opnieuw. Er is niets veranderd."
+        )
+    return _("De database is niet bereikbaar. Start eerst: docker compose up -d postgres.")
 
 
 def session_roles(superuser: str) -> list[str]:
@@ -71,7 +83,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
     use_update_backup_without_destination()
     connect: Connect = _superuser_connect()
     superuser = str((settings.DATABASE_SUPERUSER or {}).get("USER", "postgres"))
-    passwords: Passwords = _passwords(environ)
+    passwords: Passwords | None = _passwords(environ)
     names = Names()
     manifest = Path(settings.BRIEVIE_BACKUP_CONFIG_DIR) / MANIFEST_NAME
     layout = str(settings.BRIEVIE_LAYOUT)
@@ -86,9 +98,7 @@ def build_steps(environ: Mapping[str, str]) -> Steps:
                     [names.database, session_roles(superuser)],
                 ).fetchone()
         except psycopg.Error:
-            raise StepError(
-                _("De database is niet bereikbaar. Start eerst: docker compose up -d postgres.")
-            ) from None
+            raise StepError(unreachable_sentence(layout)) from None
         return int(row[0]) if row else 0
 
     def has_data() -> bool:

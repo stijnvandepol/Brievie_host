@@ -96,9 +96,12 @@ def switch_on(workspace: Workspace, *, organise: bool = False, confirm: bool = T
         )
 
 
-def new_document(workspace: Workspace, text: str = TEXT) -> Document:
+def new_document(
+    workspace: Workspace, text: str = TEXT, document_id: uuid.UUID | None = None
+) -> Document:
     with workspace_context(workspace.id, actor=SYSTEM):
         return Document.objects.create(
+            id=document_id or uuid.uuid4(),
             workspace=workspace,
             client_id=uuid.uuid4(),
             page_count=1,
@@ -419,7 +422,9 @@ def test_a_failure_in_the_decision_leaves_the_letter_for_review_not_processing(
     ws_a: Workspace, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
 ) -> None:
     switch_on(ws_a)
-    document = new_document(ws_a)
+    # The id of CI run 47823232097: its last group holds nine digits that pass the elfproef
+    # (157844791). The log line keeps the whole id (a UUID is never a BSN), on every run.
+    document = new_document(ws_a, document_id=uuid.UUID("a06eec56-b971-492a-86a8-6df157844791"))
 
     def broken(**kwargs: object) -> None:
         raise ValueError("Belastingdienst Jan de Vries")

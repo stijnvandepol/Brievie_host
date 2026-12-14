@@ -344,46 +344,15 @@ def test_both_forms_are_the_documented_ones() -> None:
         assert "\n".join(lines) in [block.strip() for block in blocks], lines
 
 
-def test_the_printed_way_back_of_the_two_container_form() -> None:
-    from apps.installer.prepare import way_back
-    from apps.installer.restore_install import restore_commands
+def test_the_two_layout_way_back_is_gone() -> None:
+    """Final review I4 cut 1: no image is `two` any more; the way back of a first move from
+    the nine-service file is `one_way_back`'s labelled lines (`ownership --legacy`)."""
+    from apps.installer import prepare
     from apps.updates.release import Version
 
-    printed = way_back(Version.parse("0.5.0"), layout="two")
-    for line in restore_commands("pre-update-0.5.0", layout="two"):
-        assert line in printed
-    assert "--profile admin" not in printed
-    assert "api worker" not in printed
-    assert "BRIEVIE_BACKUP_DIR" not in printed
-
-
-def test_the_old_forms_way_back_is_the_documented_one() -> None:
-    """After a first move whose migration failed (data before the two-container form), the
-    printed lines are the ones SELFHOST 24a gives under "The way back" (PR #74, M2)."""
-    from apps.installer.prepare import old_form_way_back, way_back
-    from apps.updates.release import Version
-
-    printed = way_back(
-        Version.parse("0.6.1"), "pre-update-0.6.1", layout="two", installed=Version.parse("0.5.3")
-    )
-    first, then = old_form_way_back("pre-update-<version>")
-    # Fenced blocks, each line without the indent of the list item they stand in.
-    blocks = [
-        "\n".join(line.strip() for line in block.strip().splitlines())
-        for block in SELFHOST.split("```")[1::2]
-    ]
-    for lines in (first, then):
-        assert "\n".join(lines) in blocks, lines
-    for line in [
-        *old_form_way_back("pre-update-0.6.1")[0],
-        *old_form_way_back("pre-update-0.6.1")[1],
-    ]:
-        assert f"  {line}\n" in printed + "\n", line
-    # Data of a two-container version keeps the two-container way back.
-    same_form = way_back(
-        Version.parse("0.6.1"), "pre-update-0.6.1", layout="two", installed=Version.parse("0.6.0")
-    )
-    assert "--profile admin" not in same_form
+    assert not hasattr(prepare, "old_form_way_back")
+    full = prepare.way_back(Version.parse("0.7.0"), layout="one", installed=Version.parse("0.6.0"))
+    assert "docker compose run --rm brievie ownership --legacy" in full
 
 
 def test_a_restore_over_a_running_brievie_names_the_one_service() -> None:
@@ -436,3 +405,100 @@ def test_the_vault_of_each_form() -> None:
     # container, /vault (root's) in the two-container form.
     assert restore_runtime.vault_for("services") == Path("/run/brievie")
     assert restore_runtime.vault_for("two") == Path("/vault")
+
+
+# --- the one-container form (one container S 8.3, S 10; plan Task 7) -------------------------
+
+
+def test_the_one_container_restore_is_the_two_container_forms_three_lines() -> None:
+    from apps.installer.restore_install import restore_commands
+
+    for label in ("", "pre-update-0.7.0"):
+        assert restore_commands(label, layout="one") == restore_commands(label, layout="two")
+
+
+def test_a_restore_over_a_running_brievie_names_the_one_service_in_form_one() -> None:
+    log = Log()
+    log.sessions = 1
+    assert (
+        run(
+            log.steps(),
+            run_id=None,
+            replace=True,
+            say=log.said.append,
+            complain=log.complained.append,
+            layout="one",
+        )
+        == 1
+    )
+    assert "docker compose stop brievie" in log.complained[0]
+    assert "api worker" not in log.complained[0]
+
+
+def test_way_back_after_migration_starts_with_release() -> None:
+    """S 8.3: after a migration the way back is the old file's restore of
+    `pre-update-0.7.0`, after `database --release` (the claim line would stop the official
+    image's PostgreSQL). Stop first (the release takes the volume's lock), then the release,
+    then with the previous file the restore and the start."""
+    from apps.installer.prepare import way_back
+    from apps.installer.restore_install import RELEASE_COMMAND, restore_commands
+    from apps.updates.release import Version
+
+    assert RELEASE_COMMAND == "docker compose run --rm brievie database --release"
+    full = way_back(Version.parse("0.7.0"), layout="one", installed=Version.parse("0.6.0"))
+    # The two-container way back first; the nine-service one follows, labelled (Task 9).
+    printed, nine = full.split("negen diensten", 1)
+    assert nine
+    stop, restore, start = restore_commands("pre-update-0.7.0", layout="one")
+    # A 0.6.0 file's restore needs its PostgreSQL first (Task 9, job one-switch).
+    up = "docker compose up -d postgres"
+    positions = [printed.index(f"  {line}\n") for line in (stop, RELEASE_COMMAND, up, restore)]
+    positions.append(printed.index(f"  {start}\n"))
+    assert positions == sorted(positions)
+    # The first one-off is the release; the restore comes after the old file is back.
+    assert printed.index("docker compose run --rm brievie") == printed.index(RELEASE_COMMAND)
+    assert printed.index("compose-bestand terug") < printed.index(restore)
+    assert "--profile admin" not in printed
+    assert "api worker" not in printed
+    assert "BRIEVIE_BACKUP_DIR" not in printed
+
+
+def test_the_restore_says_how_to_reach_the_database_in_each_form() -> None:
+    from apps.installer.restore_runtime import unreachable_sentence
+
+    assert "docker compose up -d postgres" in unreachable_sentence("two")
+    assert "postgres" not in unreachable_sentence("one").replace("PostgreSQL", "")
+    assert "Er is niets veranderd." in unreachable_sentence("one")
+
+
+def test_the_way_back_of_data_from_the_nine_service_file_is_printed_after_it() -> None:
+    """Task 9 (Task 7 review): data of 0.6.x in one container may have come from the
+    nine-service file, which has no `brievie` service. Its way back is printed too: with this
+    file the stop and the release, then `ownership --legacy` (the old owners back); then with
+    that file its own restore of the same back-up and its start. Data of a one-container
+    version gets only the one-container lines."""
+    from apps.installer.prepare import way_back
+    from apps.installer.restore_install import RELEASE_COMMAND, restore_commands
+    from apps.updates.release import Version
+
+    full = way_back(Version.parse("0.7.0"), layout="one", installed=Version.parse("0.6.0"))
+    _, nine = full.split("negen diensten", 1)
+    legacy = "  docker compose run --rm brievie ownership --legacy\n"
+    restore = restore_commands("pre-update-0.7.0", layout="services")[1]
+    assert restore == (
+        "BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin "
+        "python manage.py restore_install pre-update-0.7.0 --replace"
+    )
+    up = "  docker compose up -d postgres\n"
+    lines = [legacy, up, f"  {restore}\n", "  docker compose up -d --remove-orphans\n"]
+    positions = [nine.index(line) for line in lines]
+    assert positions == sorted(positions)
+    # The stop and the release come first, once, for both files.
+    assert full.index(RELEASE_COMMAND) < full.index("negen diensten")
+    assert full.count(RELEASE_COMMAND) == 1
+    assert "brievie restore_install" not in nine
+
+    later = way_back(Version.parse("0.7.1"), layout="one", installed=Version.parse("0.7.0"))
+    assert "negen diensten" not in later
+    assert "--profile admin" not in later
+    assert "up -d postgres" not in later  # an earlier one-container file has no such service

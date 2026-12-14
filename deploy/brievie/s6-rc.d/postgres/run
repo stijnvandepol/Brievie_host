@@ -1,0 +1,8 @@
+#!/bin/sh -e
+# PostgreSQL (one-container spec S 5.3, S 6.3, S 6.4): the supervised server, uid 999.
+# s6-notifyoncheck comes first, as root: its checker (data/check) is no child of the server
+# and never holds the volume's lock. run-as then drops to uid 999 (`entry.become`), takes the
+# lock and execs the postmaster itself, with the command line of `postgres_argv()` (the word
+# after the process name is not used), so `down-signal` (SIGINT, a fast shutdown) reaches it.
+# Unlimited tries (-n 0): crash recovery on a NAS disk may take minutes.
+exec /command/s6-notifyoncheck -d -n 0 -w 500 /app/deploy/brievie/run-as postgres /usr/lib/postgresql/18/bin/postgres

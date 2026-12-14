@@ -8,11 +8,10 @@ of a large workspace never keeps a letter waiting.
 import logging
 from uuid import UUID
 
-from django.db import transaction
 from django.utils import timezone
 from procrastinate.contrib.django import app
-from procrastinate.exceptions import AlreadyEnqueued
 
+from apps.common.queueing import defer_once
 from apps.pipeline.jobs import QUEUE
 
 EXPORT_PRIORITY = -1
@@ -119,11 +118,10 @@ def purge_workspace_trash(*, workspace_id: str) -> None:
 def defer_purge(workspace_id: UUID) -> None:
     """Queue the purge of the workspace's marked letters, in the caller's transaction.
     One waiting job is enough: it takes every marked letter."""
-    # The savepoint keeps a refused insert from aborting the caller's transaction.
-    try:
-        with transaction.atomic():
-            purge_workspace_trash.configure(queueing_lock=f"purge-trash-{workspace_id}").defer(
-                workspace_id=str(workspace_id)
-            )
-    except AlreadyEnqueued:
-        return
+    lock = f"purge-trash-{workspace_id}"
+    defer_once(
+        lock,
+        lambda: purge_workspace_trash.configure(queueing_lock=lock).defer(
+            workspace_id=str(workspace_id)
+        ),
+    )

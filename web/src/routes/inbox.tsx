@@ -31,6 +31,7 @@ import { LetterStatusBadge } from "../components/letter-status";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { PersonPicker, useSetAddressees } from "../components/person-picker";
 import { PrivateLock } from "../components/private-lock";
+import { ReadingNotice } from "../components/reading-notice";
 import { SuggestionMark } from "../components/suggestion-list";
 import { Badge, EmptyState, Loading, MessageBar } from "../components/ui";
 import { clearDismissed, isDismissedPending } from "../duplicate-notice";
@@ -574,6 +575,7 @@ function InboxPage() {
         title={t`Inbox`}
         description={t`Brieven die je nog moet nakijken of een naam moet geven. Wat je daarna moet doen, staat bij Mijn taken.`}
       />
+      <ReadingNotice />
       <AiStatusLine workspaceId={workspace.id} />
       <ErrorAlert error={error} />
       {dismissed ? (

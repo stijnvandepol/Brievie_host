@@ -3,10 +3,9 @@
 import logging
 from uuid import UUID
 
-from django.db import transaction
 from procrastinate.contrib.django import app
-from procrastinate.exceptions import AlreadyEnqueued
 
+from apps.common.queueing import defer_once
 from apps.documents.models import LIVE, Document
 from apps.pipeline.jobs import QUEUE
 from apps.rules.definition import to_spec
@@ -61,13 +60,10 @@ def defer_rule_run(
     }
     if after is not None:
         arguments["after"] = str(after)
-    # The savepoint keeps a refused insert from aborting the caller's transaction.
-    try:
-        with transaction.atomic():
-            apply_rule_to_existing.configure(queueing_lock=f"rule-{rule_id}").defer(**arguments)
-    except AlreadyEnqueued:
-        return False
-    return True
+    lock = f"rule-{rule_id}"
+    return defer_once(
+        lock, lambda: apply_rule_to_existing.configure(queueing_lock=lock).defer(**arguments)
+    )
 
 
 def apply_rule_batch(
