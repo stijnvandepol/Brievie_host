@@ -18,6 +18,7 @@ from django.utils.translation import gettext as _
 from apps.accounts.authority import account_authority
 from apps.accounts.models import AccountNotice, PasswordReset, User, UserSession, normalise_email
 from apps.accounts.notices import notify
+from apps.accounts.second_factor_policy import admin_rule_applies, check_admin_power
 from apps.accounts.services import current_user, refused_outside, second_factor_needed_outside
 from apps.accounts.sessions import end_sessions
 from apps.accounts.signin import SignInResult, begin_sign_in
@@ -51,6 +52,10 @@ def create_password_reset(request: HttpRequest, *, target_id: UUID) -> IssuedRes
     has one workspace, record it.
     """
     actor = current_user(request)
+    if admin_rule_applies(actor):
+        # A reset link lets the actor take the account over: for a server admin, only with
+        # its own factor and a session that passed the code (security audit finding 2).
+        check_admin_power(actor, session_key=request.session.session_key)
     with transaction.atomic():
         authority = account_authority(actor, target_id)
         target = authority.target
@@ -197,13 +202,14 @@ def lock_out_account(
     )
 
 
-def revoke_resets_made_by(user_id: UUID) -> int:
-    """Stop every open reset link `user_id` made; for when they lose the admin role or
-    leave. Returns how many."""
+def revoke_resets_made_by(user_id: UUID, *, since: datetime | None = None) -> int:
+    """Stop every open reset link `user_id` made (from `since` on, when given); for when
+    they lose the admin role or leave, or their factor is cleared. Returns how many."""
     with transaction.atomic():
-        return PasswordReset.objects.filter(
-            created_by_id=user_id, used_at=None, revoked_at=None
-        ).update(revoked_at=timezone.now())
+        links = PasswordReset.objects.filter(created_by_id=user_id, used_at=None, revoked_at=None)
+        if since is not None:
+            links = links.filter(created_at__gte=since)
+        return links.update(revoked_at=timezone.now())
 
 
 def reset_password_by_command(*, email: str, password: str) -> User:

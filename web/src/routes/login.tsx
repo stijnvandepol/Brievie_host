@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
-import { createRoute, useNavigate } from "@tanstack/react-router";
+import { createRoute, useRouter } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Button, Form } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
@@ -9,6 +9,7 @@ import type { components } from "../api/schema";
 import { ErrorAlert, Field, Split, usePageTitle } from "../components/page";
 import { SignInCode } from "../components/sign-in-code";
 import { requireVisitor } from "../guards";
+import { safeRedirect } from "../safe-redirect";
 import { rootRoute } from "./root";
 
 type User = components["schemas"]["UserOut"];
@@ -16,13 +17,15 @@ type User = components["schemas"]["UserOut"];
 function LoginPage() {
   usePageTitle(t`Inloggen`);
   const queryClient = useQueryClient();
-  const navigate = useNavigate();
+  const router = useRouter();
+  const { redirect } = loginRoute.useSearch();
   // A second step follows the password: the code from the app, or setting it up.
   const [step, setStep] = useState<string | null>(null);
 
-  async function signedIn(user: User) {
+  function signedIn(user: User) {
     queryClient.setQueryData(meQuery.queryKey, user);
-    await navigate({ to: "/" });
+    // The page the session ended on (also after the second step), if it is inside the app.
+    router.history.push(safeRedirect(redirect));
   }
 
   const login = useMutation({
@@ -36,7 +39,7 @@ function LoginPage() {
         setStep(result.step);
         return;
       }
-      await signedIn(result);
+      signedIn(result);
     },
   });
 
@@ -88,6 +91,8 @@ function LoginPage() {
 export const loginRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/login",
+  validateSearch: (search: Record<string, unknown>): { redirect?: string } =>
+    typeof search.redirect === "string" ? { redirect: search.redirect } : {},
   beforeLoad: ({ context }) => requireVisitor(context.queryClient, "login"),
   component: LoginPage,
 });

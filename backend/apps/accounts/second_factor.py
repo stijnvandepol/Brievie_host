@@ -39,7 +39,12 @@ from django.utils.translation import gettext as _
 from apps.accounts import recovery_codes, totp
 from apps.accounts.models import AccountNotice, RecoveryCode, SecondFactor, User, UserSession
 from apps.accounts.notices import NOTICE_ZONE, notify
-from apps.accounts.second_factor_policy import requirement_for
+from apps.accounts.second_factor_policy import (
+    admin_rule_applies,
+    admin_second_factor_due,
+    requirement_for,
+    start_admin_grace,
+)
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, AuditValue, record
 from apps.common import crypto
@@ -72,14 +77,18 @@ class SecondFactorPassed:
     user_id: UUID
     method: Method
     issuer: object = field(repr=False, compare=False)
+    # The code was the one that set the factor up (or moved it to a new phone): it signs
+    # in, but the session has typed no code of a factor older than itself
+    # (`UserSession.code_passed_at`, review C1 of PR #145).
+    by_setup: bool = False
 
     def __post_init__(self) -> None:
         if self.issuer is not _ISSUER:
             raise TypeError("A SecondFactorPassed is made only by apps.accounts.second_factor.")
 
 
-def _passed(user: User, method: Method) -> SecondFactorPassed:
-    return SecondFactorPassed(user_id=user.id, method=method, issuer=_ISSUER)
+def _passed(user: User, method: Method, *, by_setup: bool = False) -> SecondFactorPassed:
+    return SecondFactorPassed(user_id=user.id, method=method, issuer=_ISSUER, by_setup=by_setup)
 
 
 def passed_without_factor(user: User) -> SecondFactorPassed:
@@ -223,7 +232,14 @@ def _drift_error() -> ApiError:
     )
 
 
-def confirm_setup(user: User, code: str, *, now: datetime, client_ip: str | None) -> ConfirmedSetup:
+def confirm_setup(
+    user: User,
+    code: str,
+    *,
+    now: datetime,
+    client_ip: str | None,
+    first_server_setup: bool = False,
+) -> ConfirmedSetup:
     """Confirm the set-up with a code from the app: the factor is on, ten new recovery
     codes are made and answered (shown once). 400 `second_factor_invalid` for a wrong
     code, 409 `second_factor_clock_drift` when it matches only 2-10 steps away, 409
@@ -261,10 +277,11 @@ def confirm_setup(user: User, code: str, *, now: datetime, client_ip: str | None
                 actor=AuditActor.for_user(user, client_ip=client_ip),
                 target=_target(user),
             )
+            tell_admins_of_a_new_factor(user, first_server_setup=first_server_setup)
     # Raised once the count is kept (the error answer does not roll back the request).
     if failure is not None:
         raise failure
-    return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp"))
+    return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp", by_setup=True))
 
 
 def _wrong_new_code(secret: bytes, code: str, *, now: datetime) -> ApiError:
@@ -588,16 +605,28 @@ def clear_factor(
     workspace_id: UUID | None = None,
 ) -> int:
     """Clear a lost factor (an admin, or the server's command): the factor and its
-    recovery codes go, every session of the account ends, its paired devices are unpaired
+    recovery codes go, a server admin's password stops (a new one through a reset link or
+    `reset_password`) and the invitations and reset links it made since the factor came
+    stop, every session of the account ends, its paired devices are unpaired
     when asked, the log records it and the account gets a notice. Answers how many devices
     were unpaired. 404 `second_factor_not_set` when the account has none.
 
     Must run inside the caller's transaction after its authority check, which has locked
     the account's row (the lock order above)."""
+    from apps.accounts.resets import revoke_resets_made_by
     from apps.accounts.sessions import end_sessions
     from apps.devices.services import revoke_device
+    from apps.workspaces.invitations import (
+        lock_open_invitations_made_by,
+        revoke_invitations_made_since,
+    )
 
     with transaction.atomic():
+        # The invitations before the account's row, in the lock order of
+        # `apps.workspaces.members` (re-review 3 I1). The account action has taken them in
+        # `user_actions._locked_authority` already, between the memberships and the server
+        # admins; the command takes them here, before the user row.
+        held = lock_open_invitations_made_by(user.id) if admin_rule_applies(user) else []
         User.objects.select_for_update(no_key=True).filter(pk=user.pk).first()
         factor = SecondFactor.objects.select_for_update().filter(user=user).first()
         if factor is None or factor.confirmed_at is None:
@@ -606,8 +635,19 @@ def clear_factor(
                 "second_factor_not_set",
                 _("Dit account heeft geen tweestapsverificatie."),
             )
+        confirmed_at = factor.confirmed_at
         factor.delete()
         RecoveryCode.objects.filter(user=user).delete()
+        if admin_rule_applies(user):
+            # A server admin's factor may have been set up by somebody with its password
+            # (review I-C of PR #145): the password stops too, so a new one is chosen
+            # through a reset link or `reset_password` before anybody sets a factor up again.
+            user.set_unusable_password()
+            user.save(update_fields=["password", "updated_at"])
+            # And what the account handed out since the factor came: open invitations and
+            # reset links (re-review 2 R2-M4).
+            revoke_invitations_made_since(held, since=confirmed_at, actor=actor)
+            revoke_resets_made_by(user.id, since=confirmed_at)
         target = _target(user)
         ended = end_sessions(user, current=current)
         if ended:
@@ -639,9 +679,32 @@ def clear_factor(
             )
         if via == "admin":
             notify(user, AccountNotice.Code.SECOND_FACTOR_CLEARED, actor_name=actor_name)
+            # Another admin cleared a server admin's factor: its 14 days start again.
+            if admin_rule_applies(user):
+                now = timezone.now()
+                start_admin_grace(user, now=now)
+                remind_admin_of_the_factor(user, now=now)
         else:
             notify(user, AccountNotice.Code.SECOND_FACTOR_CLEARED_BY_COMMAND, actor_name="")
     return revoked
+
+
+def remind_admin_of_the_factor(user: User, *, now: datetime) -> None:
+    """Tell a server admin without a factor by which day it must have one (one open notice
+    at a time)."""
+    due = admin_second_factor_due(user, now=now)
+    if due is None:
+        return
+    open_one = AccountNotice.objects.filter(
+        user=user, code=AccountNotice.Code.SECOND_FACTOR_REQUIRED, seen_at__isnull=True
+    ).exists()
+    if not open_one:
+        notify(
+            user,
+            AccountNotice.Code.SECOND_FACTOR_REQUIRED,
+            actor_name="",
+            values={"until": grace_day(due)},
+        )
 
 
 def purge_unconfirmed(*, now: datetime) -> int:
@@ -747,10 +810,30 @@ def confirm_replacement(
                 target=_target(user),
                 values={"replaced": True},
             )
+            tell_admins_of_a_new_factor(user)
     # Raised once the count is kept (the error answer does not roll back the request).
     if failure is not None:
         raise failure
-    return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp"))
+    return ConfirmedSetup(recovery_codes=codes, passed=_passed(user, "totp", by_setup=True))
+
+
+def tell_admins_of_a_new_factor(user: User, *, first_server_setup: bool = False) -> None:
+    """A server admin set a factor up or moved it to a new phone: a notice for the account
+    and for every other active server admin. With the password alone somebody can set up a
+    factor of their own (trust on first use); the master key then waits a day
+    (`ADMIN_FACTOR_MIN_AGE`), time for the real admin or the others to notice and clear it
+    (review C1 of PR #145).
+
+    The account's own notice is left out only for the factor of the server's own setup
+    (review M-a): `first_server_setup` (the pending step of `setupServer`) and no other
+    active server admin. Everything else is told, an account that never signed in too."""
+    if not admin_rule_applies(user):
+        return
+    others = list(User.objects.filter(is_server_admin=True, is_active=True).exclude(pk=user.pk))
+    if not (first_server_setup and not others):
+        notify(user, AccountNotice.Code.SECOND_FACTOR_SET_UP, actor_name=user.name)
+    for other in others:
+        notify(other, AccountNotice.Code.ADMIN_SECOND_FACTOR_SET_UP, actor_name=user.name)
 
 
 def grace_day(moment: datetime) -> str:

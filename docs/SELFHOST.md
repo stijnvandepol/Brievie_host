@@ -21,8 +21,9 @@ Terminal tab (**Niet getest**).
 ## 1. In one minute
 
 1. Start the compose file (section 24). The first start makes the keys. In the web interface,
-   as a server admin: **Account, Herstelblad**. Download the recovery sheet, print it, keep it
-   off this machine, and remove the file (section 3).
+   as a server admin, a day after setting up two-step verification: **Account, Herstelblad**.
+   Download the recovery sheet, print it, keep it off this machine, and remove the file
+   (section 3).
 2. Plug in an external disk (or mount a NAS share) and mount it in the file at `/backup`:
    add `"/path/to/the/disk:/backup"` to the `volumes:` list and
    `BRIEVIE_BACKUP_AUTO_INIT: "true"` under `environment:`, then start the file again
@@ -62,7 +63,9 @@ of four characters, the fingerprint of the server's certificate authority, where
 back-ups go, and the steps of a restore. With a separate back-up password (section 5)
 it also shows that second secret.
 
-A server admin makes it in the web interface: **Account, Herstelblad**. Print it, or
+A server admin makes it in the web interface: **Account, Herstelblad**. It needs two-step
+verification on the admin's own account, set up at least a day ago, and a sign-in with the
+code (section 18): a password alone never gets the master key. Print it, or
 keep it where this machine is not: a password manager, a safe, a relative. Then remove
 the file you downloaded: the master key is on it. You can make a new sheet whenever you
 need it.
@@ -146,8 +149,8 @@ folder on the system disk, and the "back-up" would sit next to the data it shoul
   `BRIEVIE_BACKUP_PASSWORD: "<your password>"` under `environment:` (or as a file,
   `BRIEVIE_BACKUP_PASSWORD_FILE`) **before the very first start** of the server: the first
   start puts it in the vault, and a server that already started keeps the password it has.
-  Then make the recovery sheet (**Account, Herstelblad**): it shows both secrets. Print it at
-  once and remove the file. A password with a quote or a line break is refused. This route is
+  Then make the recovery sheet (**Account, Herstelblad**, a day after setting up two-step
+  verification): it shows both secrets. Print it and remove the file. A password with a quote or a line break is refused. This route is
   not covered by a CI job in this form.
 - A half-finished set-up can simply be run again.
 
@@ -523,6 +526,44 @@ Passwords app on an iPhone). Setting it up gives ten recovery codes, shown once:
 on paper or in a password manager. Paired phones keep working; pairing a new phone then
 needs a sign-in with the code.
 
+- **A server admin always needs it**, whatever the lines below say: a server admin's password
+  alone must never reach the master key (the recovery sheet) or another account (a reset link,
+  clearing a factor). The first admin sets it up as a step of the setup. Any other server admin
+  has **14 days** from the later of the update that brought this rule and the day the account
+  became a server admin (`brievie-manage set_server_admin`). In those days the admin gets a
+  notice with the last day and a banner on every page, and a sign-in without the code can only
+  set it up (and sign out); everything else answers "Zet eerst tweestapsverificatie aan". After
+  the last day, signing in leads straight to setting it up, and the admin's paired phones stop
+  until it is on. A server admin cannot switch their own two-step verification off (only move
+  it to a new phone); when another admin clears it, the 14 days start again. Clearing it on the
+  server (below) gives no new days: the next sign-in sets it up.
+  **A new factor waits a day** before the recovery sheet, a reset link for someone else,
+  clearing someone else's two-step verification, pairing a phone, and anything done to another
+  server admin (ending their sessions, revoking their devices, changing their role, removing
+  them from a workspace): for 24 hours after a server admin sets it up or moves it to a new
+  phone, those answer "Je tweestapsverificatie is nog geen dag oud" with the moment it can.
+  After that, sign in again with the code (or type the password and code again where the page
+  asks). Revoking one of your own devices from the web waits the same way; a phone can always
+  sign itself off. One exception: right after a fresh install, the setup's own session pairs
+  the first phone and prints the recovery sheet at once. This holds while it is the only server
+  admin and its two-step verification was set up during the setup. A new sign-in waits the day
+  as usual.
+
+  **Somebody set up two-step verification on an admin account?** Every other server admin gets
+  a notice, and the account itself gets one that cannot be dismissed for 7 days. The
+  account's paired phones get the same sentence in `getMe` (`security_alert`), once the app
+  shows it. Then do both: **clear the factor** (another server admin, under Mensen, or on the
+  server with `clear_second_factor`) **and set a new password** (a reset link from another
+  server admin, or `reset_password` on the server). Clearing a server admin's factor stops
+  its password already, so whoever had the password cannot simply set up a factor again. It
+  also revokes the open invitations and reset links that account made since the factor was set
+  up. Check **Mensen** for members who joined in those days.
+
+  **With one server admin** the only notice goes to that account, where the person who set the
+  factor up is signed in. The signal you get is that you were signed out and that signing in
+  now asks a code you do not have. Do not wait: on the server, run `clear_second_factor` and
+  then `reset_password` for your address. Brievie has no mail or other channel to warn you
+  outside the server; with two server admins, the other one is warned.
 - **Require it** for the server admins or for everyone with two lines under `environment:` of
   the compose file, then start it again (`docker compose up -d`):
 
@@ -737,17 +778,29 @@ real hardware, an update with a remote destination, and two releases in a row ov
 
 ## 22. A container that is slow or seems stuck
 
-- **"starting" for a long time.** The health check allows ten minutes of starting before it
-  says "unhealthy", and says "healthy" at once when Brievie is ready. A first start, or an update
-  with the emergency back-up of a large archive on a NAS disk, takes minutes. Read
-  `docker compose logs brievie`: it says what the container does.
+- **"starting" for a long time.** The health check says "starting" for the first ten minutes
+  and "healthy" when Brievie is ready: the api answers and PostgreSQL, Caddy, the worker, the
+  keeper and intake all run, Caddy completes a TLS handshake on its own port, and the worker
+  has written its heartbeat in the last five minutes (a service that is down or keeps
+  restarting, a Caddy that does not answer, or a worker that has been up for more than five
+  minutes without a recent heartbeat makes it "unhealthy"; the heartbeat is a file the worker
+  touches every 30 seconds, also while it works on a long letter).
+  A first start, or an update with the emergency back-up of a large archive on a NAS disk,
+  takes minutes. While the check, the back-up or the migrations still work, the container
+  stays out of "unhealthy" after those ten minutes too (up to six hours), so that a tool that
+  restarts unhealthy containers does not kill an update halfway; it then says "healthy" before
+  Brievie answers, so judge by the log. When nothing works on the start any more (a failed
+  migration) it is "unhealthy" again. Read `docker compose logs brievie`: it says what the
+  container does.
 - **"unhealthy", nothing answers.** A refusal (section 21): the log has the reason as one Dutch
   sentence, the container is idle and changes nothing. Fix the cause or put the old version back.
-- **`docker compose stop` takes a minute and more.** On purpose: the worker finishes its job,
-  the keeper its back-up, and PostgreSQL gets a clean (fast) shutdown, which writes a checkpoint
-  on a slow disk. The file says `stop_grace_period: 100s`; keep that line. A stop that Docker
-  cuts short is a crash for PostgreSQL: the next start recovers, and no committed letter is
-  lost.
+- **`docker compose stop` takes a minute and more.** On purpose: the worker and the keeper
+  get 60 seconds to finish their job, and PostgreSQL gets a clean (fast) shutdown, which writes
+  a checkpoint on a slow disk. A job that is still busy after 60 seconds is cut off, a long
+  back-up too: the next start picks it up again, but the back-up starts over (restic keeps
+  what it already uploaded). The file says `stop_grace_period: 100s`; keep that line. A stop
+  that Docker cuts short is a crash for PostgreSQL: the next start recovers, and no committed
+  letter is lost.
 - **The pull is stuck.** Docker, not Brievie: `docker pull ghcr.io/stijnvandepol/brievie:<version>`
   shows whether Docker itself answers (on a Mac, restart Docker Desktop).
 
@@ -806,7 +859,7 @@ An installation of 0.6.0 moves to this file in section 24a. The nine-service fil
 name: brievie
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.6.0
+    image: ghcr.io/stijnvandepol/brievie:0.7.0
     restart: unless-stopped
     stop_grace_period: 100s
     environment:
@@ -869,8 +922,9 @@ under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
    again, or stop Brievie and make a new code:
    `docker compose run --rm brievie manage prepare_setup_token --new`, then read it in the log
    of that command.
-4. Set up the account, then **Account, Herstelblad**: download the recovery sheet, print it,
-   keep it off the server (section 3). On the first start Brievie made the master key itself
+4. Set up the account and its two-step verification (the setup asks for it: have an
+   authenticator app on your phone ready). A day later, signed in with the code, **Account,
+   Herstelblad**: download the recovery sheet, print it, keep it off the server (section 3). On the first start Brievie made the master key itself
    and keeps it in the Docker volume `secrets`; the sheet is the only other copy.
 5. Pair the iPhone (Apparaten), and set up a back-up (below).
 
@@ -1316,10 +1370,41 @@ The four hooks are lines under `environment:` of the compose file (section 24):
 | `BRIEVIE_TRUSTED_PROXIES` | the address(es) your tunnel or proxy connects from; only then is its `X-Forwarded-For` believed |
 | `BRIEVIE_PUBLIC_WEB` | the web interface on the public route (off: only the app works) |
 
-**Never forward a router port, or a plain TCP forwarder, to Brievie.** It adds no proxy header, so
-Brievie counts such a request as coming from home (private route: web sign-in without the
-second step, pairing). Use a VPN, a tunnel, or a reverse proxy that adds its headers, with
-`BRIEVIE_PUBLIC_HOSTNAME` set.
+**Never forward a router port, or a plain TCP forwarder, to Brievie.** Use a VPN, a tunnel, or a
+reverse proxy that adds its headers, with `BRIEVIE_PUBLIC_HOSTNAME` set.
+
+**Home is decided by the source address.** Only a request from an address of the home network
+or a VPN is the private route (web sign-in without the second step, pairing): `10.0.0.0/8`,
+`172.16.0.0/12`, `192.168.0.0/16`, `169.254.0.0/16` and the IPv6 ranges `fc00::/7` and
+`fe80::/10`. Tailscale's IPv4 addresses (`100.64.0.0/10`) are also what internet providers use
+for carrier-grade NAT, so they are home **only for the name in `BRIEVIE_VPN_HOSTNAME`** (see
+"Tailscale on the NAS"); without that name they are the public route. Every other address is
+the public route (app only), also
+without any proxy header: a forwarded router port, a server with a public IP address (a VPS) or
+a NAS in a DMZ shows the visitor's internet address, and that is never home. The list is fixed;
+loopback (`127.0.0.1`, `::1`) is not home either. Two consequences:
+
+- A device on your home network that reaches Brievie from a public IPv6 address (some home
+  networks give every device one) gets the public route. Use the IPv4 address or name in
+  `BRIEVIE_HOSTNAME`.
+- Brievie sees the address Docker hands it. Where Docker hides the visitor behind its own
+  network's gateway (Docker Desktop, rootless Docker, Docker's userland proxy, for example for
+  IPv6 when the container network has no IPv6), every visitor looks like that gateway, a
+  `172.x` address, and a visitor from a forwarded port would look like a device at home. So
+  **Docker's own gateway does not count as home** (`BRIEVIE_TRUST_DOCKER_GATEWAY`, default
+  `false`): it gets the public route. On Linux Docker (a NAS, a server) a visitor on your network
+  keeps their own address and nothing changes. On Docker Desktop and rootless Docker every
+  device looks like the gateway, so pairing at home fails and the page "Van buiten bereikbaar"
+  warns that Brievie sees only the address of Docker itself. If **no port of this machine is
+  forwarded from the internet** (no router port-forward, no tunnel that connects to this
+  machine's own ports), add `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` of your
+  compose file; the gateway then counts as home, as it did in 0.7.0. The same list leaves out
+  the default networks of Docker Desktop (`192.168.65.0/24`) and rootless Docker
+  (`10.0.2.0/24`). The switch is not a guarantee: a hidden visitor that shows another address
+  stays home. A browser on the server itself reaches Brievie through Docker's userland proxy and
+  arrives as the gateway too. Because the web is closed in this case, Brievie also logs a
+  warning (at most once an hour); read it with `docker compose logs brievie`. Never do that while a
+  port is forwarded: every visitor from the internet would be home.
 
 Whatever you use forwards to Caddy's normal **https port** (`BRIEVIE_HTTPS_PORT`). There is no
 other listener. Through the public name **only the app works** by default: the web
@@ -1411,6 +1496,12 @@ Caddy serves that name with the same certificate authority, so the paired app ne
 new. Prefer the MagicDNS name over the `100.x.y.z` address: an iPhone checks the name in the
 certificate. This is the private route (like home); nothing is public.
 
+**`BRIEVIE_VPN_HOSTNAME` is required for this.** A Tailscale address (`100.x.y.z`) is home only
+for a request to that name; without the line, or through another name, a Tailscale device gets
+the public route (app only, no pairing). If you reach the NAS by its `100.x.y.z` address, put
+that address in `BRIEVIE_VPN_HOSTNAME`. A Tailscale subnet router needs nothing: it passes the
+request on from its own home network address.
+
 ### Own reverse proxy
 
 Your proxy ends TLS with its own public certificate and forwards to
@@ -1481,8 +1572,10 @@ api's log: `brievie.W005` for a public name without a trusted proxy).
 ### How it works (for the curious)
 
 Caddy is the only door. It writes three headers itself on every request to the api and
-overwrites what a client sent: `X-Brievie-Route` (`private` for the home and VPN names,
-`public` for the public name, a proxy's headers and your trusted proxy), `X-Brievie-Client-IP`
+overwrites what a client sent: `X-Brievie-Route` (`private` only for a source in the home
+ranges above, or a Tailscale address for the VPN name, `public` for every other source, the public name, a proxy's headers and your
+trusted proxy; the api checks the source again and treats `private` from any other address as
+public), `X-Brievie-Client-IP`
 (the client's address after Caddy's own trust rules: `X-Forwarded-For` only from
 `BRIEVIE_TRUSTED_PROXIES`; nobody reads `CF-Connecting-IP`) and `X-Brievie-Peer-IP`. The api reads
 the address and the route only from those, so the sign-in limits count every visitor by their
@@ -1534,7 +1627,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_PUBLISH_POSTGRES` | publish PostgreSQL on 127.0.0.1 (development) | off | | | | |
 | `DATABASE_URL`, `DATABASE_OWNER_URL` | development only: host-side URLs for `make test` / `make migrate` | made | | | | |
 | `SECRET_KEY` | Django secret, at least 50 characters | made | | | | |
-| `DEBUG` | never true on a server | `false` | | | | |
+| `DEBUG` | development only (`make dev`): the one-container image never passes it on, a server never runs with debug pages | `false` | | | | |
 | `CSRF_TRUSTED_ORIGINS` | extra https origins; normally not needed | empty | | | | |
 | `BRIEVIE_HTTP_PORT` | a leftover of the old forms in `deploy/.env.example`: the compose file publishes no http port | `80` | | | | |
 | `BRIEVIE_HTTPS_PORT` | host port for https; part of the home address; the same number as the left of `ports` | `8443` | | | | |
@@ -1544,6 +1637,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_TRUSTED_PROXIES` | the address(es) your own tunnel or reverse proxy connects from, CIDR, space separated | empty (none) | | | `192.168.1.20/32` | `192.168.1.5/32` |
 | `BRIEVIE_TRUSTED_PROXIES_WIDE` | allow a trusted range wider than a /24 or /64 (never everything) | `false` | | | | |
 | `BRIEVIE_PUBLIC_WEB` | web interface and web sign-in on the public address (sign-in there needs two-step verification) | `false` | | | `false` | `false` |
+| `BRIEVIE_TRUST_DOCKER_GATEWAY` | count Docker's own gateway address as home (Docker Desktop, rootless Docker); only when no port is forwarded from the internet | `false` | `true` | | | |
 | `BRIEVIE_HSTS_SECONDS` | HSTS for the home and VPN names; keep 0 with the private CA | `0` | | | | |
 | `BRIEVIE_MAX_BODY_BYTES` | largest request body | `2621440` | | | | |
 | `BRIEVIE_MAX_UPLOAD_BYTES` | largest scan upload; at most 100 MB behind Cloudflare | `33554432` | | | | |
@@ -1560,9 +1654,12 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_SCAN_DIR` | a leftover of the old forms: in the compose file the scan folder is the `/scan` mount (only `intake` sees it) | empty: none | | | | |
 | `BRIEVIE_SCAN_GID` | the group that may read and write the scan folder | `100` | | | | |
 | `BRIEVIE_AUDIT_RETENTION_DAYS` | days the audit log keeps rows (at least 90) | `365` | | | | |
+| `BRIEVIE_DB_LOCK_TIMEOUT` | longest wait for a database lock (`15s`, `500ms`, `1min`; `0` is off) | `15s` | | | | |
+| `BRIEVIE_DB_STATEMENT_TIMEOUT` | longest time one database statement may run | `120s` | | | | |
+| `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT` | longest time a database transaction may sit idle | `15min` | | | | |
 | `BRIEVIE_SESSION_IDLE_DAYS` / `BRIEVIE_SESSION_MAX_DAYS` | web session limits | `14` / `90` | | | | |
 | `BRIEVIE_AI_AUTOPILOT_ALLOWED` | may workspaces switch on the autopilot | `true` | | | | |
-| `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on | `none` / `7` | | | | |
+| `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on; a server admin needs it always (14 days, section 18) | `none` / `7` | | | | |
 | `BRIEVIE_SETUP_TOKEN` | installation code for the first setup | empty (printed once) | | | | |
 | `ALLOWED_HOSTS`, `BRIEVIE_PUBLIC_URLS` | overrides; normally derived from the names above | derived | | | | |
 | `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | only for local http development | `true` | | | | |
