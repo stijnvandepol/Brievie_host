@@ -2829,6 +2829,10 @@ msgid "Het adres van een externe AI-dienst moet met https:// beginnen."
 msgstr "The address of an external AI service must start with https://."
 
 #: apps/pipeline/api.py
+msgid "Een externe AI-dienst moet een openbaar adres hebben, geen intern IP-adres. Kies de optie voor je eigen netwerk."
+msgstr "An external AI service must have a public address, not an internal IP address. Choose the option for your own network."
+
+#: apps/pipeline/api.py
 msgid "Dit adres ligt niet op je eigen netwerk."
 msgstr "This address is not on your own network."
 

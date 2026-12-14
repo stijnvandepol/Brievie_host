@@ -211,6 +211,10 @@ def resolve(*, mode: str, base_url: str, model: str, supplier: str = DEFAULT_SUP
     if mode == AISettings.Mode.EXTERNAL:
         if urlsplit(base_url).scheme != "https":
             raise AiSettingsError("not_https", "An external AI service needs an https address.")
+        if _is_non_public_ip(host):
+            raise AiSettingsError(
+                "not_public", "An external AI service cannot be a private or local IP address."
+            )
         # A preset's name on somebody else's server would be a false statement.
         named = supplier if host == _host(preset.base_url) else CUSTOM_SUPPLIER
         return Target(mode, api, named, base_url, model, host)
@@ -662,6 +666,18 @@ def _check_address(url: str) -> None:
     labels = host.rstrip(".").split(".")
     if len(host) > _MAX_HOST or not all(_HOST_LABEL.fullmatch(label) for label in labels):
         raise AiSettingsError("address_invalid", "The host name of the AI service is not valid.")
+
+
+def _is_non_public_ip(host: str) -> bool:
+    """A literal IP address that is not a public one (loopback, private, link-local,
+    reserved, shared, unspecified or multicast). A host name is not judged here."""
+    try:
+        address = ipaddress.ip_address(host)
+    except ValueError:
+        return False
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        address = address.ipv4_mapped
+    return not address.is_global or address.is_multicast
 
 
 def _is_ip_literal(host: str) -> bool:
