@@ -32,6 +32,11 @@ KINDS = (
     "proxy_without_forwarding",
     # A public-route request whose Host was not the public name.
     "host_not_forwarded",
+    # A request from Docker's gateway address, which is not home while
+    # BRIEVIE_TRUST_DOCKER_GATEWAY is off (apps.access.gateways), and one from any other
+    # real address: the status page warns when only the first is seen.
+    "docker_gateway_peer",
+    "other_peer",
 )
 _written: dict[str, float] = {}
 

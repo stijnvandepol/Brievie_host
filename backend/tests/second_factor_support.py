@@ -2,7 +2,7 @@
 
 import base64
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import datetime, timedelta
 
 from django.test import Client
 from django.utils import timezone
@@ -38,6 +38,12 @@ def give_factor(user: User, *, now: datetime | None = None) -> Factor:
     earlier = totp.code_at(secret, totp.step_of(moment) - 1)
     confirmed = confirm_setup(user, earlier, now=moment, client_ip=None)
     return Factor(secret=secret, recovery_codes=confirmed.recovery_codes)
+
+
+def give_settled_factor(user: User) -> Factor:
+    """A factor confirmed more than a day ago: old enough for a server admin's master-key
+    and take-over actions (`second_factor_policy.ADMIN_FACTOR_MIN_AGE`)."""
+    return give_factor(user, now=timezone.now() - timedelta(hours=25))
 
 
 def password_step(client: Client, user: User) -> int:

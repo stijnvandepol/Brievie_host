@@ -1,5 +1,6 @@
 import json
 import uuid
+from collections.abc import Iterator
 
 import anthropic
 import httpx2
@@ -326,3 +327,67 @@ def test_long_letter_is_cut_but_the_block_is_whole() -> None:
 
     content = json.loads(seen[0].content)["messages"][0]["content"]
     assert content == "a" * 30000 + "\n\n" + BLOCK
+
+
+# --- a total deadline per call (audit, operations #6) ---
+
+
+class FakeClock:
+    def __init__(self) -> None:
+        self.now = 1000.0
+
+    def __call__(self) -> float:
+        return self.now
+
+
+def test_a_slow_drip_answer_stops_at_the_total_deadline() -> None:
+    clock = FakeClock()
+    served: list[int] = []
+
+    class Drip(httpx2.SyncByteStream):
+        def __iter__(self) -> Iterator[bytes]:
+            for n in range(100):
+                clock.now += 100
+                served.append(n)
+                yield b" "
+
+    transport = httpx2.MockTransport(lambda request: httpx2.Response(200, stream=Drip()))
+
+    with pytest.raises(ProviderUnavailable) as excinfo:
+        provider(transport, clock=clock, total_timeout=240.0).extract(ExtractionRequest(LETTER))
+
+    assert excinfo.value.__cause__ is None
+    assert excinfo.value.__suppress_context__
+    # 100, 200, 300: the third piece is past the deadline and ends the call.
+    assert len(served) == 3
+
+
+def test_an_answer_that_starts_after_the_deadline_is_unavailable() -> None:
+    clock = FakeClock()
+
+    def late(request: httpx2.Request) -> httpx2.Response:
+        clock.now += 241
+        return httpx2.Response(200, json=message())
+
+    with pytest.raises(ProviderUnavailable):
+        provider(httpx2.MockTransport(late), clock=clock, total_timeout=240.0).extract(
+            ExtractionRequest("x")
+        )
+
+
+def test_the_deadline_counts_per_call() -> None:
+    clock = FakeClock()
+
+    def slow(request: httpx2.Request) -> httpx2.Response:
+        clock.now += 200
+        return httpx2.Response(200, json=message())
+
+    built = provider(httpx2.MockTransport(slow), clock=clock, total_timeout=240.0)
+
+    assert built.extract(ExtractionRequest("x")) == '{"a": 1}'
+    assert built.extract(ExtractionRequest("x")) == '{"a": 1}'
+
+
+def test_the_default_deadline_is_twice_the_read_timeout() -> None:
+    transport, _ = answering(message())
+    assert provider(transport).total_timeout == 240.0

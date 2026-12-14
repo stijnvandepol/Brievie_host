@@ -4,7 +4,11 @@
 # (amd64 and arm64) like the Python base below: it runs the build, so it is supply chain.
 FROM node:26.13-slim@sha256:abe7e5a82b61a8ef67b315b85497c9e65173387ccf2f4a029248184b8e020be5 AS web
 # Node 25+ no longer ships corepack; the pnpm version is the one in web/package.json.
-RUN npm install --global pnpm@10.30.3
+# pnpm: the registry tarball of that version, checked against its sha256 (npm itself would
+# trust the registry's answer at build time). The version is web/package.json's packageManager.
+ADD --checksum=sha256:ff0a72140f6a6d66c0b284f6c9560aff605518e28c29aeac25fb262b74331588 \
+    https://registry.npmjs.org/pnpm/-/pnpm-10.30.3.tgz /tmp/pnpm.tgz
+RUN npm install --global /tmp/pnpm.tgz && rm /tmp/pnpm.tgz
 WORKDIR /web
 COPY web/package.json web/pnpm-lock.yaml ./
 RUN pnpm install --frozen-lockfile
@@ -16,7 +20,7 @@ RUN pnpm build
 # Pinned by index digest (amd64 and arm64); Dependabot's docker updates raise it.
 FROM python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50 AS builder
 
-COPY --from=ghcr.io/astral-sh/uv:0.13.8 /uv /usr/local/bin/uv
+COPY --from=ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 /uv /usr/local/bin/uv
 
 ENV UV_COMPILE_BYTECODE=1 \
     UV_LINK_MODE=copy \

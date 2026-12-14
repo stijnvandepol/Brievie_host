@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("audit", "0013_retention_changed_code"),
+        ("audit", "0014_retention_default_codes"),
     ]
 
     operations = [

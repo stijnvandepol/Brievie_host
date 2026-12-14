@@ -78,7 +78,7 @@ VISIBILITY_POLICIES = (
 # "Toegang tot je post" (spec 2026-12-09; security review of PR #124, M2): checked only in
 # a back-up that has the migration that made it, so a 0.7.0 back-up still restores.
 OWN_POST_IDS_FUNCTION = "brievie_own_post_ids"
-OWN_POST_IDS_MIGRATION = ("workspaces", "0011_visibility_grants")
+OWN_POST_IDS_MIGRATION = ("workspaces", "0012_visibility_grants")
 POST_GRANT_TABLE = "people_postgrant"
 POST_GRANT_MIGRATION = ("people", "0007_postgrant")
 POST_GRANT_POLICIES = (
