@@ -140,6 +140,7 @@ describe("document", () => {
         proposals: [
           {
             confidence: "0.500",
+            deadline_rule: "",
             field: "letter_date",
             group: 0,
             model: "",
