@@ -293,6 +293,10 @@ the request that creates the workspace and keep that name.
 | Origineel (downloaden) | Original (download original) | The file as it was uploaded, kept next to the pages. |
 | Scanmap | Scan folder | Phase 2 of the intake; `scan` in code (not "inbox"). |
 | Wat moet je doen? | What do you need to do? | The card on a confirmed letter. |
+| Uitleg door AI | Explained by AI | Label on the card's explanation when an AI wrote it (AI Act art. 50). |
+| Staat in de brief | Stated in the letter | Where a task's date comes from. |
+| Waar staat dit? | Where does it say this? | Button that shows the letter's own words. |
+| Zelf ingevuld | Filled in by hand | A date or term a person typed; "Datum zelf ingevuld" in My tasks. |
 | Seintje, … dagen vooraf | Heads-up, … days ahead | One setting per person (Settings, Your account); nothing is sent, the list shows it. Not "reminder" (a letter type). |
 | Binnenkort | Coming up | Group at the top of My tasks. |
 | Agendalink | Calendar link | Not "iCal" or "feed". |
