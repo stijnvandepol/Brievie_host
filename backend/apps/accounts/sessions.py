@@ -62,6 +62,7 @@ def record_session(
     method: str,
     via: str = UserSession.Via.PASSWORD,
     second_factor: bool = False,
+    code_passed: bool = False,
 ) -> UserSession:
     """Record the request's session as a sign-in of `user` and set its expiry.
 
@@ -87,6 +88,7 @@ def record_session(
             "client_ip": valid_client_ip(request),
             "browser": describe_user_agent(str(request.META.get("HTTP_USER_AGENT", ""))),
             "second_factor": second_factor,
+            "code_passed_at": now if code_passed else None,
         },
     )
     if created and row.last_used_at != row.created_at:
@@ -128,6 +130,7 @@ def start_session(
             method=method,
             via=via,
             second_factor=passed.method in PASSED_METHODS,
+            code_passed=passed.method in CODE_METHODS and not passed.by_setup,
         )
         if old_key and old_key != request.session.session_key:
             UserSession.objects.filter(session_key=old_key).delete()
@@ -141,6 +144,8 @@ def start_session(
 
 # The ways of passing the second step that mark a session as having passed it.
 PASSED_METHODS = frozenset({"totp", "recovery_code", "sso"})
+# The ways that typed a code of the account's own factor (`UserSession.code_passed_at`).
+CODE_METHODS = frozenset({"totp", "recovery_code"})
 
 
 def _require_second_step(
@@ -241,10 +246,13 @@ def session_passed_second_factor(request: HttpRequest) -> bool:
 
 def mark_reauthenticated(request: HttpRequest, *, with_second_factor: bool) -> None:
     """Note that the password was just typed again in this session; with
-    `with_second_factor`, a code too, so the session has now passed the second step."""
-    changes: dict[str, object] = {"reauthenticated_at": timezone.now()}
+    `with_second_factor`, a code too, so the session has now passed the second step and
+    typed a code of the factor (`code_passed_at`)."""
+    now = timezone.now()
+    changes: dict[str, object] = {"reauthenticated_at": now}
     if with_second_factor:
         changes["second_factor"] = True
+        changes["code_passed_at"] = now
     with transaction.atomic():
         UserSession.objects.filter(session_key=request.session.session_key).update(**changes)
 

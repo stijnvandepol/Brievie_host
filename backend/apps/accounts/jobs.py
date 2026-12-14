@@ -12,7 +12,7 @@ from django.utils import timezone
 from procrastinate.contrib.django import app
 
 from apps.accounts.models import User, UserSession
-from apps.accounts.second_factor import purge_unconfirmed
+from apps.accounts.second_factor import purge_unconfirmed, remind_admin_of_the_factor
 from apps.accounts.second_factor_policy import (
     has_factor,
     in_grace,
@@ -58,23 +58,32 @@ def remove_stale_sessions(timestamp: int) -> None:
 def keep_second_factor_rules(now: datetime) -> None:
     """Two-step verification (S 5), each step in its own short transaction: unfinished
     set-ups older than an hour go; a rule set in `.env` starts the grace period of every
-    account it asks, without waiting for a sign-in (never cleared again); once a
-    grace period is over, the sessions that did not pass the second step end. No notice:
-    the next sign-in explains."""
+    account it asks, without waiting for a sign-in (never cleared again); a server admin
+    without a factor is told by which day it needs one; once a grace period is over, the
+    sessions that did not pass the second step end. No notice for that: the next sign-in
+    explains."""
     purged = purge_unconfirmed(now=now)
     # Nothing asks a factor: nothing to start or end (when the rule went is kept: a rule
-    # missing for a while gives no new grace period, security review of PR #52).
-    if settings.BRIEVIE_REQUIRE_SECOND_FACTOR == "none":
+    # missing for a while gives no new grace period, security review of PR #52). Server
+    # admins are always asked (`BRIEVIE_ADMINS_NEED_SECOND_FACTOR`).
+    env_rule = settings.BRIEVIE_REQUIRE_SECOND_FACTOR != "none"
+    if not env_rule and not settings.BRIEVIE_ADMINS_NEED_SECOND_FACTOR:
         logger.info("Removed %d unfinished second-factor set-ups", purged)
         return
     accounts = User.objects.filter(is_active=True)
+    if not env_rule:
+        accounts = accounts.filter(is_server_admin=True)
     ended = 0
     for user in accounts.order_by("id").iterator():
         note_required_since(user, now=now)
-        if user.second_factor_required_since is None or has_factor(user):
+        if has_factor(user):
             continue
         requirement = requirement_for(user, now=now)
-        if not requirement.required or in_grace(requirement, now=now):
+        if not requirement.required:
+            continue
+        if in_grace(requirement, now=now):
+            with transaction.atomic():
+                remind_admin_of_the_factor(user, now=now)
             continue
         count = end_sessions_without_second_step(user)
         if count:

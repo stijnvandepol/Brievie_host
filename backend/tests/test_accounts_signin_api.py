@@ -205,6 +205,9 @@ def test_the_answer_holds_no_code_or_secret(user: User, factor: Factor) -> None:
         "reading_unavailable_reason",
         "alert_days",
         "has_alert_setting",
+        "second_factor_due",
+        "second_factor_setup_only",
+        "security_alert",
     }
 
 

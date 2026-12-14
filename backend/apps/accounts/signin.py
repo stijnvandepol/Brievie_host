@@ -4,7 +4,8 @@ Every way in that proved who somebody is (the password, the setup, accepting an
 invitation, completing a reset) calls `begin_sign_in`. It signs in at once when no
 second step is needed; otherwise it leaves a pending sign-in in the browser's anonymous
 session and answers which step follows: `code` (the account has a factor) or `setup` (a
-rule asks for one and the grace period is over).
+rule asks for one and the grace period is over, or the setup's first server admin, who
+sets one up as a step of the setup).
 
 A pending sign-in is no session: the browser stays signed out (every normal endpoint
 answers 401) until `complete_sign_in`. It holds no secret: the account, how it began, the
@@ -44,7 +45,12 @@ from apps.accounts.second_factor import (
     verify_code,
     verify_recovery_code,
 )
-from apps.accounts.second_factor_policy import in_grace, note_required_since, requirement_for
+from apps.accounts.second_factor_policy import (
+    admin_rule_applies,
+    in_grace,
+    note_required_since,
+    requirement_for,
+)
 from apps.accounts.services import second_factor_needed_outside
 from apps.accounts.sessions import start_session
 from apps.common.errors import ApiError
@@ -123,7 +129,9 @@ def begin_sign_in(
             request, user, via=via, method=method, step="code", factor_id=factor_id, now=moment
         )
     requirement = requirement_for(user, now=moment)
-    if requirement.required and not in_grace(requirement, now=moment):
+    # The first server admin sets the factor up as a step of the setup itself: no grace.
+    first_admin = via == UserSession.Via.SETUP and admin_rule_applies(user)
+    if requirement.required and (first_admin or not in_grace(requirement, now=moment)):
         return _leave_pending(
             request, user, via=via, method=method, step="setup", factor_id=None, now=moment
         )

@@ -18,7 +18,7 @@ DROP_CHECK = "ALTER TABLE accounts_user DROP CONSTRAINT accounts_user_alert_days
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("accounts", "0018_second_factor_last_failure"),
+        ("accounts", "0020_admin_factor_age"),
     ]
 
     operations = [
