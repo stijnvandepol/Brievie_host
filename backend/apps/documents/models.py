@@ -455,6 +455,11 @@ class Extraction(WorkspaceModel):
         INVOICE_NUMBER = "invoice_number"
         INVOICE_DUE_DATE = "invoice_due_date"
         INVOICE_AMOUNT_INCL = "invoice_amount_incl"
+        # Payment details (spec S 8.1): proposed only when the checks of
+        # `apps.documents.payment` hold; a person confirms them on the `pay` task.
+        INVOICE_IBAN = "invoice_iban"
+        INVOICE_PAYEE = "invoice_payee"
+        INVOICE_PAYMENT_REFERENCE = "invoice_payment_reference"
 
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="extractions")
     field = models.CharField(max_length=30, choices=Field.choices)
@@ -600,6 +605,9 @@ class DocumentEvent(WorkspaceModel):
         TASK_ASSIGNED = "task_assigned"
         TASK_UNASSIGNED = "task_unassigned"
         TASK_DEADLINE_SET = "task_deadline_set"
+        # A person changed a payment's details (payee, IBAN, reference): `note` names the
+        # fields that changed ("payee_name,iban"), never a value (spec S 8.2).
+        TASK_PAYMENT_CHANGED = "task_payment_changed"
         # Letter status: a task waits for a reply until `on_date`, or no longer; the
         # letter became handled (no open task left) or open again.
         TASK_WAITING = "task_waiting"

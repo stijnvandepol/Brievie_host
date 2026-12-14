@@ -114,6 +114,7 @@ describe("history of tasks (Mijn taken)", () => {
         event(1, { kind: "task_assigned", person_name: "Piet", related_document_id: null }),
         event(2, { kind: "task_unassigned", person_name: "Piet", related_document_id: null }),
         event(3, { kind: "task_deadline_set", related_document_id: null }),
+        event(5, { kind: "task_payment_changed", note: "iban", related_document_id: null }),
         event(4, {
           kind: "task_unassigned",
           origin: "system",
@@ -130,6 +131,7 @@ describe("history of tasks (Mijn taken)", () => {
     expect(await screen.findByText("Bram gaf een taak aan Piet")).toBeInTheDocument();
     expect(screen.getByText("Bram haalde een taak weg bij Piet")).toBeInTheDocument();
     expect(screen.getByText("Bram vulde de datum van een taak in")).toBeInTheDocument();
+    expect(screen.getByText("Bram paste de betaalgegevens van een taak aan")).toBeInTheDocument();
     expect(
       screen.getByText("Brievie haalde een taak weg bij Femke: die mag deze brief niet meer lezen"),
     ).toBeInTheDocument();

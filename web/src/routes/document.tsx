@@ -69,6 +69,14 @@ function proposalLabel(field: string): string {
       return t`Vervaldatum`;
     case "invoice_amount_incl":
       return t`Bedrag incl. btw`;
+    case "invoice_payee":
+      return t`Naar`;
+    case "invoice_iban":
+      return t`IBAN`;
+    case "invoice_payment_reference":
+      return t`Betalingskenmerk`;
+    case "objection_deadline":
+      return t`Bezwaar maken kan tot`;
     default:
       return field;
   }

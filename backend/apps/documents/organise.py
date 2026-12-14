@@ -297,6 +297,19 @@ def record_task_event(
     _write_event(document, kind, actor, origin, person_name=person_name)
 
 
+def record_payment_changed(document: Document, actor: User, fields: list[str]) -> None:
+    """History entry for a person's change of a payment's details: which fields changed,
+    in `note`, never their values (an IBAN is never in the history)."""
+    DocumentEvent.objects.create(
+        workspace_id=document.workspace_id,
+        document=document,
+        kind=DocumentEvent.Kind.TASK_PAYMENT_CHANGED,
+        origin=DocumentEvent.Origin.USER,
+        actor=actor,
+        note=",".join(fields),
+    )
+
+
 def record_letter_handled(document: Document, *, actor: User | None) -> None:
     """The letter has no open task left. With `actor` a person handled it ("Brief
     afhandelen"); without, its last task was ticked off or its review made none: origin
