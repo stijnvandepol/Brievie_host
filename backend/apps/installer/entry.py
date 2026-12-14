@@ -60,6 +60,7 @@ from pathlib import Path
 from types import FrameType
 from typing import TYPE_CHECKING, Protocol
 
+from apps.access import gateways
 from apps.common import ids, nosocket
 from apps.common.mountpoint import is_mount_point
 from apps.common.nosocket import deny_sockets
@@ -295,12 +296,23 @@ DEFAULTS: dict[str, dict[str, str]] = {
     "init": {"BRIEVIE_HTTPS_PORT": "8443"},
 }
 PUBLIC_NAME_UNSET = "public-hostname-not-set.invalid"
+# Caddy's @vpn while BRIEVIE_VPN_HOSTNAME is unset or empty: a name that resolves nowhere, so
+# Tailscale's CGNAT range is never home then (security review of PR #142).
+VPN_NAME_UNSET = "vpn-hostname-not-set.invalid"
 SCAN_GID = "BRIEVIE_SCAN_GID"
 SCAN_GID_DEFAULT = "100"
 SCAN_ROOT = "/scan"
 # Names the start derives from the container's environment for one process.
 DERIVED_NAMES: dict[str, frozenset[str]] = {
-    "caddy": frozenset({"BRIEVIE_PUBLIC_HOST_MATCH", "BRIEVIE_LOCAL_ADDRESSES"}),
+    "caddy": frozenset(
+        {
+            "BRIEVIE_PUBLIC_HOST_MATCH",
+            "BRIEVIE_VPN_HOST_MATCH",
+            "BRIEVIE_LOCAL_ADDRESSES",
+            "BRIEVIE_DOCKER_GATEWAYS",
+        }
+    ),
+    "api": frozenset({"BRIEVIE_DOCKER_GATEWAYS"}),
     "intake": frozenset({SCAN_GID}),
 }
 _NAME_CHARACTERS = frozenset("ABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_")
@@ -364,7 +376,7 @@ IF_INET6 = Path("/proc/net/if_inet6")
 # PR #74, N6). A process inside could otherwise pass as a home device from the container's
 # own address; this way home devices lose the private route instead, at every start until
 # /proc/net can be read again, and the status page says so (`addresses_flag_step`, N9).
-EVERY_ADDRESS = ("0.0.0.0/0", "::/0")
+EVERY_ADDRESS = gateways.EVERY_ADDRESS
 
 
 class AddressesUnknownError(Exception):
@@ -389,6 +401,57 @@ def own_addresses(fib_trie: Path = FIB_TRIE, if_inet6: Path = IF_INET6) -> list[
             ) from None
         found.extend(read(text))
     return found
+
+
+ROUTE = Path("/proc/net/route")
+IPV6_ROUTE = Path("/proc/net/ipv6_route")
+TRUST_GATEWAY = "BRIEVIE_TRUST_DOCKER_GATEWAY"
+
+
+def _read_table(path: Path, *, optional: bool) -> str:
+    """A /proc/net table's text; empty for a missing one that may be missing. Raises
+    `AddressesUnknownError` (an errno name) for one that cannot be read."""
+    try:
+        return path.read_text(encoding="ascii", errors="replace")
+    except FileNotFoundError:
+        if optional:
+            return ""
+        raise AddressesUnknownError("ENOENT") from None
+    except OSError as error:
+        raise AddressesUnknownError(
+            errno.errorcode.get(error.errno or 0, type(error).__name__)
+        ) from None
+
+
+def own_gateways(route: Path = ROUTE, ipv6_route: Path = IPV6_ROUTE) -> list[str]:
+    """The gateways of the container's networks as one-address ranges (`apps.access.gateways`),
+    read from /proc/net/route and /proc/net/ipv6_route. Raises `AddressesUnknownError` when the
+    IPv4 table cannot be read; a missing IPv6 table is a kernel without IPv6 (no address)."""
+    found: list[gateways.Address] = []
+    found.extend(gateways.ipv4_gateways(_read_table(route, optional=False)))
+    found.extend(gateways.ipv6_gateways(_read_table(ipv6_route, optional=True)))
+    return gateways.as_ranges(found)
+
+
+def gateway_ranges(
+    environ: Mapping[str, str], read: Callable[[], list[str]] | None = None
+) -> list[str]:
+    """The ranges that do not count as home because they are Docker's gateway: none while
+    the owner trusts it (`BRIEVIE_TRUST_DOCKER_GATEWAY`), else the gateways of the container's
+    networks. When they cannot be read, every address (fail closed, as `local_addresses`),
+    with one line in the log and no address in it."""
+    if gateways.is_trusted(environ.get(TRUST_GATEWAY, "")):
+        return []
+    try:
+        return gateways.with_hidden_ranges((read or own_gateways)())
+    except AddressesUnknownError as error:
+        print(
+            f"brievie entry: the container's gateways could not be read ({error}); every source"
+            " is treated as public, at every start until /proc/net can be read again, or"
+            f" until {TRUST_GATEWAY}=true",
+            file=sys.stderr,
+        )
+        return list(EVERY_ADDRESS)
 
 
 def local_addresses(read: Callable[[], list[str]] | None = None) -> str:
@@ -451,13 +514,19 @@ def flags_step() -> None:
 def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, str]:
     """What the nine-service file derived from another setting: the public name Caddy
     matches (a name that resolves nowhere while unset), and intake's scan group; and for
-    Caddy the addresses a process inside can connect from (`local_addresses`)."""
+    Caddy the VPN name it matches for Tailscale's range (the same while unset) and the
+    addresses a process inside can connect from (`local_addresses`)."""
     if process == "caddy":
         public = environ.get("BRIEVIE_PUBLIC_HOSTNAME", "").strip()
+        vpn = environ.get("BRIEVIE_VPN_HOSTNAME", "").strip()
         return {
             "BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET,
+            "BRIEVIE_VPN_HOST_MATCH": vpn or VPN_NAME_UNSET,
             "BRIEVIE_LOCAL_ADDRESSES": local_addresses(),
+            "BRIEVIE_DOCKER_GATEWAYS": gateways.caddy_value(gateway_ranges(environ)),
         }
+    if process == "api":
+        return {"BRIEVIE_DOCKER_GATEWAYS": " ".join(gateway_ranges(environ))}
     if process == "intake":
         return {SCAN_GID: environ.get(SCAN_GID, "").strip() or SCAN_GID_DEFAULT}
     return {}
@@ -613,6 +682,8 @@ RUN_DIRECTORIES: tuple[tuple[str, int, int, int], ...] = (
     # the shared /tmp any uid could make the name first (review of PR #74, runtime L1).
     (KEEPER_HOME, ids.KEEPER, ids.KEEPER, 0o700),
     ("parser-tmp", ids.PARSER, ids.PARSER, 0o700),
+    # The worker's heartbeat file (apps.common.heartbeat), which the health check reads as root.
+    ("worker-state", ids.WORKER, ids.WORKER, 0o700),
 )
 
 
@@ -1682,8 +1753,19 @@ class StartStepDatabase:
                 database_server.initdb(self._pgroot, run_as_postgres)
             else:
                 self._initdb(self._pgroot)
-            # A cluster it found gets its marker after the gate (`claim_step`): the only
-            # write before the gate is the lock file (S 6.2; Task 9, job one-orphan).
+            # A cluster it found gets its claim and marker after the gate (`claim_step`): the
+            # only write before the gate is the lock file (S 6.2; Task 9, job one-orphan). One
+            # it just made has no gate to wait for, and is claimed at once: a kill at any
+            # later point leaves a claimed cluster, so an early `postmaster.pid` is stale
+            # (`judge_pid_file`) and the next start is a normal restart.
+            try:
+                database_server.write_claim(pgdata)
+            except OSError as error:
+                print(
+                    f"brievie entry: the claim not written ({type(error).__name__})",
+                    file=sys.stderr,
+                )
+                raise database_server.DatabaseStartError("database") from None
             owner = self._marker_owner or database_server.MARKER_OWNER
             try:
                 database_server.write_marker(self._config, owner=owner)

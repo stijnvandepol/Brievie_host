@@ -1,8 +1,11 @@
 """Background jobs of the back-up (Procrastinate queue `backup`, served by the keeper)."""
 
+import time
+from datetime import datetime
 from uuid import UUID
 
 from django.conf import settings
+from django.utils import timezone
 from procrastinate import JobContext
 from procrastinate.contrib.django import app
 
@@ -34,11 +37,46 @@ async def retry_stalled_backup_jobs(context: JobContext, timestamp: int) -> None
         await context.app.job_manager.retry_job(job)
 
 
-# The hour is read when the keeper starts (BRIEVIE_BACKUP_HOUR, default 2 in the night).
-@app.periodic(cron=f"30 {settings.BRIEVIE_BACKUP_HOUR} * * *")
+def is_backup_hour(timestamp: int, *, hour: int) -> bool:
+    """Pure: whether the hourly tick at `timestamp` (seconds since the epoch, UTC) is the
+    nightly back-up's, at `hour` in the server's time zone (TIME_ZONE). On the night the
+    clock skips that hour (summer time starts) the first tick after the gap is it; on the
+    night the hour comes twice, both ticks are, and the 20-hour rule of
+    `schedule.request_nightly` keeps it to one back-up."""
+    zone = timezone.get_default_timezone()
+    now = datetime.fromtimestamp(timestamp, tz=zone)
+    if now.hour == hour:
+        return True
+    before = datetime.fromtimestamp(timestamp - 3600, tz=zone)
+    return before.date() == now.date() and before.hour < hour < now.hour
+
+
+def backup_due(timestamp: int, *, now: int, hour: int) -> bool:
+    """Pure: whether a tick deferred for `timestamp` and run at `now` asks for the night's
+    back-up: when any hourly tick from `timestamp` up to `now` is the back-up's
+    (`is_backup_hour`). A tick can run late (keeper busy or stopped), and while it waits its
+    queueing lock keeps the later ticks out of the queue; the back-up hour among them must
+    still count, as it did with one tick a night. At most two days are looked at: any day
+    holds the hour."""
+    tick = timestamp
+    last = min(now, timestamp + 48 * 3600)
+    while True:
+        if is_backup_hour(tick, hour=hour):
+            return True
+        tick += 3600
+        if tick > last:
+            return False
+
+
+# Procrastinate reads a cron in UTC, and the hour is server time (audit, operations #7):
+# a tick at half past every hour, and the job acts only in BRIEVIE_BACKUP_HOUR (default 2
+# in the night).
+@app.periodic(cron="30 * * * *")
 # Every worker defers every periodic task; the queueing lock keeps at most one waiting.
 @app.task(name="nightly_backup", queue=QUEUE, queueing_lock="nightly_backup")
 def nightly_backup(timestamp: int) -> None:
-    """Ask for the night's back-up: only with a destination, and not when one finished in
-    the last 20 hours. The back-up itself is the same job `./brievie backup` queues."""
-    schedule.request_nightly()
+    """Ask for the night's back-up in its hour: only with a destination, and not when one
+    finished in the last 20 hours. The back-up itself is the same job `./brievie backup`
+    queues."""
+    if backup_due(timestamp, now=int(time.time()), hour=settings.BRIEVIE_BACKUP_HOUR):
+        schedule.request_nightly()

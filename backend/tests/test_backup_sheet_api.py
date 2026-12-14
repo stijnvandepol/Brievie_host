@@ -19,12 +19,21 @@ from tests.second_factor_support import Factor, give_settled_factor, signed_in_w
 
 URL = "/server/recovery-sheet"
 KEY_GROUPS = " ".join(["5a5a"] * 16)  # the suite's master key, 5a repeated, in groups of four
+# What a leak of that key would show: four groups as the sheet writes them, or eight bytes of
+# it unbroken. Never the bare "5a5a": the ids, session keys and timestamps these tests also
+# hold are random hex, and one of them contains it by chance now and then (1 in 65536 a place).
+KEY_LEAKS = (" ".join(["5a5a"] * 4), "5a" * 8)
 
 
 @pytest.fixture(autouse=True)
 def compose_install(settings: Settings) -> None:
     settings.BRIEVIE_COMPOSE_INSTALL = True
     settings.BRIEVIE_HOSTNAME = "mijnnas.local"
+
+
+def holds_key(data: str | bytes) -> bool:
+    text = data.decode(errors="replace") if isinstance(data, bytes) else data
+    return any(leak in text for leak in KEY_LEAKS)
 
 
 # The sheet needs the admin's own second factor, a day old (security audit finding 2, review
@@ -68,7 +77,7 @@ def test_one_audit_row_names_the_admin_and_holds_no_key() -> None:
     assert len(rows) == 1
     assert rows[0].actor_id == user.id
     assert rows[0].values == {}
-    assert "5a5a" not in str(rows[0].__dict__)
+    assert not holds_key(str(rows[0].__dict__))
 
 
 def test_no_session_is_401() -> None:
@@ -88,7 +97,7 @@ def test_a_member_who_is_no_server_admin_is_403() -> None:
     user = UserFactory.create(name="Lid")
     r = post_json(sign_in(user), URL)
     assert (r.status_code, r.json()["code"]) == (403, "forbidden")
-    assert b"5a5a" not in r.content
+    assert not holds_key(r.content)
     assert not ServerAuditEvent.objects.filter(code="recovery_sheet_viewed").exists()
 
 
@@ -98,7 +107,7 @@ def test_an_old_session_must_type_the_password_again() -> None:
     UserSession.objects.filter(user=user).update(created_at=timezone.now() - timedelta(minutes=16))
     r = post_json(client, URL)
     assert (r.status_code, r.json()["code"]) == (403, "reauthentication_required")
-    assert b"5a5a" not in r.content
+    assert not holds_key(r.content)
     assert not ServerAuditEvent.objects.filter(code="recovery_sheet_viewed").exists()
     code = _FACTORS[user.id].code(offset=1)
     again = post_json(client, "/auth/reauthenticate", {"password": TEST_PASSWORD, "code": code})
@@ -110,20 +119,19 @@ def test_a_wrapper_server_does_not_make_the_sheet_here(settings: Settings) -> No
     settings.BRIEVIE_COMPOSE_INSTALL = False
     r = post_json(sign_in(admin()), URL)
     assert (r.status_code, r.json()["code"]) == (409, "recovery_sheet_not_here")
-    assert b"5a5a" not in r.content
+    assert not holds_key(r.content)
 
 
 def test_a_get_is_not_allowed() -> None:
     r = sign_in(admin()).get(f"/api/v1{URL}")
     assert r.status_code == 405
-    assert b"5a5a" not in r.content
+    assert not holds_key(r.content)
 
 
 def test_the_key_reaches_no_log(caplog: pytest.LogCaptureFixture) -> None:
     with caplog.at_level(logging.DEBUG):
         post_json(sign_in(admin()), URL)
-    assert "5a5a" not in caplog.text
-    assert "5a" * 32 not in caplog.text
+    assert not holds_key(caplog.text)
 
 
 def test_the_sheet_uses_the_api_container_environment(settings: Settings) -> None:
@@ -143,7 +151,7 @@ def test_the_sheet_is_rate_limited_per_admin() -> None:
         assert post_json(client, URL).status_code == 200
     r = post_json(client, URL)
     assert (r.status_code, r.json()["code"]) == (429, "too_many_attempts")
-    assert b"5a5a" not in r.content
+    assert not holds_key(r.content)
 
 
 def test_the_sheet_needs_a_csrf_token_from_a_browser_session() -> None:
@@ -154,7 +162,7 @@ def test_the_sheet_needs_a_csrf_token_from_a_browser_session() -> None:
     r = client.post(f"/api/v1{URL}", content_type="application/json")
     assert r.status_code == 403
     assert r.json()["code"] == "csrf_failed"
-    assert b"5a5a" not in r.content
+    assert not holds_key(r.content)
     assert not ServerAuditEvent.objects.filter(code="recovery_sheet_viewed").exists()
 
 
@@ -167,7 +175,7 @@ def test_without_a_factor_the_sheet_is_refused_before_anything_is_made() -> None
     r = post_json(sign_in(user), URL)
 
     assert (r.status_code, r.json()["code"]) == (403, "second_factor_required")
-    assert b"5a5a" not in r.content
+    assert not holds_key(r.content)
     assert not ServerAuditEvent.objects.filter(code="recovery_sheet_viewed").exists()
 
 
