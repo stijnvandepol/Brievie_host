@@ -100,6 +100,7 @@ def test_list_open_tasks_by_deadline_nulls_last(client_a: Client, ws_a: Workspac
         "waiting_until",
         "wait_over",
         "snoozed_until",
+        "alert_due",
     }
 
 

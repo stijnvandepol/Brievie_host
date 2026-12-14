@@ -70,6 +70,9 @@ function SettingsPage() {
         <Link to="/account/taal" className="button secondary">
           {t`Taal`}
         </Link>
+        <Link to="/account/seintjes" className="button secondary">
+          {t`Seintjes`}
+        </Link>
       </Entry>
       <Entry
         id="settings-devices"

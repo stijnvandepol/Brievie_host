@@ -43,10 +43,26 @@ class UserOut(Schema):
     # read notices. Null otherwise.
     security_alert: str | None = None
 
+    # The heads-up before a deadline (spec "From letter to done" S 5.1): how many days ahead,
+    # longest first. A new server always sends `has_alert_setting` true, so an empty list then
+    # means "no heads-ups"; a client that sees it false or absent (an older server) keeps its
+    # own setting.
+    alert_days: list[int] = Field(default_factory=list)
+    has_alert_setting: bool = False
+
     # A response schema that holds a `UserOut` (`PairOut`, `SetupOut`, ...) validates the
     # made `UserOut` again, resolvers included: then `obj` is that `UserOut`, not the
     # account, and the value it already has is kept (it lacks `is_active` and the rest;
     # re-review 2 R2-M3 of PR #145).
+    @staticmethod
+    def resolve_alert_days(obj: "User | UserOut") -> list[int]:
+        if isinstance(obj, UserOut):
+            return obj.alert_days
+        return sorted(obj.alert_days, reverse=True)
+
+    @staticmethod
+    def resolve_has_alert_setting(obj: "User | UserOut") -> bool:
+        return True
 
     @staticmethod
     def resolve_security_alert(obj: "User | UserOut") -> str | None:
@@ -90,6 +106,13 @@ class UserOut(Schema):
 class LanguageIn(InputSchema):
     # "" removes the choice: the caller's Accept-Language decides again.
     language: Literal["", "nl", "en"]
+
+
+class AlertsIn(InputSchema):
+    # How many days before a deadline to give a heads-up: each from 0, 1, 2, 3, 7 or 14
+    # (0 is the day itself), at most four different ones; empty switches the heads-up off.
+    # A plain list: the service answers 422 `alert_days_invalid` for a value it does not know.
+    alert_days: list[int]
 
 
 class SetupStatusOut(Schema):

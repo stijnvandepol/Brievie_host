@@ -494,6 +494,10 @@ msgid "Log opnieuw in met je code om dit te doen."
 msgstr "Sign in again with your code to do this."
 
 #: apps/accounts/services.py
+msgid "Kies hoogstens vier momenten uit de lijst."
+msgstr "Choose at most four moments from the list."
+
+#: apps/accounts/services.py
 msgid "Vul je naam in."
 msgstr "Enter your name."
 
