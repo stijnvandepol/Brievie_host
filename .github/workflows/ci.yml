@@ -598,6 +598,9 @@ jobs:
       PUBLIC_HOST: brievie.example.test
       VPN_HOST: vpn.example.test
       PUBLIC_WEB: "true"
+      # The runner reaches https://localhost through Docker's gateway: home for these jobs
+      # (the step "With the gateway not trusted" turns it off and asserts the public route).
+      BRIEVIE_TRUST_DOCKER_GATEWAY: "true"
       # routes-check.sh in this form: Caddy on 8443 inside, commands as Caddy and as the api
       # through run-as (each with that process's own environment).
       CADDY_LISTEN: ":8443"
@@ -705,6 +708,20 @@ jobs:
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as caddy sh -c 'echo "$BRIEVIE_TRUSTED_PROXIES"')" = 192.0.2.10/32
           .github/scripts/routes-check.sh isolation-one
+      # Docker's gateway is not home unless the owner says so: the runner's own requests come
+      # from it (the jobs above trust it), so with the switch off they are the public route.
+      - name: With BRIEVIE_TRUST_DOCKER_GATEWAY off, a request from Docker's gateway is the public route
+        env:
+          BRIEVIE_TRUST_DOCKER_GATEWAY: "false"
+        run: |
+          set -euo pipefail
+          $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/routes-check.sh gateway public
+          # The positive control: the same request, the same runner, with the switch on is home.
+          BRIEVIE_TRUST_DOCKER_GATEWAY=true $COMPOSE up -d
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/routes-check.sh gateway home
       # Constraint 8 (review M1): the readiness probe asks as a role root is mapped to.
       - name: No peer authentication failure for root in the whole log
         run: |

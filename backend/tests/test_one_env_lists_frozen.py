@@ -40,6 +40,7 @@ FROZEN: dict[str, tuple[str, ...]] = {
         "BRIEVIE_SETUP_TOKEN",
         "BRIEVIE_TRUSTED_PROXIES",
         "BRIEVIE_TRUSTED_PROXIES_WIDE",
+        "BRIEVIE_TRUST_DOCKER_GATEWAY",
         "BRIEVIE_VPN_HOSTNAME",
         "CSRF_COOKIE_SECURE",
         "CSRF_TRUSTED_ORIGINS",

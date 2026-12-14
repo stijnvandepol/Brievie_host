@@ -22,6 +22,10 @@
 #                                inside through Caddy is public; PostgreSQL publishes nothing
 #   routes-check.sh isolation-one
 #                                the same for the one-container form: one service, 8443 only
+#   routes-check.sh gateway public|home
+#                                the runner's request (it comes from Docker's gateway) is the public
+#                                route with BRIEVIE_TRUST_DOCKER_GATEWAY off, the home route with it
+#                                on; Caddy and the api hold the same gateway list
 #
 # Needs COMPOSE, PUBLIC_HOST (the public name the stack serves), VPN_HOST and RUNNER_TEMP.
 # The two-container form sets CADDY_EXEC and API_EXEC (how to run a command as Caddy and as
@@ -109,6 +113,37 @@ for proxy in proxies:
         assert header.lower() in up, (header, up)
     assert up["x-brievie-client-ip"] == ["{http.vars.client_ip}"], up
 print(f"Caddy: {len(proxies)} proxies set the edge headers; one listener; no CF-Connecting-IP.")
+# Security audit, finding 1: the private route only from the home and VPN ranges, as Caddy
+# itself adapted the matcher (not a trusted proxy, and the source in the list).
+HOME = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7",
+        "fe80::/10"]
+VPN = ["100.64.0.0/10"]
+private = []
+def routes(node):
+    if isinstance(node, dict):
+        handlers = node.get("handle")
+        if isinstance(handlers, list):
+            for handler in handlers:
+                if isinstance(handler, dict) and handler.get("handler") == "vars" \
+                        and handler.get("brievie_route") == "private":
+                    private.append(node.get("match"))
+        for value in node.values():
+            routes(value)
+    elif isinstance(node, list):
+        for value in node:
+            routes(value)
+routes(config)
+assert len(private) == 2, private
+ranges = sorted(tuple(match[0]["remote_ip"]["ranges"]) for match in private)
+assert ranges == sorted([tuple(HOME), tuple(VPN)]), private
+for match in private:
+    assert isinstance(match, list) and len(match) == 1, match
+    assert match[0]["not"][0]["remote_ip"]["ranges"], match
+    if match[0]["remote_ip"]["ranges"] == VPN:
+        # Tailscale's CGNAT range only for the VPN name (never for any Host).
+        assert match[0]["host"], match
+print("Caddy: the private route only from", " ".join(HOME), "(", " ".join(VPN),
+      "for the VPN name ) and never a trusted proxy.")
 PY
 }
 
@@ -502,8 +537,40 @@ PY
 	echo "Isolation (two containers): only 8080/8443, the socket for Caddy only, inside is public."
 }
 
+# Docker's gateway and the route (the one-stack job runs it twice, once with
+# BRIEVIE_TRUST_DOCKER_GATEWAY off: `public`, once on: `home`). The runner reaches
+# https://localhost through the gateway. Pairing says the route exactly: the public route
+# answers 403 pair_at_home, the home route anything else (a body without that code, not 403).
+# Caddy and the api get the one list `entry` derived; it must name the gateway (a range that
+# matches no home address would mean it was not found) while off, and none while on.
+check_gateway() {
+	expect=${1:?usage: routes-check.sh gateway public|home}
+	caddy_list=$($CADDY_EXEC sh -c 'echo "$BRIEVIE_DOCKER_GATEWAYS"')
+	api_list=$($API_EXEC sh -c 'echo "$BRIEVIE_DOCKER_GATEWAYS"')
+	test -n "$caddy_list"
+	if [ "$expect" = public ]; then
+		test "$caddy_list" = "$api_list"
+		test "$caddy_list" != 127.0.0.1/32
+	else
+		test "$caddy_list" = 127.0.0.1/32
+		test -z "$api_list"
+	fi
+	code=$(curl --silent --insecure --retry 10 --retry-delay 2 --retry-all-errors --request POST \
+		--header 'Content-Type: application/json' --output "$work/gw.json" --write-out '%{http_code}' \
+		"https://localhost$at/api/v1/devices/pairing-challenges")
+	if [ "$expect" = public ]; then
+		test "$code" = 403
+		test "$(jq -r .code "$work/gw.json")" = pair_at_home
+	else
+		test "$code" != 403
+		test "$(jq -r '.code // ""' "$work/gw.json")" != pair_at_home
+	fi
+	echo "Docker's gateway with BRIEVIE_TRUST_DOCKER_GATEWAY: the $expect route."
+}
+
 case ${1:-} in
 caddy) check_caddy ;;
+gateway) check_gateway "${2:-}" ;;
 isolation) check_isolation ;;
 isolation-two) check_isolation_two ;;
 isolation-one) FORM=one check_isolation_two ;;
@@ -511,7 +578,7 @@ oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
 *)
-	echo "usage: routes-check.sh caddy|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|gateway public|home|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
 	exit 2
 	;;
 esac

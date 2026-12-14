@@ -1099,6 +1099,91 @@ def test_unreadable_own_addresses_make_every_source_public(
     assert entry.local_addresses(lambda: ["172.18.0.3"]) == "127.0.0.0/8 ::1/128 172.18.0.3/32"
 
 
+ROUTE_TABLE = (
+    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+    "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+)
+IPV6_ROUTE = (
+    "fd000000000000000000000000000000 40 " + "0" * 32 + " 00 " + "0" * 32 + " 100 1 0 1 eth0\n"
+)
+
+
+def test_the_gateways_are_read_from_the_route_tables(tmp_path: Path) -> None:
+    route, six = tmp_path / "route", tmp_path / "ipv6_route"
+    route.write_text(ROUTE_TABLE)
+    six.write_text(IPV6_ROUTE)
+    assert entry.own_gateways(route, six) == ["172.18.0.1/32", "fd00::1/128"]
+    # No IPv6 in the kernel: no file, no address, not a failure.
+    assert entry.own_gateways(route, tmp_path / "missing") == ["172.18.0.1/32"]
+    with pytest.raises(entry.AddressesUnknownError, match="ENOENT"):
+        entry.own_gateways(tmp_path / "missing", six)
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    with pytest.raises(entry.AddressesUnknownError):
+        entry.own_gateways(folder, six)
+
+
+def test_docker_s_gateway_is_left_out_of_home_unless_the_owner_trusts_it() -> None:
+    read = lambda: ["172.18.0.1/32"]  # noqa: E731
+    expected = ["172.18.0.1/32", "192.168.65.0/24", "10.0.2.0/24"]
+    assert entry.gateway_ranges({}, read) == expected
+    assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": "false"}, read) == expected
+    for yes in ("true", "TRUE", "1", "yes"):
+        assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": yes}, read) == []
+
+
+def test_unreadable_gateways_make_every_source_public(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """As for the own addresses (N6): a list that cannot be read fails closed, with one
+    line that holds an errno name and no address; trusting the gateway needs no list."""
+
+    def unreadable() -> list[str]:
+        raise entry.AddressesUnknownError("EACCES")
+
+    capsys.readouterr()
+    assert entry.gateway_ranges({}, unreadable) == ["0.0.0.0/0", "::/0"]
+    logged = capsys.readouterr().err.strip().splitlines()
+    assert len(logged) == 1
+    assert "EACCES" in logged[0]
+    assert not any(character.isdigit() for character in logged[0].replace("/proc/net", ""))
+    assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": "true"}, unreadable) == []
+
+
+def test_caddy_and_the_api_get_the_same_gateways(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(entry, "own_gateways", lambda: ["172.18.0.1/32", "fd00::1/128"])
+    caddy = entry.environment_for("caddy", FULL, lists=LISTS)
+    api = entry.environment_for("api", FULL, lists=LISTS)
+    listed = "172.18.0.1/32 fd00::1/128 192.168.65.0/24 10.0.2.0/24"
+    assert caddy["BRIEVIE_DOCKER_GATEWAYS"] == listed
+    assert api["BRIEVIE_DOCKER_GATEWAYS"] == caddy["BRIEVIE_DOCKER_GATEWAYS"]
+    for process in ("caddy", "api"):
+        assert "BRIEVIE_DOCKER_GATEWAYS" in entry.allowed_names(process, lists=LISTS)
+    # The container cannot set the list: the start derives it.
+    planted = {**FULL, "BRIEVIE_DOCKER_GATEWAYS": "203.0.113.9/32"}
+    for process in ("caddy", "api"):
+        derived = entry.environment_for(process, planted, lists=LISTS)
+        assert derived["BRIEVIE_DOCKER_GATEWAYS"] == listed
+    # The other processes need no list.
+    for process in ("worker", "intake", "keeper", "init"):
+        assert "BRIEVIE_DOCKER_GATEWAYS" not in entry.environment_for(process, FULL, lists=LISTS)
+
+
+def test_trusting_the_gateway_gives_caddy_a_range_that_matches_no_home_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(entry, "own_gateways", lambda: ["172.18.0.1/32"])
+    trusted = {**FULL, "BRIEVIE_TRUST_DOCKER_GATEWAY": "true"}
+    caddy = entry.environment_for("caddy", trusted, lists=LISTS)
+    api = entry.environment_for("api", trusted, lists=LISTS)
+    assert caddy["BRIEVIE_DOCKER_GATEWAYS"] == "127.0.0.1/32"
+    assert api["BRIEVIE_DOCKER_GATEWAYS"] == ""
+    # The api reads the switch itself (settings.py).
+    assert api["BRIEVIE_TRUST_DOCKER_GATEWAY"] == "true"
+    assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in caddy
+
+
 def test_the_address_flag_tells_the_api_while_the_fallback_applies(tmp_path: Path) -> None:
     """Re-review of PR #88, N9: the fallback holds at every start until /proc/net can be
     read again, and the admin is told on the status page, not only in the container log.
@@ -1154,6 +1239,18 @@ def test_caddy_gets_the_defaults_of_the_nine_service_file() -> None:
     without = {k: v for k, v in FULL.items() if k != "BRIEVIE_PUBLIC_HOSTNAME"}
     caddy = entry.environment_for("caddy", without, lists=LISTS)
     assert caddy["BRIEVIE_PUBLIC_HOST_MATCH"] == "public-hostname-not-set.invalid"
+    # The VPN name Caddy matches for Tailscale's CGNAT range (security review of PR #142):
+    # a name that resolves nowhere while unset or empty, and the container cannot set it.
+    for vpn in ({}, {"BRIEVIE_VPN_HOSTNAME": ""}, {"BRIEVIE_VPN_HOSTNAME": "  "}):
+        caddy = entry.environment_for("caddy", {**without, **vpn}, lists=LISTS)
+        assert caddy["BRIEVIE_VPN_HOST_MATCH"] == "vpn-hostname-not-set.invalid"
+    named = {**FULL, "BRIEVIE_VPN_HOSTNAME": "nas.tail1234.ts.net"}
+    assert entry.environment_for("caddy", named, lists=LISTS)["BRIEVIE_VPN_HOST_MATCH"] == (
+        "nas.tail1234.ts.net"
+    )
+    planted = {**FULL, "BRIEVIE_VPN_HOST_MATCH": "evil.example"}
+    caddy = entry.environment_for("caddy", planted, lists=LISTS)
+    assert caddy["BRIEVIE_VPN_HOST_MATCH"] != "evil.example"
     set_ = {**FULL, "BRIEVIE_MAX_UPLOAD_BYTES": "1000", "BRIEVIE_TRUSTED_PROXIES": "10.0.0.0/8"}
     caddy = entry.environment_for("caddy", set_, lists=LISTS)
     assert caddy["BRIEVIE_MAX_UPLOAD_BYTES"] == "1000"
