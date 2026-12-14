@@ -2,11 +2,15 @@ from datetime import datetime
 from typing import Annotated, Literal
 from uuid import UUID
 
+from django.http import HttpRequest
+from django.utils import timezone
 from ninja import Schema
 from pydantic import Field
 
 from apps.access import reading
+from apps.accounts import notices
 from apps.accounts.models import SecondFactor, User
+from apps.accounts.second_factor_policy import admin_second_factor_due, session_setup_only
 from apps.common.schemas import InputSchema
 from apps.workspaces.schemas import WorkspaceOut
 
@@ -27,6 +31,18 @@ class UserOut(Schema):
     # caller's language. Letters are kept either way.
     reading_available: bool = True
     reading_unavailable_reason: str = ""
+    # A server admin without two-step verification, while its grace period runs: the end
+    # of it (ISO 8601), for the banner. None otherwise.
+    second_factor_due: str | None = None
+    # This web session may only set up two-step verification (a server admin without it,
+    # during the grace period); every other operation answers 403
+    # second_factor_setup_required.
+    second_factor_setup_only: bool = False
+    # For seven days after two-step verification was set up on this account (a server
+    # admin's): the notice's sentence, also for the account's paired phones, which cannot
+    # read notices. Null otherwise.
+    security_alert: str | None = None
+
     # The heads-up before a deadline (spec "From letter to done" S 5.1): how many days ahead,
     # longest first. A new server always sends `has_alert_setting` true, so an empty list then
     # means "no heads-ups"; a client that sees it false or absent (an older server) keeps its
@@ -34,17 +50,49 @@ class UserOut(Schema):
     alert_days: list[int] = Field(default_factory=list)
     has_alert_setting: bool = False
 
+    # A response schema that holds a `UserOut` (`PairOut`, `SetupOut`, ...) validates the
+    # made `UserOut` again, resolvers included: then `obj` is that `UserOut`, not the
+    # account, and the value it already has is kept (it lacks `is_active` and the rest;
+    # re-review 2 R2-M3 of PR #145).
     @staticmethod
-    def resolve_alert_days(obj: User) -> list[int]:
+    def resolve_alert_days(obj: "User | UserOut") -> list[int]:
+        if isinstance(obj, UserOut):
+            return obj.alert_days
         return sorted(obj.alert_days, reverse=True)
 
     @staticmethod
-    def resolve_has_alert_setting(obj: User) -> bool:
+    def resolve_has_alert_setting(obj: "User | UserOut") -> bool:
         return True
 
     @staticmethod
-    def resolve_has_second_factor(obj: User) -> bool:
+    def resolve_security_alert(obj: "User | UserOut") -> str | None:
+        if isinstance(obj, UserOut):
+            return obj.security_alert
+        return notices.security_alert(obj.id)
+
+    @staticmethod
+    def resolve_has_second_factor(obj: "User | UserOut") -> bool:
+        if isinstance(obj, UserOut):
+            return obj.has_second_factor
         return SecondFactor.objects.filter(user_id=obj.id, confirmed_at__isnull=False).exists()
+
+    @staticmethod
+    def resolve_second_factor_due(obj: "User | UserOut") -> str | None:
+        if isinstance(obj, UserOut):
+            return obj.second_factor_due
+        due = admin_second_factor_due(obj, now=timezone.now())
+        return due.isoformat() if due is not None else None
+
+    @staticmethod
+    def resolve_second_factor_setup_only(
+        obj: "User | UserOut", context: dict[str, object] | None
+    ) -> bool:
+        if isinstance(obj, UserOut):
+            return obj.second_factor_setup_only
+        request = (context or {}).get("request")
+        if not isinstance(request, HttpRequest) or not request.user.is_authenticated:
+            return False
+        return session_setup_only(obj, session_key=request.session.session_key)
 
     @staticmethod
     def resolve_reading_available(obj: User) -> bool:
@@ -228,6 +276,8 @@ class ClearSecondFactorIn(InputSchema):
 
 class ClearSecondFactorOut(Schema):
     devices_revoked: int = 0
+    # A server admin's password stops with the factor: make a reset link next.
+    new_password_needed: bool = False
 
 
 class ReplaceSecondFactorIn(InputSchema):

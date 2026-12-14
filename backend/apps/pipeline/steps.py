@@ -7,10 +7,11 @@ retried after a failure, and a document that is no longer `processing` is left a
 import logging
 import time
 from collections.abc import Callable, Sequence
-from datetime import date
+from datetime import date, datetime, timedelta
 from uuid import UUID
 
 from django.db import transaction
+from django.db.models import Max
 from django.utils import timezone
 from pydantic import ValidationError
 
@@ -21,6 +22,7 @@ from apps.documents.models import LIVE, Document, DocumentSuggestion, Extraction
 from apps.labels.models import Label
 from apps.people.matching import PRESELECT_FROM, PersonNames, match_addressees
 from apps.people.models import Person
+from apps.pipeline import plain_reading
 from apps.pipeline.autopilot import apply_open_proposals, decide_confirmation
 from apps.pipeline.choices import ExtractionRequest, aliased
 from apps.pipeline.errors import PermanentError
@@ -37,11 +39,16 @@ from apps.pipeline.validation import (
 )
 from apps.rules import triggers
 from apps.workspaces.context import SYSTEM, workspace_context
-from apps.workspaces.models import Workspace
+from apps.workspaces.models import Membership, Workspace
 
 logger = logging.getLogger(__name__)
 
 ProviderFactory = Callable[[UUID], LLMProvider | None]
+
+# At most this many confirmed senders are read for plain reading, the most recent first,
+# from letters confirmed in the last this many years.
+KNOWN_SENDERS_MAX = 2000
+KNOWN_SENDERS_YEARS = 2
 
 
 def run_pipeline(
@@ -57,6 +64,7 @@ def run_pipeline(
     open while the AI call runs.
     """
     started = time.monotonic()
+    day = today()
     with workspace_context(workspace_id, actor=SYSTEM):
         document = _lock_processing(document_id)
         if document is None:
@@ -72,24 +80,37 @@ def run_pipeline(
         provider = provider_factory(workspace_id)
         persons = active_persons()
         request = None
+        own_names: list[str] = []
         if provider is not None:
             request = ExtractionRequest(
                 text,
                 *aliased(_as_choices(persons), _labels()),
                 summary_language=_summary_language(workspace_id),
             )
+        else:
+            own_names = [name for person in persons for name in person.names]
+            own_names.append(_workspace_name(workspace_id))
+        scanner_id = document.scanned_by_id
+
+    known: list[str] = []
+    if provider is None and scanner_id is not None:
+        # As the member who scanned the letter: only senders of letters they may see, so
+        # an upload cannot ask whether a letter hidden from its uploader exists.
+        with workspace_context(workspace_id, actor=scanner_id):
+            known = known_senders(workspace_id, scanner_id, today=day)
 
     values: list[ValidatedValue] = []
     choices: list[ValidatedChoice] = []
     new_names: list[ValidatedNewName] = []
     payload: ExtractionPayload | None = None
     dropped = 0
-    day = today()
     if provider is not None and request is not None:
         payload = extract(provider, request)
         values = validate(payload, text, today=day)
         choices, dropped = validate_choices(payload, text, request)
         new_names = validate_new_names(payload, text)
+    elif provider is None:
+        values = read_plainly(text, known, own_names, today=day)
 
     with workspace_context(workspace_id, actor=SYSTEM):
         document = _lock_processing(document_id)
@@ -97,7 +118,10 @@ def run_pipeline(
             # Confirmed, failed or deleted while the AI was reading: leave it.
             logger.info("Document %s changed during processing; result dropped", document_id)
             return
-        store_proposals(document, values, provider)
+        if provider is not None:
+            store_proposals(document, values, provider.name, provider.model)
+        else:
+            store_proposals(document, values, plain_reading.PROVIDER, "")
         # Before the autopilot: an open duplicate pair (or a check that failed) stops the
         # AI's confirm, so a letter scanned twice never gets its tasks twice.
         detected = _detect_guarded(document)
@@ -263,6 +287,10 @@ def _summary_language(workspace_id: UUID) -> str:
     return str(Workspace.objects.values_list("summary_language", flat=True).get(id=workspace_id))
 
 
+def _workspace_name(workspace_id: UUID) -> str:
+    return str(Workspace.objects.values_list("name", flat=True).get(id=workspace_id))
+
+
 def _labels() -> list[tuple[UUID, str]]:
     return list(Label.objects.values_list("id", "name"))
 
@@ -298,10 +326,65 @@ def extract(provider: LLMProvider, request: ExtractionRequest) -> ExtractionPayl
     raise PermanentError("ai_invalid_output") from None
 
 
+def known_senders(workspace_id: UUID, user_id: UUID, *, today: date) -> list[str]:
+    """The senders of confirmed letters the member `user_id` may see (through
+    `visibility.visible_documents`), confirmed in the last `KNOWN_SENDERS_YEARS` years, the
+    most recently confirmed first (at most `KNOWN_SENDERS_MAX`). Runs as that member.
+    A private letter's sender never counts, also not one the member reads: proposing it
+    on a letter others read would tell that somebody got post from that sender. None for
+    somebody who is no (active) member any more."""
+    membership = Membership.objects.filter(
+        workspace_id=workspace_id, user_id=user_id, user__is_active=True
+    ).first()
+    if membership is None:
+        return []
+    since = timezone.make_aware(
+        datetime.combine(today - timedelta(days=365 * KNOWN_SENDERS_YEARS), datetime.min.time())
+    )
+    rows = (
+        visibility.visible_documents(membership)
+        .filter(
+            kind=Document.Kind.LETTER,
+            visibility=Document.Visibility.WORKSPACE,
+            confirmed_at__gte=since,
+        )
+        .exclude(sender="")
+        .values("sender")
+        .annotate(last=Max("confirmed_at"))
+        .order_by("-last", "sender")[:KNOWN_SENDERS_MAX]
+    )
+    return [str(row["sender"]) for row in rows]
+
+
+def read_plainly(
+    text: str, known: Sequence[str], own_names: Sequence[str], *, today: date
+) -> list[ValidatedValue]:
+    """The proposals of plain reading (no AI): a known sender in the letterhead (never one
+    of `own_names`: the workspace's and its persons' names) and the letter's date, each
+    with the modest `plain_reading.CONFIDENCE`."""
+    values: list[ValidatedValue] = []
+    found_sender = plain_reading.sender(text, known, exclude=own_names)
+    if found_sender is not None:
+        values.append(
+            ValidatedValue(
+                "sender", 0, found_sender.value, found_sender.quote, plain_reading.CONFIDENCE
+            )
+        )
+    found_date = plain_reading.letter_date(text, today=today)
+    if found_date is not None:
+        values.append(
+            ValidatedValue(
+                "letter_date", 0, found_date.value, found_date.quote, plain_reading.CONFIDENCE
+            )
+        )
+    return values
+
+
 def store_proposals(
-    document: Document, values: list[ValidatedValue], provider: LLMProvider | None
+    document: Document, values: list[ValidatedValue], provider: str, model: str
 ) -> None:
-    """Replace the document's proposals."""
+    """Replace the document's proposals; `provider` and `model` say who read them (the AI
+    service, or `plain_reading.PROVIDER` with no model)."""
     document.extractions.all().delete()
     for value in values:
         Extraction.objects.create(
@@ -312,8 +395,8 @@ def store_proposals(
             value=mask_bsns(value.value),
             quote=mask_bsns(value.quote),
             confidence=value.confidence,
-            provider=provider.name if provider is not None else "",
-            model=provider.model if provider is not None else "",
+            provider=provider,
+            model=model,
         )
 
 

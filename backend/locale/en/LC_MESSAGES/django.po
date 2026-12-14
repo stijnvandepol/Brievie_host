@@ -10,6 +10,10 @@ msgid "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis o
 msgstr "Only the Brievie app works at this address. Use the web interface at home or through a VPN."
 
 #: apps/access/middleware.py
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true in the compose file, but only if no port on this machine is forwarded from the internet."
+
+#: apps/access/middleware.py
 msgid "Alleen de app"
 msgstr "Only the app"
 
@@ -28,6 +32,10 @@ msgstr "There must always be at least one server admin. That is why this account
 #: apps/accounts/api.py
 msgid "Vul de code uit de app in, of een herstelcode."
 msgstr "Enter the code from the app, or a recovery code."
+
+#: apps/accounts/auth.py apps/accounts/second_factor_policy.py
+msgid "Zet eerst tweestapsverificatie aan. Als serverbeheerder heb je dat nodig."
+msgstr "Switch on two-step verification first. As a server admin, you need it."
 
 #: apps/accounts/auth.py
 msgid "Je sessie is niet meer geldig voor deze pagina. Ververs de pagina en probeer het opnieuw."
@@ -57,6 +65,11 @@ msgstr "There is no account with this email address."
 #, python-format
 msgid "De tweestapsverificatie is gewist. Alle sessies van dit account zijn beëindigd; %(count)s apparaten zijn ontkoppeld."
 msgstr "Two-step verification is cleared. Every session of this account has ended; %(count)s devices are unpaired."
+
+#: apps/accounts/management/commands/clear_second_factor.py
+#, python-format
+msgid "Het wachtwoord van deze serverbeheerder werkt niet meer. Kies een nieuw wachtwoord met de opdracht reset_password --email %(email)s."
+msgstr "This server admin's password no longer works. Choose a new password with the command reset_password --email %(email)s."
 
 #: apps/accounts/management/commands/reset_password.py
 msgid "Nieuw wachtwoord: "
@@ -155,6 +168,14 @@ msgstr "Two-step verification required"
 #: apps/accounts/models.py apps/audit/codes.py
 msgid "Herstelcode gebruikt"
 msgstr "Recovery code used"
+
+#: apps/accounts/models.py
+msgid "Tweestapsverificatie ingesteld"
+msgstr "Two-step verification set up"
+
+#: apps/accounts/models.py
+msgid "Serverbeheerder stelde tweestapsverificatie in"
+msgstr "Server admin set up two-step verification"
 
 #: apps/accounts/models.py apps/audit/codes.py
 msgid "Serverbeheerder gemaakt"
@@ -259,6 +280,16 @@ msgstr "On %(date)s someone tried to sign in with your password but did not have
 #, python-format
 msgid "Zet tweestapsverificatie aan vóór %(until)s. Daarna kun je pas inloggen als je het hebt aangezet."
 msgstr "Switch on two-step verification before %(until)s. After that you can only sign in once you have switched it on."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? Laat je tweestapsverificatie dan meteen wissen, door een andere serverbeheerder of op de server, en kies een nieuw wachtwoord."
+msgstr "On %(date)s, two-step verification was set up for your account. Was this not you? Then have your two-step verification cleared straight away, by another server admin or on the server, and choose a new password."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat %(name)s dat zelf deed? Wis dan meteen de tweestapsverificatie van %(name)s en maak een herstellink, zodat %(name)s een nieuw wachtwoord kiest."
+msgstr "%(name)s set up two-step verification on %(date)s. Not sure %(name)s did this themselves? Then clear %(name)s's two-step verification straight away and make a reset link, so %(name)s chooses a new password."
 
 #: apps/accounts/notices.py
 #, python-format
@@ -453,6 +484,15 @@ msgstr "Start New phone again."
 msgid "Vul eerst je wachtwoord opnieuw in."
 msgstr "Enter your password again first."
 
+#: apps/accounts/second_factor_policy.py
+#, python-format
+msgid "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf %(when)s, na opnieuw inloggen met je code."
+msgstr "Your two-step verification is less than a day old. You can do this from %(when)s, after signing in again with your code."
+
+#: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/devices/services.py
+msgid "Log opnieuw in met je code om dit te doen."
+msgstr "Sign in again with your code to do this."
+
 #: apps/accounts/services.py
 msgid "Kies hoogstens vier momenten uit de lijst."
 msgstr "Choose at most four moments from the list."
@@ -509,10 +549,6 @@ msgstr "Unknown browser"
 #, python-format
 msgid "%(browser)s op %(system)s"
 msgstr "%(browser)s on %(system)s"
-
-#: apps/accounts/user_actions.py apps/backup/api.py apps/devices/services.py
-msgid "Log opnieuw in met je code om dit te doen."
-msgstr "Sign in again with your code to do this."
 
 #: apps/audit/api.py
 msgid "Deze gebeurtenis kennen we niet."

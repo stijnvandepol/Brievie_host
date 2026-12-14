@@ -263,7 +263,7 @@ Alles draait standaard op de server van de gebruiker.
 5. **Extractie** via een `LLMProvider`-interface die de OpenAI-compatibele API spreekt. Daardoor zijn Ollama, llama.cpp en EU-gehoste diensten onderling uitwisselbaar zonder extra code.
    - `local`: Ollama op de eigen server (klein model; werkt goed op een mini-pc met voldoende RAM, traag op een instap-NAS).
    - `external`: een EU-gehoste dienst zonder opslag of training, alleen de gemaskeerde tekst. Eerst met een eigen sleutel van de gebruiker, later via Brievie Connect AI.
-   - `off`: alleen OCR + regels, geen AI.
+   - `off`: alleen OCR + regels, geen AI. Wel eenvoudig lezen (zonder AI): een afzender die de werkruimte eerder bevestigde en in het briefhoofd staat, en de datum van de brief, als voorstel (DECISIONS 2026-12-13, plain reading).
    Temperatuur 0, strikt JSON-schema, uitvoer gevalideerd met Pydantic.
 6. **Validatie** (deterministisch): elke waarde moet letterlijk terug te vinden zijn in de tekst (anders zekerheid 0); datums plausibel; bedragen als decimaal; IBAN mod-97; btw-rekensom klopt (excl. + btw = incl.).
 7. **Nederlandse regels** (`rules/nl/*.yaml`, versie + tests + bronvermelding): afzenderherkenning, berekende termijnen (bijv. bezwaar 6 weken na dagtekening, Awb art. 6:7, status `berekend`). Geen regel live zonder menselijke controle.

@@ -189,7 +189,7 @@ export interface paths {
         put?: never;
         /**
          * Create Pairing Code
-         * @description Web session only. A bearer token (even a valid one) is not accepted here and answers 401 not_authenticated; a session without a valid CSRF token answers 403. A session that signed in more than 15 minutes ago answers 403 reauthentication_required: call reauthenticate first. The response carries the code once and is not stored (Cache-Control: no-store). server_link opens the app without the code: it pairs with a proof.
+         * @description Web session only. A bearer token (even a valid one) is not accepted here and answers 401 not_authenticated; a session without a valid CSRF token answers 403. A session that signed in more than 15 minutes ago answers 403 reauthentication_required: call reauthenticate first. The response carries the code once and is not stored (Cache-Control: no-store). server_link opens the app without the code: it pairs with a proof. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_too_new, second_factor_session_required); the session of the server's own setup, with the factor set up there within an hour and no other server admin, counts at once.
          */
         post: operations["createPairingCode"];
         delete?: never;
@@ -208,7 +208,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke Device */
+        /**
+         * Revoke Device
+         * @description Revoke one of your own devices. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_required, second_factor_too_new or second_factor_session_required), except a device token revoking its own device.
+         */
         delete: operations["revokeDevice"];
         options?: never;
         head?: never;
@@ -279,7 +282,10 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Me */
+        /**
+         * Get Me
+         * @description The signed-in account. A server admin needs two-step verification: without it, second_factor_due is the end of the grace period and second_factor_setup_only says that this session may only set it up (every other operation answers 403 second_factor_setup_required, except notices, language and signing out).
+         */
         get: operations["getMe"];
         put?: never;
         post?: never;
@@ -405,7 +411,7 @@ export interface paths {
         post?: never;
         /**
          * Remove My Second Factor
-         * @description Web session only: a bearer token answers 401 not_authenticated. Switch two-step verification off with the password and a code; every other session ends. 400 wrong_password (counted like a sign-in), 400 second_factor_invalid; 409 second_factor_required while a rule asks it.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Switch two-step verification off with the password and a code; every other session ends. 400 wrong_password (counted like a sign-in), 400 second_factor_invalid; 409 second_factor_required while a rule asks it (always for a server admin: removing the factor is refused until the account is no server admin).
          */
         delete: operations["removeMySecondFactor"];
         options?: never;
@@ -701,7 +707,7 @@ export interface paths {
         put?: never;
         /**
          * Create Recovery Sheet
-         * @description Web session only: a bearer token answers 401 not_authenticated; a session without a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet carries the master key: the session must have signed in or called reauthenticate within 15 minutes (403 reauthentication_required), and with two-step verification on it must have passed the code (403 second_factor_session_required). Answers the page as a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 recovery_sheet_not_here on a server that is not a compose install: there the sheet is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would be cached and logged on the way.
+         * @description Web session only: a bearer token answers 401 not_authenticated; a session without a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet carries the master key: the session must have signed in or called reauthenticate within 15 minutes (403 reauthentication_required). The caller needs two-step verification: without a confirmed factor 403 second_factor_required (checked first, nothing is made); a factor confirmed less than 24 hours ago (set up or moved to a new phone) answers 403 second_factor_too_new, whose message names from when; the session must have typed a code of that factor at sign-in or reauthenticate, not only when setting it up (403 second_factor_session_required). The session of the server's own setup, with the factor set up there within an hour and no other server admin, counts at once. Answers the page as a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 recovery_sheet_not_here on a server that is not a compose install: there the sheet is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would be cached and logged on the way.
          */
         post: operations["createRecoverySheet"];
         delete?: never;
@@ -763,7 +769,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke User Device
-         * @description Web session only: a bearer token answers 401 not_authenticated. Revokes the device; the member gets a notice. 404 device_not_found when the account has no such active device. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Revokes the device; the member gets a notice. 404 device_not_found when the account has no such active device. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
          */
         delete: operations["revokeUserDevice"];
         options?: never;
@@ -782,7 +788,7 @@ export interface paths {
         put?: never;
         /**
          * Create Password Reset
-         * @description Web session only: a bearer token answers 401 not_authenticated. A one-time link (24 hours) with which the member chooses a new password; the token is in its fragment and is shown only here. An earlier unused link stops working. A server admin may do this for anyone; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces; 409 account_inactive; 429 after 30 links in 10 minutes by the same caller.
+         * @description Web session only: a bearer token answers 401 not_authenticated. A one-time link (24 hours) with which the member chooses a new password; the token is in its fragment and is shown only here. An earlier unused link stops working. A server admin may do this for anyone; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). A server admin needs two-step verification for this: 403 second_factor_required without it, 403 second_factor_too_new while the factor is less than 24 hours old (the message names from when), 403 second_factor_session_required for a session that did not type its code at sign-in or reauthenticate. 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces; 409 account_inactive; 429 after 30 links in 10 minutes by the same caller.
          */
         post: operations["createPasswordReset"];
         delete?: never;
@@ -802,7 +808,7 @@ export interface paths {
         put?: never;
         /**
          * Clear User Second Factor
-         * @description Web session only: a bearer token answers 401 not_authenticated. Clear the two-step verification of somebody who lost their phone: every session of the account ends, its paired devices are unpaired unless revoke_devices is false, the member gets a notice. The caller's own password (400 wrong_password, counted like a sign-in); 403 second_factor_session_required when the caller has two-step verification but signed in without it; 404 second_factor_not_set when the account has none. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Clear the two-step verification of somebody who lost their phone: every session of the account ends, its paired devices are unpaired unless revoke_devices is false, the member gets a notice. The caller's own password (400 wrong_password, counted like a sign-in); 403 second_factor_required for a server admin without two-step verification, 403 second_factor_too_new while a server admin's factor is less than 24 hours old; 403 second_factor_session_required when the caller has two-step verification but signed in without it (for a server admin: did not type its code at sign-in or reauthenticate); 404 second_factor_not_set when the account has none. Clearing a server admin's factor starts that admin's 14 days to set a new one up. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
          */
         post: operations["clearUserSecondFactor"];
         delete?: never;
@@ -823,7 +829,7 @@ export interface paths {
         post?: never;
         /**
          * End User Sessions
-         * @description Web session only: a bearer token answers 401 not_authenticated. Ends every web session of the account; the member gets a notice. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Ends every web session of the account; the member gets a notice. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
          */
         delete: operations["endUserSessions"];
         options?: never;
@@ -1853,7 +1859,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Member
-         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. The member leaves the workspace; their person stays without the account link and their tasks here lose their assignee. With their last membership the account is switched off: its sessions end and its devices stop. 403 server_admin_only when that would switch off a server admin and the caller is none; 404 member_not_found; 409 last_admin for the only admin of the workspace, or the last server admin.
+         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. The member leaves the workspace; their person stays without the account link and their tasks here lose their assignee. With their last membership the account is switched off: its sessions end and its devices stop. 403 server_admin_only when that would switch off a server admin and the caller is none; 404 member_not_found; 409 last_admin for the only admin of the workspace, or the last server admin. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required.
          */
         delete: operations["removeMember"];
         options?: never;
@@ -1871,7 +1877,7 @@ export interface paths {
         get?: never;
         /**
          * Update Member Role
-         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. Give a member another role; the member sees it at their next request. 404 member_not_found for somebody who is no member of this workspace; 409 last_admin for demoting the only admin. A demoted admin's open invitations and reset links stop. When somebody gains sight by it (a new admin while admins read all post, a new fallback sorter): 409 confirmation_required without `confirmed`, 409 preview_outdated for an old preview's token (`previewVisibilityChange`). A viewer sorts no post.
+         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. Give a member another role; the member sees it at their next request. 404 member_not_found for somebody who is no member of this workspace; 409 last_admin for demoting the only admin. A demoted admin's open invitations and reset links stop. When somebody gains sight by it (a new admin while admins read all post, a new fallback sorter): 409 confirmation_required without `confirmed`, 409 preview_outdated for an old preview's token (`previewVisibilityChange`). A viewer sorts no post. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required.
          */
         put: operations["updateMemberRole"];
         post?: never;
@@ -3073,6 +3079,11 @@ export interface components {
              * @default 0
              */
             devices_revoked: number;
+            /**
+             * New Password Needed
+             * @default false
+             */
+            new_password_needed: boolean;
         };
         /**
          * ConfirmIn
@@ -3405,6 +3416,11 @@ export interface components {
              */
             proposed_document_type: string;
             /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
+            /**
              * Proposed Letter Date
              * Format: date
              */
@@ -3572,6 +3588,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -3807,6 +3828,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -4503,6 +4529,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -6172,6 +6203,11 @@ export interface components {
              */
             proposed_document_type: string;
             /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
+            /**
              * Proposed Letter Date
              * Format: date
              */
@@ -6369,6 +6405,15 @@ export interface components {
              * @default
              */
             reading_unavailable_reason: string;
+            /** Second Factor Due */
+            second_factor_due?: string | null;
+            /**
+             * Second Factor Setup Only
+             * @default false
+             */
+            second_factor_setup_only: boolean;
+            /** Security Alert */
+            security_alert?: string | null;
         };
         /** VisibilityIn */
         VisibilityIn: {

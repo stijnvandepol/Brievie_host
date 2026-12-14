@@ -785,9 +785,11 @@ def _incomplete() -> ApiError:
 
 
 def _member_step(
-    workspace: Workspace, change: MemberChange, actor: AuditActor
+    workspace: Workspace, change: MemberChange, actor: AuditActor, session_key: str | None
 ) -> tuple[Callable[[], object], bool]:
-    """The writer's own step for a planned member change, and whether it narrows."""
+    """The writer's own step for a planned member change, and whether it narrows. The
+    caller's `session_key` goes along, so a role change of another server admin is judged
+    in the preview as in the write (re-review 2 R2-I1 of PR #145)."""
     from apps.people import services as people
     from apps.workspaces import members
 
@@ -804,7 +806,11 @@ def _member_step(
         role = change.role
         return (
             lambda: members.change_role(
-                workspace=workspace, user_id=user_id, role=role, actor=actor
+                workspace=workspace,
+                user_id=user_id,
+                role=role,
+                actor=actor,
+                session_key=session_key,
             ),
             narrowing,
         )
@@ -961,7 +967,12 @@ def _preview_invitation(
 
 
 def preview_request(
-    *, workspace: Workspace, proposal: Proposal, member_change: MemberChange, actor: AuditActor
+    *,
+    workspace: Workspace,
+    proposal: Proposal,
+    member_change: MemberChange,
+    actor: AuditActor,
+    session_key: str | None = None,
 ) -> PreviewResult:
     """The preview of a settings change, or of a planned member change (the writer's own
     step, its refusals included). Admins only, by the endpoint."""
@@ -973,7 +984,7 @@ def preview_request(
         member_change = invitation_change(role=Membership.Role.ADMIN, person_id=None)
     if member_change.kind == "invite":
         return _preview_invitation(workspace, member_change, actor.user_id)
-    step, narrowing = _member_step(workspace, member_change, actor)
+    step, narrowing = _member_step(workspace, member_change, actor, session_key)
 
     def apply() -> None:
         step()

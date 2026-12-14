@@ -4951,6 +4951,371 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
 
+## 2026-12: backend audit fixes (robustness)
+
+- **Database time limits.** The app's connections (api, worker, keeper, intake: every process
+  that uses `DATABASES["default"]` as the app role) start with `lock_timeout=15s`,
+  `statement_timeout=120s` and `idle_in_transaction_session_timeout=15min` in libpq's
+  `options` (settings.py, next to `jit=off`). One stuck transaction or a long lock no longer
+  freezes every request that wants the same rows. The values are conservative: 120 s is
+  gunicorn's own `--timeout`, so a statement that runs longer was already lost for a request;
+  the jobs work in short transactions (read for: pipeline steps, intake `prepare`, exports per
+  letter, back-up bookkeeping, audit and session purges), and the idle limit measures each
+  pause between statements, not a whole transaction. The idle limit is generous on purpose: an
+  atomic request opens its transaction when authentication queries, before Ninja reads the body,
+  so a slow phone's upload (`createDocument`, up to the upload limit, streamed by Caddy) counts
+  as idle; 15 minutes still ends a transaction that hangs for good. Exempt: the owner role (`BRIEVIE_DB_ROLE=owner`: migrations in `init` and
+  `make migrate`) and `init`'s writable sessions (`BRIEVIE_INIT_WRITABLE`, the update's back-up
+  phase). Not affected: `pg_dump` and its counting transaction and the restore use connections
+  of their own (`apps.backup.database`, the back-up and superuser roles). The session-level
+  `backup_lock` lives on an idle connection that is not in a transaction, which the idle limit
+  never ends. `BRIEVIE_DB_LOCK_TIMEOUT`, `BRIEVIE_DB_STATEMENT_TIMEOUT` and
+  `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT` change them (a number with `ms`, `s` or `min`; `0` is
+  off; anything else refuses to start, because the value lands in `options`). They are not in
+  the process env lists (`deploy/brievie/env/*`, frozen by `test_one_env_lists_frozen.py`), so a
+  compose install runs the defaults; adding them there is a follow-up decision. A lock wait past
+  the limit answers 409 `try_again` like a deadlock (`is_try_again`); a statement past it is a
+  500 logged by type. Something that legitimately needs longer lifts the limit on its own
+  session or transaction (`SET LOCAL statement_timeout = 0`); the scale measurement's seeding
+  (`tests/perf/data.build`) does. `CONN_MAX_AGE` stays 0 (not part of this change).
+- **The browser upload holds no transaction during the PDF check.** `uploadDocumentFile` is out
+  of ATOMIC_REQUESTS (`mark_non_atomic` in `brievie/urls.py`, as health and external access).
+  The order stays as before: the rights first (`apps.intake.services.confirm_member`, a short
+  transaction: a non-member gets 404 and a viewer 403 before any 422, so nothing tells them
+  about the workspace or its limits), then the limits outside every transaction (a refused file
+  still counts), then the metadata; `add_file_from_browser` checks the file with no transaction
+  open and stores the letter in one transaction that reads the membership again. The sealed
+  write of the original stays inside the storing transaction: its path and AAD need the
+  document's id, a local write of at most the upload limit is short, and a file on disk without
+  its row would be an orphan for the back-up sweep; the rollback still removes it by hand.
+- **An unexpected error is logged by type, place and reference, never its message.** The line
+  names the type (and the cause's type), the innermost frames as file, line and function, and
+  a random reference that the 500 answer also carries in `X-Brievie-Error-Ref`. No `exc_info`:
+  a message may quote a letter, and psycopg's DETAIL the values of a row. The rollback of the
+  request transaction is skipped for a view outside ATOMIC_REQUESTS (Django refuses it there).
+  The session middleware's failed "last used" write is logged the same way.
+- **AI calls have a total deadline** on top of httpx's per-operation timeouts: 120 s for the
+  OpenAI-compatible API (2 x the 60 s read timeout), 240 s for Claude (2 x 120 s). It is set
+  with the clients' event hooks, so the SDK's own client keeps its proxies and socket options;
+  once the headers are in, a call ends at most one read timeout past the deadline. The header
+  phase itself is bounded per read, not in total (the hooks run when the headers are complete):
+  a server that drips header bytes is not cut at the deadline. `apps.pipeline.providers` imports
+  `httpx2` (the HTTP library of the `anthropic` SDK, already installed with it) for the hook's
+  types: no new package.
+- **The nightly back-up runs at `BRIEVIE_BACKUP_HOUR` in server time (TIME_ZONE).**
+  Procrastinate reads a cron in UTC, so the job ticks at half past every hour and acts only in
+  the chosen local hour (`apps.backup.jobs.is_backup_hour`, pure). When summer time skips the
+  hour, the first tick after the gap counts; when winter time repeats it, the 20-hour rule keeps
+  it to one back-up. A tick that runs late (keeper busy or stopped; its queueing lock keeps the
+  later ticks out meanwhile) counts every hour it waited through (`backup_due`), so a late
+  keeper still makes the night's back-up, as the single nightly tick did.
+## 2026-12: The private route only from home and VPN source addresses (security audit, finding 1)
+
+- **Private is decided by the source address, not by the absence of proxy headers.** Before,
+  `@direct` in `deploy/Caddyfile` was every source that is not a trusted proxy, so a router
+  port-forward, a VPS or a NAS in a DMZ put internet visitors on the private route (password-only
+  web sign-in, pairing). Now `@outside` (every source that is not a trusted proxy) sets the
+  public route first, with via `outside`, and `@direct` sets private only for a source in
+  `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10` that is not a
+  trusted proxy. The later public matches (`@local`, a proxy's headers, the public name, a
+  trusted proxy, Cloudflare's headers) win over both as before.
+- **Tailscale's IPv4 range only for the VPN name** (security review of PR #142). `100.64.0.0/10`
+  is also the CGNAT range of ISPs. `@vpn` makes it private only for a request whose Host is
+  `BRIEVIE_VPN_HOSTNAME` (entry derives `BRIEVIE_VPN_HOST_MATCH`, a name that resolves nowhere
+  while unset or empty, as for the public name), from a source that is not a trusted proxy.
+  Django does the same (`VPN_NETWORKS`, `settings.BRIEVIE_VPN_HOSTNAME`). The existing setting
+  is the switch, so no new variable; SELFHOST already told Tailscale users to set it, and the
+  CHANGELOG says so before the update. Tailscale's IPv6 range is in `fc00::/7`.
+- **The ranges are written out, not Caddy's `private_ranges`.** That shorthand holds loopback and
+  lacks link-local; its meaning is Caddy's to change. Loopback is not home: a process on the
+  server's side is public (`@local`, review of PR #74).
+- **Django checks the peer again** (`apps.access.route.HOME_NETWORKS`, `from_home_network`):
+  `private` from a peer outside the same lists, or without a peer, is public. Explicit networks,
+  never `ipaddress.is_private` (it counts documentation ranges such as `203.0.113.0/24` as
+  private). `tests/test_deploy_caddyfile.py` keeps the lists equal, and `routes-check.sh caddy`
+  asserts them in Caddy's own adapted config.
+- **Not done: a configurable home range (`BRIEVIE_HOME_NETWORKS`).** It would have to reach
+  Caddy through `deploy/brievie/env/caddy` and the compose file, and Django through
+  `settings.py`, with a check that refuses wide ranges (as E003 does for
+  `BRIEVIE_TRUSTED_PROXIES`). A home network or VPN on public addresses (a public IPv6 prefix)
+  gets the public route, which fails closed. Open for the owner.
+- **Docker's own gateway is not home unless the owner says so** (owner decision, option (a) of the
+  review of PR #142): `BRIEVIE_TRUST_DOCKER_GATEWAY`, default `false`, an api setting
+  (`env/api`), written up in `.env.example`, SELFHOST and CHANGELOG. The compose file
+  (`deploy/brievie/docker-compose.yml`) has no line for it, on purpose (SELFHOST shows it byte
+  for byte): the owner adds `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` by hand. Where Docker hides
+  the visitor (Docker Desktop, rootless Docker, the userland proxy for a connection from the host
+  itself, IPv6 to an IPv4-only network) every visitor shows the gateway of the container's
+  network, an address on the home list, so a visitor from a forwarded port would be home.
+  - `entry` reads the gateways once from `/proc/net/route` and `/proc/net/ipv6_route` (the
+    default gateway, the next hop of every route, and the first address of every network the
+    container is on, any range) and writes the same list as `BRIEVIE_DOCKER_GATEWAYS` for Caddy
+    and the api (`apps.access.gateways`, pure). Caddy leaves it out of `@direct` and `@vpn` in the
+    same `not remote_ip` as the trusted proxies (so the gateway falls to `@outside`: public); the
+    api rechecks the peer against the same list (`route.is_public_route`). Both ways, only the
+    gateway is excluded, never the rest of the home list.
+  - Trusted (`true`): `entry` writes a range that matches no home address (`127.0.0.1/32`) for
+    Caddy and an empty list for the api; the gateway is home exactly as before.
+  - Fail closed: if the route table cannot be read, the list is every address (`0.0.0.0/0 ::/0`),
+    so nothing is home, with one log line (an errno name, no address), until `/proc/net` can be
+    read or the owner trusts the gateway. That list is never called "the gateway" (the warning
+    below needs a real gateway).
+  - Default is a behaviour change for Docker Desktop and rootless Docker (CHANGELOG): pairing at
+    home needs the switch. On Linux Docker (a NAS, a server) a forwarded IPv4 port keeps the
+    visitor's address and nothing changes.
+  - Hidden-visitor ranges (review of the first change): a hidden visitor can also show an address
+    that is no gateway of the container's own networks, so `entry` adds two default ranges to
+    the same list (Caddy and the api, `gateways.HIDDEN_VISITOR_RANGES`): `192.168.65.0/24`, the
+    network of Docker Desktop's VM (its gateway is `192.168.65.1`), and `10.0.2.0/24`, the
+    default network of slirp4netns, which rootless Docker uses (its gateway is `10.0.2.2`). Both
+    are the defaults documented by Docker Desktop and by the slirp4netns README; they were
+    not measured on a machine here (no Docker Desktop or rootless host). rootlesskit's other
+    port driver and pasta take the container's own gateway or the host address and need no entry.
+    A home LAN that really uses one of these ranges must set the switch. Not a guarantee: another
+    hidden address is still home; the switch is the owner's statement either way.
+  - The status page cannot be opened in exactly the case it warns about (the web is closed on
+    the public route), so `docker_gateway_only` is also a log line at WARNING, at most once an
+    hour per process, when a request from the gateway is seen with the switch off. It names the
+    switch and the condition "only if no port on this machine is forwarded from the internet",
+    and holds no address. While the switch is on nothing is noted.
+  - Warning: `docker_gateway_only` (level warning, the page "Van buiten bereikbaar") while the
+    switch is off, a request came from a gateway, and no request came from any other real
+    address (`observed` kinds `docker_gateway_peer` and `other_peer`; a kind and a time, no
+    address, in the same cache as the other kinds, seven days). Because the web is closed on the
+    public route, the 403 page the gateway's visitor gets (HTML only, never the JSON) also names
+    the switch. Nothing new is logged.
+  - CI: the runner reaches `https://localhost` through the gateway, so the override's default,
+    the file the move jobs derive and the one-stack job trust it; one one-stack step turns it off
+    and asserts the public route (`routes-check.sh gateway`: Caddy and the api hold the same list,
+    pairing answers `pair_at_home`). No sibling container.
+  - Not done: a configurable `BRIEVIE_HOME_NETWORKS`, and a status line for the fail-closed case
+    (the one log line says it).
+- **No settings-page warning yet** for an `outside` request (the audit's suggestion): it needs a
+  sentence in `web/`. A follow-up.
+## 2026-12: quality gates (audit fix batch C)
+
+- **Coverage floors.** Backend `fail_under = 90` (CI measured 93%) in `[tool.coverage.report]`,
+  checked by `coverage report` in the `backend` job on the combined data; the shards run with
+  `--cov-fail-under=0` (a shard sees a sixth of the code). Web `thresholds` in
+  `vite.config.ts`: lines 90, statements 87, functions 90, branches 82 (measured 93.6, 90.7,
+  93.4, 85.3). The floors sit a few points below the measurement and only go up.
+- **Complexity gate: ruff `C901`, `max-complexity = 15`.** No new dependency (ruff is already the
+  linter). The functions over 15 today (`external_access_status`, `update_details`, `_start`,
+  `_run`, `build_steps`, `_record`, `link_member`, `_validate_condition`) keep a per-file ignore
+  for their file; the line goes when the function is split. Tests are exempt.
+- **Authorization matrix** (`tests/test_auth_matrix.py`): every operation of the OpenAPI schema
+  answers 401 without credentials unless it is on the reviewed list of anonymous operations, and
+  a device token gets 401 on every session-only operation. A new anonymous operation means a
+  change to that list, in review.
+- **A session that ends mid-use** (`web/src/api/session-expiry.ts`): a query or mutation that
+  answers `not_authenticated` sends the browser to `/login?redirect=<path and query>`; the login
+  screen follows `redirect` after sign-in, also after the second step, only when `safeRedirect`
+  (`web/src/safe-redirect.ts`) accepts it: one leading `/`, no `//`, no `\`, no control characters,
+  no scheme; anything else is the start page (no open redirect).
+### Post-claim: a fresh install killed before the claim
+
+- **A cluster the start step made is claimed at once, a found one after the gate.** `StartStepDatabase.start`
+  writes the claim line right after `initdb` (then the marker). Before, a `kill -9` or power cut
+  between `initdb` and `claim_step` left a cluster whose early or empty `postmaster.pid` was judged
+  another server's (`judge_pid_file` trusts that file only on a claimed cluster), so the install
+  stayed refused (`old_database_running`). A fresh cluster has no old container to stop and no
+  gate to wait for; a cluster found on the volume (0.6.0, before the marker) keeps the order of
+  S 6.3 (gate, back-up, ownership, claim). Brievie's own server reads its own `config_file`, so
+  the line changes nothing for it. A claim that cannot be written is `failed:database` (no new
+  sentence); every refusal of `judge_volume` is unchanged. No CI leg added: the existing
+  `one-shutdown` kill legs do not cover a kill before the claim, and a new one would need a
+  hook inside `initdb`.
+
+## 2026-12: Caddy rebuilt with klauspost/compress 1.20.2
+
+- The released Caddy 2.11.9 binary bundles `klauspost/compress` 1.20.1: Trivy reports
+  CVE-2026-116591 (HIGH, fixed in 1.20.2) and the CI `image` job fails. Caddy's `master`
+  has 1.20.3 but no release carries it yet (latest is 2.11.9, checked 2026-12-11).
+- The brievie image builds Caddy in a stage on `caddy:2.11.9-builder` (pinned by digest) with
+  `xcaddy build v2.11.9 --replace github.com/klauspost/compress=...@v1.20.2`. No new
+  dependency: the same module at a fixed patch version; xcaddy ships in the pinned builder
+  image. The build needs the Go module proxy; go.sum of Caddy still verifies every other module.
+- No Trivy ignore. Remove the stage and copy from a digest-pinned `caddy` image again once a
+  release has `klauspost/compress` >= 1.20.2.
+
+## 2026-12-13: Plain reading without AI (sender and letter date)
+
+- **Why.** With AI `off` (or no provider) the pipeline stored no proposals at all, so every
+  letter to check read "Binnengekomen om ..." in the iOS list and the review's letter date
+  started as today. `apps.pipeline.plain_reading` (pure, like `apps.rules.engine`) now reads
+  the sender and the letter date from the text, and `run_pipeline` stores them as ordinary
+  `Extraction` rows (provider `plain`, a stable value, no model). The list's
+  `proposed_sender` and `proposed_letter_date` and the review's proposals already read those
+  rows whatever the provider. With a provider nothing changes.
+- **Never "AI".** The summary has `proposed_from_text` (additive, default false): true when
+  the proposals it shows all come from plain reading. The web detail then heads them
+  "Gevonden in de tekst" / "Found in the text", not "Wat de AI las"; iOS can do the same
+  (or read `ProposalOut.provider == "plain"`).
+- **Only known senders, and only ones the scanner may see.** A sender is proposed only when
+  a sender confirmed before has its words, whole and ignoring case and accents, in the new
+  letter's letterhead (`rules.engine.letterhead`). The known senders are read **as the member
+  who scanned the letter**, through `visibility.visible_documents`: confirmed in the last two
+  years, live, and not private (also not a private letter that member reads). So an upload
+  cannot ask whether a letter hidden from its uploader exists (a yes/no oracle over other
+  members' post), and a private letter's sender never shows on a letter others read. A letter
+  without a scanner (scan folder) gets no sender proposal. Guessing a name from an unknown
+  first line would propose an address, a department or a slogan as often as a sender;
+  learning new senders is left for later.
+- **One sender or none.** Only when exactly one known sender matches, or the longest match
+  holds every other one as whole words ("Belastingdienst" in "Belastingdienst Toeslagen").
+  Two unrelated matches give none: the letterhead holds the reader's address block. A known
+  sender that is, or is part of, the workspace's name or a person's name or variant never
+  counts. A sender of at most three characters ("ING", "KPN", "NS") counts only written
+  exactly so, as a whole word, in the first three lines, on a line that is not the address
+  block (no "T.a.v."/"Dhr."/... opening, no postcode); "ing." (the title) is no ING.
+- **The letter date blocks rather than guesses.** A labelled date ("Datum", "Dagtekening")
+  in the first 3000 characters, on its line or with the label alone on the line above
+  (column layouts); else the first date in the letterhead, also after a place of one or two
+  capitalised words ("Amsterdam, ..."); else, anywhere in the first 3000 characters, a place
+  and a date that make up their whole line ("Teststad, 11 december 2026" below the address
+  block, after the first blank line, where Dutch letters often put it; not in running text).
+  An unlabelled date with a word before it on its line
+  or on the line above that points elsewhere is passed over: betalen, uiterlijk, uiterste,
+  vóór/voor, uw brief, brief van, d.d., ontvangen, ingang, afspraak, periode, t/m, tot,
+  vanaf, sinds, per, op, geldig, termijn, nummer/nr/kenmerk, a weekday, a compound ending in
+  -datum/-nummer/-kenmerk (Vervaldatum, Uiterste betaaldatum, Factuurnummer), or a range
+  dash. So are a date after today, older than two years, and a two-digit year ("03-12-26":
+  no century is guessed). Linear-time regexes in bounded windows (40 characters before, 25
+  after).
+- **Never automatic.** The confidence is 0.500: above 0, so the list and the review show it,
+  and below `AUTO_APPLY_FROM` and `PRESELECT_FROM`. The autopilot stays off without a
+  provider, as before. Rules never see a plain sender (`rules.facts` skips provider `plain`):
+  a rule's sender condition and every automatic rule action see only a confirmed sender or
+  the letterhead words, exactly as before. `mark_failed` still stores no proposals (a
+  follow-up: without a provider a failure comes from a non-AI step).
+
+## 2026-12: a server admin needs a second factor (security audit finding 2)
+
+- **Always, not a setting.** `BRIEVIE_ADMINS_NEED_SECOND_FACTOR` is a constant in
+  `settings.py` that nothing in the environment reads (as `BRIEVIE_SECOND_FACTOR_AVAILABLE`):
+  `BRIEVIE_REQUIRE_SECOND_FACTOR=none` no longer exempts server admins. The test suite switches
+  it off for the tests written before the rule (`tests/conftest.py`); the rule's own tests
+  (`tests/test_accounts_admin_second_factor.py`) and `test_backup_sheet_api.py` switch it on or
+  do not depend on it. A test-only switch was chosen over giving every test admin a factor:
+  about 70 tests sign admins in by password, and the rule's behaviour is covered in one place.
+- **Grace from the later of two moments, 14 days.** `AdminFactorRuleStart` (one row, written by
+  migration 0019, as `TokenExpiryStart`) and `User.server_admin_since` (set on the grant by
+  `account_state._set_flag`, at setup, and again when another admin clears the factor). Not
+  `second_factor_required_since`: that one is never cleared by design, and the owner wants a
+  restart when an admin clears an admin's factor. When `BRIEVIE_REQUIRE_SECOND_FACTOR` also asks,
+  the earlier end wins. Clearing on the command line (`clear_second_factor`) gives no new days:
+  the next sign-in sets the factor up (the locked-out admin's way back stays as it was).
+- **During the grace a session can only set the factor up.** `SessionAuth` refuses every
+  operation outside `SETUP_ONLY_OPERATIONS` with 403 `second_factor_setup_required` (never 401,
+  which the web reads as signed out) for a server admin without a confirmed factor whose session
+  passed no second step (an SSO session did). Notices, the language and signing out stay open.
+  Device tokens of the admin keep working until the grace ends (`must_set_up_first`), and a new
+  phone cannot be paired in the meantime.
+- **The first admin gets no grace**: `begin_sign_in` with `via=setup` answers the pending step
+  `setup`, which the setup page already showed.
+- **`createRecoverySheet`** answers 403 `second_factor_required` without a confirmed factor,
+  first and always (not behind the test switch), and refuses a session that did not pass the
+  code. `createPasswordReset` and `clearUserSecondFactor` refuse a server-admin actor without a
+  factor (`check_admin_power`, under the rule). Removing one's own last factor as a server admin
+  stays the existing 409 `second_factor_required` of `remove_factor`.
+- **No new audit code**: the grant (`server_admin_granted`) and the clear
+  (`second_factor_cleared`) already record what starts a grace; the reminder is the existing
+  notice `second_factor_required` with the day.
+- **The master key waits a day after a new factor (review C1 of PR #145).** With the password
+  alone somebody can set up a factor of their own during the grace or at the pending `setup`
+  step (trust on first use). So `createRecoverySheet`, `createPasswordReset` and
+  `clearUserSecondFactor` need, for a server admin (`check_admin_power`): a factor confirmed at
+  least `ADMIN_FACTOR_MIN_AGE` (24 hours) ago, else 403 `second_factor_too_new` naming from
+  when; and a session that typed a code of that factor after it was confirmed, at sign-in or
+  `reauthenticate` (`UserSession.code_passed_at`, migration 0020), else 403
+  `second_factor_session_required`. Confirming a set-up or a new phone marks the session as
+  passed for signing in but clears `code_passed_at` (`SecondFactorPassed.by_setup`,
+  `_keep_only_this_session`); a new phone starts the day again (`confirmed_at` moves). When a
+  server admin sets up or replaces a factor, the account gets `second_factor_set_up` and every
+  other active server admin `admin_second_factor_set_up` (two notices; the audit row
+  `second_factor_added` already exists, so no new audit code). The day is a constant, not a
+  setting; the CI stack moves the factor back in the database to reach the sheet. A day was
+  chosen over 72 hours: long enough for a notice to be seen on a working day, short enough not
+  to stand in the way of a first install (the sheet can wait a day; nothing else does).
+- **Device tokens keep member access during the grace (review I2, accepted by the owner).** The
+  setup-only gate is in `SessionAuth` only. A phone paired before the update, or before an admin
+  clear, keeps working for the 14 days, but every operation a device token can reach is a member
+  or workspace operation: every server-admin, people-admin and backup endpoint is
+  `auth=session_auth`, and a new phone cannot be paired (`createPairingCode` is blocked in a
+  setup-only session). After the grace `must_set_up_first` stops the token with 401
+  `second_factor_required` (tested in `test_accounts_admin_rule_in_production.py`). Blocking
+  phones during the grace as well would cut off the scanning of a household for no gain in
+  admin power.
+- **The production value is pinned (review I1).** A test reads `brievie.settings` itself (not
+  `django.conf.settings`, which the conftest switch changes) and asserts the rule is on with 14
+  days; a second set of tests runs everyday admin flows (members, invitations, AI settings, the
+  log, back-up status, pairing, a reset link) with the rule on and a settled factor.
+- **Round 2 (re-review of PR #145).** The day is a detection window, so it must not be
+  blinded:
+  - **The other admins cannot be locked out from a fresh factor (I-A).**
+    `second_factor_policy.check_power_over` puts the `check_admin_power` conditions on every
+    action against another active server admin: `endUserSessions`, `revokeUserDevice`,
+    `updateMemberRole` and `removeMember` (which switches the account off with the last
+    membership). Members and the actor's own account are not held up.
+  - **`createPairingCode` too (M-d).** A server admin's phone waits for the day and a session
+    that typed the code. So a new install pairs its first phone a day after the setup. That is
+    the price of not letting a password-only enrolment add a device.
+  - **The account's own notice stays (I-B).** `second_factor_set_up` cannot be dismissed for
+    `FACTOR_NOTICE_KEPT` (7 days), by anybody. `getMe` carries its sentence as
+    `security_alert` for 7 days. `getMe` is the one account read a device token has: device
+    tokens may not read notices, a choice made earlier and tested. So the owner's
+    already-paired phones can show it. The iOS app has to be changed to show the field; it
+    is not in this repository. There is no mail or other channel outside the server, so with
+    one server admin the defence stays "notice the sign-out and act on the server". SELFHOST
+    says so.
+  - **Clearing evicts (I-C).** `clear_factor` makes a server admin's password unusable,
+    whether another admin clears it (`clearUserSecondFactor` answers `new_password_needed`)
+    or the CLI does (`clear_second_factor` prints the `reset_password` line). Every session
+    already ended. So whoever had the old password cannot set up a factor again. The real
+    owner comes back through a reset link or `reset_password`. The notice texts say "clear the
+    factor and choose a new password".
+  - **No warning for the setup's own factor (M-a).** The self-notice is skipped only on the
+    server's own setup: the pending step `setup` with via `setup` (only `setupServer` makes
+    it), and no other active server admin. A first version keyed on an empty `last_login`
+    failed open for an admin who never signed in (made on the command line, password known);
+    that account is warned now, as everyone else.
+  - **The web asks for the password and code in place (M-b).** `ConfirmDialog` and the role
+    dialog show a password-and-code form on `second_factor_session_required`, then run the
+    action again (`components/code-again.tsx`).
+- **Round 3 (re-review 2 of PR #145).**
+  - **The preview judges as the change (R2-I1).** `previewVisibilityChange` passes the
+    session to `change_role`, so a role change of another server admin that needs
+    confirmation is judged in the preview by the same `check_power_over` as the write. The
+    preview no longer answers 403 for ever.
+  - **Own devices too (R2-I2).** `revokeDevice` puts the `check_admin_power` conditions on a
+    server admin, so a fresh session cannot unpair the owner's phones, the channel of
+    `security_alert`. A phone that signs itself off (its own token, its own device) is
+    exempt. Another phone is revoked from the web, by another admin, or on the server.
+  - **The server's own setup counts at once (R2-M6).** For `createPairingCode` and the
+    recovery sheet only, never for an action on another account, the session that
+    `setupServer` started passes without the day. All of these must hold:
+    - `created_via` `setup`, with the second step passed;
+    - the current factor was confirmed at that session's pending step, so before the session
+      started, and within an hour of the account being made;
+    - no other active server admin exists.
+
+    Only `setupServer` makes such a session, while no account exists and only with the setup
+    token from the server's volume. Whoever holds that token can print the sheet on the server
+    anyway. No count or age alone decides it, unlike the first M-a version, which failed open.
+  - **Workspace admins keep their rule (R2-M1).** `check_power_over` applies only to an actor
+    under the server-admin rule. A workspace admin who is no server admin acts on a server
+    admin's membership as before, and cannot switch an account off.
+  - **Clearing stops what the account handed out (R2-M4).** Clearing a server admin's factor
+    also revokes the open invitations (audit reason `second_factor_cleared`) and reset links
+    that account made since the factor was confirmed. An invitation already accepted stays.
+    The invitations are locked before the account's row, in the lock order of
+    `apps.workspaces.members` (re-review 3 I1). The account action takes them between the
+    memberships and the server admins, and the command takes them first.
+  - **`UserOut` validated again (R2-M3).** A response schema holding a made `UserOut` runs its
+    resolvers again with that `UserOut` as `obj`. The resolvers now keep the value it already
+    has.
+  - **Kept:** the 7-day undismissable notice (R2-M5), as it is.
+
 ## 2026-12: From letter to done
 
 Design: `docs/superpowers/specs/2026-12-09-termijnen-uitleg-betalen-design.md`; plan:

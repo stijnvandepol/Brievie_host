@@ -111,6 +111,10 @@ class DocumentSummaryOut(Schema):
     proposed_sender: str = ""
     proposed_document_type: str = ""
     proposed_letter_date: date | None = None
+    # The proposals above came from plain reading (AI off: Brievie read them from the text
+    # itself, `ProposalOut.provider` "plain"), not from an AI service. Say so ("Gevonden in
+    # de tekst"), never "AI". False when there is no proposal or any of them is the AI's.
+    proposed_from_text: bool = False
     # Open duplicate pairs with this letter that the caller sees in full (`listDuplicates`):
     # show a chip "Dubbel?". 0 for a viewer.
     open_duplicate_count: int = 0
@@ -205,6 +209,8 @@ class ProposalOut(Schema):
     # Between 0 and 1, as a decimal string.
     confidence: str
     needs_attention: bool
+    # Who read the value: the AI service's host name, or the stable value "plain" for plain
+    # reading without AI (Brievie read it from the text itself; `model` is then empty).
     provider: str
     model: str
 
