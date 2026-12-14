@@ -44,6 +44,12 @@ SHORT_SENDER_MAX = 3
 SHORT_SENDER_LINES = 3
 
 
+# The passes of `letter_date`, in order.
+_LABELLED = "labelled"
+_LETTERHEAD = "letterhead"
+_PLACE_LINE = "place_line"
+
+
 @dataclass(frozen=True)
 class Found:
     """What plain reading found: the value (an ISO date for a letter date) and the exact
@@ -130,21 +136,22 @@ _POSTCODE = re.compile(r"(?<!\d)\d{4}" + _SP + r"?[A-Z]{2}(?![A-Za-z])")
 def letter_date(text: str, *, today: date) -> Found | None:
     """The letter's own date: the first labelled date in its opening ("Datum" on the date's
     line or alone on the line above), else the first date in its letterhead (also after a
-    place: "Amsterdam, ..."). A date after `today`, older than `MAX_AGE_YEARS`, a two-digit
-    year, or an unlabelled date with a word before it that points elsewhere ("uiterlijk",
-    "vóór", "Uw brief van", "periode", "t/m", "Vervaldatum", "maandag", ...) is passed
-    over; when nothing else qualifies, None."""
+    place: "Amsterdam, ..."), else the first place-and-date line in its opening (the date's
+    whole line: "Teststad, 11 december 2026" below the address block). A date after
+    `today`, older than `MAX_AGE_YEARS`, a two-digit year, or an unlabelled date with a
+    word before it that points elsewhere ("uiterlijk", "voor", "Uw brief van",
+    "periode", "t/m", "Vervaldatum", "maandag", ...) is passed over; when nothing else
+    qualifies, None."""
     oldest = _years_before(today, MAX_AGE_YEARS)
     opening = text[:LABEL_WINDOW]
-    for match in _DATE.finditer(opening):
-        found = _judge(opening, match, oldest, today, letterhead_pass=False)
-        if found is not None:
-            return found
     head = letterhead(text)
-    for match in _DATE.finditer(head):
-        found = _judge(head, match, oldest, today, letterhead_pass=True)
-        if found is not None:
-            return found
+    # The letterhead is the start of the text, so its dates come before any place-and-date
+    # line further down: the passes keep the first qualifying date in the text.
+    for source, mode in ((opening, _LABELLED), (head, _LETTERHEAD), (opening, _PLACE_LINE)):
+        for match in _DATE.finditer(source):
+            found = _judge(source, match, oldest, today, mode=mode)
+            if found is not None:
+                return found
     return None
 
 
@@ -205,7 +212,7 @@ def _short_span(head: str, name: str) -> tuple[int, int] | None:
 
 
 def _judge(
-    text: str, match: re.Match[str], oldest: date, today: date, *, letterhead_pass: bool
+    text: str, match: re.Match[str], oldest: date, today: date, *, mode: str
 ) -> Found | None:
     value = _as_date(match)
     if value is None or not oldest <= value <= today:
@@ -218,8 +225,14 @@ def _judge(
     after = text[end : line_end if line_end != -1 else end + AFTER]
     if _BLOCK_AFTER.match(after) or _RANGE_BEFORE.search(before):
         return None
-    # The line above, when the date opens its line: a label alone there, or a blocking word.
-    above, above_whole = _line_above(text, line_start) if not before.strip(_BLANKS) else ("", False)
+    # The line above, when the date (or a place and the date) opens its line: a label
+    # alone there, or a blocking word ("Betaal uiterlijk:" above "Teststad, 30 november").
+    opens_line = not before.strip(_BLANKS) or (
+        window_start == line_start and _PLACE.match(before) is not None
+    )
+    above, above_whole = _line_above(text, line_start) if opens_line else ("", False)
+    if mode == _PLACE_LINE:
+        return _place_line(text, match, value, before, above, window_start, line_start)
     label = _LABEL.search(before)
     if label is not None:
         return Found(value.isoformat(), text[window_start + label.start("label") : end])
@@ -227,12 +240,36 @@ def _judge(
     if above_label is not None:
         quote_start = line_start - 1 - len(above) + above_label.start("label")
         return Found(value.isoformat(), text[quote_start:end])
-    if not letterhead_pass or _blocked(before) or _blocked(above):
+    if mode != _LETTERHEAD or _blocked(before) or _blocked(above):
         return None
     place = _PLACE.match(before) if window_start == line_start else None
     if place is not None and place["label"].rstrip(",").lower() not in _WEEKDAYS:
         return Found(value.isoformat(), text[window_start + place.start("label") : end])
     return Found(value.isoformat(), text[start:end])
+
+
+def _place_line(
+    text: str,
+    match: re.Match[str],
+    value: date,
+    before: str,
+    above: str,
+    window_start: int,
+    line_start: int,
+) -> Found | None:
+    """A place and a date that make up their whole line ("Teststad, 11 december 2026"),
+    anywhere in the opening: below the address block, where Dutch letters often put it."""
+    end = match.end()
+    line_end = text.find("\n", end, end + AFTER)
+    rest = text[end : line_end if line_end != -1 else end + AFTER]
+    if rest.strip(_BLANKS) or (line_end == -1 and end + AFTER < len(text)):
+        return None
+    if window_start != line_start or _blocked(before) or _blocked(above):
+        return None
+    place = _PLACE.match(before)
+    if place is None or place["label"].rstrip(",").lower() in _WEEKDAYS:
+        return None
+    return Found(value.isoformat(), text[window_start + place.start("label") : end])
 
 
 def _line_above(text: str, line_start: int) -> tuple[str, bool]:

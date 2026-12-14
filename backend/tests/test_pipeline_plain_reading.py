@@ -151,6 +151,61 @@ def test_a_letterhead_date_beats_a_date_in_the_running_text() -> None:
     assert read_date(text) == Found("2026-12-03", "3 december 2026")
 
 
+E2E_LETTER = """Loodgietersbedrijf De Pijp
+Pijpstraat 12, 1011 AB Teststad
+
+Aan: E2E Beheerder
+Teststraat 1, 1234 AB Teststad
+
+Teststad, 11 december 2026
+Betreft: Offerte badkamer
+
+Geachte heer,
+"""
+
+
+def test_a_place_and_date_below_the_address_block_is_read() -> None:
+    # From the simulator test: the date line comes after the first blank line.
+    assert read_date(E2E_LETTER) == Found("2026-12-11", "Teststad, 11 december 2026")
+
+
+@pytest.mark.parametrize("place", ["Den Haag", "'s-Hertogenbosch", "Amsterdam"])
+def test_a_place_and_date_on_its_own_line_counts_in_the_opening(place: str) -> None:
+    address = "Gemeente\nPostbus 1\n\nDe heer P. Jansen\nDorpsstraat 1\n\n"
+    text = f"{address}{place}, 3 dec. 2026  \nBetreft"
+
+    assert read_date(text) == Found("2026-12-03", f"{place}, 3 dec. 2026")
+
+
+@pytest.mark.parametrize(
+    "line",
+    [
+        "Wij wonen in Teststad, 11 december 2026 zagen wij een lek.",
+        "Teststad, 11 december 2026 zagen wij een lek.",  # more words after the date
+        "Teststad, 14 december 2026",  # after today
+        "Teststad, 11 december 2024",  # older than two years
+        "Teststad, 11-12-26",  # a two-digit year
+        "Maandag, 30 november 2026",  # a weekday is no place
+        "Uw brief van Teststad, 30 november 2026",
+    ],
+)
+def test_a_place_and_date_that_is_no_letter_date_is_refused(line: str) -> None:
+    assert read_date(f"Firma\nPostbus 1\n\nAan: Jan\n\n{line}\nBetreft: iets") is None
+
+
+def test_a_place_and_date_below_a_blocking_line_never_beats_a_labelled_date() -> None:
+    text = "Firma\n\nBetaal uiterlijk:\nTeststad, 30 november 2026\n\nDatum: 1 december 2026\n"
+
+    assert read_date(text) == Found("2026-12-01", "Datum: 1 december 2026")
+    assert read_date("Firma\n\nBetaal uiterlijk:\nTeststad, 30 november 2026\n") is None
+
+
+def test_a_letterhead_date_comes_before_a_place_and_date_further_down() -> None:
+    text = "Firma\n2 december 2026\n\nAan: Jan\n\nTeststad, 11 december 2026\n"
+
+    assert read_date(text) == Found("2026-12-02", "2 december 2026")
+
+
 def test_febr_and_a_no_break_space_are_read() -> None:
     nbsp = chr(0xA0)
     assert read_date("Gemeente\nDatum 3 febr. 2026") == Found("2026-02-03", "Datum 3 febr. 2026")
@@ -260,6 +315,8 @@ def test_a_short_sender_elsewhere_is_not_proposed(text: str) -> None:
         "3 dec 2026 t/m " * 40_000,
         "a" * 600_000,
         "Amsterdam" + " Amsterdam" * 60_000 + ", 3 december 2026",
+        "\n\nTeststad, 3 december 2026 " * 30_000,
+        "\nA" + ", 3 december 2026" * 40_000,
     ],
 )
 def test_a_long_hostile_text_is_read_quickly(hostile: str) -> None:

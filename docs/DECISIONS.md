@@ -4984,7 +4984,10 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
 - **The letter date blocks rather than guesses.** A labelled date ("Datum", "Dagtekening")
   in the first 3000 characters, on its line or with the label alone on the line above
   (column layouts); else the first date in the letterhead, also after a place of one or two
-  capitalised words ("Amsterdam, ..."). An unlabelled date with a word before it on its line
+  capitalised words ("Amsterdam, ..."); else, anywhere in the first 3000 characters, a place
+  and a date that make up their whole line ("Teststad, 11 december 2026" below the address
+  block, after the first blank line, where Dutch letters often put it; not in running text).
+  An unlabelled date with a word before it on its line
   or on the line above that points elsewhere is passed over: betalen, uiterlijk, uiterste,
   vóór/voor, uw brief, brief van, d.d., ontvangen, ingang, afspraak, periode, t/m, tot,
   vanaf, sinds, per, op, geldig, termijn, nummer/nr/kenmerk, a weekday, a compound ending in
