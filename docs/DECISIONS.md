@@ -4971,3 +4971,28 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   screen follows `redirect` after sign-in, also after the second step, only when `safeRedirect`
   (`web/src/safe-redirect.ts`) accepts it: one leading `/`, no `//`, no `\`, no control characters,
   no scheme; anything else is the start page (no open redirect).
+### Post-claim: a fresh install killed before the claim
+
+- **A cluster the start step made is claimed at once, a found one after the gate.** `StartStepDatabase.start`
+  writes the claim line right after `initdb` (then the marker). Before, a `kill -9` or power cut
+  between `initdb` and `claim_step` left a cluster whose early or empty `postmaster.pid` was judged
+  another server's (`judge_pid_file` trusts that file only on a claimed cluster), so the install
+  stayed refused (`old_database_running`). A fresh cluster has no old container to stop and no
+  gate to wait for; a cluster found on the volume (0.6.0, before the marker) keeps the order of
+  S 6.3 (gate, back-up, ownership, claim). Brievie's own server reads its own `config_file`, so
+  the line changes nothing for it. A claim that cannot be written is `failed:database` (no new
+  sentence); every refusal of `judge_volume` is unchanged. No CI leg added: the existing
+  `one-shutdown` kill legs do not cover a kill before the claim, and a new one would need a
+  hook inside `initdb`.
+
+## 2026-12: Caddy rebuilt with klauspost/compress 1.20.2
+
+- The released Caddy 2.11.9 binary bundles `klauspost/compress` 1.20.1: Trivy reports
+  CVE-2026-116591 (HIGH, fixed in 1.20.2) and the CI `image` job fails. Caddy's `master`
+  has 1.20.3 but no release carries it yet (latest is 2.11.9, checked 2026-12-11).
+- The brievie image builds Caddy in a stage on `caddy:2.11.9-builder` (pinned by digest) with
+  `xcaddy build v2.11.9 --replace github.com/klauspost/compress=...@v1.20.2`. No new
+  dependency: the same module at a fixed patch version; xcaddy ships in the pinned builder
+  image. The build needs the Go module proxy; go.sum of Caddy still verifies every other module.
+- No Trivy ignore. Remove the stage and copy from a digest-pinned `caddy` image again once a
+  release has `klauspost/compress` >= 1.20.2.
