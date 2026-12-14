@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.7.0] - 2026-12-14
+
+Brievie in één container: PostgreSQL zit nu in het Brievie-image, naast de rest. Je installeert
+met één bestand van 21 regels.
+
 ### Toegevoegd
 
 - **Afzender en datum zonder AI.** Staat AI uit, dan stelt Brievie toch de afzender en de
@@ -15,6 +20,29 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   brief zelf (geen betaaltermijn, geboortedatum of datum van je eigen brief). Bij twijfel
   stelt Brievie niets voor. De web-app noemt dit "Gevonden in de tekst". Je controleert ze
   zoals altijd; Brievie en je regels nemen er nooit zelf iets van over.
+
+- De gezondheidscontrole van de container kijkt nu ook of Caddy antwoordt op zijn eigen
+  https-poort en of de worker de laatste vijf minuten een hartslag heeft geschreven.
+- Mislukte achtergrondtaken worden na 30 dagen 's nachts opgeruimd; geslaagde gingen al weg.
+- De tijdslimieten van de database (`BRIEVIE_DB_LOCK_TIMEOUT`, `BRIEVIE_DB_STATEMENT_TIMEOUT`,
+  `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT`) staan nu in het overzicht van instellingen in
+  docs/SELFHOST.md en kunnen in het compose-bestand worden gezet.
+
+- `docker compose exec brievie brievie-manage <opdracht>`: beheeropdrachten op een draaiende
+  server (`reset_password`, `set_server_admin`, `configure_ai`, `backup_init`, `backup_status`,
+  `sweep_storage`). Een lijst die dicht is: andere opdrachten worden geweigerd.
+- Brievie weigert te starten op gegevens die niet kloppen, voordat er iets verandert: een
+  database in een verkeerde map of van een andere hoofdversie, een database die leeg is naast
+  bestaande brieven (`database_missing`), twee servers op dezelfde map (`database_in_use`) en een
+  oude `postgres`-container die nog draait (`old_database_running`). De reden staat als één
+  Nederlandse zin in `docker compose logs brievie`.
+- Een serverbeheerder ziet een waarschuwing als de back-upmap niet meer gekoppeld is, of de
+  https-poort veranderd is terwijl er iPhones gekoppeld zijn, en of er nog een oud
+  `secrets-postgres`-volume kan zijn.
+- Brievie zegt duidelijk "Brieven lezen is op deze server niet beschikbaar" als de server de
+  `parser` niet veilig kan afschermen (een NAS zonder seccomp-filters), in plaats van brieven te
+  laten wachten zonder uitleg.
+
 ### Voor je bijwerkt
 
 - **Tailscale op de NAS: zet `BRIEVIE_VPN_HOSTNAME`.** Een Tailscale-adres (`100.x.y.z`) is
@@ -46,59 +74,6 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   dag en een balk op elke pagina, en kun je na het inloggen alleen tweestapsverificatie aanzetten
   of uitloggen. Daarna gaat inloggen meteen naar het aanzetten, en werken je gekoppelde telefoons
   pas weer als het aan staat. Zet het dus nu aan. Uitleg: docs/SELFHOST.md, sectie 18.
-
-### Beveiliging
-
-- **Thuis is alleen nog een adres uit je eigen netwerk of je VPN.** Tot nu toe telde elk verzoek
-  zonder proxy-kopjes als thuis. Wie poort 8443 op de router doorstuurde, of Brievie op een
-  server met een publiek IP-adres draaide, gaf zo iedereen op internet de thuisroute: inloggen
-  op de webinterface zonder tweede stap, en koppelen. Nu is alleen een verzoek van een adres
-  uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, en
-  IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de publieke route: alleen de app.
-  Uitleg: docs/SELFHOST.md, "Home is decided by the source address".
-- Het herstelblad krijg je alleen met tweestapsverificatie, en na inloggen met de code. Zonder
-  tweestapsverificatie legt de pagina uit wat je eerst moet doen.
-- Bij de eerste installatie zet je tweestapsverificatie aan als stap van het instellen.
-- Wie serverbeheerder wordt (`brievie-manage set_server_admin`) krijgt 14 dagen en een melding
-  met de laatste dag. Wist een andere beheerder je tweestapsverificatie, dan krijg je opnieuw 14
-  dagen.
-- Een serverbeheerder kan zijn eigen tweestapsverificatie niet uitzetten, alleen naar een nieuwe
-  telefoon zetten. Een resetlink maken of de tweestapsverificatie van een ander wissen kan een
-  serverbeheerder alleen met zijn eigen tweestapsverificatie.
-- `BRIEVIE_REQUIRE_SECOND_FACTOR: "none"` geldt niet meer voor serverbeheerders.
-- Na het aanzetten van tweestapsverificatie (of een nieuwe telefoon) wacht het herstelblad een
-  dag. Daarna log je opnieuw in met de code. Zo kan iemand met alleen je wachtwoord niet meteen
-  bij de hoofdsleutel, ook niet als hij zelf tweestapsverificatie aanzet. Hetzelfde geldt voor
-  een resetlink maken en de tweestapsverificatie van een ander wissen.
-- Zet een serverbeheerder tweestapsverificatie aan, dan krijgen de andere serverbeheerders een
-  melding. Het account zelf krijgt een melding die 7 dagen blijft staan, ook op de gekoppelde
-  telefoons zodra de app die laat zien.
-- Een andere serverbeheerder uitloggen, zijn apparaten intrekken, zijn rol veranderen, hem uit
-  een werkruimte halen en een telefoon koppelen: ook dat wacht een dag na nieuwe
-  tweestapsverificatie. Na de update vraagt Brievie daarvoor één keer je wachtwoord en code.
-- Wis je de tweestapsverificatie van een serverbeheerder, dan werkt ook zijn wachtwoord niet
-  meer. Maak daarna een herstellink, of gebruik `reset_password` op de server. Ook de open
-  uitnodigingen en resetlinks die dat account sinds de tweestapsverificatie maakte, stoppen.
-- Een serverbeheerder trekt zijn eigen apparaten pas een dag na nieuwe tweestapsverificatie in,
-  na inloggen met de code. Een telefoon kan zichzelf altijd afmelden.
-- Direct na de installatie koppel je je eerste telefoon en maak je het herstelblad zonder een
-  dag te wachten, in de sessie van de installatie zelf.
-
-### Toegevoegd
-
-- De gezondheidscontrole van de container kijkt nu ook of Caddy antwoordt op zijn eigen
-  https-poort en of de worker de laatste vijf minuten een hartslag heeft geschreven.
-- Mislukte achtergrondtaken worden na 30 dagen 's nachts opgeruimd; geslaagde gingen al weg.
-- De tijdslimieten van de database (`BRIEVIE_DB_LOCK_TIMEOUT`, `BRIEVIE_DB_STATEMENT_TIMEOUT`,
-  `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT`) staan nu in het overzicht van instellingen in
-  docs/SELFHOST.md en kunnen in het compose-bestand worden gezet.
-
-## [0.7.0] - 2026-12-08
-
-Brievie in één container: PostgreSQL zit nu in het Brievie-image, naast de rest. Je installeert
-met één bestand van 21 regels.
-
-### Voor je bijwerkt
 
 - **Brievie is nu één container.** Het gewone `postgres:18`-image van 0.6.0 is niet meer nodig:
   PostgreSQL 18 draait in het image `ghcr.io/stijnvandepol/brievie`, als eigen gebruiker en
@@ -146,22 +121,47 @@ met één bestand van 21 regels.
   versienotitie zegt "PostgreSQL 18.N: beveiligings- en foutoplossingen") en werk je bij door het
   versienummer in je bestand te verhogen.
 
-### Toegevoegd
+### Beveiliging
 
-- `docker compose exec brievie brievie-manage <opdracht>`: beheeropdrachten op een draaiende
-  server (`reset_password`, `set_server_admin`, `configure_ai`, `backup_init`, `backup_status`,
-  `sweep_storage`). Een lijst die dicht is: andere opdrachten worden geweigerd.
-- Brievie weigert te starten op gegevens die niet kloppen, voordat er iets verandert: een
-  database in een verkeerde map of van een andere hoofdversie, een database die leeg is naast
-  bestaande brieven (`database_missing`), twee servers op dezelfde map (`database_in_use`) en een
-  oude `postgres`-container die nog draait (`old_database_running`). De reden staat als één
-  Nederlandse zin in `docker compose logs brievie`.
-- Een serverbeheerder ziet een waarschuwing als de back-upmap niet meer gekoppeld is, of de
-  https-poort veranderd is terwijl er iPhones gekoppeld zijn, en of er nog een oud
-  `secrets-postgres`-volume kan zijn.
-- Brievie zegt duidelijk "Brieven lezen is op deze server niet beschikbaar" als de server de
-  `parser` niet veilig kan afschermen (een NAS zonder seccomp-filters), in plaats van brieven te
-  laten wachten zonder uitleg.
+- **Thuis is alleen nog een adres uit je eigen netwerk of je VPN.** Tot nu toe telde elk verzoek
+  zonder proxy-kopjes als thuis. Wie poort 8443 op de router doorstuurde, of Brievie op een
+  server met een publiek IP-adres draaide, gaf zo iedereen op internet de thuisroute: inloggen
+  op de webinterface zonder tweede stap, en koppelen. Nu is alleen een verzoek van een adres
+  uit het thuisnetwerk of een VPN thuis (`10.x`, `172.16-31.x`, `192.168.x`, `169.254.x`, en
+  IPv6 `fc00::/7` en `fe80::/10`). Elk ander adres krijgt de publieke route: alleen de app.
+  Uitleg: docs/SELFHOST.md, "Home is decided by the source address".
+- Het herstelblad krijg je alleen met tweestapsverificatie, en na inloggen met de code. Zonder
+  tweestapsverificatie legt de pagina uit wat je eerst moet doen.
+- Bij de eerste installatie zet je tweestapsverificatie aan als stap van het instellen.
+- Wie serverbeheerder wordt (`brievie-manage set_server_admin`) krijgt 14 dagen en een melding
+  met de laatste dag. Wist een andere beheerder je tweestapsverificatie, dan krijg je opnieuw 14
+  dagen.
+- Een serverbeheerder kan zijn eigen tweestapsverificatie niet uitzetten, alleen naar een nieuwe
+  telefoon zetten. Een resetlink maken of de tweestapsverificatie van een ander wissen kan een
+  serverbeheerder alleen met zijn eigen tweestapsverificatie.
+- `BRIEVIE_REQUIRE_SECOND_FACTOR: "none"` geldt niet meer voor serverbeheerders.
+- Na het aanzetten van tweestapsverificatie (of een nieuwe telefoon) wacht het herstelblad een
+  dag. Daarna log je opnieuw in met de code. Zo kan iemand met alleen je wachtwoord niet meteen
+  bij de hoofdsleutel, ook niet als hij zelf tweestapsverificatie aanzet. Hetzelfde geldt voor
+  een resetlink maken en de tweestapsverificatie van een ander wissen.
+- Zet een serverbeheerder tweestapsverificatie aan, dan krijgen de andere serverbeheerders een
+  melding. Het account zelf krijgt een melding die 7 dagen blijft staan, ook op de gekoppelde
+  telefoons zodra de app die laat zien.
+- Een andere serverbeheerder uitloggen, zijn apparaten intrekken, zijn rol veranderen, hem uit
+  een werkruimte halen en een telefoon koppelen: ook dat wacht een dag na nieuwe
+  tweestapsverificatie. Na de update vraagt Brievie daarvoor één keer je wachtwoord en code.
+- Wis je de tweestapsverificatie van een serverbeheerder, dan werkt ook zijn wachtwoord niet
+  meer. Maak daarna een herstellink, of gebruik `reset_password` op de server. Ook de open
+  uitnodigingen en resetlinks die dat account sinds de tweestapsverificatie maakte, stoppen.
+- Een serverbeheerder trekt zijn eigen apparaten pas een dag na nieuwe tweestapsverificatie in,
+  na inloggen met de code. Een telefoon kan zichzelf altijd afmelden.
+- Direct na de installatie koppel je je eerste telefoon en maak je het herstelblad zonder een
+  dag te wachten, in de sessie van de installatie zelf.
+
+- De database heeft geen netwerkpoort meer, alleen een socket voor de onderdelen die erbij
+  horen. Elk onderdeel verbindt als zijn eigen databaserol, op grond van zijn gebruiker, en geen
+  rol heeft een wachtwoord dat ergens in een bestand of een adres staat. De `parser`, Caddy en
+  het publiceren kunnen de database niet eens openen.
 
 ### Gewijzigd
 
@@ -180,13 +180,6 @@ met één bestand van 21 regels.
 - `./brievie`, het bestand met negen diensten (`deploy/compose/`), de images `brievie-backend`
   en `brievie-proxy` en het aparte `postgres`-image van 0.6.0. De gegevens van die vormen
   verhuizen mee (sectie 24a); de bestanden werken niet met 0.7.0.
-
-### Beveiliging
-
-- De database heeft geen netwerkpoort meer, alleen een socket voor de onderdelen die erbij
-  horen. Elk onderdeel verbindt als zijn eigen databaserol, op grond van zijn gebruiker, en geen
-  rol heeft een wachtwoord dat ergens in een bestand of een adres staat. De `parser`, Caddy en
-  het publiceren kunnen de database niet eens openen.
 
 ## [0.6.0] - 2026-12-02
 
