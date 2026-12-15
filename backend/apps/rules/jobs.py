@@ -118,23 +118,19 @@ def _still_admin(workspace_id: UUID, user_id: UUID) -> bool:
     ).exists()
 
 
-def _run_on(documents: list[Document], spec: RuleSpec, *, user_id: UUID) -> None:
-    """Apply `spec` to the locked letters, as the member who started the run, except to a
-    letter they see only through someone's grant or only through emergency access: a grant
+def _runnable(documents: list[Document], *, user_id: UUID) -> list[Document]:
+    """The locked letters a manual run may touch, as the member who started it: not a
+    letter they see only through someone's grant or only through emergency access. A grant
     never runs rules (spec 2026-12-09 S 4.3, `handle` "never: rules"), and an hour of
     emergency access only reads (PB decision 10). Security review of 0.9.0, B1: the run
     would otherwise label, address, make private or send away a person's letter that
     nobody gave the starter to act on."""
     barred = visibility.grant_only_ids(user_id, [document.id for document in documents])
-    for document in documents:
-        if document.id in barred or visibility.only_through_emergency(document):
-            continue
-        execute(
-            document,
-            evaluate(facts_for(document), [spec]),
-            trigger=RuleRun.Trigger.MANUAL,
-            started_by=user_id,
-        )
+    return [
+        document
+        for document in documents
+        if document.id not in barred and not visibility.only_through_emergency(document)
+    ]
 
 
 def apply_rule_batch(
@@ -185,7 +181,13 @@ def apply_rule_batch(
             .select_for_update(no_key=True)
             .order_by("id")
         )
-        _run_on(locked, spec, user_id=user_id)
+        for document in _runnable(locked, user_id=user_id):
+            execute(
+                document,
+                evaluate(facts_for(document), [spec]),
+                trigger=RuleRun.Trigger.MANUAL,
+                started_by=user_id,
+            )
         if len(ids) == size:
             # Refused when the rule was run again meanwhile: that run starts from the
             # beginning and covers the rest.
@@ -266,7 +268,13 @@ def apply_rule_to_chosen_batch(
             .select_for_update(no_key=True)
             .order_by("id")
         )
-        _run_on(locked, spec, user_id=user_id)
+        for document in _runnable(locked, user_id=user_id):
+            execute(
+                document,
+                evaluate(facts_for(document), [spec]),
+                trigger=RuleRun.Trigger.MANUAL,
+                started_by=user_id,
+            )
         if rest:
             defer_rule_on_documents(workspace_id, rule_id, user_id=user_id, document_ids=rest)
 

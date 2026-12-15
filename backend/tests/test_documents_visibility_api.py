@@ -157,10 +157,22 @@ def test_removing_own_share_answers_can_read_false(client: Client) -> None:
     h = home()
     doc = private_letter(h.workspace, addressees=[h.persons["Oma"]], scanned_by=h.carla)
     client.force_login(h.carla)
-    r = _set(client, doc, "restricted")
+    r = _set(client, doc, "restricted", (h.bob.id,))
     assert r.status_code == 200
     assert r.json()["can_read"] is False
     assert r.json()["reader_names"] == []
+    assert sees(h.bob, doc)
+
+
+def test_removing_the_last_share_of_oma_s_letter_is_refused(client: Client) -> None:
+    """Oma has no account: without Carla's share nobody would read it (e2e test of 0.9.0,
+    B2)."""
+    h = home()
+    doc = private_letter(h.workspace, addressees=[h.persons["Oma"]], scanned_by=h.carla)
+    client.force_login(h.carla)
+    r = _set(client, doc, "restricted")
+    assert (r.status_code, r.json()["code"]) == (409, "no_reader_left")
+    assert sees(h.carla, doc)
 
 
 def test_a_letter_never_ends_up_with_no_reader_at_all(client: Client) -> None:
