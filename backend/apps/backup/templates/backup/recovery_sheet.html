@@ -1,5 +1,5 @@
-{% load i18n %}<!doctype html>
-<html lang="nl">
+{% load i18n %}{% get_current_language as LANGUAGE_CODE %}<!doctype html>
+<html lang="{{ LANGUAGE_CODE }}">
 <head>
 <meta charset="utf-8">
 <title>{% translate "Herstelblad Brievie" %}</title>

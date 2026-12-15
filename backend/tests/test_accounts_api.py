@@ -252,6 +252,10 @@ def test_sixth_wrong_attempt_is_locked_out(client: Client) -> None:
     assert r.status_code == 429
     assert r.json()["code"] == "too_many_attempts"
     assert r["Retry-After"] == "900"
+    # The sentence names the wait the header gives.
+    assert r.json()["message"] == "Te veel pogingen. Probeer het over 15 minuten opnieuw."
+    english = post(client, "/auth/login", wrong, headers={"Accept-Language": "en"})
+    assert english.json()["message"] == "Too many attempts. Try again in 15 minutes."
     # Locked out: the right password does not get in either.
     right = {"email": "jan@example.nl", "password": TEST_PASSWORD}
     assert post(client, "/auth/login", right).status_code == 429

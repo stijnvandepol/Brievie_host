@@ -364,13 +364,8 @@ def _refuse_outside(request: HttpRequest, email: str, password: str, *, via: str
 def _refuse_when_locked(request: HttpRequest, email: str) -> None:
     """429 while axes holds this email and address locked (after 5 wrong passwords)."""
     if AxesProxyHandler.is_locked(request, {"username": email}):
-        cooloff = int(settings.AXES_COOLOFF_TIME.total_seconds())
-        raise ApiError(
-            429,
-            "too_many_attempts",
-            _("Te veel pogingen. Probeer het later opnieuw."),
-            headers={"Retry-After": str(cooloff)},
-        )
+        # The sentence names the wait, as the header does (15 minutes).
+        raise signin_limits.too_many_attempts(int(settings.AXES_COOLOFF_TIME.total_seconds()))
 
 
 def _record_sign_in_problem(

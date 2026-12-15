@@ -10,7 +10,7 @@ from datetime import date
 
 from django.conf import settings
 from django.template.loader import render_to_string
-from django.utils import timezone, translation
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from apps.backup import destination
@@ -93,18 +93,19 @@ def _separate_password(derived: str) -> str | None:
 def sheet_data() -> SheetData:
     key = crypto.master_key()
     separate = _separate_password(crypto.derive_backup_password(key))
-    with translation.override("nl"):
-        return SheetData(
-            hostname=settings.BRIEVIE_HOSTNAME,
-            created_on=timezone.localdate(),
-            master_key_groups=group_key(key.hex()),
-            separate_password=separate,
-            authority_sha256=pki.ca_certificate_sha256(),
-            destination=_destination(),
-            restore_steps=_restore_steps(separate_password=separate is not None),
-        )
+    # In the language of the request (or of the server, for the command), as the page says
+    # in its `lang` (security review of 0.9.0, b).
+    return SheetData(
+        hostname=settings.BRIEVIE_HOSTNAME,
+        created_on=timezone.localdate(),
+        master_key_groups=group_key(key.hex()),
+        separate_password=separate,
+        authority_sha256=pki.ca_certificate_sha256(),
+        destination=_destination(),
+        restore_steps=_restore_steps(separate_password=separate is not None),
+    )
 
 
 def render_sheet(data: SheetData) -> str:
-    with translation.override("nl"):
-        return render_to_string("backup/recovery_sheet.html", {"data": data})
+    """The sheet in the active language; its `lang` says which."""
+    return render_to_string("backup/recovery_sheet.html", {"data": data})
