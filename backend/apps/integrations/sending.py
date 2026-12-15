@@ -96,7 +96,9 @@ def send_document(
     workspace_id = membership.workspace_id
     with transaction.atomic():
         document = document_services.get_document(membership=membership, document_id=document_id)
-        # Emergency access reads only: what lasts beyond its hour never leaves by it.
+        # What a grant opens is never passed on (403 `grant_not_allowed`, spec 2026-12-09
+        # S 4.3), and emergency access reads only: neither leaves by the button.
+        visibility.require_not_through_grant(document)
         visibility.require_editable(document)
         integration = (
             Integration.objects.filter(workspace_id=workspace_id, id=integration_id)
@@ -194,10 +196,13 @@ def delivered(row: OutboundDelivery, *, admin: bool) -> Delivered:
 
 def may_send(*, membership: Membership, document_id: UUID) -> bool:
     """Whether the member's button may send this letter at all (it is shown): a member who
-    reads it other than through emergency access. 404 like `get_document` otherwise."""
+    reads it by a right of their own (not through emergency access, not through someone's
+    grant). 404 like `get_document` otherwise."""
     document = document_services.get_document(membership=membership, document_id=document_id)
-    return membership.has_role(Membership.Role.MEMBER) and not visibility.only_through_emergency(
-        document
+    return (
+        membership.has_role(Membership.Role.MEMBER)
+        and not visibility.only_through_emergency(document)
+        and not visibility.only_through_grant(document)
     )
 
 
