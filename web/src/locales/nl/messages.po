@@ -2823,6 +2823,7 @@ msgstr "het soort post niet {type} is"
 #: src/routes/member-devices.tsx
 msgid "Het wachtwoord van {who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat {who} een nieuw wachtwoord kiest."
 msgstr "Het wachtwoord van {who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat {who} een nieuw wachtwoord kiest."
+
 #: src/components/grant-dialog.tsx
 msgid "Het zijn alle brieven op jouw naam, ook als er nog iemand op staat."
 msgstr "Het zijn alle brieven op jouw naam, ook als er nog iemand op staat."
@@ -4354,6 +4355,7 @@ msgstr "Ook mijn groep"
 #: src/components/grant-dialog.tsx
 msgid "Ook taken afronden en gegevens nakijken."
 msgstr "Ook taken afronden en gegevens nakijken."
+
 #: src/routes/settings.tsx
 msgid "Ook toepassen op bestaande brieven"
 msgstr "Ook toepassen op bestaande brieven"
@@ -5847,6 +5849,7 @@ msgstr "Wat je met je post moet doen, op datum. Je hoeft de brief er niet voor t
 #: src/components/grant-dialog.tsx
 msgid "Wat mag die persoon?"
 msgstr "Wat mag die persoon?"
+
 #: src/components/action-card.tsx
 msgid "Wat moet je doen?"
 msgstr "Wat moet je doen?"

@@ -321,9 +321,8 @@ def record_task_event(
 def record_payment_changed(document: Document, actor: User, fields: list[str]) -> None:
     """History entry for a person's change of a payment's details: which fields changed,
     in `note`, never their values (an IBAN is never in the history)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.TASK_PAYMENT_CHANGED,
         origin=DocumentEvent.Origin.USER,
         actor=actor,

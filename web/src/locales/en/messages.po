@@ -2823,6 +2823,7 @@ msgstr "the kind of mail is not {type}"
 #: src/routes/member-devices.tsx
 msgid "Het wachtwoord van {who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat {who} een nieuw wachtwoord kiest."
 msgstr "The password of {who} no longer works either. Make a reset link under People, so {who} chooses a new password."
+
 #: src/components/grant-dialog.tsx
 msgid "Het zijn alle brieven op jouw naam, ook als er nog iemand op staat."
 msgstr "These are all letters in your name, also when someone else is on them too."
@@ -4354,6 +4355,7 @@ msgstr "Include my group"
 #: src/components/grant-dialog.tsx
 msgid "Ook taken afronden en gegevens nakijken."
 msgstr "Also complete tasks and check details."
+
 #: src/routes/settings.tsx
 msgid "Ook toepassen op bestaande brieven"
 msgstr "Also apply to existing letters"
@@ -5847,6 +5849,7 @@ msgstr "What to do with your mail, by date. You do not need to open the letter f
 #: src/components/grant-dialog.tsx
 msgid "Wat mag die persoon?"
 msgstr "What may this person do?"
+
 #: src/components/action-card.tsx
 msgid "Wat moet je doen?"
 msgstr "What do you need to do?"
