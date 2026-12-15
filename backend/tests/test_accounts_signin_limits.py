@@ -55,7 +55,7 @@ def test_after_ten_wrong_passwords_from_anywhere_the_account_waits() -> None:
     assert r.status_code == 429
     assert r.json() == {
         "code": "too_many_attempts",
-        "message": "Te veel pogingen. Probeer het later opnieuw.",
+        "message": "Te veel pogingen. Probeer het over 1 minuut opnieuw.",
     }
     assert 1 <= int(r["Retry-After"]) <= 16
 

@@ -31,7 +31,12 @@ def test_a_member_is_told_when_the_parser_refuses(
     client: Client, monkeypatch: pytest.MonkeyPatch
 ) -> None:
     monkeypatch.setenv("BRIEVIE_LAYOUT", "one")
-    monkeypatch.setattr(parser_client, "state", lambda *a, **k: parser.UNAVAILABLE)
+
+    def state(path: str | None = None, **_: object) -> str:
+        # No parser container: its state file does not exist.
+        return "" if path == parser.EXTERNAL_STATE else parser.UNAVAILABLE
+
+    monkeypatch.setattr(parser_client, "state", state)
     sign_in(client)
     body = client.get("/api/v1/me").json()
     assert body["reading_available"] is False
@@ -76,3 +81,6 @@ def test_a_stopped_parser_container_leaves_reading_unavailable(
 
     monkeypatch.setattr(parser_client, "state", state)
     assert reading.reading_unavailable() is True
+    # Its own sentence, not the kernel's (K14 of the e2e test of 0.9.0).
+    assert "parsercontainer" in reading.reading_unavailable_reason()
+    assert "kernel" not in reading.reading_unavailable_reason()

@@ -83,7 +83,9 @@ def refusal(error: FileRefusedError) -> ApiError:
     " document answers `processing` with no pages yet. The same `client_id` and file"
     " again answers 200 with the existing document, another file 409 `document_conflict`."
     " 422 `file_type_not_supported`, `file_unreadable`, `too_many_pages`, `file_encrypted`,"
-    " `image_too_large`; 413 `file_too_large`; 429 `too_many_uploads` (lower limits of its"
+    " `image_too_large`; 413 `file_too_large`, or `payload_too_large` when the whole request"
+    " is over the limit (refused before it is read, also by the proxy); 429"
+    " `too_many_uploads` (lower limits of its"
     " own, and those shared with `createDocument`); 507 `storage_full` when the server's"
     " disk is nearly full; 503 `parser_unavailable` when the server cannot read files right"
     " now (try again later). A read-only member gets 403.",

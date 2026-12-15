@@ -167,7 +167,9 @@ def test_text_names_both_secrets_only_with_a_separate_password(settings: object)
     assert "Herstel gelukt." in both
 
 
-def test_date_is_dutch_even_when_another_language_is_active() -> None:
+def test_the_sheet_is_in_the_active_language_and_says_so() -> None:
+    """Security review of 0.9.0, b: the page was Dutch with `lang="nl"` while the answer
+    said `Content-Language: en`; it now follows the active language, its `lang` too."""
     from django.utils import translation
 
     data = sheet.SheetData(
@@ -179,9 +181,20 @@ def test_date_is_dutch_even_when_another_language_is_active() -> None:
         destination="x",
         restore_steps=[],
     )
+    with translation.override("nl"):
+        dutch = sheet.render_sheet(data)
+    assert '<html lang="nl">' in dutch
+    assert "5 maart 2026" in dutch
+    assert "Herstelblad Brievie" in dutch
     with translation.override("en"):
-        html = sheet.render_sheet(data)
-    assert "5 maart 2026" in html
+        english = sheet.render_sheet(sheet.sheet_data())
+        dated = sheet.render_sheet(data)
+    assert '<html lang="en">' in english
+    assert "Brievie recovery sheet" in english
+    assert "Herstelblad" not in english
+    assert "5 March 2026" in dated
+    # The restore itself answers in the server's language (Dutch): the step quotes that line.
+    assert "Herstel gelukt." in english
 
 
 def test_the_last_step_quotes_the_final_line() -> None:

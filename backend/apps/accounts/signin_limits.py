@@ -20,6 +20,7 @@ per account, so parallel requests cannot all pass before any failure is counted.
 """
 
 import hashlib
+import math
 from datetime import datetime, timedelta
 
 from django.conf import settings
@@ -27,7 +28,7 @@ from django.core import signing
 from django.db import connection
 from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
-from django.utils.translation import gettext as _
+from django.utils.translation import ngettext
 
 from apps.accounts.models import SignInFailures, normalise_email
 from apps.common.errors import ApiError
@@ -59,6 +60,20 @@ def delay(failures: int) -> timedelta:
     return timedelta(seconds=min(seconds, MAX_DELAY.total_seconds()))
 
 
+def too_many_attempts(seconds: int) -> ApiError:
+    """429 `too_many_attempts` with `Retry-After`, and a sentence that names the wait in
+    whole minutes, rounded up (the same wait as the header). For a sign-in locked by axes
+    and for this per-account slow-down."""
+    wait = max(1, seconds)
+    minutes = max(1, math.ceil(wait / 60))
+    message = ngettext(
+        "Te veel pogingen. Probeer het over %(minutes)d minuut opnieuw.",
+        "Te veel pogingen. Probeer het over %(minutes)d minuten opnieuw.",
+        minutes,
+    ) % {"minutes": minutes}
+    return ApiError(429, "too_many_attempts", message, headers={"Retry-After": str(wait)})
+
+
 def _lock(key: str) -> None:
     """Serialise the attempts on one account until the request's transaction ends."""
     number = int.from_bytes(bytes.fromhex(key[:16]), "big", signed=True)
@@ -82,12 +97,7 @@ def refuse_when_slowed(request: HttpRequest, email: str, *, now: datetime | None
     wait_until = row.last_failure_at + delay(row.failures)
     if moment < wait_until:
         seconds = max(1, int((wait_until - moment).total_seconds()) + 1)
-        raise ApiError(
-            429,
-            "too_many_attempts",
-            _("Te veel pogingen. Probeer het later opnieuw."),
-            headers={"Retry-After": str(seconds)},
-        )
+        raise too_many_attempts(seconds)
 
 
 def record_failure(email: str, *, now: datetime | None = None) -> None:

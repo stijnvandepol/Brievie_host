@@ -2,6 +2,7 @@
 
 import ipaddress
 import re
+import socket
 from dataclasses import dataclass
 from datetime import datetime
 from urllib.parse import urlsplit
@@ -681,11 +682,21 @@ def _check_address(url: str) -> None:
 
 def _is_non_public_ip(host: str) -> bool:
     """A literal IP address that is not a public one (loopback, private, link-local,
-    reserved, shared, unspecified or multicast). A host name is not judged here."""
+    reserved, shared, unspecified or multicast). A host written as numbers in another form
+    that the resolver reads as an IPv4 address (`2130706433`, `0x7f000001`, `0177.0.0.1`,
+    `127.1`) is judged as that address, and one that reads as no address at all is not
+    public either (security review of 0.9.0, K6; as `apps.common.outbound` does). A host name
+    is not judged here."""
     try:
         address = ipaddress.ip_address(host)
     except ValueError:
-        return False
+        labels = host.rstrip(".").split(".")
+        if not all(_NUMERIC_HOST.fullmatch(label) for label in labels):
+            return False
+        try:
+            address = ipaddress.IPv4Address(socket.inet_aton(host.rstrip(".")))
+        except OSError:
+            return True
     if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
         address = address.ipv4_mapped
     return not address.is_global or address.is_multicast

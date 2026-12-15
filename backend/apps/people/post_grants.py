@@ -928,8 +928,8 @@ def _is_admin(membership: Membership) -> bool:
     return membership.role == Membership.Role.ADMIN
 
 
-def _view(grant: PostGrant, viewer: Membership) -> GrantView:
-    shows_opening = _is_admin(viewer) or grant.person.user_id == viewer.user_id
+def _view(grant: PostGrant, viewer: Membership, *, as_admin: bool = True) -> GrantView:
+    shows_opening = (as_admin and _is_admin(viewer)) or grant.person.user_id == viewer.user_id
     return GrantView(
         id=grant.id,
         person_id=grant.person_id,
@@ -946,10 +946,14 @@ def _view(grant: PostGrant, viewer: Membership) -> GrantView:
     )
 
 
-def listing(membership: Membership) -> list[GrantView]:
+def listing(membership: Membership, *, as_admin: bool = True) -> list[GrantView]:
     """`listPostGrants`: the open grants the caller may read, as the caller (the table's
     policy: given on their name, received, or all for an admin). A grant whose end passed
-    is left out also before the job recorded it. By person, then receiver."""
+    is left out also before the job recorded it. By person, then receiver.
+
+    `as_admin` False (a device token; security review of 0.9.0, K3): only the caller's own
+    grants, given on their name or received, as for a member; the admin's view of everyone's
+    grants and their "Laatst geopend" is the web's (administering people is session-only)."""
     now = timezone.now()
     grants = (
         PostGrant.objects.filter(workspace_id=membership.workspace_id, ended_at__isnull=True)
@@ -957,7 +961,11 @@ def listing(membership: Membership) -> list[GrantView]:
         .select_related("person")
         .order_by("person__display_name", "created_at", "id")
     )
-    return [_view(grant, membership) for grant in grants]
+    if not as_admin:
+        grants = grants.filter(
+            models.Q(grantee_id=membership.user_id) | models.Q(person__user_id=membership.user_id)
+        )
+    return [_view(grant, membership, as_admin=as_admin) for grant in grants]
 
 
 def _person(workspace: Workspace, person_id: UUID | None) -> Person:
@@ -1070,13 +1078,24 @@ def update(
     return _view(changed, membership)
 
 
-def end_request(membership: Membership, grant_id: UUID, *, actor: AuditActor) -> None:
+def end_request(
+    membership: Membership, grant_id: UUID, *, actor: AuditActor, as_admin: bool = True
+) -> None:
     """`endPostGrant`: the person, the receiver ("Ik stop met helpen") or an admin ends it,
-    each with their own reason; 404 `grant_not_found` for anybody else."""
+    each with their own reason; 404 `grant_not_found` for anybody else. The person and the
+    receiver also from the app (taking access away must be easy, spec 2026-12-09 S 6); an
+    admin who is neither only with `as_admin`, from a web session (401
+    `web_session_required`; security review of 0.9.0, K3)."""
     grant = find(membership.workspace, grant_id)
     reason = end_reason_for(grant, membership.user_id)
     if not reason:
         raise grant_not_found()
+    if reason == PostGrant.EndReason.ADMIN and not as_admin:
+        raise ApiError(
+            401,
+            "web_session_required",
+            _("Toegang van een ander stop je als beheerder in de webinterface."),
+        )
     end(grant, reason=reason, actor=actor)
 
 

@@ -8,6 +8,7 @@ from django.utils import timezone
 from procrastinate.contrib.django import app
 
 from apps.common.queueing import defer_once
+from apps.documents import visibility
 from apps.documents.models import LIVE, Document
 from apps.integrations import deliveries
 from apps.pipeline.jobs import QUEUE
@@ -107,6 +108,31 @@ def throttled(workspace_id: UUID, spec: RuleSpec) -> bool:
     return deliveries.any_should_wait(workspace_id, sending_targets(spec))
 
 
+def _still_admin(workspace_id: UUID, user_id: UUID) -> bool:
+    """Whether the member who started the run is still an admin of the workspace: only an
+    admin starts a run (`runRule`, `runRuleOnDocuments`), and one made member or viewer
+    meanwhile, or who left, keeps no run that waits (security review of 0.9.0, K9; as
+    `build_export` asks)."""
+    return Membership.objects.filter(
+        workspace_id=workspace_id, user_id=user_id, role=Membership.Role.ADMIN
+    ).exists()
+
+
+def _runnable(documents: list[Document], *, user_id: UUID) -> list[Document]:
+    """The locked letters a manual run may touch, as the member who started it: not a
+    letter they see only through someone's grant or only through emergency access. A grant
+    never runs rules (spec 2026-12-09 S 4.3, `handle` "never: rules"), and an hour of
+    emergency access only reads (PB decision 10). Security review of 0.9.0, B1: the run
+    would otherwise label, address, make private or send away a person's letter that
+    nobody gave the starter to act on."""
+    barred = visibility.grant_only_ids(user_id, [document.id for document in documents])
+    return [
+        document
+        for document in documents
+        if document.id not in barred and not visibility.only_through_emergency(document)
+    ]
+
+
 def apply_rule_batch(
     workspace_id: UUID, rule_id: UUID, *, user_id: UUID, after: UUID | None
 ) -> None:
@@ -115,12 +141,13 @@ def apply_rule_batch(
     goes first.
 
     The batch runs as the member who started the run (R7): it reaches only the letters
-    that member may see. A member who left meanwhile stops the walk. The rule is read
-    again for every batch: once it is deleted or switched off, the walk stops. A document
-    someone else is editing right now is waited for, never skipped.
+    that member may see, and leaves out those they see only through a grant or emergency
+    access (`_run_on`). A member who left or is no longer an admin stops the walk. The rule
+    is read again for every batch: once it is deleted or switched off, the walk stops. A
+    document someone else is editing right now is waited for, never skipped.
     """
-    if not Membership.objects.filter(workspace_id=workspace_id, user_id=user_id).exists():
-        logger.info("Rule run skipped: the member left")
+    if not _still_admin(workspace_id, user_id):
+        logger.info("Rule run skipped: the member left or is no longer an admin")
         return
     with workspace_context(workspace_id, actor=user_id):
         spec = _active_spec(workspace_id, rule_id)
@@ -148,13 +175,13 @@ def apply_rule_batch(
         ids = list(documents.order_by("id").values_list("id", flat=True)[:size])
         if not ids:
             return
-        locked = (
+        locked = list(
             Document.objects.filter(LIVE, id__in=ids, kind=Document.Kind.LETTER)
             .exclude(status=Document.Status.PROCESSING)
             .select_for_update(no_key=True)
             .order_by("id")
         )
-        for document in locked:
+        for document in _runnable(locked, user_id=user_id):
             execute(
                 document,
                 evaluate(facts_for(document), [spec]),
@@ -201,19 +228,20 @@ def defer_rule_on_documents(
 def apply_rule_to_chosen_batch(
     workspace_id: UUID, rule_id: UUID, *, user_id: UUID, document_ids: list[UUID]
 ) -> None:
-    """The first `BATCH_SIZE` of the chosen letters in one transaction; the rest is queued
-    as a new job, so a waiting letter goes first.
+    """The first `batch_size(spec)` of the chosen letters in one transaction; the rest is
+    queued as a new job, so a waiting letter goes first.
 
     As the walk over all letters: the batch runs as the member who chose (R7), so an id
-    they may not see is simply not found; the rule is read again, and once it is deleted or
-    switched off the rest stops; own documents, trashed letters and letters being
-    processed are skipped.
+    they may not see is simply not found, and one they see only through a grant or
+    emergency access is left alone (`_run_on`); the rule is read again, and once it is
+    deleted or switched off the rest stops; own documents, trashed letters and letters
+    being processed are skipped. A batch of a rule that sends to several integrations is
+    smaller, as on the walk (`SEND_LOCKS_PER_BATCH`; security review of 0.9.0, K8).
     """
-    batch, rest = document_ids[:BATCH_SIZE], document_ids[BATCH_SIZE:]
-    if not batch:
+    if not document_ids:
         return
-    if not Membership.objects.filter(workspace_id=workspace_id, user_id=user_id).exists():
-        logger.info("Rule run skipped: the member left")
+    if not _still_admin(workspace_id, user_id):
+        logger.info("Rule run skipped: the member left or is no longer an admin")
         return
     with workspace_context(workspace_id, actor=user_id):
         spec = _active_spec(workspace_id, rule_id)
@@ -230,7 +258,9 @@ def apply_rule_to_chosen_batch(
             )
             logger.info("Rule run waits: an integration it sends to has a full queue")
             return
-        locked = (
+        size = batch_size(spec)
+        batch, rest = document_ids[:size], document_ids[size:]
+        locked = list(
             Document.objects.filter(
                 LIVE, workspace_id=workspace_id, id__in=batch, kind=Document.Kind.LETTER
             )
@@ -238,7 +268,7 @@ def apply_rule_to_chosen_batch(
             .select_for_update(no_key=True)
             .order_by("id")
         )
-        for document in locked:
+        for document in _runnable(locked, user_id=user_id):
             execute(
                 document,
                 evaluate(facts_for(document), [spec]),

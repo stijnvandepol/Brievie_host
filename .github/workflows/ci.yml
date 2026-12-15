@@ -1473,6 +1473,14 @@ jobs:
           docker build --file deploy/Dockerfile --tag brievie/backend:ci .
           docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
             --tag brievie/brievie:ci .
+      - name: Fallback network devices in every namespace, as on Docker Desktop and maybe DSM
+        run: |
+          set -euo pipefail
+          # e2e test of 0.9.0, B1: with these modules loaded the kernel gives every new network
+          # namespace its own down devices (tunl0, sit0, gre0, ...); network_mode: none still
+          # reaches nothing, and the parser must serve. The file is used as delivered.
+          sudo modprobe -a ipip sit ip_gre
+          sudo modprobe -a ip6_tunnel ip6_gre ip_vti ip6_vti bonding || true
       - name: Start both
         run: |
           set -euo pipefail
@@ -1524,7 +1532,14 @@ jobs:
             echo "The parser container has a secret in its environment." >&2
             exit 1
           fi
-          test "$(docker exec "$parser" ls /sys/class/net)" = lo
+          # lo and the kernel's fallback devices (B1 of the e2e test), every one but lo down.
+          docker exec "$parser" ls /sys/class/net | tee "$RUNNER_TEMP/parser-net.txt"
+          grep -qx lo "$RUNNER_TEMP/parser-net.txt"
+          grep -qx tunl0 "$RUNNER_TEMP/parser-net.txt"
+          grep -qx sit0 "$RUNNER_TEMP/parser-net.txt"
+          for device in $(grep -vx -e lo -e bonding_masters "$RUNNER_TEMP/parser-net.txt"); do
+            test "$(docker exec "$parser" cat "/sys/class/net/$device/operstate")" = down
+          done
           docker exec "$parser" cat /proc/1/status > "$RUNNER_TEMP/parser-status.txt"
           grep -E '^(Uid|Gid|Groups|CapEff|CapPrm|CapBnd|NoNewPrivs|Seccomp):' "$RUNNER_TEMP/parser-status.txt"
           # The server: root of this container with SETUID, SETGID and KILL only (0xe0).
@@ -1540,6 +1555,13 @@ jobs:
           test "$(docker exec "$parser" stat -c '%u:%g %a' /parser-io/state)" = '0:10012 640'
           if docker exec -u 10006:10006 "$parser" sh -c 'ls /parser-io || touch /parser-io/x'; then
             echo "uid parser reaches the socket's directory." >&2
+            exit 1
+          fi
+          # Security review of 0.9.0, K1: the server closed /tmp (mounted 1777) to every child,
+          # which reads and answers through files the server made; the PDF and OCR above prove it.
+          test "$(docker exec "$parser" stat -c '%u:%g %a' /tmp)" = '0:0 700'
+          if docker exec -u 10006:10006 "$parser" sh -c 'touch /tmp/x || ls /tmp'; then
+            echo "uid parser can write the parser container's /tmp." >&2
             exit 1
           fi
           test "$(docker exec "$parser" cat /proc/1/cmdline | tr '\0' ' ')" = '/opt/venv/bin/python -I /app/deploy/brievie/parser-external '

@@ -1378,7 +1378,8 @@ def set_document_visibility(
     private letter becomes visible to everyone (403 `cannot_make_public` for someone not
     addressed while an addressee reads it), then the shares become exactly these (also on
     a letter that is not private). Anything else 422. The answer says whether the caller
-    still reads it (they may remove their own share)."""
+    still reads it (they may remove their own share). 409 `no_reader_left` when nobody would
+    read it afterwards (not counting emergency access), with nothing changed."""
     if visibility_value not in Document.Visibility.values:
         raise ApiError(422, "validation_error", _("Kies privé of zichtbaar voor iedereen."))
     with transaction.atomic():
@@ -1409,6 +1410,15 @@ def set_document_visibility(
         else:
             visibility.make_public(document, actor=actor, user_id=user.id)
             visibility.set_shares(document, user_ids=shared_user_ids, actor=actor)
+        if not visibility.regular_viewers([document.id]).get(document.id):
+            # Nobody would read it any more, not even an admin, and no endpoint gives it back
+            # (e2e test of 0.9.0, B2; decision P7: post goes to a reader, never to nobody).
+            # Raised inside the transaction, so every write above is rolled back.
+            raise ApiError(
+                409,
+                "no_reader_left",
+                _("Dan kan niemand deze brief nog lezen. Deel hem met minstens één persoon."),
+            )
         readable = visibility.can_read(document.id)
         return DocumentVisibilityOut(
             visibility=visibility.visibility_of(document.id),

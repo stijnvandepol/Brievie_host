@@ -30,6 +30,8 @@ from apps.documents.models import (
 from apps.labels.models import Label
 from apps.people import post_grants
 from apps.people.models import PostGrant
+from apps.tasks.assignment import release_unseeing_assignees
+from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Workspace
 from tests.post_grants_support import expire_raw, grant_raw
@@ -409,6 +411,56 @@ def test_a_former_helper_with_a_letter_left_in_review_has_no_scanner_rights() ->
     with as_actor(o.workspace, o.hr.id):
         assert visibility.only_through_grant(Document.objects.get(id=letter.id))
     _never_actions_refused(o, letter, o.hr)
+
+
+def test_a_former_helper_may_no_longer_edit_the_letter_left_in_review() -> None:
+    """Security review of 0.9.0, K2: he still sees what he scanned (the scanner arm), but
+    no longer confirms it, labels it or keeps its tasks once the grant ended."""
+    o = office()
+    grant = _hans_helps(o)
+    letter = _hans_scanned_and_left_in_review(o)
+    with as_actor(o.workspace, SYSTEM):
+        Task.objects.filter(document=letter).update(assigned_to=o.hr)
+        assert visibility.editable_by(letter.id, o.hr.id)
+        assert o.hr.id in visibility.editors([letter.id])[letter.id]
+    expire_raw(o, grant)
+
+    assert "own_piet" in o.visible(o.hr.id)
+    with as_actor(o.workspace, SYSTEM):
+        assert not visibility.editable_by(letter.id, o.hr.id)
+        assert o.hr.id not in visibility.editors([letter.id])[letter.id]
+    assert _code(_confirm(o, letter, o.hr)) == (403, "grant_read_only")
+    with as_actor(o.workspace, SYSTEM):
+        assert release_unseeing_assignees(workspace_id=o.workspace.id) >= 1
+        assert Task.objects.get(document=letter).assigned_to_id is None
+        assert Document.objects.get(id=letter.id).status == Document.Status.NEEDS_REVIEW
+
+
+@pytest.mark.parametrize("level", [PostGrant.Level.SEE, PostGrant.Level.HANDLE])
+def test_a_helper_with_an_open_grant_still_reviews_their_own_scan(level: str) -> None:
+    """The other side of K2: while the grant is open, the review of their own scan stays
+    theirs (spec 2026-12-09 S 4.3 and S 4.7), whatever the level."""
+    o = office()
+    grant_raw(
+        o,
+        person=o.persons["Piet"],
+        grantee=o.hr,
+        level=level,
+        ends_at=timezone.now() + timedelta(days=14),
+    )
+    letter = _hans_scanned_and_left_in_review(o)
+    with as_actor(o.workspace, SYSTEM):
+        assert visibility.editable_by(letter.id, o.hr.id)
+        assert o.hr.id in visibility.editors([letter.id])[letter.id]
+
+
+def test_a_scanner_who_never_helped_keeps_the_review_of_their_scan() -> None:
+    """Unchanged by K2: Piet scanned Femke's letter and nobody ever gave him a grant."""
+    o = office()
+    letter = o.letters["scanned_in_review"]
+    with as_actor(o.workspace, SYSTEM):
+        assert visibility.editable_by(letter.id, o.plain.id)
+        assert o.plain.id in visibility.editors([letter.id])[letter.id]
 
 
 def test_a_letter_reopened_long_after_the_end_gives_the_former_helper_no_rights() -> None:

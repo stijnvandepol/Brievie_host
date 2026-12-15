@@ -117,6 +117,37 @@ def test_end_from_device_works() -> None:
     assert "own_piet" not in o.visible(o.hr.id)
 
 
+def test_an_admins_device_token_manages_only_the_admins_own_grants() -> None:
+    """Security review of 0.9.0, K3: administering other people's grants is the web's. From
+    a device an admin lists only grants given on her name or to her (no "Laatst geopend" of
+    others), and ends someone else's grant only from a web session."""
+    o = office()
+    grant = piet_gives_hans(o)
+    device = Client(headers=bearer_for(o.admin))
+    assert device.get(_base(o)).json() == []
+    refused = device.post(f"{_base(o)}/{grant.id}/end", content_type=JSON)
+    assert (refused.status_code, refused.json()["code"]) == (401, "web_session_required")
+    assert "own_piet" in o.visible(o.hr.id)
+    # Her own grant (to her) she sees and ends from the app.
+    with as_actor(o.workspace, SYSTEM):
+        own = PostGrant.objects.create(
+            workspace=o.workspace,
+            person=o.persons["Piet"],
+            grantee=o.admin,
+            level=PostGrant.Level.SEE,
+            granted_by_id=o.plain.id,
+            origin=PostGrant.Origin.PERSON,
+        )
+    assert [g["id"] for g in device.get(_base(o)).json()] == [str(own.id)]
+    assert device.post(f"{_base(o)}/{own.id}/end", content_type=JSON).status_code == 204
+    # From the web the admin lists every grant and ends Hans's.
+    web = _as(o.admin)
+    assert [g["id"] for g in web.get(_base(o)).json()] == [str(grant.id)]
+    assert web.post(f"{_base(o)}/{grant.id}/end", content_type=JSON).status_code == 204
+    with as_actor(o.workspace, SYSTEM):
+        assert PostGrant.objects.get(id=grant.id).end_reason == "admin"
+
+
 def test_give_needs_the_preview_and_refuses_self() -> None:
     o = office()
     piet = _as(o.plain)

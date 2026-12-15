@@ -25,6 +25,12 @@ NOT_PUBLIC = [
     "https://[fd00::1]/v1",
     "https://[fe80::1]/v1",
     "https://[::ffff:10.0.0.1]/v1",
+    # Numeric forms a resolver reads as 127.0.0.1 or 10.0.0.1 (security review of 0.9.0, K6).
+    "https://2130706433/v1",
+    "https://0x7f000001/v1",
+    "https://0177.0.0.1/v1",
+    "https://127.1/v1",
+    "https://0x0a.0.0.1/v1",
 ]
 
 
@@ -47,7 +53,10 @@ def test_external_refuses_a_non_public_ip_literal(ws_a: Workspace, url: str) -> 
     assert caught.value.reason == "not_public"
 
 
-@pytest.mark.parametrize("url", ["https://8.8.8.8/v1", "https://[2606:4700:4700::1111]/v1"])
+@pytest.mark.parametrize(
+    "url",
+    ["https://8.8.8.8/v1", "https://[2606:4700:4700::1111]/v1", "https://134744072/v1"],
+)
 def test_external_accepts_a_public_ip_literal(ws_a: Workspace, url: str) -> None:
     with workspace_context(ws_a.id, actor=SYSTEM):
         external(ws_a, url)

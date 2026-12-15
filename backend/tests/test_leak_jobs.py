@@ -109,7 +109,13 @@ def test_manual_run_touches_only_letters_the_starter_sees() -> None:
             events
         )
 
-    _run(o, rule, o.hr.id)  # Hans sees HR's letter only
+    # Hans sees HR's letter only; as an admin, since only an admin runs a rule (review of
+    # 0.9.0, K9). "Beheerders lezen alle post" stays off, so his sight is the same.
+    with as_actor(o.workspace, SYSTEM):
+        Membership.objects.filter(workspace=o.workspace, user=o.hr).update(
+            role=Membership.Role.ADMIN
+        )
+    _run(o, rule, o.hr.id)
     assert _labelled(o, label) == {"hr_letter"}
     assert _runs_of(o, rule) == {"hr_letter"}
 

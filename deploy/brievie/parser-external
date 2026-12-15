@@ -1,8 +1,10 @@
 #!/opt/venv/bin/python -I
 """The entrypoint of the optional parser container (design 2026-12-15): the same image, started
-by the compose file with `entrypoint: /app/deploy/brievie/parser-external`, `user: 10006:10012`,
-`network_mode: none`. Not `entry`: nothing runs as root, no supervisor, no key, no volume of
-Brievie's. `apps.parser.external.main`; `--health` is the container's health check.
+by the compose file with `entrypoint: /app/deploy/brievie/parser-external`, `user: 0:10012`,
+`network_mode: none`. Not `entry`: no supervisor, no key, no volume of Brievie's. The server is
+root of this container with SETUID, SETGID and KILL only; every child drops to uid and gid
+`parser` (10006) before it reads a byte. `apps.parser.external.main`; `--health` is the
+container's health check.
 
 Undumpable before `apps.parser.external` imports PDFium and Pillow (as `parser`): no process of
 its uid may open its /proc/<pid>/mem or fd meanwhile."""

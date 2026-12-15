@@ -86,6 +86,20 @@ def _header_bytes(header: Mapping[str, object], data: bytes) -> bytes:
     return _LENGTH.pack(len(encoded)) + encoded
 
 
+def _still_served(target: str, peer: int) -> bool:
+    """Whether a server of uid `peer` still listens at `target`. The probe sends nothing:
+    the server reads no header and closes it."""
+    try:
+        if not stat.S_ISSOCK(os.lstat(target).st_mode):
+            return False
+        with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as probe:
+            probe.settimeout(CONNECT_WAIT)
+            probe.connect(target)
+            return peer_is(peer, peer_uid(probe))
+    except OSError:
+        return False
+
+
 def ask(
     header: Mapping[str, object],
     data: bytes,
@@ -131,6 +145,11 @@ def ask(
                 raise IsolationError("")
             raw = _receive(connection, length, deadline)
         except OSError:
+            # The parser itself went away while it read (stopped, restarted): not the file's
+            # fault, so the letter waits instead of failing `file_unreadable` (e2e test of
+            # 0.9.0, K13). A server that stops closes its listener first (`server.serve`).
+            if not _still_served(target, BUILTIN_UID if peer is None else peer):
+                raise ParserUnavailableError from None
             raise IsolationError("") from None
     finally:
         connection.close()

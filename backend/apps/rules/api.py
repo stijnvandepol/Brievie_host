@@ -7,6 +7,7 @@ from ninja import Router, Status
 from apps.audit.services import actor_from_request
 from apps.common.errors import ApiError
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
+from apps.common.throttling import CallerThrottle
 from apps.rules import services
 from apps.rules.models import Rule
 from apps.rules.schemas import (
@@ -173,21 +174,28 @@ def run_rule(request: HttpRequest, workspace_id: UUID, rule_id: UUID) -> Status[
         202: RuleRunStartedOut,
         404: ErrorOut,
         409: ErrorOut,
+        429: ErrorOut,
         **SESSION_WRITE_ERRORS,
         **BODY_ERRORS,
     },
+    throttle=CallerThrottle("rule_run_on_documents", "30/h"),
     operation_id="runRuleOnDocuments",
     description=(
         "Queues applying the rule to the chosen letters (1 to 500) in the background, as "
         "the member who asks: a letter they may not see is skipped, as are own documents "
         "and letters still being processed. 409 `rule_inactive` when the rule is switched "
-        "off, 422 `too_many_documents` over 500."
+        "off, 422 `too_many_documents` over 500, 429 after 30 an hour. A rule that sends "
+        "letters away runs only from a web session (401 `web_session_required`)."
     ),
 )
 def run_rule_on_documents(
     request: HttpRequest, workspace_id: UUID, rule_id: UUID, payload: RuleRunOnDocumentsIn
 ) -> Status[RuleRunStartedOut]:
     membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    # As `runRule` (security review of 0.9.0, B2): a device token never starts a send.
+    _sending_needs_the_web(
+        request, sends=services.rule_sends(workspace=membership.workspace, rule_id=rule_id)
+    )
     services.run_rule_on_documents(
         workspace=membership.workspace,
         rule_id=rule_id,

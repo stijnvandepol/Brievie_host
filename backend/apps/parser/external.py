@@ -15,9 +15,17 @@ before it reads a byte. A child can then not write that directory (no socket or 
 own at the socket's name, no state), not signal the server and not read its memory. The
 brievie container connects only to a peer of uid 0 (`client.EXTERNAL_UID`, `SO_PEERCRED`).
 
+A child can also not write the container's /tmp (security review of 0.9.0, K1): the compose
+file mounts it `mode=1777` for anyone, so before serving the server, the tmpfs's owner, makes it
+`0700` (`close_temporary`; no capability needed). Every temporary file of a request (the body
+and the answer) is made by the server before the fork and handed to the child, so a child taken
+over by a file cannot fill /tmp with names that outlive it and stop every later reading. The
+health check also fails while /tmp has no room to read a letter (`health`).
+
 It fails closed: it serves only as root with exactly those three capabilities, and without
-the socket filter only when the container has no network interface but `lo`. Anything else is
-said in one line, the state says `unavailable` (or nothing is written) and it waits.
+the socket filter only when no network device but `lo` can carry traffic (`interfaces`).
+Anything else is said in one line, the state says `unavailable` (or nothing is written) and it
+waits.
 
 The server is PID 1 here (no init); `SIGTERM` (`docker stop`) ends it through `serve`'s
 `finally`, which kills every child. Not a Django app: nothing here imports Django or reads a
@@ -59,12 +67,76 @@ def isolated(names: Iterable[str] | None) -> bool:
     return set(names) <= {LOOPBACK}
 
 
-def interfaces(root: Path = NETWORK) -> list[str] | None:
-    """The interfaces of this network namespace, or None when they cannot be listed."""
+# This network namespace's IPv4 routes, local addresses and IPv6 addresses.
+PROC_NET = Path("/proc/net")
+IFF_UP = 0x1
+# Said for an IPv4 address that belongs to no name we listed (`fib_trie` names no device).
+AN_ADDRESS = "(an IPv4 address)"
+
+
+def interfaces(root: Path = NETWORK, proc: Path = PROC_NET) -> list[str] | None:
+    """The interfaces of this network namespace that could carry traffic, `lo` included, or
+    None when that cannot be read (then it is not isolated: fail closed).
+
+    Judged on what reaches anything, not on names (e2e test of 0.9.0, B1): a kernel with the
+    ipip, gre, sit or bonding modules gives every new namespace its own fallback devices
+    (`tunl0`, `gre0`, `sit0`, ...), down and without an address, also under
+    `network_mode: none`. Such a device does not count. A device counts when it is up (the
+    `IFF_UP` flag) or its `operstate` is anything but `down`, when a route uses it
+    (`/proc/net/route`), or when it has an IPv6 address (`/proc/net/if_inet6`); any local IPv4
+    address outside 127.0.0.0/8 (`/proc/net/fib_trie`) counts too. An entry that is no device
+    (`bonding_masters`, a file) is left out. The container lacks `NET_ADMIN`, so a device that
+    is down stays down."""
     try:
-        return sorted(entry.name for entry in os.scandir(root))
-    except OSError:
+        entries = sorted(os.scandir(root), key=lambda entry: entry.name)
+        counted = {LOOPBACK} if any(entry.name == LOOPBACK for entry in entries) else set()
+        for entry in entries:
+            if entry.name == LOOPBACK or not entry.is_dir():
+                continue
+            device = Path(entry.path)
+            flags = int((device / "flags").read_text().strip(), 16)
+            operstate = (device / "operstate").read_text().strip()
+            if flags & IFF_UP or operstate != "down":
+                counted.add(entry.name)
+        counted |= _routed(proc / "route")
+        counted |= _with_ipv6(proc / "if_inet6")
+        if _local_ipv4(proc / "fib_trie"):
+            counted.add(AN_ADDRESS)
+    except (OSError, ValueError):
         return None
+    return sorted(counted)
+
+
+def _routed(path: Path) -> set[str]:
+    """Devices an IPv4 route uses (the first line is the header)."""
+    lines = path.read_text().splitlines()[1:]
+    return {line.split()[0] for line in lines if line.strip() and line.split()[0] != LOOPBACK}
+
+
+def _with_ipv6(path: Path) -> set[str]:
+    """Devices with an IPv6 address. No file means no IPv6 in this kernel at all."""
+    try:
+        lines = path.read_text().splitlines()
+    except FileNotFoundError:
+        return set()
+    return {line.split()[-1] for line in lines if line.strip() and line.split()[-1] != LOOPBACK}
+
+
+def _local_ipv4(path: Path) -> bool:
+    """Whether a local IPv4 address outside 127.0.0.0/8 exists (`/32 host LOCAL` under it)."""
+    address = ""
+    for line in path.read_text().splitlines():
+        text = line.strip()
+        if text.startswith("|-- "):
+            address = text[4:].strip()
+        elif (
+            text.startswith("/32")
+            and text.endswith("host LOCAL")
+            and address
+            and not address.startswith("127.")
+        ):
+            return True
+    return False
 
 
 def effective_capabilities(status: Path = STATUS) -> int | None:
@@ -90,9 +162,50 @@ def refusal(uid: int, gid: int, capabilities: int | None) -> str:
     return ""
 
 
-def health(read: Callable[[], str] = client.external_state) -> int:
-    """The container's health check: 0 while the server says `ready` (and said it lately)."""
-    return 0 if read() == parser.READY else 1
+# Room /tmp must have to read a letter at all: a full /tmp (ENOSPC) fails every request.
+# Small on purpose, so a large request in progress does not make the container unhealthy.
+ROOM_BYTES = 16 * 1024 * 1024
+ROOM_NAMES = 16
+
+
+def room(path: Path = TEMPORARY, *, stat: Callable[[str], os.statvfs_result] = os.statvfs) -> bool:
+    """Whether `path` has room to read a letter (bytes and names); False when it cannot
+    be asked."""
+    try:
+        found = stat(str(path))
+    except OSError:
+        return False
+    # A file system without an inode count (some report 0 files in all) is not short of names.
+    names = found.f_favail >= ROOM_NAMES or found.f_files == 0
+    return found.f_bavail * found.f_frsize >= ROOM_BYTES and names
+
+
+def health(
+    read: Callable[[], str] = client.external_state, has_room: Callable[[], bool] = room
+) -> int:
+    """The container's health check: 0 while the server says `ready` (and said it lately)
+    and /tmp has room to read a letter (K1)."""
+    return 0 if read() == parser.READY and has_room() else 1
+
+
+def close_temporary(path: Path = TEMPORARY) -> str:
+    """Make `path` the server's alone (`0700`), so no child can make a name there (K1).
+    The tmpfs's root belongs to root, so the owner's `chmod` needs no capability. Returns
+    why it could not ("" when it did); then the server does not serve."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_DIRECTORY | os.O_NOFOLLOW)
+    except OSError as error:
+        return f"{path} could not be closed ({type(error).__name__})"
+    try:
+        os.fchmod(descriptor, 0o700)
+        found = os.fstat(descriptor)
+    except OSError as error:
+        return f"{path} could not be closed ({type(error).__name__})"
+    finally:
+        os.close(descriptor)
+    if found.st_uid != os.getuid() or found.st_mode & 0o7777 != 0o700:
+        return f"{path} could not be closed"
+    return ""
 
 
 def _stop(signum: int, frame: FrameType | None) -> None:
@@ -114,6 +227,7 @@ def main(
     available: Callable[[], bool] = nosocket.available,
     network: Callable[[], list[str] | None] = interfaces,
     on_term: Callable[[], None] = _on_term,
+    close: Callable[[], str] = close_temporary,
 ) -> int:
     if list(argv) == [HEALTH]:
         return health()
@@ -121,7 +235,7 @@ def main(
         print(f"usage: parser-external [{HEALTH}]", file=sys.stderr)
         return 2
     on_term()
-    reason = refusal(uid(), gid(), capabilities())
+    reason = refusal(uid(), gid(), capabilities()) or close()
     if reason:
         # Nothing is written: a state of another owner is read by nobody (`client.state`).
         print(f"brievie parser: {reason}; not serving", file=sys.stderr)
@@ -134,7 +248,8 @@ def main(
             return True
         print(
             "brievie parser: no socket filter on this kernel and the container has a network"
-            " (network_mode: none is missing); not serving",
+            " (a device that is up, has an address or a route; network_mode: none is"
+            " missing); not serving",
             file=sys.stderr,
         )
         return False

@@ -10,7 +10,9 @@ happens on a kernel that refuses it is `WITHOUT_FILTER` (owner ruling O3). Then 
 - per connection it reads the header (`HEADER_WAIT`), checks it and forks a child, one at a
   time (`MAX_CHILDREN`); a further caller waits in the backlog;
 - the child takes its own process group, forbids itself every socket (`deny_sockets("all")`),
-  reads the file into an unnamed temporary file and execs what `sandbox.command_for` names
+  reads the file into an unnamed temporary file the parent made for it before the fork (so
+  a child needs no directory it may write; security review of 0.9.0, K1) and execs what
+  `sandbox.command_for` names
   (a fresh `python -I parsers.py ...`, which sets its own limits, or Tesseract under
   `parsers.set_limits`), with the file on stdin and its stdout in another unnamed file;
 - the parent kills the child (its pid and its process group: a group leader may move itself
@@ -200,18 +202,19 @@ def _receive(connection: socket.socket, count: int, deadline: float) -> bytes | 
 def _child(
     connection: socket.socket,
     answer: BinaryIO,
+    body: BinaryIO,
     request: Request,
     deny: Deny,
     run: Launch,
     child_ids: ChildIds = None,
 ) -> None:  # pragma: no cover (runs in the forked child; measured by its answers)
-    """The forked child: never returns."""
+    """The forked child: never returns. `body` (made by the parent, empty) becomes its
+    stdin, `answer` its stdout."""
     try:
         os.setpgid(0, 0)
         if child_ids is not None:
             drop_to(*child_ids)
         deny("all")
-        body = tempfile.TemporaryFile()  # noqa: SIM115 (becomes stdin; the exec keeps it)
         deadline = time.monotonic() + request.timeout
         left = request.size
         while left:
@@ -300,11 +303,18 @@ def _take(
         request.op, request.kind, request.max_pages, request.timeout
     )
     answer = tempfile.TemporaryFile()  # noqa: SIM115 (closed by _finish)
+    # The body too, here: the child then writes into the files it was given only, and the
+    # parser container can keep its temporary directory closed to every child (K1).
+    body = tempfile.TemporaryFile()  # noqa: SIM115 (the child's; closed here after the fork)
     sys.stdout.flush()
     sys.stderr.flush()
-    pid = os.fork()
-    if pid == 0:  # pragma: no cover (the child execs or exits)
-        _child(connection, answer, request, deny, run, child_ids)
+    try:
+        pid = os.fork()
+        if pid == 0:  # pragma: no cover (the child execs or exits)
+            _child(connection, answer, body, request, deny, run, child_ids)
+    finally:
+        # The child holds its own descriptor; the file goes with the child.
+        body.close()
     # Also here: the group exists before the parent may kill it.
     with contextlib.suppress(OSError):
         os.setpgid(pid, pid)
@@ -476,13 +486,15 @@ def serve(
                     _kill(pid)
                     jobs[pid].killed = True
     finally:
+        # The listener first: a caller whose reading ends here then finds no server, and its
+        # letter waits for the parser instead of failing as unreadable (K13 of the e2e test).
+        listener.close()
         for pid, job in jobs.items():
             _kill(pid)
             with contextlib.suppress(ChildProcessError):
                 os.waitpid(pid, 0)
             job.answer.close()
             job.connection.close()
-        listener.close()
 
 
 def write_state(text: str, path: Path) -> None:
@@ -588,4 +600,10 @@ def run(
         print("brievie parser: the socket filter was refused; not serving", file=sys.stderr)
         while True:
             wait()
+    except SystemExit:
+        # Stopped (`SIGTERM`, `docker stop` of the parser container): said at once, so the
+        # status and `reading_available` do not say `ready` until the word goes stale while
+        # every reading fails (e2e test of 0.9.0, K14).
+        unavailable()
+        raise
     return 0
