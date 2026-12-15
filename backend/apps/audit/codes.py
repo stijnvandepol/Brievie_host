@@ -86,6 +86,11 @@ class AuditCode(models.TextChoices):
         "retention_backfill_run",
         _("Bewaartermijn toegepast op bestaande brieven"),
     )
+    # "Toegang tot je post" (spec 2026-12-09 S 7): the person by name, the receiver as the
+    # value `member`; never a letter, sender, subject or label.
+    POST_GRANT_CREATED = "post_grant_created", _("Toegang tot post gegeven")
+    POST_GRANT_CHANGED = "post_grant_changed", _("Toegang tot post gewijzigd")
+    POST_GRANT_ENDED = "post_grant_ended", _("Toegang tot post beëindigd")
 
 
 class ActorKind(models.TextChoices):
@@ -214,4 +219,11 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.LABEL_RETENTION_CHANGED: frozenset({"years"}),
     # count: the letters that got or kept a longer date in this run.
     AuditCode.RETENTION_BACKFILL_RUN: frozenset({"count"}),
+    # member: the receiver's name; level: see or handle; until: the end (ISO date), empty
+    # for none; private: whether private post is in it; by: person or admin (who gave it).
+    AuditCode.POST_GRANT_CREATED: frozenset({"member", "level", "until", "private", "by"}),
+    AuditCode.POST_GRANT_CHANGED: frozenset({"member", "level", "until"}),
+    # reason: person, grantee, admin, expired, member_removed, person_deleted,
+    # person_activated.
+    AuditCode.POST_GRANT_ENDED: frozenset({"member", "reason"}),
 }

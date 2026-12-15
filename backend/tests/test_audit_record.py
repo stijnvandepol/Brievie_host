@@ -249,6 +249,10 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "retention_default_changed",
         "label_retention_changed",
         "retention_backfill_run",
+        # "Toegang tot je post" (spec 2026-12-09 S 7).
+        "post_grant_created",
+        "post_grant_changed",
+        "post_grant_ended",
     }
 
 

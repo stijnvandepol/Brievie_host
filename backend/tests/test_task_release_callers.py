@@ -32,6 +32,8 @@ RELEASE_CALLERS: Final = {
     "workspaces/access.py",
     # Every change of sight (switches, roles, sorters, departments, links) releases.
     "workspaces/visibility_settings.py",
+    # Toegang tot je post: ending a grant or lowering its level (spec 2026-12-09 S 4.8).
+    "people/post_grants.py",
 }
 RELEASES: Final = {"release_unseeing_assignees", "release_member", "_release_assignees"}
 # What narrows sight: the reader rows are recomputed, or a role or a person link changes.
@@ -199,3 +201,12 @@ def test_every_narrowing_writer_releases() -> None:
                     silent.add(f"{relative}:{function.name}")
     assert found <= RELEASE_CALLERS, found - RELEASE_CALLERS
     assert not silent, silent
+
+
+def test_the_grant_service_releases_where_sight_narrows() -> None:
+    """Ending a grant, and lowering its level, narrow what the receiver may do: both
+    release (spec 2026-12-09 S 4.8, plan Task 5)."""
+    tree = ast.parse((APPS / "people" / "post_grants.py").read_text(encoding="utf-8"))
+    functions = {n.name: n for n in ast.walk(tree) if isinstance(n, ast.FunctionDef)}
+    for name in ("end", "change"):
+        assert "release_unseeing_assignees" in _calls(functions[name]), name

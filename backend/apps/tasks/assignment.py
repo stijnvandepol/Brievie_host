@@ -143,8 +143,10 @@ def _visible(membership: Membership, task_id: UUID, *, lock: bool = False) -> Ta
 
 def _readers(workspace_id: UUID, document_id: UUID) -> dict[UUID, str]:
     """Members (not viewers) who can read the letter, with their names."""
-    # Emergency access is read-only and ends: it never makes someone a candidate.
-    seen = visibility.regular_viewers([document_id]).get(document_id, frozenset())
+    # Emergency access is read-only and ends: it never makes someone a candidate. Nor does
+    # a `see` grant: whoever may only look is never given a task to do (security review
+    # of PR #124, I4). `editors` asks the edit question, without both.
+    seen = visibility.editors([document_id]).get(document_id, frozenset())
     if not seen:
         return {}
     return dict(
@@ -252,10 +254,9 @@ def release_unseeing_assignees(
         )
         if not rows:
             return 0
-        # Sight through emergency access does not keep an assignment (it ends in an hour).
-        seen = visibility.regular_viewers(
-            {t.document_id for t in rows if t.document_id is not None}
-        )
+        # Sight through emergency access does not keep an assignment (it ends in an hour),
+        # nor does a `see` grant (read-only; I4): only who may edit the letter keeps it.
+        seen = visibility.editors({t.document_id for t in rows if t.document_id is not None})
         viewers = set(
             Membership.objects.filter(
                 workspace_id=workspace_id, role=Membership.Role.VIEWER

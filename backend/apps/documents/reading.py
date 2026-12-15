@@ -157,10 +157,12 @@ def mark_scanned(document: Document, user: User) -> None:
 
 
 def my_post_ids(user_id: UUID) -> frozenset[UUID]:
-    """The persons (own and managed) and departments whose post is the user's: the
-    policy's own function (`brievie_my_post_ids`), so there is no second definition."""
+    """The persons (own and managed) and departments whose post is the user's own: the
+    policy's own function without grants (`brievie_own_post_ids`), so there is no second
+    definition. A grant's receiver is no addressee: their opening is theirs alone (spec
+    2026-12-09 S 4.3, "Gelezen" for themselves)."""
     with connection.cursor() as c:
-        c.execute("SELECT public.brievie_my_post_ids(%s)", [user_id])
+        c.execute("SELECT public.brievie_own_post_ids(%s)", [user_id])
         row = c.fetchone()
     return frozenset(row[0]) if row is not None and row[0] else frozenset()
 

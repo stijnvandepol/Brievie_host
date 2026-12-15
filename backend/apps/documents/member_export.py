@@ -28,6 +28,7 @@ from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common.errors import ApiError
 from apps.common.sealed_stream import SealedWriter, iter_opened
+from apps.documents import visibility
 from apps.documents.export import estimate_bytes, export_context, write_export
 from apps.documents.export_files import (
     UnsafePathError,
@@ -114,8 +115,11 @@ def admin_document_ids(workspace_id: UUID, user_id: UUID) -> list[UUID]:
     """The documents of an admin's "Alles exporteren", newest first: every live document
     the admin may read, read as the admin (the policies leave out every private letter
     they may not read, whatever the switches). A letter the admin reads through emergency
-    access is left out: an hour of reading is not a copy to keep."""
+    access is left out: an hour of reading is not a copy to keep. So is a letter they read
+    only through someone's grant (spec 2026-12-09 S 4.3: the export's choice is never
+    through a grant; security review of PR #124, I3)."""
     with export_context(workspace_id, reader_id=user_id):
+        through_grant = visibility.grant_only_ids(user_id)
         emergency = DocumentReader.objects.filter(
             document=models.OuterRef("pk"),
             user_id=user_id,
@@ -125,6 +129,7 @@ def admin_document_ids(workspace_id: UUID, user_id: UUID) -> list[UUID]:
             Document.objects.filter(workspace_id=workspace_id)
             .filter(LIVE)
             .exclude(models.Exists(emergency))
+            .exclude(id__in=sorted(through_grant))
             .order_by("-created_at", "-id")
             .values_list("id", flat=True)
         )
