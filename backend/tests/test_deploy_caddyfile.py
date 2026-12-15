@@ -242,7 +242,9 @@ def test_only_the_https_port_is_published() -> None:
     # and nothing else, such as the api or PostgreSQL, is published).
     lines = COMPOSE.splitlines()
     ports = [line.strip() for line in lines if line.strip().startswith("ports:")]
-    assert ports == ['ports: ["8443:8443"]']
+    assert ports == ["ports:"]
+    published = [line.strip() for line in lines if line.startswith('      - "') and ":8443" in line]
+    assert published == ['- "${BRIEVIE_PORT:-8443}:8443"']
     assert "expose:" not in COMPOSE
 
 

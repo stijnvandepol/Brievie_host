@@ -6344,3 +6344,29 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
 - **Ids and lists** (`version: 3`, every key of version 2 stays): `label_refs`, a task's `id` and
   `assigned_to` (a display name), and top-level `labels` and `people`, built only from the letters
   that are in the export, never from a workspace query.
+
+## 2026-12: the compose file explains itself
+
+- **The user's compose file is in block style, with comments and two variables** (reverses the
+  one-container ruling of 2026-12-03: 21 lines, no comment, no `${...}`). Owner's wish: like
+  Immich, Paperless-ngx and Vaultwarden, what you fill in at the top, what is optional (written
+  out, commented out) below it, and what you leave alone (revision, hardening) last. The same
+  settings as before: a scratch check parses the old and the new file with the defaults filled in
+  and finds equal data (the volumes as `name:` with no value, which Compose reads as `{}`).
+- **Only `BRIEVIE_HOSTNAME` and `BRIEVIE_PORT` are variables, each as `${NAME:-default}`.**
+  A paste into Portainer or Container Manager has no `.env`, so the default is what runs and
+  the file starts exactly as before (`verander-mij.local` is still refused, 8443). Never `:?`: a
+  required variable would fail the paste instead of reaching the refusal that names the
+  problem. One variable sets both the left side of `ports` and `BRIEVIE_HTTPS_PORT`, so the two
+  cannot differ any more. The image line and `BRIEVIE_COMPOSE_REVISION` stay literal and
+  without a comment behind them: `pin-compose.py`, `release-check.py`, `update-releases.py`,
+  the start gate and the CI jobs that edit the file anchor on them.
+- **No new `BRIEVIE_COMPOSE_REVISION`.** The gate accepts a number and the file's comment says
+  to add one "when a release needs a new service or volume". This change adds neither and
+  changes no setting, so revision 3 stays and a file of 0.8.0 keeps starting. A comment says it
+  is for the person; the CI jobs that insert the back-up folder or the adoption line now match
+  a list item (`      - update-backup:/update-backup`) instead of the end of a flow list.
+- **`deploy/brievie/.env.example` is in the repository, not a release asset.** The file works
+  without it; the assets stay `brievie-compose.yml` and `brievie-compose.digest.yml`. The
+  website's install pages show the file and must be updated after the release (another
+  repository).

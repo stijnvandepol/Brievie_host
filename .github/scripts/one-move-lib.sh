@@ -5,13 +5,14 @@
 # 0.6.0's port 443 with BRIEVIE_HTTPS_PORT "443". $1 is the image (a tag built in the job).
 new_file() {
   sed -e "s|^    image: .*|    image: $1|" \
-    -e 's|BRIEVIE_HOSTNAME: verander-mij.local|BRIEVIE_HOSTNAME: localhost|' \
-    -e 's|BRIEVIE_HTTPS_PORT: "8443"|BRIEVIE_HTTPS_PORT: "443"|' \
-    -e 's|ports: \["8443:8443"\]|ports: ["443:8443"]|' \
+    -e 's|:-verander-mij.local}|:-localhost}|' \
+    -e 's|BRIEVIE_PORT:-8443}|BRIEVIE_PORT:-443}|' \
     -e 's|^      BRIEVIE_COMPOSE_REVISION: "3"$|&\n      BRIEVIE_TRUST_DOCKER_GATEWAY: "true"|' \
     deploy/brievie/docker-compose.yml > "$RUNNER_TEMP/new/docker-compose.yml"
   grep -qF "image: $1" "$RUNNER_TEMP/new/docker-compose.yml"
-  grep -qF 'ports: ["443:8443"]' "$RUNNER_TEMP/new/docker-compose.yml"
+  grep -qF '"${BRIEVIE_PORT:-443}:8443"' "$RUNNER_TEMP/new/docker-compose.yml"
+  grep -qF 'BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-443}"' "$RUNNER_TEMP/new/docker-compose.yml"
+  grep -qF 'BRIEVIE_HOSTNAME: "${BRIEVIE_HOSTNAME:-localhost}"' "$RUNNER_TEMP/new/docker-compose.yml"
   # The jobs send their "home" requests from the runner, which Docker shows as its gateway.
   grep -qxF '      BRIEVIE_TRUST_DOCKER_GATEWAY: "true"' "$RUNNER_TEMP/new/docker-compose.yml"
 }

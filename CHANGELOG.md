@@ -7,6 +7,14 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Gewijzigd
+
+- **Het compose-bestand is overzichtelijker.** Bovenaan staat wat je invult (de naam van de
+  server en de poort), daaronder wat optioneel is (als regel met een `#` ervoor: een
+  back-upmap, een scanmap, een eigen tunnel), en onderaan wat je laat staan. De naam en de poort
+  zijn nu variabelen met een standaardwaarde (`BRIEVIE_HOSTNAME`, `BRIEVIE_PORT`): zonder `.env`
+  werkt het bestand zoals voorheen. Dezelfde instellingen, dus je hoeft niets te doen.
+
 ## [0.8.0] - 2026-12-15
 
 Van brief naar klaar: een brief zegt nu wat je moet doen en vóór wanneer. Daarnaast kun je

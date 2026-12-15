@@ -1798,10 +1798,10 @@ jobs:
             --tag brievie/brievie:ci .
           mkdir "$RUNNER_TEMP/new"
           new_file brievie/brievie:ci
-          # The optional back-up folder: a quoted item added to the volumes list (S 12.1).
-          sed -i "s|\"update-backup:/update-backup\"\]|\"update-backup:/update-backup\", \"$RUNNER_TEMP/backup:/backup\"]|" \
+          # The optional back-up folder: one item added to the volumes list (S 12.1).
+          sed -i "s|^      - update-backup:/update-backup\$|&\n      - $RUNNER_TEMP/backup:/backup|" \
             "$RUNNER_TEMP/new/docker-compose.yml"
-          grep -qF "\"$RUNNER_TEMP/backup:/backup\"]" "$RUNNER_TEMP/new/docker-compose.yml"
+          grep -qxF "      - $RUNNER_TEMP/backup:/backup" "$RUNNER_TEMP/new/docker-compose.yml"
           echo "NEW=docker compose -f $RUNNER_TEMP/new/docker-compose.yml" >> "$GITHUB_ENV"
       - name: Without the keys the new file refuses next to the data and makes no key
         run: |
