@@ -81,7 +81,7 @@ def test_restore_without_own_post_ids_fails() -> None:
 
 def test_a_back_up_from_before_own_post_ids_is_not_checked_for_it() -> None:
     _run(
-        "DELETE FROM django_migrations WHERE app = 'workspaces' AND name = '0011_visibility_grants'"
+        "DELETE FROM django_migrations WHERE app = 'workspaces' AND name = '0012_visibility_grants'"
     )
     _run("DROP FUNCTION public.brievie_own_post_ids(uuid)")
     assert privacy_problems(_conn()) == []
