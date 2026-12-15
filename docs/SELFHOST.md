@@ -977,49 +977,124 @@ An installation of 0.6.0 moves to this file in section 24a. The nine-service fil
 
 ```yaml
 name: brievie
+
+# Brievie in one container. Paste this file into your Docker tool, or save it as
+# docker-compose.yml and run: docker compose up -d
+# Two values are variables, BRIEVIE_HOSTNAME and BRIEVIE_PORT. A value written ${NAME:-default}
+# is read from NAME (a .env file next to this file, or your Docker tool's variables); when NAME
+# is not set the default after ":-" is used. Pasted without a .env: change the default in the line.
+# Explained: docs/SELFHOST.md, section 24.
+
 services:
   brievie:
+    # The version. Change it only to update (docs/SELFHOST.md, section 21).
     image: ghcr.io/stijnvandepol/brievie:0.8.0
     restart: unless-stopped
-    stop_grace_period: 100s
+
+    # ---- 1. Fill in --------------------------------------------------------------------
+    ports:
+      # Left of the colon: the port of this machine. Inside, Brievie always listens on 8443.
+      - "${BRIEVIE_PORT:-8443}:8443"
     environment:
-      BRIEVIE_HOSTNAME: verander-mij.local
-      BRIEVIE_HTTPS_PORT: "8443"
+      # The name or IP address your iPhone uses for this server. The example name is refused.
+      BRIEVIE_HOSTNAME: "${BRIEVIE_HOSTNAME:-verander-mij.local}"
+      # The same number as the port above: it becomes part of the address in the QR code.
+      BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-8443}"
+
+      # ---- 2. Optional (remove the # to use a line) ------------------------------------
+      # The public name of your own tunnel or reverse proxy (only the name, no https://).
+      # BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
+      # The server's own VPN name, when the VPN runs on this server (Tailscale on a NAS).
+      # BRIEVIE_VPN_HOSTNAME: "nas.tail1234.ts.net"
+      # The address(es) Brievie sees for your reverse proxy, as CIDRs separated by spaces.
+      # BRIEVIE_TRUSTED_PROXIES: "192.168.1.5/32"
+      # The group that may use the scan folder (default 100, "users"), if you mount one below.
+      # BRIEVIE_SCAN_GID: "100"
+
+      # ---- 3. Do not change: it says which form of this file this is ------------------
       BRIEVIE_COMPOSE_REVISION: "3"
-    ports: ["8443:8443"]
-    volumes: ["secrets:/vault", "pgdata:/var/lib/postgresql", "documents:/data/documents",
-      "backup-config:/data/backup-config", "caddy-data:/caddy-data",
-      "caddy-authority:/data/authority", "update-backup:/update-backup"]
+
+    volumes:
+      # Data. Keep them: "docker compose down" keeps them, "down -v" removes all of it.
+      - secrets:/vault
+      - pgdata:/var/lib/postgresql
+      - documents:/data/documents
+      - backup-config:/data/backup-config
+      - caddy-data:/caddy-data
+      - caddy-authority:/data/authority
+      - update-backup:/update-backup
+      # Optional (remove the # and use your own folder on the left): a back-up folder,
+      # owned by uid 10001, on another disk than the data; and a folder for the scanner.
+      # - /volume1/brievie-backup:/backup
+      # - /volume1/brievie-scan:/scan
+
+    # ---- 4. Do not change: the hardening of the container -------------------------------
+    stop_grace_period: 100s
     read_only: true
-    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
-    cap_drop: [ALL]
-    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, SETPCAP]
-    security_opt: ["no-new-privileges:true"]
-    logging: { driver: json-file, options: { max-size: "10m", max-file: "3" } }
-volumes: { secrets: {}, pgdata: {}, documents: {}, backup-config: {}, caddy-data: {}, caddy-authority: {}, update-backup: {} }
+    tmpfs:
+      - /run:exec,mode=0755,size=2g
+      - /tmp:mode=1777,size=512m
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+      - KILL
+      - SETPCAP
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  secrets:
+  pgdata:
+  documents:
+  backup-config:
+  caddy-data:
+  caddy-authority:
+  update-backup:
 ```
 
-The file has no comments and no `${...}`: a pasted stack has no `.env` next to it. Everything
-below explains its lines.
+The file starts with what you fill in (section 1: the name and the port), then what is optional
+(section 2: lines with a `#` in front, written out), then what you leave alone (sections 3 and 4:
+the revision and the hardening of the container). Two values are variables with a default:
+`${BRIEVIE_HOSTNAME:-verander-mij.local}` and `${BRIEVIE_PORT:-8443}`. A pasted stack has no
+`.env` next to it, so the default after `:-` is what runs: change it in the line itself. With
+`docker compose` you can also put `BRIEVIE_HOSTNAME=...` and `BRIEVIE_PORT=...` in a file `.env`
+next to the compose file (`deploy/brievie/.env.example` shows it); Portainer takes the same
+names as the stack's environment variables (**Niet getest**; a Synology's Container Manager
+takes a `.env` too, **Niet getest**). The `.env` is not attached to the release: the file works
+without it. The port variable is `BRIEVIE_PORT` (the machine's side); `BRIEVIE_HTTPS_PORT` of
+section 25 is set from it, so do not put that one in the `.env`. Everything below explains its lines.
 
 ### What you change
 
 - **The version** in the `image:` line. Change it only to update (section 21).
-- **`BRIEVIE_HOSTNAME`**: the name or IP address your iPhone uses for the server. The example
-  name `verander-mij.local` is refused on purpose.
+- **`BRIEVIE_HOSTNAME`**: the name or IP address your iPhone uses for the server (the default
+  of the variable, or the line in `.env`). The example name `verander-mij.local` is refused on
+  purpose.
 - **The port.** Inside the container Brievie listens on 8443 (https); the left number of the
-  `ports` line is the port of your machine, and `BRIEVIE_HTTPS_PORT` is **the same number**:
-  it becomes part of the address in the QR code. Change both together, for example to
-  `["9443:8443"]` and `"9443"`. A Synology keeps 80 and 443 for itself; 8443 is free there
+  `ports` line is the port of your machine. `BRIEVIE_PORT` sets it, and the same variable sets
+  `BRIEVIE_HTTPS_PORT`, so the two cannot differ: the number becomes part of the address in the
+  QR code. Change it in one place, for example `BRIEVIE_PORT=9443` (or the default `8443` in
+  the two lines that name it). A Synology keeps 80 and 443 for itself; 8443 is free there
   (**Niet getest** on a Synology). There is **no http port**: `http://<name>` gets no answer, use
   `https://<name>:8443`.
-- **A back-up folder** (optional, advised): add one quoted item to the `volumes` list, for
-  example `"/volume1/brievie-backup:/backup"` (the folder on the left is yours; its owner must be
+- **A back-up folder** (optional, advised): remove the `#` of the prepared line in the
+  `volumes` list, for example `- /volume1/brievie-backup:/backup` (the folder on the left is yours; its owner must be
   uid 10001, section 4). On a Synology it is a shared folder with write permission for uid 10001
   (**Niet getest**).
-- **A scan folder** (optional, section 11b): add `"/volume1/scans/brievie:/scan"` to the
-  `volumes` list. The group that may use it is `100` (`users`); another group goes in a line
-  `BRIEVIE_SCAN_GID: "<gid>"` under `environment:`. Only the `intake` process gets that group;
+- **A scan folder** (optional, section 11b): remove the `#` of the prepared line
+  `- /volume1/brievie-scan:/scan` in the `volumes` list. The group that may use it is `100`
+  (`users`); another group goes in the prepared line `BRIEVIE_SCAN_GID: "<gid>"` under
+  `environment:` (remove its `#`). Only the `intake` process gets that group;
   the api, the worker and Caddy cannot read the folder unless it is open to everyone. On a
   Synology it is a shared folder for the group `users` (**Niet getest**).
 - Do not change `BRIEVIE_COMPOSE_REVISION`: it says which form of the file this is, and Brievie
@@ -1262,9 +1337,9 @@ own.
    project with another name gets new, empty volumes: a fresh install next to the old one, and
    your letters stay behind in the old volumes.
 3. Replace the file by the one of section 24, version 0.7.0, and **carry over your own values**:
-   the `ports` line and `BRIEVIE_HTTPS_PORT` exactly as they were (0.6.0's default was
-   `"443:8443"` with `"443"`; a Synology had `"8443:8443"`, **Niet getest**), the `/backup` and
-   `/scan` lines and every `environment` line you added. Paired iPhones reach the server at the
+   your port (set `BRIEVIE_PORT`, or change its default in the two lines that name it; 0.6.0's
+   default was `"443:8443"` with `"443"`, so `443`; a Synology had `8443`, **Niet getest**), the
+   `/backup` and `/scan` lines and every `environment` line you added. Paired iPhones reach the server at the
    address and port of their pairing; a changed port cuts them off until they are paired again.
    Start it: `docker compose up -d --remove-orphans` (the old `postgres` container is an orphan
    of the new file and must go).

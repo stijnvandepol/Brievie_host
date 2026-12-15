@@ -103,8 +103,8 @@ def test_the_one_offs_are_named_in_the_install_section() -> None:
 
 
 def test_the_https_port_is_8443_and_there_is_no_http_port() -> None:
-    assert '"8443:8443"' in INSTALL
-    assert 'BRIEVIE_HTTPS_PORT: "8443"' in INSTALL
+    assert '"${BRIEVIE_PORT:-8443}:8443"' in INSTALL
+    assert 'BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-8443}"' in INSTALL
     assert "no http port" in INSTALL.lower()
     assert '"443:8443"' not in INSTALL
     assert '"80:8080"' not in INSTALL

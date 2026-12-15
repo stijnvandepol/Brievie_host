@@ -25,7 +25,7 @@ published image; see [CHANGELOG.md](CHANGELOG.md). See
 
 You need Docker with Compose v2, on Linux, macOS or a NAS, about 4 GB of free space and a
 fixed name or IP address for the server. Brievie is **one container**: the Brievie image holds
-PostgreSQL 18 as well. Take the 21-line file `deploy/brievie/docker-compose.yml` of a release
+PostgreSQL 18 as well. Take the file `deploy/brievie/docker-compose.yml` of a release
 (each release attaches it as `brievie-compose.yml`), change the name your iPhone uses
 (`BRIEVIE_HOSTNAME`) and start it:
 
@@ -94,7 +94,7 @@ flowchart LR
   worker -.->|only when AI is on,<br/>masked text| ai["AI service<br/>(local or external)"]
 ```
 
-One container (`deploy/brievie/docker-compose.yml`, 21 lines). The image
+One container (`deploy/brievie/docker-compose.yml`, about 80 lines, mostly comments). The image
 `ghcr.io/stijnvandepol/brievie` (`deploy/Dockerfile.brievie`) runs every part of Brievie,
 PostgreSQL included, as its own Linux user under a small supervisor (s6-overlay): `postgres`
 (PostgreSQL 18, a unix socket only, no network port, peer authentication per user), `api`

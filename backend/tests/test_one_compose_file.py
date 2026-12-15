@@ -20,6 +20,7 @@ ROOT = Path(__file__).resolve().parents[2]
 FILE = ROOT / "deploy" / "brievie" / "docker-compose.yml"
 TEXT = FILE.read_text()
 LINES = TEXT.splitlines()
+CODE = "\n".join(line for line in LINES if not line.lstrip().startswith("#"))
 OVERRIDE = (ROOT / "deploy" / "brievie" / "ci.override.yml").read_text()
 SPEC = (ROOT / "docs" / "superpowers" / "specs" / "2026-12-03-een-container-design.md").read_text()
 VERSION = re.compile(r"brievie:\d+\.\d+\.\d+$", re.M)
@@ -55,13 +56,12 @@ def spec_block() -> str:
     return section.split("```yaml\n", 1)[1].split("```", 1)[0]
 
 
-def flow_list(key: str) -> list[str]:
-    """The quoted items of a `key: [...]` flow list, also over continuation lines."""
-    match = re.search(rf"^    {key}: \[(.*?)\]$", TEXT, re.M | re.S)
+def block_list(key: str) -> list[str]:
+    """The items of a service's `key:` block list (`      - item`), comments left out; a
+    quote around an item is dropped. Nothing but list items may follow the key."""
+    match = re.search(rf"^    {key}:\n((?:      - .*\n)+)", CODE + "\n", re.M)
     assert match, key
-    # Every item is quoted: nothing but commas and blanks lies between the quotes.
-    assert not re.sub(r'"[^"]*"', "", match.group(1)).replace(",", "").split(), key
-    return re.findall(r'"([^"]*)"', match.group(1))
+    return [line[len("      - ") :].strip('"') for line in match.group(1).splitlines()]
 
 
 def test_compose_file_is_s_12_1() -> None:
@@ -70,22 +70,27 @@ def test_compose_file_is_s_12_1() -> None:
     assert VERSION.sub("brievie:X", TEXT) == VERSION.sub("brievie:X", spec_block())
 
 
-def test_21_lines_and_no_comment() -> None:
-    assert len(LINES) == 21
-    assert "#" not in TEXT
-    assert TEXT.endswith("}\n")
+def test_short_commented_and_no_trailing_comment() -> None:
+    """The file explains itself in comment lines of their own. A line of code never ends in a
+    comment: the release scripts anchor on the image and the revision line."""
+    assert len(LINES) <= 90
+    assert TEXT.startswith("name: brievie\n")
+    assert TEXT.endswith("\n")
+    assert "#" in TEXT
+    for line in CODE.splitlines():
+        assert " #" not in line, line
 
 
 def test_one_service_and_no_network() -> None:
-    assert re.findall(r"^  ([\w-]+):$", TEXT, re.M) == ["brievie"]
+    assert re.findall(r"^  ([\w-]+):$", CODE.split("\nvolumes:\n")[0], re.M) == ["brievie"]
     for word in ("  postgres:", "networks", "secrets-postgres", ":ro", "BRIEVIE_SCAN_GID", "8080"):
-        assert word not in TEXT, word
+        assert word not in CODE, word
 
 
-def test_only_8443_is_published() -> None:
-    assert flow_list("ports") == ["8443:8443"]
-    assert TEXT.count("ports:") == 1
-    assert '      BRIEVIE_HTTPS_PORT: "8443"\n' in TEXT
+def test_only_8443_is_published_by_default() -> None:
+    assert block_list("ports") == ["${BRIEVIE_PORT:-8443}:8443"]
+    assert CODE.count("ports:") == 1
+    assert '      BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-8443}"\n' in TEXT
 
 
 def test_a_file_without_the_port_line_still_matches() -> None:
@@ -98,16 +103,14 @@ def test_a_file_without_the_port_line_still_matches() -> None:
 
 def test_the_security_options_and_seven_capabilities() -> None:
     assert "    read_only: true\n" in TEXT
-    assert "    cap_drop: [ALL]\n" in TEXT
-    added = re.search(r"^    cap_add: \[(.*)\]$", TEXT, re.M)
-    assert added
+    assert block_list("cap_drop") == ["ALL"]
+    named = block_list("cap_add")
     # The six the start needs and SETPCAP, the second wall (S 12.1, ruling D1).
-    named = [c.strip() for c in added.group(1).split(",")]
     assert named == ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL", "SETPCAP"]
     assert set(named) - {"SETPCAP"} == set(ids.CONTAINER_CAPABILITIES)
     assert entry.CAP_SETPCAP == 8
-    assert '    security_opt: ["no-new-privileges:true"]\n' in TEXT
-    assert "privileged" not in TEXT
+    assert block_list("security_opt") == ["no-new-privileges:true"]
+    assert "privileged" not in CODE
 
 
 def test_the_stop_grace_outlasts_the_supervisor() -> None:
@@ -118,11 +121,38 @@ def test_the_stop_grace_outlasts_the_supervisor() -> None:
     assert int(grace.group(1)) > S6_STOP_SECONDS
 
 
-def test_no_variable_and_no_secret() -> None:
-    assert "${" not in TEXT
-    for line in LINES:
+def test_two_variables_with_a_default_and_no_secret() -> None:
+    """A pasted stack has no `.env`: every `${...}` carries its default after `:-`, and only the
+    host name and the port are variables. The image and the revision stay literal (the
+    release scripts and the start gate read them), and a `:?` would fail a paste."""
+    found = re.findall(r"\$\{([^}]*)\}", CODE)
+    assert found == [
+        "BRIEVIE_PORT:-8443",
+        "BRIEVIE_HOSTNAME:-verander-mij.local",
+        "BRIEVIE_PORT:-8443",
+    ]
+    assert ":?" not in CODE
+    for line in CODE.splitlines():
+        if line.lstrip().startswith(("image:", "BRIEVIE_COMPOSE_REVISION:")):
+            assert "$" not in line, line
         assert not re.search(r"(PASSWORD|SECRET|TOKEN|MASTER_KEY|_KEY)\s*:\s*\S", line), line
         assert not re.search(r"[A-Za-z0-9+/]{32,}", line), line
+
+
+def test_the_optional_lines_are_commented_out() -> None:
+    """Nothing optional is on by default; the lines are in the file, written out, with a #."""
+    for name in (
+        "BRIEVIE_PUBLIC_HOSTNAME",
+        "BRIEVIE_VPN_HOSTNAME",
+        "BRIEVIE_TRUSTED_PROXIES",
+        "BRIEVIE_SCAN_GID",
+    ):
+        assert re.search(rf'^      # {name}: ".+"$', TEXT, re.M), name
+        assert name not in CODE, name
+    assert re.search(r"^      # - [^\s:]+:/backup$", TEXT, re.M)
+    assert re.search(r"^      # - [^\s:]+:/scan$", TEXT, re.M)
+    assert ":/backup" not in CODE
+    assert ":/scan" not in CODE
 
 
 def test_the_revision_is_the_one_of_form_one() -> None:
@@ -140,6 +170,7 @@ def test_nothing_compose_2_20_2_cannot_read() -> None:
     """`one-oldest` runs `config` with Compose 2.20.2; these came later or are not ours."""
     for word in (
         "include",
+        "extends",
         "subpath",
         "configs",
         "container_name",
@@ -149,16 +180,15 @@ def test_nothing_compose_2_20_2_cannot_read() -> None:
         "!reset",
         "develop",
         "build",
+        "cloudflared",
     ):
-        assert word not in TEXT, word
-    # A `:` inside an unquoted flow item reads differently in YAML 1.1 (flow_list asserts
-    # every item is quoted).
+        assert word not in CODE, word
     for key in ("ports", "volumes", "tmpfs", "security_opt"):
-        assert flow_list(key), key
+        assert block_list(key), key
 
 
 def test_the_volumes_the_start_needs() -> None:
-    assert flow_list("volumes") == [
+    mounts = [
         "secrets:/vault",
         "pgdata:/var/lib/postgresql",
         "documents:/data/documents",
@@ -167,20 +197,22 @@ def test_the_volumes_the_start_needs() -> None:
         "caddy-authority:/data/authority",
         "update-backup:/update-backup",
     ]
-    names = re.search(r"^volumes: \{ (.*) \}$", TEXT, re.M)
+    assert block_list("volumes") == mounts
+    names = re.search(r"^volumes:\n((?:  [\w-]+:\n)+)", CODE + "\n", re.M)
     assert names
-    assert [part.split(":")[0] for part in names.group(1).split(", ")] == [
-        mount.split(":")[0] for mount in flow_list("volumes")
+    assert [line.strip().rstrip(":") for line in names.group(1).splitlines()] == [
+        mount.split(":")[0] for mount in mounts
     ]
     # Both bounded: a parser child taken over by a file can write /tmp, and memory is the
     # host's.
     tmpfs = ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]  # noqa: S108
-    assert flow_list("tmpfs") == tmpfs
+    assert block_list("tmpfs") == tmpfs
 
 
 def test_logs_rotate_and_restart_unless_stopped() -> None:
     assert 'max-size: "10m"' in TEXT
     assert 'max-file: "3"' in TEXT
+    assert "driver: json-file" in TEXT
     assert TEXT.count("restart: unless-stopped") == 1
 
 

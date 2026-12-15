@@ -70,7 +70,8 @@ def test_ci_still_publishes_443_next_to_the_files_own_8443() -> None:
     override = (ROOT / "deploy" / "brievie" / "ci.override.yml").read_text()
     compose = (ROOT / "deploy" / "brievie" / "docker-compose.yml").read_text()
     assert 'ports: ["443:8443"]' in override
-    assert 'ports: ["8443:8443"]' in compose  # S 12.1: the default stays 8443, no HTTP port
+    # S 12.1: the default stays 8443, no HTTP port
+    assert '      - "${BRIEVIE_PORT:-8443}:8443"\n' in compose
 
 
 # --- ZAP ---
