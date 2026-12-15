@@ -486,13 +486,15 @@ def serve(
                     _kill(pid)
                     jobs[pid].killed = True
     finally:
+        # The listener first: a caller whose reading ends here then finds no server, and its
+        # letter waits for the parser instead of failing as unreadable (K13 of the e2e test).
+        listener.close()
         for pid, job in jobs.items():
             _kill(pid)
             with contextlib.suppress(ChildProcessError):
                 os.waitpid(pid, 0)
             job.answer.close()
             job.connection.close()
-        listener.close()
 
 
 def write_state(text: str, path: Path) -> None:
@@ -598,4 +600,10 @@ def run(
         print("brievie parser: the socket filter was refused; not serving", file=sys.stderr)
         while True:
             wait()
+    except SystemExit:
+        # Stopped (`SIGTERM`, `docker stop` of the parser container): said at once, so the
+        # status and `reading_available` do not say `ready` until the word goes stale while
+        # every reading fails (e2e test of 0.9.0, K14).
+        unavailable()
+        raise
     return 0

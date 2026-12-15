@@ -179,6 +179,51 @@ def test_a_silent_peer_after_taking_the_request_is_an_isolation_error(
     assert time.monotonic() - started < 4
 
 
+@contextmanager
+def vanishing_peer(path: Path) -> Iterator[threading.Event]:
+    """A peer that takes the request and then stops, as a server that is stopped while it
+    reads: its listener first, then the caller's connection (`server.serve`)."""
+    listener = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
+    listener.bind(str(path))
+    listener.listen(1)
+    gone = threading.Event()
+
+    def serve() -> None:
+        connection, _ = listener.accept()
+        connection.recv(8192)
+        connection.sendall(parser.TAKEN)
+        listener.close()
+        connection.close()
+        gone.set()
+
+    thread = threading.Thread(target=serve, daemon=True)
+    thread.start()
+    try:
+        yield gone
+    finally:
+        thread.join(10)
+        listener.close()
+
+
+def test_a_parser_that_stops_while_it_reads_is_unavailable_not_unreadable(
+    tmp_path: Path,
+) -> None:
+    """K13 of the e2e test of 0.9.0: the letter waits for the parser instead of failing as a
+    broken file."""
+    with vanishing_peer(tmp_path / "s.sock") as gone, pytest.raises(ParserUnavailableError):
+        ask(tmp_path / "s.sock", b"x", timeout=5)
+    assert gone.wait(5)
+
+
+def test_a_stopping_server_closes_its_listener_before_its_callers() -> None:
+    """K13: `serve` closes the listener before the connections of its children."""
+    import inspect
+
+    source = inspect.getsource(server.serve)
+    finally_part = source.rsplit("finally:", 1)[1]
+    assert finally_part.index("listener.close()") < finally_part.index("job.connection.close()")
+
+
 def test_a_peer_that_takes_nothing_is_unavailable(
     tmp_path: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:

@@ -30,6 +30,16 @@ def reading_unavailable_reason() -> str:
     reading works."""
     if not reading_unavailable():
         return ""
+    from apps import parser
+    from apps.parser import client
+
+    if client.external_state() == parser.UNAVAILABLE:
+        # The parser container is there but does not serve now: stopped, starting or
+        # refusing (e2e test of 0.9.0, K14). Not the kernel's sentence.
+        return _(
+            "De aparte parsercontainer leest nu geen post: hij is gestopt, start nog of "
+            "weigert. Brieven worden gelezen zodra hij weer draait."
+        )
     return _(
         "Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, "
         "zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
