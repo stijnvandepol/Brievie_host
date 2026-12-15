@@ -7,7 +7,9 @@ The version lives in backend/pyproject.toml; deploy/release.json, the newest rel
 entry of CHANGELOG.md, the image line of the user's compose file and (when given) the git
 tag must all say the same; the file's BRIEVIE_COMPOSE_REVISION must be one the layout "one"
 accepts in ACCEPTED_REVISIONS of backend/apps/updates/gate.py. The user's file
-(deploy/brievie/docker-compose.yml) names the brievie image once, on exactly this version. With `--packages` (PGDG's `Packages` index of each architecture,
+(deploy/brievie/docker-compose.yml) names the brievie image once, on exactly this version; so
+does the file with the parser container (deploy/brievie/docker-compose.parser.yml, whose
+`parser` service names it through the YAML alias of that one line). With `--packages` (PGDG's `Packages` index of each architecture,
 fetched and verified by postgres-minor.py) the PostgreSQL pin of both Dockerfiles must be the
 newest minor those indexes offer (one container S 4.1: a release carries the newest build, so
 a volume never meets an older minor than it had). On success it
@@ -82,9 +84,14 @@ def check_release_json(root: Path, version: str) -> None:
 
 
 USER_FILE = Path("deploy") / "brievie" / "docker-compose.yml"
+# The same file with the parser container (design 2026-12-15): the same version and revision.
+PARSER_FILE = Path("deploy") / "brievie" / "docker-compose.parser.yml"
+USER_FILES = (USER_FILE, PARSER_FILE)
 GATE_FILE = Path("backend") / "apps" / "updates" / "gate.py"
-# `/brievie:` and no other name.
-_USER_IMAGE = re.compile(r"^\s*image:\s*ghcr\.io/[^/\s]+/brievie:(\S+)", re.MULTILINE)
+# `/brievie:` and no other name; an anchor (`&brievie-image`) may stand before it.
+_USER_IMAGE = re.compile(
+    r"^\s*image:\s*(?:&[\w-]+\s+)?ghcr\.io/[^/\s]+/brievie:(\S+)", re.MULTILINE
+)
 # The layout the user's file belongs to (one container S 8.1).
 USER_FILE_LAYOUT = "one"
 _FILE_REVISION = re.compile(r"^\s*BRIEVIE_COMPOSE_REVISION:\s*\"?(\d+)\"?\s*$", re.MULTILINE)
@@ -154,14 +161,15 @@ def _read(root: Path, name: Path) -> str:
 def check_compose(root: Path, version: str) -> None:
     """The user's compose file names the brievie image on this version, with a structure
     revision that the layout "one" accepts (apps.updates.gate)."""
-    text = _read(root, USER_FILE)
     gate = _read(root, GATE_FILE)
     try:
         accepted = accepted_revisions(gate)
     except (SyntaxError, ValueError):
         raise ReleaseCheckError(f"{GATE_FILE} cannot be parsed") from None
-    check_image(text, USER_FILE, version)
-    check_revision(text, USER_FILE, USER_FILE_LAYOUT, accepted)
+    for name in USER_FILES:
+        text = _read(root, name)
+        check_image(text, name, version)
+        check_revision(text, name, USER_FILE_LAYOUT, accepted)
 
 
 def changelog_notes(root: Path, version: str) -> str:

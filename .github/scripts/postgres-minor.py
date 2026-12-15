@@ -54,6 +54,7 @@ FOLLOWER_PATHS = frozenset(
     {
         "backend/uv.lock",
         "deploy/brievie/docker-compose.yml",
+        "deploy/brievie/docker-compose.parser.yml",
     }
 )
 DOCKERFILES = ("deploy/Dockerfile", "deploy/Dockerfile.brievie")
@@ -230,6 +231,11 @@ def bump(root: Path, server: str, libpq: str, date: str) -> str:
             f'version = "{new}"',
         ),
         ("deploy/brievie/docker-compose.yml", rf"/brievie:{old_version}$", f"/brievie:{new}"),
+        (
+            "deploy/brievie/docker-compose.parser.yml",
+            rf"/brievie:{old_version}$",
+            f"/brievie:{new}",
+        ),
     )
     for name, pattern, replacement in places:
         path = root / name

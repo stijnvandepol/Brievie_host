@@ -1,0 +1,124 @@
+name: brievie
+
+# Brievie in one container. Paste this file into your Docker tool, or save it as
+# docker-compose.yml and run: docker compose up -d
+# Two values are variables, BRIEVIE_HOSTNAME and BRIEVIE_PORT. A value written ${NAME:-default}
+# is read from NAME (a .env file next to this file, or your Docker tool's variables); when NAME
+# is not set the default after ":-" is used. Pasted without a .env: change the default in the line.
+# Explained: docs/SELFHOST.md, section 24.
+# This is the file WITH the separate parser container, for a NAS whose kernel has no
+# seccomp filters (Synology DSM 7): there Brievie reads no letter with the standard file.
+# Everything else is the standard file. Why and how: docs/SELFHOST.md, section 24b.
+
+services:
+  brievie:
+    # The version. Change it only to update (docs/SELFHOST.md, section 21).
+    image: &brievie-image ghcr.io/stijnvandepol/brievie:0.8.0
+    restart: unless-stopped
+
+    # ---- 1. Fill in --------------------------------------------------------------------
+    ports:
+      # Left of the colon: the port of this machine. Inside, Brievie always listens on 8443.
+      - "${BRIEVIE_PORT:-8443}:8443"
+    environment:
+      # The name or IP address your iPhone uses for this server. The example name is refused.
+      BRIEVIE_HOSTNAME: "${BRIEVIE_HOSTNAME:-verander-mij.local}"
+      # The same number as the port above: it becomes part of the address in the QR code.
+      BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-8443}"
+
+      # ---- 2. Optional (remove the # to use a line) ------------------------------------
+      # The public name of your own tunnel or reverse proxy (only the name, no https://).
+      # BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
+      # The server's own VPN name, when the VPN runs on this server (Tailscale on a NAS).
+      # BRIEVIE_VPN_HOSTNAME: "nas.tail1234.ts.net"
+      # The address(es) Brievie sees for your reverse proxy, as CIDRs separated by spaces.
+      # BRIEVIE_TRUSTED_PROXIES: "192.168.1.5/32"
+      # The group that may use the scan folder (default 100, "users"), if you mount one below.
+      # BRIEVIE_SCAN_GID: "100"
+
+      # ---- 3. Do not change: it says which form of this file this is ------------------
+      BRIEVIE_COMPOSE_REVISION: "3"
+
+    volumes:
+      # Data. Keep them: "docker compose down" keeps them, "down -v" removes all of it.
+      - secrets:/vault
+      - pgdata:/var/lib/postgresql
+      - documents:/data/documents
+      - backup-config:/data/backup-config
+      - caddy-data:/caddy-data
+      - caddy-authority:/data/authority
+      - update-backup:/update-backup
+      # The parser container's socket (read-only here; section 24b).
+      - parser-io:/parser-io:ro
+      # Optional (remove the # and use your own folder on the left): a back-up folder,
+      # owned by uid 10001, on another disk than the data; and a folder for the scanner.
+      # - /volume1/brievie-backup:/backup
+      # - /volume1/brievie-scan:/scan
+
+    # ---- 4. Do not change: the hardening of the container -------------------------------
+    stop_grace_period: 100s
+    read_only: true
+    tmpfs:
+      - /run:exec,mode=0755,size=2g
+      - /tmp:mode=1777,size=512m
+    cap_drop:
+      - ALL
+    cap_add:
+      - CHOWN
+      - DAC_OVERRIDE
+      - FOWNER
+      - SETUID
+      - SETGID
+      - KILL
+      - SETPCAP
+    security_opt:
+      - no-new-privileges:true
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+  # ---- The parser container: reads PDFs and scans without a network ---------------------
+  # Do not change. The same image (the version above), no key, no data, no network.
+  parser:
+    image: *brievie-image
+    restart: unless-stopped
+    entrypoint: ["/app/deploy/brievie/parser-external"]
+    user: "10006:10012"
+    network_mode: none
+    volumes:
+      - parser-io:/parser-io
+    read_only: true
+    tmpfs:
+      - /tmp:mode=1777,size=512m
+    cap_drop:
+      - ALL
+    security_opt:
+      - no-new-privileges:true
+    healthcheck:
+      test: ["CMD", "/app/deploy/brievie/parser-external", "--health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 1m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "3"
+
+volumes:
+  secrets:
+  pgdata:
+  documents:
+  backup-config:
+  caddy-data:
+  caddy-authority:
+  update-backup:
+  # Only the parser's socket, in memory (1 MiB), owned by the parser and its group.
+  parser-io:
+    driver_opts:
+      type: tmpfs
+      device: tmpfs
+      o: "size=1m,nr_inodes=64,uid=10006,gid=10012,mode=0750"

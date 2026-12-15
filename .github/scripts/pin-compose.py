@@ -2,7 +2,8 @@
 
     python3 .github/scripts/pin-compose.py FILE OUT --brievie sha256:...
 
-The `image:` line of Brievie's one image (deploy/brievie/docker-compose.yml, `brievie:X.Y.Z`)
+The `image:` line of Brievie's one image (deploy/brievie/docker-compose.yml, `brievie:X.Y.Z`;
+in docker-compose.parser.yml with its anchor, which the parser's alias follows)
 becomes `image: <name>@sha256:<digest>`, so the file names exactly what the release
 published. Anything else in the file stays; a file without exactly one such line, or with a
 Brievie image that is still named by a tag afterwards, is an error. Standard library only.
@@ -14,8 +15,11 @@ import sys
 from pathlib import Path
 
 DIGEST = re.compile(r"sha256:[0-9a-f]{64}")
+# An anchor (`&brievie-image`, the file with the parser container) stays with the line, so
+# its alias names the same digest.
 IMAGE_LINE = re.compile(
-    r"^(?P<lead>\s*image:\s*)(?P<name>ghcr\.io/[^\s/]+/brievie):[^\s@#]+(?P<tail>\s*(#.*)?)$"
+    r"^(?P<lead>\s*image:\s*(?:&[\w-]+\s+)?)(?P<name>ghcr\.io/[^\s/]+/brievie):[^\s@#]+"
+    r"(?P<tail>\s*(#.*)?)$"
 )
 
 
