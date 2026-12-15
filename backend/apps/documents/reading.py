@@ -119,6 +119,11 @@ def mark_read(membership: Membership, document_id: UUID) -> None:
             document_id=document.id, user_id=membership.user_id, opened_at__isnull=True
         ).update(opened_at=timezone.now())
         _note_addressee_opened(document, membership)
+        # "Laatst geopend" of a grant: only an opening through it (review of PR #126, I1).
+        if visibility.only_through_grant(document):
+            from apps.people import post_grants
+
+            post_grants.note_opening(document, membership.user_id)
 
 
 def mark_unread(membership: Membership, document_id: UUID) -> None:

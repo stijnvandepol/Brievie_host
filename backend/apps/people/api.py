@@ -6,7 +6,7 @@ from ninja import Router, Status
 from apps.accounts.auth import session_auth
 from apps.audit.services import actor_from_request
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
-from apps.people import services
+from apps.people import post_grants, services
 from apps.people.models import Person
 from apps.people.schemas import (
     DepartmentMemberIn,
@@ -19,6 +19,11 @@ from apps.people.schemas import (
     PersonMemberIn,
     PersonOut,
     PersonPrivatePostOut,
+    PostGrantIn,
+    PostGrantOut,
+    PostGrantPreviewIn,
+    PostGrantPreviewOut,
+    PostGrantUpdateIn,
 )
 from apps.workspaces.deps import workspace_member
 from apps.workspaces.models import Membership
@@ -358,3 +363,177 @@ def open_emergency_access(
         actor=actor_from_request(request),
     )
     return EmergencyAccessUseOut(opened_count=result.opened_count, expires_at=result.expires_at)
+
+
+# --- toegang tot je post (spec 2026-12-09 S 6) --------------------------------------------
+
+_GRANTS = "/workspaces/{workspace_id}/post-grants"
+_GRANT = "/workspaces/{workspace_id}/post-grants/{grant_id}"
+
+
+def _grant_out(view: post_grants.GrantView) -> PostGrantOut:
+    return PostGrantOut(
+        id=view.id,
+        person_id=view.person_id,
+        person_name=view.person_name,
+        grantee_id=view.grantee_id,
+        grantee_name=view.grantee_name,
+        level=view.level,
+        includes_private=view.includes_private,
+        ends_at=view.ends_at,
+        origin=view.origin,
+        suspended=view.suspended,
+        last_opened_at=view.last_opened_at,
+    )
+
+
+@router.get(
+    _GRANTS,
+    response={200: list[PostGrantOut], 404: ErrorOut, **AUTH_ERRORS},
+    operation_id="listPostGrants",
+    description=(
+        '"Toegang tot je post": the open grants the caller may see: given on their name, '
+        "received, and every grant for an admin (never the letters a grant opens). A grant "
+        "whose end passed is left out at once. `last_opened_at` (the receiver's latest opening "
+        "of a letter seen only through this grant) is filled for the person and "
+        "admins only."
+    ),
+)
+def list_post_grants(request: HttpRequest, workspace_id: UUID) -> list[PostGrantOut]:
+    membership = workspace_member(request, workspace_id)
+    return [_grant_out(view) for view in post_grants.listing(membership)]
+
+
+@router.post(
+    f"{_GRANTS}/preview",
+    response={
+        200: PostGrantPreviewOut,
+        403: ErrorOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    operation_id="previewPostGrant",
+    description=(
+        "Web session only: a bearer token answers 401 not_authenticated. What the receiver "
+        "would see: for a new grant `person_id` and `grantee_id`, for a change of an open "
+        "grant `grant_id` (renewing a paused grant too). The person gives access to their "
+        "own post only (403 `forbidden`); 409 `cannot_grant_self`, `grant_on_department`; "
+        "404 `person_not_found`, `member_not_found`, `grant_not_found`; 422 "
+        "`grant_level_unavailable` (helpen and private post come later), `validation_error` "
+        "(an end in the past). Writes nothing."
+    ),
+)
+def preview_post_grant(
+    request: HttpRequest, workspace_id: UUID, payload: PostGrantPreviewIn
+) -> PostGrantPreviewOut:
+    membership = workspace_member(request, workspace_id)
+    result = post_grants.preview_request(
+        membership,
+        grant_id=payload.grant_id,
+        person_id=payload.person_id,
+        grantee_id=payload.grantee_id,
+        level=payload.level,
+        ends_at=payload.ends_at,
+        includes_private=payload.includes_private,
+        actor=actor_from_request(request),
+    )
+    return PostGrantPreviewOut(
+        categories=result.categories,
+        letter_count=result.letter_count,
+        private_count=result.private_count,
+        preview_token=result.token,
+    )
+
+
+@router.post(
+    _GRANTS,
+    response={
+        201: PostGrantOut,
+        403: ErrorOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    operation_id="createPostGrant",
+    description=(
+        "Web session only. The person gives a member sight of the post on their name, "
+        "read-only (`see`). Needs `confirmed` and the token of `previewPostGrant` (409 "
+        "`confirmation_required`, `preview_outdated`); 409 `grant_exists` for an open grant "
+        "to the same member; the errors of `previewPostGrant`. One audit row."
+    ),
+)
+def create_post_grant(
+    request: HttpRequest, workspace_id: UUID, payload: PostGrantIn
+) -> Status[PostGrantOut]:
+    membership = workspace_member(request, workspace_id)
+    view = post_grants.create(
+        membership,
+        person_id=payload.person_id,
+        grantee_id=payload.grantee_id,
+        level=payload.level,
+        ends_at=payload.ends_at,
+        includes_private=payload.includes_private,
+        confirmed=payload.confirmed,
+        preview_token=payload.preview_token,
+        actor=actor_from_request(request),
+        request=request,
+    )
+    return Status(201, _grant_out(view))
+
+
+@router.patch(
+    _GRANT,
+    response={
+        200: PostGrantOut,
+        403: ErrorOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    operation_id="updatePostGrant",
+    description=(
+        "Web session only, the person. An empty `level` keeps the level; `ends_at` left out "
+        "keeps the end, sent as null means no end. A shorter end or a lower level needs no "
+        "confirmation; a later end, no end or a higher level needs the token of "
+        "`previewPostGrant` with `grant_id` (409 `confirmation_required`, "
+        "`preview_outdated`). 404 `grant_not_found`."
+    ),
+)
+def update_post_grant(
+    request: HttpRequest, workspace_id: UUID, grant_id: UUID, payload: PostGrantUpdateIn
+) -> PostGrantOut:
+    membership = workspace_member(request, workspace_id)
+    view = post_grants.update(
+        membership,
+        grant_id,
+        level=payload.level,
+        ends_at=payload.ends_at,
+        keep_end="ends_at" not in payload.model_fields_set,
+        confirmed=payload.confirmed,
+        preview_token=payload.preview_token,
+        actor=actor_from_request(request),
+    )
+    return _grant_out(view)
+
+
+@router.post(
+    f"{_GRANT}/end",
+    response={204: None, 404: ErrorOut, **SESSION_WRITE_ERRORS},
+    operation_id="endPostGrant",
+    description=(
+        'From the web or the app: the person, the receiver ("Ik stop met helpen") or an '
+        "admin ends the grant now. 404 `grant_not_found` for anybody else and for an ended "
+        "grant. One audit row."
+    ),
+)
+def end_post_grant(request: HttpRequest, workspace_id: UUID, grant_id: UUID) -> Status[None]:
+    membership = workspace_member(request, workspace_id)
+    post_grants.end_request(membership, grant_id, actor=actor_from_request(request))
+    return Status(204, None)

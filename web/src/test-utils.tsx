@@ -296,6 +296,7 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
       iban: "",
       payment_reference: "",
       iban_check: "",
+      through_grant: false,
     },
   ],
   suggestions: [],

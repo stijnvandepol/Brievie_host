@@ -14,6 +14,7 @@ from apps.workspaces import visibility_settings
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Membership, Workspace
 from apps.workspaces.visibility_settings import Proposal, fingerprint, snapshot
+from tests.post_grants_support import expire_raw, piet_gives_hans
 from tests.visibility_support import as_actor, office
 
 PLACEHOLDER = re.compile(r"%\((\w+)\)s")
@@ -61,6 +62,22 @@ def test_fingerprint_changes_with_every_fact() -> None:
     # The same state gives the same token.
     assert fingerprint(snapshot(o.workspace)) in seen
     assert not changed()
+
+
+def test_fingerprint_follows_the_grants() -> None:
+    """A grant given or past its end changes the token (security review of PR #124, M6):
+    a preview made before cannot confirm what came after. Without a grant the token is what
+    it was."""
+    o = office()
+    without = fingerprint(snapshot(o.workspace))
+    grant = piet_gives_hans(o)
+    with_grant = fingerprint(snapshot(o.workspace))
+    assert with_grant != without
+    hans = snapshot(o.workspace).member(o.hr.id)
+    assert hans is not None
+    assert hans.granted_ids == {o.persons["Piet"].id}
+    expire_raw(o, grant)
+    assert fingerprint(snapshot(o.workspace)) == without
 
 
 @pytest.mark.parametrize(

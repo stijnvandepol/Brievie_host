@@ -238,6 +238,10 @@ class PostGrant(WorkspaceModel):
     )
     # False while a suspension waits for its audit row and notices (written by the job).
     suspension_recorded = models.BooleanField(default=True)
+    # "Laatst geopend": the receiver's latest opening of a letter they saw only through this
+    # grant (review of PR #126, I1). One moment, never which letter; written only by
+    # `post_grants.note_opening`, never erased by "Markeer als ongelezen".
+    last_opened_through_at = models.DateTimeField(null=True, blank=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

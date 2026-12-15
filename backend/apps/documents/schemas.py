@@ -265,6 +265,8 @@ class TaskOut(Schema):
     # The confirmed IBAN against the confirmed payments of the caller's other letters of
     # the same sender: "seen", "first" or "differs" (a warning); empty without an IBAN.
     iban_check: str = ""
+    # As `TaskItemOut`: the caller sees the letter only through someone's grant.
+    through_grant: bool = False
 
 
 class SuggestionOut(Schema):

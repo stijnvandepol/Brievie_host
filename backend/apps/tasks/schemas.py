@@ -78,6 +78,9 @@ class TaskItemOut(Schema):
     # Whether a person confirmed payment details on this `pay` task (spec S 8.2). The
     # details themselves are only in the letter's answer (`getDocument`).
     has_payment_details: bool = False
+    # The caller sees the letter only through someone's grant ("toegang tot je post"): the
+    # app puts it in no phone calendar and no widget (spec 2026-12-09 S 8.3).
+    through_grant: bool = False
 
 
 class MyTasksOut(Schema):
@@ -159,6 +162,7 @@ def task_item_out(
     flags: TaskFlags,
     today: date | None = None,
     snoozed: date | None = None,
+    through_grant: bool = False,
 ) -> TaskItemOut:
     """A task as the lists show it: from a bare task (`listTasks`, a tick) or from a
     "Mijn taken" row with its reason, group and names. `flags`: what the caller may do
@@ -212,6 +216,7 @@ def task_item_out(
         alert_due=obj.alert_due if isinstance(obj, MyTask) else False,
         deadline_rule=task.deadline_rule,
         has_payment_details=bool(task.payee_name or task.payment_reference or task.iban_digest),
+        through_grant=through_grant,
     )
 
 
@@ -221,6 +226,7 @@ def my_tasks_out(
     can_edit: bool,
     flags: dict[UUID, TaskFlags],
     snoozed: dict[UUID, date] | None = None,
+    through_grant: frozenset[UUID] = frozenset(),
 ) -> MyTasksOut:
     own = snoozed or {}
     return MyTasksOut(
@@ -231,6 +237,7 @@ def my_tasks_out(
                 flags=flags.get(item.task.id, NO_FLAGS),
                 today=result.today,
                 snoozed=own.get(item.task.id),
+                through_grant=item.task.id in through_grant,
             )
             for item in result.items
         ],

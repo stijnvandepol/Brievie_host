@@ -46,6 +46,7 @@ const task = {
   iban: "",
   payment_reference: "",
   iban_check: "",
+  through_grant: false,
 };
 const path = `/w/${workspace.id}/post/${documentSummary.id}`;
 

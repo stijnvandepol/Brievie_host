@@ -199,6 +199,8 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "deletePerson",
         "deleteRule",
         "dismissDuplicate",
+        # Toegang tot je post (spec 2026-12-09 S 6): taking access away from the app too.
+        "endPostGrant",
         "dismissNewPersonSuggestion",
         "dismissSuggestion",
         "getAiAutopilot",
@@ -229,6 +231,7 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "listMembers",
         "listMyTasks",
         "listPersons",
+        "listPostGrants",
         "listRuleTemplates",
         "listRules",
         "listTaskAssignees",

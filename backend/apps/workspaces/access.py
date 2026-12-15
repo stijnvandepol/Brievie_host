@@ -58,8 +58,9 @@ def on_member_removed(workspace_id: UUID, user_id: UUID) -> None:
     # as receiver, and the ones they gave on a person no longer theirs.
     post_grants.end_for_member(workspace_id, user_id)
     visibility.forget_member(workspace_id, user_id)
-    # The member's own assignments went with `release_member`; nobody else lost sight,
-    # but the release keeps the rule "no assignment outlives sight" in one place.
+    # The member's own assignments go with `release_member`, which the caller runs after
+    # this (grants end first: N2); nobody else lost sight, but the release keeps the rule
+    # "no assignment outlives sight" in one place.
     release_unseeing_assignees(workspace_id=workspace_id)
 
 

@@ -871,6 +871,10 @@ def document_out(
     flags = flags_for_actor(document.workspace_id, tasks)
     today = _today()
     own = snooze.snoozed_until(tasks, actor, today) if isinstance(actor, UUID) else {}
+    # Seen only through someone's grant: its tasks go to no phone calendar (S 8.3).
+    through_grant = (
+        bool(tasks) and isinstance(actor, UUID) and visibility.only_through_grant(document)
+    )
     # The workspace key once per answer, and only when a payment holds a sealed IBAN.
     key = workspace_key(document.workspace_id) if any(t.iban_sealed for t in tasks) else None
     checks = iban_checks or {}
@@ -928,6 +932,7 @@ def document_out(
                 own.get(task.id),
                 iban=payment_details.open_iban(task, key) if key is not None else "",
                 iban_check=checks.get(task.id, ""),
+                through_grant=through_grant,
             )
             for task in tasks
         ],
@@ -1019,6 +1024,7 @@ def _task_out(
     *,
     iban: str = "",
     iban_check: str = "",
+    through_grant: bool = False,
 ) -> TaskOut:
     return TaskOut(
         id=task.id,
@@ -1045,6 +1051,7 @@ def _task_out(
         iban=payment.group_iban(iban),
         payment_reference=task.payment_reference,
         iban_check=iban_check if iban else "",
+        through_grant=through_grant,
     )
 
 

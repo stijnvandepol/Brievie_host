@@ -53,6 +53,7 @@ const needsDate: Item = {
   alert_due: false,
   deadline_rule: "",
   has_payment_details: false,
+  through_grant: false,
 };
 
 function myTasks(items: () => Item[]) {

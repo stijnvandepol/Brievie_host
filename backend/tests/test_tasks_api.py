@@ -104,6 +104,7 @@ def test_list_open_tasks_by_deadline_nulls_last(client_a: Client, ws_a: Workspac
         # Deadlines and payments (additive, defaulted).
         "deadline_rule",
         "has_payment_details",
+        "through_grant",
     }
 
 

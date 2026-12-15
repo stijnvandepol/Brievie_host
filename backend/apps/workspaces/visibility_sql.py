@@ -201,6 +201,18 @@ def grant_functions_reverse_sql() -> list[str]:
     return [_or_replace(_MY_POST_IDS_0009), DROP_OWN_POST_IDS]
 
 
+# Per member of the current workspace: the persons whose post the member sees only through
+# a grant, as `brievie_my_post_ids` minus `brievie_own_post_ids`, so the mirror
+# (`visibility_settings.snapshot`, `MemberFacts.granted_ids`) is the arm itself, its end,
+# pause and walls included, never a second copy of them. Run as the system.
+GRANTED_POST_IDS: Final = (
+    "SELECT m.user_id, ARRAY("  # noqa: S608 - fixed SQL, no input
+    "SELECT x FROM pg_catalog.unnest(public.brievie_my_post_ids(m.user_id)) x"
+    " EXCEPT SELECT y FROM pg_catalog.unnest(public.brievie_own_post_ids(m.user_id)) y)"
+    f" FROM public.workspaces_membership m WHERE m.workspace_id = {_WORKSPACE}"
+)
+
+
 def document_condition(
     *,
     user: str,

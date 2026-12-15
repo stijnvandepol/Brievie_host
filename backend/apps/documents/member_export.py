@@ -342,6 +342,17 @@ def remove_member_exports(workspace_id: UUID, user_id: UUID) -> None:
     _drop(MemberExport.objects.filter(workspace_id=workspace_id, user_id=user_id))
 
 
+def remove_running_member_exports(workspace_id: UUID, user_id: UUID) -> None:
+    """The member's export that is still being built (`pending`) ends; a finished one stays
+    (a grant that ended: spec 2026-12-09 S 4.8, review of PR #126, M1). Its job then finds
+    no row and builds nothing. Needs the workspace's RLS context."""
+    _drop(
+        MemberExport.objects.filter(
+            workspace_id=workspace_id, user_id=user_id, status=MemberExport.Status.PENDING
+        )
+    )
+
+
 # --- the job's side -------------------------------------------------------------------
 
 
