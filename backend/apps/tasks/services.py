@@ -203,7 +203,10 @@ def confirm_payment(
     answer clears nothing, and the same details again write nothing. Each change writes
     one history line on the letter (who, and which fields; never a value). Who may: the
     member the task is given to, or, while it is given to nobody, every member who may
-    edit the letter; a workspace admin always (403 `forbidden` for the rest). 422
+    edit the letter; a workspace admin always, but not on a letter they see only through
+    someone's grant: an admin's right over another's task does not come with the grant, as
+    in `assignment.assign` (security review of 0.9.0, B3: else a helper could put their own
+    IBAN on the person's payment). 403 `forbidden` for the rest. 422
     `payment_not_on_pay_task` for another task type; 404 like an unknown id for a task
     the caller does not see; `require_editable` for a viewer. No audit row: the log holds
     administration, not letter content (DECISIONS 2026-12)."""
@@ -216,7 +219,7 @@ def confirm_payment(
         if (
             task.assigned_to_id is not None
             and task.assigned_to_id != user.id
-            and not membership.has_role(Membership.Role.ADMIN)
+            and not _admin_over_others(membership, task)
         ):
             raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
         changed = payment_details.changes(task, details)
@@ -226,6 +229,14 @@ def confirm_payment(
         if task.document is not None:
             organise.record_payment_changed(task.document, user, changed)
         return task
+
+
+def _admin_over_others(membership: Membership, task: Task) -> bool:
+    """Whether the caller may change someone else's task as an admin: the role, and the
+    letter read by their own right (never only through a grant, spec 2026-12-09 S 4.3)."""
+    if not membership.has_role(Membership.Role.ADMIN):
+        return False
+    return task.document is None or not visibility.only_through_grant(task.document)
 
 
 def get_for_update(workspace: Workspace, task_id: UUID) -> Task:

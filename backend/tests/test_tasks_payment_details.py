@@ -14,6 +14,7 @@ from apps.common.errors import ApiError
 from apps.documents import review
 from apps.documents.models import Document, DocumentEvent
 from apps.documents.schemas import ConfirmIn, TaskIn
+from apps.people.models import PostGrant
 from apps.tasks import payment_details
 from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM, workspace_context
@@ -21,10 +22,19 @@ from apps.workspaces.keys import workspace_key
 from apps.workspaces.models import Membership, Workspace
 from tests.documents_support import admin_of, jpeg, upload
 from tests.helpers import post_json
+from tests.post_grants_support import grant_raw
 from tests.test_autopilot_confirm import ANSWER, Answering, new_document, run, switch_on
 from tests.test_documents_review_api import confirm, task
 from tests.test_documents_review_api import review as review_body
-from tests.visibility_support import Home, as_actor, home, letter, private_letter, sees
+from tests.visibility_support import (
+    Home,
+    as_actor,
+    home,
+    letter,
+    office,
+    private_letter,
+    sees,
+)
 
 pytestmark = pytest.mark.usefixtures("without_preset_rules")
 
@@ -606,3 +616,29 @@ def test_clearing_follows_the_same_rights_as_an_edit(client: Client) -> None:
     r = post_json(client, _pay_url(h.workspace, given.id), {"clear": ["iban"]})
     assert r.status_code == 403
     assert r.json()["code"] == "forbidden"
+
+
+@pytest.mark.parametrize(("admins_read_all", "status"), [(False, 403), (True, 200)])
+def test_an_admin_who_helps_through_a_grant_cannot_change_the_persons_payment(
+    client: Client, admins_read_all: bool, status: int
+) -> None:
+    """Security review of 0.9.0, B3: Piet gave Anne (admin) a `handle` grant and took his
+    payment himself. Through the grant alone Anne may not put another IBAN on it (as in
+    `assign`, the admin's right over another's task does not come with a grant); an admin
+    who reads Piet's post by her own right still may."""
+    o = office()
+    o.state(e=False, d=True, a=admins_read_all)
+    grant_raw(o, person=o.persons["Piet"], grantee=o.admin, level=PostGrant.Level.HANDLE)
+    with as_actor(o.workspace, SYSTEM):
+        Task.objects.filter(document=o.letters["own_piet"]).update(assigned_to=o.plain)
+        given = Task.objects.get(document=o.letters["own_piet"])
+    client.force_login(o.admin)
+    r = post_json(client, _pay_url(o.workspace, given.id), {"iban": OTHER_IBAN})
+    assert r.status_code == status, r.json()
+    with as_actor(o.workspace, SYSTEM):
+        stored = Task.objects.get(id=given.id).iban_digest
+    if status == 403:
+        assert r.json()["code"] == "forbidden"
+        assert stored == ""
+    else:
+        assert stored != ""
