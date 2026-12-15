@@ -23,8 +23,9 @@ over by a file cannot fill /tmp with names that outlive it and stop every later 
 health check also fails while /tmp has no room to read a letter (`health`).
 
 It fails closed: it serves only as root with exactly those three capabilities, and without
-the socket filter only when the container has no network interface but `lo`. Anything else is
-said in one line, the state says `unavailable` (or nothing is written) and it waits.
+the socket filter only when no network device but `lo` can carry traffic (`interfaces`).
+Anything else is said in one line, the state says `unavailable` (or nothing is written) and it
+waits.
 
 The server is PID 1 here (no init); `SIGTERM` (`docker stop`) ends it through `serve`'s
 `finally`, which kills every child. Not a Django app: nothing here imports Django or reads a
@@ -66,12 +67,76 @@ def isolated(names: Iterable[str] | None) -> bool:
     return set(names) <= {LOOPBACK}
 
 
-def interfaces(root: Path = NETWORK) -> list[str] | None:
-    """The interfaces of this network namespace, or None when they cannot be listed."""
+# This network namespace's IPv4 routes, local addresses and IPv6 addresses.
+PROC_NET = Path("/proc/net")
+IFF_UP = 0x1
+# Said for an IPv4 address that belongs to no name we listed (`fib_trie` names no device).
+AN_ADDRESS = "(an IPv4 address)"
+
+
+def interfaces(root: Path = NETWORK, proc: Path = PROC_NET) -> list[str] | None:
+    """The interfaces of this network namespace that could carry traffic, `lo` included, or
+    None when that cannot be read (then it is not isolated: fail closed).
+
+    Judged on what reaches anything, not on names (e2e test of 0.9.0, B1): a kernel with the
+    ipip, gre, sit or bonding modules gives every new namespace its own fallback devices
+    (`tunl0`, `gre0`, `sit0`, ...), down and without an address, also under
+    `network_mode: none`. Such a device does not count. A device counts when it is up (the
+    `IFF_UP` flag) or its `operstate` is anything but `down`, when a route uses it
+    (`/proc/net/route`), or when it has an IPv6 address (`/proc/net/if_inet6`); any local IPv4
+    address outside 127.0.0.0/8 (`/proc/net/fib_trie`) counts too. An entry that is no device
+    (`bonding_masters`, a file) is left out. The container lacks `NET_ADMIN`, so a device that
+    is down stays down."""
     try:
-        return sorted(entry.name for entry in os.scandir(root))
-    except OSError:
+        entries = sorted(os.scandir(root), key=lambda entry: entry.name)
+        counted = {LOOPBACK} if any(entry.name == LOOPBACK for entry in entries) else set()
+        for entry in entries:
+            if entry.name == LOOPBACK or not entry.is_dir():
+                continue
+            device = Path(entry.path)
+            flags = int((device / "flags").read_text().strip(), 16)
+            operstate = (device / "operstate").read_text().strip()
+            if flags & IFF_UP or operstate != "down":
+                counted.add(entry.name)
+        counted |= _routed(proc / "route")
+        counted |= _with_ipv6(proc / "if_inet6")
+        if _local_ipv4(proc / "fib_trie"):
+            counted.add(AN_ADDRESS)
+    except (OSError, ValueError):
         return None
+    return sorted(counted)
+
+
+def _routed(path: Path) -> set[str]:
+    """Devices an IPv4 route uses (the first line is the header)."""
+    lines = path.read_text().splitlines()[1:]
+    return {line.split()[0] for line in lines if line.strip() and line.split()[0] != LOOPBACK}
+
+
+def _with_ipv6(path: Path) -> set[str]:
+    """Devices with an IPv6 address. No file means no IPv6 in this kernel at all."""
+    try:
+        lines = path.read_text().splitlines()
+    except FileNotFoundError:
+        return set()
+    return {line.split()[-1] for line in lines if line.strip() and line.split()[-1] != LOOPBACK}
+
+
+def _local_ipv4(path: Path) -> bool:
+    """Whether a local IPv4 address outside 127.0.0.0/8 exists (`/32 host LOCAL` under it)."""
+    address = ""
+    for line in path.read_text().splitlines():
+        text = line.strip()
+        if text.startswith("|-- "):
+            address = text[4:].strip()
+        elif (
+            text.startswith("/32")
+            and text.endswith("host LOCAL")
+            and address
+            and not address.startswith("127.")
+        ):
+            return True
+    return False
 
 
 def effective_capabilities(status: Path = STATUS) -> int | None:
@@ -183,7 +248,8 @@ def main(
             return True
         print(
             "brievie parser: no socket filter on this kernel and the container has a network"
-            " (network_mode: none is missing); not serving",
+            " (a device that is up, has an address or a route; network_mode: none is"
+            " missing); not serving",
             file=sys.stderr,
         )
         return False

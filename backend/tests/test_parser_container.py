@@ -225,6 +225,29 @@ def test_without_a_filter_but_without_a_network_the_server_serves(tmp_path: Path
     assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.READY
 
 
+def test_a_stopped_server_says_unavailable_at_once(tmp_path: Path) -> None:
+    """K14 of the e2e test of 0.9.0: `docker stop` (SIGTERM, `SystemExit`) leaves no `ready`
+    behind for two minutes while every reading fails."""
+
+    def serve(path: Path, **options: object) -> None:
+        ready = options["ready"]
+        assert callable(ready)
+        ready()
+        assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.READY
+        raise SystemExit(0)
+
+    with pytest.raises(SystemExit):
+        server.run(
+            tmp_path / "p.sock",
+            tmp_path / "state",
+            available=lambda: False,
+            serve=serve,
+            temporary=tmp_path / "none",
+            isolated=lambda: True,
+        )
+    assert client.state(str(tmp_path / "state"), owner=os.getuid()) == parser.UNAVAILABLE
+
+
 def test_without_a_filter_and_with_a_network_the_server_refuses(tmp_path: Path) -> None:
     served: list[Path] = []
     with pytest.raises(StopError):
@@ -294,12 +317,107 @@ def test_isolated_is_the_loopback_device_only(names: list[str] | None, expected:
     assert external.isolated(names) is expected
 
 
-def test_the_interfaces_are_listed_or_unknown(tmp_path: Path) -> None:
-    (tmp_path / "lo").mkdir()
-    (tmp_path / "eth0").mkdir()
-    assert external.interfaces(tmp_path) == ["eth0", "lo"]
-    assert external.interfaces(tmp_path / "missing") is None
+ROUTE_HEADER = "Iface\tDestination\tGateway\tFlags\tRefCnt\tUse\tMetric\tMask\n"
+LOOPBACK_ONLY_TRIE = """Main:
+  +-- 127.0.0.0/8 2 0 2
+Local:
+  +-- 127.0.0.0/8 2 0 2
+     +-- 127.0.0.0/31 1 0 0
+        |-- 127.0.0.0
+           /8 host LOCAL
+        |-- 127.0.0.1
+           /32 host LOCAL
+        |-- 127.255.255.255
+           /32 link BROADCAST
+"""
+# What Docker Desktop's kernel puts in every new namespace (e2e test of 0.9.0, B1).
+FALLBACK_DEVICES = (
+    "erspan0", "gre0", "gretap0", "ip6_vti0", "ip6gre0", "ip6tnl0", "ip_vti0", "sit0", "tunl0",
+)  # fmt: skip
+
+
+def _device(net: Path, name: str, *, flags: str, operstate: str) -> None:
+    (net / name).mkdir()
+    (net / name / "flags").write_text(f"{flags}\n")
+    (net / name / "operstate").write_text(f"{operstate}\n")
+
+
+def _namespace(tmp_path: Path, *, fallback: bool = False) -> tuple[Path, Path]:
+    """A faked /sys/class/net and /proc/net with only `lo` up (and, asked, the fallback
+    devices down and `bonding_masters`)."""
+    net, proc = tmp_path / "net", tmp_path / "proc"
+    net.mkdir()
+    proc.mkdir()
+    _device(net, "lo", flags="0x9", operstate="unknown")
+    if fallback:
+        for name in FALLBACK_DEVICES:
+            _device(net, name, flags="0x80", operstate="down")
+        (net / "bonding_masters").write_text("\n")
+    (proc / "route").write_text(ROUTE_HEADER)
+    (proc / "if_inet6").write_text("00000000000000000000000000000001 01 80 10 80       lo\n")
+    (proc / "fib_trie").write_text(LOOPBACK_ONLY_TRIE)
+    return net, proc
+
+
+def test_only_the_loopback_device_is_isolated(tmp_path: Path) -> None:
+    net, proc = _namespace(tmp_path)
+    assert external.interfaces(net, proc) == ["lo"]
+    assert external.isolated(external.interfaces(net, proc))
+
+
+def test_fallback_devices_that_are_down_without_an_address_do_not_count(tmp_path: Path) -> None:
+    """B1 of the e2e test: `network_mode: none` on a kernel with tunnel and bonding modules."""
+    net, proc = _namespace(tmp_path, fallback=True)
+    assert external.interfaces(net, proc) == ["lo"]
+    # No IPv6 in the kernel at all: no file, still isolated.
+    (proc / "if_inet6").unlink()
+    assert external.interfaces(net, proc) == ["lo"]
+
+
+@pytest.mark.parametrize("how", ["up", "operstate", "route", "ipv6", "ipv4"])
+def test_a_device_that_can_carry_traffic_counts(tmp_path: Path, how: str) -> None:
+    net, proc = _namespace(tmp_path, fallback=True)
+    if how == "up":
+        _device(net, "eth0", flags="0x1003", operstate="up")
+    elif how == "operstate":
+        _device(net, "eth0", flags="0x1002", operstate="unknown")
+    else:
+        _device(net, "eth0", flags="0x1002", operstate="down")
+    if how == "route":
+        (proc / "route").write_text(
+            ROUTE_HEADER + "eth0\t00000000\t010011AC\t0003\t0\t0\t0\t00000000\n"
+        )
+    if how == "ipv6":
+        (proc / "if_inet6").write_text("fe800000000000000000000000000001 02 40 20 80 eth0\n")
+    if how == "ipv4":
+        (proc / "fib_trie").write_text(
+            LOOPBACK_ONLY_TRIE + "     |-- 172.17.0.2\n        /32 host LOCAL\n"
+        )
+    found = external.interfaces(net, proc)
+    assert found is not None
+    assert not external.isolated(found)
+    if how != "ipv4":
+        assert "eth0" in found
+
+
+@pytest.mark.parametrize("broken", ["net", "flags", "operstate", "route", "fib_trie", "ipv6"])
+def test_what_cannot_be_read_is_not_isolated(tmp_path: Path, broken: str) -> None:
+    net, proc = _namespace(tmp_path, fallback=True)
+    if broken == "net":
+        net = tmp_path / "missing"
+    elif broken == "flags":
+        (net / "tunl0" / "flags").unlink()
+    elif broken == "operstate":
+        (net / "sit0" / "operstate").write_text("")
+        (net / "sit0" / "flags").write_text("not hex\n")
+    elif broken == "ipv6":
+        (proc / "if_inet6").unlink()
+        (proc / "if_inet6").mkdir()  # there, but not readable as a file
+    else:
+        (proc / broken).unlink()
+    assert external.interfaces(net, proc) is None
     assert Path("/sys/class/net") == external.NETWORK
+    assert Path("/proc/net") == external.PROC_NET
 
 
 def test_only_root_of_group_parse_with_three_capabilities_may_serve() -> None:
