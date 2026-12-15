@@ -36,6 +36,20 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ### Opgelost
 
+- **De parsercontainer leest nu ook op Docker Desktop en vergelijkbare NAS-kernels.** Sommige
+  kernels geven elke container lege tunnelapparaten (`tunl0`, `sit0`, `gre0` en meer), ook met
+  `network_mode: none`. De parsercontainer weigerde dan te lezen, met de melding dat
+  `network_mode: none` ontbrak. Nu kijkt hij of een apparaat echt verkeer kan doorlaten: aan,
+  met een adres of met een route. Apparaten die uit staan zonder adres tellen niet mee.
+- **Stopt de parsercontainer terwijl hij een brief leest, dan wacht de brief.** De brief ging
+  eerst mis met "Dit bestand kan Brievie niet openen", terwijl het bestand heel was. Nu wordt
+  hij vanzelf gelezen zodra de parsercontainer weer draait.
+- **Brievie meldt meteen dat lezen niet lukt als de parsercontainer stopt.** De melding
+  "Lezen werkt" bleef eerst nog twee minuten staan. De melding noemt nu de parsercontainer,
+  niet de kernel.
+- **Een brief houdt altijd minstens één lezer.** "Privé" zonder iemand om mee te delen kon
+  een brief voor iedereen onzichtbaar maken, ook voor jezelf. Brievie weigert dat nu en zegt
+  waarom.
 - **Na te veel pogingen zegt Brievie hoe lang je moet wachten.** "Probeer het over 15 minuten
   opnieuw" in plaats van "later".
 - **Het herstelblad staat in jouw taal.** Het blad was altijd Nederlands. Nu is het Nederlands

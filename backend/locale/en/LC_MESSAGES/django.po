@@ -22,6 +22,10 @@ msgid "Koppel de app thuis of via VPN. Daarna werkt hij ook via dit adres."
 msgstr "Pair the app at home or through a VPN. After that it also works at this address."
 
 #: apps/access/reading.py
+msgid "De aparte parsercontainer leest nu geen post: hij is gestopt, start nog of weigert. Brieven worden gelezen zodra hij weer draait."
+msgstr "The separate parser container is not reading mail right now: it has stopped, is still starting or refuses. Letters are read as soon as it runs again."
+
+#: apps/access/reading.py
 msgid "Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
 msgstr "This server does not allow the shield around reading (the kernel lacks the filter, as on a Synology). New mail is kept, but not read."
 
@@ -2275,6 +2279,10 @@ msgstr "Someone else scanned this letter and would see it again. You can't do th
 #: apps/documents/services.py
 msgid "Dit document kun je niet opnieuw controleren."
 msgstr "You can't check this document again."
+
+#: apps/documents/services.py
+msgid "Dan kan niemand deze brief nog lezen. Deel hem met minstens één persoon."
+msgstr "Then nobody could read this letter any more. Share it with at least one person."
 
 #: apps/documents/upload_limits.py
 msgid "Er zijn net heel veel brieven verstuurd. Wacht even, dan gaat het vanzelf verder."
