@@ -1,0 +1,324 @@
+{
+  "$schema": "https://json-schema.org/draft/2020-12/schema",
+  "title": "Brievie export, version 3",
+  "description": "The data file brievie-export.json of a Brievie export.",
+  "type": "object",
+  "properties": {
+    "version": {
+      "type": "integer",
+      "description": "The version of this format; 3."
+    },
+    "labels": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The label's id (a UUID)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The label's name."
+          }
+        },
+        "required": [
+          "id",
+          "name"
+        ]
+      },
+      "description": "Every label on the exported letters."
+    },
+    "people": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The person's id (a UUID)."
+          },
+          "name": {
+            "type": "string",
+            "description": "The person's display name."
+          },
+          "kind": {
+            "type": "string",
+            "description": "The kind of person, for example a person or a department."
+          }
+        },
+        "required": [
+          "id",
+          "name",
+          "kind"
+        ]
+      },
+      "description": "Every person on the exported letters."
+    },
+    "documents": {
+      "type": "array",
+      "items": {
+        "type": "object",
+        "properties": {
+          "id": {
+            "type": "string",
+            "description": "The document's id (a UUID)."
+          },
+          "kind": {
+            "type": "string",
+            "description": "letter or document."
+          },
+          "title": {
+            "type": "string"
+          },
+          "status": {
+            "type": "string"
+          },
+          "source": {
+            "type": "string"
+          },
+          "sender": {
+            "type": "string"
+          },
+          "document_type": {
+            "type": "string"
+          },
+          "letter_date": {
+            "type": "string",
+            "description": "A day (YYYY-MM-DD); empty when unknown."
+          },
+          "document_date": {
+            "type": "string",
+            "description": "The same day as letter_date."
+          },
+          "expires_on": {
+            "type": "string",
+            "description": "A day (YYYY-MM-DD); empty when none."
+          },
+          "retain_until": {
+            "type": "string",
+            "description": "A day (YYYY-MM-DD); empty when none."
+          },
+          "summary": {
+            "type": "string"
+          },
+          "summary_by_ai": {
+            "type": "boolean"
+          },
+          "ocr_text": {
+            "type": "string",
+            "description": "The text of the pages with the BSN removed."
+          },
+          "created_at": {
+            "type": "string",
+            "description": "A moment (ISO 8601)."
+          },
+          "persons": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Display names of the people on the letter (version 1)."
+          },
+          "people": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The person's id (a UUID)."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The person's display name."
+                },
+                "kind": {
+                  "type": "string",
+                  "description": "The kind of person, for example a person or a department."
+                }
+              },
+              "required": [
+                "id",
+                "name",
+                "kind"
+              ]
+            }
+          },
+          "labels": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Names of the labels on the letter (version 1)."
+          },
+          "label_refs": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The label's id (a UUID)."
+                },
+                "name": {
+                  "type": "string",
+                  "description": "The label's name."
+                }
+              },
+              "required": [
+                "id",
+                "name"
+              ]
+            },
+            "description": "The same labels with their ids (version 3)."
+          },
+          "tasks": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "id": {
+                  "type": "string",
+                  "description": "The task's id (a UUID)."
+                },
+                "assigned_to": {
+                  "type": "string",
+                  "description": "Display name of the member the task is given to; empty when nobody."
+                },
+                "type": {
+                  "type": "string",
+                  "description": "The kind of task, for example pay or respond."
+                },
+                "description": {
+                  "type": "string"
+                },
+                "deadline": {
+                  "type": "string",
+                  "description": "A day (YYYY-MM-DD); empty without one."
+                },
+                "status": {
+                  "type": "string",
+                  "description": "open or done."
+                },
+                "completed_at": {
+                  "type": "string",
+                  "description": "A moment (ISO 8601); empty while open."
+                }
+              },
+              "required": [
+                "id",
+                "assigned_to",
+                "type",
+                "description",
+                "deadline",
+                "status",
+                "completed_at"
+              ]
+            }
+          },
+          "history": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "kind": {
+                  "type": "string"
+                },
+                "origin": {
+                  "type": "string"
+                },
+                "date": {
+                  "type": "string",
+                  "description": "A moment (ISO 8601)."
+                }
+              },
+              "required": [
+                "kind",
+                "origin",
+                "date"
+              ]
+            }
+          },
+          "pdf": {
+            "type": [
+              "string",
+              "null"
+            ],
+            "description": "Path of the PDF in this ZIP; null when the pages cannot be held by a PDF."
+          },
+          "original": {
+            "type": [
+              "object",
+              "null"
+            ],
+            "properties": {
+              "path": {
+                "type": "string",
+                "description": "Path of the file in this ZIP, originals/<document id>.<pdf|jpg|png>."
+              },
+              "kind": {
+                "type": "string",
+                "description": "pdf, jpeg or png."
+              },
+              "sha256": {
+                "type": "string",
+                "description": "Hex SHA-256 of the file."
+              },
+              "size": {
+                "type": "integer",
+                "description": "Size in bytes."
+              }
+            },
+            "required": [
+              "path",
+              "kind",
+              "sha256",
+              "size"
+            ],
+            "description": "The file as it came in; null for a letter without one (an app scan)."
+          },
+          "pages": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Paths of the page pictures in this ZIP."
+          }
+        },
+        "required": [
+          "id",
+          "kind",
+          "title",
+          "status",
+          "source",
+          "sender",
+          "document_type",
+          "letter_date",
+          "document_date",
+          "expires_on",
+          "retain_until",
+          "summary",
+          "summary_by_ai",
+          "ocr_text",
+          "created_at",
+          "persons",
+          "people",
+          "labels",
+          "label_refs",
+          "tasks",
+          "history",
+          "pdf",
+          "original",
+          "pages"
+        ]
+      }
+    }
+  },
+  "required": [
+    "version",
+    "labels",
+    "people",
+    "documents"
+  ]
+}
