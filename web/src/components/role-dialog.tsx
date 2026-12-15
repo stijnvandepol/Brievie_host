@@ -15,6 +15,7 @@ import {
 } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
 import { membersQuery, meQuery, workspacesQuery } from "../api/queries";
+import { CodeAgain, needsCodeAgain } from "./code-again";
 import { ErrorAlert } from "./page";
 import { previewBody, useSightChange } from "./visibility-preview-dialog";
 
@@ -143,7 +144,7 @@ function RoleForm({
         }}
       >
         <RoleChoice value={role} onChange={setRole} label={t`Rol`} />
-        <ErrorAlert error={save.error} />
+        {needsCodeAgain(save.error) ? null : <ErrorAlert error={save.error} />}
         <div className="dialog-actions">
           <Button className="button secondary" onPress={onClose}>
             {t`Annuleren`}
@@ -153,6 +154,7 @@ function RoleForm({
           </Button>
         </div>
       </Form>
+      {needsCodeAgain(save.error) ? <CodeAgain onDone={() => save.mutate()} /> : null}
       {sight.dialog}
     </>
   );

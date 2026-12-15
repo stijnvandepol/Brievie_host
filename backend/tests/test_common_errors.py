@@ -1,4 +1,5 @@
 import logging
+import re
 
 import pytest
 from django.test import Client
@@ -90,8 +91,78 @@ def test_unhandled_exception_is_500_internal_error_and_rolls_back(
     assert r.status_code == 500
     assert_error(r.json(), "internal_error")
     assert Workspace.objects.count() == 0
-    assert "boom" in caplog.text
     assert "geheim-123" not in caplog.text
+
+
+def _unhandled_records(caplog: pytest.LogCaptureFixture) -> list[logging.LogRecord]:
+    # Django's own `django.request` line for a 500 names only the path.
+    return [
+        r for r in caplog.records if r.levelno >= logging.ERROR and r.name == "apps.common.errors"
+    ]
+
+
+def test_an_unexpected_error_is_logged_by_type_and_reference_only(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    """Audit, architecture #4: an exception's message may quote a letter, and a database
+    error's DETAIL the values of a row. The log line names the type, where it happened
+    (file, line, function) and a reference; never the message, never a traceback with it."""
+    with caplog.at_level(logging.ERROR):
+        r = client.get("/api/crash-with-detail")
+    assert r.status_code == 500
+    assert_error(r.json(), "internal_error")
+    [record] = _unhandled_records(caplog)
+    assert record.exc_info is None
+    assert record.exc_text is None
+    text = caplog.text
+    assert "IntegrityError" in text
+    assert "error_api.py" in text
+    assert "crash_with_detail" in text
+    assert "jan@example.nl" not in text
+    assert "Belastingdienst" not in text
+    assert "DETAIL" not in text
+    reference = r["X-Brievie-Error-Ref"]
+    assert re.fullmatch(r"[0-9a-f]{12}", reference)
+    assert reference in text
+
+
+def test_every_unexpected_error_gets_its_own_reference(client: Client) -> None:
+    first = client.get("/api/crash-with-detail")["X-Brievie-Error-Ref"]
+    second = client.get("/api/crash-with-detail")["X-Brievie-Error-Ref"]
+    assert first != second
+
+
+def test_a_lock_wait_past_lock_timeout_is_409_try_again(client: Client) -> None:
+    """`lock_timeout` (settings, audit architecture #3) ends a wait for a lock that another
+    change holds: like a deadlock, trying again works."""
+    r = client.get("/api/lock-timeout")
+    assert r.status_code == 409
+    assert r.json()["code"] == "try_again"
+    assert Workspace.objects.count() == 0
+
+
+def test_a_statement_past_statement_timeout_is_500_by_type(
+    client: Client, caplog: pytest.LogCaptureFixture
+) -> None:
+    with caplog.at_level(logging.ERROR):
+        r = client.get("/api/statement-timeout")
+    assert r.status_code == 500
+    assert_error(r.json(), "internal_error")
+    assert "QueryCanceled" in caplog.text
+    assert "canceling statement" not in caplog.text
+    assert Workspace.objects.count() == 0
+
+
+def test_an_error_in_a_view_outside_the_request_transaction_still_answers_json(
+    client: Client,
+) -> None:
+    """A view taken out of ATOMIC_REQUESTS has no request transaction to roll back; the
+    handler must not mark one (Django refuses that outside an atomic block, and inside a
+    test it would poison the test's own transaction)."""
+    r = client.get("/api/crash-non-atomic")
+    assert r.status_code == 500
+    assert_error(r.json(), "internal_error")
+    assert Workspace.objects.count() == 1
 
 
 @pytest.mark.parametrize("url", ["/api/deadlock", "/api/serialization"])

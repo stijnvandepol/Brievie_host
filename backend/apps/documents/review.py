@@ -3,7 +3,7 @@
 import logging
 import re
 from collections import Counter
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from datetime import date, timedelta
 from decimal import Decimal
 from uuid import UUID
@@ -16,7 +16,7 @@ from apps.accounts.models import User
 from apps.audit.services import AuditActor
 from apps.common.errors import ApiError, is_try_again
 from apps.common.privacy import mask_bsns
-from apps.documents import duplicates, organise, reading, visibility
+from apps.documents import duplicates, organise, reading, retention, visibility
 from apps.documents.models import (
     LETTER_TYPES,
     LIVE,
@@ -30,7 +30,7 @@ from apps.documents.schemas import ConfirmIn, TaskIn
 from apps.pipeline.autopilot import term_phrase
 from apps.pipeline.validation import dates_in, quote_in_text
 from apps.rules import triggers
-from apps.tasks import letter_sync
+from apps.tasks import letter_sync, nl_terms, payment_details
 from apps.tasks.models import Task
 from apps.workspaces.context import current_actor, system_actor
 from apps.workspaces.locks import lock_own_membership
@@ -39,7 +39,13 @@ from apps.workspaces.models import Workspace
 logger = logging.getLogger(__name__)
 
 _REVIEWABLE = {Document.Status.NEEDS_REVIEW, Document.Status.FAILED}
-_CLIENT_SOURCES = {Task.DeadlineSource.IN_DOCUMENT, Task.DeadlineSource.MANUAL}
+# A calculated deadline only with its rule, recomputed by the server (spec S 7; DECISIONS
+# 2026-12 lifts the phase-1b restriction for `awb_6_7` only).
+_CLIENT_SOURCES = {
+    Task.DeadlineSource.IN_DOCUMENT,
+    Task.DeadlineSource.MANUAL,
+    Task.DeadlineSource.CALCULATED,
+}
 
 
 @dataclass(frozen=True)
@@ -53,6 +59,18 @@ class _StoredTask:
     deadline_quote: str
     amount: Decimal | None = None
     term_quote: str = ""
+    deadline_rule: str = ""
+    payee_name: str = ""
+    payment_reference: str = ""
+    # Compared by digest: the stored IBAN is sealed.
+    iban_digest: str = ""
+    iban: str = field(default="", compare=False)
+
+    @property
+    def payment(self) -> payment_details.PaymentDetails:
+        return payment_details.PaymentDetails(
+            payee_name=self.payee_name, iban=self.iban, payment_reference=self.payment_reference
+        )
 
 
 def confirm_document(
@@ -126,9 +144,24 @@ def confirm_automatically(document: Document, data: ConfirmIn) -> None:
     its tasks are `created_by_ai` and the `confirmed` event has origin `ai` and no actor.
     The same checks as a person's confirm apply; a failure raises `ApiError` (422) and the
     caller leaves the document for review.
+
+    Only a person confirms payment details or a calculated deadline (spec S 7 and S 8.2,
+    Besluit B8): a review that carries either is refused here (422), whatever built it.
     """
+    if any(_person_only(task) for task in data.tasks):
+        raise _invalid(_("Dit moet een persoon bevestigen."))
     _validate(data, document)
     _store_confirmation(document, data, user=None, by_ai=True)
+
+
+def _person_only(task: TaskIn) -> bool:
+    return bool(
+        task.deadline_source == Task.DeadlineSource.CALCULATED
+        or task.deadline_rule
+        or task.payee_name.strip()
+        or task.iban.strip()
+        or task.payment_reference.strip()
+    )
 
 
 def _store_confirmation(
@@ -150,6 +183,9 @@ def _store_confirmation(
         document.status = Document.Status.DONE
         document.confirmed_by = user
         document.save(update_fields=["status", "confirmed_by", "confirmed_at", "updated_at"])
+        # The default "Bewaren tot" (spec S 9.1), with the confirmed type, date and labels. The
+        # autopilot's confirm sets it only under the notice that says so; a person's always.
+        retention.apply_default(document, automatic=by_ai)
         # The tasks of the review are on the letter: its task facts follow, and a review
         # without tasks leaves it handled at once (letter status S 4.3, Besluit B1).
         letter_sync.sync(document, previous_status=reviewed_as)
@@ -200,11 +236,22 @@ def _write_confirmation(
     # A task already on the document stays as it is (after a reopen a ticked-off task is
     # still there): the same one is not made twice. A task dated later through "Datum
     # invullen" still counts as the undated task it came from.
-    present = {key for task in document.tasks.all() for key in task_keys(task)}
+    present = {key: task for task in document.tasks.all() for key in task_keys(task)}
     for task in _stored_tasks(data, document):
-        if (task.type, task.description, task.deadline, task.deadline_source) in present:
+        existing = present.get((task.type, task.description, task.deadline, task.deadline_source))
+        if existing is not None:
+            # The person's payment details still reach a payment that has none yet.
+            if (
+                user is not None
+                and not task.payment.empty
+                and not payment_details.has_details(existing)
+            ):
+                changed = payment_details.changes(existing, task.payment)
+                existing.save(update_fields=payment_details.apply(existing, task.payment))
+                if changed:
+                    organise.record_payment_changed(document, user, changed)
             continue
-        Task.objects.create(
+        made = Task.objects.create(
             workspace_id=document.workspace_id,
             document=document,
             type=task.type,
@@ -212,11 +259,19 @@ def _write_confirmation(
             deadline=task.deadline,
             deadline_source=task.deadline_source,
             deadline_quote=task.deadline_quote,
+            deadline_rule=task.deadline_rule,
             amount=task.amount,
             term_quote=task.term_quote,
             created_by_ai=by_ai,
             created_by=user,
         )
+        # The autopilot never writes payment details (`confirm_automatically` refuses them).
+        # Sealed after the insert: the task's id is in the IBAN's AAD.
+        if user is not None and not task.payment.empty:
+            changed = payment_details.changes(made, task.payment)
+            made.save(update_fields=payment_details.apply(made, task.payment))
+            if changed:
+                organise.record_payment_changed(document, user, changed)
     # A Zorg label that could not make the letter private for lack of readers (ruling d:
     # the autopilot or a rule put it on before any person) does it now that the confirm
     # names its persons (re-review 2 of PR #128, I2).
@@ -365,16 +420,34 @@ def _stored_task(task: TaskIn, document: Document) -> _StoredTask:
     # as a manual deadline, like an unverified proposal, without the misleading quote.
     if source == Task.DeadlineSource.IN_DOCUMENT and task.deadline not in dates_in(quote):
         source = Task.DeadlineSource.MANUAL
+    calculated = source == Task.DeadlineSource.CALCULATED
+    if source == Task.DeadlineSource.IN_DOCUMENT:
+        stored_quote = quote
+    elif calculated:
+        # The letter's sentence the rule rests on, for "Waar staat dit?".
+        stored_quote = nl_terms.objection_quote(document.ocr_text)
+    else:
+        # A deadline the user typed has no source in the document.
+        stored_quote = ""
+    details = payment_details.parse(
+        payee_name=task.payee_name, iban=task.iban, payment_reference=task.payment_reference
+    )
     return _StoredTask(
         type=task.type,
         description=mask_bsns(task.description.strip()),
         deadline=task.deadline,
         deadline_source=source,
-        # A deadline the user typed has no source in the document.
-        deadline_quote=quote if source == Task.DeadlineSource.IN_DOCUMENT else "",
+        deadline_quote=stored_quote,
         amount=parse_amount(task.amount),
         # Without a date, the letter's words that name a term ask for one ("Datum nodig").
         term_quote=term_phrase(document.ocr_text) if task.deadline is None else "",
+        deadline_rule=task.deadline_rule if calculated else "",
+        payee_name=details.payee_name,
+        payment_reference=details.payment_reference,
+        iban_digest=payment_details.iban_digest(document.workspace_id, details.iban)
+        if details.iban
+        else "",
+        iban=details.iban,
     )
 
 
@@ -415,6 +488,10 @@ def _is_repeat(data: ConfirmIn, document: Document) -> bool:
             deadline_quote=task.deadline_quote,
             amount=task.amount,
             term_quote=task.term_quote,
+            deadline_rule=task.deadline_rule,
+            payee_name=task.payee_name,
+            payment_reference=task.payment_reference,
+            iban_digest=task.iban_digest,
         )
         for task in document.tasks.all()
     )
@@ -447,6 +524,36 @@ def _validate(data: ConfirmIn, document: Document) -> None:
         raise _invalid(_("Een briefdatum ligt tussen 1 januari 1900 en een jaar na vandaag."))
     for task in data.tasks:
         _validate_task(task, document)
+        _validate_rule(task, data)
+        details = payment_details.parse(
+            payee_name=task.payee_name, iban=task.iban, payment_reference=task.payment_reference
+        )
+        payment_details.require_pay_task(task.type, details)
+
+
+def _validate_rule(task: TaskIn, data: ConfirmIn) -> None:
+    """A calculated deadline holds only with its rule, on the letter type and task type the
+    rule is for, and with exactly the date the server computes from the confirmed letter
+    date (spec S 7). A rule without the source `calculated` is refused too."""
+    calculated = task.deadline_source == Task.DeadlineSource.CALCULATED
+    if not calculated and not task.deadline_rule:
+        return
+    expected = nl_terms.calculated_deadline(
+        task.deadline_rule,
+        document_type=data.document_type,
+        task_type=task.type,
+        letter_date=data.letter_date,
+        today=timezone.localdate(),
+    )
+    if not calculated or expected is None or task.deadline != expected:
+        raise ApiError(
+            422,
+            "deadline_rule_mismatch",
+            _(
+                "Deze datum past niet bij de berekening. Vul hem zelf in als de brief iets "
+                "anders zegt."
+            ),
+        )
 
 
 def _validate_task(task: TaskIn, document: Document) -> None:

@@ -143,6 +143,14 @@ class Document(WorkspaceModel):
         # Private: only its reader rows (S 4.8).
         RESTRICTED = "restricted", gettext_lazy("Privé")
 
+    class RetainSource(models.TextChoices):
+        """Where `retain_until` comes from (spec S 9.1)."""
+
+        NONE = "", gettext_lazy("Onbekend")
+        MANUAL = "manual", gettext_lazy("Met de hand")
+        DEFAULT = "default", gettext_lazy("Standaard van de werkruimte")
+        LABEL = "label", gettext_lazy("Label")
+
     # Chosen by the uploading client: a repeated upload finds the same document.
     client_id = models.UUIDField()
     # Letter (post) or own document; never changes. No `db_default` (PB decision 5); the
@@ -157,6 +165,12 @@ class Document(WorkspaceModel):
     remind_days = models.PositiveSmallIntegerField(default=30)
     # "Bewaren tot": no permanent delete before this day (`retention.check_removal`).
     retain_until = models.DateField(null=True, blank=True)
+    # Where `retain_until` comes from (spec S 9.1): `manual` (a person set it), `default` (the
+    # workspace's years), `label` (a label's years); empty with a date: set by hand before the
+    # defaults existed. Also a database default '' (migration 0039) for raw inserts.
+    retain_until_source = models.CharField(
+        max_length=10, choices=RetainSource.choices, blank=True, default=RetainSource.NONE
+    )
     scanned_by = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.PROTECT, related_name="+"
     )
@@ -455,6 +469,11 @@ class Extraction(WorkspaceModel):
         INVOICE_NUMBER = "invoice_number"
         INVOICE_DUE_DATE = "invoice_due_date"
         INVOICE_AMOUNT_INCL = "invoice_amount_incl"
+        # Payment details (spec S 8.1): proposed only when the checks of
+        # `apps.documents.payment` hold; a person confirms them on the `pay` task.
+        INVOICE_IBAN = "invoice_iban"
+        INVOICE_PAYEE = "invoice_payee"
+        INVOICE_PAYMENT_REFERENCE = "invoice_payment_reference"
 
     document = models.ForeignKey(Document, on_delete=models.CASCADE, related_name="extractions")
     field = models.CharField(max_length=30, choices=Field.choices)
@@ -608,6 +627,9 @@ class DocumentEvent(WorkspaceModel):
         TASK_ASSIGNED = "task_assigned"
         TASK_UNASSIGNED = "task_unassigned"
         TASK_DEADLINE_SET = "task_deadline_set"
+        # A person changed a payment's details (payee, IBAN, reference): `note` names the
+        # fields that changed ("payee_name,iban"), never a value (spec S 8.2).
+        TASK_PAYMENT_CHANGED = "task_payment_changed"
         # Letter status: a task waits for a reply until `on_date`, or no longer; the
         # letter became handled (no open task left) or open again.
         TASK_WAITING = "task_waiting"

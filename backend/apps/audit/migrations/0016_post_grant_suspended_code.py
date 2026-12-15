@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("audit", "0014_post_grant_codes"),
+        ("audit", "0015_post_grant_codes"),
     ]
 
     operations = [
@@ -71,6 +71,9 @@ class Migration(migrations.Migration):
                     ("document_restored", "Brief teruggezet"),
                     ("document_purged", "Brief definitief verwijderd"),
                     ("retention_changed", "Bewaren tot gewijzigd"),
+                    ("retention_default_changed", "Standaard bewaartermijn gewijzigd"),
+                    ("label_retention_changed", "Bewaartermijn van een label gewijzigd"),
+                    ("retention_backfill_run", "Bewaartermijn toegepast op bestaande brieven"),
                     ("post_grant_created", "Toegang tot post gegeven"),
                     ("post_grant_changed", "Toegang tot post gewijzigd"),
                     ("post_grant_ended", "Toegang tot post beëindigd"),
@@ -140,6 +143,9 @@ class Migration(migrations.Migration):
                     ("document_restored", "Brief teruggezet"),
                     ("document_purged", "Brief definitief verwijderd"),
                     ("retention_changed", "Bewaren tot gewijzigd"),
+                    ("retention_default_changed", "Standaard bewaartermijn gewijzigd"),
+                    ("label_retention_changed", "Bewaartermijn van een label gewijzigd"),
+                    ("retention_backfill_run", "Bewaartermijn toegepast op bestaande brieven"),
                     ("post_grant_created", "Toegang tot post gegeven"),
                     ("post_grant_changed", "Toegang tot post gewijzigd"),
                     ("post_grant_ended", "Toegang tot post beëindigd"),

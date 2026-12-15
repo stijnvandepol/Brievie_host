@@ -25,7 +25,7 @@ from apps.common.errors import ApiError
 from apps.documents import organise, visibility
 from apps.documents.models import LIVE, Document, DocumentEvent
 from apps.people.models import Person
-from apps.tasks import letter_sync
+from apps.tasks import alerts, letter_sync, payment_details
 from apps.tasks.facts import member_facts
 from apps.tasks.mine import (
     PARTS,
@@ -191,6 +191,43 @@ def set_deadline(*, workspace: Workspace, user: User, task_id: UUID, deadline: d
         return task
 
 
+def confirm_payment(
+    *,
+    membership: Membership,
+    user: User,
+    task_id: UUID,
+    details: payment_details.PaymentDetails,
+) -> Task:
+    """ "Klopt": a person confirms the payment details of a `pay` task (spec S 8.2), as
+    shown or corrected. Only what is filled in and differs changes: an empty or partial
+    answer clears nothing, and the same details again write nothing. Each change writes
+    one history line on the letter (who, and which fields; never a value). Who may: the
+    member the task is given to, or, while it is given to nobody, every member who may
+    edit the letter; a workspace admin always (403 `forbidden` for the rest). 422
+    `payment_not_on_pay_task` for another task type; 404 like an unknown id for a task
+    the caller does not see; `require_editable` for a viewer. No audit row: the log holds
+    administration, not letter content (DECISIONS 2026-12)."""
+    with transaction.atomic():
+        task = get_for_update(membership.workspace, task_id)
+        if task.type != Task.Type.PAY:
+            raise ApiError(
+                422, "payment_not_on_pay_task", _("Betaalgegevens horen bij een betaaltaak.")
+            )
+        if (
+            task.assigned_to_id is not None
+            and task.assigned_to_id != user.id
+            and not membership.has_role(Membership.Role.ADMIN)
+        ):
+            raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
+        changed = payment_details.changes(task, details)
+        if not changed:
+            return task
+        task.save(update_fields=payment_details.apply(task, details))
+        if task.document is not None:
+            organise.record_payment_changed(task.document, user, changed)
+        return task
+
+
 def get_for_update(workspace: Workspace, task_id: UUID) -> Task:
     """The task, locked for a change, as the member. Lock order (spec S 10): the letter's
     row first (`FOR NO KEY UPDATE`, as the confirm and the merge take it), then the task;
@@ -254,6 +291,9 @@ class MyTask:
     group: Group | None  # None for a done task
     days_left: int | None
     for_names: list[str]
+    # In the caller's heads-up (S 5.1 of "From letter to done"): only in part `mine`, open,
+    # and not waiting or snoozed. Calculated here, never stored.
+    alert_due: bool = False
 
 
 @dataclass(frozen=True)
@@ -276,6 +316,12 @@ class MyTaskCounts:
     # Open tasks that wait for a reply, and the member's snoozed ones (letter status S 6.3).
     waiting: int = 0
     snoozed: int = 0
+
+
+def _alert_days(user_id: UUID) -> list[int]:
+    """The member's heads-up days: one small read of their own account row."""
+    days = User.objects.filter(pk=user_id).values_list("alert_days", flat=True).first()
+    return list(days or [])
 
 
 def task_today(now: datetime | None = None) -> date:
@@ -426,6 +472,9 @@ def my_tasks(
         }
         rows = rows + _with_people(waiting_rows + snoozed_rows)
     names = _names({p for t in rows if t.document is not None for p in t.document.addressee_ids})
+    alert_days = (
+        _alert_days(facts.user_id) if part == Part.MINE and status == Task.Status.OPEN else []
+    )
     items = []
     for task in rows:
         reason = reason_for(_task_facts(task), facts)
@@ -440,6 +489,9 @@ def my_tasks(
                 or (group_for(task.deadline, today) if open_task else None),
                 days_left=days_left(task.deadline, today) if open_task else None,
                 for_names=_for_names(task, names, facts.person_ids),
+                alert_due=open_task
+                and task.id not in parked
+                and alerts.alert_due(task.deadline, today, alert_days),
             )
         )
     # Imported here: `documents.services` reaches this module through the duplicates.

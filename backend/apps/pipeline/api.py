@@ -255,8 +255,13 @@ def _invalid(error: AiSettingsError) -> ApiError:
         "model_invalid": _("De naam van het model is te lang."),
         "key_required": _("Vul de sleutel van de AI-dienst in."),
         "not_https": _("Het adres van een externe AI-dienst moet met https:// beginnen."),
+        "not_public": _(
+            "Een externe AI-dienst moet een openbaar adres hebben, "
+            "geen intern IP-adres. Kies de optie voor je eigen netwerk."
+        ),
         "not_local": _("Dit adres ligt niet op je eigen netwerk."),
         "address_invalid": _("Dit adres van de AI-dienst klopt niet."),
     }
     message = messages.get(error.reason, _("Deze AI-instelling klopt niet."))
-    return ApiError(422, "ai_settings_invalid", message)
+    code = "ai_address_not_public" if error.reason == "not_public" else "ai_settings_invalid"
+    return ApiError(422, code, message)

@@ -9,7 +9,7 @@ from apps.workspaces.visibility_sql import handle_functions_reverse_sql, handle_
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("workspaces", "0011_visibility_grants"),
+        ("workspaces", "0012_visibility_grants"),
     ]
 
     operations = [

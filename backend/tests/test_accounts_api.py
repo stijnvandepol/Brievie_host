@@ -98,7 +98,7 @@ def labels_of_the_workspace() -> list[tuple[str, str]]:
         )
 
 
-def test_setup_home_creates_the_ten_labels(client: Client) -> None:
+def test_setup_home_creates_the_eleven_labels(client: Client) -> None:
     assert post(client, "/setup", SETUP_BODY).status_code == 201
 
     assert labels_of_the_workspace() == [
@@ -111,6 +111,7 @@ def test_setup_home_creates_the_ten_labels(client: Client) -> None:
         ("Inkomen", "inkomen"),
         ("Verzekering", "verzekering"),
         ("Wonen", "wonen"),
+        ("Woning", "woning"),
         ("Zorg", "zorg"),
     ]
 
@@ -132,6 +133,7 @@ def test_setup_business_with_extra_labels(client: Client) -> None:
         ("Huisvesting", "huisvesting"),
         ("Inkoop", "inkoop"),
         ("KVK en overheid", "kvk"),
+        ("Onroerend goed", "onroerend_goed"),
         ("Personeel", "personeel"),
         ("Sales", ""),
         ("Team [BSN]", ""),
@@ -158,7 +160,7 @@ def test_old_setup_body_without_extra_labels_still_works(client: Client) -> None
     r = post(client, "/setup", {**SETUP_BODY, "workspace_kind": "business"})
 
     assert r.status_code == 201
-    assert len(labels_of_the_workspace()) == 9
+    assert len(labels_of_the_workspace()) == 10
 
 
 @pytest.mark.django_db(transaction=True)
@@ -203,6 +205,11 @@ def test_login_success_returns_the_user_and_a_session(client: Client) -> None:
         "has_second_factor": False,
         "reading_available": True,
         "reading_unavailable_reason": "",
+        "alert_days": [7, 2, 0],
+        "has_alert_setting": True,
+        "second_factor_due": None,
+        "second_factor_setup_only": False,
+        "security_alert": None,
     }
     assert client.get("/api/v1/me").status_code == 200
 

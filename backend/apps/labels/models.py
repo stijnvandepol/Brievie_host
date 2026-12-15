@@ -28,6 +28,10 @@ class Label(WorkspaceModel):
     department = models.ForeignKey(
         "people.Person", null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
     )
+    # A letter with this label is kept at least this many years (1 to 30; null: no term of its
+    # own). The largest term of the letter's labels and the workspace's default wins
+    # (`apps.documents.retention`, spec S 9.1). Set by an admin only.
+    retention_years = models.PositiveSmallIntegerField(null=True, blank=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

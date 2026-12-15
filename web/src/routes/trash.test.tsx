@@ -117,14 +117,28 @@ describe("trash", () => {
     expect(screen.queryByRole("button", { name: /Terugzetten/ })).not.toBeInTheDocument();
   });
 
-  it("shows an admin the retention sentence", async () => {
-    server.use(...loggedInHandlers(), ...trashHandlers([trashedLetter()]));
+  it("says how many letters a retention term keeps in the trash, and until when", async () => {
+    server.use(
+      ...loggedInHandlers(),
+      ...trashHandlers([
+        trashedLetter({ retain_until: "2099-12-31" }),
+        { ...older, retain_until: "2098-06-30" },
+        { ...older, id: "00000000-0000-4000-8000-0000000000aa" },
+      ]),
+    );
     renderApp(path);
     expect(
       await screen.findByText(
-        "Brievie houdt nog geen bewaartermijn bij. Moet je een brief bewaren, bijvoorbeeld een factuur voor de belasting? Let daar dan zelf op voordat je hem wist.",
+        "2 brieven blijven in de prullenbak tot hun bewaartermijn voorbij is (de eerste tot 30 juni 2098).",
       ),
     ).toBeVisible();
+  });
+
+  it("says nothing about a term when no letter in the trash is held", async () => {
+    server.use(...loggedInHandlers(), ...trashHandlers([trashedLetter()]));
+    renderApp(path);
+    expect(await screen.findByText("Belastingdienst")).toBeVisible();
+    expect(screen.queryByText(/bewaartermijn voorbij is/)).not.toBeInTheDocument();
   });
 
   it("lets an admin purge one letter after a danger question", async () => {

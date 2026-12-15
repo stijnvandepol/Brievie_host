@@ -13,6 +13,10 @@ services:
       BRIEVIE_VPN_HOSTNAME: ${BRIEVIE_VPN_HOSTNAME:-}
       BRIEVIE_PUBLIC_HOSTNAME: ${BRIEVIE_PUBLIC_HOSTNAME:-}
       BRIEVIE_PUBLIC_WEB: ${BRIEVIE_PUBLIC_WEB:-false}
+      # The jobs send their "home" requests from the runner, which Docker shows as its gateway.
+      # The user's file leaves the gateway out of home; CI trusts it (one-stack has a step
+      # that sets false and asserts the public route).
+      BRIEVIE_TRUST_DOCKER_GATEWAY: ${BRIEVIE_TRUST_DOCKER_GATEWAY:-true}
       # Empty: the start's default (127.0.0.1/32). one-stack sets another to prove a process
       # inside stays public when the user trusts a proxy of their own.
       BRIEVIE_TRUSTED_PROXIES: ${BRIEVIE_TRUSTED_PROXIES:-}
