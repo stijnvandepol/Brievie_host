@@ -1540,14 +1540,14 @@ niet in het nieuwe bestand:", never their values. Add those you need under `envi
   it is, outside Brievie; check that it forwards to the https port of the new file.
 - Any other variable it names (limits, `BRIEVIE_BACKUP_HOUR`, ...), as it was in `deploy/.env`.
 
-## 24b. A kernel without seccomp filters (Synology DSM 7): the parser container
+## 24b. A kernel without seccomp filters (Synology DSM 7, Niet getest): the parser container
 
 Brievie reads every PDF and scan in its `parser`, a process of its own that reads a stranger's
 file. In the standard file that process only runs under a seccomp filter that takes its network
 away. Some kernels have no seccomp filters at all, such as the Linux 4.4 kernel of a Synology on
 DSM 7 (`/proc/self/status` has no `Seccomp` line). There the built-in parser refuses, new letters
 are kept but not read, and the web interface says "Brieven lezen is op deze server niet
-beschikbaar".
+beschikbaar". (On a Synology: **Niet getest**, see the end of this section.)
 
 On such a machine, use the **file with the parser container** instead of the standard file:
 `deploy/brievie/docker-compose.parser.yml` at the tag of the release, attached to every release
@@ -1576,11 +1576,11 @@ container's server (the kernel says which user it runs as). The parser container
 has a network and the kernel has no filter: remove `network_mode: none` and nothing is
 read, rather than read with a network.
 
-What to do on a Synology (DSM 7, Container Manager):
+What to do on a Synology (DSM 7, Container Manager; **Niet getest**):
 
 1. Download `brievie-compose-parser.yml` of the release you run (or of the next one, to update).
 2. In Container Manager, open the project `brievie`, stop it, and replace the file by this one in
-   the project's editor, with your own name and port in it as before.
+   the project's editor, with your own name and port in it as before (**Niet getest**).
    The volumes stay the same; the new volume `parser-io` is made on the first start.
 3. Start the project. Two containers run: `brievie` and `parser`. After a minute both are healthy
    and the page Van buiten bereikbaar shows the line about the parser container.
