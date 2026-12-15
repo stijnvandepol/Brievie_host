@@ -527,9 +527,8 @@ def record_sent_to(
     S 8.1): written when the delivery is sent, not when it is queued. A rule's has origin
     `rule`, its name and no actor; `note` names the integration (the administrator's word,
     BSN-masked), never its address."""
-    DocumentEvent.objects.create(
-        workspace_id=workspace_id,
-        document_id=document_id,
+    visibility.new_event(
+        Document.objects.get(id=document_id, workspace_id=workspace_id),
         kind=DocumentEvent.Kind.SENT_TO,
         origin=origin,
         actor_id=actor_id,
