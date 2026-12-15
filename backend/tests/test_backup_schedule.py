@@ -1,10 +1,12 @@
 """The nightly back-up: asked for only with a destination and only when one is due."""
 
-from datetime import timedelta
+import time
+from datetime import UTC, datetime, timedelta
 from pathlib import Path
 
 import pytest
 from django.utils import timezone
+from procrastinate.contrib.django import app as procrastinate_app
 from procrastinate.contrib.django.models import ProcrastinateJob
 from pytest_django import Settings
 
@@ -41,6 +43,85 @@ def test_the_job_is_periodic_on_the_backup_queue_at_the_chosen_hour(settings: Se
     assert task.queue == "backup"
     assert task.queueing_lock == "nightly_backup"
     assert settings.BRIEVIE_BACKUP_HOUR == 2
+
+
+# --- the hour is the server's local time (audit, operations #7) ---
+
+
+def _utc(text: str) -> int:
+    return int(datetime.fromisoformat(text).replace(tzinfo=UTC).timestamp())
+
+
+def test_the_job_ticks_every_hour_and_picks_the_local_hour() -> None:
+    """Procrastinate reads a cron in UTC; the docs promise server time (TIME_ZONE). The job
+    runs at half past every hour and acts only in the chosen local hour."""
+    periodic = {
+        entry.task.name: entry.cron
+        for entry in procrastinate_app.periodic_registry.periodic_tasks.values()
+    }
+    assert periodic["nightly_backup"] == "30 * * * *"
+
+
+@pytest.mark.parametrize(
+    ("utc", "due"),
+    [
+        # Winter (CET, UTC+1): 02:30 local is 01:30 UTC.
+        ("2026-01-15T00:30:00", False),
+        ("2026-01-15T01:30:00", True),
+        ("2026-01-15T02:30:00", False),
+        # Summer (CEST, UTC+2): 02:30 local is 00:30 UTC.
+        ("2026-07-15T00:30:00", True),
+        ("2026-07-15T01:30:00", False),
+        # 29 March: the clock jumps from 02:00 to 03:00, so 02:30 never happens; the
+        # back-up comes at the first tick after the gap (03:30 local), once.
+        ("2026-03-29T00:30:00", False),
+        ("2026-03-29T01:30:00", True),
+        ("2026-03-29T02:30:00", False),
+        # 25 October: 02:30 happens twice; the 20-hour rule keeps it to one back-up.
+        ("2026-10-25T00:30:00", True),
+        ("2026-10-25T01:30:00", True),
+        ("2026-10-25T02:30:00", False),
+    ],
+)
+def test_the_backup_hour_is_read_in_the_server_time_zone(
+    settings: Settings, utc: str, due: bool
+) -> None:
+    assert settings.TIME_ZONE == "Europe/Amsterdam"
+    assert jobs.is_backup_hour(_utc(utc), hour=2) is due
+
+
+def test_another_hour_is_read_in_local_time_too() -> None:
+    assert jobs.is_backup_hour(_utc("2026-01-15T22:30:00"), hour=23)
+    assert not jobs.is_backup_hour(_utc("2026-01-15T23:30:00"), hour=23)
+    assert jobs.is_backup_hour(_utc("2026-01-15T23:30:00"), hour=0)
+
+
+def test_a_tick_that_runs_late_still_counts_the_hour_it_waited_through() -> None:
+    """While a tick waits (keeper busy or stopped), its queueing lock keeps the later ticks
+    out; the back-up hour among them still counts when it finally runs."""
+    stale = _utc("2026-01-15T00:30:00")  # 01:30 in Amsterdam
+    assert jobs.backup_due(stale, now=_utc("2026-01-15T03:05:00"), hour=2)
+    assert not jobs.backup_due(stale, now=_utc("2026-01-15T01:05:00"), hour=2)
+    # On time, only its own hour decides.
+    assert jobs.backup_due(_utc("2026-01-15T01:30:00"), now=_utc("2026-01-15T01:30:02"), hour=2)
+    assert not jobs.backup_due(_utc("2026-01-15T02:30:00"), now=_utc("2026-01-15T02:30:02"), hour=2)
+    # Down for days: one look at the next two days is enough.
+    assert jobs.backup_due(stale, now=_utc("2026-01-20T12:00:00"), hour=2)
+
+
+def test_the_job_asks_for_the_backup_only_in_its_hour(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.BRIEVIE_BACKUP_HOUR = 2
+    asked: list[bool] = []
+    monkeypatch.setattr(schedule, "request_nightly", lambda: asked.append(True))
+
+    monkeypatch.setattr(time, "time", lambda: _utc("2026-01-15T00:30:05"))
+    jobs.nightly_backup(timestamp=_utc("2026-01-15T00:30:00"))
+    assert asked == []
+    monkeypatch.setattr(time, "time", lambda: _utc("2026-01-15T01:30:05"))
+    jobs.nightly_backup(timestamp=_utc("2026-01-15T01:30:00"))
+    assert asked == [True]
 
 
 def test_without_a_destination_nothing_is_requested() -> None:
@@ -86,7 +167,8 @@ def test_a_due_night_defers_one_run_once(configured_folder: Path) -> None:
 
 
 def test_the_periodic_task_calls_the_schedule(configured_folder: Path) -> None:
-    jobs.nightly_backup(timestamp=0)
+    # 02:30 in Amsterdam (CET).
+    jobs.nightly_backup(timestamp=_utc("2026-01-15T01:30:00"))
     assert ProcrastinateJob.objects.filter(task_name="run_backup").count() == 1
 
 

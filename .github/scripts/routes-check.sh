@@ -10,10 +10,11 @@
 #                                it, 413s, forged route headers, the VPN name, a request without SNI
 #   routes-check.sh session JAR  a signed-in server admin's view (getExternalAccess) at home with
 #                                forged address headers, and for the public name (closed unless
-#                                BRIEVIE_PUBLIC_WEB; then a session started at home without the
-#                                second step counts as none (and only because of that step), a
-#                                password sign-in gets the outside sentence, and a forwarded
-#                                address from an untrusted peer changes nothing)
+#                                BRIEVIE_PUBLIC_WEB; then the admin's session, which passed the
+#                                second step, counts, a throwaway session without the step counts
+#                                as none (and only because of that step), a password sign-in gets
+#                                the outside sentence, and a forwarded address from an untrusted
+#                                peer changes nothing)
 #   routes-check.sh oldenv       Caddy with only the 0.5.0 variable: the public name is still public
 #   routes-check.sh isolation    a request that reaches the api without Caddy counts as public
 #   routes-check.sh isolation-two
@@ -22,6 +23,10 @@
 #                                inside through Caddy is public; PostgreSQL publishes nothing
 #   routes-check.sh isolation-one
 #                                the same for the one-container form: one service, 8443 only
+#   routes-check.sh gateway public|home
+#                                the runner's request (it comes from Docker's gateway) is the public
+#                                route with BRIEVIE_TRUST_DOCKER_GATEWAY off, the home route with it
+#                                on; Caddy and the api hold the same gateway list
 #
 # Needs COMPOSE, PUBLIC_HOST (the public name the stack serves), VPN_HOST and RUNNER_TEMP.
 # The two-container form sets CADDY_EXEC and API_EXEC (how to run a command as Caddy and as
@@ -46,17 +51,41 @@ trap 'rm -rf "${work:?}"' EXIT
 set -E
 trap 'echo "routes-check.sh: a check failed at line $LINENO." >&2' ERR
 
-# Whether the session with key $1 counts as having passed the second step ($2: True|False),
-# straight in the database from inside the api container. Fails unless one row changed.
-mark_passed() {
-	$API_EXEC python - "$1" "$2" <<'PY'
+# A throwaway web session of a member without a factor, straight in the database from
+# inside the api container: `start` prints a new session key, `passed KEY` marks it as
+# having passed the second step, `end KEY` removes the session and switches the member off.
+probe_session() {
+	$API_EXEC python - "$@" <<'PY'
 import os, sys
 import django
 os.environ.setdefault("DJANGO_SETTINGS_MODULE", "brievie.settings")
 django.setup()
-from apps.accounts.models import UserSession
-key, passed = sys.argv[1], sys.argv[2] == "True"
-assert UserSession.objects.filter(session_key=key).update(second_factor=passed) == 1
+from django.contrib.auth import BACKEND_SESSION_KEY, HASH_SESSION_KEY, SESSION_KEY
+from django.contrib.sessions.backends.db import SessionStore
+from django.utils import timezone
+from apps.accounts.models import User, UserSession
+import uuid
+action = sys.argv[1]
+if action == "start":
+    email = f"ci-probe-{uuid.uuid4().hex[:12]}@example.invalid"
+    user = User.objects.create_user(email, None, name="CI probe")
+    store = SessionStore()
+    store[SESSION_KEY] = str(user.pk)
+    store[BACKEND_SESSION_KEY] = "django.contrib.auth.backends.ModelBackend"
+    store[HASH_SESSION_KEY] = user.get_session_auth_hash()
+    store.create()
+    UserSession.objects.create(user=user, session_key=store.session_key, method="password",
+                               last_used_at=timezone.now())
+    print(store.session_key)
+elif action == "passed":
+    assert UserSession.objects.filter(session_key=sys.argv[2]).update(second_factor=True) == 1
+else:
+    row = UserSession.objects.select_related("user").get(session_key=sys.argv[2])
+    user = row.user
+    row.delete()
+    SessionStore(session_key=sys.argv[2]).delete()
+    user.is_active = False
+    user.save(update_fields=["is_active", "updated_at"])
 PY
 }
 
@@ -109,6 +138,37 @@ for proxy in proxies:
         assert header.lower() in up, (header, up)
     assert up["x-brievie-client-ip"] == ["{http.vars.client_ip}"], up
 print(f"Caddy: {len(proxies)} proxies set the edge headers; one listener; no CF-Connecting-IP.")
+# Security audit, finding 1: the private route only from the home and VPN ranges, as Caddy
+# itself adapted the matcher (not a trusted proxy, and the source in the list).
+HOME = ["10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16", "169.254.0.0/16", "fc00::/7",
+        "fe80::/10"]
+VPN = ["100.64.0.0/10"]
+private = []
+def routes(node):
+    if isinstance(node, dict):
+        handlers = node.get("handle")
+        if isinstance(handlers, list):
+            for handler in handlers:
+                if isinstance(handler, dict) and handler.get("handler") == "vars" \
+                        and handler.get("brievie_route") == "private":
+                    private.append(node.get("match"))
+        for value in node.values():
+            routes(value)
+    elif isinstance(node, list):
+        for value in node:
+            routes(value)
+routes(config)
+assert len(private) == 2, private
+ranges = sorted(tuple(match[0]["remote_ip"]["ranges"]) for match in private)
+assert ranges == sorted([tuple(HOME), tuple(VPN)]), private
+for match in private:
+    assert isinstance(match, list) and len(match) == 1, match
+    assert match[0]["not"][0]["remote_ip"]["ranges"], match
+    if match[0]["remote_ip"]["ranges"] == VPN:
+        # Tailscale's CGNAT range only for the VPN name (never for any Host).
+        assert match[0]["host"], match
+print("Caddy: the private route only from", " ".join(HOME), "(", " ".join(VPN),
+      "for the VPN name ) and never a trusted proxy.")
 PY
 }
 
@@ -241,11 +301,11 @@ PY
 		--header 'X-Forwarded-For: 198.51.100.1' \
 		https://localhost$at/api/v1/server/external-access)
 	if [ "${PUBLIC_WEB:-false}" = true ]; then
-		# The session began at home without the second step: on the public route it does not
-		# count (two-step plan Task 13), so this is the public route.
-		test "$code" = 401
-		test "$(jq -r .code "$work/cf.json")" = not_authenticated
-		echo "Cloudflare's and a proxy's headers on :443: public, a session without the code is none."
+		# The admin's session passed the second step (setting it up is a step of the setup), so
+		# it counts on the public route too: what it saw is the public route.
+		test "$code" = 200
+		test "$(jq -r .seen_as.route "$work/cf.json")" = public
+		echo "Cloudflare's and a proxy's headers on :443: public."
 	else
 		test "$code" = 403
 		test "$(jq -r .code "$work/cf.json")" = public_web_off
@@ -257,15 +317,7 @@ PY
 	code=$(outside --cookie "sessionid=$session" --output "$work/pub.json" --write-out '%{http_code}' \
 		"${forward[@]}" "https://$PUBLIC_HOST/api/v1/server/external-access")
 	if [ "${PUBLIC_WEB:-false}" = true ]; then
-		# The web is on outside, but the home session without the second step does not count.
-		test "$code" = 401
-		test "$(jq -r .code "$work/pub.json")" = not_authenticated
-		# The cookie did arrive: the same request for the same session, marked as having
-		# passed the second step, is let in. So the 401 above is the session refused.
-		mark_passed "$session" True
-		code=$(outside --cookie "sessionid=$session" --output "$work/pub.json" --write-out '%{http_code}' \
-			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/server/external-access")
-		mark_passed "$session" False
+		# The web is on outside and the session passed the second step: it is let in.
 		test "$code" = 200
 		test "$(jq -r .seen_as.route "$work/pub.json")" = public
 		# The forwarded address of an untrusted peer is not believed: the visitor is the peer.
@@ -275,6 +327,29 @@ seen = json.load(open(sys.argv[1]))["seen_as"]
 assert seen["client_ip"] == seen["peer_ip"], seen
 assert not seen["client_ip"].startswith("198.51.100."), seen
 PY
+		# A session without the second step counts as none here. Tried on a throwaway session
+		# of a member without a factor (the admin's jar is used by later steps, and a session
+		# of an account with a factor that skipped the step is ended on its first request):
+		# at home it counts, for the public name it is none, and marked as having passed the
+		# second step it is let in, so the 401 is the step and nothing else.
+		probe=$(probe_session start | tail -n 1)
+		echo "::add-mask::$probe"
+		# Removed again on any way out of this check, a failed assertion included.
+		trap 'probe_session end "$probe" || true; rm -rf "${work:?}"' EXIT
+		code=$(curl --silent --insecure --cookie "sessionid=$probe" --output /dev/null \
+			--write-out '%{http_code}' "https://localhost$at/api/v1/me")
+		test "$code" = 200
+		code=$(outside --cookie "sessionid=$probe" --output "$work/probe.json" --write-out '%{http_code}' \
+			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/me")
+		test "$code" = 401
+		test "$(jq -r .code "$work/probe.json")" = not_authenticated
+		probe_session passed "$probe"
+		code=$(outside --cookie "sessionid=$probe" --output /dev/null --write-out '%{http_code}' \
+			"${forward[@]}" "https://$PUBLIC_HOST/api/v1/me")
+		probe_session end "$probe"
+		trap 'rm -rf "${work:?}"' EXIT
+		test "$code" = 200
+		echo "Public route: a session without the second step is none; the same one past it counts."
 		# A password sign-in for the public name answers the outside sentence (an account
 		# without a factor gets the same answer as a wrong password).
 		wrong=$(head -c 18 /dev/urandom | base64)
@@ -502,8 +577,40 @@ PY
 	echo "Isolation (two containers): only 8080/8443, the socket for Caddy only, inside is public."
 }
 
+# Docker's gateway and the route (the one-stack job runs it twice, once with
+# BRIEVIE_TRUST_DOCKER_GATEWAY off: `public`, once on: `home`). The runner reaches
+# https://localhost through the gateway. Pairing says the route exactly: the public route
+# answers 403 pair_at_home, the home route anything else (a body without that code, not 403).
+# Caddy and the api get the one list `entry` derived; it must name the gateway (a range that
+# matches no home address would mean it was not found) while off, and none while on.
+check_gateway() {
+	expect=${1:?usage: routes-check.sh gateway public|home}
+	caddy_list=$($CADDY_EXEC sh -c 'echo "$BRIEVIE_DOCKER_GATEWAYS"')
+	api_list=$($API_EXEC sh -c 'echo "$BRIEVIE_DOCKER_GATEWAYS"')
+	test -n "$caddy_list"
+	if [ "$expect" = public ]; then
+		test "$caddy_list" = "$api_list"
+		test "$caddy_list" != 127.0.0.1/32
+	else
+		test "$caddy_list" = 127.0.0.1/32
+		test -z "$api_list"
+	fi
+	code=$(curl --silent --insecure --retry 10 --retry-delay 2 --retry-all-errors --request POST \
+		--header 'Content-Type: application/json' --output "$work/gw.json" --write-out '%{http_code}' \
+		"https://localhost$at/api/v1/devices/pairing-challenges")
+	if [ "$expect" = public ]; then
+		test "$code" = 403
+		test "$(jq -r .code "$work/gw.json")" = pair_at_home
+	else
+		test "$code" != 403
+		test "$(jq -r '.code // ""' "$work/gw.json")" != pair_at_home
+	fi
+	echo "Docker's gateway with BRIEVIE_TRUST_DOCKER_GATEWAY: the $expect route."
+}
+
 case ${1:-} in
 caddy) check_caddy ;;
+gateway) check_gateway "${2:-}" ;;
 isolation) check_isolation ;;
 isolation-two) check_isolation_two ;;
 isolation-one) FORM=one check_isolation_two ;;
@@ -511,7 +618,7 @@ oldenv) check_oldenv ;;
 listeners) check_listeners ;;
 session) check_session "${2:-}" ;;
 *)
-	echo "usage: routes-check.sh caddy|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
+	echo "usage: routes-check.sh caddy|gateway public|home|listeners|isolation|isolation-two|isolation-one|oldenv|session JAR" >&2
 	exit 2
 	;;
 esac

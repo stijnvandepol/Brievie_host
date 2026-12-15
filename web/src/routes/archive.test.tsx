@@ -500,6 +500,18 @@ describe("archive: own documents and its filters", () => {
     expect([last?.get("document_type"), last?.get("year")]).toEqual(["identity", "2025"]);
   });
 
+  it("filters on a retention term that is over, as a POST field and a link-able filter", async () => {
+    const asked: URLSearchParams[] = [];
+    server.use(...archiveHandlers(asked));
+    const user = userEvent.setup();
+    const { router } = renderApp(`/w/${workspace.id}/archief`);
+    await user.click(await screen.findByRole("checkbox", { name: "Bewaartermijn voorbij" }));
+    await waitFor(() =>
+      expect(router.state.location.search).toEqual({ "bewaartermijn-voorbij": true }),
+    );
+    await waitFor(() => expect(asked.at(-1)?.get("retention_over")).toBe("true"));
+  });
+
   it("chooses a sender from the list; the name goes in the POST body, never in the URL", async () => {
     const asked: URLSearchParams[] = [];
     server.use(...archiveHandlers(asked));

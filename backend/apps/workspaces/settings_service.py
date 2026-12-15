@@ -14,6 +14,7 @@ from apps.accounts.models import User
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common.errors import ApiError
+from apps.documents.retention import YEARS_MAX, YEARS_MIN
 from apps.workspaces.models import Membership, Workspace
 
 SUMMARY_LANGUAGES = ("nl", "en")
@@ -29,15 +30,28 @@ def update_settings(
     lingering_enabled: bool | None = None,
     lingering_inbox_days: int | None = None,
     lingering_unopened_days: int | None = None,
+    retention_years: int | None = None,
+    clear_retention_years: bool = False,
 ) -> Workspace:
     """Change the given settings and log each one that really changed, in the same
     transaction. The workspace row is locked, so two admins act one after the other.
-    "Blijft liggen" is an organisation's: switching it on at home is 422."""
+    "Blijft liggen" is an organisation's: switching it on at home is 422.
+
+    The default retention (`retention_years`, 1 to 30, or `clear_retention_years` for none;
+    422 `retention_years_invalid` otherwise) has its own audit code, `retention_default_changed`
+    (years, 0 for none), and changes no letter: that is the backfill's job (spec S 9.1)."""
     if summary_language is not None and summary_language not in SUMMARY_LANGUAGES:
         raise ValueError(f"Unknown summary language {summary_language!r}")
     for days, most in ((lingering_inbox_days, 30), (lingering_unopened_days, 60)):
         if days is not None and not 1 <= days <= most:
             raise ValueError(f"Lingering days out of range: {days!r}")
+    if retention_years is not None and (
+        clear_retention_years or not YEARS_MIN <= retention_years <= YEARS_MAX
+    ):
+        raise ApiError(
+            422, "retention_years_invalid", _("Kies een bewaartermijn van 1 tot 30 jaar.")
+        )
+    new_years = None if clear_retention_years else retention_years
     changes: dict[str, bool | str | int] = {}
     if allow_member_export is not None:
         changes["allow_member_export"] = allow_member_export
@@ -55,6 +69,18 @@ def update_settings(
         locked = Workspace.objects.select_for_update().get(id=workspace.id)
         if lingering_enabled and locked.kind != Workspace.Kind.BUSINESS:
             raise ApiError(422, "validation_error", _("Dit kan alleen in een organisatie."))
+        if (new_years is not None or clear_retention_years) and (
+            locked.retention_years != new_years
+        ):
+            locked.retention_years = new_years
+            locked.save(update_fields=["retention_years", "updated_at"])
+            record(
+                AuditCode.RETENTION_DEFAULT_CHANGED,
+                actor=actor,
+                target=AuditTarget(TargetKind.WORKSPACE, locked.id, locked.name),
+                workspace_id=locked.id,
+                values={"years": new_years or 0},
+            )
         for setting, value in changes.items():
             if getattr(locked, setting) == value:
                 continue

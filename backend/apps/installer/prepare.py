@@ -153,6 +153,8 @@ class State:
     # Whether `installed` is recorded (`updates_installedversion`, written only by
     # `prepare_server`), not derived from the update history of `./brievie update`.
     recorded: bool = False
+    # A restore of this database did not finish (`freeze.mark_restoring`).
+    restoring: bool = False
 
 
 # What PostgreSQL answers a connection when a database's locale (`datcollate`, `datctype`)
@@ -203,6 +205,7 @@ def read_state(deps: Deps) -> State:
         installed=installed,
         unknown_migrations=unknown_migrations(applied, deps.known_migrations, deps.own_apps),
         recorded=recorded,
+        restoring=freeze.is_restoring(deps.connect, deps.names),
     )
 
 
@@ -345,6 +348,14 @@ SENTENCES: dict[str, Promise] = {
         "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server "
         "bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
     ),
+    # A restore stopped after the dump was loaded and before every grant to post it brought
+    # back was paused (`freeze.mark_restoring`, B13): the data must not serve. Layout-free:
+    # the restore command is the one the person typed.
+    "restore_incomplete": gettext_lazy(
+        "Het herstel van een back-up is niet afgemaakt. Start Brievie nog niet: typ hetzelfde "
+        "herstelcommando opnieuw, met dezelfde back-up, en wacht tot het herstel gelukt is. "
+        "Er is niets veranderd."
+    ),
     "locale_missing": gettext_lazy(
         "De database gebruikt een taalinstelling die deze versie van Brievie niet "
         "heeft, dus kan PostgreSQL de database niet openen. Zet het vorige "
@@ -399,6 +410,9 @@ def judge(deps: Deps) -> Judged | str:
     except DatabaseSetupError:
         deps.complain(_("De database is niet bereikbaar. Er is niets veranderd."))
         return f"{FAILED}check"
+    if state.restoring:
+        deps.complain(str(SENTENCES["restore_incomplete"]))
+        return f"{REFUSED}restore_incomplete"
 
     # Space only matters for an update or an adoption (both make a back-up first); a new
     # server has no data.

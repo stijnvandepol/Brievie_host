@@ -15,6 +15,7 @@ import {
 import { markRead, markUnread, refreshAfterReading } from "../api/reading";
 import type { components } from "../api/schema";
 import { refreshAfterTrash, trashDocument } from "../api/trash";
+import { ActionCard } from "../components/action-card";
 import { ConfirmAction, ConfirmDialog } from "../components/confirm-dialog";
 import { DocumentAccess } from "../components/document-access";
 import { DocumentDeliveries } from "../components/document-deliveries";
@@ -69,17 +70,29 @@ function proposalLabel(field: string): string {
       return t`Vervaldatum`;
     case "invoice_amount_incl":
       return t`Bedrag incl. btw`;
+    case "invoice_payee":
+      return t`Naar`;
+    case "invoice_iban":
+      return t`IBAN`;
+    case "invoice_payment_reference":
+      return t`Betalingskenmerk`;
+    case "objection_deadline":
+      return t`Bezwaar maken kan tot`;
     default:
       return field;
   }
 }
 
+// Proposals of plain reading (AI off): Brievie read them from the text itself, no AI.
+const PLAIN_PROVIDER = "plain";
+
 function Proposals({ proposals }: { proposals: Proposal[] }) {
   if (proposals.length === 0) return null;
+  const fromText = proposals.every((proposal) => proposal.provider === PLAIN_PROVIDER);
   return (
     <section className="panel" aria-labelledby="proposals-heading">
       <div className="panel-head">
-        <h2 id="proposals-heading">{t`Wat de AI las`}</h2>
+        <h2 id="proposals-heading">{fromText ? t`Gevonden in de tekst` : t`Wat de AI las`}</h2>
       </div>
       <dl className="detail-list">
         {proposals.map((proposal) => (
@@ -283,6 +296,9 @@ function DocumentView({
   const pages = Array.from({ length: document.page_count }, (_, index) => index + 1);
   const reviewing = document.status === "needs_review" || document.status === "failed";
   const own = document.kind === "document";
+  // The card "Wat moet je doen?" is for a confirmed letter; a letter in review shows its
+  // proposals, an own document its details.
+  const card = !own && document.status === "done";
   const retained = isRetained(document.retain_until);
   return (
     <div className="document">
@@ -473,7 +489,15 @@ function DocumentView({
             <DocumentDetails workspaceId={workspaceId} document={document} canEdit={canEdit} />
           </section>
         )}
-        {document.summary ? (
+        {card ? (
+          <ActionCard
+            workspaceId={workspaceId}
+            document={document}
+            canEdit={canEdit}
+            onHandle={() => setHandling(true)}
+          />
+        ) : null}
+        {!card && document.summary ? (
           <section className="panel" aria-labelledby="summary-heading">
             <div className="panel-head">
               <h2 id="summary-heading">{t`Samenvatting`}</h2>
@@ -485,7 +509,7 @@ function DocumentView({
           </section>
         ) : null}
         {reviewing ? <Proposals proposals={document.proposals} /> : null}
-        {document.tasks.length > 0 ? (
+        {!card && document.tasks.length > 0 ? (
           <section className="panel" aria-labelledby="tasks-heading">
             <div className="panel-head">
               <h2 id="tasks-heading">{t`Taken`}</h2>

@@ -1,12 +1,12 @@
-"""The audit code `document_sent` (a member's own "Naar Paperless", export-integration
-spec S 11). Choices only."""
+"""The audit codes of "toegang tot je post" (spec 2026-12-09 S 7): `post_grant_created`,
+`post_grant_changed`, `post_grant_ended`. Choices only."""
 
 from django.db import migrations, models
 
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("audit", "0014_integration_codes"),
+        ("audit", "0014_retention_default_codes"),
     ]
 
     operations = [
@@ -71,11 +71,12 @@ class Migration(migrations.Migration):
                     ("document_restored", "Brief teruggezet"),
                     ("document_purged", "Brief definitief verwijderd"),
                     ("retention_changed", "Bewaren tot gewijzigd"),
-                    ("integration_created", "Koppeling toegevoegd"),
-                    ("integration_changed", "Koppeling gewijzigd"),
-                    ("integration_deleted", "Koppeling verwijderd"),
-                    ("integration_consent_given", "Toestemming voor koppeling gegeven"),
-                    ("document_sent", "Brief verstuurd naar een koppeling"),
+                    ("retention_default_changed", "Standaard bewaartermijn gewijzigd"),
+                    ("label_retention_changed", "Bewaartermijn van een label gewijzigd"),
+                    ("retention_backfill_run", "Bewaartermijn toegepast op bestaande brieven"),
+                    ("post_grant_created", "Toegang tot post gegeven"),
+                    ("post_grant_changed", "Toegang tot post gewijzigd"),
+                    ("post_grant_ended", "Toegang tot post beëindigd"),
                 ],
                 max_length=50,
             ),
@@ -141,11 +142,12 @@ class Migration(migrations.Migration):
                     ("document_restored", "Brief teruggezet"),
                     ("document_purged", "Brief definitief verwijderd"),
                     ("retention_changed", "Bewaren tot gewijzigd"),
-                    ("integration_created", "Koppeling toegevoegd"),
-                    ("integration_changed", "Koppeling gewijzigd"),
-                    ("integration_deleted", "Koppeling verwijderd"),
-                    ("integration_consent_given", "Toestemming voor koppeling gegeven"),
-                    ("document_sent", "Brief verstuurd naar een koppeling"),
+                    ("retention_default_changed", "Standaard bewaartermijn gewijzigd"),
+                    ("label_retention_changed", "Bewaartermijn van een label gewijzigd"),
+                    ("retention_backfill_run", "Bewaartermijn toegepast op bestaande brieven"),
+                    ("post_grant_created", "Toegang tot post gegeven"),
+                    ("post_grant_changed", "Toegang tot post gewijzigd"),
+                    ("post_grant_ended", "Toegang tot post beëindigd"),
                 ],
                 max_length=50,
             ),

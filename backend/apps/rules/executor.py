@@ -115,9 +115,7 @@ def execute(
                 (action.action, action.target_id) not in applied or action.mode == Rule.Mode.AUTO
             ) and _propose(document, action, target, rule):
                 outcomes.setdefault(rule.id, RuleRun.Outcome.PROPOSED)
-        for action, rule in sends:
-            if _send(document, action, rule, trigger=trigger, started_by=started_by):
-                outcomes[rule.id] = RuleRun.Outcome.APPLIED
+        _run_sends(document, sends, outcomes, trigger=trigger, started_by=started_by)
         # A letter processed again had its open proposals cleared and made anew; the
         # rule proposed it before, so it counts once.
         proposed_before = set(
@@ -137,6 +135,20 @@ def execute(
                 trigger=trigger,
                 outcome=outcome,
             )
+
+
+def _run_sends(
+    document: Document,
+    sends: list[tuple[PlannedAction, Rule]],
+    outcomes: dict[UUID, str],
+    *,
+    trigger: str,
+    started_by: UUID | None,
+) -> None:
+    """Queue the deliveries of the planned `send_to` actions, after the run's own changes."""
+    for action, rule in sends:
+        if _send(document, action, rule, trigger=trigger, started_by=started_by):
+            outcomes[rule.id] = RuleRun.Outcome.APPLIED
 
 
 def _send(

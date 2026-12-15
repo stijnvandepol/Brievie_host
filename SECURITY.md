@@ -71,3 +71,12 @@ run. The list below says which check does what.
 `docs/PRIVACY.md` in `Brievie_host` describes what is stored, how it is protected and
 what leaves the server. If the software does something else than that document says,
 that is a security problem: please report it.
+
+## Where the secrets live
+
+An install is one container. All secrets (the master key, the database passwords and the
+other keys) are files in one volume, mounted at `/vault`. Inside it the processes are kept
+apart by user ids and file modes (`deploy/brievie/ids`, `run-as`), and each process gets
+only its own files in memory. That separation is not a second wall: a container escape, or a
+bug in `run-as` or in the start-up (`entry`) that runs as root, releases every secret at
+once. Treat access to the volume like access to the master key.

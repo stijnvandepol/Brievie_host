@@ -49,6 +49,7 @@ function event(kind: string, extra: Partial<Event> = {}): Event {
     can_undo: false,
     undone: false,
     note: "",
+    on_behalf_of_name: "",
     ...extra,
   };
 }
@@ -298,6 +299,29 @@ describe("privé maken en delen", () => {
     await u.click(await screen.findByText("Wie kan deze brief zien?"));
     expect(await screen.findByText(/is gedeeld, verdeelt post/)).toBeInTheDocument();
     expect(screen.getByText("Bram")).toBeInTheDocument();
+  });
+
+  it("a viewer through a grant reads whose access it is and until when", async () => {
+    server.use(
+      http.get(`${base}/documents/${documentSummary.id}/access`, () =>
+        HttpResponse.json({
+          viewers: [
+            {
+              user_id: bram,
+              name: "Anne",
+              reasons: ["Mama gaf toegang tot 12 januari"],
+            },
+          ],
+        }),
+      ),
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+    );
+    const u = userEvent.setup();
+    renderApp(letterPath);
+    await u.click(await screen.findByText("Wie kan deze brief zien?"));
+    const line = (await screen.findByText("Anne")).closest("li") as HTMLElement;
+    expect(line).toHaveTextContent("Anne: Mama gaf toegang tot 12 januari");
   });
 });
 
