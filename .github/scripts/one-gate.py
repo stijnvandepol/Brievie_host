@@ -404,6 +404,15 @@ LEGS: tuple[Leg, ...] = (
         server_ran=True,
         locale=True,
     ),
+    # A restore stopped between the load and the pause of the grants (review of PR #130,
+    # I2): the mark the restore sets before it loads refuses every start, and stays.
+    Leg(
+        "restore_incomplete",
+        "check",
+        "sentences",
+        prepare_sql="alter database brievie set brievie.restoring = 'on'",
+        server_ran=True,
+    ),
     Leg(
         "jump_too_large",
         "check",

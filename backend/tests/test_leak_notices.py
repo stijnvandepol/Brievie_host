@@ -24,8 +24,11 @@ ALLOWED = frozenset(
         "member",
         "setting",
         "device",
-        # The last day of a grace period for two-step verification ("4 december").
+        # The last day of a grace period for two-step verification ("4 december"), or the
+        # end of a grant to post (an ISO date).
         "until",
+        # A grant's level: see or handle (spec 2026-12-09 S 7).
+        "level",
     }
 )
 CONTENT = ("sender", "summary", "label", "text", "description", "ocr_text", "quote", "title")
