@@ -24,6 +24,15 @@ name: Release
 # publishing anything: no job that logs in to GHCR, pushes, tags, attests or releases runs
 # then (each has an explicit `if` on the event). That run is the proof before the first tag.
 #
+# Docker Hub is an optional second name for the SAME digest (job publish-dockerhub). It is off
+# until the owner sets the repository variable DOCKERHUB_REPOSITORY (for example brievie/brievie)
+# and, in the environment `dockerhub`, the secrets DOCKERHUB_USERNAME and DOCKERHUB_TOKEN. It
+# copies the digest that was scanned and attested on ghcr.io, never a rebuild, reads the tag
+# back against that digest and verifies both attestations on the Docker Hub name. There is no
+# `latest` tag there or on ghcr.io: the update gate of the entry refuses a too-large jump, so
+# a `latest` pulled by a NAS screen could leave an install that does not start. The GitHub
+# release does not wait for the copy; a failed copy is re-run with "Re-run failed jobs".
+#
 # Only a tag pushed to this repository starts the publishing jobs: there is no
 # pull_request trigger, so a fork never reaches a token that can write. Every job gets
 # only the rights it needs; checkouts keep no credentials.
@@ -331,6 +340,63 @@ jobs:
           name: sbom
           path: brievie-${{ env.VERSION }}.spdx.json
           if-no-files-found: error
+
+  # An optional copy of the released digest to Docker Hub (spec S 12.1). Off until the owner
+  # sets the repository variable DOCKERHUB_REPOSITORY; only on a tag; only after the digest
+  # was scanned, tagged and attested on ghcr.io. The copy has the same digest (read back), so
+  # the attestations of the digest cover it; the last step proves that on the Docker Hub name.
+  # No checkout, no `packages` or `id-token` right: it only reads the repository's own image.
+  publish-dockerhub:
+    if: github.event_name == 'push' && vars.DOCKERHUB_REPOSITORY != ''
+    needs: [check, publish, publish-tags]
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    environment: dockerhub
+    permissions:
+      contents: read
+    env:
+      VERSION: ${{ needs.check.outputs.version }}
+      DIGEST: ${{ needs.publish.outputs.digest }}
+      DOCKERHUB_REPOSITORY: ${{ vars.DOCKERHUB_REPOSITORY }}
+    steps:
+      - name: The Docker Hub secrets and the repository name are set
+        env:
+          HUB_USERNAME: ${{ secrets.DOCKERHUB_USERNAME }}
+          HUB_TOKEN: ${{ secrets.DOCKERHUB_TOKEN }}
+        run: |
+          set -euo pipefail
+          if [ -z "$HUB_USERNAME" ] || [ -z "$HUB_TOKEN" ]; then
+            echo "::error::DOCKERHUB_USERNAME and DOCKERHUB_TOKEN must both be set in the environment dockerhub."
+            exit 1
+          fi
+          if ! printf '%s' "$DOCKERHUB_REPOSITORY" | grep -Eq '^[a-z0-9][a-z0-9._-]*/[a-z0-9][a-z0-9._-]*$'; then
+            echo "::error::DOCKERHUB_REPOSITORY must look like owner/name."
+            exit 1
+          fi
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - name: Log in to Docker Hub
+        uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: docker.io
+          username: ${{ secrets.DOCKERHUB_USERNAME }}
+          password: ${{ secrets.DOCKERHUB_TOKEN }}
+      - name: Copy the released digest to Docker Hub and read the tag back
+        run: |
+          set -euo pipefail
+          docker buildx imagetools create --tag "docker.io/$DOCKERHUB_REPOSITORY:$VERSION" "$BRIEVIE_IMAGE@$DIGEST"
+          copied=$(docker buildx imagetools inspect "docker.io/$DOCKERHUB_REPOSITORY:$VERSION" --format '{{json .Manifest}}' |
+            python3 -c 'import json, sys; print(json.load(sys.stdin)["digest"])')
+          echo "docker.io/$DOCKERHUB_REPOSITORY:$VERSION -> $copied"
+          test "$copied" = "$DIGEST"
+      - name: Both attestations verify on the Docker Hub name
+        env:
+          GH_TOKEN: ${{ github.token }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          set -euo pipefail
+          gh attestation verify "oci://docker.io/$DOCKERHUB_REPOSITORY:$VERSION" --owner "$OWNER"
+          gh attestation verify "oci://docker.io/$DOCKERHUB_REPOSITORY:$VERSION" --owner "$OWNER" \
+            --predicate-type https://spdx.dev/Document/v2.3
 
   # The GitHub release, with the CHANGELOG section as its text, after the image is out.
   release:

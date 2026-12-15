@@ -6292,3 +6292,28 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
   letter that may not go still skips. `skip_waiting` stays an integration's removal: a waiting
   row of a switched-off account is skipped by its own job (`prepare`, no send), at the latest
   after the longest retry delay (12 h).
+
+### Docker Hub: a copy of the attested digest
+
+- **Decision (identity and NAS install spec S 12.1, slice 1):** `ghcr.io/<owner>/brievie` stays the
+  source of truth. The job `publish-dockerhub` of `release.yml` copies the digest that was scanned,
+  tagged and attested there to `docker.io/$DOCKERHUB_REPOSITORY:$VERSION` with
+  `docker buildx imagetools create`, reads the tag back (`test "$copied" = "$DIGEST"`) and runs
+  `gh attestation verify` for the provenance and the SBOM on the Docker Hub name. It needs
+  `[check, publish, publish-tags]`, runs in the environment `dockerhub` with `contents: read` only,
+  and is skipped unless `github.event_name == 'push'` and the repository variable
+  `DOCKERHUB_REPOSITORY` is set, so a release is unchanged until the owner opts in. The release
+  job does not wait for it; a failed copy is re-run (idempotent for one digest).
+- **Rejected: a rebuild for Docker Hub.** A second build is a second digest the scans and
+  attestations do not cover.
+- **Rejected: a second push from `publish`.** It would push before the digest was scanned and
+  tagged, and would give the publishing job a Docker Hub credential next to its `packages: write`.
+- **Rejected: a `latest` tag** (as on ghcr.io): the update gate refuses a too-large jump, so a
+  `latest` pulled by a NAS screen could leave an install that does not start.
+- **No new dependency:** `imagetools` is part of the already pinned `docker/setup-buildx-action`.
+- **Not verified until the first release after the owner set the variable and secrets:** that
+  `imagetools create` keeps the index digest across registries (the read-back fails the job if
+  not; the fallback is `regctl` or `crane`, each a new CI tool with its own line here), and
+  whether `gh attestation verify` also checks the subject name (the statements say `ghcr.io/...`).
+  If it does, the job attests the Docker Hub name too (`subject-name: docker.io/...`,
+  `push-to-registry: false`, adding `id-token: write` and `attestations: write` to this job only).
