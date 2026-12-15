@@ -979,7 +979,7 @@ An installation of 0.6.0 moves to this file in section 24a. The nine-service fil
 name: brievie
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.7.0
+    image: ghcr.io/stijnvandepol/brievie:0.8.0
     restart: unless-stopped
     stop_grace_period: 100s
     environment:
