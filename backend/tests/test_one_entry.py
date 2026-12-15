@@ -6,6 +6,7 @@ The key step really forks and runs `init_secrets` and `placement` on directories
 a process (PostgreSQL's start-step server included) is a recording fake.
 """
 
+import ctypes
 import dataclasses
 import inspect
 import io
@@ -435,6 +436,95 @@ def test_a_capability_that_cannot_be_dropped_stops_the_start() -> None:
     # make another emergency back-up (review of PR #74, lifecycle L3).
     assert recorder.calls[-1] == "idle"
     assert recorder.states[-1] == "failed:capabilities"
+
+
+class _FakeLibc:
+    """`prctl` and `capset` that succeed; `PR_GET_NO_NEW_PRIVS` answers `no_new_privs`."""
+
+    def __init__(self, no_new_privs: int = 1) -> None:
+        self.no_new_privs = no_new_privs
+        self.options: list[int] = []
+
+    def prctl(self, option: ctypes.c_int, *_args: object) -> int:
+        value = option.value
+        self.options.append(value)
+        return self.no_new_privs if value == entry._PR_GET_NO_NEW_PRIVS else 0
+
+    def capset(self, *_args: object) -> int:
+        return 0
+
+
+def linux_4_4_status(keep: frozenset[int]) -> dict[str, str]:
+    """/proc/self/status of a kernel before 4.10 (the Synology DSM 7 kernel, 4.4): every
+    capability line, but no `NoNewPrivs` line."""
+    held = f"{entry.mask(keep):016x}"
+    zero = "0" * 16
+    return {"CapInh": zero, "CapPrm": held, "CapEff": held, "CapBnd": held, "CapAmb": zero}
+
+
+def test_capabilities_drop_on_a_kernel_without_the_no_new_privs_line(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """Linux before 4.10 (a Synology) has no `NoNewPrivs` line: the kernel is asked through
+    `PR_GET_NO_NEW_PRIVS`, never a KeyError that stops the start (0.8.0 on a DS)."""
+    keep = entry.SUPERVISOR_CAPABILITIES
+    libc = _FakeLibc()
+    monkeypatch.setattr(entry, "_libc", lambda: libc)
+    monkeypatch.setattr(entry, "_status", lambda: linux_4_4_status(keep))
+    entry.drop_capabilities(keep)
+    assert entry._PR_GET_NO_NEW_PRIVS in libc.options
+
+
+def test_no_new_privs_that_the_kernel_denies_is_still_refused(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keep = entry.SUPERVISOR_CAPABILITIES
+    monkeypatch.setattr(entry, "_libc", lambda: _FakeLibc(no_new_privs=0))
+    monkeypatch.setattr(entry, "_status", lambda: linux_4_4_status(keep))
+    with pytest.raises(OSError, match="no_new_privs"):
+        entry.drop_capabilities(keep)
+
+
+def test_a_missing_capability_line_is_refused_not_a_key_error(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    keep = entry.SUPERVISOR_CAPABILITIES
+    status = linux_4_4_status(keep)
+    del status["CapAmb"]
+    monkeypatch.setattr(entry, "_libc", lambda: _FakeLibc())
+    monkeypatch.setattr(entry, "_status", lambda: dict(status))
+    with pytest.raises(OSError, match="CapAmb"):
+        entry.drop_capabilities(keep)
+
+
+def test_an_unexpected_error_names_its_place_never_its_value(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """`stopped by KeyError` alone cannot be reported: the line names the function and the
+    line where it was raised, never the error's text (a KeyError's text is its key)."""
+    recorder = Recorder()
+
+    def lookup(keep: frozenset[int]) -> None:
+        raise KeyError("hidden-value")
+
+    steps = dataclasses.replace(recorder.steps(), drop_capabilities=lookup)
+    assert entry.main([], ENVIRON, steps) == 1
+    err = capsys.readouterr().err
+    assert "brievie entry: stopped by KeyError in lookup (test_one_entry.py:" in err
+    assert "hidden-value" not in err
+    assert recorder.states[-1] == "failed:entry"
+
+
+def test_the_place_of_an_error_is_the_innermost_frame_of_brievie() -> None:
+    """A KeyError raised inside the standard library (`os.environ[...]`) names Brievie's own
+    function that asked, not the library's."""
+
+    def ask() -> None:
+        _ = os.environ["BRIEVIE_NAME_THAT_IS_NEVER_SET_IN_A_TEST"]
+
+    with pytest.raises(KeyError) as caught:
+        ask()
+    assert entry.error_place(caught.value).startswith("ask (test_one_entry.py:")
 
 
 def test_an_unexpected_error_of_the_start_idles_and_says_so() -> None:
