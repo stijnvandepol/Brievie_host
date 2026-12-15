@@ -375,7 +375,17 @@ def parser_pids() -> list[int]:
             continue
         if b"/app/deploy/brievie/parser" in argv:
             found.append(int(entry))
-    return found
+    # The server forks a child per request, and a child shows the server's command line until
+    # it execs its tool: only a process whose parent is none of them is a server.
+    servers = []
+    for pid in found:
+        try:
+            parent = int(status(pid)["PPid"])
+        except (OSError, KeyError, ValueError):
+            continue
+        if parent not in found:
+            servers.append(pid)
+    return servers
 
 
 deadline = time.monotonic() + 60
@@ -1096,6 +1106,10 @@ wait_healthy() {
     health=$(docker inspect --format '{{.State.Health.Status}}' "$container")
     [ "$health" = healthy ] && return 0
     sleep 2
+  done
+  echo "$container: the health check says: $(docker exec "$container" /app/deploy/brievie/health 2>&1 | head -c 400)"
+  for name in postgres caddy worker keeper intake; do
+    echo "$container: $name: $(docker exec "$container" /command/s6-svstat "/run/service/$name" 2>&1 | head -c 200)"
   done
   fail "$container: health '$health' after 300 s"
 }
@@ -2044,6 +2058,11 @@ for line in sys.stdin:
 for path, (owner, mode, kind, links, target) in sorted(entries.items()):
     volume = path.split("/")[2]
     top = path.count("/") == 2
+    if volume == "authority" and path.endswith(".tmp"):
+        # The publisher (caddy-publish-root.sh) is running while this listing is made and
+        # copies a key through "<name>.tmp": 0600 until its chmod, then renamed. The files
+        # it leaves behind are judged under their own names.
+        continue
     if volume == "documents":
         if top and PHASE == "stopped":
             want(path, f"{KEEPER}:{KEEPER}", "755")
@@ -2165,7 +2184,59 @@ image_size() {
   passed "compressed size $label: $delta bytes over 0.6.0 (budget 100 MB)"
 }
 
+# --- audit ops #5: what the health check sees besides the api ---------------------------
+
+# Caddy that does not answer (stopped, so s6 still calls it up) and a worker whose heartbeat is
+# old or gone must turn the check red, each with its own words; with both back, it is healthy.
+# The worker's heartbeat counts only once it has been up five minutes, so this waits for that.
+health_signals() {
+  local container=$1 up="" out
+  wait_healthy "$container"
+  for _ in $(seq 1 420); do
+    up=$(docker exec "$container" /command/s6-svstat /run/service/worker | sed -n 's/^up (pid [0-9]*\( pgid [0-9]*\)\{0,1\}) \([0-9]*\) seconds.*/\2/p')
+    [ "${up:-0}" -ge 305 ] && break
+    sleep 1
+  done
+  [ "${up:-0}" -ge 305 ] || fail "$container: the worker was never up for 305 s (up '$up')"
+  docker exec "$container" /app/deploy/brievie/health >/dev/null ||
+    fail "$container: unhealthy though the worker has beaten for over five minutes"
+  passed "health: a worker that beats keeps the container healthy"
+
+  # An old heartbeat, then none, in one call each so the thread's next beat cannot come between.
+  # The worker thread can still beat between the `touch`/`rm` and the health call, so each
+  # check tries up to five times and fails only when every try was healthy: a real bug is
+  # healthy every time, the race only now and then.
+  unhealthy_without() {
+    local shell_command=$1 attempt
+    out=""
+    for attempt in 1 2 3 4 5; do
+      out=$(docker exec "$container" sh -c "$shell_command" 2>&1) || return 0
+    done
+    return 1
+  }
+  unhealthy_without 'touch -d "@$(( $(date +%s) - 600 ))" /run/brievie/worker-state/heartbeat && /app/deploy/brievie/health' ||
+    fail "$container: healthy with a heartbeat ten minutes old (five tries)"
+  echo "$out" | grep -q "heartbeat is" || fail "$container: an old heartbeat is not named: $out"
+  unhealthy_without 'rm -f /run/brievie/worker-state/heartbeat && /app/deploy/brievie/health' ||
+    fail "$container: healthy without a heartbeat (five tries)"
+  echo "$out" | grep -q "no heartbeat" || fail "$container: a missing heartbeat is not named: $out"
+  passed "health: an old or missing heartbeat is unhealthy"
+
+  # Caddy stopped (SIGSTOP): s6 sees it up, the port accepts, but no handshake completes.
+  docker exec "$container" sh -c 'for d in /proc/[0-9]*; do [ "$(cat "$d/comm" 2>/dev/null)" = caddy ] && kill -STOP "${d#/proc/}"; done; true'
+  out=$(docker exec "$container" /app/deploy/brievie/health 2>&1) && {
+    docker exec "$container" sh -c 'for d in /proc/[0-9]*; do [ "$(cat "$d/comm" 2>/dev/null)" = caddy ] && kill -CONT "${d#/proc/}"; done; true'
+    fail "$container: healthy with Caddy stopped"
+  }
+  docker exec "$container" sh -c 'for d in /proc/[0-9]*; do [ "$(cat "$d/comm" 2>/dev/null)" = caddy ] && kill -CONT "${d#/proc/}"; done; true'
+  echo "$out" | grep -q "caddy does not answer" || fail "$container: a stopped Caddy is not named: $out"
+  passed "health: a Caddy that does not answer is unhealthy"
+  wait_healthy "$container"
+  passed "health: healthy again once the heartbeat and Caddy are back"
+}
+
 case "${1:-}" in
+  health-signals) health_signals "${2:?container name}" ;;
   healthy) wait_healthy "${2:?container name}" ;;
   proof) proof "${2:?container name}" ;;
   stack) stack "${2:?container name}" ;;

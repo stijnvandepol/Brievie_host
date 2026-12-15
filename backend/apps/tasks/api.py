@@ -5,13 +5,14 @@ from ninja import Router
 
 from apps.accounts.services import current_user
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
-from apps.tasks import assignment, services, snooze, waiting
+from apps.tasks import assignment, payment_details, services, snooze, waiting
 from apps.tasks.models import Task
 from apps.tasks.schemas import (
     AssignIn,
     DeadlineIn,
     MyTaskCountsOut,
     MyTasksOut,
+    PaymentIn,
     SnoozeIn,
     TaskAssigneeOut,
     TaskItemOut,
@@ -36,6 +37,7 @@ def _one(membership: Membership, task: Task) -> TaskItemOut:
         flags=flags,
         today=today,
         snoozed=snooze.snoozed_until([task], membership.user_id, today).get(task.id),
+        through_grant=task.id in services.through_grant_ids(membership.user_id, [task]),
     )
 
 
@@ -59,9 +61,15 @@ def list_tasks(request: HttpRequest, workspace_id: UUID, status: str = "open") -
     can_edit = membership.has_role(Membership.Role.MEMBER)
     flags = assignment.flags_for_tasks(membership, tasks)
     own = snooze.snoozed_until(tasks, membership.user_id, today)
+    through = services.through_grant_ids(membership.user_id, tasks)
     return [
         task_item_out(
-            task, can_edit=can_edit, flags=flags[task.id], today=today, snoozed=own.get(task.id)
+            task,
+            can_edit=can_edit,
+            flags=flags[task.id],
+            today=today,
+            snoozed=own.get(task.id),
+            through_grant=task.id in through,
         )
         for task in tasks
     ]
@@ -99,7 +107,13 @@ def list_my_tasks(
         [item.task for item in result.items], membership.user_id, result.today
     )
     return my_tasks_out(
-        result, can_edit=membership.has_role(Membership.Role.MEMBER), flags=flags, snoozed=own
+        result,
+        can_edit=membership.has_role(Membership.Role.MEMBER),
+        flags=flags,
+        snoozed=own,
+        through_grant=services.through_grant_ids(
+            membership.user_id, [item.task for item in result.items]
+        ),
     )
 
 
@@ -275,5 +289,46 @@ def set_task_deadline(
         user=current_user(request),
         task_id=task_id,
         deadline=payload.deadline,
+    )
+    return _one(membership, task)
+
+
+@router.post(
+    f"{_TASK}/payment",
+    response={
+        200: TaskItemOut,
+        404: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    operation_id="confirmTaskPayment",
+    description=(
+        '"Klopt": a person confirms the payment details of a `pay` task (spec "From letter '
+        'to done" S 8.2), as shown or corrected. Only a filled-in value that differs '
+        "changes; an empty or partial body clears nothing. `clear` lists details to take away "
+        '("payee_name", "iban", "payment_reference"; 422 `validation_error` for another name '
+        "or one given a value too). Each change writes a "
+        "`task_payment_changed` event (which fields, never a value). The member the task is "
+        "given to may, or every member who may edit the letter while it is given to nobody; "
+        "an admin always (403 `forbidden` otherwise). Only a person does "
+        "this, never the autopilot. The same details again change nothing. The IBAN is "
+        "stored sealed and answered only in the letter (`getDocument`); this answer says "
+        "`has_payment_details`. 422 `iban_invalid` (mod 97 fails, or not a SEPA IBAN), "
+        "`payment_reference_invalid` (16 digits with a wrong check digit, or a value Brievie "
+        "cannot store), `payment_not_on_pay_task`, `validation_error` for the payee."
+    ),
+)
+def confirm_task_payment(
+    request: HttpRequest, workspace_id: UUID, task_id: UUID, payload: PaymentIn
+) -> TaskItemOut:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.MEMBER)
+    details = payment_details.parse(
+        payee_name=payload.payee_name,
+        iban=payload.iban,
+        payment_reference=payload.payment_reference,
+        clear=tuple(payload.clear),
+    )
+    task = services.confirm_payment(
+        membership=membership, user=current_user(request), task_id=task_id, details=details
     )
     return _one(membership, task)

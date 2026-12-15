@@ -32,6 +32,9 @@ class PresetLabel:
     name: str
     color: str
     recognise: tuple[Recognise, ...]
+    # The label's own retention term in years (spec S 9.1, Besluit B2), for a label that
+    # stands for a long duty to keep ("Woning": 10 years); none for the rest.
+    retention_years: int | None = None
 
 
 def _words(*words: str) -> tuple[Recognise, ...]:
@@ -113,6 +116,13 @@ _HOME = (
         "teal",
         (Recognise("text", "contains", "abonnement"), *_words("contributie", "lidmaatschap")),
     ),
+    PresetLabel(
+        "woning",
+        _("Woning"),
+        "green",
+        _words("hypotheek", "WOZ", "notaris", "koopakte"),
+        retention_years=10,
+    ),
 )
 
 _BUSINESS = (
@@ -165,6 +175,13 @@ _BUSINESS = (
         "yellow",
         _words("huur", "huurovereenkomst", "energie", "VvE"),
     ),
+    PresetLabel(
+        "onroerend_goed",
+        _("Onroerend goed"),
+        "green",
+        _words("hypotheek", "WOZ", "notaris", "koopakte"),
+        retention_years=10,
+    ),
 )
 
 
@@ -184,7 +201,9 @@ def apply_preset(workspace: Workspace) -> list[Label]:
     labels that have none; return all labels (as `list_labels`).
 
     A preset label counts as present when a label has its `system_key`, or else its
-    name (ignoring case); an existing label is never changed. Idempotent. Needs the
+    name (ignoring case); an existing label is never changed. Idempotent. A new workspace
+    gets "Woning" / "Onroerend goed" with its 10 years; an existing workspace gets it only
+    when an admin applies the preset again (it never appears by itself). Needs the
     workspace's RLS context.
     """
     # rules.presets reads PRESETS from this module, so it is imported here.
@@ -201,7 +220,11 @@ def apply_preset(workspace: Workspace) -> list[Label]:
             if preset.key in keys or name.lower() in names:
                 continue
             Label.objects.create(
-                workspace=workspace, name=name, color=preset.color, system_key=preset.key
+                workspace=workspace,
+                name=name,
+                color=preset.color,
+                system_key=preset.key,
+                retention_years=preset.retention_years,
             )
         ensure_preset_rules(workspace)
         return list_labels(workspace)

@@ -56,6 +56,7 @@ def test_events_newest_first_with_names(client: Client, ws_a: Workspace) -> None
     assert set(rows[0]) == {
         "id", "created_at", "kind", "origin", "actor_id", "actor_name", "rule_name",
         "label_name", "person_name", "can_undo", "undone", "related_document_id", "note", "on_date",
+        "on_behalf_of_name",
     }  # fmt: skip
     handled = next(row for row in rows if row["kind"] == "letter_handled")
     # Nobody handled it: no actor, origin system.

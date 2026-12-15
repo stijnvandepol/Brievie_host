@@ -44,7 +44,8 @@ def test_list_is_newest_first_with_summary_fields(client_a: Client, ws_a: Worksp
         "confirmed_by_ai", "source", "has_original", "original_name",
         "auto_label_ids", "auto_addressee_ids", "auto_rule_label_ids",
         "proposed_sender",
-        "proposed_document_type", "proposed_letter_date", "open_duplicate_count",
+        "proposed_document_type", "proposed_from_text", "proposed_letter_date",
+        "open_duplicate_count",
         "visibility", "reader_names", "unread",
         "letter_status", "overdue", "open_task_count", "waiting_until",
         "kind", "title", "expires_on", "remind_days", "retain_until", "reminder_task_id",
@@ -79,11 +80,13 @@ def test_detail_shows_proposals_and_tasks(client_a: Client, ws_a: Workspace) -> 
         {
             "field": "sender", "group": 0, "value": "Belastingdienst", "quote": "Belastingdienst",
             "confidence": "0.400", "needs_attention": False, "provider": "", "model": "",
+            "deadline_rule": "",
         },
         {
             "field": "action_deadline", "group": 1, "value": "2026-12-01",
             "quote": "vóór 1 december 2026", "confidence": "0.800", "needs_attention": True,
             "provider": "mistral", "model": "mistral-small-latest",
+            "deadline_rule": "",
         },
     ]  # fmt: skip
     (task,) = body["tasks"]
@@ -95,6 +98,8 @@ def test_detail_shows_proposals_and_tasks(client_a: Client, ws_a: Workspace) -> 
     assert task["completed_at"] is None
     assert body["failure_code"] == ""
     assert body["summary_by_ai"] is False
+    # Where "Bewaren tot" comes from: empty until the retention defaults exist (spec S 9).
+    assert body["retain_until_source"] == ""
 
 
 def test_unknown_document_is_404(client_a: Client, ws_a: Workspace) -> None:

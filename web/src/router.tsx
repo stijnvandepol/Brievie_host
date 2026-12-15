@@ -1,6 +1,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { createRouter, type RouterHistory } from "@tanstack/react-router";
 import { aiRoute } from "./routes/ai";
+import { alertsRoute } from "./routes/alerts";
 import { archiveRoute } from "./routes/archive";
 import { auditLogRoute } from "./routes/audit-log";
 import { automationsRoute } from "./routes/automations";
@@ -16,6 +17,7 @@ import { languageRoute } from "./routes/language";
 import { loginRoute } from "./routes/login";
 import { memberDevicesRoute } from "./routes/member-devices";
 import { myPostRoute } from "./routes/my-post";
+import { newWorkspaceRoute } from "./routes/new-workspace";
 import { pairAppRoute } from "./routes/pair-app";
 import { passwordRoute } from "./routes/password";
 import { passwordResetRoute } from "./routes/password-reset";
@@ -54,9 +56,11 @@ const routeTree = rootRoute.addChildren([
   serverExternalAccessRoute,
   recoverySheetRoute,
   backupRoute,
+  newWorkspaceRoute,
   passwordRoute,
   securityRoute,
   languageRoute,
+  alertsRoute,
   workspaceRoute.addChildren([
     myPostRoute,
     tasksRoute,

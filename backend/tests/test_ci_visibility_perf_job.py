@@ -27,6 +27,10 @@ WATCHED = [
     "backend/apps/labels/services.py",
     "backend/apps/tasks/services.py",
     "backend/apps/tasks/facts.py",  # Mijn taken's facts, read once per list
+    # Toegang tot je post (plan Task 9): who may be given a task (`editors`), and the
+    # grants the measured world holds.
+    "backend/apps/tasks/assignment.py",
+    "backend/apps/people/post_grants.py",
     "backend/apps/*/migrations/**",
     "backend/tests/perf/**",
     "backend/uv.lock",

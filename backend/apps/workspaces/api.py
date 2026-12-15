@@ -7,6 +7,7 @@ from ninja.params import functions as ninja_params
 from apps.accounts.api import SECOND_STEP, step_out
 from apps.accounts.auth import session_auth
 from apps.accounts.schemas import AcceptedInvitationOut, SignInStepOut, UserOut
+from apps.accounts.second_factor_policy import ADMIN_POWER_GUARD
 from apps.accounts.services import current_user
 from apps.accounts.signin import StepNeeded
 from apps.audit.services import actor_from_request
@@ -36,6 +37,7 @@ from apps.workspaces.schemas import (
     VisibilityOut,
     VisibilityPreviewIn,
     VisibilityPreviewOut,
+    WorkspaceIn,
     WorkspaceOut,
     WorkspaceSettingsIn,
     WorkspaceSettingsOut,
@@ -54,6 +56,9 @@ OPTIONAL_RENEW_BODY: RenewInvitationIn = ninja_params.Body(default=None)
 INVITATION_LINKS = CallerThrottle("invitation_link", "30/10m", per_path=False)
 # Opening and accepting share one count per client address.
 INVITATION_TRIES = ClientAddressThrottle("invitation", "20/10m")
+# A script loop or a stuck retry cannot fill the switcher: each workspace brings a key, a
+# person and the whole start set.
+WORKSPACES_MADE = CallerThrottle("workspace_create", "10/h", per_path=False)
 DEAD_LINK = (
     " 400 invitation_invalid for an unknown, used, expired or revoked link, or one whose"
     " maker is no admin of the workspace any more (one sentence for all)."
@@ -68,6 +73,35 @@ DEAD_LINK = (
 def list_workspaces(request: HttpRequest) -> list[WorkspaceOut]:
     memberships = services.list_memberships(current_user(request))
     return [WorkspaceOut.from_membership(m) for m in memberships]
+
+
+@router.post(
+    "/workspaces",
+    response={
+        201: WorkspaceOut,
+        409: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=WORKSPACES_MADE,
+    description=WEB_SESSION_ONLY
+    + " For server admins only: another account answers 403 forbidden. Makes a workspace"
+    " with the values of its kind (home: Thuis, business: Organisatie), its own data key and"
+    " the start set of labels; the caller becomes its admin. With two-step verification on,"
+    " only a session that passed the code (403 second_factor_session_required). A blank"
+    " name, or one with a new line or an invisible character, answers 422; runs of spaces"
+    " become one. 409 workspace_name_taken when the caller already belongs to a workspace"
+    " of that name (any capitals). At most 10 per caller per hour (429 too_many_attempts)."
+    " Written to the server log as workspace_created.",
+    operation_id="createWorkspace",
+)
+def create_workspace(request: HttpRequest, payload: WorkspaceIn) -> Status[WorkspaceOut]:
+    membership = services.create_workspace_as_server_admin(
+        request, name=payload.name, kind=payload.kind
+    )
+    return Status(201, WorkspaceOut.from_membership(membership))
 
 
 @router.get(
@@ -104,6 +138,8 @@ def update_workspace_settings(
         lingering_enabled=payload.lingering_enabled,
         lingering_inbox_days=payload.lingering_inbox_days,
         lingering_unopened_days=payload.lingering_unopened_days,
+        retention_years=payload.retention_years,
+        clear_retention_years=bool(payload.clear_retention_years),
     )
     return WorkspaceSettingsOut.of(workspace)
 
@@ -195,6 +231,7 @@ def preview_visibility_change(
             sorts_post=payload.member_sorts_post,
         ),
         actor=actor_from_request(request),
+        session_key=request.session.session_key,
     )
     return VisibilityPreviewOut(
         changes=[
@@ -291,7 +328,7 @@ def list_members(request: HttpRequest, workspace_id: UUID) -> list[MemberOut]:
     " demoting the only admin. A demoted admin's open invitations and reset links stop. When"
     " somebody gains sight by it (a new admin while admins read all post, a new fallback"
     " sorter): 409 confirmation_required without `confirmed`, 409 preview_outdated for an"
-    " old preview's token (`previewVisibilityChange`). A viewer sorts no post.",
+    " old preview's token (`previewVisibilityChange`). A viewer sorts no post." + ADMIN_POWER_GUARD,
     operation_id="updateMemberRole",
 )
 def update_member_role(
@@ -305,6 +342,7 @@ def update_member_role(
         actor=actor_from_request(request),
         confirmed=payload.confirmed,
         preview_token=payload.preview_token,
+        session_key=request.session.session_key,
     )
     viewer = current_user(request)
     return services.list_members(membership.workspace, viewer=viewer, user_id=user_id)[0]
@@ -355,7 +393,8 @@ def update_member_sorts_post(
     " their tasks here lose their assignee. With their last membership the account is"
     " switched off: its sessions end and its devices stop. 403 server_admin_only when that"
     " would switch off a server admin and the caller is none; 404 member_not_found; 409"
-    " last_admin for the only admin of the workspace, or the last server admin.",
+    " last_admin for the only admin of the workspace, or the last server admin."
+    + ADMIN_POWER_GUARD,
     operation_id="removeMember",
 )
 def remove_member(request: HttpRequest, workspace_id: UUID, user_id: UUID) -> Status[None]:
