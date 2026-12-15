@@ -62,7 +62,7 @@ def test_a_workspace_admin_clears_a_member_of_only_that_workspace(h: Home) -> No
 
     status, body = clear(signed_in(h.anne), h.bob)
 
-    assert (status, body) == (200, {"devices_revoked": 1})
+    assert (status, body) == (200, {"devices_revoked": 1, "new_password_needed": False})
     assert not SecondFactor.objects.filter(user=h.bob).exists()
     assert not UserSession.objects.filter(user=h.bob).exists()
     assert not Device.objects.filter(user=h.bob, revoked_at__isnull=True).exists()
@@ -81,7 +81,7 @@ def test_devices_are_kept_when_asked(h: Home) -> None:
 
     status, body = clear(signed_in(h.anne), h.bob, revoke_devices=False)
 
-    assert (status, body) == (200, {"devices_revoked": 0})
+    assert (status, body) == (200, {"devices_revoked": 0, "new_password_needed": False})
     assert Device.objects.filter(user=h.bob, revoked_at__isnull=True).count() == 1
 
 

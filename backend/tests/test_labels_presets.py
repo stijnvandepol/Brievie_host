@@ -24,12 +24,12 @@ def test_apply_preset_is_idempotent_and_restores_only_missing(ws_a: Workspace) -
         labels = apply_preset(ws_a)
         again = apply_preset(ws_a)
 
-        assert len(labels) == 10
+        assert len(labels) == 11
         assert [label.id for label in again] == [label.id for label in labels]
         assert Label.objects.get(workspace=ws_a, system_key="zorg").name == "Zorg"
         assert Label.objects.get(workspace=ws_a, system_key="auto").name == "Onze auto"
     assert "Auto" not in names(ws_a)
-    assert len(names(ws_a)) == 10
+    assert len(names(ws_a)) == 11
 
 
 def test_apply_preset_skips_a_taken_name(ws_a: Workspace) -> None:
@@ -42,7 +42,7 @@ def test_apply_preset_skips_a_taken_name(ws_a: Workspace) -> None:
         assert not Label.objects.filter(workspace=ws_a, system_key="bank").exists()
         own.refresh_from_db()
         assert (own.name, own.color, own.system_key) == ("bank", "red", "")
-    assert len(names(ws_a)) == 10
+    assert len(names(ws_a)) == 11
 
 
 def test_every_preset_color_and_condition_is_valid() -> None:

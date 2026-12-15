@@ -1,14 +1,17 @@
 import { I18nProvider } from "@lingui/react";
-import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { QueryClientProvider } from "@tanstack/react-query";
+import { createBrowserHistory } from "@tanstack/react-router";
 import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
+import { createQueryClient } from "./api/session-expiry";
 import { i18n } from "./i18n";
 import { LocaleRouter } from "./locale-router";
 import { createAppRouter } from "./router";
 import "./styles.css";
 
-const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-const router = createAppRouter(queryClient);
+const history = createBrowserHistory();
+const queryClient = createQueryClient(history);
+const router = createAppRouter(queryClient, history);
 
 const root = document.getElementById("root");
 if (!root) throw new Error("Missing #root");

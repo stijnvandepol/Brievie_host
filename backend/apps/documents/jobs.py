@@ -131,3 +131,24 @@ def defer_purge(workspace_id: UUID) -> None:
             workspace_id=str(workspace_id)
         ),
     )
+
+
+@app.task(name="apply_retention_defaults", queue=QUEUE, priority=EXPORT_PRIORITY)
+def apply_retention_defaults(*, workspace_id: str) -> None:
+    """Give the letters of a workspace that were confirmed before the default existed their
+    "Bewaren tot" (spec S 9.1), in batches, as the system; one audit row with the count."""
+    from apps.documents import retention_backfill
+
+    retention_backfill.run(UUID(workspace_id))
+
+
+def defer_retention_backfill(workspace_id: UUID) -> None:
+    """Queue the run for the workspace, in the caller's transaction. One waiting job is
+    enough: it takes every letter."""
+    lock = f"retention-backfill-{workspace_id}"
+    defer_once(
+        lock,
+        lambda: apply_retention_defaults.configure(queueing_lock=lock).defer(
+            workspace_id=str(workspace_id)
+        ),
+    )

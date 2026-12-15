@@ -245,6 +245,10 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "document_purged",
         # "Bewaren tot" set or taken away (security review of PR #54, point 3).
         "retention_changed",
+        # The default retention (spec S 9.1): the workspace's years, a label's, the backfill run.
+        "retention_default_changed",
+        "label_retention_changed",
+        "retention_backfill_run",
         # "Toegang tot je post" (spec 2026-12-09 S 7).
         "post_grant_created",
         "post_grant_changed",

@@ -19,6 +19,7 @@ from apps.documents.models import (
 )
 from apps.labels.models import Label
 from apps.people.models import Person
+from apps.pipeline.plain_reading import PROVIDER as PLAIN_PROVIDER
 from apps.rules.definition import to_spec
 from apps.rules.engine import MAKE_PRIVATE, DocumentFacts, RuleSpec
 from apps.rules.models import Rule
@@ -28,8 +29,10 @@ def facts_for(document: Document) -> DocumentFacts:
     """The document's facts: its masked text, sender and type, labels and addressees.
 
     Before confirmation the sender and type are the AI's proposals (a sender only with a
-    confidence above 0); once confirmed, the confirmed values. Open suggestions are what
-    is hoped for; dismissed ones are never planned.
+    confidence above 0); once confirmed, the confirmed values. Plain reading's proposals
+    (AI off, provider `plain`) are never a fact for a rule: without AI a rule sees the
+    confirmed sender or the letterhead's words, as before plain reading existed. Open
+    suggestions are what is hoped for; dismissed ones are never planned.
     """
     if document.confirmed_at is not None:
         sender, document_type = document.sender, document.document_type
@@ -152,7 +155,9 @@ def plannable(workspace_id: UUID, specs: list[RuleSpec]) -> list[RuleSpec]:
 
 
 def _proposed(document: Document, field: str, *, above_zero: bool) -> str:
-    rows = Extraction.objects.filter(document=document, field=field, group=0)
+    rows = Extraction.objects.filter(document=document, field=field, group=0).exclude(
+        provider=PLAIN_PROVIDER
+    )
     if above_zero:
         rows = rows.filter(confidence__gt=0)
     value = rows.order_by("-confidence", "created_at").values_list("value", flat=True).first()
@@ -169,6 +174,7 @@ def _proposed_many(document_ids: Sequence[UUID]) -> dict[tuple[UUID, str], str]:
             field__in=(Extraction.Field.SENDER, Extraction.Field.DOCUMENT_TYPE),
             group=0,
         )
+        .exclude(provider=PLAIN_PROVIDER)
         .order_by("document_id", "field", "-confidence", "created_at")
         .values_list("document_id", "field", "value", "confidence")
     )

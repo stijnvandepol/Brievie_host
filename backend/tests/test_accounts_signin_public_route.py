@@ -41,7 +41,8 @@ from tests.members_support import bearer, paired
 from tests.second_factor_support import Factor, give_factor
 
 PUBLIC = {"X-Brievie-Route": "public"}
-PRIVATE = {"X-Brievie-Route": "private"}
+# Private only from a home peer (apps.access.route.from_home_network).
+PRIVATE = {"X-Brievie-Route": "private", "X-Brievie-Peer-IP": "192.168.1.30"}
 NEW_PASSWORD = TEST_PASSWORD + "-nieuw"
 WRONG_PASSWORD = TEST_PASSWORD + "-fout"
 

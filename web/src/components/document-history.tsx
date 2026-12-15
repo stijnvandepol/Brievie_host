@@ -105,6 +105,8 @@ function sentence(
       return t`${who} haalde een taak weg bij ${person}`;
     case "task_deadline_set":
       return t`${who} vulde de datum van een taak in`;
+    case "task_payment_changed":
+      return t`${who} paste de betaalgegevens van een taak aan`;
     case "trashed": {
       // Without anybody behind it, Brievie did it.
       const trasher = isMine(event, me) ? t`jou` : event.actor_name || t`Brievie`;
@@ -141,6 +143,12 @@ function sentence(
       return detailSentence(who, event.note ?? "", day(event));
     case "retention_changed": {
       const until = day(event);
+      // The default of the workspace or a label (no person behind it): Brievie set it.
+      if (event.origin === "system" && !event.actor_id) {
+        return until
+          ? t`Brievie zette Bewaren tot op ${until} (bewaartermijn van de werkruimte of van een label)`
+          : t`Brievie haalde Bewaren tot weg`;
+      }
       return until ? t`${who} zette Bewaren tot op ${until}` : t`${who} haalde Bewaren tot weg`;
     }
     case "reminder_started": {

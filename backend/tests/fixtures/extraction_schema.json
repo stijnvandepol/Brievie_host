@@ -141,6 +141,38 @@
                 }
               ]
             },
+            "begunstigde": {
+              "additionalProperties": false,
+              "properties": {
+                "bron": {
+                  "type": "string"
+                },
+                "waarde": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "waarde",
+                "bron"
+              ],
+              "type": "object"
+            },
+            "betalingskenmerk": {
+              "additionalProperties": false,
+              "properties": {
+                "bron": {
+                  "type": "string"
+                },
+                "waarde": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "waarde",
+                "bron"
+              ],
+              "type": "object"
+            },
             "bron": {
               "anyOf": [
                 {
@@ -150,6 +182,22 @@
                   "type": "null"
                 }
               ]
+            },
+            "iban": {
+              "additionalProperties": false,
+              "properties": {
+                "bron": {
+                  "type": "string"
+                },
+                "waarde": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "waarde",
+                "bron"
+              ],
+              "type": "object"
             },
             "nummer": {
               "anyOf": [
@@ -180,7 +228,10 @@
             "vervaldatum",
             "bedrag_incl",
             "bron",
-            "zekerheid"
+            "zekerheid",
+            "iban",
+            "begunstigde",
+            "betalingskenmerk"
           ],
           "type": "object"
         },
