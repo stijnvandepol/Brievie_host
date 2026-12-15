@@ -401,8 +401,9 @@ def main() -> None:
         fact(f"{kind}_iexact_odd", count(admin, kind, "name__iexact=" + quote(odd, safe="")))
 
     # --- a user with fewer rights ----------------------------------------------------------
+    # A random password for throwaway users of the throwaway Paperless of this run; it is
+    # never printed (the script prints facts only), so there is nothing to mask.
     limited_password = uuid.uuid4().hex
-    print(f"::add-mask::{limited_password}")
     for name, permissions in (
         ("proef-alleen-kijken", ["view_document", "view_tag", "view_correspondent",
                                  "view_documenttype", "add_document"]),
