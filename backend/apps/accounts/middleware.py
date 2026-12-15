@@ -12,6 +12,7 @@ from apps.access.middleware import session_allowed
 from apps.accounts.language import activate_account_language
 from apps.accounts.models import SecondFactor, User, UserSession
 from apps.accounts.sessions import is_past_its_limits, touch_session
+from apps.common.errors import describe_unexpected, error_reference
 
 logger = logging.getLogger(__name__)
 
@@ -55,8 +56,14 @@ class UserSessionMiddleware:
         if now - row.last_used_at >= LAST_USED_INTERVAL and session_allowed(request):
             try:
                 touch_session(row, request, now=now)
-            except DatabaseError:
-                logger.warning("Could not note the last use of a web session", exc_info=True)
+            except DatabaseError as error:
+                # By type, place and reference only: a database error's message can hold
+                # values of a row (as apps.common.errors does for unexpected errors).
+                logger.warning(
+                    "Could not note the last use of a web session (ref %s): %s",
+                    error_reference(),
+                    describe_unexpected(error),
+                )
 
     @staticmethod
     def lacks_the_second_step(row: UserSession) -> bool:

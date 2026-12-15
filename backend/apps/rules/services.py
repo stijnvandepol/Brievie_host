@@ -19,8 +19,8 @@ from apps.documents.services import HEADLINE_PROPOSALS, SUGGESTIONS, document_su
 from apps.labels.models import Label
 from apps.people.models import Person
 from apps.rules import definition, jobs
-from apps.rules.engine import Condition, evaluate
-from apps.rules.facts import facts_for_many
+from apps.rules.engine import SEND_TO, Condition, evaluate
+from apps.rules.facts import facts_for_many, sending_integration_ids
 from apps.rules.models import Rule, RuleRun
 from apps.rules.schemas import RuleIn, RuleTestOut
 from apps.rules.templates import RuleTemplate, rule_templates
@@ -90,7 +90,9 @@ def _fill(rule: Rule, workspace: Workspace, data: RuleIn, *, any_person: bool = 
     if data.mode not in Rule.Mode.values:
         raise _invalid(_("Kies of de regel een voorstel doet of het zelf doet."))
     conditions = [Condition(field=c.field, op=c.op, value=c.value) for c in data.conditions]
-    actions: list[definition.ActionIn] = [(a.type, a.label_id, a.person_id) for a in data.actions]
+    actions: list[definition.ActionIn] = [
+        (a.type, a.label_id, a.person_id, a.integration_id) for a in data.actions
+    ]
     persons = dict(Person.objects.filter(workspace=workspace).values_list("id", "archived_at"))
     already_named = definition.named_ids(rule)[1]
     allowed = {
@@ -107,6 +109,13 @@ def _fill(rule: Rule, workspace: Workspace, data: RuleIn, *, any_person: bool = 
         person_ids=allowed,
         archived_person_ids=set(persons) - allowed,
         mode=data.mode,
+        # Read only for a rule that sends: a rule without `send_to` costs no query.
+        integration_ids=(
+            sending_integration_ids(workspace.id)
+            if any(action[0] == SEND_TO for action in actions)
+            else set()
+        ),
+        kept_integration_ids=definition.named_integration_ids(rule),
     )
     rule.name = name
     rule.active = data.active
@@ -237,6 +246,17 @@ def _within_text_budget(documents: "models.QuerySet[Document]") -> list[Document
     return result
 
 
+def rule_sends(*, workspace: Workspace, rule_id: UUID) -> bool:
+    """Whether the stored rule has a `send_to` action (False for an unknown rule: the
+    operation itself then answers 404)."""
+    rule = Rule.objects.filter(workspace=workspace, id=rule_id).first()
+    return rule is not None and bool(definition.named_integration_ids(rule))
+
+
+def payload_sends(data: RuleIn) -> bool:
+    return any(action.type == SEND_TO for action in data.actions)
+
+
 def run_rule(*, workspace: Workspace, rule_id: UUID, actor: AuditActor) -> None:
     """Queue applying the rule to the workspace's existing documents."""
     with transaction.atomic():
@@ -250,3 +270,42 @@ def run_rule(*, workspace: Workspace, rule_id: UUID, actor: AuditActor) -> None:
         # A second click while the first run waits is the same ask.
         jobs.defer_rule_run(workspace.id, rule.id, user_id=actor.user_id)
         _record(AuditCode.RULE_RUN, workspace, actor, rule.id)
+
+
+# `runRuleOnDocuments` takes at most this many letters.
+CHOSEN_MAX = 500
+
+
+def run_rule_on_documents(
+    *, workspace: Workspace, rule_id: UUID, document_ids: list[UUID], actor: AuditActor
+) -> None:
+    """Queue applying the rule to the chosen letters (spec S 8.2). Nothing is checked per
+    letter here: the job does that as the member, so an id they may not see is not found."""
+    if not document_ids:
+        raise _invalid(_("Kies minstens één brief."))
+    if len(document_ids) > CHOSEN_MAX:
+        raise ApiError(
+            422,
+            "too_many_documents",
+            _("Je kunt een regel op hoogstens %(max)d brieven tegelijk toepassen.")
+            % {"max": CHOSEN_MAX},
+        )
+    with transaction.atomic():
+        rule = Rule.objects.filter(workspace=workspace, id=rule_id).first()
+        if rule is None:
+            raise rule_not_found()
+        if not rule.active:
+            raise ApiError(409, "rule_inactive", _("Deze regel staat uit. Zet hem eerst aan."))
+        if actor.user_id is None:
+            raise ValueError("A rule run is started by a member (R7).")
+        chosen = list(dict.fromkeys(document_ids))
+        jobs.defer_rule_on_documents(
+            workspace.id, rule.id, user_id=actor.user_id, document_ids=chosen
+        )
+        record(
+            AuditCode.RULE_RUN,
+            actor=actor,
+            target=AuditTarget(TargetKind.RULE, rule.id),
+            workspace_id=workspace.id,
+            values={"count": len(chosen)},
+        )

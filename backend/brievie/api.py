@@ -20,6 +20,7 @@ from apps.documents.duplicates_api import router as duplicates_router
 from apps.documents.schemas import FileMetadataIn, UploadMetadataIn
 from apps.intake.api import router as intake_router
 from apps.intake.scan_api import router as scan_folder_router
+from apps.integrations.api import router as integrations_router
 from apps.labels.api import router as labels_router
 from apps.people.api import router as people_router
 from apps.pipeline.api import router as pipeline_router
@@ -80,6 +81,7 @@ api.add_router("", rules_router)
 api.add_router("", tasks_router)
 api.add_router("", pipeline_router)
 api.add_router("", scan_folder_router)
+api.add_router("", integrations_router)
 api.add_router("", devices_router)
 api.add_router("", audit_router)
 api.add_router("", backup_router)

@@ -1,6 +1,9 @@
 import logging
 import re
+import secrets
+import traceback
 from collections.abc import Callable
+from pathlib import Path
 
 from django.conf import settings
 from django.contrib.sessions.exceptions import SessionInterrupted
@@ -12,7 +15,7 @@ from django.core.exceptions import (
     SuspiciousOperation,
 )
 from django.core.exceptions import ValidationError as DjangoValidationError
-from django.db import OperationalError, transaction
+from django.db import DEFAULT_DB_ALIAS, OperationalError, connection, transaction
 from django.http import Http404, HttpRequest, HttpResponse, JsonResponse
 from django.utils.translation import gettext as _
 from django.views.decorators.csrf import csrf_exempt
@@ -47,11 +50,50 @@ class ApiError(Exception):
 
 
 def is_try_again(exc: BaseException) -> bool:
-    """A PostgreSQL deadlock or serialization failure: two changes met, and trying again
-    works. The API answers it with 409 `try_again`."""
+    """A PostgreSQL deadlock, serialization failure or lock wait past `lock_timeout`
+    (settings): two changes met, and trying again works. The API answers it with 409
+    `try_again`."""
     return isinstance(exc, OperationalError) and isinstance(
-        exc.__cause__, pg_errors.DeadlockDetected | pg_errors.SerializationFailure
+        exc.__cause__,
+        pg_errors.DeadlockDetected | pg_errors.SerializationFailure | pg_errors.LockNotAvailable,
     )
+
+
+ERROR_REFERENCE_HEADER = "X-Brievie-Error-Ref"
+_FRAMES_LOGGED = 8
+
+
+def error_reference() -> str:
+    """A fresh id for one unexpected error: in the log line and in the answer's header, so
+    an admin finds the line a member reports. Random, it says nothing about the error."""
+    return secrets.token_hex(6)
+
+
+def describe_unexpected(exc: BaseException) -> str:
+    """The type of an unexpected error (and of its cause) and where it happened: file,
+    line and function of the innermost frames. Never the message, a frame's source line or
+    a value: a message may quote a letter, and a database error's DETAIL the values of a
+    row (audit, architecture #4)."""
+    kind = type(exc).__name__
+    if exc.__cause__ is not None:
+        kind = f"{kind} ({type(exc.__cause__).__name__})"
+    frames = traceback.extract_tb(exc.__traceback__)[-_FRAMES_LOGGED:]
+    where = " <- ".join(
+        f"{'/'.join(Path(frame.filename).parts[-2:])}:{frame.lineno} in {frame.name}"
+        for frame in reversed(frames)
+    )
+    return f"{kind} at {where}" if where else kind
+
+
+def _roll_back_request(request: HttpRequest) -> None:
+    """Mark the request transaction for rollback: the view returns a response, so
+    ATOMIC_REQUESTS would commit half-done work. A view taken out of ATOMIC_REQUESTS
+    (`apps.common.health.mark_non_atomic`) has no request transaction; its own blocks rolled
+    back when the error left them."""
+    match = request.resolver_match
+    non_atomic: set[str] = getattr(match.func, "_non_atomic_requests", set()) if match else set()
+    if connection.in_atomic_block and DEFAULT_DB_ALIAS not in non_atomic:
+        transaction.set_rollback(True)
 
 
 def error_response(status: int, code: str, message: str) -> JsonResponse:
@@ -122,24 +164,28 @@ def install_error_handlers(api: NinjaAPI) -> None:
         return error_response(422, "validation_error", message)
 
     def handle_unexpected_error(request: HttpRequest, exc: object) -> JsonResponse:
-        # The view returns normally, so ATOMIC_REQUESTS would commit half-done work.
-        transaction.set_rollback(True)
-        # Method and path only: the body may hold document content or passwords.
+        _roll_back_request(request)
+        reference = error_reference()
+        # Method and path only: the body may hold document content or passwords. The
+        # error by type and place only, no traceback with its message (no `exc_info`).
         logger.error(
-            "Unhandled error in %s %s",
+            "Unhandled error in %s %s (ref %s): %s",
             request.method,
             request.path,
-            exc_info=exc if isinstance(exc, BaseException) else None,
+            reference,
+            describe_unexpected(exc) if isinstance(exc, BaseException) else type(exc).__name__,
         )
         message = _("Er ging iets mis op de server. Probeer het later opnieuw.")
-        return error_response(500, "internal_error", message)
+        response = error_response(500, "internal_error", message)
+        response[ERROR_REFERENCE_HEADER] = reference
+        return response
 
     def handle_operational_error(request: HttpRequest, exc: OperationalError) -> JsonResponse:
         # A deadlock or serialization failure: two changes met (for example deleting a
         # label while a rule runs). PostgreSQL aborted this one; trying again works.
         if not is_try_again(exc):
             return handle_unexpected_error(request, exc)
-        transaction.set_rollback(True)
+        _roll_back_request(request)
         logger.warning(
             "Conflict in %s %s: %s", request.method, request.path, type(exc.__cause__).__name__
         )

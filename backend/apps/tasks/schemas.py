@@ -26,7 +26,8 @@ class TaskItemOut(Schema):
     # True when the autopilot made it while confirming the letter ("Automatisch door AI").
     created_by_ai: bool = False
     # "Mijn taken" (spec S 11); every field has a default, so older apps keep decoding.
-    # The letter's words the deadline was read from; empty unless `in_document`.
+    # The letter's words the deadline was read from (`in_document`), or the sentence a
+    # `calculated` deadline's rule rests on; empty for `manual`.
     deadline_quote: str = ""
     # For a task without a date: the letter's words that name a term.
     term_quote: str = ""
@@ -67,6 +68,19 @@ class TaskItemOut(Schema):
     wait_over: bool = False
     # "Uitgesteld tot": the caller's own snooze, only while after today; nobody else's.
     snoozed_until: date | None = None
+    # In the caller's heads-up (spec "From letter to done" S 5.1): "Mijn taken", part `mine`,
+    # open, not waiting or snoozed, and the deadline is at most their longest lead away (or
+    # past). Calculated when the list is opened; false in every other list.
+    alert_due: bool = False
+    # The rule of a `calculated` deadline ("awb_6_7": objection, six weeks after the
+    # letter's date; spec S 7); empty for other sources.
+    deadline_rule: str = ""
+    # Whether a person confirmed payment details on this `pay` task (spec S 8.2). The
+    # details themselves are only in the letter's answer (`getDocument`).
+    has_payment_details: bool = False
+    # The caller sees the letter only through someone's grant ("toegang tot je post"): the
+    # app puts it in no phone calendar and no widget (spec 2026-12-09 S 8.3).
+    through_grant: bool = False
 
 
 class MyTasksOut(Schema):
@@ -120,6 +134,18 @@ class SnoozeIn(InputSchema):
     until: date | None = None
 
 
+class PaymentIn(InputSchema):
+    """`confirmTaskPayment`: the payment details a person checked ("Klopt"), as shown or
+    corrected; each may be empty."""
+
+    payee_name: str = Field(default="", max_length=70)
+    iban: str = Field(default="", max_length=50)
+    payment_reference: str = Field(default="", max_length=35)
+    # Details to take away: any of "payee_name", "iban", "payment_reference". Only a name
+    # given here clears; an empty value above never does. Not together with its value.
+    clear: list[str] = Field(default_factory=list, max_length=3)
+
+
 class DeadlineIn(InputSchema):
     # The date the letter names; null takes a filled-in date away again.
     deadline: date | None = None
@@ -136,6 +162,7 @@ def task_item_out(
     flags: TaskFlags,
     today: date | None = None,
     snoozed: date | None = None,
+    through_grant: bool = False,
 ) -> TaskItemOut:
     """A task as the lists show it: from a bare task (`listTasks`, a tick) or from a
     "Mijn taken" row with its reason, group and names. `flags`: what the caller may do
@@ -186,6 +213,10 @@ def task_item_out(
         waiting_until=task.waiting_until,
         wait_over=task.waiting_until is not None and task.waiting_until <= current,
         snoozed_until=snoozed if snoozed is not None and snoozed > current else None,
+        alert_due=obj.alert_due if isinstance(obj, MyTask) else False,
+        deadline_rule=task.deadline_rule,
+        has_payment_details=bool(task.payee_name or task.payment_reference or task.iban_digest),
+        through_grant=through_grant,
     )
 
 
@@ -195,6 +226,7 @@ def my_tasks_out(
     can_edit: bool,
     flags: dict[UUID, TaskFlags],
     snoozed: dict[UUID, date] | None = None,
+    through_grant: frozenset[UUID] = frozenset(),
 ) -> MyTasksOut:
     own = snoozed or {}
     return MyTasksOut(
@@ -205,6 +237,7 @@ def my_tasks_out(
                 flags=flags.get(item.task.id, NO_FLAGS),
                 today=result.today,
                 snoozed=own.get(item.task.id),
+                through_grant=item.task.id in through_grant,
             )
             for item in result.items
         ],

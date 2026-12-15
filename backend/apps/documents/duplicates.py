@@ -262,13 +262,39 @@ def _lock_pair(
         raise duplicate_not_found()
     for letter in letters.values():
         visibility.require_editable(letter)
+        # A merge trashes a letter and moves addressees, "two letters" decides for good:
+        # neither through someone's grant (spec 2026-12-09 S 4.3).
+        visibility.require_not_through_grant(letter)
     if candidate.state != DuplicateCandidate.State.OPEN:
         raise duplicate_not_open()
     return candidate, letters
 
 
 def _unite(keep: Document, other: Document, user: User) -> None:
-    """Every label and addressee of `other` that `keep` lacks, through `organise`."""
+    """Every addressee and label of `other` that `keep` lacks, through `organise`. The
+    addressees first: a Zorg label that makes the letter private then knows its persons
+    (re-review 2 of PR #128, minor 4)."""
+    have_persons = set(
+        DocumentAddressee.objects.filter(document=keep).values_list("person_id", flat=True)
+    )
+    to_add = list(
+        DocumentAddressee.objects.filter(document=other)
+        .exclude(person_id__in=have_persons)
+        .select_related("person")
+        .order_by("created_at", "id")
+    )
+    if to_add:
+        # The hand judged once, on `keep` as it was: the order of the persons does not
+        # change the answer (re-review 3, minor 5).
+        organise.require_own_hand(keep)
+    for person_link in to_add:
+        organise.add_addressee(
+            keep,
+            person_link.person,
+            actor=user,
+            origin=DocumentEvent.Origin.MERGE,
+            hand_checked=True,
+        )
     have_labels = set(
         DocumentLabel.objects.filter(document=keep).values_list("label_id", flat=True)
     )
@@ -279,18 +305,6 @@ def _unite(keep: Document, other: Document, user: User) -> None:
         .order_by("created_at", "id")
     ):
         organise.add_label(keep, link.label, actor=user, origin=DocumentEvent.Origin.MERGE)
-    have_persons = set(
-        DocumentAddressee.objects.filter(document=keep).values_list("person_id", flat=True)
-    )
-    for person_link in (
-        DocumentAddressee.objects.filter(document=other)
-        .exclude(person_id__in=have_persons)
-        .select_related("person")
-        .order_by("created_at", "id")
-    ):
-        organise.add_addressee(
-            keep, person_link.person, actor=user, origin=DocumentEvent.Origin.MERGE
-        )
 
 
 def _merge_tasks(keep: Document, other: Document, user: User, *, complete_twin_tasks: bool) -> None:

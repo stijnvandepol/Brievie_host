@@ -6,6 +6,10 @@ from django.db import connection
 from apps.common.models import WorkspaceModel
 from apps.documents.models import Document
 from apps.workspaces.rls import (
+    POST_GRANT_DELETE_POLICY,
+    POST_GRANT_INSERT_POLICY,
+    POST_GRANT_READ_POLICY,
+    POST_GRANT_UPDATE_POLICY,
     READ_MARK_POLICY,
     READER_POLICY,
     TASK_SNOOZE_POLICY,
@@ -72,6 +76,10 @@ KNOWN_RESTRICTIVE = {
     READER_POLICY: "*",
     READ_MARK_POLICY: "*",
     TASK_SNOOZE_POLICY: "*",
+    POST_GRANT_READ_POLICY: "r",
+    POST_GRANT_INSERT_POLICY: "a",
+    POST_GRANT_UPDATE_POLICY: "w",
+    POST_GRANT_DELETE_POLICY: "d",
 }
 
 

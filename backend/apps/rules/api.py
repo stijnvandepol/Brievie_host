@@ -1,9 +1,11 @@
 from uuid import UUID
 
 from django.http import HttpRequest
+from django.utils.translation import gettext as _
 from ninja import Router, Status
 
 from apps.audit.services import actor_from_request
+from apps.common.errors import ApiError
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.rules import services
 from apps.rules.models import Rule
@@ -11,6 +13,7 @@ from apps.rules.schemas import (
     RuleIn,
     RuleOrderIn,
     RuleOut,
+    RuleRunOnDocumentsIn,
     RuleRunStartedOut,
     RuleTemplateOut,
     RuleTestOut,
@@ -23,6 +26,19 @@ router = Router(tags=["rules"])
 
 _RULES = "/workspaces/{workspace_id}/rules"
 _RULE = "/workspaces/{workspace_id}/rules/{rule_id}"
+
+
+def _sending_needs_the_web(request: HttpRequest, *, sends: bool) -> None:
+    """A rule that sends letters away (`send_to`) is made, changed and run only from a web
+    session (review of PR #129, I2; like `sendDocument`, S 12): a device token gets 401. On
+    the public route a web session counts only after the second step (`session_allowed`,
+    in `SessionAuth`). A rule without `send_to` keeps the device token."""
+    if sends and getattr(request, "device", None) is not None:
+        raise ApiError(
+            401,
+            "web_session_required",
+            _("Een regel die brieven verstuurt, maak, wijzig of start je in de webinterface."),
+        )
 
 
 @router.get(
@@ -44,6 +60,7 @@ def list_rules(request: HttpRequest, workspace_id: UUID) -> list[Rule]:
 )
 def create_rule(request: HttpRequest, workspace_id: UUID, payload: RuleIn) -> Status[Rule]:
     membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    _sending_needs_the_web(request, sends=services.payload_sends(payload))
     return Status(
         201,
         services.create_rule(
@@ -103,6 +120,11 @@ def test_rule(request: HttpRequest, workspace_id: UUID, payload: RuleIn) -> Rule
 )
 def update_rule(request: HttpRequest, workspace_id: UUID, rule_id: UUID, payload: RuleIn) -> Rule:
     membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    _sending_needs_the_web(
+        request,
+        sends=services.payload_sends(payload)
+        or services.rule_sends(workspace=membership.workspace, rule_id=rule_id),
+    )
     return services.update_rule(
         workspace=membership.workspace,
         rule_id=rule_id,
@@ -136,7 +158,40 @@ def delete_rule(request: HttpRequest, workspace_id: UUID, rule_id: UUID) -> Stat
 )
 def run_rule(request: HttpRequest, workspace_id: UUID, rule_id: UUID) -> Status[RuleRunStartedOut]:
     membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    _sending_needs_the_web(
+        request, sends=services.rule_sends(workspace=membership.workspace, rule_id=rule_id)
+    )
     services.run_rule(
         workspace=membership.workspace, rule_id=rule_id, actor=actor_from_request(request)
+    )
+    return Status(202, RuleRunStartedOut(queued=True))
+
+
+@router.post(
+    f"{_RULE}/run-on-documents",
+    response={
+        202: RuleRunStartedOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    operation_id="runRuleOnDocuments",
+    description=(
+        "Queues applying the rule to the chosen letters (1 to 500) in the background, as "
+        "the member who asks: a letter they may not see is skipped, as are own documents "
+        "and letters still being processed. 409 `rule_inactive` when the rule is switched "
+        "off, 422 `too_many_documents` over 500."
+    ),
+)
+def run_rule_on_documents(
+    request: HttpRequest, workspace_id: UUID, rule_id: UUID, payload: RuleRunOnDocumentsIn
+) -> Status[RuleRunStartedOut]:
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    services.run_rule_on_documents(
+        workspace=membership.workspace,
+        rule_id=rule_id,
+        document_ids=payload.document_ids,
+        actor=actor_from_request(request),
     )
     return Status(202, RuleRunStartedOut(queued=True))

@@ -28,6 +28,7 @@ PROCESS_FILES: dict[str, tuple[str, ...]] = {
     "api": ("secret_key", "master_key", "backup_password"),
     "worker": ("secret_key", "master_key"),
     "intake": ("secret_key", "master_key"),
+    "courier": ("secret_key", "master_key"),
     "keeper": ("secret_key", "backup_password"),
     "init": ("secret_key",),
     "caddy": (),

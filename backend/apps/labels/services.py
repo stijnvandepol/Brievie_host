@@ -12,6 +12,7 @@ from apps.common.errors import ApiError
 from apps.common.names import check_shown
 from apps.common.privacy import mask_bsns
 from apps.common.text import has_direction_control, is_visible
+from apps.documents import retention
 from apps.labels.models import COLORS, Label
 from apps.people.models import DepartmentMember, Person
 from apps.rules.definition import named_ids, only_adds_label
@@ -154,15 +155,51 @@ def _may_manage(department_id: UUID | None, membership: Membership | None) -> No
     raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
 
 
+def _set_retention(
+    label: Label,
+    *,
+    years: int | None,
+    clear: bool,
+    actor: Membership | None,
+    audit_actor: AuditActor | None,
+) -> None:
+    """The label's own retention term (spec S 9.1), by an admin only (403 `forbidden`; the
+    system, `actor` None, may too). 422 `retention_years_invalid` outside 1 to 30. A change is
+    audited as `label_retention_changed` (years, 0 for none; the label by id)."""
+    if years is None and not clear:
+        return
+    if years is not None and (clear or not retention.valid_years(years)):
+        raise ApiError(
+            422, "retention_years_invalid", _("Kies een bewaartermijn van 1 tot 30 jaar.")
+        )
+    if actor is not None and actor.role != Membership.Role.ADMIN:
+        raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
+    wanted = None if clear else years
+    if label.retention_years == wanted:
+        return
+    label.retention_years = wanted
+    if audit_actor is not None:
+        record(
+            AuditCode.LABEL_RETENTION_CHANGED,
+            actor=audit_actor,
+            target=AuditTarget(TargetKind.LABEL, label.id),
+            workspace_id=label.workspace_id,
+            values={"years": wanted or 0},
+        )
+
+
 def create_label(
     *,
     workspace: Workspace,
     name: str,
     color: str,
     department_id: UUID | None = None,
+    retention_years: int | None = None,
+    audit_actor: AuditActor | None = None,
     actor: Membership | None,
 ) -> Label:
-    """A label for everyone, or of a department (`department_id`; admins and its leads)."""
+    """A label for everyone, or of a department (`department_id`; admins and its leads), with
+    a retention term of its own when an admin asks (`retention_years`)."""
     with transaction.atomic():
         if department_id is not None:
             _may_manage(_department_of(workspace, department_id).id, actor)
@@ -178,6 +215,9 @@ def create_label(
             color=_valid_color(color),
             department_id=department_id,
         )
+        _set_retention(
+            label, years=retention_years, clear=False, actor=actor, audit_actor=audit_actor
+        )
         _save(label)
         return _labels(workspace).get(id=label.id)
 
@@ -190,12 +230,16 @@ def update_label(
     color: str,
     move: bool = False,
     department_id: UUID | None = None,
+    retention_years: int | None = None,
+    clear_retention_years: bool = False,
+    audit_actor: AuditActor | None = None,
     actor: Membership | None,
 ) -> Label:
-    """An empty `color` keeps the label's colour; without `move` the label keeps its
-    department (an older client never moves a label), with it the department becomes
-    `department_id` (None: for everyone). A department's label, and moving a
-    label to a department, need an admin or a lead of that department."""
+    """An empty `color` keeps the label's colour; `retention_years` (admins only) sets the
+    label's own term, `clear_retention_years` takes it away, left out it stays; without
+    `move` the label keeps its department (an older client never moves a label), with it the
+    department becomes `department_id` (None: for everyone). A department's label, and moving
+    a label to a department, need an admin or a lead of that department."""
     with transaction.atomic():
         label = _get_for_update(workspace, label_id)
         _may_manage(label.department_id, actor)
@@ -206,6 +250,13 @@ def update_label(
         label.name = _valid_name(name)
         if color:
             label.color = _valid_color(color)
+        _set_retention(
+            label,
+            years=retention_years,
+            clear=clear_retention_years,
+            actor=actor,
+            audit_actor=audit_actor,
+        )
         _save(label)
         return _labels(workspace).get(id=label.id)
 

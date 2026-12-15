@@ -110,6 +110,11 @@ DOCUMENT_OPERATION_CASES: Final[dict[str, Case]] = {
     "setDocumentVisibility": lambda c, ids, d: _put(
         c, _url(ids, d, "/visibility"), {"visibility": "restricted", "shared_user_ids": []}
     ),
+    # Paperless (export-integration slice 5): the letter is judged before the integration.
+    "sendDocument": lambda c, ids, d: _post(
+        c, _url(ids, d, "/send"), {"integration_id": str(uuid.UUID(int=5))}
+    ),
+    "listDocumentDeliveries": lambda c, ids, d: c.get(_url(ids, d, "/deliveries")),
 }
 
 

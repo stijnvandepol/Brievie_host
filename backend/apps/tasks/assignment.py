@@ -33,7 +33,7 @@ from django.utils.translation import gettext as _
 from apps.accounts.models import User
 from apps.common.errors import ApiError
 from apps.documents import organise, visibility
-from apps.documents.models import DocumentEvent, DocumentReader
+from apps.documents.models import Document, DocumentEvent, DocumentReader
 from apps.tasks.models import Task
 from apps.tasks.services import TASK_RELATED, task_not_found
 from apps.workspaces.context import current_actor, system_actor
@@ -143,8 +143,10 @@ def _visible(membership: Membership, task_id: UUID, *, lock: bool = False) -> Ta
 
 def _readers(workspace_id: UUID, document_id: UUID) -> dict[UUID, str]:
     """Members (not viewers) who can read the letter, with their names."""
-    # Emergency access is read-only and ends: it never makes someone a candidate.
-    seen = visibility.regular_viewers([document_id]).get(document_id, frozenset())
+    # Emergency access is read-only and ends: it never makes someone a candidate. Nor does
+    # a `see` grant: whoever may only look is never given a task to do (security review
+    # of PR #124, I4). `editors` asks the edit question, without both.
+    seen = visibility.editors([document_id]).get(document_id, frozenset())
     if not seen:
         return {}
     return dict(
@@ -161,10 +163,23 @@ def assignees(membership: Membership, task_id: UUID) -> list[Assignee]:
     if task.document_id is None:
         return []
     readers = _readers(membership.workspace_id, task.document_id)
+    if task.document is not None and visibility.only_through_grant(task.document):
+        # A helper gives a task only to themselves or to the person (`assign`).
+        mine = {membership.user_id, *_grant_givers(task.document, membership.user_id)}
+        readers = {u: name for u, name in readers.items() if u in mine}
     return [
         Assignee(user_id=user_id, name=name, is_me=user_id == membership.user_id)
         for user_id, name in sorted(readers.items(), key=lambda pair: pair[1].casefold())
     ]
+
+
+def _grant_givers(document: Document, user_id: UUID) -> list[UUID]:
+    """The accounts of the letter's persons who gave `user_id` an open grant: for whom a
+    helper may give a task to besides themselves. Asked of the grant model's own module
+    (`tests/test_visibility_seams.py`); imported here because it imports this one."""
+    from apps.people.post_grants import giving_accounts
+
+    return giving_accounts(document, user_id)
 
 
 def assign(*, membership: Membership, user: User, task_id: UUID, assignee_id: UUID | None) -> Task:
@@ -189,9 +204,21 @@ def assign(*, membership: Membership, user: User, task_id: UUID, assignee_id: UU
                 "task_without_letter",
                 _("Deze taak hoort niet bij een brief en kan niet worden gegeven."),
             )
+        # Through someone's grant ("helpen", spec 2026-12-09 S 4.3) a task goes only to the
+        # helper themselves or to the person's own account, and an admin's right to take a
+        # task from someone else does not come with the grant.
+        through_grant = visibility.only_through_grant(document)
+        if through_grant and assignee_id not in (
+            None,
+            membership.user_id,
+            *_grant_givers(document, membership.user_id),
+        ):
+            raise ApiError(
+                403, "grant_not_allowed", _("Dit mag je niet doen met toegang van een ander.")
+            )
         if not allowed(
             caller_id=membership.user_id,
-            caller_is_admin=role == Membership.Role.ADMIN,
+            caller_is_admin=role == Membership.Role.ADMIN and not through_grant,
             current=task.assigned_to_id,
             wanted=assignee_id,
         ):
@@ -252,10 +279,9 @@ def release_unseeing_assignees(
         )
         if not rows:
             return 0
-        # Sight through emergency access does not keep an assignment (it ends in an hour).
-        seen = visibility.regular_viewers(
-            {t.document_id for t in rows if t.document_id is not None}
-        )
+        # Sight through emergency access does not keep an assignment (it ends in an hour),
+        # nor does a `see` grant (read-only; I4): only who may edit the letter keeps it.
+        seen = visibility.editors({t.document_id for t in rows if t.document_id is not None})
         viewers = set(
             Membership.objects.filter(
                 workspace_id=workspace_id, role=Membership.Role.VIEWER

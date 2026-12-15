@@ -19,6 +19,8 @@ from apps.documents import (
     lingering,
     new_persons,
     organise,
+    payment,
+    payment_check,
     reading,
     suggestions,
     visibility,
@@ -51,7 +53,8 @@ from apps.documents.schemas import (
 from apps.documents.storage import default_storage
 from apps.people.models import Person
 from apps.pipeline.jobs import defer_processing
-from apps.tasks import letter_sync
+from apps.pipeline.plain_reading import PROVIDER as PLAIN_PROVIDER
+from apps.tasks import letter_sync, nl_terms, payment_details
 from apps.tasks.facts import member_facts
 from apps.tasks.letter_state import LetterStatus, status_of
 from apps.tasks.models import Task, amount_text
@@ -186,13 +189,34 @@ def _headline_proposals(document: Document) -> dict[str, str]:
     A value found nowhere in the letter (confidence 0) is no proposal to show; a type or
     date that does not parse is left out. Uses `HEADLINE_PROPOSALS` when prefetched.
     """
+    return {field: row.value for field, row in _headline_rows(document).items()}
+
+
+def _proposed_from_text(document: Document) -> bool:
+    """Whether every headline proposal the summary shows came from plain reading (no AI),
+    and there is at least one."""
+    rows = _headline_rows(document)
+    shown = [
+        row
+        for field, row in rows.items()
+        if not (
+            (field == Extraction.Field.SENDER and document.sender)
+            or (field == Extraction.Field.DOCUMENT_TYPE and document.document_type)
+            or (field == Extraction.Field.LETTER_DATE and document.letter_date)
+        )
+    ]
+    return bool(shown) and all(row.provider == PLAIN_PROVIDER for row in shown)
+
+
+def _headline_rows(document: Document) -> dict[str, Extraction]:
+    """`_headline_proposals` with the rows themselves (their provider included)."""
     if document.confirmed_at is not None:
         return {}
     rows: list[Extraction] | None = getattr(document, "headline_proposals", None)
     if rows is None:
         models.prefetch_related_objects([document], HEADLINE_PROPOSALS)
         rows = getattr(document, "headline_proposals", [])
-    best: dict[str, str] = {}
+    best: dict[str, Extraction] = {}
     for row in rows:
         if row.field in best or not row.value:
             continue
@@ -202,7 +226,7 @@ def _headline_proposals(document: Document) -> dict[str, str]:
             continue
         if row.field == Extraction.Field.LETTER_DATE and _iso_date(row.value) is None:
             continue
-        best[row.field] = row.value
+        best[row.field] = row
     return best
 
 
@@ -405,6 +429,10 @@ class ArchiveFilters:
     archived: bool = False
     # Own documents whose end date is within `EXPIRING_DAYS` or past ("Loopt af").
     expiring: bool = False
+    # "Bewaartermijn voorbij" (spec S 9.2): "Bewaren tot" is before today, so the document
+    # may go to the trash and be purged. A derived condition: nothing happens when the day
+    # passes, a person who wants to clean up does it by hand.
+    retention_over: bool = False
 
 
 # "Loopt af": an end date within 90 days, or past.
@@ -454,6 +482,8 @@ def archive_q(filters: ArchiveFilters, today: date) -> models.Q:
             kind=Document.Kind.DOCUMENT,
             expires_on__lte=today + timedelta(days=EXPIRING_DAYS),
         )
+    if filters.retention_over:
+        condition &= models.Q(retain_until__lt=today)
     return condition
 
 
@@ -719,7 +749,12 @@ def document_summaries_out(
 def document_out_as(membership: Membership, document: Document) -> DocumentOut:
     """`document_out` for the member, with the open duplicate pairs they see in full."""
     counts = duplicates.pair_counts(membership, [document.id])
-    return document_out(document, open_duplicate_count=counts.get(document.id, 0))
+    tasks = list(document.tasks.all())
+    return document_out(
+        document,
+        open_duplicate_count=counts.get(document.id, 0),
+        iban_checks=payment_check.iban_checks(membership, document, tasks),
+    )
 
 
 def _summary_out(
@@ -763,6 +798,7 @@ def _summary_out(
         proposed_letter_date=None
         if document.letter_date
         else _iso_date(proposed.get(Extraction.Field.LETTER_DATE, "")),
+        proposed_from_text=_proposed_from_text(document),
         open_duplicate_count=open_duplicate_count,
         visibility=document.visibility,
         reader_names=reader_names or [],
@@ -811,8 +847,15 @@ def document_out_for(document: Document) -> DocumentOut:
     )
 
 
-def document_out(document: Document, *, open_duplicate_count: int = 0) -> DocumentOut:
-    """The document with its pages, proposals and tasks, as the API shows it."""
+def document_out(
+    document: Document,
+    *,
+    open_duplicate_count: int = 0,
+    iban_checks: dict[UUID, str] | None = None,
+) -> DocumentOut:
+    """The document with its pages, proposals and tasks, as the API shows it. The IBAN
+    check of its payments (`iban_checks`) only where the caller's membership is known
+    (`document_out_as`)."""
     models.prefetch_related_objects([document], SUGGESTIONS)
     open_suggestions = _open_suggestions(document)
     names = visibility.reader_names([document]).get(document.id, [])
@@ -828,6 +871,14 @@ def document_out(document: Document, *, open_duplicate_count: int = 0) -> Docume
     flags = flags_for_actor(document.workspace_id, tasks)
     today = _today()
     own = snooze.snoozed_until(tasks, actor, today) if isinstance(actor, UUID) else {}
+    # Seen only through someone's grant: its tasks go to no phone calendar (S 8.3).
+    through_grant = (
+        bool(tasks) and isinstance(actor, UUID) and visibility.only_through_grant(document)
+    )
+    # The workspace key once per answer, and only when a payment holds a sealed IBAN.
+    key = workspace_key(document.workspace_id) if any(t.iban_sealed for t in tasks) else None
+    checks = iban_checks or {}
+    extractions = list(document.extractions.order_by("group", "created_at", "id"))
     reminder = next(
         (
             t.id
@@ -870,9 +921,23 @@ def document_out(document: Document, *, open_duplicate_count: int = 0) -> Docume
                 provider=e.provider,
                 model=e.model,
             )
-            for e in document.extractions.order_by("group", "created_at", "id")
+            for e in extractions
+        ]
+        + _objection_proposals(document, extractions, today),
+        tasks=[
+            _task_out(
+                task,
+                flags[task.id],
+                today,
+                own.get(task.id),
+                iban=payment_details.open_iban(task, key) if key is not None else "",
+                iban_check=checks.get(task.id, ""),
+                through_grant=through_grant,
+            )
+            for task in tasks
         ],
-        tasks=[_task_out(task, flags[task.id], today, own.get(task.id)) for task in tasks],
+        payment_notice=_payment_notice(document),
+        retain_until_source=document.retain_until_source,
         suggestions=[
             SuggestionOut(
                 id=s.id,
@@ -890,7 +955,77 @@ def document_out(document: Document, *, open_duplicate_count: int = 0) -> Docume
     )
 
 
-def _task_out(task: Task, flags: "TaskFlags", today: date, snoozed: date | None = None) -> TaskOut:
+def _objection_proposals(
+    document: Document, extractions: list[Extraction], today: date
+) -> list[ProposalOut]:
+    """The calculated objection term a letter in review proposes (spec S 7), derived when
+    read from its proposals (or confirmed values) and its text; nothing when the AI's
+    `object` action has a date the letter prints, or the term ended."""
+    if document.kind != Document.Kind.LETTER or document.status not in (
+        Document.Status.NEEDS_REVIEW,
+        Document.Status.FAILED,
+    ):
+        return []
+    group0 = {e.field: e.value for e in reversed(extractions) if e.group == 0}
+    letter_date = document.letter_date or _iso_date(group0.get(Extraction.Field.LETTER_DATE, ""))
+    document_type = document.document_type or group0.get(Extraction.Field.DOCUMENT_TYPE, "")
+    object_groups = [
+        e.group
+        for e in extractions
+        if e.group > 0 and e.field == Extraction.Field.ACTION_TYPE and e.value == Task.Type.OBJECT
+    ]
+    dated = {e.group for e in extractions if e.field == Extraction.Field.ACTION_DEADLINE}
+    printed = {
+        e.group
+        for e in extractions
+        if e.field == Extraction.Field.ACTION_DEADLINE and e.confidence > 0
+    }
+    found = nl_terms.objection_proposal(
+        document_type=document_type,
+        letter_date=letter_date,
+        text=document.ocr_text,
+        has_object_deadline=any(group in printed for group in object_groups),
+        today=today,
+    )
+    if found is None:
+        return []
+    undated = [group for group in object_groups if group not in dated]
+    return [
+        ProposalOut(
+            field="objection_deadline",
+            group=undated[0] if undated else 0,
+            value=found.deadline.isoformat(),
+            quote=found.quote,
+            confidence="0.500",
+            needs_attention=False,
+            provider="",
+            model="",
+            deadline_rule=found.rule,
+        )
+    ]
+
+
+def _payment_notice(document: Document) -> str:
+    """What the letter's text says about paying (spec S 8.1), for the card."""
+    if document.kind != Document.Kind.LETTER or not document.ocr_text:
+        return ""
+    if payment.collected_by_direct_debit(document.ocr_text):
+        return "direct_debit"
+    if payment.several_ibans(document.ocr_text):
+        return "several_ibans"
+    return ""
+
+
+def _task_out(
+    task: Task,
+    flags: "TaskFlags",
+    today: date,
+    snoozed: date | None = None,
+    *,
+    iban: str = "",
+    iban_check: str = "",
+    through_grant: bool = False,
+) -> TaskOut:
     return TaskOut(
         id=task.id,
         type=task.type,
@@ -911,6 +1046,12 @@ def _task_out(task: Task, flags: "TaskFlags", today: date, snoozed: date | None 
         waiting_until=task.waiting_until,
         wait_over=task.waiting_until is not None and task.waiting_until <= today,
         snoozed_until=snoozed,
+        deadline_rule=task.deadline_rule,
+        payee_name=task.payee_name,
+        iban=payment.group_iban(iban),
+        payment_reference=task.payment_reference,
+        iban_check=iban_check if iban else "",
+        through_grant=through_grant,
     )
 
 
@@ -940,7 +1081,8 @@ def retry_processing(*, workspace: Workspace, document_id: UUID) -> Document:
         )
         if document is None:
             raise ApiError(404, "document_not_found", _("We kunnen dit document niet vinden."))
-        # Never sent to the AI again by someone with emergency access only.
+        # Never sent to the AI again by someone with emergency access or a grant only.
+        visibility.require_not_through_grant(document)
         visibility.require_editable(document)
         own_failed = (
             document.kind == Document.Kind.DOCUMENT
@@ -979,6 +1121,27 @@ def reopen_document(*, workspace: Workspace, user: User, document_id: UUID) -> D
         if document is None:
             raise ApiError(404, "document_not_found", _("We kunnen dit document niet vinden."))
         visibility.require_editable(document)
+        # Through a grant, a review back must not give the scanner sight of the person's
+        # letter that is not theirs (review of PR #128, I2): the scanner arm would outlive
+        # the grant's end.
+        scanner = document.scanned_by_id
+        if (
+            scanner is not None
+            and visibility.only_through_grant(document)
+            and not visibility.owns_without_scanning(document.id, scanner)
+        ):
+            # Say why (re-review of PR #128, minor 2): the code stays `grant_not_allowed`.
+            if scanner == user.id:
+                message = _(
+                    "Je hebt deze brief gescand met toegang van een ander. Opnieuw "
+                    "controleren laat je aan de persoon zelf."
+                )
+            else:
+                message = _(
+                    "Iemand anders heeft deze brief gescand en zou hem dan weer zien. Met "
+                    "toegang van een ander kan dat niet: laat dit aan de persoon zelf."
+                )
+            raise ApiError(403, "grant_not_allowed", message)
         if document.status != Document.Status.DONE or not document.confirmed_by_ai:
             raise ApiError(
                 409,
@@ -1010,7 +1173,7 @@ def set_document_addressees(
 ) -> Document:
     """The document's addressees become exactly `person_ids`."""
     with transaction.atomic():
-        document = _lock_for_organising(workspace, document_id)
+        document = _lock_for_organising(workspace, document_id, passes_on=True)
         with visibility.keep_own_access(document), visibility.addressee_scope(document):
             organise.set_addressees(document=document, person_ids=person_ids, actor=user)
     return document
@@ -1039,6 +1202,8 @@ def accept_suggestion(
         if suggestion.label is not None:
             organise.add_label(document, suggestion.label, actor=user, origin=origin)
         elif suggestion.person is not None:
+            # Another addressee: never through someone's grant.
+            visibility.require_not_through_grant(document)
             if suggestion.person.archived_at is not None:
                 raise ApiError(
                     422,
@@ -1057,7 +1222,7 @@ def accept_new_person_suggestion(
 ) -> Document:
     """A member makes the person the AI proposed and puts the letter on them."""
     with transaction.atomic():
-        document = _lock_for_organising(membership.workspace, document_id)
+        document = _lock_for_organising(membership.workspace, document_id, passes_on=True)
         new_persons.accept(document, suggestion_id, actor=actor, actor_role=membership.role)
     return document
 
@@ -1068,6 +1233,8 @@ def dismiss_new_person_suggestion(
     """Say no to a proposed new person; the name is not proposed on this letter again."""
     with transaction.atomic():
         document = _lock_for_organising(workspace, document_id)
+        # Who the letter is for stays the person's (spec 2026-12-09 S 4.3).
+        visibility.require_not_through_grant(document)
         new_persons.dismiss(document, suggestion_id)
     return document
 
@@ -1077,6 +1244,9 @@ def dismiss_suggestion(*, workspace: Workspace, document_id: UUID, suggestion_id
     with transaction.atomic():
         document = _lock_for_organising(workspace, document_id)
         suggestion = _suggestion(document, suggestion_id)
+        if suggestion.person is not None:
+            # An addressee proposal said no to stays no: never through someone's grant.
+            visibility.require_not_through_grant(document)
         if suggestion.state == DocumentSuggestion.State.OPEN:
             suggestions.mark_dismissed(
                 document, suggestion.action, suggestions.target_id_of(suggestion)
@@ -1103,9 +1273,13 @@ def _lock_own_membership(workspace: Workspace) -> None:
         lock_own_membership(workspace.id, actor)
 
 
-def _lock_for_organising(workspace: Workspace, document_id: UUID) -> Document:
+def _lock_for_organising(
+    workspace: Workspace, document_id: UUID, *, passes_on: bool = False
+) -> Document:
     """The document, locked after the caller's membership (the lock order); refused while
-    it is still being processed."""
+    it is still being processed. `passes_on`: the change decides who reads the letter
+    (addressees, private, public, "Delen met"), which a grant never allows (403
+    `grant_not_allowed`, spec 2026-12-09 S 4.3), asked before the read-only check."""
     _lock_own_membership(workspace)
     document = (
         Document.objects.select_for_update(no_key=True)
@@ -1120,6 +1294,8 @@ def _lock_for_organising(workspace: Workspace, document_id: UUID) -> Document:
             "document_processing",
             _("Dit document wordt nog verwerkt. Probeer het zo opnieuw."),
         )
+    if passes_on:
+        visibility.require_not_through_grant(document)
     visibility.require_editable(document)
     return document
 
@@ -1206,7 +1382,7 @@ def set_document_visibility(
     if visibility_value not in Document.Visibility.values:
         raise ApiError(422, "validation_error", _("Kies privé of zichtbaar voor iedereen."))
     with transaction.atomic():
-        document = _lock_for_organising(workspace, document_id)
+        document = _lock_for_organising(workspace, document_id, passes_on=True)
         if visibility_value == Document.Visibility.RESTRICTED:
             if document.visibility != Document.Visibility.RESTRICTED:
                 made = visibility.make_private(
@@ -1214,17 +1390,20 @@ def set_document_visibility(
                 )
                 if made == "made_private":
                     # An earlier share not sent again ends here: nobody stays a reader
-                    # silently (security review of PR #40). The scanner and the caller
-                    # keep the shares `make_private` gave them.
-                    keep = set(shared_user_ids) | {user.id}
-                    if document.scanned_by_id is not None:
-                        keep.add(document.scanned_by_id)
+                    # silently (security review of PR #40). Whoever `make_private` kept
+                    # (the scanner, the caller, the admins) keeps that share, as kept; a
+                    # helper it left out is never added back (re-review 3 of PR #128, I1).
+                    keep = set(shared_user_ids) | visibility.kept_share_ids(document)
                     members = set(
                         Membership.objects.filter(
                             workspace=workspace, user_id__in=keep
                         ).values_list("user_id", flat=True)
                     )
-                    visibility.set_shares(document, user_ids=keep & members, actor=actor)
+                    visibility.set_shares(
+                        document,
+                        user_ids=keep & members,
+                        actor=actor,
+                    )
             else:
                 visibility.set_shares(document, user_ids=shared_user_ids, actor=actor)
         else:
