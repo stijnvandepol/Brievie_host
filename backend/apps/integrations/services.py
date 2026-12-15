@@ -280,8 +280,8 @@ def update(
 ) -> Saved:
     """Change what was sent; what was not sent stays. Another address needs the consent
     again and gets a new webhook secret (the old one does not move to it), or needs the
-    Paperless token typed again. One audit row per changed setting, never its value; a
-    certificate change too (review of PR #127, M6)."""
+    Paperless token typed again; so does another certificate for Paperless. One audit row
+    per changed setting, never its value; a certificate change too (review of PR #127, M6)."""
     with transaction.atomic():
         current = (
             Integration.objects.select_for_update()
@@ -304,6 +304,11 @@ def update(
                 raise _token_missing()
             if moved and not typed:
                 # A token never moves to another address (its AAD names the address).
+                raise _token_missing()
+            if wanted["ca_pem"] != current.ca_pem and not typed:
+                # Nor to another certificate (security review of 0.9.0, K7): whoever holds
+                # the new certificate's key could read the token, so the administrator
+                # types it again. A webhook's secret never leaves (it only signs).
                 raise _token_missing()
             secret = typed
         else:

@@ -224,6 +224,27 @@ def test_a_paperless_token_never_moves_to_another_address(admin: Client, world: 
     assert secret_of(world.workspace, integration_id) == "derde-sleutel-456"
 
 
+def test_a_paperless_token_never_moves_to_another_certificate(admin: Client, world: Home) -> None:
+    """Security review of 0.9.0, K7: a new certificate could be anyone's; the token is typed
+    again, so it never goes to a server the administrator did not mean."""
+    made = create(admin, world.workspace, kind="paperless", address=PAPERLESS,
+                  consent_address=PAPERLESS, token=TOKEN)  # fmt: skip
+    integration_id = made.json()["integration"]["id"]
+    pem = "-----BEGIN CERTIFICATE-----\nMIIB\n-----END CERTIFICATE-----"
+    refused = patch(admin, world.workspace, integration_id, ca_pem=pem)
+    assert (refused.status_code, refused.json()["code"]) == (422, "token_missing")
+    assert stored(world.workspace, integration_id).ca_pem == ""
+    assert secret_of(world.workspace, integration_id) == TOKEN
+    changed = patch(admin, world.workspace, integration_id, ca_pem=pem, token="vierde")
+    assert changed.status_code == 200
+    assert stored(world.workspace, integration_id).ca_pem == pem
+    assert secret_of(world.workspace, integration_id) == "vierde"
+    # The name alone keeps the token.
+    renamed = patch(admin, world.workspace, integration_id, name="Archief")
+    assert renamed.status_code == 200
+    assert secret_of(world.workspace, integration_id) == "vierde"
+
+
 def test_at_most_ten(admin: Client, world: Home) -> None:
     for number in range(10):
         address = f"https://n8n.kantoor.lan/webhook/{number}"
