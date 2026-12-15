@@ -250,3 +250,42 @@ def run_rule(*, workspace: Workspace, rule_id: UUID, actor: AuditActor) -> None:
         # A second click while the first run waits is the same ask.
         jobs.defer_rule_run(workspace.id, rule.id, user_id=actor.user_id)
         _record(AuditCode.RULE_RUN, workspace, actor, rule.id)
+
+
+# `runRuleOnDocuments` takes at most this many letters.
+CHOSEN_MAX = 500
+
+
+def run_rule_on_documents(
+    *, workspace: Workspace, rule_id: UUID, document_ids: list[UUID], actor: AuditActor
+) -> None:
+    """Queue applying the rule to the chosen letters (spec S 8.2). Nothing is checked per
+    letter here: the job does that as the member, so an id they may not see is not found."""
+    if not document_ids:
+        raise _invalid(_("Kies minstens één brief."))
+    if len(document_ids) > CHOSEN_MAX:
+        raise ApiError(
+            422,
+            "too_many_documents",
+            _("Je kunt een regel op hoogstens %(max)d brieven tegelijk toepassen.")
+            % {"max": CHOSEN_MAX},
+        )
+    with transaction.atomic():
+        rule = Rule.objects.filter(workspace=workspace, id=rule_id).first()
+        if rule is None:
+            raise rule_not_found()
+        if not rule.active:
+            raise ApiError(409, "rule_inactive", _("Deze regel staat uit. Zet hem eerst aan."))
+        if actor.user_id is None:
+            raise ValueError("A rule run is started by a member (R7).")
+        chosen = list(dict.fromkeys(document_ids))
+        jobs.defer_rule_on_documents(
+            workspace.id, rule.id, user_id=actor.user_id, document_ids=chosen
+        )
+        record(
+            AuditCode.RULE_RUN,
+            actor=actor,
+            target=AuditTarget(TargetKind.RULE, rule.id),
+            workspace_id=workspace.id,
+            values={"count": len(chosen)},
+        )

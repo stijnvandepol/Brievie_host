@@ -5933,3 +5933,21 @@ No new runtime dependency.
     `lock_active_server_admins`, so two calls of the same admin (a retry after a time-out)
     run one after the other and the second sees the first. Another admin may use the same
     name: the switcher only shows a member's own workspaces.
+
+## Export, integration and intake, slice 2: a rule on chosen letters
+
+- **`runRuleOnDocuments` is a second job, not a parameter of `apply_rule_to_existing`.** The walk
+  over all letters pages by id and has one queueing lock per rule; chosen letters are a list
+  (1 to 500, deduplicated) and two choices are two asks, so `apply_rule_to_documents` has no
+  queueing lock. It takes the first 50 ids, runs them under the asking admin's context and
+  queues the rest as a new job (priority -1, as the walk), so a letter that arrives goes first.
+- **The same guards as the walk, per batch:** the rule is read again (deleted or switched off
+  stops the rest), a member who left stops it, letters only (never an own document), not
+  `processing`, `LIVE`, and an id the asker may not see is not found under the row policy.
+  Nothing says why an id was skipped, so the endpoint cannot be used to probe for letters.
+- **Audit `rule_run` gains the value key `count`** (the number of distinct ids asked for, never
+  the ids). `runRule` still writes the row without it.
+- **The web offers the choice only on a result that belongs to the saved rule:** the form must
+  equal what was last saved or loaded and the rule must be on; otherwise the result carries a
+  hint to save first, so "Toepassen op N gekozen brieven" never applies an older rule than the
+  one that was tested.
