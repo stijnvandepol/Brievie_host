@@ -91,6 +91,9 @@ CHECK_LEVELS: dict[str, Level] = {
     "postgres_version": "ok",
     "secrets_postgres_may_exist": "info",
     "reading_unavailable": "problem",
+    # The built-in parser cannot run here, and the optional parser container (no network,
+    # design 2026-12-15) reads instead.
+    "reading_external": "ok",
 }
 CHECK_CODES: tuple[str, ...] = tuple(CHECK_LEVELS)
 
@@ -255,8 +258,11 @@ def came_from_two_containers(versions: Iterable[str]) -> bool:
     return False
 
 
-def _parser_codes(parser_state: Callable[[], str] | None) -> list[str]:
-    """What the parser process wrote about itself (`apps.parser.STATE`); nothing in the
+def _parser_codes(
+    parser_state: Callable[[], str] | None, external_state: Callable[[], str] | None = None
+) -> list[str]:
+    """What the parser process wrote about itself (`apps.parser.STATE`), and the parser
+    container where the built-in one does not serve (`client.choose`); nothing in the
     nine-service form, which has no parser process."""
     if not sandbox.in_two_layout():
         return []
@@ -264,6 +270,10 @@ def _parser_codes(parser_state: Callable[[], str] | None) -> list[str]:
     from apps.parser import client
 
     state = (parser_state or client.state)()
+    if state not in (parser.READY, parser.UNFILTERED):
+        external = (external_state or client.external_state)()
+        if client.choose(state, external) == "external":
+            return ["reading_external"]
     if state == parser.UNAVAILABLE:
         # Owner decision E1: where the kernel has no filter (a Synology) the one-container
         # form still starts, and says plainly that no letter is read.
@@ -333,6 +343,7 @@ def external_access_status(
     seen: Callable[[str], datetime | None] | None = None,
     admin_without_factor: Callable[[], bool] | None = None,
     parser_state: Callable[[], str] | None = None,
+    external_parser_state: Callable[[], str] | None = None,
     legacy_wiped: Callable[[], bool] | None = None,
     update_history: Callable[[], list[str]] | None = None,
     addresses_unknown: Callable[[], bool] | None = None,
@@ -413,7 +424,7 @@ def external_access_status(
         codes.append("docker_gateway_only")
     if public_way and needs_app_update(app_versions()):
         codes.append("app_update_needed")
-    codes.extend(_parser_codes(parser_state))
+    codes.extend(_parser_codes(parser_state, external_parser_state))
     codes.extend(_legacy_codes(legacy_wiped, update_history))
     codes.extend(_address_codes(addresses_unknown))
     one_container = _one_container_codes(update_history, paired_devices=bool(app_versions()))

@@ -464,8 +464,14 @@ def run(
     serve: Callable[..., None] = serve,
     temporary: Path = Path(parser.TEMPORARY),
     retry: Callable[[], None] = lambda: time.sleep(RETRY_WAIT),
+    isolated: Callable[[], bool] = lambda: False,
 ) -> int:
     """The service: tries the filter, then serves or, refused, says so and waits.
+
+    `isolated` is the parser container's (`apps.parser.external`, design 2026-12-15): it
+    says whether this process has no network at all (only `lo`). Then a kernel without the
+    filter is no reason to refuse: the server serves without it and says `ready`. The image's
+    own service never passes it, so O3 holds there unchanged.
 
     Waiting instead of exiting keeps s6 from starting it again every second; the socket does
     not exist, so every caller gets `ParserUnavailableError`. A socket that cannot be bound
@@ -484,13 +490,23 @@ def run(
     deny: Deny = nosocket.deny_sockets
     state = parser.READY
     if not available():
-        if WITHOUT_FILTER == "refuse":
+        if isolated():
+            deny = _no_filter
+            print(
+                "brievie parser: no socket filter on this kernel; serving without a network",
+                file=sys.stderr,
+            )
+        elif WITHOUT_FILTER == "refuse":
             unavailable()
             print("brievie parser: no socket filter on this kernel; not serving", file=sys.stderr)
             while True:
                 wait()
-        deny, state = _no_filter, parser.UNFILTERED
-        print("brievie parser: no socket filter on this kernel; serving without", file=sys.stderr)
+        else:
+            deny, state = _no_filter, parser.UNFILTERED
+            print(
+                "brievie parser: no socket filter on this kernel; serving without",
+                file=sys.stderr,
+            )
     try:
         serve(socket_path, deny=deny, ready=lambda: write_state(state, state_path))
     except ListenError as error:

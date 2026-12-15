@@ -133,6 +133,18 @@ describe("the external access page", () => {
     expect(items[0]).toHaveTextContent("Probleem");
     expect(items[0]).toHaveTextContent("Brieven lezen is op deze server niet beschikbaar.");
     expect(items[0]).toHaveTextContent("de kernel mist het filter");
+    expect(items[0]).toHaveTextContent("het compose-bestand met de aparte parsercontainer");
+  });
+
+  it("says that the separate parser container reads the post", async () => {
+    asServerAdmin({ ...ownTunnel, checks: [{ code: "reading_external", level: "ok" }] });
+    renderApp("/server/van-buiten");
+    const list = await screen.findByRole("list", { name: "Controles" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("In orde");
+    expect(items[0]).toHaveTextContent(
+      "Brieven worden gelezen in de aparte parsercontainer, die geen netwerk heeft.",
+    );
   });
 
   it("warns, without refusing, when the port or the back-up folder is not last start's", async () => {

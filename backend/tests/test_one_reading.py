@@ -52,3 +52,27 @@ def test_other_forms_say_nothing(monkeypatch: pytest.MonkeyPatch) -> None:
         monkeypatch.setenv("BRIEVIE_LAYOUT", layout)
         assert reading.reading_unavailable() is False
         assert reading.reading_unavailable_reason() == ""
+
+
+def test_reading_works_through_the_parser_container(monkeypatch: pytest.MonkeyPatch) -> None:
+    """Design 2026-12-15: the built-in parser refuses, the parser container serves."""
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "one")
+
+    def state(path: str | None = None, **_: object) -> str:
+        return parser.READY if path == parser.EXTERNAL_STATE else parser.UNAVAILABLE
+
+    monkeypatch.setattr(parser_client, "state", state)
+    assert reading.reading_unavailable() is False
+    assert reading.reading_unavailable_reason() == ""
+
+
+def test_a_stopped_parser_container_leaves_reading_unavailable(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setenv("BRIEVIE_LAYOUT", "one")
+
+    def state(path: str | None = None, **_: object) -> str:
+        return parser.UNAVAILABLE
+
+    monkeypatch.setattr(parser_client, "state", state)
+    assert reading.reading_unavailable() is True

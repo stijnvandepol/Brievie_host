@@ -18,6 +18,12 @@ apart from one that failed on this file.
 
 SOCKET = "/run/brievie/parser/parser.sock"
 STATE = "/run/brievie/parser/state"
+# The optional parser container (`apps.parser.external`, design 2026-12-15): a tmpfs volume
+# both containers mount here, the brievie container read-only. Its socket and state are made
+# by the parser container; the brievie container only connects and reads.
+EXTERNAL = "/parser-io"
+EXTERNAL_SOCKET = "/parser-io/parser.sock"
+EXTERNAL_STATE = "/parser-io/state"
 # The parser's own temporary files (every request's file and answer), `0700`, made by entry.
 TEMPORARY = "/run/brievie/parser-tmp"
 HEADER_BYTES_MAX = 4096

@@ -5,6 +5,11 @@ like `sandbox.execute` checks its child's. A parser that cannot be reached, refu
 but takes no request within `QUEUE_WAIT`, is `ParserUnavailableError`; anything else that goes
 wrong (a malformed or oversized answer, no answer in time, a closed connection) is
 `IsolationError("")`. Nothing of the file or the answer is logged.
+
+Which parser: `choose` (pure) and `socket_path`. The built-in one when it says it serves, else
+the parser container (design 2026-12-15) when it does, else the built-in path, which answers
+`ParserUnavailableError` as before. `apps.intake.sandbox`, `apps.access.reading` and
+`apps.access.status` all ask `choose`, so the banner says what the worker does.
 """
 
 import json
@@ -14,6 +19,7 @@ import stat
 import struct
 import time
 from collections.abc import Callable, Mapping
+from typing import Literal
 
 from apps import parser
 from apps.common import ids
@@ -62,11 +68,20 @@ def ask(
 ) -> dict[str, object]:
     """One request to the parser at `path` (default `apps.parser.SOCKET`)."""
     request = _header_bytes(header, data)
+    target = path or parser.SOCKET
+    # The parser owns the directory of its socket (and in the parser container a child
+    # without the filter could make files there): only a socket is connected to, never a
+    # link or anything else planted at its name.
+    try:
+        if not stat.S_ISSOCK(os.lstat(target).st_mode):
+            raise ParserUnavailableError
+    except OSError:
+        raise ParserUnavailableError from None
     connection = socket.socket(socket.AF_UNIX, socket.SOCK_STREAM)
     try:
         try:
             connection.settimeout(CONNECT_WAIT)
-            connection.connect(path or parser.SOCKET)
+            connection.connect(target)
             connection.sendall(request)
             taken = _receive(connection, 1, time.monotonic() + QUEUE_WAIT)
         except OSError:
@@ -131,3 +146,35 @@ def state(
     if age < 0 or age > parser.STALE:
         return parser.UNAVAILABLE
     return word
+
+
+Where = Literal["builtin", "external", ""]
+# The words with which the built-in parser serves (`UNFILTERED` only under the other answer
+# of owner ruling O3).
+_SERVING = frozenset({parser.READY, parser.UNFILTERED})
+
+
+def choose(builtin: str, external: str) -> Where:
+    """Which parser reads, from the two states (`state()` of each): the built-in one when it
+    serves, else the parser container when it says `ready`, else none ("")."""
+    if builtin in _SERVING:
+        return "builtin"
+    if external == parser.READY:
+        return "external"
+    return ""
+
+
+def external_state() -> str:
+    """The parser container's word (`state` of `parser.EXTERNAL_STATE`)."""
+    return state(parser.EXTERNAL_STATE)
+
+
+def where() -> Where:
+    return choose(state(), external_state())
+
+
+def socket_path() -> str:
+    """The socket to ask: the parser container's only when `choose` says so."""
+    if where() == "external":
+        return parser.EXTERNAL_SOCKET
+    return parser.SOCKET
