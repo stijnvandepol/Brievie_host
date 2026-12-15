@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.1] - 2026-12-15
+
+Een beveiligingsronde na 0.9.0 en een paar oplossingen voor de parsercontainer. Je hoeft niets
+te doen behalve de regel `image:` bij te werken.
+
 ### Beveiliging
 
 - **Een regel nam brieven mee die je alleen via hulp ziet.** Draaide een beheerder een regel op

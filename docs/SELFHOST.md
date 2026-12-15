@@ -988,7 +988,7 @@ name: brievie
 services:
   brievie:
     # The version. Change it only to update (docs/SELFHOST.md, section 21).
-    image: ghcr.io/stijnvandepol/brievie:0.9.0
+    image: ghcr.io/stijnvandepol/brievie:0.9.1
     restart: unless-stopped
 
     # ---- 1. Fill in --------------------------------------------------------------------
