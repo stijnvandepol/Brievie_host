@@ -3,8 +3,36 @@ from django.utils.translation import gettext as _
 from ninja.errors import HttpError
 from ninja.security import SessionAuth as NinjaSessionAuth
 
-from apps.access.middleware import session_allowed
+from apps.access.middleware import operation_for, session_allowed
+from apps.accounts.models import User
+from apps.accounts.second_factor_policy import session_setup_only
 from apps.common.errors import ApiError
+
+# What a server admin's session without a second factor may still do during the grace
+# period (`second_factor_policy.session_setup_only`): set the factor up, and what the
+# pages need around that (who am I, the notice with the date, the language, sign out).
+SETUP_ONLY_OPERATIONS: frozenset[str] = frozenset(
+    {
+        "getMe",
+        "logout",
+        "reauthenticate",
+        "getMySecondFactor",
+        "beginSecondFactorSetup",
+        "confirmSecondFactorSetup",
+        "listMyNotices",
+        "markNoticesSeen",
+        "updateMyLanguage",
+    }
+)
+
+
+def setup_only_error() -> ApiError:
+    """403, not 401: the session is valid, it may only do less."""
+    return ApiError(
+        403,
+        "second_factor_setup_required",
+        _("Zet eerst tweestapsverificatie aan. Als serverbeheerder heb je dat nodig."),
+    )
 
 
 class SessionAuth(NinjaSessionAuth):
@@ -41,7 +69,15 @@ class SessionAuth(NinjaSessionAuth):
         # and only when it passed the second step (two-step plan Task 13).
         if not session_allowed(request):
             return None
-        return super().authenticate(request, key)
+        user = super().authenticate(request, key)
+        # A server admin without a second factor (grace period): only the set-up.
+        if isinstance(user, User) and session_setup_only(
+            user, session_key=request.session.session_key
+        ):
+            operation = operation_for(request)
+            if operation is None or operation.operation_id not in SETUP_ONLY_OPERATIONS:
+                raise setup_only_error()
+        return user
 
 
 session_auth = SessionAuth()

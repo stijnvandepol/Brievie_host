@@ -3,7 +3,8 @@ import userEvent from "@testing-library/user-event";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { API, HttpResponse, http, loggedInHandlers, renderApp, server, user } from "../test-utils";
 
-const serverAdmin = { ...user, is_server_admin: true };
+// The sheet needs two-step verification: the admin here has it on.
+const serverAdmin = { ...user, is_server_admin: true, has_second_factor: true };
 
 function asServerAdmin() {
   server.use(
@@ -106,10 +107,81 @@ describe("the recovery sheet page", () => {
     renderApp("/server/herstelblad");
     await u.click(await screen.findByRole("button", { name: "Herstelblad downloaden" }));
     await u.type(await screen.findByLabelText("Wachtwoord"), "mijn-wachtwoord-123");
+    await u.type(screen.getByLabelText("Code uit de app"), "123456");
     await u.click(screen.getByRole("button", { name: "Bevestigen" }));
     expect(await screen.findByText("Het herstelblad is gedownload.")).toBeInTheDocument();
     expect(answers).toBe(2);
     expect(saved).toEqual(["brievie-herstelblad.html"]);
+  });
+
+  it("asks for the password and code when the session typed no code yet", async () => {
+    asServerAdmin();
+    let reauthenticated = false;
+    server.use(
+      http.post(`*${API}/server/recovery-sheet`, () => {
+        if (!reauthenticated) {
+          return HttpResponse.json(
+            {
+              code: "second_factor_session_required",
+              message: "Log opnieuw in met je code om dit te doen.",
+            },
+            { status: 403 },
+          );
+        }
+        return new HttpResponse("<html>blad</html>", { headers: { "Content-Type": "text/html" } });
+      }),
+      http.post(`*${API}/auth/reauthenticate`, () => {
+        reauthenticated = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+    );
+    const u = userEvent.setup();
+    renderApp("/server/herstelblad");
+    await u.click(await screen.findByRole("button", { name: "Herstelblad downloaden" }));
+    await u.type(await screen.findByLabelText("Wachtwoord"), "mijn-wachtwoord-123");
+    await u.type(screen.getByLabelText("Code uit de app"), "123456");
+    await u.click(screen.getByRole("button", { name: "Bevestigen" }));
+    expect(await screen.findByText("Het herstelblad is gedownload.")).toBeInTheDocument();
+    expect(saved).toEqual(["brievie-herstelblad.html"]);
+  });
+
+  it("shows when the sheet can be made for a factor that is too new", async () => {
+    asServerAdmin();
+    server.use(
+      http.post(`*${API}/server/recovery-sheet`, () =>
+        HttpResponse.json(
+          {
+            code: "second_factor_too_new",
+            message:
+              "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf 14 december 09:30, na opnieuw inloggen met je code.",
+          },
+          { status: 403 },
+        ),
+      ),
+    );
+    const u = userEvent.setup();
+    renderApp("/server/herstelblad");
+    await u.click(await screen.findByRole("button", { name: "Herstelblad downloaden" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("14 december 09:30");
+    expect(saved).toEqual([]);
+  });
+
+  it("explains that the sheet needs two-step verification first", async () => {
+    server.use(
+      http.get(`*${API}/me`, () => HttpResponse.json({ ...serverAdmin, has_second_factor: false })),
+      ...loggedInHandlers(),
+    );
+    renderApp("/server/herstelblad");
+    expect(
+      await screen.findByText(/Voor het herstelblad heb je tweestapsverificatie nodig/),
+    ).toBeInTheDocument();
+    expect(screen.getByRole("link", { name: "Tweestapsverificatie aanzetten" })).toHaveAttribute(
+      "href",
+      "/account/beveiliging",
+    );
+    expect(
+      screen.queryByRole("button", { name: "Herstelblad downloaden" }),
+    ).not.toBeInTheDocument();
   });
 
   it("shows the server's sentence when the sheet is made elsewhere", async () => {

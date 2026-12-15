@@ -30,6 +30,15 @@ export type TaskGroup = "overdue" | "within_week" | "later" | "no_date" | "waiti
 
 export const GROUPS: readonly TaskGroup[] = ["overdue", "within_week", "later", "no_date"];
 
+/**
+ * "Binnenkort" (spec "From letter to done" S 5.1): the open tasks in the caller's heads-up
+ * that are not yet late. Late tasks stay in "Te laat", where they are hard to miss. The
+ * server decides `alert_due` (when the list is opened); this only picks.
+ */
+export function comingUp<T extends { alert_due?: boolean; group?: string }>(tasks: T[]): T[] {
+  return tasks.filter((task) => task.alert_due === true && task.group !== "overdue");
+}
+
 /** Today in the Netherlands as `2026-11-24`, the day the server counts from. */
 export function amsterdamToday(now: Date = new Date()): string {
   return new Intl.DateTimeFormat("sv-SE", { timeZone: "Europe/Amsterdam" }).format(now);

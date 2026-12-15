@@ -325,6 +325,8 @@ export type ArchiveFilters = {
   overdue?: boolean;
   automatic?: boolean;
   expiring?: boolean;
+  /** Only the letters whose "Bewaren tot" is before today ("Bewaartermijn voorbij"). */
+  retention_over?: boolean;
 };
 
 /**
@@ -350,6 +352,7 @@ export const archiveQuery = (workspaceId: string, filters: ArchiveFilters = {}) 
             overdue: filters.overdue ?? false,
             automatic: filters.automatic ?? false,
             expiring: filters.expiring ?? false,
+            retention_over: filters.retention_over ?? false,
           },
         },
       );

@@ -9,8 +9,12 @@ import { clearUndo } from "./undo-trash";
 // sets up, logs in or logs out.
 const asked = { staleTime: 0 };
 
-/** A protected page: set up first, then log in. Returns the logged-in user. */
-export async function requireUser(queryClient: QueryClient) {
+/**
+ * A protected page: set up first, then log in. Returns the logged-in user. A server admin
+ * without two-step verification may only set it up (the server refuses everything else):
+ * every page but Beveiliging (`setupPage`) sends them there.
+ */
+export async function requireUser(queryClient: QueryClient, { setupPage = false } = {}) {
   const status = await queryClient.fetchQuery({ ...setupStatusQuery, ...asked });
   if (status.needs_setup) throw redirect({ to: "/setup" });
   const user = await queryClient.fetchQuery({ ...meQuery, ...asked });
@@ -22,6 +26,7 @@ export async function requireUser(queryClient: QueryClient) {
   }
   // The account's own language choice wins over this browser's.
   if (isLocale(user.language)) setLocale(user.language);
+  if (user.second_factor_setup_only && !setupPage) throw redirect({ to: "/account/beveiliging" });
   return user;
 }
 

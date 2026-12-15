@@ -73,6 +73,16 @@ def verify_visibility_job(timestamp: int) -> None:
         "Letter status check: the task facts of %d letters differed",
         facts_fixed,
     )
+    # Toegang tot je post (spec 2026-12-09 S 10): the books of grants a restore paused and
+    # of grants whose end passed, also when the quarter-hour job did not run. Counts only.
+    from apps.people import post_grants
+
+    books = post_grants.keep_books(timezone.now(), tell_ending=False)
+    logger.info(
+        "Post grant check: %d grants paused by a restore, %d whose end passed recorded",
+        books.paused,
+        books.ended,
+    )
 
 
 @app.periodic(cron="10 4 * * *")
@@ -122,6 +132,27 @@ def defer_purge(workspace_id: UUID) -> None:
     defer_once(
         lock,
         lambda: purge_workspace_trash.configure(queueing_lock=lock).defer(
+            workspace_id=str(workspace_id)
+        ),
+    )
+
+
+@app.task(name="apply_retention_defaults", queue=QUEUE, priority=EXPORT_PRIORITY)
+def apply_retention_defaults(*, workspace_id: str) -> None:
+    """Give the letters of a workspace that were confirmed before the default existed their
+    "Bewaren tot" (spec S 9.1), in batches, as the system; one audit row with the count."""
+    from apps.documents import retention_backfill
+
+    retention_backfill.run(UUID(workspace_id))
+
+
+def defer_retention_backfill(workspace_id: UUID) -> None:
+    """Queue the run for the workspace, in the caller's transaction. One waiting job is
+    enough: it takes every letter."""
+    lock = f"retention-backfill-{workspace_id}"
+    defer_once(
+        lock,
+        lambda: apply_retention_defaults.configure(queueing_lock=lock).defer(
             workspace_id=str(workspace_id)
         ),
     )

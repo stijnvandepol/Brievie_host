@@ -30,6 +30,7 @@ import { Icon, type IconName } from "./icons";
 import { LanguageSwitch } from "./language-switch";
 import { NoticeBar } from "./notice-bar";
 import { SearchField } from "./search-field";
+import { SecondFactorDueBanner } from "./second-factor-due";
 import { initials, MessageBar } from "./ui";
 import { UndoBar } from "./undo-bar";
 import { WorkspaceSwitcher } from "./workspace-switcher";
@@ -478,6 +479,10 @@ function AccountMenu({
                 <Icon name="globe" />
                 {t`Van buiten bereikbaar`}
               </Link>
+              <Link to="/server/nieuwe-werkruimte" className="menu-item">
+                <Icon name="add" />
+                {t`Nieuwe werkruimte`}
+              </Link>
             </>
           ) : null}
           <Button className="menu-item" onPress={onLogout}>
@@ -594,6 +599,7 @@ export function Shell({
         <main className="content">
           <div className="content-inner">
             <ErrorAlert error={logout.error} />
+            <SecondFactorDueBanner due={me?.second_factor_due} />
             <NoticeBar workspaceId={workspace?.id} all={allNotices} />
             {me?.is_server_admin ? <ServerClockWarning /> : null}
             {workspace ? <UndoBar workspaceId={workspace.id} /> : null}

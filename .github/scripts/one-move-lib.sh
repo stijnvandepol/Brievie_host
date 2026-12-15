@@ -8,9 +8,12 @@ new_file() {
     -e 's|BRIEVIE_HOSTNAME: verander-mij.local|BRIEVIE_HOSTNAME: localhost|' \
     -e 's|BRIEVIE_HTTPS_PORT: "8443"|BRIEVIE_HTTPS_PORT: "443"|' \
     -e 's|ports: \["8443:8443"\]|ports: ["443:8443"]|' \
+    -e 's|^      BRIEVIE_COMPOSE_REVISION: "3"$|&\n      BRIEVIE_TRUST_DOCKER_GATEWAY: "true"|' \
     deploy/brievie/docker-compose.yml > "$RUNNER_TEMP/new/docker-compose.yml"
   grep -qF "image: $1" "$RUNNER_TEMP/new/docker-compose.yml"
   grep -qF 'ports: ["443:8443"]' "$RUNNER_TEMP/new/docker-compose.yml"
+  # The jobs send their "home" requests from the runner, which Docker shows as its gateway.
+  grep -qxF '      BRIEVIE_TRUST_DOCKER_GATEWAY: "true"' "$RUNNER_TEMP/new/docker-compose.yml"
 }
 
 # Every file of the project's volumes with owner, mode, size and the sha256 of its contents

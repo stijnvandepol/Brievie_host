@@ -150,6 +150,12 @@ def test_the_env_example_documents_the_retention_and_session_limits() -> None:
     assert "# BRIEVIE_SESSION_MAX_DAYS=90" in ENV_EXAMPLE
 
 
+def test_the_env_example_documents_the_database_time_limits() -> None:
+    assert "# BRIEVIE_DB_LOCK_TIMEOUT=15s" in ENV_EXAMPLE
+    assert "# BRIEVIE_DB_STATEMENT_TIMEOUT=120s" in ENV_EXAMPLE
+    assert "# BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT=15min" in ENV_EXAMPLE
+
+
 def make_project(tmp_path: Path, env_text: str | None) -> str:
     """The project `make` would pass, from a copy of the Makefile in tmp_path.
 

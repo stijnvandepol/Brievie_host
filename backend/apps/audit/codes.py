@@ -78,6 +78,22 @@ class AuditCode(models.TextChoices):
     DOCUMENT_PURGED = "document_purged", _("Brief definitief verwijderd")
     # "Bewaren tot" set, moved or taken away: the date only, the document by its id.
     RETENTION_CHANGED = "retention_changed", _("Bewaren tot gewijzigd")
+    # The default retention (spec S 9.1): the workspace's years, a label's years, and the one
+    # run that gives the existing letters their date. Counts and years only, never a letter.
+    RETENTION_DEFAULT_CHANGED = "retention_default_changed", _("Standaard bewaartermijn gewijzigd")
+    LABEL_RETENTION_CHANGED = "label_retention_changed", _("Bewaartermijn van een label gewijzigd")
+    RETENTION_BACKFILL_RUN = (
+        "retention_backfill_run",
+        _("Bewaartermijn toegepast op bestaande brieven"),
+    )
+    # "Toegang tot je post" (spec 2026-12-09 S 7): the person by name, the receiver as the
+    # value `member`; never a letter, sender, subject or label.
+    POST_GRANT_CREATED = "post_grant_created", _("Toegang tot post gegeven")
+    POST_GRANT_CHANGED = "post_grant_changed", _("Toegang tot post gewijzigd")
+    POST_GRANT_ENDED = "post_grant_ended", _("Toegang tot post beëindigd")
+    # Every open grant pauses when a back-up is restored (B13); written afterwards by the
+    # bookkeeping job, as the system (the restore step itself runs before any service).
+    POST_GRANT_SUSPENDED = "post_grant_suspended", _("Toegang tot post gepauzeerd")
     # Koppelingen (export-integration spec S 7, S 14): the integration by its id only (its
     # name is the administrator's word), never its address, secret or certificate.
     INTEGRATION_CREATED = "integration_created", _("Koppeling toegevoegd")
@@ -165,7 +181,7 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.INVITATION_CREATED: frozenset({"role", "expires_in_days"}),
     # reason: admin, renewed, creator_lost_role, member_removed, superseded,
     # person_archived, replaced (a newer link for the same person), person_unlinked,
-    # person_deleted.
+    # person_deleted, second_factor_cleared (the maker's factor was cleared).
     AuditCode.INVITATION_REVOKED: frozenset({"reason"}),
     AuditCode.INVITATION_ACCEPTED: frozenset({"role", "new_account", "account_reactivated"}),
     AuditCode.MEMBER_ROLE_CHANGED: frozenset({"from", "to"}),
@@ -179,7 +195,8 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.RULE_CREATED: _NONE,
     AuditCode.RULE_CHANGED: _NONE,
     AuditCode.RULE_DELETED: _NONE,
-    AuditCode.RULE_RUN: _NONE,
+    # count: how many letters a run on chosen letters was asked for.
+    AuditCode.RULE_RUN: frozenset({"count"}),
     AuditCode.LABEL_DELETED: _NONE,
     AuditCode.PERSON_DELETED: _NONE,
     AuditCode.PERSON_CREATED: _NONE,
@@ -207,6 +224,21 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.DOCUMENT_PURGED: frozenset({"reason"}),
     # until: the new date (ISO), empty when it was taken away.
     AuditCode.RETENTION_CHANGED: frozenset({"until"}),
+    # years: the new term, 0 when the default was switched off.
+    AuditCode.RETENTION_DEFAULT_CHANGED: frozenset({"years"}),
+    # years: the label's new term, 0 when it was taken away.
+    AuditCode.LABEL_RETENTION_CHANGED: frozenset({"years"}),
+    # count: the letters that got or kept a longer date in this run.
+    AuditCode.RETENTION_BACKFILL_RUN: frozenset({"count"}),
+    # member: the receiver's name; level: see or handle; until: the end (ISO date), empty
+    # for none; private: whether private post is in it; by: person or admin (who gave it).
+    AuditCode.POST_GRANT_CREATED: frozenset({"member", "level", "until", "private", "by"}),
+    AuditCode.POST_GRANT_CHANGED: frozenset({"member", "level", "until"}),
+    # reason: person, grantee, admin, expired, member_removed, person_deleted,
+    # person_activated, person_unlinked.
+    AuditCode.POST_GRANT_ENDED: frozenset({"member", "reason"}),
+    # reason: restore.
+    AuditCode.POST_GRANT_SUSPENDED: frozenset({"member", "reason"}),
     # kind: paperless or webhook.
     AuditCode.INTEGRATION_CREATED: frozenset({"kind"}),
     # setting: which one changed (name, address, plain_http, ca_pem, secret), one row each;

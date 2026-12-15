@@ -31,6 +31,7 @@ function event(id: number, overrides: Partial<Event>): Event {
     rule_name: "",
     label_name: "",
     person_name: "",
+    on_behalf_of_name: "",
     can_undo: false,
     undone: false,
     related_document_id: other,
@@ -137,6 +138,7 @@ describe("history of tasks (Mijn taken)", () => {
         event(1, { kind: "task_assigned", person_name: "Piet", related_document_id: null }),
         event(2, { kind: "task_unassigned", person_name: "Piet", related_document_id: null }),
         event(3, { kind: "task_deadline_set", related_document_id: null }),
+        event(5, { kind: "task_payment_changed", note: "iban", related_document_id: null }),
         event(4, {
           kind: "task_unassigned",
           origin: "system",
@@ -153,6 +155,7 @@ describe("history of tasks (Mijn taken)", () => {
     expect(await screen.findByText("Bram gaf een taak aan Piet")).toBeInTheDocument();
     expect(screen.getByText("Bram haalde een taak weg bij Piet")).toBeInTheDocument();
     expect(screen.getByText("Bram vulde de datum van een taak in")).toBeInTheDocument();
+    expect(screen.getByText("Bram paste de betaalgegevens van een taak aan")).toBeInTheDocument();
     expect(
       screen.getByText("Brievie haalde een taak weg bij Femke: die mag deze brief niet meer lezen"),
     ).toBeInTheDocument();
@@ -173,6 +176,14 @@ describe("history of an own document (archive)", () => {
         }),
         event(4, { kind: "retention_changed", on_date: "2033-01-01", related_document_id: null }),
         event(5, { kind: "retention_changed", on_date: null, related_document_id: null }),
+        event(7, {
+          kind: "retention_changed",
+          origin: "system",
+          actor_id: null,
+          actor_name: "",
+          on_date: "2031-12-31",
+          related_document_id: null,
+        }),
         event(6, {
           kind: "reminder_started",
           origin: "system",
@@ -192,7 +203,41 @@ describe("history of an own document (archive)", () => {
     expect(screen.getByText("Bram zette Bewaren tot op 1 jan 2033")).toBeVisible();
     expect(screen.getByText("Bram haalde Bewaren tot weg")).toBeVisible();
     expect(
+      screen.getByText(
+        "Brievie zette Bewaren tot op 31 dec 2031 (bewaartermijn van de werkruimte of van een label)",
+      ),
+    ).toBeVisible();
+    expect(
       screen.getByText("Brievie zette een herinnering in Mijn taken: geldig tot 12 mrt 2031"),
     ).toBeVisible();
+  });
+});
+
+describe("namens", () => {
+  it("a change through someone's access names the person", async () => {
+    server.use(
+      withEvents([
+        event(1, {
+          kind: "task_completed",
+          actor_name: "Anne",
+          on_behalf_of_name: "Mama",
+          related_document_id: null,
+        }),
+        event(2, {
+          kind: "label_added",
+          label_name: "Zorg",
+          actor_name: "Anne",
+          on_behalf_of_name: "Mama",
+          related_document_id: null,
+        }),
+        event(3, { kind: "task_completed", actor_name: "Bram", related_document_id: null }),
+      ]),
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+    );
+    renderApp(path);
+    expect(await screen.findByText("Anne namens Mama rondde een taak af")).toBeInTheDocument();
+    expect(screen.getByText("Anne namens Mama zette het label Zorg erop")).toBeInTheDocument();
+    expect(screen.getByText("Bram rondde een taak af")).toBeInTheDocument();
   });
 });

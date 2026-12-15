@@ -9,6 +9,7 @@ import pytest
 
 from apps.accounts.models import User
 from apps.documents import duplicates, review
+from apps.documents.duplicates_facts import strong
 from apps.documents.models import Document, DuplicateCandidate, Extraction
 from apps.documents.schemas import ConfirmIn
 from apps.pipeline import steps
@@ -223,8 +224,9 @@ def test_recheck_on_confirm(day: str, state: str) -> None:
     new = arrive(o.workspace, rescan(LETTER))
     with as_actor(o.workspace, SYSTEM):
         Document.objects.filter(id=new.id).update(scanned_by=o.sorter)
-        # Read weakly on arrival: no guard then.
-        assert not Extraction.objects.filter(document=new).exists()
+        # Read weakly on arrival (without AI only plain reading's modest proposals): no
+        # guard then.
+        assert all(not strong(False, e.confidence) for e in Extraction.objects.filter(document=new))
     [row] = pairs_of(o.workspace)
     assert row.state == "open"
     # The confirming member does not see the other letter.

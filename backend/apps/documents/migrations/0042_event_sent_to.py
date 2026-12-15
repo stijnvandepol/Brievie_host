@@ -5,7 +5,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("documents", "0036_kind_type_index"),
+        ("documents", "0041_documentshare_kept_as"),
     ]
 
     operations = [
@@ -37,6 +37,7 @@ class Migration(migrations.Migration):
                     ("task_assigned", "Task Assigned"),
                     ("task_unassigned", "Task Unassigned"),
                     ("task_deadline_set", "Task Deadline Set"),
+                    ("task_payment_changed", "Task Payment Changed"),
                     ("task_waiting", "Task Waiting"),
                     ("task_waiting_ended", "Task Waiting Ended"),
                     ("letter_handled", "Letter Handled"),

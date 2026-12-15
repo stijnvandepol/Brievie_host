@@ -1,15 +1,22 @@
 from typing import ClassVar
 
 from django.contrib.auth.models import AbstractBaseUser, BaseUserManager, PermissionsMixin
+from django.contrib.postgres.fields import ArrayField
 from django.db import models
 from django.db.models.functions import Lower
 from django.utils.translation import gettext_lazy as _
 
 from apps.common.models import BaseModel
+from apps.tasks import alerts
 
 
 def normalise_email(email: str) -> str:
     return email.strip().lower()
+
+
+def default_alert_days() -> list[int]:
+    """The heads-up days of a new account: 1 week, 2 days, on the day (S 5.1)."""
+    return list(alerts.DEFAULT)
 
 
 class UserManager(BaseUserManager["User"]):
@@ -54,6 +61,20 @@ class User(AbstractBaseUser, PermissionsMixin, BaseModel):
     # Since when a rule asks this account for a second factor (two-step sign-in, S 5):
     # the grace period counts from here. Null while no rule asks it.
     second_factor_required_since = models.DateTimeField(null=True, blank=True)
+    # The heads-up before a deadline (spec "From letter to done" S 5.1): how many days ahead,
+    # longest first, from {0, 1, 2, 3, 7, 14}, at most four; empty means no heads-up. One
+    # setting per person, not per workspace. `updateMyAlerts` is the only writer
+    # (`apps.accounts.services.set_alert_days`). The column has a database default and a check
+    # (migration 0019): a raw INSERT that leaves it out keeps working, and the database refuses
+    # a value the service would.
+    alert_days = ArrayField(
+        models.SmallIntegerField(), size=4, blank=True, default=default_alert_days
+    )
+    # Since when the account is a server admin, or since when an admin cleared its factor:
+    # with `AdminFactorRuleStart` it starts the 14 days to add a second factor
+    # (`second_factor_policy.admin_grace_until`). Null for an account that was a server
+    # admin before the rule (the rule's start counts then) or never was one.
+    server_admin_since = models.DateTimeField(null=True, blank=True)
 
     objects: ClassVar[UserManager] = UserManager()
 
@@ -95,6 +116,31 @@ class SetupToken(BaseModel):
         return "Setup token"
 
 
+class AdminFactorRuleStart(BaseModel):
+    """The moment the server first ran with the rule that a server admin needs a second
+    factor (`BRIEVIE_ADMINS_NEED_SECOND_FACTOR`). One row, written by the migration: an
+    admin who was one before the update has 14 days from here, not from the day of the
+    grant."""
+
+    started_at = models.DateTimeField()
+    # Always True; the unique constraint keeps the table at one row.
+    singleton = models.BooleanField(default=True, editable=False)
+
+    class Meta:
+        constraints: ClassVar[list[models.BaseConstraint]] = [
+            models.UniqueConstraint(
+                fields=["singleton"], name="accounts_adminfactorrulestart_singleton"
+            ),
+            models.CheckConstraint(
+                condition=models.Q(singleton=True),
+                name="accounts_adminfactorrulestart_singleton_true",
+            ),
+        ]
+
+    def __str__(self) -> str:
+        return "Admin second-factor rule start"
+
+
 class UserSession(BaseModel):
     """One signed-in web session (D 7.2): Django's session row plus what the user sees.
 
@@ -126,6 +172,11 @@ class UserSession(BaseModel):
     # True when this sign-in passed the second step (a code or a recovery code) or came
     # through the organisation's sign-in (SSO), which does its own.
     second_factor = models.BooleanField(default=False)
+    # When a code (or a recovery code) of the account's factor was last typed in this
+    # session: at sign-in or `reauthenticate`, never by setting the factor up or replacing
+    # it. A server admin's master-key and take-over actions need it later than the factor's
+    # `confirmed_at` (`second_factor_policy.check_admin_power`, review C1 of PR #145).
+    code_passed_at = models.DateTimeField(null=True, blank=True)
 
     def __str__(self) -> str:
         return f"Session of {self.user_id}"
@@ -196,6 +247,13 @@ class AccountNotice(BaseModel):
         SECOND_FACTOR_LOCKED = "second_factor_locked", _("Inlogpoging zonder code")
         SECOND_FACTOR_REQUIRED = "second_factor_required", _("Tweestapsverificatie verplicht")
         SECOND_FACTOR_RECOVERY_USED = "second_factor_recovery_used", _("Herstelcode gebruikt")
+        # A server admin set a factor up or moved it to a new phone: the account itself, and
+        # every other server admin (review C1 of PR #145).
+        SECOND_FACTOR_SET_UP = "second_factor_set_up", _("Tweestapsverificatie ingesteld")
+        ADMIN_SECOND_FACTOR_SET_UP = (
+            "admin_second_factor_set_up",
+            _("Serverbeheerder stelde tweestapsverificatie in"),
+        )
         SERVER_ADMIN_GRANTED = "server_admin_granted", _("Serverbeheerder gemaakt")
         SERVER_ADMIN_REVOKED = "server_admin_revoked", _("Geen serverbeheerder meer")
         # Part B sends these four; nothing in part A does.
@@ -216,6 +274,14 @@ class AccountNotice(BaseModel):
         # An admin gave themselves sight (S 4.7): the department's members, or the other
         # admins, are told.
         SELF_GRANT = "self_grant", _("Iemand gaf zichzelf toegang")
+        # Toegang tot je post (spec 2026-12-09 S 7): to the receiver, to the person when an
+        # admin gave or changed it, to both three days before the end and at the end.
+        POST_GRANT_RECEIVED = "post_grant_received", _("Toegang tot post gekregen")
+        POST_GRANT_GIVEN = "post_grant_given", _("Toegang tot je post gegeven")
+        POST_GRANT_ENDING = "post_grant_ending", _("Toegang tot post loopt af")
+        POST_GRANT_ENDED = "post_grant_ended", _("Toegang tot post gestopt")
+        # Paused after a restore (B13): both sides, until the person confirms it again.
+        POST_GRANT_SUSPENDED = "post_grant_suspended", _("Toegang tot post gepauzeerd")
 
     user = models.ForeignKey(User, on_delete=models.CASCADE, related_name="notices")
     code = models.CharField(max_length=40, choices=Code.choices)

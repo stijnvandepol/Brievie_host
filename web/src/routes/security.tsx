@@ -355,6 +355,6 @@ function SecurityPage() {
 export const securityRoute = createRoute({
   getParentRoute: () => rootRoute,
   path: "/account/beveiliging",
-  beforeLoad: ({ context }) => requireUser(context.queryClient),
+  beforeLoad: ({ context }) => requireUser(context.queryClient, { setupPage: true }),
   component: SecurityPage,
 });
