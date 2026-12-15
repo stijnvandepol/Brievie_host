@@ -7,6 +7,42 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Beveiliging
+
+- **Een regel nam brieven mee die je alleen via hulp ziet.** Draaide een beheerder een regel op
+  bestaande post, dan kon die regel ook brieven labelen, privé maken of naar een koppeling
+  sturen die hij alleen zag omdat iemand hem hulp gaf (of via noodtoegang). Dat gebeurt niet
+  meer: zulke brieven slaat de regel over, en een koppeling verstuurt ze niet.
+- **Een regel die brieven verstuurt, draai je alleen in de webinterface.** Een regel met
+  "Stuur naar" op gekozen brieven draaien kon ook met de app. Nu alleen in de browser, net als
+  bij een regel voor alle brieven. Je draait zo'n regel hoogstens 30 keer per uur op gekozen
+  brieven.
+- **Een regel draait alleen zolang je beheerder bent.** Was je geen beheerder meer toen een
+  regelrun in de wachtrij aan de beurt kwam, dan liep hij toch. Nu niet meer.
+- **Een IBAN van een ander vervang je niet via hulp.** Een beheerder die een brief alleen via
+  hulp ziet, kan het rekeningnummer van die betaaltaak niet meer vervangen.
+- **Wie gestopt is met helpen, bewerkt de brieven die hij scande niet meer.** Zijn toegang is
+  voorbij, dus vervalt ook het recht om zijn eigen scan na te kijken. Zijn taken op die brieven
+  komen vrij.
+- **Toegang van een ander en de bewaartermijn van een label alleen in de webinterface.** Met de
+  app ziet en stopt een beheerder alleen zijn eigen toegang. De bewaartermijn van een label stel
+  je in de browser in. De rest van een label blijft in de app.
+- **Het adres van een externe AI-dienst als getal wordt geweigerd.** Een adres als
+  `2130706433` of `0x7f000001` (dat is je eigen server) gaat niet meer door de controle.
+- **Een nieuw certificaat voor Paperless vraagt de sleutel opnieuw.** Zo gaat je
+  Paperless-sleutel nooit naar een server die je niet bedoelde.
+- **De parsercontainer houdt `/tmp` voor zichzelf.** Een kapot of kwaadaardig bestand kan `/tmp`
+  niet meer vullen, en de container meldt zich ongezond als `/tmp` vol is.
+
+### Opgelost
+
+- **Na te veel pogingen zegt Brievie hoe lang je moet wachten.** "Probeer het over 15 minuten
+  opnieuw" in plaats van "later".
+- **Het herstelblad staat in jouw taal.** Het blad was altijd Nederlands. Nu is het Nederlands
+  of Engels, net als de rest van Brievie.
+- **Het aantal bij "Ook toepassen op bestaande brieven" klopt.** Een datum die iemand met de
+  hand zette, telde mee, terwijl Brievie die niet verandert.
+
 ## [0.9.0] - 2026-12-15
 
 Brieven lezen op een NAS zonder seccomp-filter, zoals een Synology met DSM 7.

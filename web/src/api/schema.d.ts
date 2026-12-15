@@ -1933,7 +1933,10 @@ export interface paths {
         /** List Labels */
         get: operations["listLabels"];
         put?: never;
-        /** Create Label */
+        /**
+         * Create Label
+         * @description `retention_years` only from a web session (401 `web_session_required` for a device token).
+         */
         post: operations["createLabel"];
         delete?: never;
         options?: never;
@@ -1969,7 +1972,10 @@ export interface paths {
             cookie?: never;
         };
         get?: never;
-        /** Update Label */
+        /**
+         * Update Label
+         * @description `retention_years` and `clear_retention_years` only from a web session (401 `web_session_required` for a device token).
+         */
         put: operations["updateLabel"];
         post?: never;
         /**
@@ -2401,7 +2407,7 @@ export interface paths {
         };
         /**
          * List Post Grants
-         * @description "Toegang tot je post": the open grants the caller may see: given on their name, received, and every grant for an admin (never the letters a grant opens). A grant whose end passed is left out at once. `last_opened_at` (the receiver's latest opening of a letter seen only through this grant) is filled for the person and admins only.
+         * @description "Toegang tot je post": the open grants the caller may see: given on their name, received, and every grant for an admin (never the letters a grant opens). A grant whose end passed is left out at once. `last_opened_at` (the receiver's latest opening of a letter seen only through this grant) is filled for the person and admins only. With a device token an admin gets only their own grants, as a member (everyone's grants are the web's).
          */
         get: operations["listPostGrants"];
         put?: never;
@@ -2467,7 +2473,7 @@ export interface paths {
         put?: never;
         /**
          * End Post Grant
-         * @description From the web or the app: the person, the receiver ("Ik stop met helpen") or an admin ends the grant now. 404 `grant_not_found` for anybody else and for an ended grant. One audit row.
+         * @description From the web or the app: the person, the receiver ("Ik stop met helpen") or an admin ends the grant now; an admin who is neither only from a web session (401 `web_session_required` for a device token). 404 `grant_not_found` for anybody else and for an ended grant. One audit row.
          */
         post: operations["endPostGrant"];
         delete?: never;
@@ -2636,7 +2642,7 @@ export interface paths {
         put?: never;
         /**
          * Run Rule On Documents
-         * @description Queues applying the rule to the chosen letters (1 to 500) in the background, as the member who asks: a letter they may not see is skipped, as are own documents and letters still being processed. 409 `rule_inactive` when the rule is switched off, 422 `too_many_documents` over 500.
+         * @description Queues applying the rule to the chosen letters (1 to 500) in the background, as the member who asks: a letter they may not see is skipped, as are own documents and letters still being processed. 409 `rule_inactive` when the rule is switched off, 422 `too_many_documents` over 500, 429 after 30 an hour. A rule that sends letters away runs only from a web session (401 `web_session_required`).
          */
         post: operations["runRuleOnDocuments"];
         delete?: never;
@@ -17692,6 +17698,15 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };

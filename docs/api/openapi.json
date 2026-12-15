@@ -17808,6 +17808,7 @@
         ]
       },
       "post": {
+        "description": "`retention_years` only from a web session (401 `web_session_required` for a device token).",
         "operationId": "createLabel",
         "parameters": [
           {
@@ -18098,6 +18099,7 @@
         ]
       },
       "put": {
+        "description": "`retention_years` and `clear_retention_years` only from a web session (401 `web_session_required` for a device token).",
         "operationId": "updateLabel",
         "parameters": [
           {
@@ -20664,7 +20666,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/post-grants": {
       "get": {
-        "description": "\"Toegang tot je post\": the open grants the caller may see: given on their name, received, and every grant for an admin (never the letters a grant opens). A grant whose end passed is left out at once. `last_opened_at` (the receiver's latest opening of a letter seen only through this grant) is filled for the person and admins only.",
+        "description": "\"Toegang tot je post\": the open grants the caller may see: given on their name, received, and every grant for an admin (never the letters a grant opens). A grant whose end passed is left out at once. `last_opened_at` (the receiver's latest opening of a letter seen only through this grant) is filled for the person and admins only. With a device token an admin gets only their own grants, as a member (everyone's grants are the web's).",
         "operationId": "listPostGrants",
         "parameters": [
           {
@@ -21125,7 +21127,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/post-grants/{grant_id}/end": {
       "post": {
-        "description": "From the web or the app: the person, the receiver (\"Ik stop met helpen\") or an admin ends the grant now. 404 `grant_not_found` for anybody else and for an ended grant. One audit row.",
+        "description": "From the web or the app: the person, the receiver (\"Ik stop met helpen\") or an admin ends the grant now; an admin who is neither only from a web session (401 `web_session_required` for a device token). 404 `grant_not_found` for anybody else and for an ended grant. One audit row.",
         "operationId": "endPostGrant",
         "parameters": [
           {
@@ -22122,7 +22124,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/rules/{rule_id}/run-on-documents": {
       "post": {
-        "description": "Queues applying the rule to the chosen letters (1 to 500) in the background, as the member who asks: a letter they may not see is skipped, as are own documents and letters still being processed. 409 `rule_inactive` when the rule is switched off, 422 `too_many_documents` over 500.",
+        "description": "Queues applying the rule to the chosen letters (1 to 500) in the background, as the member who asks: a letter they may not see is skipped, as are own documents and letters still being processed. 409 `rule_inactive` when the rule is switched off, 422 `too_many_documents` over 500, 429 after 30 an hour. A rule that sends letters away runs only from a web session (401 `web_session_required`).",
         "operationId": "runRuleOnDocuments",
         "parameters": [
           {
@@ -22246,6 +22248,16 @@
               }
             },
             "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
           }
         },
         "security": [

@@ -645,10 +645,6 @@ msgstr "The email address or password is not correct, or two-step verification i
 msgid "Het e-mailadres of wachtwoord klopt niet."
 msgstr "The email address or password is not correct."
 
-#: apps/accounts/services.py apps/accounts/signin_limits.py apps/common/errors.py
-msgid "Te veel pogingen. Probeer het later opnieuw."
-msgstr "Too many attempts. Try again later."
-
 #: apps/accounts/services.py
 msgid "Deze sessie bestaat niet meer."
 msgstr "This session no longer exists."
@@ -669,6 +665,13 @@ msgstr "Unknown browser"
 #, python-format
 msgid "%(browser)s op %(system)s"
 msgstr "%(browser)s on %(system)s"
+
+#: apps/accounts/signin_limits.py
+#, python-format
+msgid "Te veel pogingen. Probeer het over %(minutes)d minuut opnieuw."
+msgid_plural "Te veel pogingen. Probeer het over %(minutes)d minuten opnieuw."
+msgstr[0] "Too many attempts. Try again in %(minutes)d minute."
+msgstr[1] "Too many attempts. Try again in %(minutes)d minutes."
 
 #: apps/audit/api.py
 msgid "Deze gebeurtenis kennen we niet."
@@ -1374,7 +1377,7 @@ msgstr "Connect the backup disk. Do you use a remote backup? Then make sure you 
 
 #: apps/backup/sheet.py
 msgid "Wacht tot je „Herstel gelukt.” ziet. Open Brievie daarna zoals je gewend bent."
-msgstr "Wait until you see “Restore succeeded.”. Then open Brievie as you are used to."
+msgstr "Wait until you see “Herstel gelukt.” (“Restore succeeded.”). Then open Brievie as you are used to."
 
 #: apps/backup/sheet.py
 msgid "Nog niet ingesteld"
@@ -1568,6 +1571,10 @@ msgstr "This request is too large."
 #: apps/common/errors.py
 msgid "Stuur de gegevens als JSON."
 msgstr "Send the data as JSON."
+
+#: apps/common/errors.py
+msgid "Te veel pogingen. Probeer het later opnieuw."
+msgstr "Too many attempts. Try again later."
 
 #: apps/common/errors.py
 msgid "Er ging iets mis."
@@ -2945,6 +2952,10 @@ msgstr "Only a webhook gets a secret from Brievie."
 msgid "Deze koppeling is gestopt. Geef eerst opnieuw akkoord."
 msgstr "This connection has stopped. Agree again first."
 
+#: apps/labels/api.py
+msgid "De bewaartermijn van een label stel je in de webinterface in."
+msgstr "You set a label's retention period in the web interface."
+
 #: apps/labels/presets.py
 msgid "Belastingdienst"
 msgstr "Belastingdienst"
@@ -3163,6 +3174,10 @@ msgstr "You can't give yourself access."
 #, python-format
 msgid "%(name)s heeft al toegang; wijzig die."
 msgstr "%(name)s already has access; change it instead."
+
+#: apps/people/post_grants.py
+msgid "Toegang van een ander stop je als beheerder in de webinterface."
+msgstr "As an administrator, you end someone else's access in the web interface."
 
 #: apps/people/services.py
 msgid "Een BSN bewaren we nooit, dus het kan niet in een naam staan. Post herkennen we aan de naam, niet aan het BSN. Laat het nummer weg."
