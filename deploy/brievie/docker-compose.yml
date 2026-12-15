@@ -1,10 +1,11 @@
 name: brievie
 
-# Brievie in one container. Paste this file into your Docker tool (Portainer, Container
-# Manager), or save it as docker-compose.yml and run: docker compose up -d
-# A value written ${NAME:-default} is read from NAME (a .env file next to this file, see
-# .env.example, or the stack's variables) and is the default after ":-" when NAME is not set.
-# Without a .env file, change the default in the line itself. Explained: docs/SELFHOST.md, section 24.
+# Brievie in one container. Paste this file into your Docker tool, or save it as
+# docker-compose.yml and run: docker compose up -d
+# Two values are variables, BRIEVIE_HOSTNAME and BRIEVIE_PORT. A value written ${NAME:-default}
+# is read from NAME (a .env file next to this file, or your Docker tool's variables); when NAME
+# is not set the default after ":-" is used. Pasted without a .env: change the default in the line.
+# Explained: docs/SELFHOST.md, section 24.
 
 services:
   brievie:

@@ -6348,8 +6348,10 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
 ## 2026-12: the compose file explains itself
 
 - **The user's compose file is in block style, with comments and two variables** (reverses the
-  one-container ruling of 2026-12-03: 21 lines, no comment, no `${...}`). Owner's wish: like
-  Immich, Paperless-ngx and Vaultwarden, what you fill in at the top, what is optional (written
+  one-container ruling of 2026-12-03: 21 lines, no comment, no `${...}`). Owner's wish; checked against Immich,
+  Paperless-ngx, Vaultwarden, Mealie and Jellyfin (short block files, optional lines marked by
+  comments or commented out; only Immich substitutes variables, and it needs a `.env` with
+  required values, which a pasted stack does not have: hence defaults here). What you fill in at the top, what is optional (written
   out, commented out) below it, and what you leave alone (revision, hardening) last. The same
   settings as before: a scratch check parses the old and the new file with the defaults filled in
   and finds equal data (the volumes as `name:` with no value, which Compose reads as `{}`).

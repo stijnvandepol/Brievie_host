@@ -978,11 +978,12 @@ An installation of 0.6.0 moves to this file in section 24a. The nine-service fil
 ```yaml
 name: brievie
 
-# Brievie in one container. Paste this file into your Docker tool (Portainer, Container
-# Manager), or save it as docker-compose.yml and run: docker compose up -d
-# A value written ${NAME:-default} is read from NAME (a .env file next to this file, see
-# .env.example, or the stack's variables) and is the default after ":-" when NAME is not set.
-# Without a .env file, change the default in the line itself. Explained: docs/SELFHOST.md, section 24.
+# Brievie in one container. Paste this file into your Docker tool, or save it as
+# docker-compose.yml and run: docker compose up -d
+# Two values are variables, BRIEVIE_HOSTNAME and BRIEVIE_PORT. A value written ${NAME:-default}
+# is read from NAME (a .env file next to this file, or your Docker tool's variables); when NAME
+# is not set the default after ":-" is used. Pasted without a .env: change the default in the line.
+# Explained: docs/SELFHOST.md, section 24.
 
 services:
   brievie:
@@ -1070,7 +1071,8 @@ the revision and the hardening of the container). Two values are variables with 
 next to the compose file (`deploy/brievie/.env.example` shows it); Portainer takes the same
 names as the stack's environment variables (**Niet getest**; a Synology's Container Manager
 takes a `.env` too, **Niet getest**). The `.env` is not attached to the release: the file works
-without it. Everything below explains its lines.
+without it. The port variable is `BRIEVIE_PORT` (the machine's side); `BRIEVIE_HTTPS_PORT` of
+section 25 is set from it, so do not put that one in the `.env`. Everything below explains its lines.
 
 ### What you change
 
@@ -1335,9 +1337,9 @@ own.
    project with another name gets new, empty volumes: a fresh install next to the old one, and
    your letters stay behind in the old volumes.
 3. Replace the file by the one of section 24, version 0.7.0, and **carry over your own values**:
-   the `ports` line and `BRIEVIE_HTTPS_PORT` exactly as they were (0.6.0's default was
-   `"443:8443"` with `"443"`; a Synology had `"8443:8443"`, **Niet getest**), the `/backup` and
-   `/scan` lines and every `environment` line you added. Paired iPhones reach the server at the
+   your port (set `BRIEVIE_PORT`, or change its default in the two lines that name it; 0.6.0's
+   default was `"443:8443"` with `"443"`, so `443`; a Synology had `8443`, **Niet getest**), the
+   `/backup` and `/scan` lines and every `environment` line you added. Paired iPhones reach the server at the
    address and port of their pairing; a changed port cuts them off until they are paired again.
    Start it: `docker compose up -d --remove-orphans` (the old `postgres` container is an orphan
    of the new file and must go).
