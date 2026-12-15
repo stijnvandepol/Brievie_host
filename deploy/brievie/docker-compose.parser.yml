@@ -80,12 +80,13 @@ services:
         max-file: "3"
 
   # ---- The parser container: reads PDFs and scans without a network ---------------------
-  # Do not change. The same image (the version above), no key, no data, no network.
+  # Do not change. The same image (the version above), no key, no data, no network. Its
+  # server makes each reader another user (hence SETUID, SETGID and KILL; section 24b).
   parser:
     image: *brievie-image
     restart: unless-stopped
     entrypoint: ["/app/deploy/brievie/parser-external"]
-    user: "10006:10012"
+    user: "0:10012"
     network_mode: none
     volumes:
       - parser-io:/parser-io
@@ -94,6 +95,10 @@ services:
       - /tmp:mode=1777,size=512m
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - KILL
     security_opt:
       - no-new-privileges:true
     healthcheck:
@@ -116,9 +121,9 @@ volumes:
   caddy-data:
   caddy-authority:
   update-backup:
-  # Only the parser's socket, in memory (1 MiB), owned by the parser and its group.
+  # Only the parser's socket, in memory (1 MiB); its server owns it, group parse reads.
   parser-io:
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: "size=1m,nr_inodes=64,uid=10006,gid=10012,mode=0750"
+      o: "size=1m,nr_inodes=64,uid=0,gid=10012,mode=0750"

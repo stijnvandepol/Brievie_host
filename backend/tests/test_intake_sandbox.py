@@ -21,6 +21,7 @@ from apps import parser
 from apps.intake import parsers, sandbox
 from apps.intake.ocr import TesseractOcr
 from apps.intake.sandbox import IsolationError, ParserUnavailableError
+from apps.parser import client
 from tests import parser_support
 from tests.intake_fixtures import make_encrypted_pdf, make_jpeg, make_pdf
 
@@ -33,6 +34,13 @@ SECRET_NAMES = (
     "DATABASE_BACKUP_URL",
     "BRIEVIE_APP_PASSWORD",
 )
+
+
+@pytest.fixture(autouse=True)
+def _server_is_this_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real parser server here runs as this test's own uid, not uid parser: the client
+    expects that uid of its peer (`SO_PEERCRED`), as it expects uid parser in the image."""
+    monkeypatch.setattr(client, "BUILTIN_UID", os.getuid())
 
 
 @pytest.fixture(scope="module")

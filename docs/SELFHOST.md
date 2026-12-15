@@ -1554,12 +1554,15 @@ On such a machine, use the **file with the parser container** instead of the sta
 as `brievie-compose-parser.yml` (and `brievie-compose-parser.digest.yml`, the same with the image
 pinned by digest). It is the standard file of section 24 with one more service:
 
-- `parser`: the **same image** with another start command (`parser-external`), as uid 10006 with
-  group `parse` (10012), `network_mode: none` (no network at all), a read-only root, every
-  capability dropped, `no-new-privileges`, no environment and no secret. It gets none of
-  Brievie's volumes: no documents, no keys, no database.
+- `parser`: the **same image** with another start command (`parser-external`),
+  `network_mode: none` (no network at all), a read-only root, `no-new-privileges`, no
+  environment and no secret. It gets none of Brievie's volumes: no documents, no keys, no
+  database. Its server runs as root of that container with group `parse` (10012) and only the
+  capabilities `SETUID`, `SETGID` and `KILL`: it makes every reader of a letter another user
+  (uid 10006), who can then not touch the socket, the state or the server. Do not change
+  `user`, `cap_drop` or `cap_add`: in another shape it reads nothing.
 - one volume, `parser-io`: a tmpfs of 1 MiB (in memory) that holds only the parser's socket and
-  its state. The `brievie` container mounts it read-only and asks the parser over that socket,
+  its state, owned by the server; the readers cannot even look inside. The `brievie` container mounts it read-only and asks the parser over that socket,
   the same requests and limits as the built-in parser (one letter at a time, a time limit per
   letter, a size limit on every answer).
 
@@ -1567,8 +1570,10 @@ Brievie finds the parser container by itself: when its built-in parser works it 
 when it does not and the parser container says it is ready, it uses the parser container;
 otherwise reading is unavailable, as before. There is nothing to set. The page Van buiten
 bereikbaar says "Brieven worden gelezen in de aparte parsercontainer, die geen netwerk heeft."
-The parser container refuses to read (and says so in its log) when it runs as another user, or
-when it has a network and the kernel has no filter: remove `network_mode: none` and nothing is
+Brievie only sends a letter to that socket when the process at the other end is the parser
+container's server (the kernel says which user it runs as). The parser container refuses to read
+(and says so in its log) when it runs as another user or with other capabilities, or when it
+has a network and the kernel has no filter: remove `network_mode: none` and nothing is
 read, rather than read with a network.
 
 What to do on a Synology (DSM 7, Container Manager):

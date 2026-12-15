@@ -37,12 +37,13 @@ MOUNT = (
 )
 SERVICE = f"""
   # ---- The parser container: reads PDFs and scans without a network ---------------------
-  # Do not change. The same image (the version above), no key, no data, no network.
+  # Do not change. The same image (the version above), no key, no data, no network. Its
+  # server makes each reader another user (hence SETUID, SETGID and KILL; section 24b).
   parser:
     image: *brievie-image
     restart: unless-stopped
     entrypoint: ["/app/deploy/brievie/parser-external"]
-    user: "{ids.PARSER}:{ids.PARSE_GID}"
+    user: "0:{ids.PARSE_GID}"
     network_mode: none
     volumes:
       - parser-io:{parser.EXTERNAL}
@@ -51,6 +52,10 @@ SERVICE = f"""
       - /tmp:mode=1777,size=512m
     cap_drop:
       - ALL
+    cap_add:
+      - SETUID
+      - SETGID
+      - KILL
     security_opt:
       - no-new-privileges:true
     healthcheck:
@@ -65,12 +70,12 @@ SERVICE = f"""
         max-size: "10m"
         max-file: "3"
 """
-VOLUME = f"""  # Only the parser's socket, in memory (1 MiB), owned by the parser and its group.
+VOLUME = f"""  # Only the parser's socket, in memory (1 MiB); its server owns it, group parse reads.
   parser-io:
     driver_opts:
       type: tmpfs
       device: tmpfs
-      o: "size=1m,nr_inodes=64,uid={ids.PARSER},gid={ids.PARSE_GID},mode=0750"
+      o: "size=1m,nr_inodes=64,uid=0,gid={ids.PARSE_GID},mode=0750"
 """
 
 
@@ -104,7 +109,7 @@ def test_two_services_and_the_parser_has_no_network() -> None:
     assert re.findall(r"^  ([\w-]+):$", services, re.M) == ["brievie", "parser"]
     block = services.split("\n  parser:\n", 1)[1]
     assert "    network_mode: none\n" in block
-    for word in ("ports", "environment", "cap_add", "privileged", "networks", "depends_on"):
+    for word in ("ports", "environment", "privileged", "networks", "depends_on", "CHOWN"):
         assert word not in block, word
     # Only the socket's volume: no document, key, database or back-up of Brievie's.
     assert re.findall(r"^      - (.+)$", block.split("    volumes:\n", 1)[1], re.M)[0] == (
@@ -113,11 +118,18 @@ def test_two_services_and_the_parser_has_no_network() -> None:
     assert block.count(":/") == 1  # the volume, nothing else
 
 
-def test_the_parser_runs_as_its_uid_without_root_or_capabilities() -> None:
+def test_the_parser_server_is_root_with_three_capabilities_and_no_more() -> None:
+    """Threat model (design S 4): the server must make each child another user, so it is
+    root of the container with SETUID, SETGID and KILL only (`external.CAPABILITIES`)."""
+    from apps.parser import external
+
     block = CODE.split("\n  parser:\n", 1)[1].split("\nvolumes:\n", 1)[0]
-    assert f'    user: "{ids.PARSER}:{ids.PARSE_GID}"\n' in block
+    assert f'    user: "0:{ids.PARSE_GID}"\n' in block
     assert "    read_only: true\n" in block
     assert "    cap_drop:\n      - ALL\n" in block
+    assert "    cap_add:\n      - SETUID\n      - SETGID\n      - KILL\n" in block
+    assert external.CAPABILITIES == (1 << 5) | (1 << 6) | (1 << 7)
+    assert external.CHILD_IDS == (ids.PARSER, ids.PARSER)
     assert "      - no-new-privileges:true\n" in block
     assert '    entrypoint: ["/app/deploy/brievie/parser-external"]\n' in block
     assert ids.PROCESSES["api"].groups.count(ids.PARSE_GID) == 1

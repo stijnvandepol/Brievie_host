@@ -38,7 +38,7 @@ import time
 from collections.abc import Callable
 from dataclasses import dataclass
 from pathlib import Path
-from typing import BinaryIO, Literal
+from typing import BinaryIO, Literal, Protocol
 
 from apps import parser
 from apps.common import hardening, nosocket
@@ -75,6 +75,44 @@ RETRY_WAIT = 60.0
 _GONE = select.POLLHUP | select.POLLERR | select.POLLNVAL
 
 Deny = Callable[[nosocket.Mode], None]
+# The uid and gid a child takes before it reads a byte (the parser container, design
+# 2026-12-15): not the server's, so a child taken over by a file cannot replace the socket in
+# the server's directory, signal the server or read its state. None in the image's own service,
+# whose children cannot make a socket at all (`deny("all")`).
+ChildIds = tuple[int, int] | None
+
+
+class DropError(Exception):
+    """A child could not take its own uid and gid; it reads nothing."""
+
+
+class _Ids(Protocol):
+    """The calls `drop_to` makes; Linux has them, macOS does not (tests pass fakes)."""
+
+    def setgroups(self, groups: list[int], /) -> None: ...
+    def setresgid(self, rgid: int, egid: int, sgid: int, /) -> None: ...
+    def setresuid(self, ruid: int, euid: int, suid: int, /) -> None: ...
+    def getresuid(self) -> tuple[int, int, int]: ...
+    def getresgid(self) -> tuple[int, int, int]: ...
+
+
+def drop_to(uid: int, gid: int, *, system: _Ids | None = None) -> None:
+    """No supplementary group, then the gid, then the uid (real, effective and saved, so
+    there is no way back), then read back. From root to another uid the kernel clears every
+    capability. Raises `DropError` when anything differs or the system cannot do it."""
+    if uid == 0 or gid == 0:
+        raise DropError("a child never runs as root")
+    calls: object = os if system is None else system
+    try:
+        getattr(calls, "setgroups")([])  # noqa: B009 (absent on macOS)
+        getattr(calls, "setresgid")(gid, gid, gid)  # noqa: B009
+        getattr(calls, "setresuid")(uid, uid, uid)  # noqa: B009
+        held_uid = getattr(calls, "getresuid")()  # noqa: B009
+        held_gid = getattr(calls, "getresgid")()  # noqa: B009
+    except (OSError, AttributeError) as error:
+        raise DropError(type(error).__name__) from None
+    if held_uid != (uid, uid, uid) or held_gid != (gid, gid, gid):
+        raise DropError("the ids did not hold")
 
 
 @dataclass(frozen=True)
@@ -160,11 +198,18 @@ def _receive(connection: socket.socket, count: int, deadline: float) -> bytes | 
 
 
 def _child(
-    connection: socket.socket, answer: BinaryIO, request: Request, deny: Deny, run: Launch
+    connection: socket.socket,
+    answer: BinaryIO,
+    request: Request,
+    deny: Deny,
+    run: Launch,
+    child_ids: ChildIds = None,
 ) -> None:  # pragma: no cover (runs in the forked child; measured by its answers)
     """The forked child: never returns."""
     try:
         os.setpgid(0, 0)
+        if child_ids is not None:
+            drop_to(*child_ids)
         deny("all")
         body = tempfile.TemporaryFile()  # noqa: SIM115 (becomes stdin; the exec keeps it)
         deadline = time.monotonic() + request.timeout
@@ -230,7 +275,13 @@ def _finish(job: _Job, status: int) -> None:
         job.connection.close()
 
 
-def _take(connection: socket.socket, jobs: dict[int, _Job], deny: Deny, run: Launch) -> None:
+def _take(
+    connection: socket.socket,
+    jobs: dict[int, _Job],
+    deny: Deny,
+    run: Launch,
+    child_ids: ChildIds = None,
+) -> None:
     """A new caller: read and check its header, fork its child."""
     raw_length = _receive(connection, _LENGTH.size, time.monotonic() + HEADER_WAIT)
     request = None
@@ -253,7 +304,7 @@ def _take(connection: socket.socket, jobs: dict[int, _Job], deny: Deny, run: Lau
     sys.stderr.flush()
     pid = os.fork()
     if pid == 0:  # pragma: no cover (the child execs or exits)
-        _child(connection, answer, request, deny, run)
+        _child(connection, answer, request, deny, run, child_ids)
     # Also here: the group exists before the parent may kill it.
     with contextlib.suppress(OSError):
         os.setpgid(pid, pid)
@@ -363,6 +414,7 @@ def serve(
     ready: Callable[[], None] = lambda: None,
     stop: Callable[[], bool] = lambda: False,
     beat: Callable[[], None] | None = None,
+    child_ids: ChildIds = None,
 ) -> None:
     """Serves until `stop()` says so (never, in the service). The process is made
     undumpable first; `deny("unix_only")` comes before the bind; it raises `NoSocketError`
@@ -417,7 +469,7 @@ def serve(
                 if descriptor == listener.fileno():
                     with contextlib.suppress(OSError):
                         connection, _ = listener.accept()
-                        _take(connection, jobs, deny, run)
+                        _take(connection, jobs, deny, run, child_ids)
                 elif event & _GONE and descriptor in watched:
                     # The caller hung up: nobody waits for this answer any more.
                     pid = watched[descriptor]
@@ -465,13 +517,15 @@ def run(
     temporary: Path = Path(parser.TEMPORARY),
     retry: Callable[[], None] = lambda: time.sleep(RETRY_WAIT),
     isolated: Callable[[], bool] = lambda: False,
+    child_ids: ChildIds = None,
 ) -> int:
     """The service: tries the filter, then serves or, refused, says so and waits.
 
     `isolated` is the parser container's (`apps.parser.external`, design 2026-12-15): it
     says whether this process has no network at all (only `lo`). Then a kernel without the
     filter is no reason to refuse: the server serves without it and says `ready`. The image's
-    own service never passes it, so O3 holds there unchanged.
+    own service never passes it, so O3 holds there unchanged. `child_ids` (the parser
+    container's too) is the uid and gid every child takes before it reads (`drop_to`).
 
     Waiting instead of exiting keeps s6 from starting it again every second; the socket does
     not exist, so every caller gets `ParserUnavailableError`. A socket that cannot be bound
@@ -508,7 +562,12 @@ def run(
                 file=sys.stderr,
             )
     try:
-        serve(socket_path, deny=deny, ready=lambda: write_state(state, state_path))
+        serve(
+            socket_path,
+            deny=deny,
+            ready=lambda: write_state(state, state_path),
+            child_ids=child_ids,
+        )
     except ListenError as error:
         unavailable()
         print(

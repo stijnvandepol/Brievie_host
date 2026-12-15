@@ -211,8 +211,9 @@ def _run(
         answer_limit = OCR_ANSWER_BYTES if operation == "ocr" else limit
         # The built-in parser, or the parser container where only that one serves
         # (`client.choose`, design 2026-12-15).
+        path, peer = client.target()
         return client.ask(
-            header, data, timeout=timeout, answer_limit=answer_limit, path=client.socket_path()
+            header, data, timeout=timeout, answer_limit=answer_limit, path=path, peer=peer
         )
     return execute(command, data, timeout=timeout, answer_limit=limit)
 

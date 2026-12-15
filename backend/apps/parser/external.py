@@ -3,16 +3,25 @@
 filters (a Synology on DSM 7).
 
 It runs `apps.parser.server.run` on the socket in the shared tmpfs volume (`parser.EXTERNAL`),
-under the compose file's `user: "10006:10012"`, `network_mode: none`, `read_only`, `cap_drop:
-ALL` and `no-new-privileges`; it gets no secret, no environment of its own and no Brievie
-volume. It fails closed on its own isolation: it serves only as uid `parser`, and without the
-socket filter only when the container has no network interface but `lo`. Anything else is
-said in one line, the state says `unavailable` and it waits.
+under the compose file's `user: "0:10012"`, `network_mode: none`, `read_only`, `cap_drop: ALL`
+with only `SETUID`, `SETGID` and `KILL` back, and `no-new-privileges`; it gets no secret, no
+environment of its own and no Brievie volume.
 
-The server is PID 1 here (no init): the kernel drops `SIGKILL` and `SIGSTOP` from inside the
-container to it, so a child taken over by a file (the same uid) cannot kill it and take over
-its socket; `SIGTERM` (`docker stop`) ends it through `serve`'s `finally`, which kills every
-child. Not a Django app: nothing here imports Django or reads a setting. Logs hold codes only.
+Threat model (design 2026-12-15, S 4): without the seccomp filter a child taken over by a file
+can make unix sockets. So the server and its children are different users: the server is root
+of this container (it owns the socket's directory, which the volume makes `root:parse 0750`);
+every child drops to uid and gid `parser` (`server.drop_to`, which leaves it no capability)
+before it reads a byte. A child can then not write that directory (no socket or link of its
+own at the socket's name, no state), not signal the server and not read its memory. The
+brievie container connects only to a peer of uid 0 (`client.EXTERNAL_UID`, `SO_PEERCRED`).
+
+It fails closed: it serves only as root with exactly those three capabilities, and without
+the socket filter only when the container has no network interface but `lo`. Anything else is
+said in one line, the state says `unavailable` (or nothing is written) and it waits.
+
+The server is PID 1 here (no init); `SIGTERM` (`docker stop`) ends it through `serve`'s
+`finally`, which kills every child. Not a Django app: nothing here imports Django or reads a
+setting. Logs hold codes only.
 """
 
 import os
@@ -31,6 +40,15 @@ NETWORK = Path("/sys/class/net")
 LOOPBACK = "lo"
 TEMPORARY = Path("/tmp")  # noqa: S108 (the container's own tmpfs, see the compose file)
 HEALTH = "--health"
+STATUS = Path("/proc/self/status")
+# The capabilities the server needs, by kernel number: to make each child another user, and
+# to end a child of that other user. Nothing else (no CHOWN, no DAC_OVERRIDE).
+CAP_KILL = 5
+CAP_SETGID = 6
+CAP_SETUID = 7
+CAPABILITIES = (1 << CAP_KILL) | (1 << CAP_SETGID) | (1 << CAP_SETUID)
+# What every child becomes.
+CHILD_IDS = (ids.PARSER, ids.PARSER)
 
 
 def isolated(names: Iterable[str] | None) -> bool:
@@ -49,16 +67,32 @@ def interfaces(root: Path = NETWORK) -> list[str] | None:
         return None
 
 
-def refusal(uid: int) -> str:
-    """Why this process may not serve at all, or "" (it runs as the parser's uid)."""
-    if uid != ids.PARSER:
-        return f'runs only as uid {ids.PARSER} (user: "{ids.PARSER}:{ids.PARSE_GID}")'
+def effective_capabilities(status: Path = STATUS) -> int | None:
+    """`CapEff` of this process, or None when it cannot be read."""
+    try:
+        for line in status.read_text().splitlines():
+            name, _, value = line.partition(":")
+            if name == "CapEff":
+                return int(value.strip(), 16)
+    except (OSError, ValueError):
+        return None
+    return None
+
+
+def refusal(uid: int, gid: int, capabilities: int | None) -> str:
+    """Why this process may not serve at all, or "": root of the container, group `parse`
+    (the socket's and the state's group), and exactly SETUID, SETGID and KILL."""
+    shape = f'user: "0:{ids.PARSE_GID}", cap_drop ALL, cap_add SETUID, SETGID and KILL'
+    if uid != 0 or gid != ids.PARSE_GID:
+        return f"runs only as {shape}"
+    if capabilities != CAPABILITIES:
+        return f"runs only with {shape}"
     return ""
 
 
-def health(read: Callable[[str], str] = client.state) -> int:
+def health(read: Callable[[], str] = client.external_state) -> int:
     """The container's health check: 0 while the server says `ready` (and said it lately)."""
-    return 0 if read(parser.EXTERNAL_STATE) == parser.READY else 1
+    return 0 if read() == parser.READY else 1
 
 
 def _stop(signum: int, frame: FrameType | None) -> None:
@@ -73,6 +107,8 @@ def main(
     argv: Sequence[str],
     *,
     uid: Callable[[], int] = os.getuid,
+    gid: Callable[[], int] = os.getgid,
+    capabilities: Callable[[], int | None] = effective_capabilities,
     run: Callable[..., int] = server.run,
     wait: Callable[[], None] = signal.pause,
     available: Callable[[], bool] = nosocket.available,
@@ -85,9 +121,9 @@ def main(
         print(f"usage: parser-external [{HEALTH}]", file=sys.stderr)
         return 2
     on_term()
-    reason = refusal(uid())
+    reason = refusal(uid(), gid(), capabilities())
     if reason:
-        # Nothing is written: a state of another uid is read by nobody (`client.state`).
+        # Nothing is written: a state of another owner is read by nobody (`client.state`).
         print(f"brievie parser: {reason}; not serving", file=sys.stderr)
         while True:
             wait()
@@ -110,4 +146,5 @@ def main(
         wait=wait,
         temporary=TEMPORARY,
         isolated=without_network,
+        child_ids=CHILD_IDS,
     )

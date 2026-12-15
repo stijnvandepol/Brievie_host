@@ -407,5 +407,13 @@ def test_the_parser_job_reads_through_the_parser_container_on_a_kernel_without_f
         "the container has a network",
         "Seccomp_filters",
         ".github/scripts/one-check.sh healthy",
+        # Threat model (design S 4): the server root with three capabilities, every child
+        # uid parser, and uid parser kept out of the socket's directory.
+        "= 0:10012",
+        "^CapEff:\\s+0+e0$",
+        "'0:10012 750'",
+        "docker exec -u 10006:10006",
+        "--cap-add SETUID --cap-add SETGID --cap-add KILL",
+        "SETUID, SETGID and KILL",
     ):
         assert needle in block, needle

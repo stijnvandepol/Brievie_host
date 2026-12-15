@@ -1505,16 +1505,18 @@ jobs:
             < "$RUNNER_TEMP/status.py" | tee "$RUNNER_TEMP/status.txt"
           grep -qxF "codes ['reading_external']" "$RUNNER_TEMP/status.txt"
           grep -qxF "unavailable False" "$RUNNER_TEMP/status.txt"
-      - name: The parser container has no network, no capability, no key and only its socket
+      - name: The parser container has no network, three capabilities, no key and only its socket
         run: |
           set -euo pipefail
           parser=$($COMPOSE ps -q parser)
           brievie=$($COMPOSE ps -q brievie)
           test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$parser")" = none
           test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$parser")" = true
-          test "$(docker inspect --format '{{.Config.User}}' "$parser")" = 10006:10012
+          test "$(docker inspect --format '{{.Config.User}}' "$parser")" = 0:10012
           test "$(docker inspect --format '{{json .HostConfig.CapDrop}}' "$parser")" = '["ALL"]'
-          test "$(docker inspect --format '{{json .HostConfig.CapAdd}}' "$parser")" = null
+          docker inspect --format '{{json .HostConfig.CapAdd}}' "$parser" | tee "$RUNNER_TEMP/cap-add.txt"
+          for cap in SETUID SETGID KILL; do grep -qF "$cap" "$RUNNER_TEMP/cap-add.txt"; done
+          test "$(docker inspect --format '{{len .HostConfig.CapAdd}}' "$parser")" = 3
           test "$(docker inspect --format '{{range .Mounts}}{{.Destination}} {{.RW}};{{end}}' "$parser")" = '/parser-io true;'
           # The brievie container mounts the socket's volume read-only.
           docker inspect --format '{{range .Mounts}}{{.Destination}} {{.RW}};{{end}}' "$brievie" | grep -qF '/parser-io false;'
@@ -1525,18 +1527,30 @@ jobs:
           test "$(docker exec "$parser" ls /sys/class/net)" = lo
           docker exec "$parser" cat /proc/1/status > "$RUNNER_TEMP/parser-status.txt"
           grep -E '^(Uid|Gid|Groups|CapEff|CapPrm|CapBnd|NoNewPrivs|Seccomp):' "$RUNNER_TEMP/parser-status.txt"
-          grep -qE '^Uid:\s+10006\s+10006\s+10006\s+10006$' "$RUNNER_TEMP/parser-status.txt"
-          grep -qE '^CapEff:\s+0+$' "$RUNNER_TEMP/parser-status.txt"
-          grep -qE '^CapBnd:\s+0+$' "$RUNNER_TEMP/parser-status.txt"
+          # The server: root of this container with SETUID, SETGID and KILL only (0xe0).
+          grep -qE '^Uid:\s+0\s+0\s+0\s+0$' "$RUNNER_TEMP/parser-status.txt"
+          grep -qE '^Gid:\s+10012\s+10012\s+10012\s+10012$' "$RUNNER_TEMP/parser-status.txt"
+          grep -qE '^CapEff:\s+0+e0$' "$RUNNER_TEMP/parser-status.txt"
+          grep -qE '^CapBnd:\s+0+e0$' "$RUNNER_TEMP/parser-status.txt"
           grep -qE '^NoNewPrivs:\s+1$' "$RUNNER_TEMP/parser-status.txt"
+          # Threat model (design S 4): the directory of the socket is the server's; uid
+          # parser (every child) can neither list nor write it, so no socket of its own there.
+          test "$(docker exec "$parser" stat -c '%u:%g %a' /parser-io)" = '0:10012 750'
+          test "$(docker exec "$parser" stat -c '%u:%g %a' /parser-io/parser.sock)" = '0:10012 660'
+          test "$(docker exec "$parser" stat -c '%u:%g %a' /parser-io/state)" = '0:10012 640'
+          if docker exec -u 10006:10006 "$parser" sh -c 'ls /parser-io || touch /parser-io/x'; then
+            echo "uid parser reaches the socket's directory." >&2
+            exit 1
+          fi
           test "$(docker exec "$parser" cat /proc/1/cmdline | tr '\0' ' ')" = '/opt/venv/bin/python -I /app/deploy/brievie/parser-external '
           $COMPOSE logs --no-color parser 2>&1 | grep -F 'brievie parser: no socket filter on this kernel; serving without a network'
       - name: The same image with a network refuses to serve, and with the filter it serves under it
         run: |
           set -euo pipefail
           start() {
-            docker run -d --name "$1" --user 10006:10012 --read-only --tmpfs /tmp:mode=1777 \
-              --cap-drop ALL --security-opt no-new-privileges:true \
+            docker run -d --name "$1" --user 0:10012 --read-only --tmpfs /tmp:mode=1777 \
+              --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL \
+              --security-opt no-new-privileges:true \
               --mount "type=volume,src=$1,dst=/parser-io" \
               --entrypoint /app/deploy/brievie/parser-external "${@:2}" brievie/brievie:ci
           }
@@ -1555,6 +1569,16 @@ jobs:
           start one-parser-filter --network none
           wait_state one-parser-filter ready
           docker exec one-parser-filter cat /proc/1/status | grep -E '^Seccomp_filters:\s+([2-9]|[1-9][0-9]+)$'
+          # Every capability (no cap_drop): it says why and serves nothing.
+          docker run -d --name one-parser-root --user 0:10012 --read-only --network none \
+            --mount "type=volume,src=one-parser-root,dst=/parser-io" \
+            --entrypoint /app/deploy/brievie/parser-external brievie/brievie:ci
+          for _ in $(seq 1 15); do
+            docker logs one-parser-root 2>&1 | grep -qF 'not serving' && break
+            sleep 2
+          done
+          docker logs one-parser-root 2>&1 | grep -F 'SETUID, SETGID and KILL'
+          docker exec one-parser-root sh -c 'test ! -e /parser-io/parser.sock'
       - name: Container state on failure
         if: failure()
         run: |
@@ -1564,8 +1588,8 @@ jobs:
       - name: Stop
         if: always()
         run: |
-          docker rm --force one-parser-net one-parser-filter || true
-          docker volume rm one-parser-net one-parser-filter || true
+          docker rm --force one-parser-net one-parser-filter one-parser-root || true
+          docker volume rm one-parser-net one-parser-filter one-parser-root || true
           $COMPOSE down --volumes || true
 
   # One container S 8.2, 8.3, 13.1 (plan Task 9): a 0.6.0 install moves to the one-container

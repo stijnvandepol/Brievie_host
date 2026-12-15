@@ -31,6 +31,34 @@ CONNECT_WAIT = 5.0
 # Starting the child (a fresh interpreter) and sending the answer, beyond its own time.
 SLACK = 10.0
 _LENGTH = struct.Struct(">I")
+# Who must hold the other end of the socket, and own the state file (`SO_PEERCRED`, read
+# after `connect` and before a byte is sent): the image's own parser server runs as uid
+# `parser`; the parser container's server as root of that container (with SETUID, SETGID and
+# KILL only), its children as uid `parser` (design 2026-12-15, threat model). A child can
+# therefore never pass for the server there, and a name that leads anywhere else (a link to
+# PostgreSQL's or the api's socket, swapped in after `lstat`) is refused.
+BUILTIN_UID = ids.PARSER
+EXTERNAL_UID = 0
+_CREDENTIALS = struct.Struct("3i")
+
+
+def peer_uid(connection: socket.socket) -> int | None:
+    """The uid of the process that holds the other end (Linux `SO_PEERCRED`); None where
+    the kernel cannot say."""
+    option = getattr(socket, "SO_PEERCRED", None)
+    if option is None:
+        return None
+    try:
+        raw = connection.getsockopt(socket.SOL_SOCKET, option, _CREDENTIALS.size)
+    except OSError:
+        return None
+    _pid, uid, _gid = _CREDENTIALS.unpack(raw)
+    return int(uid)
+
+
+def peer_is(expected: int, found: int | None) -> bool:
+    """Pure: the peer may be sent a letter only when the kernel named exactly this uid."""
+    return found is not None and found == expected
 
 
 def _receive(connection: socket.socket, count: int, deadline: float) -> bytes:
@@ -65,8 +93,11 @@ def ask(
     timeout: float,
     answer_limit: int,
     path: str | None = None,
+    peer: int | None = None,
 ) -> dict[str, object]:
-    """One request to the parser at `path` (default `apps.parser.SOCKET`)."""
+    """One request to the parser at `path` (default `apps.parser.SOCKET`), whose server must
+    run as uid `peer` (default `BUILTIN_UID`); anything else is `ParserUnavailableError`
+    before the header is sent."""
     request = _header_bytes(header, data)
     target = path or parser.SOCKET
     # The parser owns the directory of its socket (and in the parser container a child
@@ -82,6 +113,8 @@ def ask(
         try:
             connection.settimeout(CONNECT_WAIT)
             connection.connect(target)
+            if not peer_is(BUILTIN_UID if peer is None else peer, peer_uid(connection)):
+                raise ParserUnavailableError
             connection.sendall(request)
             taken = _receive(connection, 1, time.monotonic() + QUEUE_WAIT)
         except OSError:
@@ -165,16 +198,22 @@ def choose(builtin: str, external: str) -> Where:
 
 
 def external_state() -> str:
-    """The parser container's word (`state` of `parser.EXTERNAL_STATE`)."""
-    return state(parser.EXTERNAL_STATE)
+    """The parser container's word (`state` of `parser.EXTERNAL_STATE`, written by its
+    server, root of that container)."""
+    return state(parser.EXTERNAL_STATE, owner=EXTERNAL_UID)
 
 
 def where() -> Where:
     return choose(state(), external_state())
 
 
-def socket_path() -> str:
-    """The socket to ask: the parser container's only when `choose` says so."""
+def target() -> tuple[str, int]:
+    """The socket to ask and the uid its server must run as: the parser container's only
+    when `choose` says so."""
     if where() == "external":
-        return parser.EXTERNAL_SOCKET
-    return parser.SOCKET
+        return parser.EXTERNAL_SOCKET, EXTERNAL_UID
+    return parser.SOCKET, BUILTIN_UID
+
+
+def socket_path() -> str:
+    return target()[0]
