@@ -322,9 +322,73 @@ def test_the_capabilities_are_read_from_proc(tmp_path: Path) -> None:
 
 
 def test_the_health_check_is_the_external_state() -> None:
-    assert external.health(lambda: parser.READY) == 0
-    assert external.health(lambda: parser.UNAVAILABLE) == 1
-    assert external.health(lambda: "") == 1
+    assert external.health(lambda: parser.READY, lambda: True) == 0
+    assert external.health(lambda: parser.UNAVAILABLE, lambda: True) == 1
+    assert external.health(lambda: "", lambda: True) == 1
+
+
+def test_the_health_check_fails_while_tmp_has_no_room() -> None:
+    """Security review of 0.9.0, K1: a full /tmp fails every reading, so the container
+    says so instead of staying healthy."""
+    assert external.health(lambda: parser.READY, lambda: False) == 1
+
+
+def _statvfs(*, free: int, names: int, files: int = 1000) -> os.statvfs_result:
+    # f_bsize, f_frsize, f_blocks, f_bfree, f_bavail, f_files, f_ffree, f_favail, f_flag,
+    # f_namemax
+    return os.statvfs_result((4096, 1, free, free, free, files, names, names, 0, 255))
+
+
+def test_room_is_bytes_and_names_and_no_answer_is_no_room(tmp_path: Path) -> None:
+    def stat(free: int, names: int, files: int = 1000) -> bool:
+        return external.room(
+            tmp_path, stat=lambda _p: _statvfs(free=free, names=names, files=files)
+        )
+
+    assert stat(external.ROOM_BYTES, external.ROOM_NAMES)
+    assert not stat(external.ROOM_BYTES - 1, external.ROOM_NAMES)
+    assert not stat(external.ROOM_BYTES, external.ROOM_NAMES - 1)
+    # A file system that counts no names at all is not short of them.
+    assert stat(external.ROOM_BYTES, 0, files=0)
+
+    def broken(_path: str) -> os.statvfs_result:
+        raise OSError("gone")
+
+    assert not external.room(tmp_path, stat=broken)
+    assert external.room(tmp_path)  # a real directory with room
+
+
+def test_the_temporary_directory_is_closed_to_every_child(tmp_path: Path) -> None:
+    """K1: the compose file mounts /tmp `1777`; the server, its owner, makes it its own."""
+    folder = tmp_path / "tmp"
+    folder.mkdir()
+    folder.chmod(0o1777)
+    assert external.close_temporary(folder) == ""
+    assert folder.stat().st_mode & 0o7777 == 0o700
+    link = tmp_path / "link"
+    link.symlink_to(folder)
+    assert "could not be closed" in external.close_temporary(link)
+    assert "could not be closed" in external.close_temporary(tmp_path / "missing")
+
+
+def test_main_does_not_serve_when_tmp_cannot_be_closed(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    def run(*args: object, **options: object) -> int:
+        raise AssertionError("never served with an open /tmp")
+
+    with pytest.raises(StopError):
+        external.main(
+            [],
+            uid=lambda: 0,
+            gid=lambda: ids.PARSE_GID,
+            capabilities=lambda: external.CAPABILITIES,
+            run=run,
+            wait=_waits,
+            on_term=lambda: None,
+            close=lambda: "the temporary directory could not be closed",
+        )
+    assert "could not be closed; not serving" in capsys.readouterr().err
 
 
 # --- every child another user ----------------------------------------------------------------
@@ -414,6 +478,7 @@ def test_main_runs_the_server_on_the_shared_volume(capsys: pytest.CaptureFixture
         available=lambda: False,
         network=lambda: ["eth0", "lo"],
         on_term=lambda: None,
+        close=lambda: "",
     )
 
     assert code == 0
@@ -446,6 +511,7 @@ def test_main_with_only_the_loopback_device_is_isolated() -> None:
         available=lambda: False,
         network=lambda: ["lo"],
         on_term=lambda: None,
+        close=lambda: "",
     )
     assert seen == [True]
 

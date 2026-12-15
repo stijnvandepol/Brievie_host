@@ -1542,6 +1542,13 @@ jobs:
             echo "uid parser reaches the socket's directory." >&2
             exit 1
           fi
+          # Security review of 0.9.0, K1: the server closed /tmp (mounted 1777) to every child,
+          # which reads and answers through files the server made; the PDF and OCR above prove it.
+          test "$(docker exec "$parser" stat -c '%u:%g %a' /tmp)" = '0:0 700'
+          if docker exec -u 10006:10006 "$parser" sh -c 'touch /tmp/x || ls /tmp'; then
+            echo "uid parser can write the parser container's /tmp." >&2
+            exit 1
+          fi
           test "$(docker exec "$parser" cat /proc/1/cmdline | tr '\0' ' ')" = '/opt/venv/bin/python -I /app/deploy/brievie/parser-external '
           $COMPOSE logs --no-color parser 2>&1 | grep -F 'brievie parser: no socket filter on this kernel; serving without a network'
       - name: The same image with a network refuses to serve, and with the filter it serves under it

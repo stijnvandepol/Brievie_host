@@ -413,6 +413,9 @@ def test_the_parser_job_reads_through_the_parser_container_on_a_kernel_without_f
         "^CapEff:\\s+0+e0$",
         "'0:10012 750'",
         "docker exec -u 10006:10006",
+        # K1 (review of 0.9.0): /tmp closed to every child.
+        "stat -c '%u:%g %a' /tmp)\" = '0:0 700'",
+        "touch /tmp/x",
         "--cap-add SETUID --cap-add SETGID --cap-add KILL",
         "SETUID, SETGID and KILL",
     ):
