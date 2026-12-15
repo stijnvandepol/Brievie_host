@@ -94,6 +94,12 @@ class AuditCode(models.TextChoices):
     # Every open grant pauses when a back-up is restored (B13); written afterwards by the
     # bookkeeping job, as the system (the restore step itself runs before any service).
     POST_GRANT_SUSPENDED = "post_grant_suspended", _("Toegang tot post gepauzeerd")
+    # Koppelingen (export-integration spec S 7, S 14): the integration by its id only (its
+    # name is the administrator's word), never its address, secret or certificate.
+    INTEGRATION_CREATED = "integration_created", _("Koppeling toegevoegd")
+    INTEGRATION_CHANGED = "integration_changed", _("Koppeling gewijzigd")
+    INTEGRATION_DELETED = "integration_deleted", _("Koppeling verwijderd")
+    INTEGRATION_CONSENT_GIVEN = "integration_consent_given", _("Toestemming voor koppeling gegeven")
 
 
 class ActorKind(models.TextChoices):
@@ -114,6 +120,7 @@ class TargetKind(models.TextChoices):
     DOCUMENT = "document", _("Document")
     WORKSPACE = "workspace", _("Werkruimte")
     EXPORT = "export", _("Export")
+    INTEGRATION = "integration", _("Koppeling")
 
 
 # Targets whose row keeps a name: people and accounts (the name as it was then), a
@@ -232,4 +239,11 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.POST_GRANT_ENDED: frozenset({"member", "reason"}),
     # reason: restore.
     AuditCode.POST_GRANT_SUSPENDED: frozenset({"member", "reason"}),
+    # kind: paperless or webhook.
+    AuditCode.INTEGRATION_CREATED: frozenset({"kind"}),
+    # setting: which one changed (name, address, plain_http, ca_pem, secret), one row each;
+    # never its value.
+    AuditCode.INTEGRATION_CHANGED: frozenset({"setting"}),
+    AuditCode.INTEGRATION_DELETED: frozenset({"kind"}),
+    AuditCode.INTEGRATION_CONSENT_GIVEN: frozenset({"kind"}),
 }

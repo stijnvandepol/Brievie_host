@@ -71,6 +71,10 @@ export const WORKSPACE_CODES = [
   "post_grant_changed",
   "post_grant_ended",
   "post_grant_suspended",
+  "integration_created",
+  "integration_changed",
+  "integration_deleted",
+  "integration_consent_given",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -203,6 +207,14 @@ function knownLabel(code: AuditCodeName): string {
       return t`Toegang tot post beëindigd`;
     case "post_grant_suspended":
       return t`Toegang tot post gepauzeerd`;
+    case "integration_created":
+      return t`Koppeling toegevoegd`;
+    case "integration_changed":
+      return t`Koppeling gewijzigd`;
+    case "integration_deleted":
+      return t`Koppeling verwijderd`;
+    case "integration_consent_given":
+      return t`Toestemming voor koppeling gegeven`;
   }
 }
 
@@ -243,6 +255,8 @@ export function targetKindLabel(kind: string): string {
       return t`Werkruimte`;
     case "export":
       return t`Export`;
+    case "integration":
+      return t`Koppeling`;
     default:
       return kind;
   }

@@ -14,10 +14,13 @@ export function OneTimeLink({
   link,
   label = t`Link`,
   copyLabel = t`Kopieer link`,
+  failedText,
 }: {
   link: string;
   label?: string;
   copyLabel?: string;
+  /** Said when copying fails; by default it names the link. */
+  failedText?: string;
 }) {
   const [copy, setCopy] = useState<CopyState>("idle");
 
@@ -33,7 +36,8 @@ export function OneTimeLink({
 
   let status = "";
   if (copy === "copied") status = t`Gekopieerd`;
-  else if (copy === "failed") status = t`Kopiëren lukt niet. Kopieer de link hierboven zelf.`;
+  else if (copy === "failed")
+    status = failedText ?? t`Kopiëren lukt niet. Kopieer de link hierboven zelf.`;
 
   return (
     <div className="one-time-link">
