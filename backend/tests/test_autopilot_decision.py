@@ -539,3 +539,64 @@ def test_an_english_summary_changes_no_guard_rail() -> None:
     # The Dutch letter names a term ("vóór 1 december"): without a date, no confirm.
     assert mentions_term(TEXT)
     assert build(in_english_without_deadline) is None
+
+
+OBJECTION_TEXT = (
+    "Gemeente Utrecht\nDatum 3 november 2026\nUw aanvraag is afgewezen.\n"
+    "Bent u het niet eens met dit besluit? Dan kunt u binnen zes weken na de dagtekening\n"
+    "van deze brief bezwaar maken."
+)
+
+
+def _decision(raw: dict[str, object]) -> None:
+    raw["afzender"] = {"naam": "Gemeente Utrecht", "bron": "Gemeente Utrecht", "zekerheid": 0.95}
+    raw["documenttype"] = "beschikking"
+    raw["samenvatting_b1"] = "Je aanvraag is afgewezen."
+
+
+@pytest.mark.parametrize(
+    "actions",
+    [
+        [],
+        [{"type": "bezwaar", "omschrijving": "Maak bezwaar", "deadline": NO_DEADLINE}],
+    ],
+)
+def test_a_decision_with_an_objection_term_stays_a_proposal(
+    actions: list[dict[str, object]],
+) -> None:
+    # The calculated objection term ("From letter to done" S 7) is only ever a proposal;
+    # `decide_confirmation` itself is unchanged and already refuses the letter.
+    def change(raw: dict[str, object]) -> None:
+        _decision(raw)
+        raw["acties"] = actions
+
+    assert build(change, text=OBJECTION_TEXT) is None
+
+
+def test_the_decision_never_carries_payment_details_or_a_rule() -> None:
+    # The AI's payment details stay proposals for a person (S 8.2): the review the
+    # autopilot builds has none of them, nor a calculated date.
+    text = TEXT + "\nMaak over op NL91 ABNA 0417 1643 00 t.n.v. Belastingdienst."
+
+    def change(raw: dict[str, object]) -> None:
+        raw["factuur"] = {
+            "nummer": None,
+            "vervaldatum": None,
+            "bedrag_incl": None,
+            "bron": None,
+            "zekerheid": 0.0,
+            "iban": {"waarde": "NL91ABNA0417164300", "bron": "over op NL91 ABNA 0417 1643 00"},
+            "begunstigde": {"waarde": "Belastingdienst", "bron": "t.n.v. Belastingdienst"},
+            "betalingskenmerk": {"waarde": "", "bron": ""},
+        }
+
+    data = build(change, text=text)
+    assert data is not None
+    for task in data.tasks:
+        assert (task.payee_name, task.iban, task.payment_reference, task.deadline_rule) == (
+            "",
+            "",
+            "",
+            "",
+        )
+        assert task.deadline_source != Task.DeadlineSource.CALCULATED

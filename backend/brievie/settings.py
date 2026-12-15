@@ -1,4 +1,5 @@
 import os
+import re
 from datetime import timedelta
 from pathlib import Path
 
@@ -6,6 +7,9 @@ import environ
 from django.core.exceptions import ImproperlyConfigured
 
 from apps.access.addresses import derive as _derive_addresses
+from apps.access.gateways import Network as _Network
+from apps.access.gateways import excluded_from_environment as _excluded_from_environment
+from apps.access.gateways import is_trusted as _is_trusted
 from apps.common import secrets as _secrets
 from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
@@ -95,6 +99,7 @@ INSTALLED_APPS = [
     "apps.audit",
     "apps.access",
     "apps.intake",
+    "apps.integrations",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -199,6 +204,34 @@ _db_options["options"] = f"{_db_options.get('options', '')} -c jit=off".strip()
 BRIEVIE_INIT_WRITABLE: bool = env.bool("BRIEVIE_INIT_WRITABLE", default=False)
 if BRIEVIE_INIT_WRITABLE:
     _db_options["options"] = f"{_db_options['options']} -c default_transaction_read_only=off"
+# Time limits on the app's connections (requests and the workers; DECISIONS 2026-12
+# "Database time limits"): a wait for a lock, one statement, and a transaction left idle
+# end with an error instead of freezing every request that wants the same rows. The idle
+# limit is generous: a request transaction opens before Ninja reads a slow phone's upload
+# from the socket (authentication queries first), and that wait counts as idle. The
+# owner role (migrations) and `init`'s writable sessions run without them. The back-up's
+# pg_dump and a restore use connections of their own (apps.backup.database), not these.
+_DURATION = re.compile(r"\d{1,9}(ms|s|min)?")
+
+
+def _db_duration(name: str, default: str) -> str:
+    value = str(env.str(name, default=default))
+    if not _DURATION.fullmatch(value):
+        raise ImproperlyConfigured(f"{name} must be a number with ms, s or min (0 is off).")
+    return value
+
+
+if not (_use_owner_role or BRIEVIE_INIT_WRITABLE):
+    _limits = {
+        "lock_timeout": _db_duration("BRIEVIE_DB_LOCK_TIMEOUT", "15s"),
+        "statement_timeout": _db_duration("BRIEVIE_DB_STATEMENT_TIMEOUT", "120s"),
+        "idle_in_transaction_session_timeout": _db_duration(
+            "BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT", "15min"
+        ),
+    }
+    _db_options["options"] = " ".join(
+        [str(_db_options["options"]), *(f"-c {key}={value}" for key, value in _limits.items())]
+    )
 DATABASES["default"]["OPTIONS"] = _db_options
 
 # The database cache is shared by all gunicorn workers (throttle counts).
@@ -207,6 +240,12 @@ CACHES = {
     "default": {
         "BACKEND": "django.core.cache.backends.db.DatabaseCache",
         "LOCATION": "brievie_cache",
+        # Django culls on overflow, and culls by key order, not by age (expired rows go
+        # first). The default bound is 300 rows, which a few hundred client addresses fill.
+        # 100000 is far above the live counters of one install. CULL_FREQUENCY 0 would not
+        # help: Django reads it as "clear the whole table when full", which wipes every
+        # throttle counter at once (and could be triggered on purpose). 3 drops a third.
+        "OPTIONS": {"MAX_ENTRIES": 100_000, "CULL_FREQUENCY": 3},
     }
 }
 
@@ -275,6 +314,15 @@ if BRIEVIE_REQUIRE_SECOND_FACTOR not in SECOND_FACTOR_RULES:
 BRIEVIE_SECOND_FACTOR_GRACE_DAYS: int = env.int("BRIEVIE_SECOND_FACTOR_GRACE_DAYS", default=7)
 if not 0 <= BRIEVIE_SECOND_FACTOR_GRACE_DAYS <= 30:
     raise ImproperlyConfigured("BRIEVIE_SECOND_FACTOR_GRACE_DAYS must be between 0 and 30.")
+# A server admin always needs a second factor (owner decision, security audit finding 2:
+# an admin password alone must not reach the master key), whatever the rule above says.
+# Not a setting: nothing in the environment reads it. Only the test suite switches it off
+# for the tests written before the rule (tests/conftest.py); the rule's own tests switch it
+# on. The admin's grace period counts 14 days from the later of the moment the server
+# first ran with this rule (`AdminFactorRuleStart`) and the moment the account became a
+# server admin (`User.server_admin_since`); during it a session can only set the factor up.
+BRIEVIE_ADMINS_NEED_SECOND_FACTOR = True
+BRIEVIE_ADMIN_SECOND_FACTOR_GRACE_DAYS = 14
 
 # Server switch for the AI autopilot (a workspace's own switches only count while this is on).
 BRIEVIE_AI_AUTOPILOT_ALLOWED: bool = env.bool("BRIEVIE_AI_AUTOPILOT_ALLOWED", default=True)
@@ -305,6 +353,30 @@ BRIEVIE_TRUSTED_PROXIES: list[str] = env.str("BRIEVIE_TRUSTED_PROXIES", default=
 # A trusted range wider than a /24 (IPv4) or /64 (IPv6) only when this says so
 # (apps.common.checks.check_trusted_proxies); 0.0.0.0/0 and ::/0 never.
 BRIEVIE_TRUSTED_PROXIES_WIDE: bool = env.bool("BRIEVIE_TRUSTED_PROXIES_WIDE", default=False)
+# Whether Docker's own gateway address counts as home. Off: where Docker hides the visitor
+# (Docker Desktop, rootless Docker, the userland proxy) every visitor looks like that
+# address, also one that came through a port forwarded from the internet, so it is public.
+# On: only when no port of this machine is forwarded from the internet (apps.access.gateways).
+BRIEVIE_TRUST_DOCKER_GATEWAY: bool = _is_trusted(
+    env.str("BRIEVIE_TRUST_DOCKER_GATEWAY", default="")
+)
+
+
+# The gateways of the container's networks, ranges separated by spaces: derived by `entry`
+# from the container's route tables (the same list Caddy gets); empty while the owner trusts
+# the gateway. Not a setting of the owner. A token that is no range stops the api.
+def _docker_gateways() -> tuple[_Network, ...]:
+    try:
+        return _excluded_from_environment(
+            env.str("BRIEVIE_TRUST_DOCKER_GATEWAY", default=""),
+            env.str("BRIEVIE_DOCKER_GATEWAYS", default=""),
+        )
+    except ValueError:
+        raise ImproperlyConfigured("BRIEVIE_DOCKER_GATEWAYS is not a list of ranges.") from None
+
+
+BRIEVIE_DOCKER_GATEWAYS: tuple[_Network, ...] = _docker_gateways()
+
 # Whether the public route requires a second step for a password sign-in (B2). It does
 # (apps.accounts.signin, two-step plan Task 13): with BRIEVIE_PUBLIC_WEB on, an account
 # without a factor cannot sign in there, and a web session counts there only when it
@@ -453,9 +525,9 @@ BRIEVIE_BACKUP_S3_SECRET_ACCESS_KEY: str = _secret(
 )
 BRIEVIE_BACKUP_REST_USERNAME: str = env.str("BRIEVIE_BACKUP_REST_USERNAME", default="")
 BRIEVIE_BACKUP_REST_PASSWORD: str = _secret("BRIEVIE_BACKUP_REST_PASSWORD", default="")
-# The hour (server time, 0-23) of the nightly back-up that the keeper makes once a
-# destination is set (apps.backup.schedule). At most one every 20 hours, also after a
-# back-up made by hand.
+# The hour (server time: TIME_ZONE, 0-23; apps.backup.jobs.is_backup_hour) of the nightly
+# back-up that the keeper makes once a destination is set (apps.backup.schedule). At most
+# one every 20 hours, also after a back-up made by hand.
 BRIEVIE_BACKUP_HOUR: int = env.int("BRIEVIE_BACKUP_HOUR", default=2)
 if not 0 <= BRIEVIE_BACKUP_HOUR <= 23:
     raise ImproperlyConfigured("BRIEVIE_BACKUP_HOUR must be between 0 and 23.")
@@ -490,4 +562,6 @@ LOGGING = {
     },
     # ./brievie sets WARNING for the commands it runs; the services keep INFO.
     "root": {"handlers": ["console"], "level": env.str("BRIEVIE_LOG_LEVEL", default="INFO")},
+    # httpcore's DEBUG traces name the host and the receiver's headers (review of PR #127).
+    "loggers": {"httpcore": {"level": "WARNING"}},
 }

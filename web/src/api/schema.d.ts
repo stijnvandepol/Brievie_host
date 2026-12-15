@@ -189,7 +189,7 @@ export interface paths {
         put?: never;
         /**
          * Create Pairing Code
-         * @description Web session only. A bearer token (even a valid one) is not accepted here and answers 401 not_authenticated; a session without a valid CSRF token answers 403. A session that signed in more than 15 minutes ago answers 403 reauthentication_required: call reauthenticate first. The response carries the code once and is not stored (Cache-Control: no-store). server_link opens the app without the code: it pairs with a proof.
+         * @description Web session only. A bearer token (even a valid one) is not accepted here and answers 401 not_authenticated; a session without a valid CSRF token answers 403. A session that signed in more than 15 minutes ago answers 403 reauthentication_required: call reauthenticate first. The response carries the code once and is not stored (Cache-Control: no-store). server_link opens the app without the code: it pairs with a proof. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_too_new, second_factor_session_required); the session of the server's own setup, with the factor set up there within an hour and no other server admin, counts at once.
          */
         post: operations["createPairingCode"];
         delete?: never;
@@ -208,7 +208,10 @@ export interface paths {
         get?: never;
         put?: never;
         post?: never;
-        /** Revoke Device */
+        /**
+         * Revoke Device
+         * @description Revoke one of your own devices. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_required, second_factor_too_new or second_factor_session_required), except a device token revoking its own device.
+         */
         delete: operations["revokeDevice"];
         options?: never;
         head?: never;
@@ -279,9 +282,32 @@ export interface paths {
             path?: never;
             cookie?: never;
         };
-        /** Get Me */
+        /**
+         * Get Me
+         * @description The signed-in account. A server admin needs two-step verification: without it, second_factor_due is the end of the grace period and second_factor_setup_only says that this session may only set it up (every other operation answers 403 second_factor_setup_required, except notices, language and signing out).
+         */
         get: operations["getMe"];
         put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/alerts": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Update My Alerts
+         * @description Choose how many days before a deadline the heads-up starts, for the caller's account (a web session or a paired device). `alert_days` holds days from 0 (the day itself), 1, 2, 3, 7 and 14, at most four different ones; an empty list switches the heads-up off. 422 `alert_days_invalid` for any other day or more than four. The server only calculates the heads-up when a list is opened; it sends nothing.
+         */
+        put: operations["updateMyAlerts"];
         post?: never;
         delete?: never;
         options?: never;
@@ -385,7 +411,7 @@ export interface paths {
         post?: never;
         /**
          * Remove My Second Factor
-         * @description Web session only: a bearer token answers 401 not_authenticated. Switch two-step verification off with the password and a code; every other session ends. 400 wrong_password (counted like a sign-in), 400 second_factor_invalid; 409 second_factor_required while a rule asks it.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Switch two-step verification off with the password and a code; every other session ends. 400 wrong_password (counted like a sign-in), 400 second_factor_invalid; 409 second_factor_required while a rule asks it (always for a server admin: removing the factor is refused until the account is no server admin).
          */
         delete: operations["removeMySecondFactor"];
         options?: never;
@@ -681,7 +707,7 @@ export interface paths {
         put?: never;
         /**
          * Create Recovery Sheet
-         * @description Web session only: a bearer token answers 401 not_authenticated; a session without a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet carries the master key: the session must have signed in or called reauthenticate within 15 minutes (403 reauthentication_required), and with two-step verification on it must have passed the code (403 second_factor_session_required). Answers the page as a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 recovery_sheet_not_here on a server that is not a compose install: there the sheet is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would be cached and logged on the way.
+         * @description Web session only: a bearer token answers 401 not_authenticated; a session without a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet carries the master key: the session must have signed in or called reauthenticate within 15 minutes (403 reauthentication_required). The caller needs two-step verification: without a confirmed factor 403 second_factor_required (checked first, nothing is made); a factor confirmed less than 24 hours ago (set up or moved to a new phone) answers 403 second_factor_too_new, whose message names from when; the session must have typed a code of that factor at sign-in or reauthenticate, not only when setting it up (403 second_factor_session_required). The session of the server's own setup, with the factor set up there within an hour and no other server admin, counts at once. Answers the page as a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 recovery_sheet_not_here on a server that is not a compose install: there the sheet is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would be cached and logged on the way.
          */
         post: operations["createRecoverySheet"];
         delete?: never;
@@ -743,7 +769,7 @@ export interface paths {
         post?: never;
         /**
          * Revoke User Device
-         * @description Web session only: a bearer token answers 401 not_authenticated. Revokes the device; the member gets a notice. 404 device_not_found when the account has no such active device. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Revokes the device; the member gets a notice. 404 device_not_found when the account has no such active device. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
          */
         delete: operations["revokeUserDevice"];
         options?: never;
@@ -762,7 +788,7 @@ export interface paths {
         put?: never;
         /**
          * Create Password Reset
-         * @description Web session only: a bearer token answers 401 not_authenticated. A one-time link (24 hours) with which the member chooses a new password; the token is in its fragment and is shown only here. An earlier unused link stops working. A server admin may do this for anyone; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces; 409 account_inactive; 429 after 30 links in 10 minutes by the same caller.
+         * @description Web session only: a bearer token answers 401 not_authenticated. A one-time link (24 hours) with which the member chooses a new password; the token is in its fragment and is shown only here. An earlier unused link stops working. A server admin may do this for anyone; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). A server admin needs two-step verification for this: 403 second_factor_required without it, 403 second_factor_too_new while the factor is less than 24 hours old (the message names from when), 403 second_factor_session_required for a session that did not type its code at sign-in or reauthenticate. 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces; 409 account_inactive; 429 after 30 links in 10 minutes by the same caller.
          */
         post: operations["createPasswordReset"];
         delete?: never;
@@ -782,7 +808,7 @@ export interface paths {
         put?: never;
         /**
          * Clear User Second Factor
-         * @description Web session only: a bearer token answers 401 not_authenticated. Clear the two-step verification of somebody who lost their phone: every session of the account ends, its paired devices are unpaired unless revoke_devices is false, the member gets a notice. The caller's own password (400 wrong_password, counted like a sign-in); 403 second_factor_session_required when the caller has two-step verification but signed in without it; 404 second_factor_not_set when the account has none. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Clear the two-step verification of somebody who lost their phone: every session of the account ends, its paired devices are unpaired unless revoke_devices is false, the member gets a notice. The caller's own password (400 wrong_password, counted like a sign-in); 403 second_factor_required for a server admin without two-step verification, 403 second_factor_too_new while a server admin's factor is less than 24 hours old; 403 second_factor_session_required when the caller has two-step verification but signed in without it (for a server admin: did not type its code at sign-in or reauthenticate); 404 second_factor_not_set when the account has none. Clearing a server admin's factor starts that admin's 14 days to set a new one up. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
          */
         post: operations["clearUserSecondFactor"];
         delete?: never;
@@ -803,7 +829,7 @@ export interface paths {
         post?: never;
         /**
          * End User Sessions
-         * @description Web session only: a bearer token answers 401 not_authenticated. Ends every web session of the account; the member gets a notice. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Ends every web session of the account; the member gets a notice. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.
          */
         delete: operations["endUserSessions"];
         options?: never;
@@ -821,7 +847,11 @@ export interface paths {
         /** List Workspaces */
         get: operations["listWorkspaces"];
         put?: never;
-        post?: never;
+        /**
+         * Create Workspace
+         * @description Web session only: a bearer token answers 401 not_authenticated. For server admins only: another account answers 403 forbidden. Makes a workspace with the values of its kind (home: Thuis, business: Organisatie), its own data key and the start set of labels; the caller becomes its admin. With two-step verification on, only a session that passed the code (403 second_factor_session_required). A blank name, or one with a new line or an invisible character, answers 422; runs of spaces become one. 409 workspace_name_taken when the caller already belongs to a workspace of that name (any capitals). At most 10 per caller per hour (429 too_many_attempts). Written to the server log as workspace_created.
+         */
+        post: operations["createWorkspace"];
         delete?: never;
         options?: never;
         head?: never;
@@ -991,7 +1021,7 @@ export interface paths {
         put?: never;
         /**
          * List Archive
-         * @description Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, filtered by the body: as `listDocuments` with `archived=true`, plus `sender` (exactly, a value of `getArchiveFacets`). A POST so a sender's name is never in a URL, a log line or the browser's history. Reads only; 422 `validation_error` for an unknown kind, type, year or status.
+         * @description Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, filtered by the body: as `listDocuments` with `archived=true`, plus `sender` (exactly, a value of `getArchiveFacets`) and `retention_over` (only documents whose "Bewaren tot" is before today). A POST so a sender's name is never in a URL, a log line or the browser's history. Reads only; 422 `validation_error` for an unknown kind, type, year or status.
          */
         post: operations["listArchive"];
         delete?: never;
@@ -1165,9 +1195,29 @@ export interface paths {
         put?: never;
         /**
          * Confirm Document
-         * @description Store the review; the document becomes done. When the confirm hands the letter to someone else (the caller no longer sees it), the answer has `can_read` false and holds the id and status only. A repeat of the same review answers the same.
+         * @description Store the review; the document becomes done. When the confirm hands the letter to someone else (the caller no longer sees it), the answer has `can_read` false and holds the id and status only. A repeat of the same review answers the same. Through someone's grant (helpen) the addressees and privacy stay the person's (403 `grant_not_allowed`), and a letter that becomes private in the confirm (chosen, the Zorg label or a rule) while it is the person's is left for the person (409 `grant_letter_private`), unless the caller scanned it: then it is handed over to the person (`can_read` false). `visibility:"workspace"` on a private letter answers 403 `cannot_make_public` for someone not addressed while an addressee reads it, and stores nothing.
          */
         post: operations["confirmDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/deliveries": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Document Deliveries
+         * @description Where the letter was sent (newest first, at most 50: state, kind, when, the integration's name; a link to the Paperless document for administrators only), and where the caller may send it (`targets`). For every reader of the letter; 404 `document_not_found` otherwise. Web session only (a device token answers 401); on the public route only a session that passed the second step.
+         */
+        get: operations["listDocumentDeliveries"];
+        put?: never;
+        post?: never;
         delete?: never;
         options?: never;
         head?: never;
@@ -1426,6 +1476,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/send": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Send Document
+         * @description Send one letter to a Paperless integration ("Naar Paperless"), as the caller: a member (not a reader with the role viewer) who reads the letter. Brievie's courier sends it; `listDocumentDeliveries` shows how it went. A private letter needs `private_confirmed` (409 `document_private_needs_confirm`). Errors: 404 `document_not_found`, `integration_not_found`; 403 `emergency_read_only`; 409 `document_not_ready`, `integration_paused`, `already_sent` (send `again` for "Opnieuw sturen"); 429 after 60 sends a minute by one caller. Web session only (a device token answers 401); on the public route only a session that passed the second step.
+         */
+        post: operations["sendDocument"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/documents/{document_id}/suggestions/{suggestion_id}/accept": {
         parameters: {
             query?: never;
@@ -1661,6 +1731,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/integrations": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Integrations
+         * @description The workspace's integrations, oldest first. No secret: `has_secret` says whether one is stored. Administrators only, web session only (a device token answers 401).
+         */
+        get: operations["listIntegrations"];
+        put?: never;
+        /**
+         * Create Integration
+         * @description Add an integration. Needs `consent_address` equal to the address (409 `consent_required` otherwise; show `previewIntegration`'s notice first). A webhook answers its new secret once in `webhook_secret` (Cache-Control: no-store). At most 10 (409 `integrations_max`). Administrators only, web session only (a device token answers 401).
+         */
+        post: operations["createIntegration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/integrations/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Integration
+         * @description The notice for an address: what leaves the server, and whether saving it needs a consent (`needs_consent`; send `address` back as `consent_address`). Stores nothing and makes no connection. Errors 422 `address_invalid`, `address_refused` ("Dit adres mag Brievie niet gebruiken."), `integration_kind_unknown`. Administrators only, web session only (a device token answers 401).
+         */
+        post: operations["previewIntegration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/integrations/{integration_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        /**
+         * Delete Integration
+         * @description Remove an integration: its consent is taken back (recorded), what waits is `skipped`, and a rule's `send_to` to it sends nothing more (switch the rule off or change it). Administrators only, web session only (a device token answers 401).
+         */
+        delete: operations["deleteIntegration"];
+        options?: never;
+        head?: never;
+        /**
+         * Update Integration
+         * @description Change an integration; a field left out stays. Another address needs the consent again (409 `consent_required`) and gives a webhook a new secret, answered once in `webhook_secret` (Cache-Control: no-store); waiting deliveries do not follow it. A paused integration starts again with `consent_address` equal to its address: the caller becomes its owner. Administrators only, web session only (a device token answers 401).
+         */
+        patch: operations["updateIntegration"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/integrations/{integration_id}/renew-secret": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Renew Webhook Secret
+         * @description A new webhook secret, answered once in `webhook_secret` (Cache-Control: no-store); the old one stops at once. 409 `integration_has_no_secret_to_renew` for another kind. Administrators only, web session only (a device token answers 401).
+         */
+        post: operations["renewWebhookSecret"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/integrations/{integration_id}/test": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Start Integration Test
+         * @description "Verbinding testen": Brievie's courier calls the address once (a webhook gets a signed `test` event without a letter); the outcome shows as `last_test_code` on the integration. 409 `consent_required` or `integration_paused`; 10 an hour. Administrators only, web session only (a device token answers 401).
+         */
+        post: operations["testIntegration"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/invitations": {
         parameters: {
             query?: never;
@@ -1833,7 +2011,7 @@ export interface paths {
         post?: never;
         /**
          * Remove Member
-         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. The member leaves the workspace; their person stays without the account link and their tasks here lose their assignee. With their last membership the account is switched off: its sessions end and its devices stop. 403 server_admin_only when that would switch off a server admin and the caller is none; 404 member_not_found; 409 last_admin for the only admin of the workspace, or the last server admin.
+         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. The member leaves the workspace; their person stays without the account link and their tasks here lose their assignee. With their last membership the account is switched off: its sessions end and its devices stop. 403 server_admin_only when that would switch off a server admin and the caller is none; 404 member_not_found; 409 last_admin for the only admin of the workspace, or the last server admin. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required.
          */
         delete: operations["removeMember"];
         options?: never;
@@ -1851,7 +2029,7 @@ export interface paths {
         get?: never;
         /**
          * Update Member Role
-         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. Give a member another role; the member sees it at their next request. 404 member_not_found for somebody who is no member of this workspace; 409 last_admin for demoting the only admin. A demoted admin's open invitations and reset links stop. When somebody gains sight by it (a new admin while admins read all post, a new fallback sorter): 409 confirmation_required without `confirmed`, 409 preview_outdated for an old preview's token (`previewVisibilityChange`). A viewer sorts no post.
+         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. Give a member another role; the member sees it at their next request. 404 member_not_found for somebody who is no member of this workspace; 409 last_admin for demoting the only admin. A demoted admin's open invitations and reset links stop. When somebody gains sight by it (a new admin while admins read all post, a new fallback sorter): 409 confirmation_required without `confirmed`, 409 preview_outdated for an old preview's token (`previewVisibilityChange`). A viewer sorts no post. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required.
          */
         put: operations["updateMemberRole"];
         post?: never;
@@ -2194,6 +2372,114 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/post-grants": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Post Grants
+         * @description "Toegang tot je post": the open grants the caller may see: given on their name, received, and every grant for an admin (never the letters a grant opens). A grant whose end passed is left out at once. `last_opened_at` (the receiver's latest opening of a letter seen only through this grant) is filled for the person and admins only.
+         */
+        get: operations["listPostGrants"];
+        put?: never;
+        /**
+         * Create Post Grant
+         * @description Web session only. The person gives a member sight of the post on their name, read-only (`see`) or helping (`handle`). Needs `confirmed` and the token of `previewPostGrant` (409 `confirmation_required`, `preview_outdated`); 409 `grant_exists` for an open grant to the same member; the errors of `previewPostGrant`. One audit row.
+         */
+        post: operations["createPostGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/post-grants/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Post Grant
+         * @description Web session only: a bearer token answers 401 not_authenticated. What the receiver would see: for a new grant `person_id` and `grantee_id`, for a change of an open grant `grant_id` (renewing a paused grant too). The person gives access to their own post only (403 `forbidden`); 409 `cannot_grant_self`, `grant_on_department`; 404 `person_not_found`, `member_not_found`, `grant_not_found`; 422 `grant_level_unavailable` (private post comes later), `validation_error` (an end in the past, an unknown preset), `grant_end_required` and `grant_too_long` (`preset` substitute, a vervanger: an end at most 90 days from now). Writes nothing.
+         */
+        post: operations["previewPostGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/post-grants/{grant_id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        /**
+         * Update Post Grant
+         * @description Web session only, the person. An empty `level` keeps the level; `ends_at` left out or null keeps the end, `no_end` true removes it (422 `validation_error` with both). A vervanger (`preset` substitute) keeps an end of at most 90 days from now (422 `grant_end_required`, `grant_too_long`). A shorter end or a lower level needs no confirmation; a later end, no end or a higher level needs the token of `previewPostGrant` with `grant_id` (409 `confirmation_required`, `preview_outdated`), and so does every change of a grant paused after a restore (`suspended`): a confirmed change brings it back. 404 `grant_not_found`.
+         */
+        patch: operations["updatePostGrant"];
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/post-grants/{grant_id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * End Post Grant
+         * @description From the web or the app: the person, the receiver ("Ik stop met helpen") or an admin ends the grant now. 404 `grant_not_found` for anybody else and for an ended grant. One audit row.
+         */
+        post: operations["endPostGrant"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/retention/backfill": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Retention Backfill
+         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins. How many letters the caller sees whose "Bewaren tot" the workspace's default or a label's term would lengthen: the number on the button "Ook toepassen op bestaande brieven". Reads only; nothing is stored.
+         */
+        get: operations["getRetentionBackfill"];
+        put?: never;
+        /**
+         * Run Retention Backfill
+         * @description Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins. Queue the run that gives the letters confirmed before the default existed their "Bewaren tot" (the longest of the workspace's default and their labels' terms; a date is never shortened). A job does it in batches, as the system, for every letter of the workspace; asking again while one waits queues nothing more. One row in the log with the count (`retention_backfill_run`). Answers the count `getRetentionBackfill` gives.
+         */
+        post: operations["runRetentionBackfill"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/rules": {
         parameters: {
             query?: never;
@@ -2313,6 +2599,26 @@ export interface paths {
          * @description Queues applying the rule to the existing documents in the background. 409 `rule_inactive` when the rule is switched off.
          */
         post: operations["runRule"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/rules/{rule_id}/run-on-documents": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Run Rule On Documents
+         * @description Queues applying the rule to the chosen letters (1 to 500) in the background, as the member who asks: a letter they may not see is skipped, as are own documents and letters still being processed. 409 `rule_inactive` when the rule is switched off, 422 `too_many_documents` over 500.
+         */
+        post: operations["runRuleOnDocuments"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2501,6 +2807,26 @@ export interface paths {
          * @description "Datum invullen": the date the letter names, filled in by hand (`deadline`; null takes it away). The source becomes `manual`; the term's words stay. The same date again changes nothing. Writes a `task_deadline_set` event on the letter. 422 `validation_error` for a date before the letter's date.
          */
         post: operations["setTaskDeadline"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/tasks/{task_id}/payment": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Confirm Task Payment
+         * @description "Klopt": a person confirms the payment details of a `pay` task (spec "From letter to done" S 8.2), as shown or corrected. Only a filled-in value that differs changes; an empty or partial body clears nothing. `clear` lists details to take away ("payee_name", "iban", "payment_reference"; 422 `validation_error` for another name or one given a value too). Each change writes a `task_payment_changed` event (which fields, never a value). The member the task is given to may, or every member who may edit the letter while it is given to nobody; an admin always (403 `forbidden` otherwise). Only a person does this, never the autopilot. The same details again change nothing. The IBAN is stored sealed and answered only in the letter (`getDocument`); this answer says `has_payment_details`. 422 `iban_invalid` (mod 97 fails, or not a SEPA IBAN), `payment_reference_invalid` (16 digits with a wrong check digit, or a value Brievie cannot store), `payment_not_on_pay_task`, `validation_error` for the payee.
+         */
+        post: operations["confirmTaskPayment"];
         delete?: never;
         options?: never;
         head?: never;
@@ -2844,6 +3170,11 @@ export interface components {
             /** Name */
             name: string;
         };
+        /** AlertsIn */
+        AlertsIn: {
+            /** Alert Days */
+            alert_days: number[];
+        };
         /**
          * ArchiveFacetsOut
          * @description The choices of the archive's filters (`getArchiveFacets`), counted over the reviewed
@@ -2907,6 +3238,11 @@ export interface components {
              * Format: uuid
              */
             person_id?: string | null;
+            /**
+             * Retention Over
+             * @default false
+             */
+            retention_over: boolean;
             /**
              * Sender
              * @default
@@ -3048,6 +3384,11 @@ export interface components {
              * @default 0
              */
             devices_revoked: number;
+            /**
+             * New Password Needed
+             * @default false
+             */
+            new_password_needed: boolean;
         };
         /**
          * ConfirmIn
@@ -3105,6 +3446,50 @@ export interface components {
              * Format: date
              */
             deadline?: string | null;
+        };
+        /** DeliveryOut */
+        DeliveryOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Failure Code
+             * @default
+             */
+            failure_code: string;
+            /**
+             * Finished At
+             * Format: date-time
+             */
+            finished_at?: string | null;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * In Paperless
+             * @default false
+             */
+            in_paperless: boolean;
+            /**
+             * Integration Id
+             * Format: uuid
+             */
+            integration_id?: string | null;
+            /** Integration Name */
+            integration_name: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Link
+             * @default
+             */
+            link: string;
+            /** State */
+            state: string;
         };
         /** DepartmentMemberIn */
         DepartmentMemberIn: {
@@ -3166,6 +3551,13 @@ export interface components {
         DocumentAccessOut: {
             /** Viewers */
             viewers: components["schemas"]["DocumentViewerOut"][];
+        };
+        /** DocumentDeliveriesOut */
+        DocumentDeliveriesOut: {
+            /** Deliveries */
+            deliveries: components["schemas"]["DeliveryOut"][];
+            /** Targets */
+            targets: components["schemas"]["SendTargetOut"][];
         };
         /**
          * DocumentDetailsIn
@@ -3246,6 +3638,11 @@ export interface components {
              * @default
              */
             note: string;
+            /**
+             * On Behalf Of Name
+             * @default
+             */
+            on_behalf_of_name: string;
             /**
              * On Date
              * Format: date
@@ -3372,6 +3769,11 @@ export interface components {
             page_count: number;
             /** Pages */
             pages: components["schemas"]["PageOut"][];
+            /**
+             * Payment Notice
+             * @default
+             */
+            payment_notice: string;
             /** Proposals */
             proposals: components["schemas"]["ProposalOut"][];
             /**
@@ -3379,6 +3781,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -3406,6 +3813,11 @@ export interface components {
              * Format: date
              */
             retain_until?: string | null;
+            /**
+             * Retain Until Source
+             * @default
+             */
+            retain_until_source: string;
             /** Sender */
             sender: string;
             /** Shared User Ids */
@@ -3542,6 +3954,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -3777,6 +4194,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -4170,6 +4592,156 @@ export interface components {
             /** Unassigned */
             unassigned: number;
         };
+        /** IntegrationCheckOut */
+        IntegrationCheckOut: {
+            /** Queued */
+            queued: boolean;
+        };
+        /** IntegrationIn */
+        IntegrationIn: {
+            /** Address */
+            address: string;
+            /**
+             * Ca Pem
+             * @default
+             */
+            ca_pem: string;
+            /**
+             * Consent Address
+             * @default
+             */
+            consent_address: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+            /**
+             * Plain Http
+             * @default false
+             */
+            plain_http: boolean;
+            /**
+             * Token
+             * @default
+             */
+            token: string;
+        };
+        /** IntegrationOut */
+        IntegrationOut: {
+            /** Address */
+            address: string;
+            /** Ca Pem */
+            ca_pem: string;
+            /** Consent In Force */
+            consent_in_force: boolean;
+            /** Failure Code */
+            failure_code: string;
+            /** Has Secret */
+            has_secret: boolean;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /**
+             * Last Failure At
+             * Format: date-time
+             */
+            last_failure_at?: string | null;
+            /**
+             * Last Failure Code
+             * @default
+             */
+            last_failure_code: string;
+            /**
+             * Last Success At
+             * Format: date-time
+             */
+            last_success_at?: string | null;
+            /**
+             * Last Test At
+             * Format: date-time
+             */
+            last_test_at?: string | null;
+            /**
+             * Last Test Code
+             * @default
+             */
+            last_test_code: string;
+            /** Name */
+            name: string;
+            /**
+             * Owner Name
+             * @default
+             */
+            owner_name: string;
+            /** Plain Http */
+            plain_http: boolean;
+            /** State */
+            state: string;
+            /**
+             * Waiting Count
+             * @default 0
+             */
+            waiting_count: number;
+        };
+        /** IntegrationPreviewIn */
+        IntegrationPreviewIn: {
+            /** Address */
+            address: string;
+            /**
+             * Integration Id
+             * Format: uuid
+             */
+            integration_id?: string | null;
+            /** Kind */
+            kind: string;
+            /**
+             * Plain Http
+             * @default false
+             */
+            plain_http: boolean;
+        };
+        /** IntegrationPreviewOut */
+        IntegrationPreviewOut: {
+            /** Address */
+            address: string;
+            /** Host */
+            host: string;
+            /** Needs Consent */
+            needs_consent: boolean;
+            /** Notice */
+            notice: string;
+        };
+        /** IntegrationSavedOut */
+        IntegrationSavedOut: {
+            integration: components["schemas"]["IntegrationOut"];
+            /**
+             * Webhook Secret
+             * @default
+             */
+            webhook_secret: string;
+        };
+        /** IntegrationUpdateIn */
+        IntegrationUpdateIn: {
+            /** Address */
+            address?: string | null;
+            /** Ca Pem */
+            ca_pem?: string | null;
+            /**
+             * Consent Address
+             * @default
+             */
+            consent_address: string;
+            /** Name */
+            name?: string | null;
+            /** Plain Http */
+            plain_http?: boolean | null;
+            /** Token */
+            token?: string | null;
+        };
         /** InvitationIn */
         InvitationIn: {
             /**
@@ -4290,6 +4862,8 @@ export interface components {
             department_id?: string | null;
             /** Name */
             name: string;
+            /** Retention Years */
+            retention_years?: number | null;
         };
         /** LabelOut */
         LabelOut: {
@@ -4309,11 +4883,15 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /** Retention Years */
+            retention_years?: number | null;
             /** System Key */
             system_key: string;
         };
         /** LabelUpdateIn */
         LabelUpdateIn: {
+            /** Clear Retention Years */
+            clear_retention_years?: boolean | null;
             /**
              * Color
              * @default
@@ -4326,6 +4904,8 @@ export interface components {
             department_id?: string | null;
             /** Name */
             name: string;
+            /** Retention Years */
+            retention_years?: number | null;
         };
         /** LabelsIn */
         LabelsIn: {
@@ -4473,6 +5053,11 @@ export interface components {
              * @default
              */
             proposed_document_type: string;
+            /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
             /**
              * Proposed Letter Date
              * Format: date
@@ -4924,6 +5509,30 @@ export interface components {
             link: string;
         };
         /**
+         * PaymentIn
+         * @description `confirmTaskPayment`: the payment details a person checked ("Klopt"), as shown or
+         *     corrected; each may be empty.
+         */
+        PaymentIn: {
+            /** Clear */
+            clear?: string[];
+            /**
+             * Iban
+             * @default
+             */
+            iban: string;
+            /**
+             * Payee Name
+             * @default
+             */
+            payee_name: string;
+            /**
+             * Payment Reference
+             * @default
+             */
+            payment_reference: string;
+        };
+        /**
          * PersonAccountOut
          * @description A person on Mensen with the state of their account (spec 3.1, 8). Departments are
          *     never listed. The account facts (`email`, the times, the invitation,
@@ -5123,10 +5732,189 @@ export interface components {
             /** Sentences */
             sentences: string[];
         };
+        /** PostGrantIn */
+        PostGrantIn: {
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at?: string | null;
+            /**
+             * Grantee Id
+             * Format: uuid
+             */
+            grantee_id: string;
+            /**
+             * Includes Private
+             * @default false
+             */
+            includes_private: boolean;
+            /**
+             * Level
+             * @default see
+             */
+            level: string;
+            /**
+             * Person Id
+             * Format: uuid
+             */
+            person_id: string;
+            /**
+             * Preset
+             * @default
+             */
+            preset: string;
+            /**
+             * Preview Token
+             * @default
+             */
+            preview_token: string;
+        };
+        /**
+         * PostGrantOut
+         * @description A grant: the person gives the member (`grantee`) sight of the post on their name.
+         */
+        PostGrantOut: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at?: string | null;
+            /**
+             * Grantee Id
+             * Format: uuid
+             */
+            grantee_id: string;
+            /** Grantee Name */
+            grantee_name: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /**
+             * Includes Private
+             * @default false
+             */
+            includes_private: boolean;
+            /**
+             * Last Opened At
+             * Format: date-time
+             */
+            last_opened_at?: string | null;
+            /** Level */
+            level: string;
+            /** Origin */
+            origin: string;
+            /**
+             * Person Id
+             * Format: uuid
+             */
+            person_id: string;
+            /** Person Name */
+            person_name: string;
+            /**
+             * Preset
+             * @default
+             */
+            preset: string;
+            /**
+             * Suspended
+             * @default false
+             */
+            suspended: boolean;
+        };
+        /** PostGrantPreviewIn */
+        PostGrantPreviewIn: {
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at?: string | null;
+            /**
+             * Grant Id
+             * Format: uuid
+             */
+            grant_id?: string | null;
+            /**
+             * Grantee Id
+             * Format: uuid
+             */
+            grantee_id?: string | null;
+            /**
+             * Includes Private
+             * @default false
+             */
+            includes_private: boolean;
+            /**
+             * Level
+             * @default see
+             */
+            level: string;
+            /**
+             * Person Id
+             * Format: uuid
+             */
+            person_id?: string | null;
+            /**
+             * Preset
+             * @default
+             */
+            preset: string;
+        };
+        /** PostGrantPreviewOut */
+        PostGrantPreviewOut: {
+            /** Categories */
+            categories: string[];
+            /** Letter Count */
+            letter_count: number;
+            /** Preview Token */
+            preview_token: string;
+            /** Private Count */
+            private_count: number;
+        };
+        /** PostGrantUpdateIn */
+        PostGrantUpdateIn: {
+            /**
+             * Confirmed
+             * @default false
+             */
+            confirmed: boolean;
+            /**
+             * Ends At
+             * Format: date-time
+             */
+            ends_at?: string | null;
+            /**
+             * Level
+             * @default
+             */
+            level: string;
+            /**
+             * No End
+             * @default false
+             */
+            no_end: boolean;
+            /**
+             * Preview Token
+             * @default
+             */
+            preview_token: string;
+        };
         /** ProposalOut */
         ProposalOut: {
             /** Confidence */
             confidence: string;
+            /**
+             * Deadline Rule
+             * @default
+             */
+            deadline_rule: string;
             /** Field */
             field: string;
             /** Group */
@@ -5197,8 +5985,24 @@ export interface components {
              */
             recovery_code: string;
         };
+        /**
+         * RetentionBackfillOut
+         * @description "Ook toepassen op bestaande brieven" (spec S 9.1).
+         */
+        RetentionBackfillOut: {
+            /**
+             * Count
+             * @default 0
+             */
+            count: number;
+        };
         /** RuleActionSchema */
         RuleActionSchema: {
+            /**
+             * Integration Id
+             * Format: uuid
+             */
+            integration_id?: string | null;
             /**
              * Label Id
              * Format: uuid
@@ -5287,6 +6091,11 @@ export interface components {
             stop: boolean;
             /** System Key */
             system_key: string;
+        };
+        /** RuleRunOnDocumentsIn */
+        RuleRunOnDocumentsIn: {
+            /** Document Ids */
+            document_ids: string[];
         };
         /** RuleRunStartedOut */
         RuleRunStartedOut: {
@@ -5551,6 +6360,36 @@ export interface components {
             /** Secure */
             secure: boolean;
         };
+        /** SendDocumentIn */
+        SendDocumentIn: {
+            /**
+             * Again
+             * @default false
+             */
+            again: boolean;
+            /**
+             * Integration Id
+             * Format: uuid
+             */
+            integration_id: string;
+            /**
+             * Private Confirmed
+             * @default false
+             */
+            private_confirmed: boolean;
+        };
+        /** SendTargetOut */
+        SendTargetOut: {
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Kind */
+            kind: string;
+            /** Name */
+            name: string;
+        };
         /** ServerAddressesOut */
         ServerAddressesOut: {
             /** Public Urls */
@@ -5765,15 +6604,40 @@ export interface components {
              * @default
              */
             deadline_quote: string;
+            /**
+             * Deadline Rule
+             * @default
+             */
+            deadline_rule: string;
             /** Deadline Source */
             deadline_source: string;
             /** Description */
             description: string;
+            /**
+             * Iban
+             * @default
+             */
+            iban: string;
+            /**
+             * Payee Name
+             * @default
+             */
+            payee_name: string;
+            /**
+             * Payment Reference
+             * @default
+             */
+            payment_reference: string;
             /** Type */
             type: string;
         };
         /** TaskItemOut */
         TaskItemOut: {
+            /**
+             * Alert Due
+             * @default false
+             */
+            alert_due: boolean;
             /**
              * Amount
              * @default
@@ -5841,6 +6705,11 @@ export interface components {
              * @default
              */
             deadline_quote: string;
+            /**
+             * Deadline Rule
+             * @default
+             */
+            deadline_rule: string;
             /** Deadline Source */
             deadline_source: string;
             /** Description */
@@ -5862,6 +6731,11 @@ export interface components {
              * @default
              */
             group: string;
+            /**
+             * Has Payment Details
+             * @default false
+             */
+            has_payment_details: boolean;
             /**
              * Id
              * Format: uuid
@@ -5891,6 +6765,11 @@ export interface components {
              * @default
              */
             term_quote: string;
+            /**
+             * Through Grant
+             * @default false
+             */
+            through_grant: boolean;
             /** Type */
             type: string;
             /**
@@ -5958,15 +6837,40 @@ export interface components {
             deadline: string | null;
             /** Deadline Quote */
             deadline_quote: string;
+            /**
+             * Deadline Rule
+             * @default
+             */
+            deadline_rule: string;
             /** Deadline Source */
             deadline_source: string;
             /** Description */
             description: string;
             /**
+             * Iban
+             * @default
+             */
+            iban: string;
+            /**
+             * Iban Check
+             * @default
+             */
+            iban_check: string;
+            /**
              * Id
              * Format: uuid
              */
             id: string;
+            /**
+             * Payee Name
+             * @default
+             */
+            payee_name: string;
+            /**
+             * Payment Reference
+             * @default
+             */
+            payment_reference: string;
             /**
              * Snoozed Until
              * Format: date
@@ -5979,6 +6883,11 @@ export interface components {
              * @default
              */
             term_quote: string;
+            /**
+             * Through Grant
+             * @default false
+             */
+            through_grant: boolean;
             /** Type */
             type: string;
             /**
@@ -6137,6 +7046,11 @@ export interface components {
              */
             proposed_document_type: string;
             /**
+             * Proposed From Text
+             * @default false
+             */
+            proposed_from_text: boolean;
+            /**
              * Proposed Letter Date
              * Format: date
              */
@@ -6294,10 +7208,17 @@ export interface components {
         };
         /** UserOut */
         UserOut: {
+            /** Alert Days */
+            alert_days?: number[];
             /** Email */
             email: string;
             /** Explanation Language */
             explanation_language: string;
+            /**
+             * Has Alert Setting
+             * @default false
+             */
+            has_alert_setting: boolean;
             /**
              * Has Second Factor
              * @default false
@@ -6327,6 +7248,15 @@ export interface components {
              * @default
              */
             reading_unavailable_reason: string;
+            /** Second Factor Due */
+            second_factor_due?: string | null;
+            /**
+             * Second Factor Setup Only
+             * @default false
+             */
+            second_factor_setup_only: boolean;
+            /** Security Alert */
+            security_alert?: string | null;
         };
         /** VisibilityIn */
         VisibilityIn: {
@@ -6451,6 +7381,20 @@ export interface components {
              */
             until?: string | null;
         };
+        /**
+         * WorkspaceIn
+         * @description A new workspace (`createWorkspace`): its name and kind (`home` Thuis, `business`
+         *     Organisatie), whose values it starts with.
+         */
+        WorkspaceIn: {
+            /**
+             * Kind
+             * @enum {string}
+             */
+            kind: "home" | "business";
+            /** Name */
+            name: string;
+        };
         /** WorkspaceOut */
         WorkspaceOut: {
             /**
@@ -6471,12 +7415,16 @@ export interface components {
             allow_member_export?: boolean | null;
             /** Care Is Private */
             care_is_private?: boolean | null;
+            /** Clear Retention Years */
+            clear_retention_years?: boolean | null;
             /** Lingering Enabled */
             lingering_enabled?: boolean | null;
             /** Lingering Inbox Days */
             lingering_inbox_days?: number | null;
             /** Lingering Unopened Days */
             lingering_unopened_days?: number | null;
+            /** Retention Years */
+            retention_years?: number | null;
             /** Summary Language */
             summary_language?: string | null;
         };
@@ -6524,6 +7472,8 @@ export interface components {
              * @default 5
              */
             lingering_unopened_days: number;
+            /** Retention Years */
+            retention_years?: number | null;
             /**
              * Summary Language
              * @default nl
@@ -7425,6 +8375,84 @@ export interface operations {
             };
             /** @description Unauthorized */
             401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    updateMyAlerts: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AlertsIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["UserOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -9139,6 +10167,102 @@ export interface operations {
             };
         };
     };
+    createWorkspace: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["WorkspaceIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["WorkspaceOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     getAiStatus: {
         parameters: {
             query?: never;
@@ -10674,6 +11798,56 @@ export interface operations {
             };
         };
     };
+    listDocumentDeliveries: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DocumentDeliveriesOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     updateDocumentDetails: {
         parameters: {
             query?: never;
@@ -11539,6 +12713,114 @@ export interface operations {
             };
         };
     };
+    sendDocument: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["SendDocumentIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["DeliveryOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     acceptSuggestion: {
         parameters: {
             query?: never;
@@ -12361,6 +13643,516 @@ export interface operations {
             };
             /** @description Not Found */
             404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    listIntegrations: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    createIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSavedOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    previewIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationPreviewOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    deleteIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    updateIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["IntegrationUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSavedOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    renewWebhookSecret: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationSavedOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    testIntegration: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                integration_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["IntegrationCheckOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -14685,6 +16477,478 @@ export interface operations {
             };
         };
     };
+    listPostGrants: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostGrantOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    createPostGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostGrantIn"];
+            };
+        };
+        responses: {
+            /** @description Created */
+            201: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostGrantOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    previewPostGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostGrantPreviewIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostGrantPreviewOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    updatePostGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PostGrantUpdateIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["PostGrantOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    endPostGrant: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                grant_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description No Content */
+            204: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content?: never;
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    getRetentionBackfill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionBackfillOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    runRetentionBackfill: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RetentionBackfillOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     listRules: {
         parameters: {
             query?: never;
@@ -15220,6 +17484,105 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    runRuleOnDocuments: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                rule_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["RuleRunOnDocumentsIn"];
+            };
+        };
+        responses: {
+            /** @description Accepted */
+            202: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["RuleRunStartedOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };
@@ -15957,6 +18320,96 @@ export interface operations {
             };
             /** @description Conflict */
             409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    confirmTaskPayment: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                task_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["PaymentIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["TaskItemOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };

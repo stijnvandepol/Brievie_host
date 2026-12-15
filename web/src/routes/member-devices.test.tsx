@@ -115,6 +115,59 @@ describe("a member's devices and sessions", () => {
     );
   });
 
+  it("asks for the password and code again when the session typed no code yet", async () => {
+    let reauthenticated = false;
+    let ended = false;
+    server.use(
+      http.delete(`*${API}/users/${bram.user_id}/sessions`, () => {
+        if (!reauthenticated) {
+          return HttpResponse.json(
+            errorBody(
+              "second_factor_session_required",
+              "Log opnieuw in met je code om dit te doen.",
+            ),
+            { status: 403 },
+          );
+        }
+        ended = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      http.post(`*${API}/auth/reauthenticate`, () => {
+        reauthenticated = true;
+        return new HttpResponse(null, { status: 204 });
+      }),
+      ...userHandlers(),
+    );
+    const u = userEvent.setup();
+    renderApp(path);
+    await u.click(await screen.findByRole("button", { name: "Alle sessies beëindigen" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await u.click(within(dialog).getByRole("button", { name: "Beëindigen" }));
+    await u.type(await within(dialog).findByLabelText("Wachtwoord"), "mijn wachtwoord");
+    await u.type(within(dialog).getByLabelText("Code uit de app"), "123456");
+    await u.click(within(dialog).getByRole("button", { name: "Bevestigen" }));
+    expect(await screen.findByRole("status")).toHaveTextContent("Bram is overal uitgelogd.");
+    expect(ended).toBe(true);
+  });
+
+  it("says that a cleared server admin needs a new password", async () => {
+    server.use(
+      http.post(`*${API}/users/${bram.user_id}/second-factor/clear`, () =>
+        HttpResponse.json({ devices_revoked: 0, new_password_needed: true }),
+      ),
+      ...userHandlers(),
+    );
+    const u = userEvent.setup();
+    renderApp(path);
+    await u.click(await screen.findByRole("button", { name: "Tweestapsverificatie wissen" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await u.type(within(dialog).getByLabelText("Jouw wachtwoord"), "mijn wachtwoord");
+    await u.click(within(dialog).getByRole("button", { name: "Wissen" }));
+    expect(await screen.findByRole("status")).toHaveTextContent(
+      "Het wachtwoord van Bram werkt ook niet meer.",
+    );
+  });
+
   it("a member is sent back to the list and gets no controls", async () => {
     server.use(asRole("member"), ...userHandlers());
     renderApp(path);

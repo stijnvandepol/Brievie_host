@@ -29,6 +29,7 @@ from uuid import UUID
 import psycopg
 from django.conf import settings
 from django.utils import timezone
+from psycopg.rows import TupleRow
 
 from apps.backup import destination, restic, safepaths
 from apps.backup.database import libpq_env, superuser_conninfo
@@ -45,7 +46,9 @@ from apps.backup.queue import settle_restored_queue
 from apps.backup.services import INSTALLATION_ID_NAME, location_secrets
 from apps.common import crypto
 from apps.common.layout import supervised
-from apps.installer import ownership
+from apps.installer import freeze, ownership
+from apps.workspaces import visibility_sql
+from apps.workspaces.context import RAW_CONTEXT_SQL, raw_system_context_params
 
 logger = logging.getLogger(__name__)
 
@@ -619,14 +622,36 @@ def fetch(
 # --- part 2: the database and the files ------------------------------------------------
 
 
+def suspend_restored_grants(conn: psycopg.Connection[TupleRow]) -> int:
+    """Pause every open grant to post the dump brought back (spec 2026-12-09 B13, plan
+    Task 17), on `conn`, in the caller's transaction; returns how many.
+
+    A restored back-up may hold a grant that was ended or removed since: none gives sight
+    again until the person confirms it. Per workspace as the system, so it works for the
+    superuser of a restore and for the table's owner alike. Sets only the pause and
+    `suspension_recorded = false`: the audit row and the notices are written afterwards by
+    the bookkeeping job (only `record()` writes audit rows, ruling P4). A dump without the
+    table (a Brievie before grants) pauses nothing.
+    """
+    present = conn.execute(visibility_sql.GRANT_TABLE_PRESENT).fetchone()
+    if present is None or not present[0]:
+        return 0
+    suspended = 0
+    for (workspace_id,) in conn.execute(visibility_sql.GRANT_WORKSPACES).fetchall():
+        conn.execute(RAW_CONTEXT_SQL, raw_system_context_params(workspace_id))
+        suspended += conn.execute(visibility_sql.SUSPEND_OPEN_GRANTS, [workspace_id]).rowcount
+    return suspended
+
+
 def close_interrupted_runs(conninfo: str) -> int:
-    """Close the runs the dump brought back as open, and settle its queue; returns how
-    many runs were closed.
+    """Close the runs the dump brought back as open, settle its queue and pause every open
+    grant to post; returns how many runs were closed.
 
     Done straight after pg_restore, before any service starts, in one transaction: the
     keeper would otherwise resume a restored `running` run, and the dump's own
     `run_backup` job (`doing`, holding the lock `backup`) would keep every new back-up
-    job from being fetched until the stalled-job retry (`apps.backup.queue`).
+    job from being fetched until the stalled-job retry (`apps.backup.queue`). A grant
+    brought back open would give sight that may have ended since (B13).
     """
     try:
         with psycopg.connect(conninfo) as conn:
@@ -639,13 +664,30 @@ def close_interrupted_runs(conninfo: str) -> int:
             )
             closed = cursor.rowcount
             settled = settle_restored_queue(conn)
+            paused = suspend_restored_grants(conn)
+            # Last, in the same transaction: only a database whose grants are paused may
+            # start again (`prepare.judge`, review of PR #130, I2).
+            freeze.clear_restoring(conn)
             logger.info(
-                "Restore: %s runs closed; queue: %s back-up jobs failed, %s jobs requeued",
+                "Restore: %s runs closed; queue: %s back-up jobs failed, %s jobs requeued;"
+                " %s grants to post paused",
                 closed,
                 settled.failed,
                 settled.requeued,
+                paused,
             )
             return closed
+    except psycopg.Error:
+        raise BackupError("restore_failed") from None
+
+
+def mark_restoring(conninfo: str) -> None:
+    """Before anything is loaded, as the superuser: until `close_interrupted_runs` paused
+    every grant the dump brings back, no start serves this database (`freeze.RESTORING`,
+    review of PR #130, I2)."""
+    try:
+        with psycopg.connect(conninfo, autocommit=True) as conn:
+            freeze.mark_restoring(conn)
     except psycopg.Error:
         raise BackupError("restore_failed") from None
 
@@ -655,13 +697,16 @@ def restore_database(*, run: str | None, dbname: str = "brievie") -> int:
 
     `restic dump | pg_restore` as the superuser, under the back-up lock of `dbname`
     (held on a connection of its own: the default connection's database is the one
-    being replaced). The dump is never on disk.
+    being replaced). The dump is never on disk. The database carries the mark of a restore
+    that did not finish (`freeze.RESTORING`) from before the load until the grants are
+    paused.
     """
     repository = destination.configured_repository()
     password = destination.backup_password()
     found = find_run(repository, password, run)
     conninfo = superuser_conninfo(dbname=dbname)
     with database_lock(conninfo):
+        mark_restoring(conninfo)
         _dump_through(
             repository,
             password,

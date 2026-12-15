@@ -16,7 +16,8 @@ from tests.factories import UserFactory
 from tests.members_support import as_user, bearer, paired
 
 PUBLIC = {"X-Brievie-Route": "public"}
-PRIVATE = {"X-Brievie-Route": "private"}
+# Private only from a home peer (apps.access.route.from_home_network).
+PRIVATE = {"X-Brievie-Route": "private", "X-Brievie-Peer-IP": "192.168.1.30"}
 SENTENCE = "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis of via VPN."
 
 CADDY_PEERS = {"127.0.0.1"}
@@ -186,6 +187,7 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "assignTask",
         "completeTask",
         "confirmDocument",
+        "confirmTaskPayment",
         "countLetterStatuses",
         "countMyTasks",
         "createDocument",
@@ -197,6 +199,8 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "deletePerson",
         "deleteRule",
         "dismissDuplicate",
+        # Toegang tot je post (spec 2026-12-09 S 6): taking access away from the app too.
+        "endPostGrant",
         "dismissNewPersonSuggestion",
         "dismissSuggestion",
         "getAiAutopilot",
@@ -227,6 +231,7 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "listMembers",
         "listMyTasks",
         "listPersons",
+        "listPostGrants",
         "listRuleTemplates",
         "listRules",
         "listTaskAssignees",
@@ -244,6 +249,7 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "retryDocumentProcessing",
         "revokeDevice",
         "runRule",
+        "runRuleOnDocuments",
         "searchDocuments",
         "setDocumentAddressees",
         "setDocumentLabels",
@@ -256,6 +262,7 @@ OPEN_ON_PUBLIC_ROUTE = frozenset(
         "undoDocumentEvent",
         "updateDocumentDetails",
         "updateLabel",
+        "updateMyAlerts",
         "updateMyLanguage",
         "updatePerson",
         "updateRule",
@@ -294,6 +301,18 @@ def test_app_operations_exist_and_need_no_sign_in() -> None:
         "updateScanFolder",
         "addScanFolder",
         "removeScanFolder",
+        # Koppelingen (export-integration S 12): administrators in the web only.
+        "listIntegrations",
+        "previewIntegration",
+        "createIntegration",
+        "updateIntegration",
+        "renewWebhookSecret",
+        "testIntegration",
+        "deleteIntegration",
+        # A member sends a letter away (Paperless, slice 5), and sees where it went: web
+        # session only, as the forwarding of slice 6 will be.
+        "sendDocument",
+        "listDocumentDeliveries",
     ],
 )
 def test_sign_in_and_session_operations_stay_closed(operation_id: str) -> None:
@@ -488,3 +507,144 @@ def test_making_a_pairing_code_stays_closed_on_the_public_route_with_the_public_
     )
     assert response.status_code == 403
     assert response.json()["code"] == "pair_at_home"
+
+
+# --- Docker's gateway: not home, and the page says why ----------------------------------
+
+GATEWAY = {
+    "X-Brievie-Route": "public",
+    "X-Brievie-Via": "outside",
+    "X-Brievie-Peer-IP": "172.18.0.1",
+}
+OTHER = {**GATEWAY, "X-Brievie-Peer-IP": "203.0.113.9"}
+HINT = "BRIEVIE_TRUST_DOCKER_GATEWAY=true"
+
+
+@pytest.fixture
+def gateway_known(settings: Settings) -> None:
+    from apps.access.gateways import parse_ranges
+
+    settings.BRIEVIE_DOCKER_GATEWAYS = parse_ranges("172.18.0.1/32")
+
+
+@pytest.mark.usefixtures("gateway_known")
+def test_the_closed_page_names_the_switch_for_the_gateway_only() -> None:
+    page = Client().get("/instellingen", headers=GATEWAY).content.decode()
+    assert SENTENCE in page
+    assert HINT in page
+    other = Client().get("/instellingen", headers=OTHER).content.decode()
+    assert SENTENCE in other
+    assert HINT not in other
+
+
+@pytest.mark.usefixtures("gateway_known")
+def test_the_closed_page_says_it_in_english_too() -> None:
+    page = Client().get("/", headers={**GATEWAY, "Accept-Language": "en"}).content.decode()
+    assert "Brievie sees only the address of Docker itself" in page
+    assert HINT in page
+
+
+def test_the_page_is_unchanged_while_no_gateway_is_listed() -> None:
+    assert HINT not in Client().get("/instellingen", headers=GATEWAY).content.decode()
+
+
+@pytest.mark.usefixtures("gateway_known")
+def test_the_json_answers_are_unchanged_for_the_gateway() -> None:
+    assert_refused(
+        Client().post("/api/v1/auth/login", {}, content_type="application/json", headers=GATEWAY)
+    )
+
+
+@pytest.mark.usefixtures("fresh_notes", "gateway_known")
+def test_the_gateway_and_any_other_address_are_noted_apart() -> None:
+    from apps.access import observed
+
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert observed.last_seen("docker_gateway_peer") is not None
+    assert observed.last_seen("other_peer") is None
+    Client().get("/api/v1/health", headers=OTHER)
+    assert observed.last_seen("other_peer") is not None
+
+
+@pytest.mark.usefixtures("fresh_notes", "gateway_known")
+@pytest.mark.parametrize("peer", ["", "127.0.0.1", "::1", "not an address"])
+def test_a_missing_or_loopback_peer_is_no_other_address(peer: str) -> None:
+    from apps.access import observed
+
+    Client().get("/api/v1/health", headers={**GATEWAY, "X-Brievie-Peer-IP": peer})
+    assert observed.last_seen("other_peer") is None
+    assert observed.last_seen("docker_gateway_peer") is None
+
+
+@pytest.mark.usefixtures("fresh_notes", "gateway_known")
+def test_a_process_inside_through_the_proxy_way_is_noted_as_neither() -> None:
+    from apps.access import observed
+
+    Client().get("/api/v1/health", headers={**GATEWAY, "X-Brievie-Via": "proxy"})
+    assert observed.last_seen("docker_gateway_peer") is None
+    assert observed.last_seen("other_peer") is None
+
+
+@pytest.fixture
+def log_clock(monkeypatch: pytest.MonkeyPatch) -> list[float]:
+    """A clock the tests move; the rate limit starts open."""
+    from apps.access import middleware
+
+    now = [1000.0]
+    monkeypatch.setattr("apps.access.middleware.time.monotonic", lambda: now[0])
+    monkeypatch.setattr(middleware, "_gateway_warned_at", None)
+    return now
+
+
+@pytest.mark.usefixtures("gateway_known", "fresh_notes")
+def test_a_gateway_only_visitor_gets_one_warning_in_the_log_an_hour(
+    caplog: pytest.LogCaptureFixture, log_clock: list[float]
+) -> None:
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="apps.access.middleware")
+    for _ in range(5):
+        Client().get("/api/v1/health", headers=GATEWAY)
+    lines = [r for r in caplog.records if "BRIEVIE_TRUST_DOCKER_GATEWAY" in r.getMessage()]
+    assert len(lines) == 1
+    assert lines[0].levelno == logging.WARNING
+    message = lines[0].getMessage()
+    assert "only if no port" in message
+    assert "172.18.0.1" not in message
+    log_clock[0] += 3599
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert len([r for r in caplog.records if "BRIEVIE_TRUST" in r.getMessage()]) == 1
+    log_clock[0] += 2
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert len([r for r in caplog.records if "BRIEVIE_TRUST" in r.getMessage()]) == 2
+
+
+@pytest.mark.usefixtures("gateway_known", "fresh_notes")
+def test_no_warning_for_another_address_or_when_the_gateway_is_trusted(
+    caplog: pytest.LogCaptureFixture, log_clock: list[float], settings: Settings
+) -> None:
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="apps.access.middleware")
+    Client().get("/api/v1/health", headers=OTHER)
+    settings.BRIEVIE_TRUST_DOCKER_GATEWAY = True
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert not [r for r in caplog.records if "BRIEVIE_TRUST" in r.getMessage()]
+
+
+@pytest.mark.usefixtures("gateway_known", "fresh_notes")
+def test_while_the_gateway_is_trusted_nothing_is_noted(settings: Settings) -> None:
+    from apps.access import observed
+
+    settings.BRIEVIE_TRUST_DOCKER_GATEWAY = True
+    Client().get("/api/v1/health", headers=GATEWAY)
+    assert observed.last_seen("other_peer") is None
+    assert observed.last_seen("docker_gateway_peer") is None
+
+
+@pytest.mark.usefixtures("gateway_known")
+def test_a_forged_private_route_from_the_gateway_is_still_closed() -> None:
+    headers = {**GATEWAY, "X-Brievie-Route": "private", "X-Brievie-Via": "home"}
+    assert_refused(
+        Client().post("/api/v1/auth/login", {}, content_type="application/json", headers=headers)
+    )

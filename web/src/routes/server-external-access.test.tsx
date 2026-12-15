@@ -104,6 +104,16 @@ describe("the external access page", () => {
     );
   });
 
+  it("says when Brievie sees only Docker's own address", async () => {
+    asServerAdmin({ ...ownTunnel, checks: [{ code: "docker_gateway_only", level: "warning" }] });
+    renderApp("/server/van-buiten");
+    const list = await screen.findByRole("list", { name: "Controles" });
+    const items = within(list).getAllByRole("listitem");
+    expect(items[0]).toHaveTextContent("Let op");
+    expect(items[0]).toHaveTextContent("Brievie ziet alleen het adres van Docker zelf");
+    expect(items[0]).toHaveTextContent("BRIEVIE_TRUST_DOCKER_GATEWAY=true");
+  });
+
   it("says when old copies of the keys may still be in Docker volumes", async () => {
     asServerAdmin({ ...ownTunnel, checks: [{ code: "old_key_copies", level: "warning" }] });
     renderApp("/server/van-buiten");

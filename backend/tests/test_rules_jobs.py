@@ -1,4 +1,5 @@
 import logging
+import uuid
 from uuid import UUID
 
 import pytest
@@ -235,9 +236,15 @@ def test_manual_run_runs_as_its_starter(ws_a: Workspace, monkeypatch: pytest.Mon
     seen: list[object] = []
     real_execute = executor.execute
 
-    def probe(document: Document, evaluation: Evaluation, *, trigger: str) -> None:
+    def probe(
+        document: Document,
+        evaluation: Evaluation,
+        *,
+        trigger: str,
+        started_by: uuid.UUID | None = None,
+    ) -> None:
         seen.append(current_actor())
-        real_execute(document, evaluation, trigger=trigger)
+        real_execute(document, evaluation, trigger=trigger, started_by=started_by)
 
     monkeypatch.setattr(jobs, "execute", probe)
 

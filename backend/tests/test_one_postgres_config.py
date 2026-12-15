@@ -19,6 +19,7 @@ IDENT_TABLE = [
     ("api", "brievie_app"),
     ("worker", "brievie_app"),
     ("intake", "brievie_app"),
+    ("courier", "brievie_app"),
     ("keeper", "brievie_app"),
     ("keeper", "brievie_backup"),
     ("init", "brievie_owner"),

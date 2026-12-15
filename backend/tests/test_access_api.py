@@ -77,7 +77,9 @@ def test_the_page_names_a_server_admin_without_a_second_factor(
     settings.BRIEVIE_BEHIND_CADDY = True
 
     def codes() -> list[str]:
-        response = client.get(PATH, headers={"X-Brievie-Route": "private"})
+        response = client.get(
+            PATH, headers={"X-Brievie-Route": "private", "X-Brievie-Peer-IP": "192.168.1.30"}
+        )
         return [check["code"] for check in response.json()["checks"]]
 
     assert "public_web_second_factor_required" in codes()

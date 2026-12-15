@@ -15,6 +15,7 @@ import {
   ruleHandlers,
   sales,
   server,
+  ticketsHook,
   workspace,
 } from "../test-utils";
 
@@ -61,6 +62,72 @@ describe("rule editor", () => {
     });
     // The save opens the saved rule: wait for that page, so no navigation outlives the test.
     expect(await screen.findByRole("heading", { level: 1, name: "Regel wijzigen" })).toBeVisible();
+  });
+
+  it("Versturen naar is offered only for an automatic rule, with a working Koppeling", async () => {
+    const posts: unknown[] = [];
+    const stopped = {
+      ...ticketsHook,
+      id: "c6666666-6666-4666-8666-666666666666",
+      name: "Oud",
+      state: "paused",
+    };
+    server.use(
+      http.post(`${base}/rules`, async ({ request }) => {
+        posts.push(await request.json());
+        return HttpResponse.json(
+          { ...apkRule, id: "f3333333-3333-4333-8333-333333333333" },
+          { status: 201 },
+        );
+      }),
+      ...loggedInHandlers(),
+      ...ruleHandlers([], undefined, [ticketsHook, stopped]),
+    );
+    const user = userEvent.setup();
+    renderApp(newPath);
+    await user.type(await screen.findByRole("textbox", { name: "Naam" }), "Facturen naar tickets");
+    await user.type(within(condition(1)).getByRole("textbox", { name: "Waarde" }), "factuur");
+    const kind = within(action(1)).getByRole("combobox", { name: "Actie" });
+    expect(within(kind).queryByRole("option", { name: "Versturen naar" })).not.toBeInTheDocument();
+    await user.click(screen.getByRole("switch", { name: "Automatisch toepassen" }));
+    await user.selectOptions(kind, "Versturen naar");
+    const target = within(action(1)).getByRole("combobox", { name: "Koppeling" });
+    expect(within(target).getByRole("option", { name: "Tickets" })).toBeVisible();
+    expect(within(target).queryByRole("option", { name: /Oud/ })).not.toBeInTheDocument();
+    expect(
+      screen.getByText(/Brievie verstuurt een brief pas als iemand hem heeft bevestigd/),
+    ).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Opslaan" }));
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]).toMatchObject({
+      mode: "auto",
+      actions: [
+        { type: "send_to", label_id: null, person_id: null, integration_id: ticketsHook.id },
+      ],
+    });
+    expect(await screen.findByRole("heading", { level: 1, name: "Regel wijzigen" })).toBeVisible();
+  });
+
+  it("refuses to save a sending rule that only proposes", async () => {
+    const sending = {
+      ...apkRule,
+      mode: "auto",
+      actions: [
+        { type: "send_to", label_id: null, person_id: null, integration_id: ticketsHook.id },
+      ],
+    };
+    server.use(...loggedInHandlers(), ...ruleHandlers([sending], undefined, [ticketsHook]));
+    const user = userEvent.setup();
+    renderApp(`/w/${workspace.id}/automatisering/${apkRule.id}`);
+    const target = await within(await screen.findByRole("group", { name: "Actie 1" })).findByRole(
+      "combobox",
+      { name: "Koppeling" },
+    );
+    expect(target).toHaveValue(ticketsHook.id);
+    await user.click(screen.getByRole("switch", { name: "Automatisch toepassen" }));
+    expect(
+      await screen.findByText(/Versturen kan alleen in een regel die automatisch werkt\./),
+    ).toBeVisible();
   });
 
   it("Privé maken is offered only for an automatic rule", async () => {
@@ -337,6 +404,71 @@ describe("rule editor", () => {
       await screen.findByText("Bezig. Je ziet het resultaat bij de brieven zelf."),
     ).toBeVisible();
     expect(runs).toEqual([apkRule.id]);
+  });
+
+  it("applies a saved rule to the ticked letters of the test result", async () => {
+    const second = {
+      ...documentSummary,
+      id: "9a1b2c3d-4e5f-4a6b-8c7d-0e1f2a3b5555",
+      sender: "Gemeente",
+    };
+    const posts: unknown[] = [];
+    server.use(
+      http.post(`${base}/rules/test`, () =>
+        HttpResponse.json({
+          total_count: 2,
+          checked_count: 2,
+          matched_count: 2,
+          documents: [documentSummary, second],
+        }),
+      ),
+      http.post(`${base}/rules/${apkRule.id}/run-on-documents`, async ({ request }) => {
+        posts.push(await request.json());
+        return HttpResponse.json({ queued: true }, { status: 202 });
+      }),
+      ...loggedInHandlers(),
+      ...ruleHandlers(),
+    );
+    const user = userEvent.setup();
+    renderApp(`/w/${workspace.id}/automatisering/${apkRule.id}`);
+    await screen.findByRole("textbox", { name: "Naam" });
+    await user.click(screen.getByRole("button", { name: "Test op bestaande post" }));
+    const first = await screen.findByRole("checkbox", { name: "Kies brief van Belastingdienst" });
+    expect(first).toBeChecked();
+    expect(screen.getByRole("checkbox", { name: "Kies brief van Gemeente" })).toBeChecked();
+    expect(screen.getByRole("button", { name: "Toepassen op 2 gekozen brieven" })).toBeVisible();
+    await user.click(screen.getByRole("checkbox", { name: "Kies brief van Gemeente" }));
+    await user.click(screen.getByRole("button", { name: "Toepassen op 1 gekozen brief" }));
+    expect(
+      await screen.findByText("Bezig. Je ziet het resultaat bij de brieven zelf."),
+    ).toBeVisible();
+    expect(posts).toEqual([{ document_ids: [documentSummary.id] }]);
+  });
+
+  it("cannot apply chosen letters while the form differs from the saved rule", async () => {
+    server.use(
+      http.post(`${base}/rules/test`, () =>
+        HttpResponse.json({
+          total_count: 1,
+          checked_count: 1,
+          matched_count: 1,
+          documents: [documentSummary],
+        }),
+      ),
+      ...loggedInHandlers(),
+      ...ruleHandlers(),
+    );
+    const user = userEvent.setup();
+    renderApp(`/w/${workspace.id}/automatisering/${apkRule.id}`);
+    const name = await screen.findByRole("textbox", { name: "Naam" });
+    await user.type(name, " nieuw");
+    await user.click(screen.getByRole("button", { name: "Test op bestaande post" }));
+    expect(
+      await screen.findByText(
+        "Sla de regel op en zet hem aan om hem op gekozen brieven toe te passen.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByRole("checkbox")).not.toBeInTheDocument();
   });
 
   it("does not offer to run a rule that is switched off", async () => {

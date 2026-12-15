@@ -20,12 +20,15 @@ function sentence(
   movedAway: boolean,
 ): string | null {
   const ruleName = event.rule_name;
+  const actor = isMine(event, me) ? t`Jij` : event.actor_name || t`Iemand`;
+  // "Namens" (spec 2026-12-09 S 4.4): the member acted through someone's access.
+  const onBehalf = event.on_behalf_of_name ?? "";
   const who =
     event.origin === "rule" && ruleName
       ? t`Regel ${ruleName}`
-      : isMine(event, me)
-        ? t`Jij`
-        : event.actor_name || t`Iemand`;
+      : onBehalf
+        ? t`${actor} namens ${onBehalf}`
+        : actor;
   const person = event.person_name;
   const label = event.label_name;
   // What Brievie did itself has no person behind it.
@@ -102,6 +105,8 @@ function sentence(
       return t`${who} haalde een taak weg bij ${person}`;
     case "task_deadline_set":
       return t`${who} vulde de datum van een taak in`;
+    case "task_payment_changed":
+      return t`${who} paste de betaalgegevens van een taak aan`;
     case "trashed": {
       // Without anybody behind it, Brievie did it.
       const trasher = isMine(event, me) ? t`jou` : event.actor_name || t`Brievie`;
@@ -126,6 +131,13 @@ function sentence(
       const reason = event.note ?? "";
       return t`${who} opende deze brief met noodtoegang: ${reason}`;
     }
+    // Sent to a Koppeling (export-integration S 8.1): its name, never its address.
+    case "sent_to": {
+      const target = event.note ?? "";
+      return event.origin === "rule" && ruleName
+        ? t`Regel ${ruleName} stuurde deze brief naar ${target}`
+        : t`${who} stuurde deze brief naar ${target}`;
+    }
     case "private_skipped":
       return event.note
         ? event.note
@@ -138,6 +150,12 @@ function sentence(
       return detailSentence(who, event.note ?? "", day(event));
     case "retention_changed": {
       const until = day(event);
+      // The default of the workspace or a label (no person behind it): Brievie set it.
+      if (event.origin === "system" && !event.actor_id) {
+        return until
+          ? t`Brievie zette Bewaren tot op ${until} (bewaartermijn van de werkruimte of van een label)`
+          : t`Brievie haalde Bewaren tot weg`;
+      }
       return until ? t`${who} zette Bewaren tot op ${until}` : t`${who} haalde Bewaren tot weg`;
     }
     case "reminder_started": {

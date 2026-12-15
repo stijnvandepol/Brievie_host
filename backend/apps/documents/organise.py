@@ -18,7 +18,7 @@ from django.utils.translation import gettext as _
 from apps.accounts.models import User
 from apps.audit.services import AuditActor
 from apps.common.errors import ApiError
-from apps.documents import suggestions, visibility
+from apps.documents import retention, suggestions, visibility
 from apps.documents.models import (
     Document,
     DocumentAddressee,
@@ -53,6 +53,10 @@ AUTOMATIC_ORIGINS = (
     DocumentEvent.Origin.RULE_AUTOPILOT,
     DocumentEvent.Origin.WATCH_FOLDER,
 )
+
+# Who counts as "nobody did it" for the default retention (notice version 3): the
+# autopilot's origins, and a rule's own (`rule`), whose links stay marked as a person's.
+RETENTION_AUTOMATIC_ORIGINS = (*AUTOMATIC_ORIGINS, DocumentEvent.Origin.RULE)
 
 _ADD_LABEL = DocumentSuggestion.Action.ADD_LABEL
 _ADD_ADDRESSEE = DocumentSuggestion.Action.ADD_ADDRESSEE
@@ -94,6 +98,8 @@ def set_addressees(
             .order_by("created_at", "id")
         )
         current = {link.person_id for link in links}
+        if actor is not None and current != set(wanted):
+            require_own_hand(document)
         if any(persons[i].archived_at is not None for i in wanted if i not in current):
             raise ApiError(
                 422,
@@ -114,11 +120,14 @@ def set_addressees(
         if any(link.automatic and link.person_id not in persons for link in links):
             sync_automatic([document.id])
         for person_id in wanted:
+            # The hand was judged once above, on the letter as it was: a person added
+            # earlier in this loop does not change the answer (re-review 2, minor 1).
             add_addressee(
                 document,
                 persons[person_id],
                 actor=actor,
                 origin=_origin_for(person_id, origin, suggested_ids),
+                hand_checked=True,
             )
             suggestions.mark_accepted(document, _ADD_ADDRESSEE, person_id)
 
@@ -130,15 +139,19 @@ def add_addressee(
     actor: User | None,
     origin: str,
     rule: Rule | None = None,
+    hand_checked: bool = False,
 ) -> bool:
     """Put `person` on the document; False when they were already there.
 
-    `rule` is the rule that made the change (origin `rule`).
+    `rule` is the rule that made the change (origin `rule`). `hand_checked`: the caller
+    (`set_addressees`) already asked `require_own_hand` once for the whole change.
     """
     _require_scope(document)
     with transaction.atomic():
         if DocumentAddressee.objects.filter(document=document, person=person).exists():
             return False
+        if actor is not None and not hand_checked:
+            require_own_hand(document)
         DocumentAddressee.objects.create(
             workspace_id=document.workspace_id,
             document=document,
@@ -199,6 +212,10 @@ def set_labels(
                 origin=_origin_for(label_id, origin, suggested_ids),
             )
             suggestions.mark_accepted(document, _ADD_LABEL, label_id)
+        # A person's touch of the labels also gives a letter the autopilot confirmed under an
+        # older notice its default retention (spec S 9.1); a no-op for anything else.
+        if origin not in RETENTION_AUTOMATIC_ORIGINS:
+            retention.apply_default(document)
 
 
 def add_label(
@@ -227,6 +244,10 @@ def add_label(
         _write_event(
             document, DocumentEvent.Kind.LABEL_ADDED, actor, origin, label=label, rule=rule
         )
+        if label.retention_years is not None:
+            # A label with years may lengthen the letter's "Bewaren tot" (spec S 9.1). Only
+            # the autopilot's own origins need the notice that says it does this.
+            retention.apply_default(document, automatic=origin in RETENTION_AUTOMATIC_ORIGINS)
         if label.system_key == ZORG and _care_is_private(document):
             # The Zorg label arriving makes the letter private (S 4.6, PB T17); a proposal
             # of it does not. Nobody to read it: it stays visible (ruling d).
@@ -295,6 +316,18 @@ def record_task_event(
     member's name; origin `system` and no actor when the server released it), or dated
     (`task_deadline_set`)."""
     _write_event(document, kind, actor, origin, person_name=person_name)
+
+
+def record_payment_changed(document: Document, actor: User, fields: list[str]) -> None:
+    """History entry for a person's change of a payment's details: which fields changed,
+    in `note`, never their values (an IBAN is never in the history)."""
+    visibility.new_event(
+        document,
+        kind=DocumentEvent.Kind.TASK_PAYMENT_CHANGED,
+        origin=DocumentEvent.Origin.USER,
+        actor=actor,
+        note=",".join(fields),
+    )
 
 
 def record_letter_handled(document: Document, *, actor: User | None) -> None:
@@ -380,6 +413,7 @@ def undo_event(*, document: Document, event_id: UUID, actor: User) -> None:
         )
         if person_id is None or person_link is None or _taken_over(event, person_link.automatic):
             raise _not_undoable()
+        require_own_hand(document)
         _require_scope(document)
         person_link.delete()
         sync_automatic([document.id])
@@ -394,6 +428,14 @@ def undo_event(*, document: Document, event_id: UUID, actor: User) -> None:
         suggestions.mark_dismissed(document, _ADD_ADDRESSEE, person_id)
 
 
+def require_own_hand(document: Document) -> None:
+    """A member's hand changes the addressees, which decide who reads the letter: never
+    through someone's grant (403 `grant_not_allowed`, spec 2026-12-09 S 4.3). Asked here,
+    at the writer, so no endpoint can forget it; a rule or the autopilot (no actor) is not
+    a hand."""
+    visibility.require_not_through_grant(document)
+
+
 def _require_scope(document: Document) -> None:
     """Addressees change only inside `visibility.addressee_scope`, whose end syncs
     `addressee_ids` and the readers (P3): no caller can forget it."""
@@ -406,18 +448,21 @@ def _taken_over(event: DocumentEvent, automatic: bool) -> bool:
     return event.origin in AUTOMATIC_ORIGINS and not automatic
 
 
-def confirm_automatic_links(document: Document) -> None:
+def confirm_automatic_links(document: Document, *, addressees: bool = True) -> None:
     """A person confirmed the document's labels and addressees: none is automatic any more.
 
     Only for a person's confirm that sets the organisation; a hand edit leaves the flag.
+    `addressees` False (a helper's confirm, through a grant) leaves the addressee links:
+    the person can still undo the autopilot's pick.
     """
     now = timezone.now()
     DocumentLabel.objects.filter(document=document, automatic=True).update(
         automatic=False, updated_at=now
     )
-    DocumentAddressee.objects.filter(document=document, automatic=True).update(
-        automatic=False, updated_at=now
-    )
+    if addressees:
+        DocumentAddressee.objects.filter(document=document, automatic=True).update(
+            automatic=False, updated_at=now
+        )
     sync_automatic([document.id])
 
 
@@ -460,20 +505,43 @@ def record_confirmed(
     document: Document, *, actor: User | None, origin: str = DocumentEvent.Origin.USER
 ) -> None:
     """The history line for a confirmed review (the AI's has origin `ai` and no actor)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.CONFIRMED,
         origin=origin,
         actor=actor,
     )
 
 
+def record_sent_to(
+    document_id: UUID,
+    workspace_id: UUID,
+    *,
+    origin: str,
+    actor_id: UUID | None,
+    rule_id: UUID | None,
+    rule_name: str,
+    integration_name: str,
+) -> None:
+    """The history line for a letter that went to an integration (export-integration spec
+    S 8.1): written when the delivery is sent, not when it is queued. A rule's has origin
+    `rule`, its name and no actor; `note` names the integration (the administrator's word,
+    BSN-masked), never its address."""
+    visibility.new_event(
+        Document.objects.get(id=document_id, workspace_id=workspace_id),
+        kind=DocumentEvent.Kind.SENT_TO,
+        origin=origin,
+        actor_id=actor_id,
+        rule_id=rule_id,
+        rule_name=rule_name,
+        note=integration_name,
+    )
+
+
 def record_reopened(document: Document, *, actor: User) -> None:
     """The history line for taking the AI's confirmation back."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.REOPENED,
         origin=DocumentEvent.Origin.USER,
         actor=actor,
@@ -540,9 +608,8 @@ def record_details_changed(
 ) -> None:
     """One detail of an own document changed: the field's name in `note`, a new date in
     `on_date`; never its title or text (letter content stays out of the history's words)."""
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=DocumentEvent.Kind.DETAILS_CHANGED,
         origin=DocumentEvent.Origin.USER,
         actor=actor,
@@ -558,6 +625,17 @@ def record_retention_changed(document: Document, *, actor: User, until: date | N
         DocumentEvent.Kind.RETENTION_CHANGED,
         actor,
         DocumentEvent.Origin.USER,
+        on_date=until,
+    )
+
+
+def record_retention_default(document: Document, *, until: date) -> None:
+    """The system gave the letter a default "Bewaren tot" (spec S 9.1): no actor, nobody did."""
+    _write_event(
+        document,
+        DocumentEvent.Kind.RETENTION_CHANGED,
+        None,
+        DocumentEvent.Origin.SYSTEM,
         on_date=until,
     )
 
@@ -596,9 +674,8 @@ def _write_event(
     person_name: str = "",
     on_date: date | None = None,
 ) -> None:
-    DocumentEvent.objects.create(
-        workspace_id=document.workspace_id,
-        document=document,
+    visibility.new_event(
+        document,
         kind=kind,
         origin=origin,
         actor=actor,
