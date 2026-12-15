@@ -202,14 +202,20 @@ def create_document(
     transaction: labels and persons through `organise`, the history line
     `document_added`, the addressee list and readers at the scope's end, then (when asked)
     the private flip with the uploader as a reader. Nothing here widens who reads it."""
-    with visibility.keep_own_access(document), visibility.addressee_scope(document):
-        organise.set_labels(document=document, label_ids=list(data.label_ids), actor=user)
-        organise.set_addressees(document=document, person_ids=list(data.person_ids), actor=user)
-        organise.record_document_added(document, actor=user)
+    with visibility.keep_own_access(document):
+        with visibility.addressee_scope(document):
+            # The persons before the labels: a Zorg label that makes the document private
+            # then knows them, so a helper of one of them is never kept (re-review 2 of
+            # PR #128, I1).
+            organise.set_addressees(document=document, person_ids=list(data.person_ids), actor=user)
+            organise.set_labels(document=document, label_ids=list(data.label_ids), actor=user)
+            organise.record_document_added(document, actor=user)
+        # Inside the same check: a helper's upload for the person, private, is left for
+        # the person with the same answer as its Zorg label (re-review 3, I1).
+        if data.private:
+            visibility.make_private(document, actor=actor, origin=DocumentEvent.Origin.USER)
     if data.retain_until is not None:
         record_retention(document, actor=actor)
-    if data.private:
-        visibility.make_private(document, actor=actor, origin=DocumentEvent.Origin.USER)
 
 
 def _locked_for_edit(
@@ -250,6 +256,8 @@ def _locked_for_edit(
     if role == Membership.Role.VIEWER and not overrides:
         raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
     visibility.require_editable(document)
+    # "Bewaren tot" and an own document's details are the person's (spec 2026-12-09 S 4.3).
+    visibility.require_not_through_grant(document)
     return document
 
 

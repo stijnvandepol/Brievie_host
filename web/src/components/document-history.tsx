@@ -20,12 +20,15 @@ function sentence(
   movedAway: boolean,
 ): string | null {
   const ruleName = event.rule_name;
+  const actor = isMine(event, me) ? t`Jij` : event.actor_name || t`Iemand`;
+  // "Namens" (spec 2026-12-09 S 4.4): the member acted through someone's access.
+  const onBehalf = event.on_behalf_of_name ?? "";
   const who =
     event.origin === "rule" && ruleName
       ? t`Regel ${ruleName}`
-      : isMine(event, me)
-        ? t`Jij`
-        : event.actor_name || t`Iemand`;
+      : onBehalf
+        ? t`${actor} namens ${onBehalf}`
+        : actor;
   const person = event.person_name;
   const label = event.label_name;
   // What Brievie did itself has no person behind it.

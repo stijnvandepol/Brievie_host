@@ -122,6 +122,51 @@ def test_own_post_ids_has_no_grant_arm() -> None:
     assert o.persons["HR"].id in own
 
 
+def test_handle_post_ids_signature_single() -> None:
+    assert _signatures("brievie_handle_post_ids") == 1
+
+
+def test_handle_post_ids_text_differs_only_by_level() -> None:
+    """The "may edit" function is the arm's own text with one more predicate: the end, the
+    pause and the walls are never a second copy (plan Task 12)."""
+    from apps.workspaces import visibility_sql
+
+    mine = visibility_sql._MY_POST_IDS.replace("brievie_my_post_ids(", "X(", 1)
+    handle = visibility_sql._HANDLE_POST_IDS.replace("brievie_handle_post_ids(", "X(", 1)
+    assert handle.replace(" AND g.level = 'handle'", "", 1) == mine
+    assert handle.count("g.level = 'handle'") == 1
+
+
+def test_handle_post_ids_gives_handle_grants_only() -> None:
+    o = office()
+    piet = o.persons["Piet"].id
+    grant = piet_gives_hans(o, ends_at=timezone.now() + timedelta(days=30))
+    own = _ids(o, "brievie_own_post_ids", o.hr.id)
+    # `see`: in my post, not in "may edit".
+    assert piet in _ids(o, "brievie_my_post_ids", o.hr.id)
+    assert _ids(o, "brievie_handle_post_ids", o.hr.id) == own
+    end_raw(o, grant)
+    handle = grant_raw(
+        o,
+        person=o.persons["Piet"],
+        grantee=o.hr,
+        level="handle",
+        ends_at=timezone.now() + timedelta(days=30),
+    )
+    assert _ids(o, "brievie_handle_post_ids", o.hr.id) == own | {piet}
+    assert _ids(o, "brievie_handle_post_ids", o.hr.id, actor=SYSTEM) == own | {piet}
+    # The end is a predicate here too: no job runs.
+    expire_raw(o, handle)
+    assert _ids(o, "brievie_handle_post_ids", o.hr.id) == own
+
+
+def test_handle_post_ids_pause_closes() -> None:
+    o = office()
+    grant = grant_raw(o, person=o.persons["Piet"], grantee=o.hr, level="handle")
+    suspend_raw(o, grant)
+    assert o.persons["Piet"].id not in _ids(o, "brievie_handle_post_ids", o.hr.id)
+
+
 def test_grant_never_covers_person() -> None:
     """A grant on Jan (no account) adds Hans; the sorter keeps Jan's post (arm 4)."""
     o = office()

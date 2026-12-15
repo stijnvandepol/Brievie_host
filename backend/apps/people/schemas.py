@@ -167,6 +167,8 @@ class PostGrantOut(Schema):
     # The receiver's latest opening of a letter they see only through this grant; filled for
     # the person and admins only. Not erased by "Markeer als ongelezen".
     last_opened_at: datetime | None = None
+    # The dialog's preset: "" or "substitute" ("Vervanger": an end of at most 90 days).
+    preset: str = ""
 
 
 class PostGrantPreviewIn(InputSchema):
@@ -178,6 +180,9 @@ class PostGrantPreviewIn(InputSchema):
     # As `PostGrantOut.ends_at`; null: no end.
     ends_at: datetime | None = None
     includes_private: bool = False
+    # A new grant: "" or "substitute" (an end required, at most 90 days from now). A change
+    # keeps the grant's own.
+    preset: str = Field(default="", max_length=20)
 
 
 class PostGrantPreviewOut(Schema):
@@ -198,12 +203,16 @@ class PostGrantIn(InputSchema):
     includes_private: bool = False
     confirmed: bool = False
     preview_token: str = Field(default="", max_length=64)
+    # "" or "substitute" ("Vervanger"): as `PostGrantPreviewIn.preset`.
+    preset: str = Field(default="", max_length=20)
 
 
 class PostGrantUpdateIn(InputSchema):
     # Empty keeps the level.
     level: str = Field(default="", max_length=20)
-    # Left out keeps the end; sent as null, the grant has no end.
+    # A new end; left out or null keeps the end (review of PR #126, M6).
     ends_at: datetime | None = None
+    # True: the grant gets no end (with no `ends_at`).
+    no_end: bool = False
     confirmed: bool = False
     preview_token: str = Field(default="", max_length=64)

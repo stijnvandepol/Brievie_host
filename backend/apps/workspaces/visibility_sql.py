@@ -109,6 +109,15 @@ _OWN_POST_IDS: Final = _MY_POST_IDS_0009.replace(
     "public.brievie_my_post_ids(", "public.brievie_own_post_ids(", 1
 )
 
+# "May edit" (spec 2026-12-09 S 4.3, plan Task 12): the user's own post and the post of the
+# persons who gave them a `handle` grant ("helpen"), never a `see` grant. The text of
+# `brievie_my_post_ids` with one more predicate on the grant arm, so the end, the pause and
+# the walls are the same text, never a second copy. No policy calls it.
+_HANDLE_GRANT_ARM: Final = "g.ended_at IS NULL AND g.suspended_at IS NULL"
+_HANDLE_POST_IDS: Final = _MY_POST_IDS.replace(
+    "public.brievie_my_post_ids(", "public.brievie_handle_post_ids(", 1
+).replace(_HANDLE_GRANT_ARM, f"{_HANDLE_GRANT_ARM} AND g.level = 'handle'", 1)
+
 # Arm 4: addressees somebody reads through: persons with an account, and departments
 # with members while departments are on. As created by workspaces/0007.
 _COVERED_POST_IDS_0007: Final = f"""CREATE FUNCTION public.brievie_covered_post_ids() RETURNS uuid[]
@@ -201,6 +210,19 @@ def grant_functions_reverse_sql() -> list[str]:
     return [_or_replace(_MY_POST_IDS_0009), DROP_OWN_POST_IDS]
 
 
+DROP_HANDLE_POST_IDS: Final = "DROP FUNCTION public.brievie_handle_post_ids(uuid)"
+
+
+def handle_functions_sql() -> list[str]:
+    """workspaces/0012: the new `brievie_handle_post_ids` ("may edit", level `handle`)."""
+    return [_HANDLE_POST_IDS]
+
+
+def handle_functions_reverse_sql() -> list[str]:
+    """Back to 0011: the function goes (no policy uses it)."""
+    return [DROP_HANDLE_POST_IDS]
+
+
 # Per member of the current workspace: the persons whose post the member sees only through
 # a grant, as `brievie_my_post_ids` minus `brievie_own_post_ids`, so the mirror
 # (`visibility_settings.snapshot`, `MemberFacts.granted_ids`) is the arm itself, its end,
@@ -213,6 +235,38 @@ GRANTED_POST_IDS: Final = (
 )
 
 
+def helped_for_sql(*, user: str, table: str) -> str:
+    """Whether one of the letter's persons ever gave `user` a grant: open, paused or ended,
+    any level (re-review of PR #128, I1). Read here, with the grant arm, but only to take
+    away: a helper is a helper for good, so scanning gives no scanner's rights on the
+    person's post, also after the end. The addressee column and the links (a confirm syncs
+    the column only when its scope ends, I2). Asked as the system."""
+    return (
+        "EXISTS (SELECT 1 FROM public.people_postgrant g"  # noqa: S608 - fixed fragments
+        f" WHERE g.workspace_id = {table}.workspace_id AND g.grantee_id = {user}"
+        f" AND (g.person_id = ANY({table}.addressee_ids) OR EXISTS ("
+        "SELECT 1 FROM public.documents_documentaddressee a"
+        f" WHERE a.document_id = {table}.id AND a.person_id = g.person_id)))"
+    )
+
+
+def helped_person_ids_sql(user: str) -> str:
+    """The persons who ever gave `user` a grant, as an array (the batch form of
+    `helped_for_sql`, once per user). Only to take away."""
+    return (
+        "ARRAY(SELECT g.person_id FROM public.people_postgrant g"  # noqa: S608 - fixed
+        f" WHERE g.grantee_id = {user})"
+    )
+
+
+def ever_granted_any_sql(user: str) -> str:
+    """Whether `user` ever got any grant (the batch's early question). Only to take away."""
+    return (
+        "EXISTS (SELECT 1 FROM public.people_postgrant g"  # noqa: S608 - fixed
+        f" WHERE g.grantee_id = {user})"
+    )
+
+
 def document_condition(
     *,
     user: str,
@@ -222,6 +276,7 @@ def document_condition(
     covered: str,
     table: str = '"documents_document"',
     reader_reasons_excluded: tuple[str, ...] = (),
+    scanner_arm: bool = True,
 ) -> str:
     """The S 4.9.3 condition without its leading system arm, every column qualified.
 
@@ -236,6 +291,10 @@ def document_condition(
     `reader_reasons_excluded` leaves reader rows of those reasons out of the reader arm
     (`can_edit` and `only_through_grant` ask the condition without emergency or grant
     rows). Empty, the condition is the policy's own, byte for byte.
+
+    `scanner_arm` False leaves out "scanned it, not done yet": `only_through_grant` asks
+    whether someone owns the letter by another right than scanning it (review of PR #128,
+    I2). True, the condition is the policy's own.
     """
     for reason in reader_reasons_excluded:
         if not _REASON.fullmatch(reason):
@@ -247,11 +306,14 @@ def document_condition(
         if reader_reasons_excluded
         else ""
     )
+    scanner = (
+        f" OR ({table}.scanned_by_id = {user} AND {table}.status <> 'done')" if scanner_arm else ""
+    )
     return (
         f"(({table}.visibility = 'workspace' AND ("  # noqa: S608 - fixed fragments, no input
         f"{sees_all}"
         f" OR {table}.addressee_ids OPERATOR(pg_catalog.&&) {my_ids}"
-        f" OR ({table}.scanned_by_id = {user} AND {table}.status <> 'done')"
+        f"{scanner}"
         f" OR ({sorts} AND NOT {table}.addressee_ids OPERATOR(pg_catalog.&&) {covered})))"
         " OR EXISTS ("
         'SELECT 1 FROM "documents_documentreader" r'
