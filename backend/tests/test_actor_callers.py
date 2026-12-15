@@ -35,6 +35,7 @@ ALLOWED_SYSTEM_CALLERS = {
     # The purge of the trash reaches every trashed letter and its reader rows (it marks
     # what expired and deletes marked letters); the request paths of the trash never do.
     "apps/documents/purge.py",
+    "apps/documents/retention_backfill.py",
     # Mijn taken: an assignment is written after the reader check, and released when the
     # assignee loses sight of the letter, which the current actor may not see (S 15).
     "apps/tasks/assignment.py",
@@ -64,6 +65,12 @@ ALLOWED_SYSTEM_CALLERS = {
     "apps/documents/migrations/0030_letter_facts_letters_only.py",
     # Fills the derived automatic flag of every letter (documents/0014).
     "apps/documents/migrations/0014_document_has_automatic_link.py",
+    # Toegang tot je post: only the system writes a grant (the table's policy), after the
+    # service checked who may (spec 2026-12-09 S 5).
+    "apps/people/post_grants.py",
+    # After a restore every open grant pauses, per workspace as the system, on the restore
+    # step's own connection before any service starts (spec 2026-12-09 B13, plan Task 17).
+    "apps/backup/restore.py",
 }
 
 
@@ -72,8 +79,9 @@ def _sources() -> dict[str, str]:
     return {str(p.relative_to(root)): p.read_text() for p in sorted(APPS.rglob("*.py"))}
 
 
-# Running as the system needs `system_actor` or `SYSTEM` from the context module.
-_CALLS = re.compile(r"system_actor\(|actor=SYSTEM")
+# Running as the system needs `system_actor` or `SYSTEM` from the context module, or (on a
+# connection that is not Django's) `raw_system_context_params`.
+_CALLS = re.compile(r"system_actor\(|actor=SYSTEM|raw_system_context_params\(")
 _IMPORTS = re.compile(r"from apps\.workspaces\.context import (\([^)]*\)|[^\n]*)")
 
 
@@ -104,3 +112,14 @@ def test_actor_setting_is_written_only_by_context() -> None:
         if "set_config(" in text and ("brievie.actor" in text or "ACTOR_SETTING" in text)
     }
     assert writers == {"apps/workspaces/context.py"}
+
+
+def test_the_raw_context_is_only_the_restore_step_s() -> None:
+    """Review of PR #130, minor 2: the actor for a connection that is not Django's is set
+    only by the restore step, and only to the system."""
+    users = {
+        name
+        for name, text in _sources().items()
+        if re.search(r"RAW_CONTEXT_SQL|raw_system_context_params", text)
+    }
+    assert users == {"apps/workspaces/context.py", "apps/backup/restore.py"}

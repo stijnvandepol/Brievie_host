@@ -370,15 +370,41 @@ jobs:
     timeout-minutes: 10
     permissions:
       contents: read
-      pull-requests: read # gitleaks-action lists the pull request's commits.
+    env:
+      GITLEAKS_VERSION: 8.30.1
+      # The release's own checksum (gitleaks_8.30.1_checksums.txt), so the binary is pinned.
+      GITLEAKS_SHA256: 551f6fc83ea457d62a0d98237cbad105af8d557003051f41f3e7ca7b3f2470eb
+      EVENT: ${{ github.event_name }}
+      PR_BASE: ${{ github.event.pull_request.base.sha }}
+      PR_HEAD: ${{ github.event.pull_request.head.sha }}
+      PUSH_BEFORE: ${{ github.event.before }}
+      PUSH_AFTER: ${{ github.sha }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           fetch-depth: 0
           persist-credentials: false
-      - uses: gitleaks/gitleaks-action@e0c47f4f8be36e29cdc102c57e68cb5cbf0e8d1e # v3.0.0
-        env:
-          GITHUB_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+      # gitleaks-action took the range from the first page of the pull request's commits (30
+      # of them) and ended it at the 30th, so a long branch was scanned in part. The binary
+      # gets the whole range: base..head of a pull request, before..after of a push, and the
+      # whole history on a schedule or a manual run (or a push that makes a new branch).
+      - name: Scan the full range with gitleaks
+        run: |
+          set -euo pipefail
+          curl --fail --silent --show-error --location --output "$RUNNER_TEMP/gitleaks.tar.gz" \
+            "https://github.com/gitleaks/gitleaks/releases/download/v${GITLEAKS_VERSION}/gitleaks_${GITLEAKS_VERSION}_linux_x64.tar.gz"
+          echo "$GITLEAKS_SHA256  $RUNNER_TEMP/gitleaks.tar.gz" | sha256sum --check --strict
+          mkdir "$RUNNER_TEMP/gitleaks"
+          tar -xzf "$RUNNER_TEMP/gitleaks.tar.gz" -C "$RUNNER_TEMP/gitleaks" gitleaks
+          range=()
+          zero=0000000000000000000000000000000000000000
+          if [ "$EVENT" = pull_request ]; then
+            range=(--log-opts="$PR_BASE..$PR_HEAD")
+          elif [ "$EVENT" = push ] && [ "$PUSH_BEFORE" != "$zero" ]; then
+            range=(--log-opts="$PUSH_BEFORE..$PUSH_AFTER")
+          fi
+          echo "gitleaks range: ${range[*]:-the whole history}"
+          "$RUNNER_TEMP/gitleaks/gitleaks" git --redact --verbose --exit-code 2 "${range[@]}" .
 
   # The workflows themselves: injection through expressions, unpinned or impostor
   # actions, excessive permissions, leaked credentials (zizmor's online audits use
@@ -572,6 +598,9 @@ jobs:
       PUBLIC_HOST: brievie.example.test
       VPN_HOST: vpn.example.test
       PUBLIC_WEB: "true"
+      # The runner reaches https://localhost through Docker's gateway: home for these jobs
+      # (the step "With the gateway not trusted" turns it off and asserts the public route).
+      BRIEVIE_TRUST_DOCKER_GATEWAY: "true"
       # routes-check.sh in this form: Caddy on 8443 inside, commands as Caddy and as the api
       # through run-as (each with that process's own environment).
       CADDY_LISTEN: ":8443"
@@ -599,7 +628,7 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e deploy/.env
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
       - name: The API answers through Caddy and reports the version
         run: |
@@ -635,7 +664,10 @@ jobs:
           echo "::add-mask::$key"
           groups=$(printf '%s' "$key" | fold -w 4 | paste -sd' ' -)
           echo "::add-mask::$groups"
-          SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$RUNNER_TEMP/jar" .github/scripts/recovery-sheet-check.sh 200
+          # A factor a day old, as far as the server knows (review C1 of PR #145).
+          container=$($COMPOSE ps -q brievie)
+          AGE_FACTOR_SQL="docker exec $container /usr/lib/postgresql/18/bin/psql -h /run/postgresql -U postgres -d brievie -tAc" \
+            SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$RUNNER_TEMP/jar" .github/scripts/recovery-sheet-check.sh 200
       - name: The routes of the compose file, unchanged, and the walls of one container
         run: |
           set -euo pipefail
@@ -663,7 +695,7 @@ jobs:
           digest() { docker exec "$($COMPOSE ps -q brievie)" sh -c 'cd /vault && sha256sum *' | sha256sum; }
           before=$(digest)
           $COMPOSE down
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(digest)" = "$before"
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
@@ -675,10 +707,24 @@ jobs:
           BRIEVIE_TRUSTED_PROXIES: 192.0.2.10/32
         run: |
           set -euo pipefail
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as caddy sh -c 'echo "$BRIEVIE_TRUSTED_PROXIES"')" = 192.0.2.10/32
           .github/scripts/routes-check.sh isolation-one
+      # Docker's gateway is not home unless the owner says so: the runner's own requests come
+      # from it (the jobs above trust it), so with the switch off they are the public route.
+      - name: With BRIEVIE_TRUST_DOCKER_GATEWAY off, a request from Docker's gateway is the public route
+        env:
+          BRIEVIE_TRUST_DOCKER_GATEWAY: "false"
+        run: |
+          set -euo pipefail
+          .github/scripts/compose-up.sh
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/routes-check.sh gateway public
+          # The positive control: the same request, the same runner, with the switch on is home.
+          BRIEVIE_TRUST_DOCKER_GATEWAY=true .github/scripts/compose-up.sh
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          .github/scripts/routes-check.sh gateway home
       # Constraint 8 (review M1): the readiness probe asks as a role root is mapped to.
       - name: No peer authentication failure for root in the whole log
         run: |
@@ -686,6 +732,9 @@ jobs:
           $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode > "$RUNNER_TEMP/one-stack.log"
           test -s "$RUNNER_TEMP/one-stack.log"
           if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/one-stack.log"; then exit 1; fi
+      # Audit ops #5: the health check also judges Caddy's own port and the worker's heartbeat.
+      - name: The health check turns red for a stopped Caddy and a stale or missing worker heartbeat
+        run: .github/scripts/one-check.sh health-signals "$($COMPOSE ps -q brievie)"
       # S 12.1 (review I3): the file's own port end to end, on a new install: the start told
       # 8443, requests to https://localhost:8443 with that origin. The sign-in (setup) and the
       # recovery sheet pass CSRF with the port in the origin and an origin without it is
@@ -697,7 +746,7 @@ jobs:
         run: |
           set -euo pipefail
           $COMPOSE down --volumes
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as api sh -c 'echo "$BRIEVIE_HTTPS_PORT"')" = 8443
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
@@ -707,7 +756,10 @@ jobs:
           groups=$(printf '%s' "$key" | fold -w 4 | paste -sd' ' -)
           echo "::add-mask::$groups"
           jar=$RUNNER_TEMP/jar8443
-          SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$jar" .github/scripts/recovery-sheet-check.sh 200
+          # A factor a day old, as far as the server knows (review C1 of PR #145).
+          container=$($COMPOSE ps -q brievie)
+          AGE_FACTOR_SQL="docker exec $container /usr/lib/postgresql/18/bin/psql -h /run/postgresql -U postgres -d brievie -tAc" \
+            SETUP_TOKEN=$PLANTED_TOKEN MASTER_KEY_GROUPS=$groups KEEP_JAR="$jar" .github/scripts/recovery-sheet-check.sh 200
           token=$(awk '$6 == "csrftoken" { print $7 }' "$jar" | tail -n 1)
           test -n "$token"
           pair() {
@@ -1230,7 +1282,7 @@ jobs:
       - name: Start
         run: |
           set -euo pipefail
-          $COMPOSE up -d
+          .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
       - name: Only the intake process reads the share
         run: .github/scripts/one-check.sh scan "$($COMPOSE ps -q brievie)"
@@ -1919,11 +1971,12 @@ jobs:
           .github/scripts/one-check.sh healthy "$container"
           for _ in $(seq 1 120); do
             status=$(sql "select status from procrastinate_jobs where id = $job")
-            [ "$status" = succeeded ] && break
+            # The workers delete a finished job (--delete-jobs successful): no row is success.
+            [ "$status" = succeeded ] || [ -z "$status" ] && break
             sleep 0.5
           done
-          echo "job $job after the next start: $status"
-          test "$status" = succeeded
+          echo "job $job after the next start: ${status:-deleted (it succeeded)}"
+          test "$status" = succeeded || test -z "$status"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
       - name: A stop during the emergency back-up takes seconds; the next start thaws and backs up again
         run: |
@@ -2180,9 +2233,19 @@ jobs:
             echo "$bad" >&2
             exit 1
           fi
-      - name: It backs up again without handwork, as the keeper
+      - name: It backs up again without handwork, as the keeper (with a grant to post open)
         run: |
           set -euo pipefail
+          # Toegang tot je post (plan Task 17): this back-up holds an open grant; the restore
+          # over the data below must bring it back paused, with no sight.
+          docker compose exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-grant.py)" | grep '^{"grant"' > "$RUNNER_TEMP/grant.json"
+          test -n "$(jq -r .grant "$RUNNER_TEMP/grant.json")"
+          # Before the back-up the grant is open and gives sight (so the check below can fail).
+          docker compose exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-grant-check.py)" | grep '^{"grants"' > "$RUNNER_TEMP/grant-before.json"
+          cat "$RUNNER_TEMP/grant-before.json"
+          test "$(jq -c . "$RUNNER_TEMP/grant-before.json")" = '{"grants":1,"paused":0,"open_sight":1}'
           docker compose exec -T brievie /app/deploy/brievie/run-as keeper python manage.py backup
           docker compose exec -T brievie brievie-manage backup_status
       - name: A restore while brievie runs is refused by the lock and changes nothing
@@ -2213,6 +2276,13 @@ jobs:
           grep -q 'Herstel gelukt' "$RUNNER_TEMP/replace.log"
           .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
+      - name: The grant in that back-up came back paused, with no sight (B13)
+        run: |
+          set -euo pipefail
+          docker compose exec -T brievie /app/deploy/brievie/run-as api python manage.py shell \
+            -c "$(cat .github/scripts/restore-grant-check.py)" | grep '^{"grants"' > "$RUNNER_TEMP/grant-check.json"
+          cat "$RUNNER_TEMP/grant-check.json"
+          test "$(jq -c . "$RUNNER_TEMP/grant-check.json")" = '{"grants":1,"paused":1,"open_sight":0}'
       - name: The way back after a migration releases the claim, matched exactly
         run: |
           set -euo pipefail

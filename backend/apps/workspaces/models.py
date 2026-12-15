@@ -44,6 +44,11 @@ class Workspace(BaseModel):
     lingering_enabled = models.BooleanField(default=False)
     lingering_inbox_days = models.PositiveSmallIntegerField(default=2)
     lingering_unopened_days = models.PositiveSmallIntegerField(default=5)
+    # The default "Bewaren tot" of a confirmed letter, in years (1 to 30; null: no default,
+    # the state of every workspace from before the defaults). Advice, not law (spec S 9.1):
+    # `apps.documents.retention`. A new workspace starts with the kind's value (5 at home,
+    # 7 in an organisation), set in `services._new_workspace`.
+    retention_years = models.PositiveSmallIntegerField(null=True, blank=True)
 
     def __str__(self) -> str:
         return self.name

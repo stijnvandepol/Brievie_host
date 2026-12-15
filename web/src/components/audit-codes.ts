@@ -64,6 +64,13 @@ export const WORKSPACE_CODES = [
   "document_restored",
   "document_purged",
   "retention_changed",
+  "retention_default_changed",
+  "label_retention_changed",
+  "retention_backfill_run",
+  "post_grant_created",
+  "post_grant_changed",
+  "post_grant_ended",
+  "post_grant_suspended",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -182,6 +189,20 @@ function knownLabel(code: AuditCodeName): string {
       return t`Brief definitief verwijderd`;
     case "retention_changed":
       return t`Bewaren tot gewijzigd`;
+    case "retention_default_changed":
+      return t`Standaard bewaartermijn gewijzigd`;
+    case "label_retention_changed":
+      return t`Bewaartermijn van een label gewijzigd`;
+    case "retention_backfill_run":
+      return t`Bewaartermijn toegepast op bestaande brieven`;
+    case "post_grant_created":
+      return t`Toegang tot post gegeven`;
+    case "post_grant_changed":
+      return t`Toegang tot post gewijzigd`;
+    case "post_grant_ended":
+      return t`Toegang tot post beëindigd`;
+    case "post_grant_suspended":
+      return t`Toegang tot post gepauzeerd`;
   }
 }
 

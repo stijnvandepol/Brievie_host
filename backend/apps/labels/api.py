@@ -39,6 +39,8 @@ def create_label(request: HttpRequest, workspace_id: UUID, payload: LabelIn) -> 
         name=payload.name,
         color=payload.color,
         department_id=payload.department_id,
+        retention_years=payload.retention_years,
+        audit_actor=actor_from_request(request),
         actor=membership,
     )
     return Status(201, label)
@@ -74,6 +76,9 @@ def update_label(
         color=payload.color,
         move="department_id" in payload.model_fields_set,
         department_id=payload.department_id,
+        retention_years=payload.retention_years,
+        clear_retention_years=bool(payload.clear_retention_years),
+        audit_actor=actor_from_request(request),
         actor=membership,
     )
 

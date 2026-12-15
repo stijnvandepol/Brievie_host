@@ -14,9 +14,11 @@ from typing import Final
 
 from django.test import Client
 
+from apps.accounts.models import User
 from apps.documents.models import Document
 from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM
+from tests.post_grants_support import piet_gives_hans
 from tests.visibility_support import Office, as_actor, office
 
 RELEASED: Final = Path(__file__).parent / "fixtures" / "openapi_1c.json"
@@ -110,3 +112,39 @@ def test_list_tasks_answer_matches_the_released_contract(client: Client) -> None
             assert name in item, name
         for name, spec in schema["properties"].items():
             assert _matches(item[name], spec), (name, item[name])
+
+
+def _logged_in(user: User) -> Client:
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+def test_through_grant_on_tasks() -> None:
+    """S 8.3: a task Hans sees only through Piet's grant says so in `listTasks`, Mijn
+    taken and the letter, so the app keeps it out of the phone's calendar; Piet's own do
+    not."""
+    o = office()
+    piet_gives_hans(o)
+    letter = o.letters["own_piet"]
+    with as_actor(o.workspace, SYSTEM):
+        task = Task.objects.get(document=letter)
+    ws = f"/api/v1/workspaces/{o.workspace.id}"
+    hans, piet = _logged_in(o.hr), _logged_in(o.plain)
+
+    def flag(client: Client, url: str, **query: str) -> bool:
+        body = client.get(url, query).json()
+        items = body["items"] if isinstance(body, dict) else body
+        return bool(next(t for t in items if t["id"] == str(task.id))["through_grant"])
+
+    assert flag(hans, f"{ws}/tasks", status="all") is True
+    assert flag(hans, f"{ws}/my-tasks", part="all") is True
+    assert flag(piet, f"{ws}/tasks", status="all") is False
+    detail = hans.get(f"{ws}/documents/{letter.id}").json()
+    assert [t["through_grant"] for t in detail["tasks"]] == [True]
+    detail = piet.get(f"{ws}/documents/{letter.id}").json()
+    assert [t["through_grant"] for t in detail["tasks"]] == [False]
+    # Without any grant the field is there and false.
+    others = _logged_in(o.finance).get(f"{ws}/tasks", {"status": "all"}).json()
+    assert others
+    assert all(t["through_grant"] is False for t in others)

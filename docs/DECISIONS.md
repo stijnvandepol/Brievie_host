@@ -4951,6 +4951,989 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   (`one_way_back`), so the two old blocks are no longer contiguous in SELFHOST; every line of
   them still is.
 
+## 2026-12: backend audit fixes (robustness)
+
+- **Database time limits.** The app's connections (api, worker, keeper, intake: every process
+  that uses `DATABASES["default"]` as the app role) start with `lock_timeout=15s`,
+  `statement_timeout=120s` and `idle_in_transaction_session_timeout=15min` in libpq's
+  `options` (settings.py, next to `jit=off`). One stuck transaction or a long lock no longer
+  freezes every request that wants the same rows. The values are conservative: 120 s is
+  gunicorn's own `--timeout`, so a statement that runs longer was already lost for a request;
+  the jobs work in short transactions (read for: pipeline steps, intake `prepare`, exports per
+  letter, back-up bookkeeping, audit and session purges), and the idle limit measures each
+  pause between statements, not a whole transaction. The idle limit is generous on purpose: an
+  atomic request opens its transaction when authentication queries, before Ninja reads the body,
+  so a slow phone's upload (`createDocument`, up to the upload limit, streamed by Caddy) counts
+  as idle; 15 minutes still ends a transaction that hangs for good. Exempt: the owner role (`BRIEVIE_DB_ROLE=owner`: migrations in `init` and
+  `make migrate`) and `init`'s writable sessions (`BRIEVIE_INIT_WRITABLE`, the update's back-up
+  phase). Not affected: `pg_dump` and its counting transaction and the restore use connections
+  of their own (`apps.backup.database`, the back-up and superuser roles). The session-level
+  `backup_lock` lives on an idle connection that is not in a transaction, which the idle limit
+  never ends. `BRIEVIE_DB_LOCK_TIMEOUT`, `BRIEVIE_DB_STATEMENT_TIMEOUT` and
+  `BRIEVIE_DB_IDLE_IN_TRANSACTION_TIMEOUT` change them (a number with `ms`, `s` or `min`; `0` is
+  off; anything else refuses to start, because the value lands in `options`). They are not in
+  the process env lists (`deploy/brievie/env/*`, frozen by `test_one_env_lists_frozen.py`), so a
+  compose install runs the defaults; adding them there is a follow-up decision. A lock wait past
+  the limit answers 409 `try_again` like a deadlock (`is_try_again`); a statement past it is a
+  500 logged by type. Something that legitimately needs longer lifts the limit on its own
+  session or transaction (`SET LOCAL statement_timeout = 0`); the scale measurement's seeding
+  (`tests/perf/data.build`) does. `CONN_MAX_AGE` stays 0 (not part of this change).
+- **The browser upload holds no transaction during the PDF check.** `uploadDocumentFile` is out
+  of ATOMIC_REQUESTS (`mark_non_atomic` in `brievie/urls.py`, as health and external access).
+  The order stays as before: the rights first (`apps.intake.services.confirm_member`, a short
+  transaction: a non-member gets 404 and a viewer 403 before any 422, so nothing tells them
+  about the workspace or its limits), then the limits outside every transaction (a refused file
+  still counts), then the metadata; `add_file_from_browser` checks the file with no transaction
+  open and stores the letter in one transaction that reads the membership again. The sealed
+  write of the original stays inside the storing transaction: its path and AAD need the
+  document's id, a local write of at most the upload limit is short, and a file on disk without
+  its row would be an orphan for the back-up sweep; the rollback still removes it by hand.
+- **An unexpected error is logged by type, place and reference, never its message.** The line
+  names the type (and the cause's type), the innermost frames as file, line and function, and
+  a random reference that the 500 answer also carries in `X-Brievie-Error-Ref`. No `exc_info`:
+  a message may quote a letter, and psycopg's DETAIL the values of a row. The rollback of the
+  request transaction is skipped for a view outside ATOMIC_REQUESTS (Django refuses it there).
+  The session middleware's failed "last used" write is logged the same way.
+- **AI calls have a total deadline** on top of httpx's per-operation timeouts: 120 s for the
+  OpenAI-compatible API (2 x the 60 s read timeout), 240 s for Claude (2 x 120 s). It is set
+  with the clients' event hooks, so the SDK's own client keeps its proxies and socket options;
+  once the headers are in, a call ends at most one read timeout past the deadline. The header
+  phase itself is bounded per read, not in total (the hooks run when the headers are complete):
+  a server that drips header bytes is not cut at the deadline. `apps.pipeline.providers` imports
+  `httpx2` (the HTTP library of the `anthropic` SDK, already installed with it) for the hook's
+  types: no new package.
+- **The nightly back-up runs at `BRIEVIE_BACKUP_HOUR` in server time (TIME_ZONE).**
+  Procrastinate reads a cron in UTC, so the job ticks at half past every hour and acts only in
+  the chosen local hour (`apps.backup.jobs.is_backup_hour`, pure). When summer time skips the
+  hour, the first tick after the gap counts; when winter time repeats it, the 20-hour rule keeps
+  it to one back-up. A tick that runs late (keeper busy or stopped; its queueing lock keeps the
+  later ticks out meanwhile) counts every hour it waited through (`backup_due`), so a late
+  keeper still makes the night's back-up, as the single nightly tick did.
+## 2026-12: The private route only from home and VPN source addresses (security audit, finding 1)
+
+- **Private is decided by the source address, not by the absence of proxy headers.** Before,
+  `@direct` in `deploy/Caddyfile` was every source that is not a trusted proxy, so a router
+  port-forward, a VPS or a NAS in a DMZ put internet visitors on the private route (password-only
+  web sign-in, pairing). Now `@outside` (every source that is not a trusted proxy) sets the
+  public route first, with via `outside`, and `@direct` sets private only for a source in
+  `10.0.0.0/8 172.16.0.0/12 192.168.0.0/16 169.254.0.0/16 fc00::/7 fe80::/10` that is not a
+  trusted proxy. The later public matches (`@local`, a proxy's headers, the public name, a
+  trusted proxy, Cloudflare's headers) win over both as before.
+- **Tailscale's IPv4 range only for the VPN name** (security review of PR #142). `100.64.0.0/10`
+  is also the CGNAT range of ISPs. `@vpn` makes it private only for a request whose Host is
+  `BRIEVIE_VPN_HOSTNAME` (entry derives `BRIEVIE_VPN_HOST_MATCH`, a name that resolves nowhere
+  while unset or empty, as for the public name), from a source that is not a trusted proxy.
+  Django does the same (`VPN_NETWORKS`, `settings.BRIEVIE_VPN_HOSTNAME`). The existing setting
+  is the switch, so no new variable; SELFHOST already told Tailscale users to set it, and the
+  CHANGELOG says so before the update. Tailscale's IPv6 range is in `fc00::/7`.
+- **The ranges are written out, not Caddy's `private_ranges`.** That shorthand holds loopback and
+  lacks link-local; its meaning is Caddy's to change. Loopback is not home: a process on the
+  server's side is public (`@local`, review of PR #74).
+- **Django checks the peer again** (`apps.access.route.HOME_NETWORKS`, `from_home_network`):
+  `private` from a peer outside the same lists, or without a peer, is public. Explicit networks,
+  never `ipaddress.is_private` (it counts documentation ranges such as `203.0.113.0/24` as
+  private). `tests/test_deploy_caddyfile.py` keeps the lists equal, and `routes-check.sh caddy`
+  asserts them in Caddy's own adapted config.
+- **Not done: a configurable home range (`BRIEVIE_HOME_NETWORKS`).** It would have to reach
+  Caddy through `deploy/brievie/env/caddy` and the compose file, and Django through
+  `settings.py`, with a check that refuses wide ranges (as E003 does for
+  `BRIEVIE_TRUSTED_PROXIES`). A home network or VPN on public addresses (a public IPv6 prefix)
+  gets the public route, which fails closed. Open for the owner.
+- **Docker's own gateway is not home unless the owner says so** (owner decision, option (a) of the
+  review of PR #142): `BRIEVIE_TRUST_DOCKER_GATEWAY`, default `false`, an api setting
+  (`env/api`), written up in `.env.example`, SELFHOST and CHANGELOG. The compose file
+  (`deploy/brievie/docker-compose.yml`) has no line for it, on purpose (SELFHOST shows it byte
+  for byte): the owner adds `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` by hand. Where Docker hides
+  the visitor (Docker Desktop, rootless Docker, the userland proxy for a connection from the host
+  itself, IPv6 to an IPv4-only network) every visitor shows the gateway of the container's
+  network, an address on the home list, so a visitor from a forwarded port would be home.
+  - `entry` reads the gateways once from `/proc/net/route` and `/proc/net/ipv6_route` (the
+    default gateway, the next hop of every route, and the first address of every network the
+    container is on, any range) and writes the same list as `BRIEVIE_DOCKER_GATEWAYS` for Caddy
+    and the api (`apps.access.gateways`, pure). Caddy leaves it out of `@direct` and `@vpn` in the
+    same `not remote_ip` as the trusted proxies (so the gateway falls to `@outside`: public); the
+    api rechecks the peer against the same list (`route.is_public_route`). Both ways, only the
+    gateway is excluded, never the rest of the home list.
+  - Trusted (`true`): `entry` writes a range that matches no home address (`127.0.0.1/32`) for
+    Caddy and an empty list for the api; the gateway is home exactly as before.
+  - Fail closed: if the route table cannot be read, the list is every address (`0.0.0.0/0 ::/0`),
+    so nothing is home, with one log line (an errno name, no address), until `/proc/net` can be
+    read or the owner trusts the gateway. That list is never called "the gateway" (the warning
+    below needs a real gateway).
+  - Default is a behaviour change for Docker Desktop and rootless Docker (CHANGELOG): pairing at
+    home needs the switch. On Linux Docker (a NAS, a server) a forwarded IPv4 port keeps the
+    visitor's address and nothing changes.
+  - Hidden-visitor ranges (review of the first change): a hidden visitor can also show an address
+    that is no gateway of the container's own networks, so `entry` adds two default ranges to
+    the same list (Caddy and the api, `gateways.HIDDEN_VISITOR_RANGES`): `192.168.65.0/24`, the
+    network of Docker Desktop's VM (its gateway is `192.168.65.1`), and `10.0.2.0/24`, the
+    default network of slirp4netns, which rootless Docker uses (its gateway is `10.0.2.2`). Both
+    are the defaults documented by Docker Desktop and by the slirp4netns README; they were
+    not measured on a machine here (no Docker Desktop or rootless host). rootlesskit's other
+    port driver and pasta take the container's own gateway or the host address and need no entry.
+    A home LAN that really uses one of these ranges must set the switch. Not a guarantee: another
+    hidden address is still home; the switch is the owner's statement either way.
+  - The status page cannot be opened in exactly the case it warns about (the web is closed on
+    the public route), so `docker_gateway_only` is also a log line at WARNING, at most once an
+    hour per process, when a request from the gateway is seen with the switch off. It names the
+    switch and the condition "only if no port on this machine is forwarded from the internet",
+    and holds no address. While the switch is on nothing is noted.
+  - Warning: `docker_gateway_only` (level warning, the page "Van buiten bereikbaar") while the
+    switch is off, a request came from a gateway, and no request came from any other real
+    address (`observed` kinds `docker_gateway_peer` and `other_peer`; a kind and a time, no
+    address, in the same cache as the other kinds, seven days). Because the web is closed on the
+    public route, the 403 page the gateway's visitor gets (HTML only, never the JSON) also names
+    the switch. Nothing new is logged.
+  - CI: the runner reaches `https://localhost` through the gateway, so the override's default,
+    the file the move jobs derive and the one-stack job trust it; one one-stack step turns it off
+    and asserts the public route (`routes-check.sh gateway`: Caddy and the api hold the same list,
+    pairing answers `pair_at_home`). No sibling container.
+  - Not done: a configurable `BRIEVIE_HOME_NETWORKS`, and a status line for the fail-closed case
+    (the one log line says it).
+- **No settings-page warning yet** for an `outside` request (the audit's suggestion): it needs a
+  sentence in `web/`. A follow-up.
+## 2026-12: quality gates (audit fix batch C)
+
+- **Coverage floors.** Backend `fail_under = 90` (CI measured 93%) in `[tool.coverage.report]`,
+  checked by `coverage report` in the `backend` job on the combined data; the shards run with
+  `--cov-fail-under=0` (a shard sees a sixth of the code). Web `thresholds` in
+  `vite.config.ts`: lines 90, statements 87, functions 90, branches 82 (measured 93.6, 90.7,
+  93.4, 85.3). The floors sit a few points below the measurement and only go up.
+- **Complexity gate: ruff `C901`, `max-complexity = 15`.** No new dependency (ruff is already the
+  linter). The functions over 15 today (`external_access_status`, `update_details`, `_start`,
+  `_run`, `build_steps`, `_record`, `link_member`, `_validate_condition`) keep a per-file ignore
+  for their file; the line goes when the function is split. Tests are exempt.
+- **Authorization matrix** (`tests/test_auth_matrix.py`): every operation of the OpenAPI schema
+  answers 401 without credentials unless it is on the reviewed list of anonymous operations, and
+  a device token gets 401 on every session-only operation. A new anonymous operation means a
+  change to that list, in review.
+- **A session that ends mid-use** (`web/src/api/session-expiry.ts`): a query or mutation that
+  answers `not_authenticated` sends the browser to `/login?redirect=<path and query>`; the login
+  screen follows `redirect` after sign-in, also after the second step, only when `safeRedirect`
+  (`web/src/safe-redirect.ts`) accepts it: one leading `/`, no `//`, no `\`, no control characters,
+  no scheme; anything else is the start page (no open redirect).
+### Post-claim: a fresh install killed before the claim
+
+- **A cluster the start step made is claimed at once, a found one after the gate.** `StartStepDatabase.start`
+  writes the claim line right after `initdb` (then the marker). Before, a `kill -9` or power cut
+  between `initdb` and `claim_step` left a cluster whose early or empty `postmaster.pid` was judged
+  another server's (`judge_pid_file` trusts that file only on a claimed cluster), so the install
+  stayed refused (`old_database_running`). A fresh cluster has no old container to stop and no
+  gate to wait for; a cluster found on the volume (0.6.0, before the marker) keeps the order of
+  S 6.3 (gate, back-up, ownership, claim). Brievie's own server reads its own `config_file`, so
+  the line changes nothing for it. A claim that cannot be written is `failed:database` (no new
+  sentence); every refusal of `judge_volume` is unchanged. No CI leg added: the existing
+  `one-shutdown` kill legs do not cover a kill before the claim, and a new one would need a
+  hook inside `initdb`.
+
+## 2026-12: Caddy rebuilt with klauspost/compress 1.20.2
+
+- The released Caddy 2.11.9 binary bundles `klauspost/compress` 1.20.1: Trivy reports
+  CVE-2026-116591 (HIGH, fixed in 1.20.2) and the CI `image` job fails. Caddy's `master`
+  has 1.20.3 but no release carries it yet (latest is 2.11.9, checked 2026-12-11).
+- The brievie image builds Caddy in a stage on `caddy:2.11.9-builder` (pinned by digest) with
+  `xcaddy build v2.11.9 --replace github.com/klauspost/compress=...@v1.20.2`. No new
+  dependency: the same module at a fixed patch version; xcaddy ships in the pinned builder
+  image. The build needs the Go module proxy; go.sum of Caddy still verifies every other module.
+- No Trivy ignore. Remove the stage and copy from a digest-pinned `caddy` image again once a
+  release has `klauspost/compress` >= 1.20.2.
+
+## 2026-12-13: Plain reading without AI (sender and letter date)
+
+- **Why.** With AI `off` (or no provider) the pipeline stored no proposals at all, so every
+  letter to check read "Binnengekomen om ..." in the iOS list and the review's letter date
+  started as today. `apps.pipeline.plain_reading` (pure, like `apps.rules.engine`) now reads
+  the sender and the letter date from the text, and `run_pipeline` stores them as ordinary
+  `Extraction` rows (provider `plain`, a stable value, no model). The list's
+  `proposed_sender` and `proposed_letter_date` and the review's proposals already read those
+  rows whatever the provider. With a provider nothing changes.
+- **Never "AI".** The summary has `proposed_from_text` (additive, default false): true when
+  the proposals it shows all come from plain reading. The web detail then heads them
+  "Gevonden in de tekst" / "Found in the text", not "Wat de AI las"; iOS can do the same
+  (or read `ProposalOut.provider == "plain"`).
+- **Only known senders, and only ones the scanner may see.** A sender is proposed only when
+  a sender confirmed before has its words, whole and ignoring case and accents, in the new
+  letter's letterhead (`rules.engine.letterhead`). The known senders are read **as the member
+  who scanned the letter**, through `visibility.visible_documents`: confirmed in the last two
+  years, live, and not private (also not a private letter that member reads). So an upload
+  cannot ask whether a letter hidden from its uploader exists (a yes/no oracle over other
+  members' post), and a private letter's sender never shows on a letter others read. A letter
+  without a scanner (scan folder) gets no sender proposal. Guessing a name from an unknown
+  first line would propose an address, a department or a slogan as often as a sender;
+  learning new senders is left for later.
+- **One sender or none.** Only when exactly one known sender matches, or the longest match
+  holds every other one as whole words ("Belastingdienst" in "Belastingdienst Toeslagen").
+  Two unrelated matches give none: the letterhead holds the reader's address block. A known
+  sender that is, or is part of, the workspace's name or a person's name or variant never
+  counts. A sender of at most three characters ("ING", "KPN", "NS") counts only written
+  exactly so, as a whole word, in the first three lines, on a line that is not the address
+  block (no "T.a.v."/"Dhr."/... opening, no postcode); "ing." (the title) is no ING.
+- **The letter date blocks rather than guesses.** A labelled date ("Datum", "Dagtekening")
+  in the first 3000 characters, on its line or with the label alone on the line above
+  (column layouts); else the first date in the letterhead, also after a place of one or two
+  capitalised words ("Amsterdam, ..."); else, anywhere in the first 3000 characters, a place
+  and a date that make up their whole line ("Teststad, 11 december 2026" below the address
+  block, after the first blank line, where Dutch letters often put it; not in running text).
+  An unlabelled date with a word before it on its line
+  or on the line above that points elsewhere is passed over: betalen, uiterlijk, uiterste,
+  vóór/voor, uw brief, brief van, d.d., ontvangen, ingang, afspraak, periode, t/m, tot,
+  vanaf, sinds, per, op, geldig, termijn, nummer/nr/kenmerk, a weekday, a compound ending in
+  -datum/-nummer/-kenmerk (Vervaldatum, Uiterste betaaldatum, Factuurnummer), or a range
+  dash. So are a date after today, older than two years, and a two-digit year ("03-12-26":
+  no century is guessed). Linear-time regexes in bounded windows (40 characters before, 25
+  after).
+- **Never automatic.** The confidence is 0.500: above 0, so the list and the review show it,
+  and below `AUTO_APPLY_FROM` and `PRESELECT_FROM`. The autopilot stays off without a
+  provider, as before. Rules never see a plain sender (`rules.facts` skips provider `plain`):
+  a rule's sender condition and every automatic rule action see only a confirmed sender or
+  the letterhead words, exactly as before. `mark_failed` still stores no proposals (a
+  follow-up: without a provider a failure comes from a non-AI step).
+
+## 2026-12: a server admin needs a second factor (security audit finding 2)
+
+- **Always, not a setting.** `BRIEVIE_ADMINS_NEED_SECOND_FACTOR` is a constant in
+  `settings.py` that nothing in the environment reads (as `BRIEVIE_SECOND_FACTOR_AVAILABLE`):
+  `BRIEVIE_REQUIRE_SECOND_FACTOR=none` no longer exempts server admins. The test suite switches
+  it off for the tests written before the rule (`tests/conftest.py`); the rule's own tests
+  (`tests/test_accounts_admin_second_factor.py`) and `test_backup_sheet_api.py` switch it on or
+  do not depend on it. A test-only switch was chosen over giving every test admin a factor:
+  about 70 tests sign admins in by password, and the rule's behaviour is covered in one place.
+- **Grace from the later of two moments, 14 days.** `AdminFactorRuleStart` (one row, written by
+  migration 0019, as `TokenExpiryStart`) and `User.server_admin_since` (set on the grant by
+  `account_state._set_flag`, at setup, and again when another admin clears the factor). Not
+  `second_factor_required_since`: that one is never cleared by design, and the owner wants a
+  restart when an admin clears an admin's factor. When `BRIEVIE_REQUIRE_SECOND_FACTOR` also asks,
+  the earlier end wins. Clearing on the command line (`clear_second_factor`) gives no new days:
+  the next sign-in sets the factor up (the locked-out admin's way back stays as it was).
+- **During the grace a session can only set the factor up.** `SessionAuth` refuses every
+  operation outside `SETUP_ONLY_OPERATIONS` with 403 `second_factor_setup_required` (never 401,
+  which the web reads as signed out) for a server admin without a confirmed factor whose session
+  passed no second step (an SSO session did). Notices, the language and signing out stay open.
+  Device tokens of the admin keep working until the grace ends (`must_set_up_first`), and a new
+  phone cannot be paired in the meantime.
+- **The first admin gets no grace**: `begin_sign_in` with `via=setup` answers the pending step
+  `setup`, which the setup page already showed.
+- **`createRecoverySheet`** answers 403 `second_factor_required` without a confirmed factor,
+  first and always (not behind the test switch), and refuses a session that did not pass the
+  code. `createPasswordReset` and `clearUserSecondFactor` refuse a server-admin actor without a
+  factor (`check_admin_power`, under the rule). Removing one's own last factor as a server admin
+  stays the existing 409 `second_factor_required` of `remove_factor`.
+- **No new audit code**: the grant (`server_admin_granted`) and the clear
+  (`second_factor_cleared`) already record what starts a grace; the reminder is the existing
+  notice `second_factor_required` with the day.
+- **The master key waits a day after a new factor (review C1 of PR #145).** With the password
+  alone somebody can set up a factor of their own during the grace or at the pending `setup`
+  step (trust on first use). So `createRecoverySheet`, `createPasswordReset` and
+  `clearUserSecondFactor` need, for a server admin (`check_admin_power`): a factor confirmed at
+  least `ADMIN_FACTOR_MIN_AGE` (24 hours) ago, else 403 `second_factor_too_new` naming from
+  when; and a session that typed a code of that factor after it was confirmed, at sign-in or
+  `reauthenticate` (`UserSession.code_passed_at`, migration 0020), else 403
+  `second_factor_session_required`. Confirming a set-up or a new phone marks the session as
+  passed for signing in but clears `code_passed_at` (`SecondFactorPassed.by_setup`,
+  `_keep_only_this_session`); a new phone starts the day again (`confirmed_at` moves). When a
+  server admin sets up or replaces a factor, the account gets `second_factor_set_up` and every
+  other active server admin `admin_second_factor_set_up` (two notices; the audit row
+  `second_factor_added` already exists, so no new audit code). The day is a constant, not a
+  setting; the CI stack moves the factor back in the database to reach the sheet. A day was
+  chosen over 72 hours: long enough for a notice to be seen on a working day, short enough not
+  to stand in the way of a first install (the sheet can wait a day; nothing else does).
+- **Device tokens keep member access during the grace (review I2, accepted by the owner).** The
+  setup-only gate is in `SessionAuth` only. A phone paired before the update, or before an admin
+  clear, keeps working for the 14 days, but every operation a device token can reach is a member
+  or workspace operation: every server-admin, people-admin and backup endpoint is
+  `auth=session_auth`, and a new phone cannot be paired (`createPairingCode` is blocked in a
+  setup-only session). After the grace `must_set_up_first` stops the token with 401
+  `second_factor_required` (tested in `test_accounts_admin_rule_in_production.py`). Blocking
+  phones during the grace as well would cut off the scanning of a household for no gain in
+  admin power.
+- **The production value is pinned (review I1).** A test reads `brievie.settings` itself (not
+  `django.conf.settings`, which the conftest switch changes) and asserts the rule is on with 14
+  days; a second set of tests runs everyday admin flows (members, invitations, AI settings, the
+  log, back-up status, pairing, a reset link) with the rule on and a settled factor.
+- **Round 2 (re-review of PR #145).** The day is a detection window, so it must not be
+  blinded:
+  - **The other admins cannot be locked out from a fresh factor (I-A).**
+    `second_factor_policy.check_power_over` puts the `check_admin_power` conditions on every
+    action against another active server admin: `endUserSessions`, `revokeUserDevice`,
+    `updateMemberRole` and `removeMember` (which switches the account off with the last
+    membership). Members and the actor's own account are not held up.
+  - **`createPairingCode` too (M-d).** A server admin's phone waits for the day and a session
+    that typed the code. So a new install pairs its first phone a day after the setup. That is
+    the price of not letting a password-only enrolment add a device.
+  - **The account's own notice stays (I-B).** `second_factor_set_up` cannot be dismissed for
+    `FACTOR_NOTICE_KEPT` (7 days), by anybody. `getMe` carries its sentence as
+    `security_alert` for 7 days. `getMe` is the one account read a device token has: device
+    tokens may not read notices, a choice made earlier and tested. So the owner's
+    already-paired phones can show it. The iOS app has to be changed to show the field; it
+    is not in this repository. There is no mail or other channel outside the server, so with
+    one server admin the defence stays "notice the sign-out and act on the server". SELFHOST
+    says so.
+  - **Clearing evicts (I-C).** `clear_factor` makes a server admin's password unusable,
+    whether another admin clears it (`clearUserSecondFactor` answers `new_password_needed`)
+    or the CLI does (`clear_second_factor` prints the `reset_password` line). Every session
+    already ended. So whoever had the old password cannot set up a factor again. The real
+    owner comes back through a reset link or `reset_password`. The notice texts say "clear the
+    factor and choose a new password".
+  - **No warning for the setup's own factor (M-a).** The self-notice is skipped only on the
+    server's own setup: the pending step `setup` with via `setup` (only `setupServer` makes
+    it), and no other active server admin. A first version keyed on an empty `last_login`
+    failed open for an admin who never signed in (made on the command line, password known);
+    that account is warned now, as everyone else.
+  - **The web asks for the password and code in place (M-b).** `ConfirmDialog` and the role
+    dialog show a password-and-code form on `second_factor_session_required`, then run the
+    action again (`components/code-again.tsx`).
+- **Round 3 (re-review 2 of PR #145).**
+  - **The preview judges as the change (R2-I1).** `previewVisibilityChange` passes the
+    session to `change_role`, so a role change of another server admin that needs
+    confirmation is judged in the preview by the same `check_power_over` as the write. The
+    preview no longer answers 403 for ever.
+  - **Own devices too (R2-I2).** `revokeDevice` puts the `check_admin_power` conditions on a
+    server admin, so a fresh session cannot unpair the owner's phones, the channel of
+    `security_alert`. A phone that signs itself off (its own token, its own device) is
+    exempt. Another phone is revoked from the web, by another admin, or on the server.
+  - **The server's own setup counts at once (R2-M6).** For `createPairingCode` and the
+    recovery sheet only, never for an action on another account, the session that
+    `setupServer` started passes without the day. All of these must hold:
+    - `created_via` `setup`, with the second step passed;
+    - the current factor was confirmed at that session's pending step, so before the session
+      started, and within an hour of the account being made;
+    - no other active server admin exists.
+
+    Only `setupServer` makes such a session, while no account exists and only with the setup
+    token from the server's volume. Whoever holds that token can print the sheet on the server
+    anyway. No count or age alone decides it, unlike the first M-a version, which failed open.
+  - **Workspace admins keep their rule (R2-M1).** `check_power_over` applies only to an actor
+    under the server-admin rule. A workspace admin who is no server admin acts on a server
+    admin's membership as before, and cannot switch an account off.
+  - **Clearing stops what the account handed out (R2-M4).** Clearing a server admin's factor
+    also revokes the open invitations (audit reason `second_factor_cleared`) and reset links
+    that account made since the factor was confirmed. An invitation already accepted stays.
+    The invitations are locked before the account's row, in the lock order of
+    `apps.workspaces.members` (re-review 3 I1). The account action takes them between the
+    memberships and the server admins, and the command takes them first.
+  - **`UserOut` validated again (R2-M3).** A response schema holding a made `UserOut` runs its
+    resolvers again with that `UserOut` as `obj`. The resolvers now keep the value it already
+    has.
+  - **Kept:** the 7-day undismissable notice (R2-M5), as it is.
+
+## 2026-12: From letter to done
+
+Design: `docs/superpowers/specs/2026-12-09-termijnen-uitleg-betalen-design.md`; plan:
+`docs/superpowers/plans/2026-12-09-termijnen-uitleg-betalen.md`. Slices 0 and 1 are built first (the
+words, the search measurement, the heads-up); the rest follows task by task.
+
+### The owner's answers to B1 to B15 (9 Dec 2026)
+
+Every question was answered as advised ("Besluiten voor Stijn" of the design).
+
+| # | Question in short | Answer |
+|---|---|---|
+| B1 | Default retention (home 5 years, organisation 7), switched on for new workspaces; the autopilot notice goes up one version | ja |
+| B2 | Real estate (10 years) through a label "Woning" / "Onroerend goed" with its own term | ja |
+| B3 | The default only on new letters, with a button for existing ones, never by itself | ja |
+| B4 | Heads-up: one setting per person, default 7, 2 and 0 days ahead, also for the iPhone | ja |
+| B5 | The calendar link works at home only (private route); "also from outside" is a switch per link after signing in again | ja |
+| B6 | The calendar link is built after the heads-up and after a short check of who uses it | ja |
+| B7 | A QR code only once the big Dutch bank apps read it; copy buttons always | ja |
+| B8 | Payment details only after a person confirms, never by the autopilot | ja |
+| B9 | The objection term counts from the letter date, as a proposal, and the sentence is checked by a lawyer before release | ja |
+| B10 | Notes shared with everyone who sees the letter, no private notes | ja |
+| B11 | An admin may remove another's note (only on letters he sees; the history says who) | ja |
+| B12 | Compound words with our own word list in the repo (no outside dictionary) | ja |
+| B13 | "Als je niets doet" only when the letter says so literally | ja |
+| B14 | Storage check: a part every night (20 minutes), a full round in about a week | ja |
+| B15 | No e-mail or push in this round (Mijn taken MT13 and letter status B3 stay) | ja |
+
+### My choices (not questions)
+
+- **The objection rule is a typed table** (`apps.tasks.nl_terms`), not a YAML file: it is checked by
+  `mypy --strict` and by tests, and a rule that is not in the table cannot be read from a file.
+- **Compound words: option D** of S 11, a second column of parts written by Brievie
+  (`parts_vector`), with its own index. No change of the generated `search_vector` (its rewrite would
+  lock the table on a NAS), no dictionary from outside (no dependency, no licence line), no trigram
+  over the text (too slow, 2026-11-20).
+- **The IBAN is sealed with the workspace key, with a digest** next to it for the comparison with
+  earlier letters (S 8.2); nothing prints it in a log or an audit row.
+
+### Slice 0: the search measurement (plan Task 1)
+
+`backend/tests/perf/test_search_parts_measure.py`, in the job `visibility-perf` (it runs with the
+rest of `tests/perf`, so the workflow file is unchanged). Throw-away: it adds `search_parts` and
+`parts_vector` (GIN) with `ALTER TABLE` to the test database, fills them with a stub splitter (a
+short list of tails, optional linking letters, tail and head emitted), and drops them again; no
+migration, no product code. 10,000 generated Dutch letters (`duplicates_corpus`), read as a member
+through `visible_documents` under forced row-level security with `jit` off. Per term, the lookup of
+`search._exact` (the newest 1,000 ids) as it is and as `search_vector @@ q OR parts_vector @@ q`,
+nine timed runs, the median. Gate: exact searches under 100 ms, the gated lists under 250 ms; if red,
+Task 9 stops and the numbers are reported.
+
+The numbers (job `visibility-perf`, run 48305406992 on 9 Dec 2026, GitHub runner, 4 CPUs,
+PostgreSQL 18.7 with the image's configuration, `shared_buffers` 128 MB, `jit` off). 10,000 letters,
+the stub put 11.4 parts on every letter; the table is 178 MB, the text GIN index 37 MB and the
+throw-away parts index 352 kB. Medians of nine runs, ms, the lookup of the newest 1,000 ids as a
+member under forced row-level security:
+
+| term | text only | with the OR | hits | hits with the OR |
+|---|---|---|---|---|
+| verzekering (part of "zorgverzekering") | 15.8 | 18.1 | 497 | 1000 (cut) |
+| bijdrage (part of "ouderbijdrage") | 11.6 | 8.7 | 1000 | 1000 |
+| belasting | 7.1 | 6.4 | 1000 | 1000 |
+| klantnummer (in every letter) | 2.8 | 3.4 | 1000 | 1000 |
+| zorgverzekeraar noord (a sender, two words) | 14.5 | 15.9 | 250 | 250 |
+| premie verzekering (two words) | 12.5 | 15.2 | 497 | 497 |
+
+The gated lists on the same world: `list_documents` 24.5 ms, `inbox_counts` 10.9 ms (limit 250).
+
+**Gate passed** (exact searches under 100 ms, lists under 250 ms): the OR costs 0 to 3 ms here, so
+Task 9 may go on. What the numbers do not say, honestly: (1) under forced row-level security the
+planner reads the workspace's rows (a bitmap heap scan on the workspace index with the policy as a
+filter, 1,969 heap blocks) and uses neither GIN index, for the text index and the OR alike, so the
+time follows the size of the workspace, not the index: the cost of the OR is small because the
+`@@` test is cheap per row, not because an index answers it. At 100,000 letters the plain search
+is already 393 to 473 ms (`tests/perf/report.py`, not gated) and the OR will add the same few
+percent to that; it was not measured at that size. (2) The stub is not the product splitter: it knows 18 tails, the real list will hold 300 to 500
+words, so parts per letter, the size of the parts index and the per-row cost of the OR may be higher;
+Task 9 measures again with its own list (the plan's search measurement of slice 8).
+(3) A part hit can fill the newest-1,000 cut (`verzekering`: 497 exact hits, 1,000 with the OR),
+so a letter found only through its text may fall out of the candidates when many letters have the
+part; Task 9 must weigh the parts below the exact hits (weight D) and decide whether the exact
+step keeps its own cut.
+
+### Slice 3: the objection term (plan Task 4)
+
+- **The phase-1b rule "no calculated deadlines" is lifted for one rule only**, `awb_6_7` (Awb
+  art. 6:7 and 6:8: six weeks from the day after the letter date). A review may send
+  `deadline_source = "calculated"` only with `deadline_rule = "awb_6_7"`, on a `decision` or
+  `assessment` and an `object` task; the server recomputes the date from the confirmed letter date
+  and refuses any other with 422 `deadline_rule_mismatch`. Every other calculated date stays
+  refused. A second rule moves the table from code to data.
+- **The proposal is derived when a letter in review is read**, not stored: `getDocument` adds a
+  proposal `objection_deadline` (with `deadline_rule`) when the letter names bezwaar
+  (`nl_terms.names_objection`, bounded windows, linear) and the AI found no printed date for the
+  objection. Older clients ignore the unknown field. Nothing is proposed for a future letter date
+  (a misread) or a term that ended.
+- **The Algemene termijnenwet is not applied** (a term ending on a weekend or holiday runs to the
+  next working day): Brievie errs early, and the sentence says "tot en met" plus "Staat er in de
+  brief een andere datum, dan geldt die". The jurist check of this wording (B9) is an owner action
+  before release.
+- **The autopilot never confirms it.** `decide_confirmation` and `mentions_term` are unchanged (the
+  usual wording already names a term). One more guard in `steps._confirm_guarded`, outside the pure
+  decision: a `decision`/`assessment` that names bezwaar without a dated `object` task waits for a
+  person, also when the letter says no term. `confirm_automatically` refuses a calculated date.
+
+### Slice 4: payment details (plan Task 5)
+
+- **Betalingskenmerk check digit.** A 16-digit reference is accepted only when its first digit is
+  the check digit over the other fifteen: weights 2, 4, 8, 5, 10, 9, 7, 3, 6, 1 repeating from the
+  right, check = 11 - (sum mod 11), 10 becomes 1 and 11 becomes 0. Source: Belastingdienst,
+  "Specificatie Betalingskenmerk bepaling" v1.5 (2025); all its 27 examples pass. The weights were
+  taken from a public description and confirmed against those examples, not read from the
+  document's text. Limit: this is the Belastingdienst's algorithm; other senders print free
+  references, which are kept as read ("Omschrijving") with no check. Note for PRIVACY: a
+  Belastingdienst reference holds BSN digits.
+- **BSN masking keeps payment numbers.** `mask_bsns` masked digits within 30 characters after the
+  word "BSN", which ate eight digits of a grouped IBAN or reference printed there. A span wholly
+  inside a valid IBAN (mod 97, SEPA length) or a check-digit-valid 16-digit reference is now left
+  alone (`apps.common.payment_ids`, linear, like the UUID exemption). An invalid one is still masked.
+  Bounded after review: a reference is spared only when a word within 40 characters before it
+  names it ("kenmerk", "omschrijving", "referentie", "onder vermelding", "o.v.v."), since one in
+  eleven 16-digit numbers passes the check digit by chance; "Burgerservicenummer 1036 0000 1263
+  0001" is masked. The payment numbers are only looked for when the text holds something to mask.
+- **The IBAN at rest**: `Task.iban_sealed` (AES-GCM with the workspace key, the task in the AAD) and
+  `iban_digest` (HMAC-SHA256 of the normalised IBAN under a key derived from the master key with the
+  workspace id in the info, `crypto.derive_iban_digest_key`). Payee and reference are plain columns.
+  The IBAN is opened only for `getDocument`; lists say `has_payment_details`. Not sealed: the AI's
+  proposal row (`Extraction`) and the letter's own text, which hold it like every other value.
+- **Only a person confirms them**: the review confirm (new defaulted fields) and `confirmTaskPayment`
+  ("Klopt" on a letter the AI confirmed). `confirm_automatically` refuses a task with any payment
+  field, and the autopilot never builds one.
+- **A change never wipes and always leaves a trace** (review of PR #133, I1). Only a filled-in value
+  that differs changes; an empty or partial body clears nothing (a detail is removed only by naming
+  it in `clear`, second review of PR #133). Every change writes one history line on the letter, `task_payment_changed`, with the
+  actor and the names of the changed fields in `note`, never a value. No audit row: the audit log's
+  closed list is for administration (members, devices, settings, exports), and a payment detail is
+  letter content like a task's date (`task_deadline_set` is history only too).
+- **Second review of PR #133, minors.** A task made at review with payment data writes the same
+  `task_payment_changed` line as an edit (fields only). `confirmTaskPayment` takes `clear` (names
+  of details to take away; same rights and history line; 422 `validation_error` for an unknown
+  name or one also given a value). Two accounts printed close together stay refused
+  ("betaal aan NL1 of NL2" proposes neither; the person fills in the one meant): a "nearest
+  account wins" rule was tried and dropped, because the own account next to the payee's must
+  never be proposed. An account counts only with no other account within 60 characters of it
+  or of the pay instruction (one NFC-normalised string, so lengths agree). Migration numbers
+  `documents/0037` and `0038` clash with `feat/build-b3..b5` and `feat/build-c4/c5`; the
+  integration branch resolves them with merge migrations.
+- **Who may change them** (my reading of "the assignee or an editor who may work the task"): a task
+  given to a member is changed by that member or a workspace admin (403 `forbidden` for the others);
+  a task given to nobody by every member who may edit the letter, as for ticking it off or filling
+  in its date. A viewer never; a letter the member does not see, or in the trash, answers 404.
+- **The IBAN check** (`seen`, `first`, `differs`) compares digests with the `pay` tasks of earlier
+  letters of the same sender (case-folded), read through `visible_documents`, so a letter the member
+  may not see or one in the trash does not count.
+- **AI fields** `factuur.iban`, `begunstigde`, `betalingskenmerk` are non-null strings ("" = absent),
+  so strict structured output gains no union types. A value is proposed only when its quote is in
+  the letter, at most 200 characters, prints it, and its check holds; nothing on a direct-debit
+  letter. With several IBANs in the letter, only one whose quote has a pay instruction within 60
+  characters of that IBAN and no other IBAN in that window (`payment.pays_to`). A 16-digit reference
+  must be printed as one number in the quote and the letter (`reference_spans`), never pieced
+  together from the quote's digits; other numeric references stand alone (no digit glued on). The AI trial set was not run for these fields.
+- No new dependency.
+
+## 2026-12: Retention defaults (design A, Task 8)
+
+- **The date.** `retention.default_until`: 31 December of (the letter's year, else the confirm's
+  year) plus the years. Approximates the fiscal "end of the calendar year" rule; for a lawyer or
+  bookkeeper to check. Defaults 5 (home) and 7 (business) live in `workspaces/services.py`, set at
+  creation only; existing workspaces and existing letters are not changed (an empty
+  `retain_until_source` with a date means "set before the source was kept"). A backfill is a button.
+- **Which years.** The longest of the workspace's and the labels' years; a tie names "default".
+  Letters of the types `information`, `other` and an unknown type get no term, from the workspace or a label (review ruling). A default never shortens or replaces a later date, and is not set
+  when it is past already. `retain_until_source`: "" / `manual` / `default` / `label`; a hand edit,
+  also clearing the date, makes it `manual`, and a `manual` source is never touched by a default or the backfill.
+- **When.** At confirm (`review._store_confirmation`), when a label with years is added
+  (`organise.add_label`), and at the end of a person's `set_labels`. History line
+  `retention_changed`, origin `system`, no actor. Not audited per letter; the settings are
+  (`retention_default_changed`, `label_retention_changed` with the label's id) and the backfill
+  (`retention_backfill_run`, count). Label years: admin only (403 otherwise).
+- **Autopilot.** `AUTOPILOT_NOTICE_VERSION` 3 adds the sentence of spec S 9.1. An older
+  agreement keeps its older scope (`Autopilot.retention` false: no default on an automatic confirm
+  or an automatic label add); the first person's touch gives the date. The sentence does not name
+  label terms, as the spec words it: flagged for the owner.
+- **Twin purge.** `retention.check_removal` allows purging a duplicate whose kept twin (taken from
+  the latest `trashed` event with origin `merge`, related letter) is live, not marked for purge and
+  retained as long or longer; otherwise it fails closed. The signature is unchanged.
+- **Backfill.** `retention_backfill.run` (job `apply_retention_defaults`, queueing lock per
+  workspace) works in batches of 200 as the system, over every letter; the button's count is what
+  the admin sees (`visible_documents`).
+- No new dependency.
+
+- Origin `rule` counts as automatic for the notice gate (`organise.RETENTION_AUTOMATIC_ORIGINS`); `AUTOMATIC_ORIGINS` itself is unchanged, as it also marks links `automatic`.
+## 2026-12: Toegang tot je post
+
+Spec `docs/superpowers/specs/2026-12-09-hulp-meekijken-postkamer-design.md` (S), plan
+`docs/superpowers/plans/2026-12-09-hulp-meekijken-postkamer.md` (P). Stijn answered B1 to B13
+*ja* on 2026-12-09, each exactly as recommended in S 16.
+
+### The owner's answers (S 16)
+
+- **B1.** Delegation comes back as one concept, "toegang tot je post": a person gives a member
+  sight of the post on their name, at a level, until an end. It is an arm of
+  `brievie_my_post_ids` with the end as a predicate (`ends_at > pg_catalog.now()`), so nothing
+  waits for a job to close it.
+- **B2.** The words are Meekijken (`see`, "View"), Helpen (`handle`, "Help"), Hulp ("Helper")
+  and Vervanger ("Substitute").
+- **B3.** "Namens" is a mention in the history ("Anne namens Mama"), not a third level.
+- **B4.** A hulp is never in arm 1 ("Iedereen ziet alle post", "Beheerders lezen alle post") or
+  arm 4 (sorting), in SQL.
+- **B5.** An end date is required for a hulp (at most 12 months, renewable) and a vervanger (at
+  most 90 days); between full members it may be left out.
+- **B6.** Private post goes in only by the person's own tick, with the password typed again.
+- **B7.** An admin never puts private post in a grant for a person without an account, care
+  post included.
+- **B8.** An admin never sets a vervanger for a person with an account; illness is emergency
+  access.
+- **B9.** A hulp creates the account at home or over the VPN; the two-step rule stays.
+- **B10.** Nothing seen through a grant goes to the phone's calendar or widget.
+- **B11.** The mailroom is validated first (conversations, a jurist); no code is planned.
+- **B12.** A server admin may create a workspace in the web interface (R40 changes; the line
+  follows with that task).
+- **B13.** After a restore every grant pauses until the person or an admin confirms it again.
+
+### Earlier rulings
+
+- **R43 is withdrawn** (B1): delegation is no longer "later".
+- **R40 changes** (B12): a server admin may make a workspace in the web as well as with
+  `manage.py create_workspace` (`createWorkspace`, Tasks 19 and 20; see "A new workspace in
+  the web" below). The kind's values stay as R40 set them.
+
+### Plan rulings (P)
+
+- **P1.** Read-only enforcement ships with the first slice: `brievie_own_post_ids`,
+  `visibility.only_through_grant`, `grant_read_only` and `grant_not_allowed` land with the level
+  `see`, so a `see` grant can never edit, share, publish or trash.
+- **P2.** The three core audit codes (`post_grant_created`, `post_grant_changed`,
+  `post_grant_ended`) ship with the service, so a grant never exists without its row.
+- **P3.** The phone's calendar is filled from `listTasks`; B10 is held by the app through
+  `through_grant` on tasks, and the iOS rule must ship before the hulp does.
+- **P4.** The restore step only sets `suspended_at`; the bookkeeping job writes the audit row and
+  the notices afterwards (only `record()` writes audit rows).
+- **P5.** The service is `apps/people/post_grants.py`; `visibility.record_grant` keeps its name
+  and meaning (the `access_granted` history line).
+- **P6.** Care post follows S 4.5 and B7: a scanned Zorg letter is private, so an admin-made
+  grant does not show it.
+- **P7.** `recompute` comparing `(user, reason, expires_at)` lands with shares that have an end
+  date.
+- **P8.** Renewing a suspended grant is `updatePostGrant` with the preview again.
+- **P9.** Slice order G, W, iOS notes, V, A, R, WS, then H and P.
+- **P10.** One slice-local error code, `grant_level_unavailable` (422): `handle` is refused until
+  the slice that allows it, and `includes_private` until the private-post slice, so no slice
+  half-supports a level. Deleted once nothing raises it.
+
+### Builder calls (slice G)
+
+- **`only_through_grant` compares without emergency on both sides.** The plan says "the full
+  condition holds and the condition without grants does not". Taken literally, a letter read
+  only through emergency access would also count as "only through a grant" and its never-actions
+  would answer `grant_not_allowed` instead of `emergency_read_only`. So both sides leave out the
+  `emergency` reader rows: emergency access keeps its own code, unchanged.
+- **A grantee's opening is not an addressee's opening.** `documents.reading` asks
+  `brievie_own_post_ids` (not `brievie_my_post_ids`) whether the opener is an addressee, so a
+  `see` grant never marks the person's letter "geopend" for them (S 4.3: "Gelezen" for
+  themselves only). The grantee's own `opened_at` is still written (S 7, "laatst geopend").
+- **An end in the past is refused** with 422 `validation_error` ("Kies een einddatum in de
+  toekomst."); S 6 names no code for it.
+
+### After the security review of PR #124
+
+- **A grant holds only in the world it was given in, in SQL (I1, M7).** The arm in
+  `brievie_my_post_ids` also asks:
+  - the person is a person, not a department, and not the receiver's own;
+  - a person's own grant (`origin = person`) holds while the person is still linked to its
+    giver; an admin's while the person has no account;
+  - the receiver has been a member since before the grant (`created_at`), so a removal and a
+    new invitation bring no old sight back.
+  The services keep the books: removal ends the receiver's grants (`member_removed`) and the
+  ones the member gave (`person_unlinked`, a new end reason). A link change ends what no
+  longer holds (`person_unlinked`, `person_activated`). Each end is audited as the system.
+- **Only a new grant is checked by `PostGrant.save()` (I2).** Ending and suspending always
+  work.
+- **"Alles exporteren" leaves out letters seen only through a grant (I3).** This is
+  `visibility.grant_only_ids`, the same question as `only_through_grant`.
+- **Tasks follow the edit question (I4).** Whoever may only look (a `see` grant, emergency
+  access) is no assignee, and an assignment to them is released (`visibility.editors`).
+- **An expired but open grant is closed by `give` (M4)**, audited `expired`, before "heeft al
+  toegang" is asked.
+- **A "try again" database error in a grant question is raised (M5)**, not read as a refusal.
+- **The restore check knows `brievie_own_post_ids` and the four `post_grant_*` policies
+  (M2).** It checks each only in a back-up that has the migration that made it
+  (`workspaces.0011`, `people.0007`).
+- **Emergency access and grants (M9).** Opening emergency access gives no emergency row on
+  letters the admin already reads through a grant. If the grant ends during the hour, those
+  letters close with it, and the audit's `document_count` leaves them out. Accepted: it
+  narrows sight, never widens it.
+
+### The grant API and the bookkeeping job (plan Tasks 8 and 9)
+
+- **An end is a moment (review M10).** `ends_at` is the moment access ends. A client that
+  picks a day sends the last moment of that day in Europe/Amsterdam (23:59:59), and every
+  display shows the day of `ends_at` there. The audit's `until` is that day.
+- **`updatePostGrant` keeps what is left out.** An empty `level` keeps the level; `ends_at`
+  left out of the body or sent as null keeps the end, and `no_end: true` (default false)
+  says "no end" (a gain: it needs the preview of the change, `previewPostGrant` with
+  `grant_id`). Both at once is 422 `validation_error`. (Review of PR #126, M6, done in b3:
+  first null meant "no end", which a generated client cannot tell from left out.)
+- **The list leaves out a grant whose end passed at once**, also before the job recorded
+  it; a paused grant is listed (`suspended`), so "Gepauzeerd na herstel" can be shown.
+- **"Laatst geopend" is its own moment per grant (review of PR #126, I1).**
+  `PostGrant.last_opened_through_at` is written by `post_grants.note_opening` when the
+  receiver opens (`markDocumentRead` on a confirmed letter) a letter they see only through
+  the grant (`only_through_grant`). So it counts no co-addressed letter, no letter seen by
+  another right and no opening before the grant. It moves on every opening, and "Markeer
+  als ongelezen" leaves it. A trashed letter cannot be opened. It is one moment per grant,
+  never which letter, and has no audit row. It is shown to the person and admins only.
+- **The job only keeps the books.** `record_ended_grants` (every quarter hour, one at a time)
+  and the nightly check end expired rows (audited `expired`), release task assignments and
+  remove the receiver's running (`pending`) member export; a finished one holds no grant
+  letter and stays (review M1). Sight itself closed at the database already.
+- **A grant whose end passed is not found for a stop or a change (review M4, M5)**, also
+  before the job recorded it: neither would book the expiry. Renewing is a new grant, which
+  records the expiry first (M4 of PR #124).
+- **A member's removal locks its grants at once (review M2)**: received and given, one
+  id-ordered statement, as the job locks its rows.
+- **The batch questions ask the helpers once per member (re-review N3).** `grant_only_ids`
+  and `editors` read `brievie_my_post_ids`, `brievie_own_post_ids` and the other helpers in a
+  `MATERIALIZED` CTE per member, as `viewer_pairs_sql` does, not per letter.
+  `grant_only_ids` answers at once without a query over the letters when the member has no
+  grant sight at all (`has_grant_sight`), which is the common case. Both are measured in
+  `visibility-perf` (`task_flags_my_tasks`, `through_grant_my_tasks`; the admin export's
+  full pass `export_grant_only_ids` is measured and shown, not gated: an export is no list
+  of S 4.9.5) on a world with 25 grants and 5 future hulpen.
+- **`through_grant` on tasks (P3)** is the same question for the letters of the listed tasks
+  only; the app keeps those tasks out of the phone's calendar and widget.
+
+No new runtime dependency.
+
+### Helpen: what a `handle` grant may change (plan Task 12)
+
+- **"May edit" is `brievie_handle_post_ids`.** It is the text of `brievie_my_post_ids` with one
+  more predicate on the grant arm (`g.level = 'handle'`), so the end, the pause and the walls
+  are never a second copy (a test compares the two texts). No policy calls it; the restore
+  check knows it from `workspaces.0012`. `can_edit`, `require_editable` and the batch
+  `editors` use it; `only_through_grant`, `grant_only_ids` and `through_grant` stay on
+  `brievie_own_post_ids`. P10's `grant_level_unavailable` stays for private post only.
+- **The allowed list of S 4.3 is closed.** Through a grant a helper may: confirm the review
+  (sender, type, date, summary, tasks, labels; the same addressees again), take the AI's
+  confirmation back (`reopenDocument`), "Brief afhandelen", set labels, take or say no to a
+  label proposal, undo a rule's label, work the tasks (complete, reopen, wait, date, snooze),
+  and scan for the person. Everything else on the letter answers 403 `grant_not_allowed`:
+  addressees (also in a confirm, an undo, a proposal said yes or no to, a new person),
+  private or public (also in a confirm), "Delen met", trash, restore, purge, AI retry,
+  "Bewaren tot" and an own document's details, and both duplicate choices (a merge trashes
+  a letter and moves addressees; "two letters" is for good). A `see` receiver keeps
+  `grant_read_only` first: the read-only check runs before the new ones.
+- **The writers ask it too, not only the endpoints.** `organise.set_addressees`,
+  `add_addressee` (by a hand, not a rule or the autopilot) and the addressee undo,
+  `visibility.make_public` and `set_shares` refuse through a grant. `make_private` refuses a
+  hand through a grant (the Zorg label by hand included: the whole label change is
+  refused), and when a rule or the Zorg label makes the letter private during a helper's
+  request (actor: the system) the helper is not made its reader and the flip is the
+  system's: the letter closes for them. So no share or reader row outlives a grant's end.
+- **A task goes only to the helper or to the person's account.** Through a grant,
+  `assignTask` answers 403 `grant_not_allowed` for any other member, an admin's right to
+  take someone's task does not come with the grant, and `listTaskAssignees` offers only
+  those two. A helper is an editor, so the person may give them a task.
+- **The role still caps.** A `viewer` with `handle` reads only (the endpoints' role checks;
+  `can_edit` says no).
+- **The spec's closed list of end reasons gains `person_unlinked`** (review of PR #126, M12):
+  the person was unlinked from the account that gave the grant, or the giver left. It is a
+  `PostGrant.EndReason` since b1 (`people.0008`); the spec file is not in this repository,
+  so this line is where its list is completed.
+
+### "Namens" and the vervanger (plan Tasks 13 and 14)
+
+- **"Namens" is a mention, never an actor.** `DocumentEvent.on_behalf_of` (and its name, a
+  copy) is set only by `visibility.new_event`, the one writer of a history line (an AST test
+  holds the rest of the code to it; the duplicate merge's `bulk_create` keeps no actor of a
+  helper). It is set for a change by hand (`user`, `suggestion`, `undo`) of a member who is
+  no addressee and manages none, on a letter a grant opens to them
+  (`visibility.opened_by_grant`: the grant arm's own SQL, so the end and the pause hold); on
+  two granted addressees the first by name. The actor stays the member; a rule's or the
+  system's line names nobody, and no audit row carries it. The web shows "Anne namens Mama
+  rondde een taak af": the actor's part of the existing line, not the plan's literal
+  "Anne namens Mama: taak afgerond", so every kind of line reads the same.
+- **The server knows a vervanger by `PostGrant.preset`** (plan Task 14, Step 1): `""` or
+  `substitute`, sent by the dialog at giving, part of the confirmation token, never changed
+  afterwards and no audit value (S 7's keys). A vervanger needs an end (422
+  `grant_end_required`) of at most 90 days from the moment of giving or renewing (422
+  `grant_too_long`); the cap is not a guess from the workspace kind. Without a preset a
+  grant between full members may have no end (B5, Thuis).
+
+### After the review of PR #128 (helpen's side doors)
+
+- **I1: a helper's confirm leaves the addressees the person's.** Through a grant,
+  `sets_organisation` with the same addressees confirms the letter and its labels, but
+  leaves open addressee proposals open (only label proposals are said no to) and keeps
+  `automatic` on the addressee links, so the person can still undo the autopilot's pick.
+  Everyone else's confirm is unchanged.
+- **I2: scanning gives a helper no scanner's rights, also after the grant's end.**
+  `only_through_grant` counts "scanned it, not done yet" as one's own only for someone whom
+  none of the letter's persons ever gave a grant (`_OWNS` with `_HELPED_FOR`: open, paused
+  or ended, any level; also in the batch `grant_only_ids` and `has_grant_sight`, so a
+  former helper's "Alles exporteren" leaves such a letter out). One definition everywhere,
+  the same as `make_private`'s (`scanned_as_helper`); a colleague who once had a `see`
+  grant from the person counts too (re-review of PR #128, I1 and minor 3). A helper who scans for the person keeps the
+  review (confirm, labels, tasks; addressees while none is the person's yet), never the
+  never-actions. `reopenDocument` through a grant answers 403 `grant_not_allowed` when the
+  scanner would see the letter again by scanning alone (the scanner arm would outlive the
+  grant); the message says whether the caller or someone else scanned it. `make_private`
+  and "Privé maken" never keep as a reader a scanner who holds or held a grant from one of
+  the letter's persons (`post_grants.ever_granted`, read only to take away): private post
+  never reaches a helper, also after the grant's end. The persons are read from the
+  addressee links as well as the column, and a confirm sets the addressees before the
+  labels, so a confirm that names the person and makes the letter private (chosen, the
+  Zorg label or a rule) does not miss the helper (re-review, I2). Any other scanner keeps
+  the letter, as before.
+- **Private post never reaches a helper, by any route (second re-review of PR #128).**
+  - Every writer that sets persons and labels together sets the persons first (the
+    confirm, an own upload, a merge), so a Zorg label that makes the letter private knows
+    its persons. The autopilot already did; a rule plans its addressees as proposals once
+    it makes a letter private.
+  - `only_through_grant` is asked on the letter's links (the column is synced only at the
+    end of an `addressee_scope`). Where everyone sees all post (Thuis) nobody is "only
+    through a grant", so `make_private` also treats as a helper a non-admin whom a person
+    on the letter ever gave a grant, unless the letter is on their own person, department
+    or managed person (`visibility.helper_of`; third re-review). A helper never makes the
+    person's letter private by hand (403 `grant_not_allowed`; 409 `grant_letter_private`
+    when the same request made it the person's: a confirm or an upload), and is never
+    kept as its reader when a label, a rule or the confirm's retry makes it private (the
+    flip is the system's; `set_document_visibility` adds back only whom `make_private`
+    kept). The order of the requests does not change the outcome.
+  - **Ruling of the third re-review (replaces "no scanner with any grant on a letter
+    without persons"):** a letter made private before any person is on it keeps its
+    scanner as its reader, also a helper: private stays private, nobody else in the
+    household sees it. The scanner's share goes only when a person who ever gave them a
+    grant is named on the letter.
+  - **The hand-over.** A confirm by the letter's scanner who helped its person, that names
+    the person (or makes the letter private once it is theirs), hands the letter over:
+    the person reads it, the scanner keeps nothing, and the confirm succeeds with
+    `can_read` false; also for an admin who once helped. 409 `grant_letter_private` stays
+    for a helper who is not the scanner.
+  - The confirm that names the persons makes a Zorg letter private when the label is on,
+    care is private, and the last visibility line says the flip was skipped (never after
+    someone made it visible again); it tries only when someone would read it, so a
+    letter on a person without an account gets no repeated `private_skipped` lines.
+  - `DocumentShare.kept_as` says why a share was made: "" chosen ("Delen met"),
+    `scanner` or `actor` kept by `make_private`, `admin` (see below). When a private
+    letter gets persons (the end of an `addressee_scope`), a `scanner` or `actor` share
+    goes for someone one of them ever gave a grant and who has no other right (addressee,
+    department, "beheerd door"); of an admin only the scanner's keep, never what she made
+    private herself. A history line without an actor and an audit row say so. A kept share
+    stays a keep when "Delen met" only sends it again (the dialog sends every current share
+    back, so that is no choice; re-review 4, I1). Only a share the save adds is chosen: to
+    let a helper keep the letter for good, untick and tick them again (with history and
+    audit lines). Over-dropping fails closed.
+  - **Never nobody's.** When a helper is left out (or their keep goes) and nobody else
+    would read the letter (a person without an account and no manager; Thuis has emergency
+    access off), the workspace's admins read it (`kept_as=admin` shares). It never becomes
+    visible to the household by this, and never unreadable: also the admin whose own keep
+    just went gets the letter back as an admin (re-review 4, I2).
+  - The confirm's retry of a skipped Zorg flip is skipped again only when nobody is
+    signed in and nobody would read it. A signed-in confirmer leaves it to `make_private`:
+    it keeps them, or (a helper) leaves them out, and the confirm answers 409
+    `grant_letter_private` unless they scanned it.
+  - **A helper never shares the person's letter with himself** ("Delen met", 403
+    `grant_not_allowed`; in Thuis he sees a visible letter anyway, but the share would
+    outlive the grant). Putting his own person on the letter as a co-addressee stays a
+    member's right: then he is no helper of that letter.
+  - **The scanner's hand on a letter that is already the person's: office and Thuis
+    differ.** In the office the confirm answers 403 `grant_not_allowed` up front (the
+    letter is his only through the grant). In Thuis he sees it as a household member, so
+    `visibility:"restricted"` hands it over (200, `can_read` false). It only narrows sight,
+    and the person can make it visible again; accepted.
+  - **An admin who once helped: the order of the requests can matter.** With the Zorg
+    label first (the autopilot) her `scanner` keep goes when the person is named and she
+    reads it only as an admin if nobody else would. With Zorg and the person in one confirm
+    of her own she is kept as `actor`, the rule for every member who makes a letter private
+    herself. Accepted: it is the general actor rule, nothing extra for a helper.
+  - **A hand-over where the person is never named** keeps the helper-scanner as the only
+    reader, without a notice. That is the ruled residual of "the scanner keeps it until
+    the person is named": he held the paper, so he gains nothing.
+  - Accepting the person's chip on a private letter hands it over silently (no
+    `keep_own_access`; the answer is built for a letter he no longer reads). UX only, no
+    leak.
+  - `set_addressees` judges the hand once, on the letter as it was, so the order of the
+    addressees does not change the answer.
+  - A merge judges the hand once too, before it adds `other`'s persons.
+  - A side effect of "any grant ever": someone who once had a grant from a person, also an
+    ended `see` grant, can no longer correct or undo the addressees of a letter of that
+    person they scanned (403 `grant_not_allowed`); the person or an admin does it.
+- **Left for slice H:** the policy's scanner arm still lets a former helper read (and
+  confirm, label, work on tasks of) a letter they scanned while it is not done: left in
+  review at the end, or reopened by the person. Closing it needs the policy itself (for
+  example a `brievie_granted_ever_person_ids(uid)` in the scanner arm), a migration and a
+  visibility-perf run.
+- **M9: a letter a rule or the Zorg label makes private in a helper's confirm** is left for
+  the person: 409 `grant_letter_private`, nothing stored (before: 409 `would_lose_access`).
+- **M1: a vervanger helps.** `preset=substitute` needs level `handle` at giving and at a
+  change (422 `validation_error`); the dialog locks Helpen while Vervanger is ticked.
+- **M2: the 90-day cap holds for the preset only.** A `handle` grant without a preset may
+  have no end between full members (B5); the hulp's cap (slice H) is derived from
+  `is_helper`, never from a client's field.
+- **M4: "namens" only where the grant alone opens the letter** (`opened_by_grant` asks
+  `only_through_grant`'s question and `visibility = 'workspace'`).
+- **M7:** `post_grants.giving_accounts` counts `handle` grants only.
+
+### Audit, notices and the pause after a restore (plan Tasks 15 to 18)
+
+- **`post_grant_suspended`** (values `member`, `reason`: `restore`) completes the closed
+  list (audit migration 0015). Every path writes a pause into the books exactly once
+  (`suspension_recorded`): the job, the nightly check, a renewal or an end that comes
+  first. A grant that is paused and whose end passed is recorded paused, then ended.
+- **P4: the restore pauses, the job records.** `close_interrupted_runs` runs
+  `suspend_restored_grants` right after `pg_restore`, before any service, in one transaction
+  with closing the runs and settling the queue (not the load's: `pg_restore
+  --single-transaction` commits on its own). Per workspace with `brievie.workspace_id` and the actor `system` set, so it
+  works for the restore's superuser and for the table's owner alike (the forced RLS binds
+  the owner). The SQL lives in the seam module (`visibility_sql.SUSPEND_OPEN_GRANTS`); a
+  dump without `people_postgrant` (`to_regclass` is null) pauses nothing. The function
+  still returns the runs closed; the grants paused are a count in the log. The job then
+  writes the audit row and the notices, releases and ends the receivers' running exports.
+- **P8 and B13: only the person renews.** Renewing is `updatePostGrant` after
+  `previewPostGrant`; a paused grant counts as a gain, also with the same level and end, and
+  a token from before the pause is outdated (the pause is in the token's key). An admin
+  cannot renew a person's grant (that would be the reinstatement B13 forbids); the
+  checklist's "of een beheerder" applies once admins give grants (slice H, Task 23).
+- **Notices.** `post_grant_received` (giving, and a change that gives more, a renewal
+  included), `post_grant_ending` (both sides, three days before, once per grant and end
+  date: `PostGrant.ending_notice_for`), `post_grant_ended` (both sides; never to whoever
+  ended it). Values `person`, `member`, `level`, `until` (an ISO date, shown as "12
+  januari" in the reader's language) only. "The reason in words" has no value key: an end
+  by a third party (an admin) names them as the notice's actor, an expiry says "de
+  einddatum is voorbij", every other end says only that it stopped.
+- **A fifth notice, `post_grant_suspended`**, tells both sides of a pause (the plan names
+  four codes; a pause is neither an end nor a gift). `post_grant_given` has no sender yet:
+  only the person gives and changes until the admin's grant (Task 23).
+- **No web change for notices:** the web shows the server's sentence per workspace.
+
+### Fail closed after a restore, and the fixes of the review of PR #130
+
+- **I2: a restore that did not finish never serves.** Chosen: a mark of the database
+  (`ALTER DATABASE ... SET brievie.restoring = 'on'`, `apps.installer.freeze`), set by
+  `restore_database` before `pg_restore` starts and reset by `close_interrupted_runs` in
+  the transaction that pauses the grants, as its last statement. Every start refuses while
+  it is set: `prepare.judge` reads it with the database's state, before the gate and before
+  anything changes (`refused:restore_incomplete`, a Dutch sentence that says to type the
+  same restore command again). Why this one: a setting of the database is outside the
+  dump and outlives a killed one-off, a dropped connection or a queue that cannot be
+  settled; it needs no file in a volume (the three layouts mount different ones) and no
+  change to `pg_restore`. The load and the pause in one transaction (option b) cannot be
+  had: `pg_restore --single-transaction` commits by itself and takes no statement after the
+  dump. Every layout starts through `prepare_server` (`init`, or the supervisor's check in
+  one container), so one check covers them; `one-gate` proves it in one container
+  (`restore_incomplete` leg), `tests/test_restore_incomplete.py` the failure between load
+  and pause, the retry that clears it, and a load killed half way. A retry is the same
+  restore (`--replace` drops and refills the database, marked again). The hersteltest's
+  scratch database gets the mark too and is dropped. `thaw` leaves it alone.
+- **I1: both ways into a paused grant ask the restore question.** "Opnieuw bevestigen" and
+  "Wijzigen" on a paused grant open the preview first, say the helper can view the post
+  "weer" (never "langer") and ask "Had je deze toegang gestopt nadat de back-up gemaakt
+  was? Kies dan Annuleren en daarna Stoppen."; the person's pause notice asks the same.
+  Any confirmed change of a paused grant brings it back, a shorter end or a lower level
+  too (tested): the person confirmed the preview, and a paused grant is never changed
+  without it. The `updatePostGrant` description says so.
+- **Minor rulings.** A second restore leaves a grant the dump holds paused as it is
+  (`suspended_at IS NULL` in `SUSPEND_OPEN_GRANTS`): one audit row, one pair of notices.
+  `post_grants.keep_books` records the ends (and the ending notices) even when the
+  pauses' books fail, then raises that failure, so the job fails and runs again. The
+  notice side is read from the stored key (`person` for the receiver), not from a name that
+  can be empty. The raw context helper is `raw_system_context_params(workspace_id)`: the
+  system only, and `tests/test_actor_callers.py` allows `RAW_CONTEXT_SQL` in `context.py`
+  and `backup/restore.py` alone. Not changed: the receiver's row reads "Je kunt de post van
+  X bekijken" next to the badge "Gepauzeerd na herstel" (B3's sentence; the badge says it).
+  Release: the pause ships with the first grants, so PRs #126, #128 and #130 are released
+  together (P9).
+
+### A new workspace in the web (plan Tasks 19 and 20, B12)
+
+- **`createWorkspace`** (POST `/api/v1/workspaces`, `auth=session_auth`: a device token gets
+  401; on the public route only a session that passed the second step, through
+  `session_allowed`). `apps.workspaces.services.create_workspace_as_server_admin` checks the
+  second step first (`has_factor` without `session_passed_second_factor`: 403
+  `second_factor_session_required`), then, in one transaction, takes
+  `lock_active_server_admins` and requires the caller among the active server admins (403
+  `forbidden`), so a switch-off of server-admin rights running at the same time is either
+  before or after, never half. It reuses `create_workspace` (the kind's values of R40, the
+  workspace's own data key, the admin's person, the start set of labels), exactly what setup
+  and the command make, and writes the server audit row `workspace_created` (`kind`), with
+  the caller as actor (the command records the system). A blank name answers 422 with the
+  command's sentence. No new error code, no new audit code, no new dependency.
+- **The answer is `WorkspaceOut`** (`role` `admin`), the shape of `listWorkspaces`, so the
+  switcher needs no new type. No colour and no phone for one workspace (S 14 items 2 and 3):
+  not decided, so not built.
+- **Where it lives in the web.** There is no single server page: the server admin's items
+  sit in the account menu (Serverlogboek, Back-up, Herstelblad, Van buiten bereikbaar). "Nieuwe
+  werkruimte" joins them, as the page `/server/nieuwe-werkruimte` (server admins only; the
+  route sends anyone else to the start). The page carries B12's sentence "Wil je post
+  scheiden binnen je organisatie? Maak afdelingen." above the form, reuses the setup's two
+  kind cards and name field, and after creating refreshes the workspace list before it opens
+  the new workspace's Mijn post, so the switcher shows it at once.
+- **After the review of PR #132.**
+  - *Throttle:* `createWorkspace` allows 10 per caller per hour (`CallerThrottle`
+    `workspace_create`, `10/h`, one count per caller). The 11th gets 429 `too_many_attempts`.
+    Each workspace brings a key, a person and the whole start set, so a script loop or a stuck
+    retry must not fill the switcher. Ten an hour is far above what a server admin needs.
+  - *Name:* `services.clean_workspace_name` refuses every control, format, line-separator and
+    paragraph-separator character (Unicode Cc, Cf, Zl, Zp: new lines, tabs, zero-width, bidi
+    controls, a byte-order mark) with 422 "Gebruik in de naam geen onzichtbare tekens en geen
+    nieuwe regel." It turns runs of spaces (also a no-break space) into one. Emoji built
+    with a zero-width joiner are refused too; plain emoji and accents stay. Only the web
+    path checks this. Setup and `manage.py create_workspace` keep `strip()`, unchanged.
+  - *Same name twice:* 409 `workspace_name_taken` when the caller already belongs to a
+    workspace of that name (any capitals, after cleaning). The check runs under
+    `lock_active_server_admins`, so two calls of the same admin (a retry after a time-out)
+    run one after the other and the second sees the first. Another admin may use the same
+    name: the switcher only shows a member's own workspaces.
+
 ## Export, integration and intake, slice 2: a rule on chosen letters
 
 - **`runRuleOnDocuments` is a second job, not a parameter of `apply_rule_to_existing`.** The walk

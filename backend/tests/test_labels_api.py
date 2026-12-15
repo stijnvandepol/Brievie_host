@@ -38,7 +38,15 @@ def test_list_labels_by_name_with_counts(client_a: Client, ws_a: Workspace) -> N
     rows = r.json()
     assert [row["name"] for row in rows] == sorted((row["name"] for row in rows), key=str.lower)
     zorg = next(row for row in rows if row["name"] == "Zorg")
-    assert set(zorg) == {"id", "name", "color", "system_key", "document_count", "department_id"}
+    assert set(zorg) == {
+        "id",
+        "name",
+        "color",
+        "system_key",
+        "document_count",
+        "department_id",
+        "retention_years",
+    }
     assert (zorg["color"], zorg["system_key"], zorg["document_count"]) == ("red", "zorg", 0)
 
 
@@ -161,7 +169,7 @@ def test_apply_preset_returns_the_label_list(client_a: Client, ws_a: Workspace) 
     r = post_json(client_a, f"/workspaces/{ws_a.id}/labels/preset")
 
     assert r.status_code == 200
-    assert len(r.json()) == 10
+    assert len(r.json()) == 11
     assert "Wonen" in {row["name"] for row in r.json()}
 
 

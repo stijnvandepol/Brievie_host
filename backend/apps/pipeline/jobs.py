@@ -23,6 +23,9 @@ MAX_ATTEMPTS = 3
 # Longer than a job with all its retries can take: an uploaded file takes up to
 # BRIEVIE_FILE_PROCESSING_SECONDS (10 minutes) for rendering and OCR before the AI call.
 ABANDONED_AFTER = timedelta(minutes=45)
+# The workers delete a finished job at once (`--delete-jobs successful`); a failed one stays
+# for diagnosis this long, then `prune_failed_jobs` removes it (audit ops #4).
+FAILED_JOB_RETENTION = timedelta(days=30)
 
 Runner = Callable[[UUID, UUID], None]
 
@@ -127,3 +130,19 @@ def has_live_job(document_id: UUID) -> bool:
 @app.task(name="requeue_abandoned_documents", queue=QUEUE)
 def requeue_abandoned_documents_job(timestamp: int) -> None:
     requeue_abandoned_documents()
+
+
+@app.periodic(cron="50 3 * * *")
+# Every worker defers every periodic task; the queueing lock keeps at most one waiting.
+@app.task(
+    name="prune_failed_jobs",
+    queue=QUEUE,
+    pass_context=True,
+    queueing_lock="prune_failed_jobs",
+)
+async def prune_failed_jobs(context: JobContext, timestamp: int) -> None:
+    """Remove failed jobs (of every queue) that failed more than `FAILED_JOB_RETENTION` ago,
+    through Procrastinate's own deletion; finished and waiting jobs are not touched."""
+    await context.app.job_manager.delete_old_jobs(
+        nb_hours=int(FAILED_JOB_RETENTION.total_seconds() // 3600), include_failed=True
+    )

@@ -3,7 +3,7 @@ shown until you dismiss it."""
 
 from collections.abc import Mapping, Sequence
 from dataclasses import dataclass
-from datetime import datetime
+from datetime import date, datetime, timedelta
 from typing import Final
 from uuid import UUID
 from zoneinfo import ZoneInfo
@@ -59,6 +59,16 @@ MESSAGES: dict[str, Promise] = {
         "Zet tweestapsverificatie aan vóór %(until)s. Daarna kun je pas inloggen als je het "
         "hebt aangezet."
     ),
+    Code.SECOND_FACTOR_SET_UP: _(
+        "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? "
+        "Laat je tweestapsverificatie dan meteen wissen, door een andere serverbeheerder of "
+        "op de server, en kies een nieuw wachtwoord."
+    ),
+    Code.ADMIN_SECOND_FACTOR_SET_UP: _(
+        "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat "
+        "%(name)s dat zelf deed? Wis dan meteen de tweestapsverificatie van %(name)s en maak "
+        "een herstellink, zodat %(name)s een nieuw wachtwoord kiest."
+    ),
     Code.SECOND_FACTOR_RECOVERY_USED: _(
         "Op %(date)s is met een herstelcode op je account ingelogd. Je hebt nog %(count)s "
         "herstelcodes."
@@ -91,6 +101,15 @@ MESSAGES: dict[str, Promise] = {
         "%(name)s op %(date)s ingesteld."
     ),
     Code.SELF_GRANT: _("%(name)s heeft zichzelf toegang gegeven tot post zonder naam."),
+    # Toegang tot je post: the first sentence of each `GRANT_MESSAGES` entry.
+    Code.POST_GRANT_RECEIVED: _("Je kunt nu meekijken met de post van %(person)s."),
+    Code.POST_GRANT_GIVEN: _("%(name)s laat %(member)s meekijken met je post."),
+    Code.POST_GRANT_ENDING: _("Je toegang tot de post van %(person)s stopt op %(until)s."),
+    Code.POST_GRANT_ENDED: _("Je toegang tot de post van %(person)s is gestopt."),
+    Code.POST_GRANT_SUSPENDED: _(
+        "Er is een back-up teruggezet. Daarom staat je toegang tot de post van %(person)s op "
+        "pauze, tot %(person)s hem opnieuw bevestigt."
+    ),
 }
 
 # Notices about sight say which kind of post (`category`, visibility_rules): one sentence
@@ -112,6 +131,9 @@ CATEGORY_MESSAGES: dict[str, dict[str, Promise]] = {
             "Je ziet nu post zonder naam, om er een naam op te zetten. Dat heeft %(name)s op "
             "%(date)s ingesteld."
         ),
+        # Toegang tot je post (spec 2026-12-09): a grant's own notices are its own codes;
+        # this one is for a change of sight that brings a grant's post back.
+        "grant": _("%(person)s gaf je toegang: je ziet nu ook die post."),
     },
     Code.SIGHT_NARROWED: {
         "all": MESSAGES[Code.SIGHT_NARROWED],
@@ -119,6 +141,7 @@ CATEGORY_MESSAGES: dict[str, dict[str, Promise]] = {
         "department": _("Je ziet de post van %(department)s niet meer."),
         "person": _("Je ziet de post van %(person)s niet meer."),
         "unassigned": _("Je ziet post zonder naam niet meer."),
+        "grant": _("Je ziet de post van %(person)s niet meer. De toegang is gestopt."),
     },
     Code.SELF_GRANT: {
         "unassigned": MESSAGES[Code.SELF_GRANT],
@@ -126,6 +149,77 @@ CATEGORY_MESSAGES: dict[str, dict[str, Promise]] = {
         "person": _("%(name)s heeft zichzelf toegang gegeven tot de post van %(person)s."),
     },
 }
+
+
+# Toegang tot je post (spec 2026-12-09 S 7): the sentence follows the level and whether
+# there is an end, and the side it is for. The receiver's notice names the person
+# (`person`), the person's names the receiver (`member`). An end by a third party (an admin)
+# carries their name as the notice's actor; an expiry carries the end (`until`, an ISO date
+# shown as "12 januari"); the system's other ends carry neither.
+GRANT_MESSAGES: dict[str, dict[str, Promise]] = {
+    Code.POST_GRANT_RECEIVED: {
+        "see": MESSAGES[Code.POST_GRANT_RECEIVED],
+        "see_until": _("Je kunt nu meekijken met de post van %(person)s, tot %(until)s."),
+        "handle": _("Je kunt nu helpen met de post van %(person)s."),
+        "handle_until": _("Je kunt nu helpen met de post van %(person)s, tot %(until)s."),
+    },
+    Code.POST_GRANT_GIVEN: {
+        "see": MESSAGES[Code.POST_GRANT_GIVEN],
+        "see_until": _("%(name)s laat %(member)s meekijken met je post, tot %(until)s."),
+        "handle": _("%(name)s laat %(member)s helpen met je post."),
+        "handle_until": _("%(name)s laat %(member)s helpen met je post, tot %(until)s."),
+    },
+    Code.POST_GRANT_ENDING: {
+        "receiver": MESSAGES[Code.POST_GRANT_ENDING],
+        "person": _("De toegang van %(member)s tot je post stopt op %(until)s."),
+    },
+    Code.POST_GRANT_ENDED: {
+        "receiver": MESSAGES[Code.POST_GRANT_ENDED],
+        "receiver_by": _("%(name)s heeft je toegang tot de post van %(person)s gestopt."),
+        "receiver_expired": _(
+            "Je toegang tot de post van %(person)s is gestopt: de einddatum is voorbij."
+        ),
+        "person": _("De toegang van %(member)s tot je post is gestopt."),
+        "person_by": _("%(name)s heeft de toegang van %(member)s tot je post gestopt."),
+        "person_expired": _(
+            "De toegang van %(member)s tot je post is gestopt: de einddatum is voorbij."
+        ),
+    },
+    Code.POST_GRANT_SUSPENDED: {
+        "receiver": MESSAGES[Code.POST_GRANT_SUSPENDED],
+        "person": _(
+            "Er is een back-up teruggezet. Daarom staat de toegang van %(member)s tot je post "
+            "op pauze. Had je die toegang gestopt nadat de back-up gemaakt was? Stop hem dan "
+            "opnieuw op de pagina Wie kan mijn post zien. Anders kun je hem daar opnieuw "
+            "bevestigen."
+        ),
+    },
+}
+
+
+def _grant_variant(code: str, values: Mapping[str, str]) -> str:
+    """Which sentence of `GRANT_MESSAGES` a grant notice reads as."""
+    if code in (Code.POST_GRANT_RECEIVED, Code.POST_GRANT_GIVEN):
+        level = values["level"] or "see"
+        return f"{level}_until" if values["until"] else level
+    # The receiver's notice names the person, the person's names the member: read from the
+    # key, as a member's name can be empty (review of PR #130, minor 3).
+    side = "receiver" if "person" in values else "person"
+    if code == Code.POST_GRANT_ENDED:
+        if values["name"]:
+            return f"{side}_by"
+        if values["until"]:
+            return f"{side}_expired"
+    return side
+
+
+def _grant_day(value: str) -> str:
+    """A grant's end, kept as an ISO date, as "12 januari" in the reader's language."""
+    try:
+        day = date.fromisoformat(value)
+    except ValueError:
+        return value
+    return formats.date_format(day, "j F")
 
 
 # The values each notice may carry (S 4.14). A notice outlives the member's sight of a
@@ -147,6 +241,8 @@ NOTICE_VALUE_KEYS: Final[dict[str, frozenset[str]]] = {
     Code.SECOND_FACTOR_REQUIRED: frozenset({"until"}),
     # count: the recovery codes left; never a code.
     Code.SECOND_FACTOR_RECOVERY_USED: frozenset({"count"}),
+    Code.SECOND_FACTOR_SET_UP: frozenset(),
+    Code.ADMIN_SECOND_FACTOR_SET_UP: frozenset(),
     Code.EMERGENCY_ACCESS_SWITCHED_ON: frozenset({"workspace"}),
     Code.EMERGENCY_ACCESS_SWITCHED_OFF: frozenset({"workspace"}),
     Code.EMERGENCY_ACCESS_USED: frozenset({"count", "person"}),
@@ -156,6 +252,13 @@ NOTICE_VALUE_KEYS: Final[dict[str, frozenset[str]]] = {
     Code.SIGHT_NARROWED: frozenset({"category", "department", "person"}),
     Code.ADMINS_READ_ALL_ON: frozenset(),
     Code.SELF_GRANT: frozenset({"category", "department", "person"}),
+    # person: the giver's person; member: the receiver's name; level: see or handle;
+    # until: the end as an ISO date, empty for none. Never a letter, sender or label.
+    Code.POST_GRANT_RECEIVED: frozenset({"person", "member", "level", "until"}),
+    Code.POST_GRANT_GIVEN: frozenset({"person", "member", "level", "until"}),
+    Code.POST_GRANT_ENDING: frozenset({"person", "member", "level", "until"}),
+    Code.POST_GRANT_ENDED: frozenset({"person", "member", "level", "until"}),
+    Code.POST_GRANT_SUSPENDED: frozenset({"person", "member", "level", "until"}),
 }
 
 
@@ -172,6 +275,11 @@ WORKSPACE_CODES: Final = frozenset(
         Code.SIGHT_NARROWED,
         Code.ADMINS_READ_ALL_ON,
         Code.SELF_GRANT,
+        Code.POST_GRANT_RECEIVED,
+        Code.POST_GRANT_GIVEN,
+        Code.POST_GRANT_ENDING,
+        Code.POST_GRANT_ENDED,
+        Code.POST_GRANT_SUSPENDED,
     }
 )
 
@@ -228,18 +336,51 @@ def notice_message(notice: AccountNotice) -> str:
     day = formats.date_format(timezone.localtime(notice.created_at, NOTICE_ZONE), "j F")
     values = _Values({str(k): str(v) for k, v in notice.values.items()})
     values.update(name=notice.actor_name, date=day)
-    message = CATEGORY_MESSAGES.get(notice.code, {}).get(values["category"], MESSAGES[notice.code])
+    if notice.code in GRANT_MESSAGES:
+        message = GRANT_MESSAGES[notice.code].get(
+            _grant_variant(notice.code, values), MESSAGES[notice.code]
+        )
+        values["until"] = _grant_day(values["until"])
+    else:
+        message = CATEGORY_MESSAGES.get(notice.code, {}).get(
+            values["category"], MESSAGES[notice.code]
+        )
     return str(message) % values
+
+
+# How long the notice that a server admin's factor was set up stays, whoever is signed in
+# (review I-B of PR #145): with one server admin it goes to the account itself, where
+# somebody who set a factor up with only the password would otherwise dismiss it.
+FACTOR_NOTICE_KEPT = timedelta(days=7)
 
 
 def can_dismiss(notice: AccountNotice, session: UserSession | None) -> bool:
     """Whoever completed a reset cannot hide that it happened (D 21): a session that the
-    reset itself started cannot dismiss the reset notice."""
+    reset itself started cannot dismiss the reset notice. Nobody dismisses
+    `second_factor_set_up` in its first `FACTOR_NOTICE_KEPT`."""
+    if notice.code == Code.SECOND_FACTOR_SET_UP:
+        return timezone.now() - notice.created_at >= FACTOR_NOTICE_KEPT
     return not (
         notice.code == Code.PASSWORD_RESET_COMPLETED
         and session is not None
         and session.created_via == UserSession.Via.RESET
     )
+
+
+def security_alert(user_id: UUID) -> str | None:
+    """The newest `second_factor_set_up` notice of the account younger than
+    `FACTOR_NOTICE_KEPT`, as a sentence (seen or not), for `getMe`: the account's paired
+    phones read it too, and they belong to the real owner (review I-B)."""
+    notice = (
+        AccountNotice.objects.filter(
+            user_id=user_id,
+            code=Code.SECOND_FACTOR_SET_UP,
+            created_at__gt=timezone.now() - FACTOR_NOTICE_KEPT,
+        )
+        .order_by("-created_at")
+        .first()
+    )
+    return notice_message(notice) if notice is not None else None
 
 
 def _current_session(request: HttpRequest) -> UserSession | None:

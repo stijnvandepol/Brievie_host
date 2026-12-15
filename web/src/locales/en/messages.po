@@ -135,6 +135,10 @@ msgstr "{0} is deleted, with who is in it. You cannot undo this."
 msgid "{0}, herinnering {1} dagen vooraf"
 msgstr "{0}, reminder {1} days ahead"
 
+#: src/components/document-history.tsx
+msgid "{actor} namens {onBehalf}"
+msgstr "{actor} for {onBehalf}"
+
 #: src/routes/automations.tsx
 msgid "{applied} keer toegepast, {proposed} keer voorgesteld"
 msgstr "Applied {applied} times, suggested {proposed} times"
@@ -227,6 +231,22 @@ msgstr "{minutesText} and {secondsText}"
 msgid "{name} kan daarna niet meer bij deze werkruimte. De post blijft hier. Taken van {name} hebben daarna niemand. Je kunt {name} later opnieuw uitnodigen."
 msgstr "{name} can no longer get into this workspace. The mail stays here. Tasks of {name} are then assigned to nobody. You can invite {name} again later."
 
+#: src/routes/post-access.tsx
+msgid "{name} kan je post bekijken tot {until}."
+msgstr "{name} can view your mail until {until}."
+
+#: src/routes/post-access.tsx
+msgid "{name} kan je post bekijken."
+msgstr "{name} can view your mail."
+
+#: src/routes/post-access.tsx
+msgid "{name} kan je post dan langer bekijken. Klopt dat?"
+msgstr "{name} can then view your mail for longer. Is that right?"
+
+#: src/routes/post-access.tsx
+msgid "{name} kan je post dan weer bekijken. Klopt dat?"
+msgstr "{name} can then view your mail again. Is that right?"
+
 #: src/routes/labels.tsx
 msgid "{name} wordt verwijderd en van {count} brieven gehaald. Dit kun je niet ongedaan maken."
 msgstr "{name} will be deleted and removed from {count} letters. You can't undo this."
@@ -243,6 +263,18 @@ msgstr "{name} will be deleted. You cannot undo this."
 msgid "{name} wordt verwijderd. Wat de regel al heeft gedaan, blijft staan."
 msgstr "{name} will be deleted. What the rule has already done stays."
 
+#: src/components/grant-dialog.tsx
+msgid "{name} ziet dan {count} brieven op jouw naam, geen privépost."
+msgstr "{name} will then see {count} letters in your name, no private mail."
+
+#: src/components/grant-dialog.tsx
+msgid "{name} ziet dan 1 brief op jouw naam, geen privépost."
+msgstr "{name} will then see 1 letter in your name, no private mail."
+
+#: src/routes/post-access.tsx
+msgid "{name} ziet je post dan niet meer."
+msgstr "{name} will no longer see your mail."
+
 #: src/components/letter-status.tsx
 msgid "{open} openstaand"
 msgstr "{open} open"
@@ -254,6 +286,10 @@ msgstr "{open} open"
 msgid "{rest} en {last}"
 msgstr "{rest} and {last}"
 
+#: src/routes/trash.tsx
+msgid "{retainedCount} brieven blijven in de prullenbak tot hun bewaartermijn voorbij is (de eerste tot {firstRetained})."
+msgstr "{retainedCount} letters stay in the trash until their retention period is over (the first until {firstRetained})."
+
 #: src/components/countdown.ts
 msgid "{seconds, plural, one {# seconde} other {# seconden}}"
 msgstr "{seconds, plural, one {# second} other {# seconds}}"
@@ -261,6 +297,10 @@ msgstr "{seconds, plural, one {# second} other {# seconds}}"
 #: src/routes/scan-folder.tsx
 msgid "{skipped, plural, one {Brievie heeft # bestand in de scanmap overgeslagen: er staan te veel bestanden, of de naam of datum van het bestand past niet.} other {Brievie heeft # bestanden in de scanmap overgeslagen: er staan te veel bestanden, of de naam of datum van een bestand past niet.}}"
 msgstr "{skipped, plural, one {Brievie skipped # file in the scan folder: there are too many files, or the file's name or date does not fit.} other {Brievie skipped # files in the scan folder: there are too many files, or a file's name or date does not fit.}}"
+
+#: src/routes/my-post.tsx
+msgid "{soon, plural, one {Je hebt # taak met een deadline binnenkort.} other {Je hebt # taken met een deadline binnenkort.}}"
+msgstr "{soon, plural, one {You have # task with a deadline coming up.} other {You have # tasks with a deadline coming up.}}"
 
 #: src/components/rule-sentence.ts
 msgid "{subject} {quoted} bevat"
@@ -357,6 +397,10 @@ msgid "{who} opende deze brief met noodtoegang: {reason}"
 msgstr "{who} opened this letter with emergency access: {reason}"
 
 #: src/components/document-history.tsx
+msgid "{who} paste de betaalgegevens van een taak aan"
+msgstr "{who} changed the payment details of a task"
+
+#: src/components/document-history.tsx
 msgid "{who} paste de gegevens aan"
 msgstr "{who} changed the details"
 
@@ -432,9 +476,30 @@ msgstr "{who} added the label {label}"
 msgid "{who} zette het label {label} erop (uit de dubbele brief)"
 msgstr "{who} added the label {label} (from the duplicate letter)"
 
+#: src/routes/trash.tsx
+msgid "1 brief blijft in de prullenbak tot zijn bewaartermijn voorbij is (tot {firstRetained})."
+msgstr "1 letter stays in the trash until its retention period is over (until {firstRetained})."
+
 #: src/components/invite-dialog.tsx
+#: src/routes/alerts.tsx
 msgid "1 dag"
 msgstr "1 day"
+
+#: src/routes/alerts.tsx
+msgid "1 week"
+msgstr "1 week"
+
+#: src/routes/alerts.tsx
+msgid "2 dagen"
+msgstr "2 days"
+
+#: src/routes/alerts.tsx
+msgid "2 weken"
+msgstr "2 weeks"
+
+#: src/routes/alerts.tsx
+msgid "3 dagen"
+msgstr "3 days"
 
 #: src/components/invite-dialog.tsx
 msgid "30 dagen"
@@ -570,6 +635,10 @@ msgstr "Address"
 #: src/routes/ai.tsx
 msgid "Adres van de AI op je netwerk"
 msgstr "Address of the AI on your network"
+
+#: src/routes/settings.tsx
+msgid "Advies, geen wet. Laat dit controleren door je boekhouder."
+msgstr "Advice, not law. Have your bookkeeper check this."
 
 #: src/routes/scan-folder.tsx
 msgid "Afbeelding te groot"
@@ -795,6 +864,10 @@ msgstr "Only members and admins of this workspace see the rules."
 msgid "Alleen lezen"
 msgstr "Read only"
 
+#: src/components/grant-dialog.tsx
+msgid "Alleen lezen."
+msgstr "Read only."
+
 #: src/routes/rule-editor.tsx
 msgid "Alleen om de regel terug te vinden."
 msgstr "Only to find the rule again."
@@ -854,6 +927,10 @@ msgstr "If"
 msgid "Als dubbele brief naar de prullenbak verplaatst door {by}"
 msgstr "Moved to the trash as a duplicate letter by {by}"
 
+#: src/components/second-factor-due.tsx
+msgid "Als serverbeheerder heb je tweestapsverificatie nodig. Zet het aan vóór {until}."
+msgstr "As a server admin, you need two-step verification. Switch it on before {until}."
+
 #: src/routes/server-external-access.tsx
 msgid "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
 msgstr "Always on. Phones in your own network use this address."
@@ -863,6 +940,7 @@ msgstr "Always on. Phones in your own network use this address."
 #: src/components/deadline-dialog.tsx
 #: src/components/document-details-form.tsx
 #: src/components/emergency-dialog.tsx
+#: src/components/grant-dialog.tsx
 #: src/components/handle-dialog.tsx
 #: src/components/invite-dialog.tsx
 #: src/components/person-dialog.tsx
@@ -875,6 +953,7 @@ msgstr "Always on. Phones in your own network use this address."
 #: src/routes/automations.tsx
 #: src/routes/departments.tsx
 #: src/routes/labels.tsx
+#: src/routes/post-access.tsx
 #: src/routes/scan-folder.tsx
 #: src/routes/security.tsx
 #: src/routes/visibility.tsx
@@ -1041,6 +1120,7 @@ msgstr "Do you mean {0}? (also: {variant})"
 msgid "bedrag"
 msgstr "amount"
 
+#: src/components/payment-block.tsx
 #: src/routes/duplicate.tsx
 msgid "Bedrag"
 msgstr "Amount"
@@ -1094,6 +1174,10 @@ msgstr "Look in the archive"
 msgid "Belastingaangifte"
 msgstr "Tax return"
 
+#: src/components/task-list.tsx
+msgid "Berekend: zes weken na de datum van de brief"
+msgstr "Calculated: six weeks after the date of the letter"
+
 #: src/routes/scan-folder.tsx
 msgid "Beschadigd of onvolledig"
 msgstr "Damaged or incomplete"
@@ -1114,6 +1198,15 @@ msgstr "Files"
 #: src/routes/backup.tsx
 msgid "Bestemming"
 msgstr "Destination"
+
+#: src/components/payment-block.tsx
+msgid "Betalen"
+msgstr "Pay"
+
+#: src/components/payment-block.tsx
+#: src/routes/document.tsx
+msgid "Betalingskenmerk"
+msgstr "Payment reference"
 
 #: src/components/rule-sentence.ts
 msgid "bevat de tekst"
@@ -1137,8 +1230,10 @@ msgstr "Protected with a password"
 msgid "Beveiliging"
 msgstr "Security"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/pair-app.tsx
+#: src/routes/post-access.tsx
 #: src/routes/recovery-sheet.tsx
 msgid "Bevestigen"
 msgstr "Confirm"
@@ -1151,14 +1246,48 @@ msgstr "Watched folder"
 msgid "Bewaar deze herstelcodes op papier of in je wachtwoordmanager. Elke code werkt één keer. Je ziet ze maar één keer."
 msgstr "Keep these recovery codes on paper or in your password manager. Each code works once. You see them only once."
 
+#: src/routes/settings.tsx
+msgid "Bewaartermijn"
+msgstr "Retention period"
+
+#: src/routes/labels.tsx
+msgid "Bewaartermijn in jaren (leeg: die van de werkruimte)"
+msgstr "Retention period in years (empty: the workspace's)"
+
+#: src/components/audit-codes.ts
+msgid "Bewaartermijn toegepast op bestaande brieven"
+msgstr "Retention period applied to existing letters"
+
+#: src/components/action-card.tsx
+msgid "bewaartermijn van deze werkruimte"
+msgstr "retention period of this workspace"
+
+#: src/components/action-card.tsx
+msgid "bewaartermijn van een label"
+msgstr "retention period of a label"
+
+#: src/components/audit-codes.ts
+msgid "Bewaartermijn van een label gewijzigd"
+msgstr "Retention period of a label changed"
+
+#: src/routes/archive.tsx
+msgid "Bewaartermijn voorbij"
+msgstr "Retention period over"
+
 #: src/routes/document.tsx
 msgid "Bewaren"
 msgstr "Keep"
 
+#: src/components/action-card.tsx
 #: src/components/document-details-form.tsx
 #: src/components/upload-documents.tsx
 msgid "Bewaren tot"
 msgstr "Keep until"
+
+#. placeholder {0}: formatLetterDate(retainUntil)
+#: src/components/action-card.tsx
+msgid "Bewaren tot {0}"
+msgstr "Keep until {0}"
 
 #. placeholder {0}: formatLetterDate(letter.retain_until)
 #: src/routes/trash.tsx
@@ -1208,6 +1337,18 @@ msgstr "Working on it. You'll see the result on the letters themselves."
 msgid "Bezig…"
 msgstr "Processing…"
 
+#: src/components/action-card.tsx
+msgid "Bezwaar"
+msgstr "Objection"
+
+#: src/routes/document.tsx
+msgid "Bezwaar maken kan tot"
+msgstr "Objection possible until"
+
+#: src/components/action-card.tsx
+msgid "Bezwaar maken kan tot en met {until}. Dat is zes weken na de datum van de brief ({dated}). Staat er in de brief een andere datum, dan geldt die."
+msgstr "Objection possible until {until} inclusive. That is six weeks after the date of the letter ({dated}). If the letter states another date, that date applies."
+
 #. placeholder {0}: task.assigned_to_name
 #: src/task-time.ts
 msgid "Bij {0}"
@@ -1238,6 +1379,10 @@ msgstr "Arrived through the scan folder"
 msgid "Binnengekomen via upload"
 msgstr "Arrived as an upload"
 
+#: src/routes/tasks.tsx
+msgid "Binnenkort"
+msgstr "Coming up"
+
 #: src/components/label-chip.tsx
 msgid "Blauw"
 msgstr "Blue"
@@ -1267,6 +1412,7 @@ msgstr "Letter {position}"
 msgid "Brief aan iemand anders geven?"
 msgstr "Give the letter to someone else?"
 
+#: src/components/action-card.tsx
 #: src/routes/document.tsx
 msgid "Brief afhandelen"
 msgstr "Mark letter as handled"
@@ -1381,6 +1527,10 @@ msgid "Brievie bevestigt een brief zelf als alles in de brief duidelijk te lezen
 msgstr "Brievie confirms a letter by itself if everything in it can be read clearly. Otherwise it stays to be checked."
 
 #: src/components/document-history.tsx
+msgid "Brievie haalde Bewaren tot weg"
+msgstr "Brievie removed Keep until"
+
+#: src/components/document-history.tsx
 msgid "Brievie haalde een taak weg bij {person}: die mag deze brief niet meer lezen"
 msgstr "Brievie took a task back from {person}: they may no longer read this letter"
 
@@ -1395,10 +1545,6 @@ msgstr "Brievie no longer takes letters from this folder. The folder and the fil
 #: src/routes/scan-folder.tsx
 msgid "Brievie heeft de scanmap de laatste minuten niet bekeken. Draait Brievie helemaal?"
 msgstr "Brievie has not looked at the scan folder in the last few minutes. Is all of Brievie running?"
-
-#: src/routes/trash.tsx
-msgid "Brievie houdt nog geen bewaartermijn bij. Moet je een brief bewaren, bijvoorbeeld een factuur voor de belasting? Let daar dan zelf op voordat je hem wist."
-msgstr "Brievie does not keep track of retention periods yet. Do you need to keep a letter, for example an invoice for your taxes? Then check that yourself before you erase it."
 
 #: src/routes/setup.tsx
 msgid "Brievie instellen"
@@ -1440,6 +1586,10 @@ msgstr "Brievie reads mail without shielding it from the network, because this s
 msgid "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
 msgstr "Brievie makes a folder in yours for everyone with an account and for each department. A letter in such a folder goes straight to that person or department."
 
+#: src/routes/settings.tsx
+msgid "Brievie past de bewaartermijn toe op de bestaande brieven. Dat kan even duren."
+msgstr "Brievie is applying the retention period to the existing letters. This can take a moment."
+
 #: src/routes/server-external-access.tsx
 msgid "Brievie start zelf geen tunnel. Je zet zelf een tunnel (zoals Cloudflare Tunnel) of reverse proxy op, buiten Brievie, en laat die doorsturen naar de https-poort van deze server. Bij een tunnel van een andere partij kan die partij meelezen; met een VPN niet. Zet nooit een poort van je router of een gewone TCP-doorstuurder naar Brievie: die voegt geen proxy-kopregels toe en telt als thuis."
 msgstr "Brievie does not start a tunnel itself. You set up a tunnel (such as Cloudflare Tunnel) or a reverse proxy yourself, outside Brievie, and have it forward to the https port of this server. With a tunnel run by another party, that party can read along; with a VPN nobody can. Never forward a router port or a plain TCP forwarder to Brievie: it adds no proxy headers and counts as home."
@@ -1448,9 +1598,17 @@ msgstr "Brievie does not start a tunnel itself. You set up a tunnel (such as Clo
 msgid "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
 msgstr "Brievie suggests these settings. Clear a box to keep something as it is."
 
+#: src/routes/settings.tsx
+msgid "Brievie verlengt \"Bewaren tot\" van alle bestaande brieven van deze werkruimte, ook de brieven die jij niet kunt zien, naar de standaard van de werkruimte of van hun label. Een datum wordt nooit korter."
+msgstr "Brievie extends \"Keep until\" of all existing letters of this workspace, including letters you cannot see, to the default of the workspace or of their label. A date never gets shorter."
+
 #: src/routes/scan-folder.tsx
 msgid "Brievie vindt de map nog niet en kan hem ook niet maken. Controleer de rechten op de scanmap van de server."
 msgstr "Brievie cannot find the folder yet and cannot make it. Check the rights on the server's scan folder."
+
+#: src/routes/settings.tsx
+msgid "Brievie zet \"Bewaren tot\" op 31 december van het jaar van de brief, plus dit aantal jaren. Een datum die iemand zelf koos, of een langere datum, blijft staan. Een label kan een langere termijn hebben. Brieven van het type informatie of overig krijgen geen termijn, ook niet van een label."
+msgstr "Brievie sets \"Keep until\" to 31 December of the year of the letter, plus this number of years. A date that someone chose themselves, or a later date, stays. A label can have a longer period. Letters of the type information or other get no period, not even from a label."
 
 #: src/components/autopilot-panel.tsx
 msgid "Brievie zet brieven zelf onder personen en labels."
@@ -1461,8 +1619,16 @@ msgid "Brievie zet een brief zelf bij de juiste persoon en het juiste label als 
 msgstr "Brievie puts a letter with the right person and the right label by itself if the AI or the name is clear. A label that a rule suggests is also added by Brievie if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion. A rule set to 'Apply automatically' always does this."
 
 #: src/components/document-history.tsx
+msgid "Brievie zette Bewaren tot op {until} (bewaartermijn van de werkruimte of van een label)"
+msgstr "Brievie set Keep until to {until} (retention period of the workspace or of a label)"
+
+#: src/components/document-history.tsx
 msgid "Brievie zette een herinnering in Mijn taken: geldig tot {until}"
 msgstr "Brievie put a reminder in My tasks: valid until {until}"
+
+#: src/routes/server-external-access.tsx
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether a device is at home or outside. That is why every device counts as outside: pairing at home does not work. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true only if no port on this machine is forwarded from the internet."
 
 #: src/routes/server-external-access.tsx
 msgid "BRIEVIE_HOSTNAME eindigt op .local. Zo'n naam werkt niet via een VPN. Gebruik voor een VPN een vast IP-adres, of zet BRIEVIE_VPN_HOSTNAME."
@@ -1505,6 +1671,7 @@ msgstr "Code"
 msgid "Code invullen"
 msgstr "Enter the code"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/pair-app.tsx
 #: src/routes/recovery-sheet.tsx
@@ -1524,10 +1691,18 @@ msgstr "Code from the old app"
 msgid "Contract"
 msgstr "Contract"
 
+#: src/components/payment-block.tsx
+msgid "Controleer de betaalgegevens. De AI las ze uit de brief."
+msgstr "Check the payment details. The AI read them from the letter."
+
 #: src/routes/document.tsx
 #: src/routes/inbox.tsx
 msgid "Controleer deze brief in de app."
 msgstr "Check this letter in the app."
+
+#: src/components/action-card.tsx
+msgid "Controleer of het klopt."
+msgstr "Check whether it is right."
 
 #: src/components/document-table.tsx
 #: src/routes/inbox.tsx
@@ -1866,6 +2041,10 @@ msgstr "This letter is for {name}. That person is not in Brievie yet."
 msgid "Deze brief kon niet privé worden: dan zou niemand hem kunnen lezen. Hij is zichtbaar gebleven."
 msgstr "This letter could not become private: nobody could read it then. It stayed visible."
 
+#: src/components/payment-block.tsx
+msgid "Deze brief noemt meer rekeningnummers. Kijk goed welk je gebruikt."
+msgstr "This letter names more than one account number. Check carefully which one you use."
+
 #: src/routes/document.tsx
 msgid "Deze brief staat in de prullenbak."
 msgstr "This letter is in the trash."
@@ -1944,6 +2123,10 @@ msgstr "This workspace now uses an address of its own ({0}). Enter that address 
 #: src/components/document-table.tsx
 msgid "Diploma"
 msgstr "Diploma"
+
+#: src/components/payment-block.tsx
+msgid "Dit bedrag wordt automatisch afgeschreven."
+msgstr "This amount is collected by direct debit."
 
 #: src/routes/visibility.tsx
 msgid "Dit bepaalt welke standaard Brievie voorstelt. Het verandert zelf niemands rechten."
@@ -2084,6 +2267,10 @@ msgstr "A paired phone keeps working when you switch on two-step verification. W
 msgid "Een label"
 msgstr "A label"
 
+#: src/routes/labels.tsx
+msgid "Een langere termijn dan de standaard geldt voor elke brief met dit label. Advies, geen wet. Laat dit controleren door je boekhouder."
+msgstr "A period longer than the default applies to every letter with this label. Advice, not law. Have your bookkeeper check this."
+
 #: src/routes/backup.tsx
 msgid "Een map"
 msgstr "A folder"
@@ -2100,9 +2287,21 @@ msgstr "A rule puts labels or a name on new mail. The rules run from top to bott
 msgid "een van"
 msgstr "one of"
 
+#: src/components/grant-dialog.tsx
+msgid "Een vervanger heeft altijd een einddatum, hoogstens 90 dagen vooruit."
+msgstr "A substitute always has an end date, at most 90 days ahead."
+
 #: src/routes/workspaces.tsx
 msgid "Een werkruimte heeft eigen post en eigen leden, bijvoorbeeld Thuis of je bedrijf. Kies welke je wilt openen."
 msgstr "A workspace has its own mail and its own members, for example Home or your business. Choose which one to open."
+
+#: src/routes/new-workspace.tsx
+msgid "Een werkruimte heeft eigen post, eigen leden en eigen instellingen, bijvoorbeeld Thuis naast je bedrijf. Jij wordt de beheerder."
+msgstr "A workspace has its own post, its own members and its own settings, for example Home next to your business. You become its admin."
+
+#: src/components/payment-block.tsx
+msgid "Eerste keer dat we dit rekeningnummer zien bij deze afzender."
+msgstr "The first time we see this account number for this sender."
 
 #: src/routes/duplicate.tsx
 msgid "Eerste pagina van brief {position}"
@@ -2159,6 +2358,10 @@ msgstr "Something went wrong"
 #: src/routes/ai.tsx
 msgid "Er is al een sleutel opgeslagen. Laat dit leeg om die te houden."
 msgstr "A key is already saved. Leave this empty to keep it."
+
+#: src/routes/post-access.tsx
+msgid "Er is een back-up teruggezet. Daarom ziet {name} je post nu niet."
+msgstr "A back-up was restored. So {name} does not see your mail now."
 
 #: src/routes/server-external-access.tsx
 msgid "Er is een eigen tunnel of reverse proxy ingesteld, maar geen BRIEVIE_PUBLIC_HOSTNAME. Zet de publieke naam, zoals brievie.voorbeeld.nl."
@@ -2329,6 +2532,10 @@ msgstr "Hand over…"
 msgid "Geef deze link aan {name}. Hij werkt 24 uur en één keer."
 msgstr "Give this link to {name}. It works for 24 hours and once."
 
+#: src/routes/settings.tsx
+msgid "Geef elke bevestigde brief een standaard bewaartermijn"
+msgstr "Give every confirmed letter a default retention period"
+
 #: src/components/label-chip.tsx
 msgid "Geel"
 msgstr "Yellow"
@@ -2357,6 +2564,10 @@ msgstr "No date"
 #: src/routes/pair-app.tsx
 msgid "Geen eigen CA"
 msgstr "No own CA"
+
+#: src/components/grant-dialog.tsx
+msgid "Geen einddatum"
+msgstr "No end date"
 
 #: src/routes/search.tsx
 msgid "Geen exacte treffer. Dit lijkt erop."
@@ -2391,6 +2602,7 @@ msgid "Gegevens van het document"
 msgstr "Details of the document"
 
 #: src/components/one-time-link.tsx
+#: src/components/payment-block.tsx
 #: src/routes/pair-app.tsx
 msgid "Gekopieerd"
 msgstr "Copied"
@@ -2439,6 +2651,10 @@ msgstr "Applies to letters the AI reads from now on. The letter itself stays as 
 msgid "Gemaakt door AI. Controleer of het klopt."
 msgstr "Made by AI. Check whether it is right."
 
+#: src/routes/post-access.tsx
+msgid "Gepauzeerd na herstel"
+msgstr "Paused after a restore"
+
 #: src/routes/duplicate.tsx
 msgid "Gescand op {when}"
 msgstr "Scanned on {when}"
@@ -2450,6 +2666,10 @@ msgstr "History"
 #: src/routes/sessions.tsx
 msgid "Gestart"
 msgstr "Started"
+
+#: src/routes/document.tsx
+msgid "Gevonden in de tekst"
+msgstr "Found in the text"
 
 #: src/components/notice-bar.tsx
 msgid "Gezien"
@@ -2497,6 +2717,10 @@ msgstr "Groups are off."
 msgid "Grootte"
 msgstr "Size"
 
+#: src/routes/post-access.tsx
+msgid "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annuleren en daarna Stoppen."
+msgstr "Had you stopped this access after the back-up was made? Then choose Cancel, and then Stop."
+
 #: src/routes/invitation.tsx
 msgid "Heb je al een account?"
 msgstr "Already have an account?"
@@ -2508,6 +2732,10 @@ msgstr "has"
 #: src/components/rule-sentence.ts
 msgid "heeft niet"
 msgstr "does not have"
+
+#: src/components/grant-dialog.tsx
+msgid "Helpen"
+msgstr "Help"
 
 #: src/routes/password-reset.tsx
 #: src/routes/password.tsx
@@ -2613,9 +2841,21 @@ msgstr "the kind of mail is {type}"
 msgid "het soort post niet {type} is"
 msgstr "the kind of mail is not {type}"
 
+#: src/routes/member-devices.tsx
+msgid "Het wachtwoord van {who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat {who} een nieuw wachtwoord kiest."
+msgstr "The password of {who} no longer works either. Make a reset link under People, so {who} chooses a new password."
+
+#: src/components/grant-dialog.tsx
+msgid "Het zijn alle brieven op jouw naam, ook als er nog iemand op staat."
+msgstr "These are all letters in your name, also when someone else is on them too."
+
 #: src/routes/duplicate.tsx
 msgid "Het zijn twee brieven"
 msgstr "They are two letters"
+
+#: src/components/payment-block.tsx
+msgid "Hetzelfde rekeningnummer als bij eerdere brieven van deze afzender."
+msgstr "The same account number as on earlier letters from this sender."
 
 #: src/components/visibility-preview-dialog.tsx
 msgid "Hiermee gaat niemand iets anders zien."
@@ -2640,6 +2880,11 @@ msgstr "Main menu"
 #: src/routes/password.tsx
 msgid "Huidig wachtwoord"
 msgstr "Current password"
+
+#: src/components/payment-block.tsx
+#: src/routes/document.tsx
+msgid "IBAN"
+msgstr "IBAN"
 
 #: src/components/document-table.tsx
 msgid "Identiteitsbewijs"
@@ -2690,6 +2935,11 @@ msgstr "Someone new"
 msgid "Iemand post laten verdelen"
 msgstr "Let someone sort post"
 
+#: src/components/grant-dialog.tsx
+#: src/routes/post-access.tsx
+msgid "Iemand toegang geven"
+msgstr "Give someone access"
+
 #: src/routes/visibility.tsx
 msgid "Iemand toevoegen"
 msgstr "Add someone"
@@ -2721,6 +2971,10 @@ msgstr "I have read this and I agree, also on behalf of everyone whose mail is i
 #: src/components/second-factor-setup.tsx
 msgid "Ik heb ze bewaard"
 msgstr "I have saved them"
+
+#: src/routes/post-access.tsx
+msgid "Ik stop met helpen"
+msgstr "Stop helping"
 
 #: src/routes/password-reset.tsx
 msgid "In deze link zit geen herstelcode. Open de link uit je bericht opnieuw."
@@ -2871,6 +3125,22 @@ msgstr "Yes, {0} sorts post"
 msgid "Ja, {name} beheert de post van {0}"
 msgstr "Yes, {name} manages the mail of {0}"
 
+#: src/components/grant-dialog.tsx
+msgid "Ja, {name} mag helpen"
+msgstr "Yes, {name} may help"
+
+#: src/components/grant-dialog.tsx
+msgid "Ja, {name} mag helpen tot {until}"
+msgstr "Yes, {name} may help until {until}"
+
+#: src/components/grant-dialog.tsx
+msgid "Ja, {name} mag meekijken"
+msgstr "Yes, {name} may view"
+
+#: src/components/grant-dialog.tsx
+msgid "Ja, {name} mag meekijken tot {until}"
+msgstr "Yes, {name} may view until {until}"
+
 #: src/routes/visibility.tsx
 msgid "Ja, beheerders lezen alle post"
 msgstr "Yes, admins read all post"
@@ -2920,6 +3190,10 @@ msgstr "Year"
 #: src/components/document-table.tsx
 msgid "Jaaropgave"
 msgstr "Annual statement"
+
+#: src/routes/settings.tsx
+msgid "Jaren bewaren"
+msgstr "Years to keep"
 
 #: src/routes/tasks.tsx
 msgid "Je account hangt nog niet aan een naam. Daarom zie je hier alleen taken die iemand aan je geeft. Vraag een beheerder om je te koppelen bij Mensen."
@@ -2984,6 +3258,10 @@ msgstr "You have {0} recovery codes left. Make new ones."
 msgid "Je hebt nog geen regels."
 msgstr "You have no rules yet."
 
+#: src/routes/post-access.tsx
+msgid "Je hebt nog niemand toegang tot je post gegeven."
+msgstr "You have not given anyone access to your mail yet."
+
 #: src/components/second-factor-setup.tsx
 msgid "Je herstelcodes"
 msgstr "Your recovery codes"
@@ -3013,6 +3291,14 @@ msgstr "After this you can no longer reach {workspaceName}. The mail stays here 
 msgid "Je kunt de post van {name} een uur lang lezen, maar niets wijzigen. Dit komt in het logboek, de lezers zien het bij de brief en krijgen een melding."
 msgstr "You can read the post of {name} for one hour, but change nothing. This goes into the log; the readers see it with the letter and get a notice."
 
+#: src/routes/post-access.tsx
+msgid "Je kunt de post van {person} bekijken tot {until}."
+msgstr "You can view {person}'s mail until {until}."
+
+#: src/routes/post-access.tsx
+msgid "Je kunt de post van {person} bekijken."
+msgstr "You can view {person}'s mail."
+
 #: src/routes/inbox.tsx
 msgid "Je kunt deze brief niet meer openen."
 msgstr "You can no longer open this letter."
@@ -3020,6 +3306,10 @@ msgstr "You can no longer open this letter."
 #: src/routes/document.tsx
 msgid "Je kunt het naar de prullenbak verplaatsen. Voorgoed wissen kan pas als de datum voorbij is of iemand de datum weghaalt."
 msgstr "You can move it to the Trash. It can be deleted permanently only once the date has passed or someone removes the date."
+
+#: src/routes/alerts.tsx
+msgid "Je kunt hoogstens vier momenten kiezen."
+msgstr "You can choose at most four moments."
 
 #: src/routes/tasks.tsx
 msgid "Je kunt taken bekijken, maar niet afvinken."
@@ -3092,6 +3382,14 @@ msgstr "You become a member: you can scan, check and organize mail."
 #: src/components/reset-link-dialog.tsx
 msgid "Je ziet de link maar één keer. Geldig tot {expires}."
 msgstr "You see the link only once. Valid until {expires}."
+
+#: src/routes/post-access.tsx
+msgid "Je ziet de post van {person} dan niet meer."
+msgstr "You will no longer see {person}'s mail."
+
+#: src/routes/alerts.tsx
+msgid "Je ziet het seintje in Mijn taken. Op je iPhone krijg je een melding. Brievie stuurt geen e-mail."
+msgstr "You see the heads-up in My tasks. On your iPhone you get a notification. Brievie does not send e-mail."
 
 #: src/components/document-history.tsx
 #: src/components/share-dialog.tsx
@@ -3171,6 +3469,11 @@ msgstr "Choose letter from {sender}"
 msgid "Kies een aantal dagen van 1 tot {most}."
 msgstr "Choose a number of days from 1 to {most}."
 
+#: src/routes/labels.tsx
+#: src/routes/settings.tsx
+msgid "Kies een bewaartermijn van 1 tot 30 jaar."
+msgstr "Choose a retention period of 1 to 30 years."
+
 #: src/routes/rule-editor.tsx
 msgid "Kies een label"
 msgstr "Choose a label"
@@ -3186,6 +3489,10 @@ msgstr "Choose a person or department"
 #: src/components/rule-templates.tsx
 msgid "Kies een voorbeeld en vul de gemarkeerde delen in. Er wordt niets opgeslagen tot je op Opslaan drukt."
 msgstr "Choose an example and fill in the highlighted parts. Nothing is saved until you press Save."
+
+#: src/components/grant-dialog.tsx
+msgid "Kies iemand"
+msgstr "Choose someone"
 
 #: src/components/upload-documents.tsx
 msgid "Kies maximaal 50 bestanden tegelijk."
@@ -3217,6 +3524,18 @@ msgstr "Lower case letters, digits and hyphens. Your scanner puts the letters in
 msgid "Kleur"
 msgstr "Color"
 
+#: src/components/payment-block.tsx
+msgid "Klopt"
+msgstr "Correct"
+
+#: src/components/payment-block.tsx
+msgid "Kopieer"
+msgstr "Copy"
+
+#: src/components/payment-block.tsx
+msgid "Kopieer {label}"
+msgstr "Copy {label}"
+
 #: src/routes/pair-app.tsx
 msgid "Kopieer koppelgegevens"
 msgstr "Copy pairing details"
@@ -3232,6 +3551,10 @@ msgstr "Copying does not work. Copy the link above yourself."
 #: src/routes/pair-app.tsx
 msgid "Kopiëren lukt niet. Kopieer de tekst hieronder zelf."
 msgstr "Copying does not work. Copy the text below yourself."
+
+#: src/components/payment-block.tsx
+msgid "Kopiëren lukt niet. Neem het over van het scherm."
+msgstr "Copying does not work. Copy it from the screen yourself."
 
 #: src/routes/scan-folder.tsx
 msgid "Koppel aan …"
@@ -3273,6 +3596,10 @@ msgstr "Let a scanner put letters in a folder on your NAS; Brievie takes them in
 msgid "Laat een scanner brieven in een map op je NAS zetten. Brievie haalt ze daar elke minuut op."
 msgstr "Let a scanner put letters in a folder on your NAS. Brievie takes them in from there every minute."
 
+#: src/routes/post-access.tsx
+msgid "Laat leeg voor geen einddatum."
+msgstr "Leave empty for no end date."
+
 #: src/routes/recovery-sheet.tsx
 msgid "Laat niemand de sleutel zien. Wie de sleutel en een back-up heeft, kan je documenten lezen."
 msgstr "Show the key to nobody. Whoever has the key and a backup can read your documents."
@@ -3284,6 +3611,10 @@ msgstr "Show which mail is lying too long"
 #: src/routes/sessions.tsx
 msgid "Laatst gebruikt"
 msgstr "Last used"
+
+#: src/routes/post-access.tsx
+msgid "Laatst geopend: {opened}."
+msgstr "Last opened: {opened}."
 
 #: src/routes/people-detail.tsx
 msgid "Laatst in de app"
@@ -3405,6 +3736,10 @@ msgstr "Note"
 msgid "Let op: {fields} verschilt. Een herinnering of een tweede termijn lijkt vaak op de eerste brief, maar het is een andere brief."
 msgstr "Note: these differ: {fields}. A reminder or a second installment often looks like the first letter, but it is a different letter."
 
+#: src/components/payment-block.tsx
+msgid "Let op: dit rekeningnummer is anders dan bij eerdere brieven van deze afzender. Klopt het? Bel de afzender via een nummer dat je zelf opzoekt, niet het nummer in deze brief."
+msgstr "Watch out: this account number differs from earlier letters from this sender. Is it right? Call the sender on a number you look up yourself, not the number in this letter."
+
 #: src/components/role-dialog.tsx
 #: src/components/workspace-labels.ts
 #: src/routes/visibility.tsx
@@ -3514,6 +3849,10 @@ msgstr "Mark as unread"
 #: src/components/document-table.tsx
 msgid "Medisch"
 msgstr "Medical"
+
+#: src/components/grant-dialog.tsx
+msgid "Meekijken"
+msgstr "View"
 
 #: src/components/audit-table.tsx
 #: src/routes/search.tsx
@@ -3666,6 +4005,7 @@ msgstr "Choose a name"
 msgid "Naam van de map"
 msgstr "Name of the folder"
 
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 msgid "Naam, bijvoorbeeld 'Familie de Vries' of 'Bakkerij Jansen'"
 msgstr "Name, for example 'The Smith family' or 'Jansen Bakery'"
@@ -3675,6 +4015,11 @@ msgstr "Name, for example 'The Smith family' or 'Jansen Bakery'"
 #: src/routes/people-detail.tsx
 msgid "Naamvarianten"
 msgstr "Name variants"
+
+#: src/components/payment-block.tsx
+#: src/routes/document.tsx
+msgid "Naar"
+msgstr "To"
 
 #: src/routes/invitation.tsx
 msgid "Naar Brievie"
@@ -3696,6 +4041,10 @@ msgstr "Go to the start page"
 #: src/routes/tasks.tsx
 msgid "Naar Inbox"
 msgstr "Go to Inbox"
+
+#: src/routes/my-post.tsx
+msgid "Naar Mijn taken"
+msgstr "Go to My tasks"
 
 #: src/routes/labels.tsx
 msgid "Namen"
@@ -3863,6 +4212,11 @@ msgstr "Read the new explanation"
 msgid "Nieuwe uitleg over automatisch verwerken"
 msgstr "New explanation of the autopilot"
 
+#: src/components/page.tsx
+#: src/routes/new-workspace.tsx
+msgid "Nieuwe werkruimte"
+msgstr "New workspace"
+
 #: src/routes/labels.tsx
 msgid "Noem een label niet naar een persoon of een gevoelig onderwerp."
 msgstr "Do not name a label after a person or a sensitive subject."
@@ -3978,6 +4332,10 @@ msgstr "Down"
 msgid "Omlaag: {name}"
 msgstr "Down: {name}"
 
+#: src/components/payment-block.tsx
+msgid "Omschrijving"
+msgstr "Description"
+
 #: src/routes/server-external-access.tsx
 msgid "onbekend"
 msgstr "unknown"
@@ -4026,6 +4384,18 @@ msgstr "Include my department"
 msgid "Ook mijn groep"
 msgstr "Include my group"
 
+#: src/components/grant-dialog.tsx
+msgid "Ook taken afronden en gegevens nakijken."
+msgstr "Also complete tasks and check details."
+
+#: src/routes/settings.tsx
+msgid "Ook toepassen op bestaande brieven"
+msgstr "Also apply to existing letters"
+
+#: src/routes/settings.tsx
+msgid "Ook toepassen op bestaande brieven ({letters})"
+msgstr "Also apply to existing letters ({letters})"
+
 #: src/routes/duplicate.tsx
 msgid "Op beide brieven hetzelfde: {sameFields}."
 msgstr "The same on both letters: {sameFields}."
@@ -4033,6 +4403,10 @@ msgstr "The same on both letters: {sameFields}."
 #: src/routes/duplicate.tsx
 msgid "Op de andere scan is ''{task}'' al afgerond."
 msgstr "On the other scan, ''{task}'' is already completed."
+
+#: src/routes/alerts.tsx
+msgid "Op de dag"
+msgstr "On the day"
 
 #: src/routes/security.tsx
 msgid "Op deze server is tweestapsverificatie verplicht."
@@ -4146,6 +4520,10 @@ msgstr "Saved"
 msgid "Opgeslagen."
 msgstr "Saved."
 
+#: src/routes/post-access.tsx
+msgid "Opnieuw bevestigen"
+msgstr "Confirm again"
+
 #: src/components/sign-in-code.tsx
 msgid "Opnieuw inloggen"
 msgstr "Sign in again"
@@ -4182,6 +4560,7 @@ msgstr "Send again: {name}"
 #: src/routes/departments.tsx
 #: src/routes/document.tsx
 #: src/routes/labels.tsx
+#: src/routes/post-access.tsx
 #: src/routes/rule-editor.tsx
 #: src/routes/scan-folder.tsx
 msgid "Opslaan"
@@ -4193,6 +4572,7 @@ msgstr "Orange"
 
 #: src/components/rule-templates.tsx
 #: src/components/workspace-labels.ts
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 #: src/routes/visibility.tsx
 msgid "Organisatie"
@@ -4529,6 +4909,11 @@ msgstr "Scan folder on"
 msgid "Scannen lukt niet? Typ deze sleutel in de app:"
 msgstr "Scanning does not work? Type this key into the app:"
 
+#: src/routes/alerts.tsx
+#: src/routes/settings.tsx
+msgid "Seintjes"
+msgstr "Heads-ups"
+
 #. placeholder {0}: window.location.host
 #: src/components/page.tsx
 msgid "Server: {0}"
@@ -4602,9 +4987,17 @@ msgstr "Kind of task"
 msgid "Staat bij AI 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
 msgstr "Is 'File letters under persons and labels automatically' on under AI? Then Brievie still adds a suggested label by itself if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down and is the AI not sure? Then it stays a suggestion."
 
+#: src/components/task-list.tsx
+msgid "Staat in de brief"
+msgstr "Stated in the letter"
+
 #: src/routes/scan-folder.tsx
 msgid "Stand"
 msgstr "State"
+
+#: src/components/audit-codes.ts
+msgid "Standaard bewaartermijn gewijzigd"
+msgstr "Default retention period changed"
 
 #: src/components/audit-codes.ts
 msgid "Standaard Thuis of Organisatie overgenomen"
@@ -4639,6 +5032,14 @@ msgstr "Set up your own Brievie server. You only do this once."
 #: src/routes/rule-editor.tsx
 msgid "Stop daarna met de volgende regels"
 msgstr "Stop here: skip the rules below"
+
+#: src/routes/post-access.tsx
+msgid "Stoppen"
+msgstr "Stop"
+
+#: src/routes/post-access.tsx
+msgid "Stoppen met helpen bij {person}?"
+msgstr "Stop helping {person}?"
 
 #: src/components/invite-dialog.tsx
 msgid "Stuur deze link, of laat de QR-code scannen. Je ziet de link maar één keer: sluit je dit venster, dan maak je een nieuwe."
@@ -4679,6 +5080,7 @@ msgstr "Language of Brievie"
 msgid "Taal van de samenvatting en de taken die AI maakt"
 msgstr "Language of the summary and the tasks the AI makes"
 
+#: src/components/action-card.tsx
 #: src/routes/document.tsx
 #: src/routes/duplicate.tsx
 #: src/routes/tasks.tsx
@@ -4722,6 +5124,10 @@ msgstr "For your information"
 msgid "termijn was {term}"
 msgstr "deadline was {term}"
 
+#: src/components/grant-dialog.tsx
+msgid "Terug"
+msgstr "Back"
+
 #: src/routes/rule-editor.tsx
 msgid "Terug naar de regels"
 msgstr "Back to the rules"
@@ -4763,6 +5169,7 @@ msgstr "Test on existing mail"
 
 #: src/components/rule-templates.tsx
 #: src/components/workspace-labels.ts
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 #: src/routes/visibility.tsx
 msgid "Thuis"
@@ -4802,6 +5209,42 @@ msgstr "Not done after all"
 msgid "Toch niet klaar: {description}"
 msgstr "Not done after all: {description}"
 
+#: src/routes/post-access.tsx
+msgid "Toegang die jij gaf"
+msgstr "Access you gave"
+
+#: src/routes/post-access.tsx
+msgid "Toegang die jij kreeg"
+msgstr "Access you received"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post beëindigd"
+msgstr "Access to mail ended"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gegeven"
+msgstr "Access to mail given"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gepauzeerd"
+msgstr "Access to mail paused"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gewijzigd"
+msgstr "Access to mail changed"
+
+#: src/routes/post-access.tsx
+msgid "Toegang van {name} opnieuw bevestigen"
+msgstr "Confirm {name}'s access again"
+
+#: src/routes/post-access.tsx
+msgid "Toegang van {name} stoppen?"
+msgstr "Stop {name}'s access?"
+
+#: src/routes/post-access.tsx
+msgid "Toegang van {name} wijzigen"
+msgstr "Change {name}'s access"
+
 #: src/components/upload-documents.tsx
 msgid "Toegevoegd. Brievie leest de brief nu."
 msgstr "Added. Brievie is reading the letter now."
@@ -4811,6 +5254,7 @@ msgid "Toegevoegd. Brievie leest het document nu."
 msgstr "Added. Brievie is reading the document now."
 
 #: src/routes/rule-editor.tsx
+#: src/routes/settings.tsx
 msgid "Toepassen"
 msgstr "Apply"
 
@@ -4855,6 +5299,11 @@ msgstr "Until"
 msgid "Tot deze datum kan niemand het voorgoed wissen. Leeg: geen datum."
 msgstr "Until this date nobody can delete it permanently. Empty: no date."
 
+#: src/components/grant-dialog.tsx
+#: src/routes/post-access.tsx
+msgid "Tot en met"
+msgstr "Up to and including"
+
 #: src/components/snooze-dialog.tsx
 msgid "Tot wanneer stel je dit uit?"
 msgstr "Until when do you want to snooze this?"
@@ -4872,8 +5321,10 @@ msgstr "Two-step verification"
 msgid "Tweestapsverificatie aangezet"
 msgstr "Two-step verification switched on"
 
+#: src/components/second-factor-due.tsx
 #: src/components/second-factor-setup.tsx
 #: src/components/sign-in-code.tsx
+#: src/routes/recovery-sheet.tsx
 msgid "Tweestapsverificatie aanzetten"
 msgstr "Switch on two-step verification"
 
@@ -4945,6 +5396,10 @@ msgstr "From the letter: ‘{quote}’"
 msgid "Uit: de regel doet niets, maar blijft bewaard."
 msgstr "Off: the rule does nothing, but is kept."
 
+#: src/components/payment-block.tsx
+msgid "Uiterlijk"
+msgstr "Due by"
+
 #. placeholder {0}: formatLetterDate(task.deadline)
 #: src/components/task-list.tsx
 msgid "Uiterlijk {0}"
@@ -4983,6 +5438,14 @@ msgstr "Snoozed until {snoozeDay}"
 #: src/routes/rule-editor.tsx
 msgid "Uitkomst van de test"
 msgstr "Result of the test"
+
+#: src/components/action-card.tsx
+msgid "Uitleg"
+msgstr "Explanation"
+
+#: src/components/action-card.tsx
+msgid "Uitleg door AI"
+msgstr "Explained by AI"
 
 #: src/routes/server-external-access.tsx
 msgid "Uitleg en voorbeelden op de website"
@@ -5112,6 +5575,8 @@ msgstr "Sorts post changed"
 msgid "Verdeelt post: {0}"
 msgstr "Sorts post: {0}"
 
+#: src/components/grant-dialog.tsx
+#: src/routes/post-access.tsx
 #: src/routes/security.tsx
 #: src/routes/visibility.tsx
 msgid "Verder"
@@ -5156,6 +5621,11 @@ msgstr "Trusted addresses"
 #: src/routes/document.tsx
 msgid "Vervaldatum"
 msgstr "Due date"
+
+#: src/components/grant-dialog.tsx
+#: src/routes/post-access.tsx
+msgid "Vervanger"
+msgstr "Substitute"
 
 #: src/components/document-table.tsx
 msgid "Verwerken mislukt"
@@ -5214,14 +5684,21 @@ msgstr "Add a person first."
 msgid "Voor"
 msgstr "For"
 
+#: src/routes/tasks.tsx
 #: src/task-time.ts
 msgid "Voor {others}"
 msgstr "For {others}"
 
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 msgid "Voor een bedrijf, praktijk of vereniging. Ieder ziet zijn eigen post en die van zijn afdeling."
 msgstr "For a company, practice or association. Each sees their own post and that of their department."
 
+#: src/routes/recovery-sheet.tsx
+msgid "Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden."
+msgstr "The recovery sheet needs two-step verification. Switch it on first, then you can download the recovery sheet."
+
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 msgid "Voor jezelf en je gezin. Iedereen ziet alle post, behalve wat privé is."
 msgstr "For yourself and your family. Everyone sees all post, except what is private."
@@ -5302,6 +5779,10 @@ msgstr "Enter the name of the model, as the service calls it."
 msgid "Vul in"
 msgstr "Fill in"
 
+#: src/components/code-again.tsx
+msgid "Vul je wachtwoord en de code uit de app opnieuw in. Daarna gaat het verder."
+msgstr "Type your password and the code from the app again. Then it continues."
+
 #: src/routes/pair-app.tsx
 msgid "Vul je wachtwoord in voordat je een telefoon koppelt. Zo weten we dat jij het bent."
 msgstr "Enter your password before you pair a phone. That way we know it's you."
@@ -5318,6 +5799,10 @@ msgstr "Enter your password before you switch on two-step verification. That way
 msgid "Waar gebruik je Brievie voor?"
 msgstr "What do you use Brievie for?"
 
+#: src/routes/new-workspace.tsx
+msgid "Waar gebruik je deze werkruimte voor?"
+msgstr "What do you use this workspace for?"
+
 #: src/components/page.tsx
 #: src/routes/sessions.tsx
 #: src/routes/settings.tsx
@@ -5331,6 +5816,11 @@ msgstr "Where you are signed in, your password, two-step verification and the la
 #: src/routes/rule-editor.tsx
 msgid "Waar moet een brief aan voldoen? De tekst zoekt in de hele brief: ook een brief die het woord alleen noemt, past. De afzender en het soort post zijn preciezer; die zijn bekend als de AI de brief heeft gelezen, of zodra jij hem bevestigt."
 msgstr "What must a letter match? The text searches the whole letter: a letter that only mentions the word matches too. The sender and the kind of mail are more precise; they are known once the AI has read the letter, or as soon as you confirm it."
+
+#: src/components/action-card.tsx
+#: src/components/task-list.tsx
+msgid "Waar staat dit?"
+msgstr "Where does it say this?"
 
 #: src/routes/rule-editor.tsx
 msgid "Waarde"
@@ -5379,6 +5869,7 @@ msgstr "Waiting…"
 msgid "Wachten voorbij sinds {waitDay}"
 msgstr "Waiting ended on {waitDay}"
 
+#: src/components/code-again.tsx
 #: src/components/second-factor-setup.tsx
 #: src/routes/invitation.tsx
 #: src/routes/login.tsx
@@ -5408,6 +5899,10 @@ msgstr "Change password"
 msgid "Wanneer"
 msgstr "When"
 
+#: src/routes/alerts.tsx
+msgid "Wanneer wil je een seintje voor een deadline?"
+msgstr "When do you want a heads-up for a deadline?"
+
 #: src/routes/document.tsx
 msgid "Wat de AI las"
 msgstr "What the AI read"
@@ -5419,6 +5914,14 @@ msgstr "What happens to a letter that matches: a label on it, or addressed to a 
 #: src/routes/tasks.tsx
 msgid "Wat je met je post moet doen, op datum. Je hoeft de brief er niet voor te openen."
 msgstr "What to do with your mail, by date. You do not need to open the letter for it."
+
+#: src/components/grant-dialog.tsx
+msgid "Wat mag die persoon?"
+msgstr "What may this person do?"
+
+#: src/components/action-card.tsx
+msgid "Wat moet je doen?"
+msgstr "What do you need to do?"
 
 #: src/routes/setup-summary.tsx
 msgid "Wat nu?"
@@ -5505,6 +6008,10 @@ msgstr "Workspace created"
 msgid "Werkruimte kiezen"
 msgstr "Choose workspace"
 
+#: src/routes/new-workspace.tsx
+msgid "Werkruimte maken"
+msgstr "Create workspace"
+
 #: src/components/person-actions.tsx
 msgid "Werkruimte verlaten"
 msgstr "Leave workspace"
@@ -5524,6 +6031,7 @@ msgid "Werkruimtes"
 msgstr "Workspaces"
 
 #: src/components/audit-table.tsx
+#: src/components/grant-dialog.tsx
 msgid "Wie"
 msgstr "Who"
 
@@ -5614,6 +6122,7 @@ msgstr "Who sees which post"
 
 #: src/components/visibility-preview-dialog.tsx
 #: src/routes/labels.tsx
+#: src/routes/post-access.tsx
 #: src/routes/visibility.tsx
 msgid "Wijzigen"
 msgstr "Edit"
@@ -5627,6 +6136,7 @@ msgid "Wil je post scheiden binnen je huishouden? Maak groepen."
 msgstr "Do you want to keep post apart within your household? Make groups."
 
 #: src/routes/departments.tsx
+#: src/routes/new-workspace.tsx
 msgid "Wil je post scheiden binnen je organisatie? Maak afdelingen."
 msgstr "Do you want to keep post apart within your organisation? Make departments."
 
@@ -5661,6 +6171,14 @@ msgstr "Check it yourself"
 #: src/routes/document.tsx
 msgid "Zelf controleren?"
 msgstr "Check it yourself?"
+
+#: src/components/action-card.tsx
+msgid "zelf ingevuld"
+msgstr "filled in by hand"
+
+#: src/components/task-list.tsx
+msgid "Zelf ingevuld"
+msgstr "Filled in by hand"
 
 #: src/routes/my-post.tsx
 msgid "Zet Alleen ongelezen uit om al je post te zien."
@@ -5721,8 +6239,8 @@ msgstr "How it is now"
 
 #. placeholder {0}: workspace.name
 #: src/routes/post-access.tsx
-msgid "Zo is het nu in {0}. Alleen een beheerder kan dit veranderen."
-msgstr "This is how it is now in {0}. Only an admin can change this."
+msgid "Zo is het nu in {0}. De instellingen verandert alleen een beheerder. Toegang tot je eigen post regel je hier zelf."
+msgstr "This is how it is now in {0}. Only an admin changes the settings. You manage access to your own mail here."
 
 #: src/routes/departments.tsx
 msgid "Zo staat de naam op brieven, bijvoorbeeld Afd. Financiën. Zet elke variant op een eigen regel."

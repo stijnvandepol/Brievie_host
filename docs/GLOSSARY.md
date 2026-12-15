@@ -14,6 +14,12 @@ the translation. Add a line before introducing a new domain term.
 | accountstatus: niet actief, uitgenodigd, actief, uitgeschakeld | account state: inactive, invited, active, deactivated |
 | uitgeschakeld op; vorig account | deactivated_at; former_user |
 | beheerd door | managed_by |
+| toegang tot je post | post grant (`PostGrant`) |
+| meekijken (niveau van een toegang) | level `see` |
+| helpen (niveau van een toegang) | level `handle` |
+| hulp | helper (`Membership.is_helper`) |
+| vervanger | substitute |
+| namens | on behalf of (`DocumentEvent.on_behalf_of`) |
 | tweestapsverificatie | second factor (`SecondFactor`), two-step sign-in |
 | herstelcode | recovery code (`RecoveryCode`) |
 | authenticator-app | authenticator app (TOTP) |
@@ -149,6 +155,17 @@ the translation. Add a line before introducing a new domain term.
 | Scanmap | scan folder (`ScanFolderSettings`, `apps.intake.scan_folder`; env `BRIEVIE_SCAN_DIR`; never "inbox", which is Te doen/Inbox) |
 | map per persoon / afdeling | scan subfolder (`ScanFolder`) |
 | mislukt (map) | `mislukt/`, the folder of refused files (`scan_rules.RESERVED`) |
+| Wat moet je doen? (kaart) | action card (web `ActionCard`); the question people ask, SPEC 10 step 10 |
+| Seintje (… dagen vooraf) | heads-up (`deadline_alert`, `User.alert_days`, `apps.tasks.alerts`); never "herinnering", which is a letter type and `remind_days` |
+| Binnenkort (groep in Mijn taken) | coming up: the open tasks of part `mine` whose `alert_due` is true |
+| Agendalink | calendar link (`CalendarFeed`) |
+| Betaalgegevens | payment details (`payee_name`, `iban`, `payment_reference`) |
+| Betalingskenmerk | payment reference (`payment_reference`) |
+| Bezwaar maken kan tot | objection possible until (`object` task, `deadline_rule`) |
+| Bewaartermijn (standaard) | retention period, default (`Workspace.retention_years`, `Label.retention_years`); "Bewaren tot" stays the date |
+| Notitie | note (`DocumentNote`) |
+| Opslagcontrole | storage check (`apps.documents.integrity`, `IntegrityRound`) |
+| Als je niets doet | if you do nothing (`consequence`, an extraction field) |
 
 ## English in the interface
 
@@ -196,6 +213,12 @@ the request that creates the workspace and keep that name.
 | Thuis / Organisatie | Home / Organisation | The kind of a workspace (`home`, `business`); "Zakelijk" is no longer shown. |
 | lid | member | |
 | Alleen lezen (rol; heette meekijker) | Read only | The role `viewer`; its badge says "Read only" (R29). |
+| Toegang tot je post | Access to your mail | A person gives a member sight of the post on their name (`PostGrant`). |
+| Meekijken (niveau) | View | Level `see`: read only. Not the old name of the role Alleen lezen. |
+| Helpen (niveau) | Help | Level `handle`. |
+| Hulp | Helper | A member who sees only what was given (`is_helper`). |
+| Vervanger | Substitute | The `handle` preset with an end date. |
+| namens | for | "Anne namens Mama": "Anne for Mama". |
 | beheerder | admin | serverbeheerder: server admin. |
 | koppelen / ontkoppelen | pair / unpair | koppelcode: pairing code; koppelgegevens: pairing details; "App koppelen" page: Devices. |
 | apparaat | device | |
@@ -282,3 +305,18 @@ the request that creates the workspace and keep that name.
 | Document toevoegen | Add document | An own document by upload, with its archive fields. |
 | Origineel (downloaden) | Original (download original) | The file as it was uploaded, kept next to the pages. |
 | Scanmap | Scan folder | Phase 2 of the intake; `scan` in code (not "inbox"). |
+| Wat moet je doen? | What do you need to do? | The card on a confirmed letter. |
+| Uitleg door AI | Explained by AI | Label on the card's explanation when an AI wrote it (AI Act art. 50). |
+| Staat in de brief | Stated in the letter | Where a task's date comes from. |
+| Waar staat dit? | Where does it say this? | Button that shows the letter's own words. |
+| Zelf ingevuld | Filled in by hand | A date or term a person typed; "Datum zelf ingevuld" in My tasks. |
+| Seintje, … dagen vooraf | Heads-up, … days ahead | One setting per person (Settings, Your account); nothing is sent, the list shows it. Not "reminder" (a letter type). |
+| Binnenkort | Coming up | Group at the top of My tasks. |
+| Agendalink | Calendar link | Not "iCal" or "feed". |
+| Betaalgegevens | Payment details | |
+| Betalingskenmerk | Payment reference | |
+| Bezwaar maken kan tot | Objection possible until | |
+| Bewaartermijn (standaard) | Retention period (default) | "Bewaren tot" stays "Keep until". |
+| Notitie | Note | Shared with everyone who sees the letter. |
+| Opslagcontrole | Storage check | Not "integrity". |
+| Als je niets doet | If you do nothing | Shown only when the letter says so. |
