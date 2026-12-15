@@ -7,6 +7,15 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Toegevoegd
+
+- **Brieven lezen op een NAS zonder seccomp-filter (Synology DSM 7).** Er is een tweede
+  compose-bestand met een aparte parsercontainer: `brievie-compose-parser.yml` bij elke release.
+  Die container leest pdf's en scans zonder netwerk, zonder sleutels en zonder je documenten.
+  Brievie gebruikt hem vanzelf als het lezen in Brievie zelf niet kan. Op de pagina Van buiten
+  bereikbaar zie je welke van de twee je post leest. Op een gewone server verandert er niets en
+  hoef je niets te doen. Op een echte Synology is dit nog niet getest.
+
 ### Gewijzigd
 
 - **Het compose-bestand is overzichtelijker.** Bovenaan staat wat je invult (de naam van de
