@@ -3,8 +3,11 @@ PR #129, I2; export-integration spec S 12): a device token gets 401, and on the 
 web session counts only after the second step. A rule without `send_to` keeps the device token.
 """
 
+import uuid
+
 import pytest
 from django.test import Client
+from procrastinate.contrib.django.models import ProcrastinateJob
 from pytest_django import Settings
 
 from apps.accounts.models import UserSession
@@ -103,6 +106,51 @@ def test_a_device_token_cannot_change_or_run_a_rule_that_sends(
         ).status_code
         == 202
     )
+
+
+def test_a_device_token_cannot_run_a_rule_that_sends_on_chosen_letters(
+    client: Client, world: Home, hook: Integration
+) -> None:
+    """Security review of 0.9.0, B2: as `runRule`, so a phone's token never sends 500 chosen
+    letters away; a rule that does not send still runs from the app."""
+    rule = sending_rule(world, hook)
+    headers = bearer_for(world.anne)
+    chosen = {"document_ids": [str(uuid.uuid4())]}
+    refused(
+        client.post(
+            rules_url(world, f"/{rule.id}/run-on-documents"),
+            chosen,
+            content_type=JSON,
+            headers=headers,
+        )
+    )
+    assert not ProcrastinateJob.objects.filter(task_name="apply_rule_to_documents").exists()
+    plain = make_rule(
+        world.workspace, text_word("brief"), actions=[("make_private", None, None)], mode="auto"
+    )
+    ran = client.post(
+        rules_url(world, f"/{plain.id}/run-on-documents"),
+        chosen,
+        content_type=JSON,
+        headers=headers,
+    )
+    assert ran.status_code == 202
+    session = as_user(world.anne).post(
+        rules_url(world, f"/{rule.id}/run-on-documents"), chosen, content_type=JSON
+    )
+    assert session.status_code == 202
+
+
+def test_run_on_chosen_letters_stops_after_thirty_an_hour(world: Home) -> None:
+    """Security review of 0.9.0, K10: one admin cannot queue job after job of 500 letters."""
+    plain = make_rule(
+        world.workspace, text_word("brief"), actions=[("make_private", None, None)], mode="auto"
+    )
+    client = as_user(world.anne)
+    url = rules_url(world, f"/{plain.id}/run-on-documents")
+    chosen = {"document_ids": [str(uuid.uuid4())]}
+    codes = [client.post(url, chosen, content_type=JSON).status_code for _ in range(31)]
+    assert codes == [202] * 30 + [429]
 
 
 # --- a web session ------------------------------------------------------------------------------

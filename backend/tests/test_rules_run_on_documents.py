@@ -12,7 +12,7 @@ from apps.labels.models import Label
 from apps.rules import jobs
 from apps.rules.models import Rule, RuleRun
 from apps.workspaces.context import SYSTEM, workspace_context
-from apps.workspaces.models import Workspace
+from apps.workspaces.models import Membership, Workspace
 from tests.helpers import post_json
 from tests.members_support import admin_of, join, workspace_rows
 from tests.rules_support import add_label, make_document, make_rule, remove_rules, text_word
@@ -198,6 +198,9 @@ def test_job_does_not_touch_letters_the_starter_may_not_see() -> None:
     with as_actor(ws, SYSTEM):
         Document.objects.filter(id=secret.id).update(ocr_text=LETTER)
     open_letter = make_document(ws, LETTER, status="done")
+    # Only an admin runs a rule (review of 0.9.0, K9): Carla is one, and Bob's private
+    # letter is still not hers.
+    Membership.objects.filter(workspace=ws, user=h.carla).update(role=Membership.Role.ADMIN)
 
     run_job(ws, rule, [secret.id, open_letter.id], h.carla.id)
 

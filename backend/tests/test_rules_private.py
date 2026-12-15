@@ -18,7 +18,7 @@ from apps.rules import definition, jobs, triggers
 from apps.rules.engine import Action, DocumentFacts, RuleSpec, evaluate
 from apps.rules.models import Rule, RuleRun
 from apps.workspaces.context import SYSTEM
-from apps.workspaces.models import Workspace
+from apps.workspaces.models import Membership, Workspace
 from tests.rules_support import add_addressee, add_label, make_rule, remove_rules, text_word
 from tests.visibility_support import Home, as_actor, home, private_letter, readers
 
@@ -255,6 +255,8 @@ def test_manual_run_does_not_add_addressee_to_private_letter() -> None:
         mode="auto",
     )
     doc = _private_on_oma(h)
+    # Only an admin runs a rule (review of 0.9.0, K9): Bob, who reads the letter, is one.
+    Membership.objects.filter(workspace=h.workspace, user=h.bob).update(role=Membership.Role.ADMIN)
     jobs.apply_rule_batch(h.workspace.id, rule.id, user_id=h.bob.id, after=None)
     with as_actor(h.workspace, SYSTEM):
         assert not DocumentAddressee.objects.filter(
