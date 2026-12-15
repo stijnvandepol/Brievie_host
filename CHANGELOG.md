@@ -16,6 +16,10 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   bereikbaar zie je welke van de twee je post leest. Op een gewone server verandert er niets en
   hoef je niets te doen. Op een echte Synology is dit nog niet getest.
 
+## [0.8.1] - 2026-12-15
+
+Een kleine versie: een opgeruimd compose-bestand en een oplossing voor de start op een Synology.
+
 ### Gewijzigd
 
 - **Het compose-bestand is overzichtelijker.** Bovenaan staat wat je invult (de naam van de
@@ -23,6 +27,19 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   back-upmap, een scanmap, een eigen tunnel), en onderaan wat je laat staan. De naam en de poort
   zijn nu variabelen met een standaardwaarde (`BRIEVIE_HOSTNAME`, `BRIEVIE_PORT`): zonder `.env`
   werkt het bestand zoals voorheen. Dezelfde instellingen, dus je hoeft niets te doen.
+  Er staat nu ook een `.env.example` naast het bestand. De revisie van het bestand blijft 3, dus
+  je oude bestand blijft werken.
+
+### Opgelost
+
+- **Brievie start weer op een kernel ouder dan 4.10.** Op een Synology met DSM 7 (kernel 4.4)
+  stopte de start met `stopped by KeyError`, omdat die kernel de regel `NoNewPrivs` niet in
+  `/proc/self/status` zet. Brievie vraagt dit nu aan de kernel zelf en weigert nog steeds te
+  starten als de beveiliging niet aan staat. Een onverwachte fout bij het starten noemt nu de
+  plek in de code (bijvoorbeeld `drop_capabilities (entry.py:209)`), nooit de tekst van de fout.
+
+- **Nog open:** op zo'n oude kernel kan "Brieven lezen" nog uit staan: de leesmodule (parser) weigert daar te
+  starten (besluit O3/E1). Dit is onderzocht en nog open.
 
 ## [0.8.0] - 2026-12-15
 
