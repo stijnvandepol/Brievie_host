@@ -6372,3 +6372,43 @@ Export-integration spec S 5, S 7.2, S 12; plan Task 5. No new dependency (the cl
   without it; the assets stay `brievie-compose.yml` and `brievie-compose.digest.yml`. The
   website's install pages show the file and must be updated after the release (another
   repository).
+
+## 2026-12-15: a separate parser container for kernels without seccomp filters (Synology)
+
+Design: `docs/superpowers/specs/2026-12-15-parser-container-design.md`. Owner's decision
+(2026-12-15), after the owner's Synology (DSM 7, kernel 4.4.302+) showed no `Seccomp` and no
+`NoNewPrivs` line: fix E1 with a separate, optional parser container without a network. This
+departs from "one container" (2026-12-03) for those machines only; the standard file stays one
+service and nothing changes where the kernel has the filter. O3 (refuse without the filter) still
+holds for the built-in parser.
+
+- **The same image, another entrypoint** (`/app/deploy/brievie/parser-external`): one version,
+  one gate, one scan, one SBOM, one release. Not a second image.
+- **The wire is the existing parser socket**, in a tmpfs volume `parser-io` (local driver,
+  `size=1m,nr_inodes=64,uid=10006,gid=10012,mode=0750`) that both containers mount at
+  `/parser-io`, the brievie container read-only (connecting to a unix socket needs no write
+  access to the mount). No TCP, no new protocol, the same limits and timeouts.
+- **Found automatically** (`apps.parser.client.choose`): the built-in parser when it serves,
+  else the parser container when its state says `ready`, else unavailable. No setting.
+  `sandbox._run`, the member banner and the status page all go through it. The status page has
+  one new code, `reading_external` (level `ok`); the built-in parser says nothing, as before.
+- **The parser container fails closed**: it serves only as uid 10006, and without the filter
+  only when `/sys/class/net` lists nothing but `lo`; with the filter it installs it as the image
+  does. It is PID 1 (no init), so the kernel drops `SIGKILL` and `SIGSTOP` to it from inside.
+- **A second complete file**, `deploy/brievie/docker-compose.parser.yml` (assets
+  `brievie-compose-parser.yml` and its digest copy), not `profiles` (no way to switch one on in
+  a pasted stack; forbidden by the Compose 2.20.2 rule), not an override (Container Manager takes
+  one file), not a commented block (three edits). A test keeps it equal to the standard file plus
+  the parser's additions. The image is named once, with a YAML anchor (`&brievie-image`) the
+  `parser` service follows; `release-check.py` and `pin-compose.py` accept the anchor,
+  `update-releases.py`, `as-version.py` and `postgres-minor.py` edit both files.
+- **No new `BRIEVIE_COMPOSE_REVISION`**: the image does not need the service; a file of 0.8.x
+  keeps starting and simply has no parser container.
+- **Accepted risk (new)**: in the parser container without seccomp, a child taken over by a
+  file can make unix sockets and files in `/tmp` (512 MiB tmpfs) and `/parser-io` (1 MiB), for
+  as long as its own request runs. It has no network, no capability, no key, no document and no
+  other letter (one child at a time); the server stops within about 100 ms when the socket's
+  name is replaced, and kills the child. The client connects only to a socket (`lstat`).
+- No new dependency. CI: job `one-parser` (a seccomp profile that refuses new filters stands in
+  for the kernel). **Not proven**: the real Synology kernel; the owner tests it before a release
+  says "works on Synology".
