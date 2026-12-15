@@ -10,11 +10,13 @@ import {
   Label,
   Modal,
   ModalOverlay,
+  Text,
   TextField,
 } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
 import { integrationsQuery } from "../api/queries";
 import type { components } from "../api/schema";
+import { failureText } from "../components/delivery-failure";
 import { OneTimeLink } from "../components/one-time-link";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { Loading, MessageBar } from "../components/ui";
@@ -25,47 +27,6 @@ type Integration = components["schemas"]["IntegrationOut"];
 type Preview = components["schemas"]["IntegrationPreviewOut"];
 
 const when = dateFormat({ dateStyle: "medium", timeStyle: "short" });
-
-/** Why a delivery or a test failed, from the courier's code. */
-export function failureText(code: string): string {
-  switch (code) {
-    case "unreachable":
-      return t`Het adres is niet te bereiken.`;
-    case "refused_address":
-    case "address_refused":
-      return t`Het adres wijst naar een plek die Brievie niet mag gebruiken.`;
-    case "own_addresses_unknown":
-      return t`Brievie kon niet nagaan of het adres naar Brievie zelf wijst. Daarom is niets verstuurd. Vraag de serverbeheerder om het logboek van de dienst courier.`;
-    case "redirected":
-      return t`Het adres stuurt door naar een ander adres. Brievie volgt dat niet.`;
-    case "timeout":
-      return t`Het adres gaf niet op tijd antwoord.`;
-    case "tls_failed":
-      return t`Het certificaat van het adres klopt niet.`;
-    case "unauthorized":
-    case "forbidden":
-      return t`Het adres weigert Brievie. Controleer het geheim of de toegang.`;
-    case "server_error":
-      return t`Het adres gaf een fout.`;
-    case "rate_limited":
-      return t`Het adres vraagt om rustiger te sturen.`;
-    case "too_large":
-      return t`Het bericht is te groot voor het adres.`;
-    case "rejected":
-      return t`Het adres nam het bericht niet aan.`;
-    case "secret_missing":
-      return t`Het geheim ontbreekt. Maak een nieuw geheim.`;
-    case "queue_full":
-      return t`Er wachten te veel brieven. Brievie stuurt nieuwe pas als de rij korter is.`;
-    case "no_longer_allowed":
-      return t`Er is geen toestemming meer voor dit adres.`;
-    case "integration_paused":
-    case "owner_not_admin":
-      return t`De koppeling is gestopt: wie hem maakte is geen beheerder meer.`;
-    default:
-      return t`Versturen lukte niet.`;
-  }
-}
 
 function stateText(row: Integration): string {
   if (row.state === "paused") return t`Gestopt`;
@@ -186,17 +147,27 @@ function SecretOnce({ secret, onDone }: { secret: string; onDone: () => void }) 
   );
 }
 
-function AddWebhook({
+type Kind = "webhook" | "paperless";
+
+/**
+ * Add a webhook or a Paperless-ngx. Paperless takes its API key here: sent once, sealed by
+ * the server and never shown again (export-integration spec S 7.2).
+ */
+function AddIntegration({
   workspaceId,
+  kind,
   onSaved,
 }: {
   workspaceId: string;
+  kind: Kind;
   onSaved: (secret: string) => void;
 }) {
   const queryClient = useQueryClient();
   const [name, setName] = useState("");
   const [address, setAddress] = useState("");
+  const [token, setToken] = useState("");
   const [plainHttp, setPlainHttp] = useState(false);
+  const paperless = kind === "paperless";
   const [preview, setPreview] = useState<Preview | null>(null);
   const ask = useMutation({
     mutationFn: async () => {
@@ -204,7 +175,7 @@ function AddWebhook({
         "/api/v1/workspaces/{workspace_id}/integrations/preview",
         {
           params: { path: { workspace_id: workspaceId } },
-          body: { kind: "webhook", address: address.trim(), plain_http: plainHttp },
+          body: { kind, address: address.trim(), plain_http: plainHttp },
         },
       );
       if (error !== undefined || !data) throw new ApiFailure(error);
@@ -217,30 +188,39 @@ function AddWebhook({
       const { data, error } = await api.POST("/api/v1/workspaces/{workspace_id}/integrations", {
         params: { path: { workspace_id: workspaceId } },
         body: {
-          kind: "webhook",
+          kind,
           name: name.trim(),
           address: agreed.address,
           plain_http: plainHttp,
           ca_pem: "",
           consent_address: agreed.address,
+          // Only Paperless takes a key; a webhook's secret is made by the server.
+          token: paperless ? token.trim() : "",
         },
       });
       if (error !== undefined || !data) throw new ApiFailure(error);
       // Handed on, not kept in the mutation's result (review of PR #129, N10).
-      onSaved(data.webhook_secret);
+      if (data.webhook_secret) onSaved(data.webhook_secret);
     },
     onSuccess: async () => {
       setPreview(null);
       setName("");
       setAddress("");
+      setToken("");
       setPlainHttp(false);
       await queryClient.invalidateQueries({ queryKey: integrationsQuery(workspaceId).queryKey });
     },
   });
   return (
-    <section className="panel panel-pad" aria-labelledby="integration-add">
-      <h2 id="integration-add">{t`Webhook toevoegen`}</h2>
-      <p className="muted">{t`Een webhook krijgt een bericht als een regel dat zegt, bijvoorbeeld om een ticket te maken. In het bericht staan alleen nummers en een link naar de brief.`}</p>
+    <section className="panel panel-pad" aria-labelledby={`integration-add-${kind}`}>
+      <h2 id={`integration-add-${kind}`}>
+        {paperless ? t`Paperless toevoegen` : t`Webhook toevoegen`}
+      </h2>
+      <p className="muted">
+        {paperless
+          ? t`Paperless-ngx bewaart je brieven als archief. Een lid stuurt een brief met "Naar Paperless", of een regel doet dat. Het bestand, de afzender, de datum, het soort en de labels gaan mee.`
+          : t`Een webhook krijgt een bericht als een regel dat zegt, bijvoorbeeld om een ticket te maken. In het bericht staan alleen nummers en een link naar de brief.`}
+      </p>
       <TextField className="field form-narrow" value={name} onChange={setName} maxLength={100}>
         <Label>{t`Naam`}</Label>
         <Input />
@@ -249,6 +229,20 @@ function AddWebhook({
         <Label>{t`Adres`}</Label>
         <Input placeholder="https://" />
       </TextField>
+      {paperless ? (
+        <TextField
+          className="field form-narrow"
+          value={token}
+          onChange={setToken}
+          type="password"
+          maxLength={500}
+          autoComplete="off"
+        >
+          <Label>{t`API-sleutel van Paperless`}</Label>
+          <Input />
+          <Text slot="description">{t`In Paperless onder Mijn profiel. Brievie laat de sleutel nooit meer zien.`}</Text>
+        </TextField>
+      ) : null}
       <Tick checked={plainHttp} onChange={setPlainHttp}>
         {t`Zonder https, alleen in mijn eigen netwerk`}
       </Tick>
@@ -256,7 +250,9 @@ function AddWebhook({
       <div className="form-actions">
         <Button
           className="button"
-          isDisabled={name.trim() === "" || address.trim() === ""}
+          isDisabled={
+            name.trim() === "" || address.trim() === "" || (paperless && token.trim() === "")
+          }
           isPending={ask.isPending}
           onPress={() => ask.mutate()}
         >
@@ -538,7 +534,7 @@ function IntegrationsPage() {
     <Shell workspace={workspace}>
       <PageHeader
         title={t`Koppelingen`}
-        description={t`Laat een regel brieven doorgeven aan een ander systeem, zoals een ticketsysteem.`}
+        description={t`Stuur brieven naar Paperless-ngx, of laat een regel ze doorgeven aan een ander systeem, zoals een ticketsysteem.`}
       />
       {!admin ? (
         <p className="muted">{t`Alleen de beheerder van deze werkruimte kan dit veranderen.`}</p>
@@ -556,7 +552,8 @@ function IntegrationsPage() {
           ) : (
             <p className="muted">{t`Er zijn nog geen koppelingen.`}</p>
           )}
-          <AddWebhook workspaceId={workspace.id} onSaved={setSecret} />
+          <AddIntegration workspaceId={workspace.id} kind="paperless" onSaved={setSecret} />
+          <AddIntegration workspaceId={workspace.id} kind="webhook" onSaved={setSecret} />
         </>
       )}
       <ErrorAlert error={list.error} />

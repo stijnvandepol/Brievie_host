@@ -56,6 +56,8 @@ READS: Final = (
     "downloadDocumentOriginal",
     "markDocumentRead",
     "markDocumentUnread",
+    # A reader sees where the letter went, but no button to send it (`targets` is empty).
+    "listDocumentDeliveries",
 )
 ALLOWED: Final = (
     "confirmDocument",
@@ -76,6 +78,8 @@ NEVER: Final = (
     "trashDocument",
     "updateDocumentDetails",
     "setDocumentVisibility",
+    # Sending the letter out of Brievie is the person's, not a helper's.
+    "sendDocument",
 )
 # Only on a letter in the trash (tested below on one).
 IN_TRASH: Final = ("restoreDocument", "purgeDocument")

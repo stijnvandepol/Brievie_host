@@ -10,8 +10,10 @@ class IntegrationsConfig(AppConfig):
 
     def ready(self) -> None:
         # The kinds' senders, in every process: courier sends, the api only offers the kinds
-        # that have one (`services.SENDABLE_KINDS`). Paperless joins with slice 5.
-        from apps.integrations import deliveries, webhook
+        # that have one (`services.sendable_kinds`).
+        from apps.integrations import deliveries, paperless, webhook
         from apps.integrations.models import Integration
 
         deliveries.SENDERS.setdefault(Integration.Kind.WEBHOOK, webhook.send)
+        deliveries.SENDERS.setdefault(Integration.Kind.PAPERLESS, paperless.send)
+        deliveries.AFTER_SENT.setdefault(Integration.Kind.PAPERLESS, paperless.after_sent)
