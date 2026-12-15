@@ -1,0 +1,4 @@
+# The variables courier gets from the container's environment (spec S 3.5); nothing else.
+# Fixed values (the image's, the key files, strict secret files) come from entry.py.
+BRIEVIE_COMPOSE_REVISION
+BRIEVIE_HOSTNAME

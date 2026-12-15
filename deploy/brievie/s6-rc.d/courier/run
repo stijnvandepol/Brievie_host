@@ -1,0 +1,7 @@
+#!/bin/sh -e
+# courier: Procrastinate's queues `outbound` and `mail` (export-integration spec S 5.1), the
+# only process that calls an address an administrator typed, so a receiver that waits never
+# holds up the letters. umask 0007: it opens the documents tree of the group `data`.
+umask 0007
+cd /app
+exec /app/deploy/brievie/run-as courier /bin/sh -c 'python manage.py check_master_key && exec python manage.py procrastinate worker --queues outbound,mail'

@@ -99,6 +99,7 @@ INSTALLED_APPS = [
     "apps.audit",
     "apps.access",
     "apps.intake",
+    "apps.integrations",
 ]
 
 AUTH_USER_MODEL = "accounts.User"
@@ -561,4 +562,6 @@ LOGGING = {
     },
     # ./brievie sets WARNING for the commands it runs; the services keep INFO.
     "root": {"handlers": ["console"], "level": env.str("BRIEVIE_LOG_LEVEL", default="INFO")},
+    # httpcore's DEBUG traces name the host and the receiver's headers (review of PR #127).
+    "loggers": {"httpcore": {"level": "WARNING"}},
 }
