@@ -82,6 +82,7 @@ SUPERVISOR = "/init"
 
 _PR_CAPBSET_DROP = 24
 _PR_SET_NO_NEW_PRIVS = 38
+_PR_GET_NO_NEW_PRIVS = 39
 _PR_CAP_AMBIENT = 47
 _PR_CAP_AMBIENT_CLEAR_ALL = 4
 _LINUX_CAPABILITY_VERSION_3 = 0x20080522
@@ -117,6 +118,23 @@ def _status() -> dict[str, str]:
             name, _, value = line.partition(":")
             fields[name] = value.strip()
     return fields
+
+
+def _field(status: Mapping[str, str], name: str) -> str:
+    """A line of `/proc/self/status`; `OSError` (never a KeyError) when the kernel has none."""
+    if name not in status:
+        raise OSError(f"{name} is not in /proc/self/status")
+    return status[name]
+
+
+def _no_new_privs_set(status: Mapping[str, str], libc: ctypes.CDLL) -> bool:
+    """Whether `no_new_privs` holds. Linux before 4.10 (the 4.4 kernel of a Synology) has no
+    `NoNewPrivs` line in /proc/self/status: the kernel is asked then (`PR_GET_NO_NEW_PRIVS`,
+    Linux 3.5)."""
+    if "NoNewPrivs" in status:
+        return status["NoNewPrivs"] == "1"
+    zero = ctypes.c_ulong(0)
+    return int(libc.prctl(ctypes.c_int(_PR_GET_NO_NEW_PRIVS), zero, zero, zero, zero)) == 1
 
 
 def _last_capability() -> int:
@@ -165,8 +183,8 @@ def drop_capabilities(keep: frozenset[int]) -> None:
     """
     libc = _libc()
     _prctl(libc, _PR_SET_NO_NEW_PRIVS, 1, "no_new_privs")
-    held = int(_status()["CapPrm"], 16)
-    if int(_status()["CapEff"], 16) >> CAP_SETPCAP & 1:
+    held = int(_field(_status(), "CapPrm"), 16)
+    if int(_field(_status(), "CapEff"), 16) >> CAP_SETPCAP & 1:
         shrink_bounding_set(keep, libc)
     _prctl(libc, _PR_CAP_AMBIENT, _PR_CAP_AMBIENT_CLEAR_ALL, "ambient set")
 
@@ -184,10 +202,12 @@ def drop_capabilities(keep: frozenset[int]) -> None:
 
     status = _status()
     for field in ("CapEff", "CapPrm"):
-        if int(status[field], 16) != wanted:
+        if int(_field(status, field), 16) != wanted:
             raise OSError(f"{field} is {status[field]} after dropping")
-    if int(status["CapInh"], 16) or int(status["CapAmb"], 16) or status["NoNewPrivs"] != "1":
-        raise OSError("inheritable, ambient or no_new_privs not as asked")
+    if int(_field(status, "CapInh"), 16) or int(_field(status, "CapAmb"), 16):
+        raise OSError("inheritable or ambient set not as asked")
+    if not _no_new_privs_set(status, libc):
+        raise OSError("no_new_privs not as asked")
 
 
 # --- where things are --------------------------------------------------------------------
@@ -2170,6 +2190,26 @@ def _after_a_stopped_restore(environ: Mapping[str, str], steps: Steps) -> None:
 STOPPED = 130
 
 
+# Brievie's own code: apps/ and the tests beside it; never the standard library or a venv.
+_OWN_CODE = Path(__file__).resolve().parents[2]
+_OWN_TREES = frozenset({"apps", "tests"})
+
+
+def error_place(error: BaseException) -> str:
+    """Where an unexpected error was raised, for the owner to report: the innermost function
+    of Brievie's own code and its file and line (`drop_capabilities (entry.py:205)`). Never
+    the error's text: a KeyError's text is its key, an OSError's may be a path."""
+    place = "unknown place"
+    traceback = error.__traceback__
+    while traceback is not None:
+        code = traceback.tb_frame.f_code
+        path = Path(code.co_filename)
+        if path.is_relative_to(_OWN_CODE) and path.relative_to(_OWN_CODE).parts[0] in _OWN_TREES:
+            place = f"{code.co_name} ({path.name}:{traceback.tb_lineno})"
+        traceback = traceback.tb_next
+    return place
+
+
 def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = None) -> int:
     """The start of the container (S 3.7). With arguments (a one-off command): the same
     checks and key step, then the command instead of the supervisor.
@@ -2192,7 +2232,8 @@ def main(argv: Sequence[str], environ: Mapping[str, str], steps: Steps | None = 
                 # with a traceback. A one-off keeps the start step's handler: its stop is
                 # never a 0.
                 quiet_stop()
-            print(f"brievie entry: stopped by {type(error).__name__}", file=sys.stderr)
+            name = type(error).__name__
+            print(f"brievie entry: stopped by {name} in {error_place(error)}", file=sys.stderr)
             if argv:
                 return 1
             with contextlib.suppress(Exception):

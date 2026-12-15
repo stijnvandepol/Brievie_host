@@ -194,6 +194,69 @@ def test_a_value_in_the_environment_cannot_fake_the_mount(tmp_path: Path, flags:
     assert legacy_keys.flag_is_set(flags / admin_flags.BACKUP_FOLDER_GONE)
 
 
+STANDARD_START = {"BRIEVIE_HOSTNAME": "localhost", "BRIEVIE_HTTPS_PORT": "8443"}
+# A NAS's own file: an address as the name, a public name, `/backup` mounted, empty values.
+OWN_FILE = {
+    "BRIEVIE_HOSTNAME": "192.168.1.2",
+    "BRIEVIE_PUBLIC_HOSTNAME": "brievie.example.org",
+    "BRIEVIE_COMPOSE_REVISION": "3",
+    "BRIEVIE_HTTPS_PORT": "",
+    "BRIEVIE_SESSION_IDLE_DAYS": "",
+}
+
+
+@pytest.mark.parametrize(
+    ("first", "first_mounted", "second", "second_mounted"),
+    [
+        (STANDARD_START, False, OWN_FILE, True),
+        (OWN_FILE, True, STANDARD_START, False),
+        (OWN_FILE, True, OWN_FILE, True),
+    ],
+)
+def test_a_second_start_with_other_settings_goes_on(
+    tmp_path: Path,
+    flags: Path,
+    first: Mapping[str, str],
+    first_mounted: bool,
+    second: Mapping[str, str],
+    second_mounted: bool,
+) -> None:
+    """A restart on the same volumes with another file (a Synology: first the standard file,
+    then its own) writes the new copy and refuses nothing."""
+    directory = tmp_path / "backup-config"
+    directory.mkdir()
+    start_step(tmp_path, directory, first, mounted=first_mounted)
+    start_step(tmp_path, directory, second, mounted=second_mounted)
+    text = (directory / "env").read_text()
+    assert f"BRIEVIE_HOSTNAME={second['BRIEVIE_HOSTNAME']}" in text
+    assert f"BRIEVIE_BACKUP_DIR_SET={int(second_mounted)}" in text
+    # The default port where the file leaves it empty: no change of port is seen.
+    assert "BRIEVIE_HTTPS_PORT=8443" in text
+    assert not (flags / admin_flags.HTTPS_PORT_CHANGED).exists()
+    gone = first_mounted and not second_mounted
+    assert (flags / admin_flags.BACKUP_FOLDER_GONE).exists() == gone
+
+
+@pytest.mark.parametrize(
+    "old",
+    [
+        "",
+        "BRIEVIE_HOSTNAME=localhost\n",
+        "BRIEVIE_HTTPS_PORT=\nBRIEVIE_BACKUP_DIR_SET=\n",
+        "BRIEVIE_UNKNOWN_KEY=1\nnot a line\n=\nBRIEVIE_BACKUP_DIR_SET=maybe\n",
+        "\x00\xff garbage",
+    ],
+)
+def test_an_old_copy_with_missing_or_unknown_keys_never_stops_the_start(
+    tmp_path: Path, flags: Path, old: str
+) -> None:
+    directory = old_copy(tmp_path, old)
+    start_step(tmp_path, directory, OWN_FILE, mounted=True)
+    assert "BRIEVIE_PUBLIC_HOSTNAME" not in (directory / "env").read_text()
+    assert not (flags / admin_flags.HTTPS_PORT_CHANGED).exists()
+    assert not (flags / admin_flags.BACKUP_FOLDER_GONE).exists()
+
+
 def test_the_comparison_is_pure() -> None:
     old = settings_copy.parse_settings_copy("# comment\nBRIEVIE_HTTPS_PORT=443\nbad line\n")
     assert old == {"BRIEVIE_HTTPS_PORT": "443"}
