@@ -163,6 +163,27 @@ def test_removing_own_share_answers_can_read_false(client: Client) -> None:
     assert r.json()["reader_names"] == []
 
 
+def test_a_letter_never_ends_up_with_no_reader_at_all(client: Client) -> None:
+    """e2e test of 0.9.0, B2: "restricted" without shares on a letter of no person took the
+    caller away as its last reader; nobody could read it and nothing gave it back."""
+    h = home()
+    doc = letter(h.workspace)
+    client.force_login(h.bob)
+    first = _set(client, doc, "restricted")
+    assert (first.status_code, first.json()["can_read"]) == (200, True)
+
+    again = _set(client, doc, "restricted")
+
+    assert (again.status_code, again.json()["code"]) == (409, "no_reader_left")
+    assert "niemand" in again.json()["message"]
+    # Nothing changed: Bob still reads it.
+    assert sees(h.bob, doc)
+    assert _visibility(doc) == "restricted"
+    # Sharing it with somebody else is fine.
+    assert _set(client, doc, "restricted", (h.carla.id,)).status_code == 200
+    assert sees(h.carla, doc)
+
+
 def test_make_public_by_non_addressee_is_403_and_nothing_changes(client: Client) -> None:
     h = home()
     doc = private_letter(h.workspace, addressees=[h.persons["Bob"]], shared_with=[h.carla])

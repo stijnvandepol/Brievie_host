@@ -796,7 +796,8 @@ def dismiss_new_person_suggestion(
         " share it: afterwards it is shared with exactly `shared_user_ids` (any letter)."
         " 403 `cannot_make_public` for someone not addressed while an addressee reads it;"
         " 404 `member_not_found` for a share with somebody who is no member. `can_read`"
-        " false when the caller removed their own share."
+        " false when the caller removed their own share. 409 `no_reader_left` when nobody"
+        " would read the letter afterwards (nothing changes)."
     ),
 )
 def set_document_visibility(
