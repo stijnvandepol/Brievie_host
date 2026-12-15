@@ -7,8 +7,18 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.8.0] - 2026-12-15
+
+Van brief naar klaar: een brief zegt nu wat je moet doen en vóór wanneer. Daarnaast kun je
+iemand toegang tot je post geven, een brief doorsturen naar een ander systeem en alles
+exporteren inclusief de originele scans.
+
 ### Toegevoegd
 
+- **Taken met een termijn.** Een brief toont een kaart "Wat moet ik doen?" met de uitleg van de AI
+  (gemarkeerd als "Uitleg door AI"), de taken, de datum waarop elke taak klaar moet zijn en
+  "Waar staat dit?" met de plek in de brief. Staat er geen datum in de brief, dan zegt de kaart
+  hoe Brievie de datum heeft berekend.
 - **Standaard bewaartermijn.** Een bevestigde brief krijgt "Bewaren tot": 31 december van het jaar
   van de brief plus 5 jaar (thuis) of 7 jaar (organisatie). Beheerders wijzigen of zetten dit uit bij
   Instellingen, Bewaartermijn, en geven een label een eigen termijn (de nieuwe labels Woning en
@@ -29,6 +39,97 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   bevestigt ze ("Klopt"), nooit de autopiloot. Brievie zegt of het rekeningnummer hetzelfde is als
   bij eerdere brieven van die afzender, en waarschuwt als het anders is. Het IBAN wordt versleuteld
   opgeslagen.
+
+- **Toegang tot je post.** Je geeft iemand toegang tot je post bij Wie kan mijn post zien?
+  ("Iemand toegang geven"). Er zijn twee niveaus: **meekijken** (alleen lezen) en **helpen**
+  (taken afronden en de brief verwerken, maar niet delen, verwijderen of privé maken). Een
+  toegang kan een einddatum hebben; thuis mag hij ook zonder einddatum. In een organisatie is er
+  de **vervanger**: verplicht een einddatum, hoogstens 90 dagen. Wie de toegang geeft ziet eerst
+  hoeveel brieven het zijn. De geschiedenis van een brief zegt "Anne namens Mama rondde een taak
+  af". Mijn taken groepeert taken op andermans post onder "Voor Mama". Op de einddatum stopt
+  de toegang zelf, ook als er geen achtergrondtaak draait. Wie de toegang geeft of krijgt,
+  of verliest, krijgt een melding; drie dagen voor het einde komt er een melding vooraf.
+  Brieven die je alleen via een toegang ziet, zitten niet in "Alles exporteren" en je kunt ze
+  niet doorsturen naar een koppeling.
+- **Een serverbeheerder maakt een werkruimte in de web-app.** Via het accountmenu, "Nieuwe
+  werkruimte". Je wordt er zelf beheerder van. Heb je tweestapsverificatie, dan vraagt dit een
+  sessie waarin je de code net hebt ingevoerd.
+- **Export versie 3.** Het ZIP-bestand bevat nu ook de originele scans (`originals/`), een
+  overzicht voor Excel (`brievie-index.csv`) en het schema van het bestand
+  (`brievie-export.schema.json`). Elk origineel wordt gecontroleerd; is er één weg, onleesbaar of
+  veranderd, dan mislukt de export met `original_damaged` in plaats van een gat te laten. Alle
+  velden van versie 2 blijven bestaan.
+- **Koppelingen.** Bij Instellingen, Koppelingen koppel je Brievie aan een ander systeem. Brievie
+  zet er niets naartoe zonder dat een beheerder de koppeling met het adres heeft goedgekeurd. Het
+  geheim van een koppeling zie je één keer.
+  - **Webhook.** Brievie stuurt een kort bericht (id's, een link, het tijdstip) met een
+    handtekening (`Brievie-Signature`, HMAC-SHA256) zodat de ontvanger kan controleren dat het van
+    Brievie komt. Voorbeeld met n8n: docs/SELFHOST.md.
+  - **Paperless-ngx.** Een brief gaat als bestand naar je Paperless. Brievie zoekt of maakt de
+    namen die het nodig heeft en slaat een brief die er al staat over. Op de brief staat een
+    paneel "Verstuurd" met "Naar Paperless" en "Opnieuw sturen"; een privébrief vraagt eerst om
+    bevestiging.
+  - **Versturen naar.** Een nieuwe actie voor een regel op bevestigde brieven. De autopiloot
+    stuurt nooit iets door en een privébrief gaat niet weg.
+  - Het versturen gebeurt in een eigen proces (`courier`) in dezelfde container. Een adres dat
+    naar een intern of onveilig adres wijst (bijvoorbeeld de container zelf of een
+    metadata-adres) wordt geweigerd.
+- **Regel toepassen op gekozen brieven.** In de regeleditor tik je brieven aan in het
+  testresultaat en kies je "Toepassen op N gekozen brieven". Dit mag alleen een beheerder, voor
+  hoogstens 500 brieven tegelijk, en alleen terwijl het formulier gelijk is aan de opgeslagen,
+  actieve regel.
+- **Controlelijst voor het instellen.** Een serverbeheerder ziet op de startpagina welke stappen
+  nog open staan (vijf verplichte regels met een link; de scanmap en AI zijn optioneel). Er is
+  een regel "Alleen ik" voor een server met één gebruiker.
+- **Kopie in Docker Hub (standaard uit).** Zet de beheerder van de repository de variabele
+  `DOCKERHUB_REPOSITORY` en de geheimen in de omgeving `dockerhub`, dan kopieert een release
+  hetzelfde, gecontroleerde image ook naar Docker Hub. Zonder die instellingen gebeurt er niets.
+  Dit raakt een installatie niet.
+
+### Gewijzigd
+
+- Mijn taken staat gegroepeerd: bovenaan "Binnenkort", daarna per persoon.
+- Het image heeft er een gebruiker bij: `courier`. Je compose-bestand verandert niet
+  (`BRIEVIE_COMPOSE_REVISION` blijft `"3"`).
+- Een dubbele brief gaat pas definitief weg als ook de bewaartermijn van de andere brief
+  voorbij is (zie "Standaard bewaartermijn").
+- De labels "Woning" en "Onroerend goed" zijn nieuw in de startset (bewaartermijn 10 jaar).
+
+### Voor je bijwerkt
+
+- **Maak eerst een back-up.** Deze versie voegt tabellen en kolommen toe (migraties in
+  accounts, audit, documents, integrations, labels, people, tasks en workspaces). Brievie voert
+  die bij het starten uit, nadat de versiecontrole is gelukt. Je compose-bestand hoeft niet te
+  veranderen; werk alleen de regel `image:` bij naar `0.8.0`. Je kunt bijwerken vanaf 0.6.0
+  (`min_upgrade_from`); een installatie van 0.6.0 verhuist volgens docs/SELFHOST.md, sectie 24a.
+  Van vóór 0.6.0 ga je eerst naar 0.6.0.
+- **Na een herstel uit een back-up staat elke open toegang op pauze.** Brievie weet niet of
+  iemand de toegang had stopgezet nadat de back-up was gemaakt. De persoon bevestigt opnieuw met
+  "Opnieuw bevestigen". Zo ziet niemand per ongeluk een brief die hij niet meer mocht zien.
+  Een herstel dat niet klaar is gekomen laat de server niet starten (`restore_incomplete`).
+- **De autopiloot vraagt om een nieuwe tekst (versie 3).** De standaard bewaartermijn is
+  onderdeel daarvan. Een schakelaar die je eerder accepteerde onder een oudere tekst blijft aan,
+  maar zonder de nieuwe bewaartermijn; de beheerder ziet een melding en accepteert de nieuwe
+  tekst als hij dat wil.
+- **Een externe AI-dienst moet een openbaar adres hebben.** Staat de AI op `external` met een IP-adres
+  dat niet openbaar is (loopback, intern netwerk, link-local), dan weigert Brievie dat nu met
+  `ai_address_not_public`. Wil je een AI in je eigen netwerk gebruiken, kies dan `local`.
+- De bewaartermijnen (5, 7 en 10 jaar) zijn advies, geen wet: laat ze controleren door je
+  boekhouder. De bezwaartermijn (zes weken) is een voorstel, geen juridisch advies.
+
+### Beveiliging
+
+- Een toegang geeft alleen leesrecht, tenzij "helpen" is gekozen. Wat een helper
+  mag staat in een gesloten lijst; al het andere antwoordt 403 `grant_not_allowed`. De
+  toegang eindigt vanzelf door de einddatum, door het stoppen van het lidmaatschap en door het
+  ontkoppelen van de persoon; alles wordt in het logboek gezet, zonder inhoud van een brief.
+- Een koppeling verstuurt alleen naar het adres dat een beheerder heeft goedgekeurd en
+  controleert elke keer opnieuw: toestemming, pauze, prullenbak, privé en wie de brief mag zien.
+  Het geheim van een koppeling is alleen te schrijven: het staat niet in antwoorden of logboeken.
+- Een IBAN op een betaaltaak wordt versleuteld opgeslagen; de autopiloot bevestigt nooit
+  betaalgegevens. De cache heeft nu een bovengrens, zodat een volle cache niet alle tellers
+  van de inlogbeveiliging tegelijk wist.
+- SECURITY.md legt nu uit wat het delen van de enige `/vault`-volume betekent.
 
 ## [0.7.0] - 2026-12-14
 
