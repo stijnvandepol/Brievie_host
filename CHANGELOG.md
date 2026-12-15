@@ -29,9 +29,7 @@ Een kleine versie: een opgeruimd compose-bestand en een oplossing voor de start 
   starten als de beveiliging niet aan staat. Een onverwachte fout bij het starten noemt nu de
   plek in de code (bijvoorbeeld `drop_capabilities (entry.py:209)`), nooit de tekst van de fout.
 
-### Opmerking
-
-- Op zo'n oude kernel kan "Brieven lezen" nog uit staan: de leesmodule (parser) weigert daar te
+- **Nog open:** op zo'n oude kernel kan "Brieven lezen" nog uit staan: de leesmodule (parser) weigert daar te
   starten (besluit O3/E1). Dit is onderzocht en nog open.
 
 ## [0.8.0] - 2026-12-15
