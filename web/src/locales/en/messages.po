@@ -5684,6 +5684,7 @@ msgstr "For a company, practice or association. Each sees their own post and tha
 msgid "Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden."
 msgstr "The recovery sheet needs two-step verification. Switch it on first, then you can download the recovery sheet."
 
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 msgid "Voor jezelf en je gezin. Iedereen ziet alle post, behalve wat privé is."
 msgstr "For yourself and your family. Everyone sees all post, except what is private."
