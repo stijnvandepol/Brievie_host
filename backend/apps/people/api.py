@@ -373,6 +373,12 @@ _GRANTS = "/workspaces/{workspace_id}/post-grants"
 _GRANT = "/workspaces/{workspace_id}/post-grants/{grant_id}"
 
 
+def _from_the_web(request: HttpRequest) -> bool:
+    """Whether the caller came with a web session, not a device token: administering other
+    people's grants is the web's (CLAUDE.md; security review of 0.9.0, K3)."""
+    return getattr(request, "device", None) is None
+
+
 def _grant_out(view: post_grants.GrantView) -> PostGrantOut:
     return PostGrantOut(
         id=view.id,
@@ -399,12 +405,14 @@ def _grant_out(view: post_grants.GrantView) -> PostGrantOut:
         "received, and every grant for an admin (never the letters a grant opens). A grant "
         "whose end passed is left out at once. `last_opened_at` (the receiver's latest opening "
         "of a letter seen only through this grant) is filled for the person and "
-        "admins only."
+        "admins only. With a device token an admin gets only their own grants, as a member "
+        "(everyone's grants are the web's)."
     ),
 )
 def list_post_grants(request: HttpRequest, workspace_id: UUID) -> list[PostGrantOut]:
     membership = workspace_member(request, workspace_id)
-    return [_grant_out(view) for view in post_grants.listing(membership)]
+    views = post_grants.listing(membership, as_admin=_from_the_web(request))
+    return [_grant_out(view) for view in views]
 
 
 @router.post(
@@ -542,11 +550,17 @@ def update_post_grant(
     operation_id="endPostGrant",
     description=(
         'From the web or the app: the person, the receiver ("Ik stop met helpen") or an '
-        "admin ends the grant now. 404 `grant_not_found` for anybody else and for an ended "
-        "grant. One audit row."
+        "admin ends the grant now; an admin who is neither only from a web session (401 "
+        "`web_session_required` for a device token). 404 `grant_not_found` for anybody else "
+        "and for an ended grant. One audit row."
     ),
 )
 def end_post_grant(request: HttpRequest, workspace_id: UUID, grant_id: UUID) -> Status[None]:
     membership = workspace_member(request, workspace_id)
-    post_grants.end_request(membership, grant_id, actor=actor_from_request(request))
+    post_grants.end_request(
+        membership,
+        grant_id,
+        actor=actor_from_request(request),
+        as_admin=_from_the_web(request),
+    )
     return Status(204, None)
