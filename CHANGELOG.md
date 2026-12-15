@@ -7,14 +7,53 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.0] - 2026-12-15
+
+Brieven lezen op een NAS zonder seccomp-filter, zoals een Synology met DSM 7.
+
 ### Toegevoegd
 
-- **Brieven lezen op een NAS zonder seccomp-filter (Synology DSM 7).** Er is een tweede
-  compose-bestand met een aparte parsercontainer: `brievie-compose-parser.yml` bij elke release.
-  Die container leest pdf's en scans zonder netwerk, zonder sleutels en zonder je documenten.
-  Brievie gebruikt hem vanzelf als het lezen in Brievie zelf niet kan. Op de pagina Van buiten
-  bereikbaar zie je welke van de twee je post leest. Op een gewone server verandert er niets en
-  hoef je niets te doen. Op een echte Synology is dit nog niet getest.
+- **Een aparte parsercontainer voor servers zonder seccomp (Synology DSM 7, kernel 4.4).** Op zo'n
+  kernel weigert de ingebouwde parser (de lezer van pdf's en scans) te starten. Brievie bewaart
+  dan nieuwe brieven, maar leest ze niet. Daarvoor is er een tweede compose-bestand met een
+  aparte parsercontainer: `brievie-compose-parser.yml` (en `brievie-compose-parser.digest.yml`,
+  hetzelfde met het image vastgezet op de digest), bij elke release. Het is het gewone bestand
+  met één service erbij, met hetzelfde image. De container leest pdf's en scans zonder netwerk,
+  zonder sleutels en zonder je documenten.
+- **Zo gebruik je het.** Download `brievie-compose-parser.yml` van de release die je draait, stop
+  het project (bijvoorbeeld in Container Manager) en vervang het bestand door dit bestand, met
+  je eigen naam en poort erin. De volumes blijven hetzelfde; het nieuwe volume `parser-io` wordt
+  bij de eerste start gemaakt. Daarna draaien twee containers: `brievie` en `parser`. Terug naar
+  het gewone bestand kan ook. Uitleg: docs/SELFHOST.md, sectie 24b.
+- **Brievie kiest zelf.** Werkt de ingebouwde parser, dan leest die. Werkt hij niet en meldt de
+  parsercontainer dat hij klaar is, dan leest die. Anders is lezen niet beschikbaar, zoals
+  voorheen. Je stelt niets in. Op de pagina Van buiten bereikbaar staat een regel die zegt wat je
+  post leest: "Brieven worden gelezen in de aparte parsercontainer, die geen netwerk heeft."
+- **Niet getest op een echte Synology.** Het bestand is bewezen in CI (job `one-parser`) op een
+  Linux-kernel waar elk nieuw seccomp-filter wordt geweigerd. De echte Synology (DSM 7, Container
+  Manager, het tmpfs-volume) kan nog verschillen. Op een gewone server hoef je niets te doen.
+
+### Voor je bijwerkt
+
+- **Het gewone compose-bestand blijft precies gelijk.** De revisie blijft 3
+  (`BRIEVIE_COMPOSE_REVISION`), dus een bestand van 0.8.x start gewoon. Werk alleen de regel
+  `image:` bij naar `0.9.0`. Gebruik je het bestand met de parsercontainer, dan is dat dezelfde
+  ene regel (de service `parser` neemt hetzelfde image).
+
+### Beveiliging
+
+- Brievie stuurt een brief alleen naar de parsercontainer als het proces aan de andere kant echt
+  de server van die container is: de kernel zegt onder welke gebruiker het draait
+  (`SO_PEERCRED`). Een ander proces krijgt geen byte.
+- De lezers van een brief draaien onder een andere gebruiker (uid 10006) dan de server van de
+  parsercontainer. Zij kunnen de socket, de status en de server niet aanraken en de map niet
+  lezen.
+- De parsercontainer heeft geen netwerk, geen omgeving en geen geheimen, en krijgt geen enkel
+  volume van Brievie (geen documenten, geen sleutels, geen database). Hij weigert te lezen als
+  hij onder een andere gebruiker of met andere rechten draait, of als hij een netwerk heeft
+  terwijl de kernel geen filter heeft.
+- De server in die container draait als root, met alleen `SETUID`, `SETGID` en `KILL`. Dat is
+  nodig om lezers een andere gebruiker te geven; hij leest zelf geen brief.
 
 ## [0.8.1] - 2026-12-15
 
