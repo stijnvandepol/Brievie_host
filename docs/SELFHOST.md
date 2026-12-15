@@ -1306,10 +1306,11 @@ Pi, Docker Desktop on Windows, Podman (not supported), the whole stack on arm64,
 volume on a network share (NFS or SMB: Brievie warns at the start, it is not supported), and the
 secret files of a remote back-up in this form. Treat every platform step above as untested until
 someone has run it. The release is not called "works on Synology" before the owner has tested it
-there. A NAS whose kernel has no seccomp filters cannot run the `parser` safely; Brievie then
-stores new letters sealed but reads none, and says so ("Brieven lezen is op deze server niet
-beschikbaar") in the web interface and on the page Van buiten bereikbaar. Whether that happens on
-a Synology is not known yet (**Niet getest**).
+there. A NAS whose kernel has no seccomp filters cannot run the built-in `parser` safely; with this
+file Brievie then stores new letters sealed but reads none, and says so ("Brieven lezen is op deze
+server niet beschikbaar") in the web interface and on the page Van buiten bereikbaar. A Synology on
+DSM 7 is such a NAS (its kernel 4.4 has no seccomp filters, seen on the owner's NAS); use the file
+with the parser container there (section 24b). That file on a real Synology is **Niet getest**.
 
 ## 24a. Moving to one container
 
@@ -1538,6 +1539,64 @@ niet in het nieuwe bestand:", never their values. Add those you need under `envi
   `BRIEVIE_TRUSTED_PROXIES` and `BRIEVIE_PUBLIC_WEB`. Your VPN, tunnel or proxy itself stays as
   it is, outside Brievie; check that it forwards to the https port of the new file.
 - Any other variable it names (limits, `BRIEVIE_BACKUP_HOUR`, ...), as it was in `deploy/.env`.
+
+## 24b. A kernel without seccomp filters (Synology DSM 7, Niet getest): the parser container
+
+Brievie reads every PDF and scan in its `parser`, a process of its own that reads a stranger's
+file. In the standard file that process only runs under a seccomp filter that takes its network
+away. Some kernels have no seccomp filters at all, such as the Linux 4.4 kernel of a Synology on
+DSM 7 (`/proc/self/status` has no `Seccomp` line). There the built-in parser refuses, new letters
+are kept but not read, and the web interface says "Brieven lezen is op deze server niet
+beschikbaar". (On a Synology: **Niet getest**, see the end of this section.)
+
+On such a machine, use the **file with the parser container** instead of the standard file:
+`deploy/brievie/docker-compose.parser.yml` at the tag of the release, attached to every release
+as `brievie-compose-parser.yml` (and `brievie-compose-parser.digest.yml`, the same with the image
+pinned by digest). It is the standard file of section 24 with one more service:
+
+- `parser`: the **same image** with another start command (`parser-external`),
+  `network_mode: none` (no network at all), a read-only root, `no-new-privileges`, no
+  environment and no secret. It gets none of Brievie's volumes: no documents, no keys, no
+  database. Its server runs as root of that container with group `parse` (10012) and only the
+  capabilities `SETUID`, `SETGID` and `KILL`: it makes every reader of a letter another user
+  (uid 10006), who can then not touch the socket, the state or the server. Do not change
+  `user`, `cap_drop` or `cap_add`: in another shape it reads nothing.
+- one volume, `parser-io`: a tmpfs of 1 MiB (in memory) that holds only the parser's socket and
+  its state, owned by the server; the readers cannot even look inside. The `brievie` container mounts it read-only and asks the parser over that socket,
+  the same requests and limits as the built-in parser (one letter at a time, a time limit per
+  letter, a size limit on every answer).
+
+Brievie finds the parser container by itself: when its built-in parser works it uses that one;
+when it does not and the parser container says it is ready, it uses the parser container;
+otherwise reading is unavailable, as before. There is nothing to set. The page Van buiten
+bereikbaar says "Brieven worden gelezen in de aparte parsercontainer, die geen netwerk heeft."
+Brievie only sends a letter to that socket when the process at the other end is the parser
+container's server (the kernel says which user it runs as). The parser container refuses to read
+(and says so in its log) when it runs as another user or with other capabilities, or when it
+has a network and the kernel has no filter: remove `network_mode: none` and nothing is
+read, rather than read with a network.
+
+What to do on a Synology (DSM 7, Container Manager; **Niet getest**):
+
+1. Download `brievie-compose-parser.yml` of the release you run (or of the next one, to update).
+2. In Container Manager, open the project `brievie`, stop it, and replace the file by this one in
+   the project's editor, with your own name and port in it as before (**Niet getest**).
+   The volumes stay the same; the new volume `parser-io` is made on the first start.
+3. Start the project. Two containers run: `brievie` and `parser`. After a minute both are healthy
+   and the page Van buiten bereikbaar shows the line about the parser container.
+
+Updating: the version is in one line, the `image:` line of `brievie` (the `parser` service takes
+the same image through `*brievie-image`). Going back to the standard file is the same in reverse;
+the volume `parser-io` is then unused and empty. A back-up and a restore do not touch the parser
+container: it has no data.
+
+On a kernel with seccomp filters the file works too (the built-in parser reads, the parser
+container waits), but there is no reason to use it.
+
+**Niet getest:** the file on a real Synology (DSM 7, kernel 4.4, Container Manager and its tmpfs
+volume). It is proven in CI (job `one-parser`) on a Linux kernel under a seccomp profile that
+refuses every new filter, which is how a kernel without filters looks to Brievie; the real kernel
+may still differ.
 
 ## 25. Van buiten bereikbaar (your own VPN, tunnel or proxy)
 

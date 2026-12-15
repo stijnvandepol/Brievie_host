@@ -87,17 +87,19 @@ def set_version(source: Path, old: str, new: str, *, minimum: str) -> None:
     # The user's file names the image's version (the one-container file of Task 9 ends the
     # line there; 0.6.0's two-container file had a comment after it). The start gate
     # refuses another than the one that runs.
-    compose = source / "deploy" / "brievie" / "docker-compose.yml"
-    if compose.is_file():
-        image = re.escape(f"ghcr.io/stijnvandepol/brievie:{old}")
-        compose.write_text(
-            re.sub(
-                rf"{image}(?= |$)",
-                f"ghcr.io/stijnvandepol/brievie:{new}",
-                compose.read_text(),
-                flags=re.M,
+    # The file with the parser container names it on the same line (design 2026-12-15).
+    for name in ("docker-compose.yml", "docker-compose.parser.yml"):
+        compose = source / "deploy" / "brievie" / name
+        if compose.is_file():
+            image = re.escape(f"ghcr.io/stijnvandepol/brievie:{old}")
+            compose.write_text(
+                re.sub(
+                    rf"{image}(?= |$)",
+                    f"ghcr.io/stijnvandepol/brievie:{new}",
+                    compose.read_text(),
+                    flags=re.M,
+                )
             )
-        )
     release = source / "deploy" / "release.json"
     data = json.loads(release.read_text())
     data.update(version=new, min_upgrade_from=minimum)

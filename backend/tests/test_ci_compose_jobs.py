@@ -21,6 +21,7 @@ JOBS = (
     "one-adopt",
     "one-restart",
     "one-shutdown",
+    "one-parser",
 )
 ONE_JOBS = ("one-stack", "one-oldest", "one-update", "one-scan", "one-restart", "one-shutdown")
 
@@ -387,3 +388,32 @@ def test_the_jobs_trust_the_gateway_and_one_step_proves_it_is_not_home_otherwise
     routes = (ROOT / ".github" / "scripts" / "routes-check.sh").read_text()
     assert 'gateway) check_gateway "${2:-}" ;;' in routes
     assert "pair_at_home" in routes.split("check_gateway() {", 1)[1].split("\n}\n", 1)[0]
+
+
+def test_the_parser_job_reads_through_the_parser_container_on_a_kernel_without_filters() -> None:
+    """Design 2026-12-15: the file with the parser container, both services under a profile
+    that refuses a seccomp filter; the worker reads a PDF through the parser container, the
+    status page says so, the container is bare, and the image refuses a network."""
+    block = job("one-parser")
+    assert "-f deploy/brievie/docker-compose.parser.yml -f deploy/brievie/ci.override.yml" in block
+    assert "docker compose -f deploy/brievie/docker-compose.parser.yml config --quiet" in block
+    for needle in (
+        ".github/scripts/no-filter-profile.py",
+        ".github/scripts/parser-container-check.py",
+        "seccomp=$RUNNER_TEMP/no-filter.json",
+        "codes ['reading_external']",
+        "{{.HostConfig.NetworkMode}}",
+        "/parser-io false;",
+        "the container has a network",
+        "Seccomp_filters",
+        ".github/scripts/one-check.sh healthy",
+        # Threat model (design S 4): the server root with three capabilities, every child
+        # uid parser, and uid parser kept out of the socket's directory.
+        "= 0:10012",
+        "^CapEff:\\s+0+e0$",
+        "'0:10012 750'",
+        "docker exec -u 10006:10006",
+        "--cap-add SETUID --cap-add SETGID --cap-add KILL",
+        "SETUID, SETGID and KILL",
+    ):
+        assert needle in block, needle

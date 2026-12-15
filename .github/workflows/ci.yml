@@ -1427,6 +1427,171 @@ jobs:
         if: always()
         run: $COMPOSE down --volumes || true
 
+  # The parser container (design 2026-12-15): the file with the parser service, both
+  # containers under a seccomp profile that refuses seccomp(2) and prctl(PR_SET_SECCOMP), which
+  # is how a kernel without seccomp filters (a Synology on DSM 7) looks to Brievie. The built-in
+  # parser refuses (O3); the worker reads a PDF (count, render, OCR) through the parser
+  # container, which has no network, no capability, no key and no Brievie volume. Then the same
+  # image with a network refuses to serve, and with the filter it serves under it.
+  one-parser:
+    if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    defaults:
+      run:
+        shell: bash
+    env:
+      # The third file is written by the job: the image of this commit for the parser too, and
+      # the profile without seccomp filters on both services.
+      COMPOSE: docker compose -f deploy/brievie/docker-compose.parser.yml -f deploy/brievie/ci.override.yml -f one-parser.override.yml
+      BRIEVIE_HOSTNAME: localhost
+    steps:
+      - name: Only on a GitHub-hosted runner
+        run: test "$RUNNER_ENVIRONMENT" = github-hosted
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: The file with the parser container is valid as pasted
+        run: docker compose -f deploy/brievie/docker-compose.parser.yml config --quiet
+      - name: A kernel without seccomp filters, as far as Brievie can tell
+        run: |
+          set -euo pipefail
+          python3 .github/scripts/no-filter-profile.py "$RUNNER_TEMP/no-filter.json"
+          printf '%s\n' \
+            'services:' \
+            '  brievie:' \
+            '    security_opt:' \
+            "      - seccomp=$RUNNER_TEMP/no-filter.json" \
+            '  parser:' \
+            '    image: brievie/brievie:ci' \
+            '    security_opt:' \
+            "      - seccomp=$RUNNER_TEMP/no-filter.json" > one-parser.override.yml
+          cat one-parser.override.yml
+      - name: Build the backend image, then the brievie image on it
+        run: |
+          set -euo pipefail
+          docker build --file deploy/Dockerfile --tag brievie/backend:ci .
+          docker build --file deploy/Dockerfile.brievie --build-arg BACKEND=brievie/backend:ci \
+            --tag brievie/brievie:ci .
+      - name: Start both
+        run: |
+          set -euo pipefail
+          .github/scripts/compose-up.sh
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          parser=$($COMPOSE ps -q parser)
+          for _ in $(seq 1 60); do
+            [ "$(docker inspect --format '{{.State.Health.Status}}' "$parser")" = healthy ] && break
+            sleep 5
+          done
+          test "$(docker inspect --format '{{.State.Health.Status}}' "$parser")" = healthy
+      - name: The built-in parser refuses, and says why
+        run: |
+          set -euo pipefail
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode |
+            grep -F 'brievie parser: no socket filter on this kernel; not serving'
+      - name: The worker reads a PDF through the parser container
+        run: |
+          set -euo pipefail
+          docker exec -i "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as worker \
+            /opt/venv/bin/python -I - < .github/scripts/parser-container-check.py
+      - name: The status page says the parser container reads, and no member is told reading is off
+        run: |
+          set -euo pipefail
+          printf '%s\n' \
+            'from apps.access import reading, status' \
+            'print("codes", status._parser_codes(None))' \
+            'print("unavailable", reading.reading_unavailable())' > "$RUNNER_TEMP/status.py"
+          $COMPOSE exec -T brievie /app/deploy/brievie/run-as api /opt/venv/bin/python manage.py shell \
+            < "$RUNNER_TEMP/status.py" | tee "$RUNNER_TEMP/status.txt"
+          grep -qxF "codes ['reading_external']" "$RUNNER_TEMP/status.txt"
+          grep -qxF "unavailable False" "$RUNNER_TEMP/status.txt"
+      - name: The parser container has no network, three capabilities, no key and only its socket
+        run: |
+          set -euo pipefail
+          parser=$($COMPOSE ps -q parser)
+          brievie=$($COMPOSE ps -q brievie)
+          test "$(docker inspect --format '{{.HostConfig.NetworkMode}}' "$parser")" = none
+          test "$(docker inspect --format '{{.HostConfig.ReadonlyRootfs}}' "$parser")" = true
+          test "$(docker inspect --format '{{.Config.User}}' "$parser")" = 0:10012
+          test "$(docker inspect --format '{{json .HostConfig.CapDrop}}' "$parser")" = '["ALL"]'
+          docker inspect --format '{{json .HostConfig.CapAdd}}' "$parser" | tee "$RUNNER_TEMP/cap-add.txt"
+          for cap in SETUID SETGID KILL; do grep -qF "$cap" "$RUNNER_TEMP/cap-add.txt"; done
+          test "$(docker inspect --format '{{len .HostConfig.CapAdd}}' "$parser")" = 3
+          test "$(docker inspect --format '{{range .Mounts}}{{.Destination}} {{.RW}};{{end}}' "$parser")" = '/parser-io true;'
+          # The brievie container mounts the socket's volume read-only.
+          docker inspect --format '{{range .Mounts}}{{.Destination}} {{.RW}};{{end}}' "$brievie" | grep -qF '/parser-io false;'
+          if docker inspect --format '{{json .Config.Env}}' "$parser" | grep -E 'SECRET|PASSWORD|TOKEN|MASTER|DATABASE'; then
+            echo "The parser container has a secret in its environment." >&2
+            exit 1
+          fi
+          test "$(docker exec "$parser" ls /sys/class/net)" = lo
+          docker exec "$parser" cat /proc/1/status > "$RUNNER_TEMP/parser-status.txt"
+          grep -E '^(Uid|Gid|Groups|CapEff|CapPrm|CapBnd|NoNewPrivs|Seccomp):' "$RUNNER_TEMP/parser-status.txt"
+          # The server: root of this container with SETUID, SETGID and KILL only (0xe0).
+          grep -qE '^Uid:\s+0\s+0\s+0\s+0$' "$RUNNER_TEMP/parser-status.txt"
+          grep -qE '^Gid:\s+10012\s+10012\s+10012\s+10012$' "$RUNNER_TEMP/parser-status.txt"
+          grep -qE '^CapEff:\s+0+e0$' "$RUNNER_TEMP/parser-status.txt"
+          grep -qE '^CapBnd:\s+0+e0$' "$RUNNER_TEMP/parser-status.txt"
+          grep -qE '^NoNewPrivs:\s+1$' "$RUNNER_TEMP/parser-status.txt"
+          # Threat model (design S 4): the directory of the socket is the server's; uid
+          # parser (every child) can neither list nor write it, so no socket of its own there.
+          test "$(docker exec "$parser" stat -c '%u:%g %a' /parser-io)" = '0:10012 750'
+          test "$(docker exec "$parser" stat -c '%u:%g %a' /parser-io/parser.sock)" = '0:10012 660'
+          test "$(docker exec "$parser" stat -c '%u:%g %a' /parser-io/state)" = '0:10012 640'
+          if docker exec -u 10006:10006 "$parser" sh -c 'ls /parser-io || touch /parser-io/x'; then
+            echo "uid parser reaches the socket's directory." >&2
+            exit 1
+          fi
+          test "$(docker exec "$parser" cat /proc/1/cmdline | tr '\0' ' ')" = '/opt/venv/bin/python -I /app/deploy/brievie/parser-external '
+          $COMPOSE logs --no-color parser 2>&1 | grep -F 'brievie parser: no socket filter on this kernel; serving without a network'
+      - name: The same image with a network refuses to serve, and with the filter it serves under it
+        run: |
+          set -euo pipefail
+          start() {
+            docker run -d --name "$1" --user 0:10012 --read-only --tmpfs /tmp:mode=1777 \
+              --cap-drop ALL --cap-add SETUID --cap-add SETGID --cap-add KILL \
+              --security-opt no-new-privileges:true \
+              --mount "type=volume,src=$1,dst=/parser-io" \
+              --entrypoint /app/deploy/brievie/parser-external "${@:2}" brievie/brievie:ci
+          }
+          wait_state() {
+            for _ in $(seq 1 30); do
+              [ "$(docker exec "$1" cat /parser-io/state 2>/dev/null)" = "$2" ] && return 0
+              sleep 2
+            done
+            docker logs "$1" 2>&1 | tail -n 20
+            return 1
+          }
+          start one-parser-net --security-opt "seccomp=$RUNNER_TEMP/no-filter.json"
+          wait_state one-parser-net unavailable
+          docker logs one-parser-net 2>&1 | grep -F 'the container has a network'
+          docker exec one-parser-net sh -c 'test ! -e /parser-io/parser.sock'
+          start one-parser-filter --network none
+          wait_state one-parser-filter ready
+          docker exec one-parser-filter cat /proc/1/status | grep -E '^Seccomp_filters:\s+([2-9]|[1-9][0-9]+)$'
+          # Every capability (no cap_drop): it says why and serves nothing.
+          docker run -d --name one-parser-root --user 0:10012 --read-only --network none \
+            --mount "type=volume,src=one-parser-root,dst=/parser-io" \
+            --entrypoint /app/deploy/brievie/parser-external brievie/brievie:ci
+          for _ in $(seq 1 15); do
+            docker logs one-parser-root 2>&1 | grep -qF 'not serving' && break
+            sleep 2
+          done
+          docker logs one-parser-root 2>&1 | grep -F 'SETUID, SETGID and KILL'
+          docker exec one-parser-root sh -c 'test ! -e /parser-io/parser.sock'
+      - name: Container state on failure
+        if: failure()
+        run: |
+          $COMPOSE ps --all || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+          $COMPOSE logs --no-color parser 2>&1 | tail -n 50 || true
+      - name: Stop
+        if: always()
+        run: |
+          docker rm --force one-parser-net one-parser-filter one-parser-root || true
+          docker volume rm one-parser-net one-parser-filter one-parser-root || true
+          $COMPOSE down --volumes || true
+
   # One container S 8.2, 8.3, 13.1 (plan Task 9): a 0.6.0 install moves to the one-container
   # file, from both forms 0.6.0 had: the two-container file with the published image, and the
   # nine-service file (built from the tag). The person edits the same project (same volumes),

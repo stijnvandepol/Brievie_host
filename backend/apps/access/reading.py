@@ -3,7 +3,8 @@
 In the one-container form the parser refuses to run where the kernel has no filter for it (a
 Synology): the server starts, letters are kept, and none is read. Every member is told, not
 only the server admin, so a letter that stays "being read" has a reason. Reads the parser's
-own word (`apps.parser.client.state`); other forms say nothing."""
+own word (`apps.parser.client.state`); other forms say nothing. Where the optional parser
+container serves instead (design 2026-12-15), reading works (`client.choose`)."""
 
 import os
 
@@ -18,7 +19,10 @@ def reading_unavailable() -> bool:
     from apps import parser
     from apps.parser import client
 
-    return client.state() == parser.UNAVAILABLE
+    builtin = client.state()
+    if builtin != parser.UNAVAILABLE:
+        return False
+    return client.choose(builtin, client.external_state()) == ""
 
 
 def reading_unavailable_reason() -> str:

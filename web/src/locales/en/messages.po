@@ -1551,13 +1551,17 @@ msgid "Brieven lezen is op deze server niet beschikbaar."
 msgstr "Reading letters is not available on this server."
 
 #: src/routes/server-external-access.tsx
-msgid "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
-msgstr "Reading letters is not available on this server. This server does not allow the shield around reading (the kernel lacks the filter, as on a Synology). New mail is kept, but not read."
+msgid "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen. Gebruik op zo'n server het compose-bestand met de aparte parsercontainer. Lees in de handleiding hoe dat gaat."
+msgstr "Reading letters is not available on this server. This server does not allow the shield around reading (the kernel lacks the filter, as on a Synology). New mail is kept, but not read. On such a server, use the compose file with the separate parser container. Read in the manual how to do that."
 
 #. placeholder {0}: person.document_count
 #: src/routes/people-detail.tsx
 msgid "Brieven van {name} ({0})"
 msgstr "Letters of {name} ({0})"
+
+#: src/routes/server-external-access.tsx
+msgid "Brieven worden gelezen in de aparte parsercontainer, die geen netwerk heeft. Deze server kan het lezen in Brievie zelf niet afschermen (zoals op een Synology)."
+msgstr "Letters are read in the separate parser container, which has no network. This server cannot shield reading inside Brievie itself (as on a Synology)."
 
 #: src/components/autopilot-panel.tsx
 msgid "Brieven worden niet automatisch verwerkt."

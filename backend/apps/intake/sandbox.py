@@ -25,6 +25,8 @@ In the two-container form (`BRIEVIE_LAYOUT=two`, spec S 5.1) the same child is s
 unix socket (`apps.parser.client`); Tesseract runs there too (`read_text`). `command_for` is
 what both forms run, so a request means the same in each. A parser that cannot be reached
 or is busy is `ParserUnavailableError`: not the file's fault, so never `file_unreadable`.
+Where the kernel has no filter, the same server runs in the optional parser container
+without a network (`apps.parser.external`) and is asked over the socket it shares.
 """
 
 import base64
@@ -207,7 +209,12 @@ def _run(
             "size": len(data),
         }
         answer_limit = OCR_ANSWER_BYTES if operation == "ocr" else limit
-        return client.ask(header, data, timeout=timeout, answer_limit=answer_limit)
+        # The built-in parser, or the parser container where only that one serves
+        # (`client.choose`, design 2026-12-15).
+        path, peer = client.target()
+        return client.ask(
+            header, data, timeout=timeout, answer_limit=answer_limit, path=path, peer=peer
+        )
     return execute(command, data, timeout=timeout, answer_limit=limit)
 
 

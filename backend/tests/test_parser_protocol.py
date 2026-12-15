@@ -30,6 +30,13 @@ from tests.intake_fixtures import make_pdf
 
 
 @pytest.fixture(autouse=True)
+def _server_is_this_test(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The real parser server here runs as this test's own uid, not uid parser: the client
+    expects that uid of its peer (`SO_PEERCRED`), as it expects uid parser in the image."""
+    monkeypatch.setattr(client, "BUILTIN_UID", os.getuid())
+
+
+@pytest.fixture(autouse=True)
 def _database() -> None:
     """Overrides the suite's database fixture: these tests use no database."""
 

@@ -85,7 +85,9 @@ function checkText(code: string, value: string): string {
     case "secrets_postgres_may_exist":
       return t`Het oude volume secrets-postgres uit versie 0.6 kan nog bestaan. Brievie gebruikt het niet meer; het bevat alleen een oud wachtwoord dat nergens meer opent. Je kunt het verwijderen.`;
     case "reading_unavailable":
-      return t`Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen.`;
+      return t`Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen. Gebruik op zo'n server het compose-bestand met de aparte parsercontainer. Lees in de handleiding hoe dat gaat.`;
+    case "reading_external":
+      return t`Brieven worden gelezen in de aparte parsercontainer, die geen netwerk heeft. Deze server kan het lezen in Brievie zelf niet afschermen (zoals op een Synology).`;
     default:
       return code;
   }

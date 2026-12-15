@@ -49,15 +49,17 @@ def main(argv: list[str]) -> int:
     if len(argv) == 2:
         data["min_upgrade_from"] = argv[1]
     release.write_text(json.dumps(data, indent=2) + "\n")
-    compose = ROOT / "deploy" / "brievie" / "docker-compose.yml"
-    compose.write_text(
-        re.sub(
-            r"(ghcr\.io/stijnvandepol/brievie:)\d+\.\d+\.\d+$",
-            rf"\g<1>{new}",
-            compose.read_text(),
-            flags=re.M,
+    # Both user files: the standard one and the one with the parser container.
+    for name in ("docker-compose.yml", "docker-compose.parser.yml"):
+        compose = ROOT / "deploy" / "brievie" / name
+        compose.write_text(
+            re.sub(
+                r"(ghcr\.io/stijnvandepol/brievie:)\d+\.\d+\.\d+$",
+                rf"\g<1>{new}",
+                compose.read_text(),
+                flags=re.M,
+            )
         )
-    )
     print(f"{old} -> {new}")
     return 0
 

@@ -139,6 +139,8 @@ RUN set -eu \
 # The mount points of the user's volumes with each process's owner and mode: a new named
 # volume starts as a copy of them, so a first start finds them right before the ownership
 # pass of `entry` (plan T4, the same owners) has run. The pass keeps them right afterwards.
+# /parser-io is the optional parser container's tmpfs volume (design 2026-12-15): its mount
+# options set the same owner and mode; entry never touches it.
 RUN set -eu \
     && . /app/deploy/brievie/ids \
     && own() { mkdir -p "$1" && chown "$2" "$1" && chmod "$3" "$1"; } \
@@ -148,7 +150,8 @@ RUN set -eu \
     && own /data/authority $CADDY:$AUTHORITY_GID 2750 \
     && own /data/backup-config $KEEPER:$KEEPER 0700 \
     && own /update-backup $KEEPER:$KEEPER 0700 \
-    && own /data/documents $API:$DATA_GID 2770
+    && own /data/documents $API:$DATA_GID 2770 \
+    && own /parser-io 0:$PARSE_GID 0750
 
 # Tesseract may be run but not read by the services' uids (re-review of PR #74, N1): the
 # kernel leaves a process undumpable after an exec of a file its uid cannot read, so no other

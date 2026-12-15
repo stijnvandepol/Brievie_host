@@ -72,13 +72,18 @@ def request() -> HttpRequest:
 
 
 def found(
-    *, devices: int = 0, parser: str = "ready", history: list[str] | None = None
+    *,
+    devices: int = 0,
+    parser: str = "ready",
+    external: str = "",
+    history: list[str] | None = None,
 ) -> list[status.Check]:
     return external_access_status(
         request(),
         app_versions=lambda: ["1.0"] * devices,
         admin_without_factor=lambda: False,
         parser_state=lambda: parser,
+        external_parser_state=lambda: external,
         legacy_wiped=lambda: True,
         update_history=lambda: history or [],
         addresses_unknown=lambda: False,
@@ -329,6 +334,18 @@ def test_parser_refusing_shows_reading_unavailable(flags: Path) -> None:
     assert codes(parser="unfiltered") == ["parser_unfiltered"]
 
 
+def test_the_parser_container_reading_instead_is_said(flags: Path) -> None:
+    """Design 2026-12-15: where the built-in parser refuses and the parser container serves,
+    reading works; the status page says which one reads."""
+    assert codes(parser="unavailable", external="ready") == ["reading_external"]
+    assert status.CHECK_LEVELS["reading_external"] == "ok"
+    # The built-in one serves: it reads, and nothing is said.
+    assert codes(parser="ready", external="ready") == []
+    # The parser container stopped or hangs (a stale word reads as unavailable).
+    assert codes(parser="unavailable", external="unavailable") == ["reading_unavailable"]
+    assert codes(parser="unavailable", external="") == ["reading_unavailable"]
+
+
 def test_the_two_container_form_keeps_its_parser_code(
     flags: Path, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -344,6 +361,7 @@ def test_every_new_code_is_in_the_closed_list() -> None:
         "postgres_version",
         "secrets_postgres_may_exist",
         "reading_unavailable",
+        "reading_external",
     ):
         assert code in status.CHECK_CODES
 

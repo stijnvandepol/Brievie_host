@@ -128,13 +128,16 @@ def test_release_publishes_only_brievie() -> None:
     )
     assert pushes == ["${{ env.BRIEVIE_IMAGE }}"]
     assert "packages: write" not in job("build-proof")
-    # The assets of the release: the user's file, its digest copy and the SBOM, nothing else.
+    # The assets of the release: the user's file, its digest copy, both of the file with the
+    # parser container, and the SBOM, nothing else.
     create = job("release").split("gh release create", 1)[1]
     assets = re.findall(r'"\$RUNNER_TEMP/(\S+?)"', create)
     assert assets == [
         "notes.md",
         "brievie-compose.yml",
         "brievie-compose.digest.yml",
+        "brievie-compose-parser.yml",
+        "brievie-compose-parser.digest.yml",
         "sbom/brievie-$VERSION.spdx.json",
     ]
     assert "docker-compose.pinned.yml" not in RELEASE
@@ -267,6 +270,7 @@ def _release_tree(tmp_path: Path) -> Path:
         "deploy/Dockerfile",
         "deploy/Dockerfile.brievie",
         "deploy/brievie/docker-compose.yml",
+        "deploy/brievie/docker-compose.parser.yml",
         "backend/apps/updates/gate.py",
     ):
         (tmp_path / name).parent.mkdir(parents=True, exist_ok=True)
@@ -400,6 +404,7 @@ def test_patch_diff_guard_refuses_other_paths() -> None:
         assert not patch_only([other]), other
     # The files that repeat the version number follow it, and nothing else does.
     assert patch_only(["backend/uv.lock", "deploy/brievie/docker-compose.yml"], followers=True)
+    assert patch_only(["deploy/brievie/docker-compose.parser.yml"], followers=True)
     assert not patch_only([".github/workflows/release.yml"], followers=True)
 
 
@@ -424,6 +429,7 @@ BUMP_FILES = (
     "CHANGELOG.md",
     "backend/uv.lock",
     "deploy/brievie/docker-compose.yml",
+    "deploy/brievie/docker-compose.parser.yml",
 )
 
 
