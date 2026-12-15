@@ -10,7 +10,9 @@ memberships (of one workspace, id order) -> invitations -> active server admins 
 order, `FOR NO KEY UPDATE`) -> the member's own user row (`FOR NO KEY UPDATE`) -> that
 user's sessions, devices and reset links. Accepting an invitation takes invitation ->
 user; completing a reset takes user -> reset; `set_server_admin` takes server admins ->
-user. No path takes them the other way round.
+user. Clearing a server admin's factor takes memberships -> the invitations it made ->
+server admins -> user (`user_actions._locked_authority`), or invitations -> user (the
+command, `second_factor.clear_factor`). No path takes them the other way round.
 """
 
 from uuid import UUID
@@ -24,6 +26,7 @@ from django.utils.translation import gettext as _
 from apps.accounts.account_state import deactivate_account, last_server_admin_error
 from apps.accounts.models import User
 from apps.accounts.resets import revoke_resets_made_by
+from apps.accounts.second_factor_policy import check_power_over
 from apps.accounts.services import lock_active_server_admins
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
@@ -107,8 +110,12 @@ def change_role(
     actor: AuditActor,
     confirmed: bool = False,
     preview_token: str = "",
+    session_key: str | None = None,
 ) -> Membership:
     """Give a member of `workspace` another role; the actor is its admin.
+
+    Another server admin's role only from a session that `check_power_over` allows
+    (`session_key`, review I-A of PR #145).
 
     403 `forbidden` when the actor is no admin by the locked rows; 404 `member_not_found`
     for somebody who is no member of this workspace; 409 `last_admin` for demoting the
@@ -131,6 +138,8 @@ def change_role(
             return member
         if role != Membership.Role.ADMIN and _is_only_admin(member, locked):
             raise _last_admin()
+        if actor.user_id is not None:
+            check_power_over(actor.user_id, member.user, session_key=session_key)
         previous = member.role
         with sight_change(
             workspace,
@@ -320,6 +329,9 @@ def remove_member(
             raise _member_not_found()
         if _is_only_admin(member, locked):
             raise _last_admin()
+        if not left and actor.user_id is not None:
+            # Another server admin: only with a settled factor and the code (review I-A).
+            check_power_over(actor.user_id, member.user, session_key=request.session.session_key)
         # Invitations before the server admins and the user (see the lock order above).
         if member.role == Membership.Role.ADMIN:
             _revoke_what_the_admin_made(workspace, user_id, actor)

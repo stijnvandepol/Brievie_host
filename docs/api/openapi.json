@@ -347,6 +347,22 @@
         "title": "AiSupplierOut",
         "type": "object"
       },
+      "AlertsIn": {
+        "properties": {
+          "alert_days": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Alert Days",
+            "type": "array"
+          }
+        },
+        "required": [
+          "alert_days"
+        ],
+        "title": "AlertsIn",
+        "type": "object"
+      },
       "ArchiveFacetsOut": {
         "description": "The choices of the archive's filters (`getArchiveFacets`), counted over the reviewed\ndocuments the caller sees: kinds (`letter`, `document`), types, years (the document's\nown date, else its upload's; newest first) and the 50 most frequent senders. A value\nwith no document is left out.",
         "properties": {
@@ -430,6 +446,11 @@
               "string",
               "null"
             ]
+          },
+          "retention_over": {
+            "default": false,
+            "title": "Retention Over",
+            "type": "boolean"
           },
           "sender": {
             "default": "",
@@ -691,6 +712,11 @@
             "default": 0,
             "title": "Devices Revoked",
             "type": "integer"
+          },
+          "new_password_needed": {
+            "default": false,
+            "title": "New Password Needed",
+            "type": "boolean"
           }
         },
         "title": "ClearSecondFactorOut",
@@ -1214,6 +1240,11 @@
             "title": "Pages",
             "type": "array"
           },
+          "payment_notice": {
+            "default": "",
+            "title": "Payment Notice",
+            "type": "string"
+          },
           "proposals": {
             "items": {
               "$ref": "#/components/schemas/ProposalOut"
@@ -1225,6 +1256,11 @@
             "default": "",
             "title": "Proposed Document Type",
             "type": "string"
+          },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
           },
           "proposed_letter_date": {
             "format": "date",
@@ -1266,6 +1302,11 @@
               "string",
               "null"
             ]
+          },
+          "retain_until_source": {
+            "default": "",
+            "title": "Retain Until Source",
+            "type": "string"
           },
           "sender": {
             "title": "Sender",
@@ -1488,6 +1529,11 @@
             "default": "",
             "title": "Proposed Document Type",
             "type": "string"
+          },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
           },
           "proposed_letter_date": {
             "format": "date",
@@ -1843,6 +1889,11 @@
             "default": "",
             "title": "Proposed Document Type",
             "type": "string"
+          },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
           },
           "proposed_letter_date": {
             "format": "date",
@@ -2746,6 +2797,13 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "retention_years": {
+            "title": "Retention Years",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -2781,6 +2839,13 @@
             "title": "Name",
             "type": "string"
           },
+          "retention_years": {
+            "title": "Retention Years",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
           "system_key": {
             "title": "System Key",
             "type": "string"
@@ -2798,6 +2863,13 @@
       },
       "LabelUpdateIn": {
         "properties": {
+          "clear_retention_years": {
+            "title": "Clear Retention Years",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "color": {
             "default": "",
             "title": "Color",
@@ -2816,6 +2888,13 @@
             "minLength": 1,
             "title": "Name",
             "type": "string"
+          },
+          "retention_years": {
+            "title": "Retention Years",
+            "type": [
+              "integer",
+              "null"
+            ]
           }
         },
         "required": [
@@ -3032,6 +3111,11 @@
             "default": "",
             "title": "Proposed Document Type",
             "type": "string"
+          },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
           },
           "proposed_letter_date": {
             "format": "date",
@@ -3864,6 +3948,39 @@
         "title": "PasswordResetOut",
         "type": "object"
       },
+      "PaymentIn": {
+        "description": "`confirmTaskPayment`: the payment details a person checked (\"Klopt\"), as shown or\ncorrected; each may be empty.",
+        "properties": {
+          "clear": {
+            "items": {
+              "type": "string"
+            },
+            "maxItems": 3,
+            "title": "Clear",
+            "type": "array"
+          },
+          "iban": {
+            "default": "",
+            "maxLength": 50,
+            "title": "Iban",
+            "type": "string"
+          },
+          "payee_name": {
+            "default": "",
+            "maxLength": 70,
+            "title": "Payee Name",
+            "type": "string"
+          },
+          "payment_reference": {
+            "default": "",
+            "maxLength": 35,
+            "title": "Payment Reference",
+            "type": "string"
+          }
+        },
+        "title": "PaymentIn",
+        "type": "object"
+      },
       "PersonAccountOut": {
         "description": "A person on Mensen with the state of their account (spec 3.1, 8). Departments are\nnever listed. The account facts (`email`, the times, the invitation,\n`can_manage_account`, `role`, `sorts_post`) are filled for admins only; for anybody\nelse they are empty and `state` is only `active` or `inactive`.",
         "properties": {
@@ -4428,6 +4545,11 @@
             "title": "Confidence",
             "type": "string"
           },
+          "deadline_rule": {
+            "default": "",
+            "title": "Deadline Rule",
+            "type": "string"
+          },
           "field": {
             "title": "Field",
             "type": "string"
@@ -4561,6 +4683,18 @@
           }
         },
         "title": "ReplaceSecondFactorIn",
+        "type": "object"
+      },
+      "RetentionBackfillOut": {
+        "description": "\"Ook toepassen op bestaande brieven\" (spec S 9.1).",
+        "properties": {
+          "count": {
+            "default": 0,
+            "title": "Count",
+            "type": "integer"
+          }
+        },
+        "title": "RetentionBackfillOut",
         "type": "object"
       },
       "RuleActionSchema": {
@@ -5622,6 +5756,12 @@
             "title": "Deadline Quote",
             "type": "string"
           },
+          "deadline_rule": {
+            "default": "",
+            "maxLength": 20,
+            "title": "Deadline Rule",
+            "type": "string"
+          },
           "deadline_source": {
             "title": "Deadline Source",
             "type": "string"
@@ -5630,6 +5770,24 @@
             "maxLength": 500,
             "minLength": 1,
             "title": "Description",
+            "type": "string"
+          },
+          "iban": {
+            "default": "",
+            "maxLength": 50,
+            "title": "Iban",
+            "type": "string"
+          },
+          "payee_name": {
+            "default": "",
+            "maxLength": 70,
+            "title": "Payee Name",
+            "type": "string"
+          },
+          "payment_reference": {
+            "default": "",
+            "maxLength": 35,
+            "title": "Payment Reference",
             "type": "string"
           },
           "type": {
@@ -5647,6 +5805,11 @@
       },
       "TaskItemOut": {
         "properties": {
+          "alert_due": {
+            "default": false,
+            "title": "Alert Due",
+            "type": "boolean"
+          },
           "amount": {
             "default": "",
             "title": "Amount",
@@ -5728,6 +5891,11 @@
             "title": "Deadline Quote",
             "type": "string"
           },
+          "deadline_rule": {
+            "default": "",
+            "title": "Deadline Rule",
+            "type": "string"
+          },
           "deadline_source": {
             "title": "Deadline Source",
             "type": "string"
@@ -5760,6 +5928,11 @@
             "default": "",
             "title": "Group",
             "type": "string"
+          },
+          "has_payment_details": {
+            "default": false,
+            "title": "Has Payment Details",
+            "type": "boolean"
           },
           "id": {
             "format": "uuid",
@@ -5900,6 +6073,11 @@
             "title": "Deadline Quote",
             "type": "string"
           },
+          "deadline_rule": {
+            "default": "",
+            "title": "Deadline Rule",
+            "type": "string"
+          },
           "deadline_source": {
             "title": "Deadline Source",
             "type": "string"
@@ -5908,9 +6086,29 @@
             "title": "Description",
             "type": "string"
           },
+          "iban": {
+            "default": "",
+            "title": "Iban",
+            "type": "string"
+          },
+          "iban_check": {
+            "default": "",
+            "title": "Iban Check",
+            "type": "string"
+          },
           "id": {
             "format": "uuid",
             "title": "Id",
+            "type": "string"
+          },
+          "payee_name": {
+            "default": "",
+            "title": "Payee Name",
+            "type": "string"
+          },
+          "payment_reference": {
+            "default": "",
+            "title": "Payment Reference",
             "type": "string"
           },
           "snoozed_until": {
@@ -6162,6 +6360,11 @@
             "title": "Proposed Document Type",
             "type": "string"
           },
+          "proposed_from_text": {
+            "default": false,
+            "title": "Proposed From Text",
+            "type": "boolean"
+          },
           "proposed_letter_date": {
             "format": "date",
             "title": "Proposed Letter Date",
@@ -6392,6 +6595,13 @@
       },
       "UserOut": {
         "properties": {
+          "alert_days": {
+            "items": {
+              "type": "integer"
+            },
+            "title": "Alert Days",
+            "type": "array"
+          },
           "email": {
             "title": "Email",
             "type": "string"
@@ -6399,6 +6609,11 @@
           "explanation_language": {
             "title": "Explanation Language",
             "type": "string"
+          },
+          "has_alert_setting": {
+            "default": false,
+            "title": "Has Alert Setting",
+            "type": "boolean"
           },
           "has_second_factor": {
             "default": false,
@@ -6432,6 +6647,25 @@
             "default": "",
             "title": "Reading Unavailable Reason",
             "type": "string"
+          },
+          "second_factor_due": {
+            "title": "Second Factor Due",
+            "type": [
+              "string",
+              "null"
+            ]
+          },
+          "second_factor_setup_only": {
+            "default": false,
+            "title": "Second Factor Setup Only",
+            "type": "boolean"
+          },
+          "security_alert": {
+            "title": "Security Alert",
+            "type": [
+              "string",
+              "null"
+            ]
           }
         },
         "required": [
@@ -6756,6 +6990,13 @@
               "null"
             ]
           },
+          "clear_retention_years": {
+            "title": "Clear Retention Years",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
           "lingering_enabled": {
             "title": "Lingering Enabled",
             "type": [
@@ -6776,6 +7017,13 @@
             "maximum": 60,
             "minimum": 1,
             "title": "Lingering Unopened Days",
+            "type": [
+              "integer",
+              "null"
+            ]
+          },
+          "retention_years": {
+            "title": "Retention Years",
             "type": [
               "integer",
               "null"
@@ -6838,6 +7086,13 @@
             "default": 5,
             "title": "Lingering Unopened Days",
             "type": "integer"
+          },
+          "retention_years": {
+            "title": "Retention Years",
+            "type": [
+              "integer",
+              "null"
+            ]
           },
           "summary_language": {
             "default": "nl",
@@ -7561,7 +7816,7 @@
     },
     "/api/v1/devices/pairing-codes": {
       "post": {
-        "description": "Web session only. A bearer token (even a valid one) is not accepted here and answers 401 not_authenticated; a session without a valid CSRF token answers 403. A session that signed in more than 15 minutes ago answers 403 reauthentication_required: call reauthenticate first. The response carries the code once and is not stored (Cache-Control: no-store). server_link opens the app without the code: it pairs with a proof.",
+        "description": "Web session only. A bearer token (even a valid one) is not accepted here and answers 401 not_authenticated; a session without a valid CSRF token answers 403. A session that signed in more than 15 minutes ago answers 403 reauthentication_required: call reauthenticate first. The response carries the code once and is not stored (Cache-Control: no-store). server_link opens the app without the code: it pairs with a proof. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_too_new, second_factor_session_required); the session of the server's own setup, with the factor set up there within an hour and no other server admin, counts at once.",
         "operationId": "createPairingCode",
         "parameters": [],
         "responses": {
@@ -7619,6 +7874,7 @@
     },
     "/api/v1/devices/{device_id}": {
       "delete": {
+        "description": "Revoke one of your own devices. A server admin needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate (403 second_factor_required, second_factor_too_new or second_factor_session_required), except a device token revoking its own device.",
         "operationId": "revokeDevice",
         "parameters": [
           {
@@ -7918,6 +8174,7 @@
     },
     "/api/v1/me": {
       "get": {
+        "description": "The signed-in account. A server admin needs two-step verification: without it, second_factor_due is the end of the grace period and second_factor_setup_only says that this session may only set it up (every other operation answers 403 second_factor_setup_required, except notices, language and signing out).",
         "operationId": "getMe",
         "parameters": [],
         "responses": {
@@ -7951,6 +8208,107 @@
           }
         ],
         "summary": "Get Me",
+        "tags": [
+          "accounts"
+        ]
+      }
+    },
+    "/api/v1/me/alerts": {
+      "put": {
+        "description": "Choose how many days before a deadline the heads-up starts, for the caller's account (a web session or a paired device). `alert_days` holds days from 0 (the day itself), 1, 2, 3, 7 and 14, at most four different ones; an empty list switches the heads-up off. 422 `alert_days_invalid` for any other day or more than four. The server only calculates the heads-up when a list is opened; it sends nothing.",
+        "operationId": "updateMyAlerts",
+        "parameters": [],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AlertsIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UserOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "DeviceTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Update My Alerts",
         "tags": [
           "accounts"
         ]
@@ -8293,7 +8651,7 @@
     },
     "/api/v1/me/second-factor": {
       "delete": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. Switch two-step verification off with the password and a code; every other session ends. 400 wrong_password (counted like a sign-in), 400 second_factor_invalid; 409 second_factor_required while a rule asks it.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. Switch two-step verification off with the password and a code; every other session ends. 400 wrong_password (counted like a sign-in), 400 second_factor_invalid; 409 second_factor_required while a rule asks it (always for a server admin: removing the factor is refused until the account is no server admin).",
         "operationId": "removeMySecondFactor",
         "parameters": [],
         "requestBody": {
@@ -9576,7 +9934,7 @@
     },
     "/api/v1/server/recovery-sheet": {
       "post": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated; a session without a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet carries the master key: the session must have signed in or called reauthenticate within 15 minutes (403 reauthentication_required), and with two-step verification on it must have passed the code (403 second_factor_session_required). Answers the page as a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 recovery_sheet_not_here on a server that is not a compose install: there the sheet is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would be cached and logged on the way.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated; a session without a valid CSRF token answers 403. Server admins only (403 forbidden). The sheet carries the master key: the session must have signed in or called reauthenticate within 15 minutes (403 reauthentication_required). The caller needs two-step verification: without a confirmed factor 403 second_factor_required (checked first, nothing is made); a factor confirmed less than 24 hours ago (set up or moved to a new phone) answers 403 second_factor_too_new, whose message names from when; the session must have typed a code of that factor at sign-in or reauthenticate, not only when setting it up (403 second_factor_session_required). The session of the server's own setup, with the factor set up there within an hour and no other server admin, counts at once. Answers the page as a download (Cache-Control: no-store) and records recovery_sheet_viewed in the log. 409 recovery_sheet_not_here on a server that is not a compose install: there the sheet is made on the server with ./brievie recovery-sheet. POST, never GET: a GET would be cached and logged on the way.",
         "operationId": "createRecoverySheet",
         "parameters": [],
         "responses": {
@@ -9850,7 +10208,7 @@
     },
     "/api/v1/users/{user_id}/devices/{device_id}": {
       "delete": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. Revokes the device; the member gets a notice. 404 device_not_found when the account has no such active device. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. Revokes the device; the member gets a notice. 404 device_not_found when the account has no such active device. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.",
         "operationId": "revokeUserDevice",
         "parameters": [
           {
@@ -9922,7 +10280,7 @@
     },
     "/api/v1/users/{user_id}/password-reset": {
       "post": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. A one-time link (24 hours) with which the member chooses a new password; the token is in its fragment and is shown only here. An earlier unused link stops working. A server admin may do this for anyone; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces; 409 account_inactive; 429 after 30 links in 10 minutes by the same caller.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. A one-time link (24 hours) with which the member chooses a new password; the token is in its fragment and is shown only here. An earlier unused link stops working. A server admin may do this for anyone; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). A server admin needs two-step verification for this: 403 second_factor_required without it, 403 second_factor_too_new while the factor is less than 24 hours old (the message names from when), 403 second_factor_session_required for a session that did not type its code at sign-in or reauthenticate. 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces; 409 account_inactive; 429 after 30 links in 10 minutes by the same caller.",
         "operationId": "createPasswordReset",
         "parameters": [
           {
@@ -10011,7 +10369,7 @@
     },
     "/api/v1/users/{user_id}/second-factor/clear": {
       "post": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. Clear the two-step verification of somebody who lost their phone: every session of the account ends, its paired devices are unpaired unless revoke_devices is false, the member gets a notice. The caller's own password (400 wrong_password, counted like a sign-in); 403 second_factor_session_required when the caller has two-step verification but signed in without it; 404 second_factor_not_set when the account has none. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. Clear the two-step verification of somebody who lost their phone: every session of the account ends, its paired devices are unpaired unless revoke_devices is false, the member gets a notice. The caller's own password (400 wrong_password, counted like a sign-in); 403 second_factor_required for a server admin without two-step verification, 403 second_factor_too_new while a server admin's factor is less than 24 hours old; 403 second_factor_session_required when the caller has two-step verification but signed in without it (for a server admin: did not type its code at sign-in or reauthenticate); 404 second_factor_not_set when the account has none. Clearing a server admin's factor starts that admin's 14 days to set a new one up. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.",
         "operationId": "clearUserSecondFactor",
         "parameters": [
           {
@@ -10140,7 +10498,7 @@
     },
     "/api/v1/users/{user_id}/sessions": {
       "delete": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. Ends every web session of the account; the member gets a notice. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. Ends every web session of the account; the member gets a notice. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required. A server admin may do this for anyone else; a workspace admin only for a member whose only workspace is theirs and who is no server admin (403 server_admin_only). 403 own_account for the caller's own account; 404 user_not_found for an unknown account or one outside the caller's workspaces.",
         "operationId": "endUserSessions",
         "parameters": [
           {
@@ -11526,7 +11884,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/documents/archive": {
       "post": {
-        "description": "Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, filtered by the body: as `listDocuments` with `archived=true`, plus `sender` (exactly, a value of `getArchiveFacets`). A POST so a sender's name is never in a URL, a log line or the browser's history. Reads only; 422 `validation_error` for an unknown kind, type, year or status.",
+        "description": "Archief: the newest 200 reviewed documents (`done`) of both kinds the caller sees, filtered by the body: as `listDocuments` with `archived=true`, plus `sender` (exactly, a value of `getArchiveFacets`) and `retention_over` (only documents whose \"Bewaren tot\" is before today). A POST so a sender's name is never in a URL, a log line or the browser's history. Reads only; 422 `validation_error` for an unknown kind, type, year or status.",
         "operationId": "listArchive",
         "parameters": [
           {
@@ -16349,7 +16707,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/members/{user_id}": {
       "delete": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. The member leaves the workspace; their person stays without the account link and their tasks here lose their assignee. With their last membership the account is switched off: its sessions end and its devices stop. 403 server_admin_only when that would switch off a server admin and the caller is none; 404 member_not_found; 409 last_admin for the only admin of the workspace, or the last server admin.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. The member leaves the workspace; their person stays without the account link and their tasks here lose their assignee. With their last membership the account is switched off: its sessions end and its devices stop. 403 server_admin_only when that would switch off a server admin and the caller is none; 404 member_not_found; 409 last_admin for the only admin of the workspace, or the last server admin. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required.",
         "operationId": "removeMember",
         "parameters": [
           {
@@ -16431,7 +16789,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/members/{user_id}/role": {
       "put": {
-        "description": "Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. Give a member another role; the member sees it at their next request. 404 member_not_found for somebody who is no member of this workspace; 409 last_admin for demoting the only admin. A demoted admin's open invitations and reset links stop. When somebody gains sight by it (a new admin while admins read all post, a new fallback sorter): 409 confirmation_required without `confirmed`, 409 preview_outdated for an old preview's token (`previewVisibilityChange`). A viewer sorts no post.",
+        "description": "Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins: another role answers 403 forbidden, a workspace the caller is not a member of 404 workspace_not_found. Give a member another role; the member sees it at their next request. 404 member_not_found for somebody who is no member of this workspace; 409 last_admin for demoting the only admin. A demoted admin's open invitations and reset links stop. When somebody gains sight by it (a new admin while admins read all post, a new fallback sorter): 409 confirmation_required without `confirmed`, 409 preview_outdated for an old preview's token (`previewVisibilityChange`). A viewer sorts no post. Against another server admin the caller needs a factor confirmed at least 24 hours ago and a session that typed its code at sign-in or reauthenticate: 403 second_factor_required, second_factor_too_new or second_factor_session_required.",
         "operationId": "updateMemberRole",
         "parameters": [
           {
@@ -19171,6 +19529,132 @@
         ]
       }
     },
+    "/api/v1/workspaces/{workspace_id}/retention/backfill": {
+      "get": {
+        "description": "Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins. How many letters the caller sees whose \"Bewaren tot\" the workspace's default or a label's term would lengthen: the number on the button \"Ook toepassen op bestaande brieven\". Reads only; nothing is stored.",
+        "operationId": "getRetentionBackfill",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionBackfillOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Retention Backfill",
+        "tags": [
+          "documents"
+        ]
+      },
+      "post": {
+        "description": "Web session only: a bearer token answers 401 not_authenticated. For the workspace's admins. Queue the run that gives the letters confirmed before the default existed their \"Bewaren tot\" (the longest of the workspace's default and their labels' terms; a date is never shortened). A job does it in batches, as the system, for every letter of the workspace; asking again while one waits queues nothing more. One row in the log with the count (`retention_backfill_run`). Answers the count `getRetentionBackfill` gives.",
+        "operationId": "runRetentionBackfill",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RetentionBackfillOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Run Retention Backfill",
+        "tags": [
+          "documents"
+        ]
+      }
+    },
     "/api/v1/workspaces/{workspace_id}/rules": {
       "get": {
         "description": "The workspace's rules in the order they run.",
@@ -21070,6 +21554,138 @@
           }
         ],
         "summary": "Set Task Deadline",
+        "tags": [
+          "tasks"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/tasks/{task_id}/payment": {
+      "post": {
+        "description": "\"Klopt\": a person confirms the payment details of a `pay` task (spec \"From letter to done\" S 8.2), as shown or corrected. Only a filled-in value that differs changes; an empty or partial body clears nothing. `clear` lists details to take away (\"payee_name\", \"iban\", \"payment_reference\"; 422 `validation_error` for another name or one given a value too). Each change writes a `task_payment_changed` event (which fields, never a value). The member the task is given to may, or every member who may edit the letter while it is given to nobody; an admin always (403 `forbidden` otherwise). Only a person does this, never the autopilot. The same details again change nothing. The IBAN is stored sealed and answered only in the letter (`getDocument`); this answer says `has_payment_details`. 422 `iban_invalid` (mod 97 fails, or not a SEPA IBAN), `payment_reference_invalid` (16 digits with a wrong check digit, or a value Brievie cannot store), `payment_not_on_pay_task`, `validation_error` for the payee.",
+        "operationId": "confirmTaskPayment",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "task_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Task Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/PaymentIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/TaskItemOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          }
+        },
+        "security": [
+          {
+            "DeviceTokenAuth": []
+          },
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Confirm Task Payment",
         "tags": [
           "tasks"
         ]

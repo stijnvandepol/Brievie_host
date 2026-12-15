@@ -22,7 +22,7 @@ import { TaskActions } from "../components/task-actions";
 import { type TaskItem, TaskRow } from "../components/task-row";
 import { EmptyState, Loading, MessageBar } from "../components/ui";
 import { dateFormat } from "../format";
-import { GROUPS, groupTitle, type TaskGroup } from "../task-time";
+import { comingUp, GROUPS, groupTitle, type TaskGroup } from "../task-time";
 import { workspaceRoute } from "./workspace";
 
 type Scope = "mine" | "all";
@@ -179,6 +179,9 @@ function OpenTasks({
   // The parked tasks (waiting, snoozed) do not make a list: "geen open taken" counts without them.
   const active = items.filter((task) => task.group !== "waiting" && task.group !== "snoozed");
   const pickUpItems = pickUp.data?.items ?? [];
+  // "Binnenkort": the tasks in my heads-up, at the top; each task shows once.
+  const coming = scope === "mine" ? comingUp(active) : [];
+  const comingIds = new Set(coming.map((task) => task.id));
   return (
     <>
       <p className="visually-hidden" role="status" aria-live="polite">
@@ -199,8 +202,14 @@ function OpenTasks({
           {t`Je hebt geen open taken. Nieuwe taken komen hier vanzelf zodra je post is nagekeken.`}
         </EmptyState>
       ) : null}
+      {coming.length > 0 ? (
+        <section className="task-group" aria-label={t`Binnenkort`}>
+          <GroupHeading title={t`Binnenkort`} count={coming.length} />
+          <ul className="task-rows">{coming.map((task) => row(task))}</ul>
+        </section>
+      ) : null}
       {GROUPS.map((group: TaskGroup) => {
-        const inGroup = items.filter((task) => task.group === group);
+        const inGroup = items.filter((task) => task.group === group && !comingIds.has(task.id));
         if (inGroup.length === 0) return null;
         const title = groupTitle(group);
         return (

@@ -47,6 +47,14 @@ def without_test_session_receiver() -> Iterator[None]:
 
 
 @pytest.fixture(autouse=True)
+def _admin_second_factor_rule_off(settings: Settings) -> None:
+    """The tests written before the server-admin rule (a server admin needs a second
+    factor; always on outside the test run) run without it. The rule's own tests switch it
+    on (`settings.BRIEVIE_ADMINS_NEED_SECOND_FACTOR = True`)."""
+    settings.BRIEVIE_ADMINS_NEED_SECOND_FACTOR = False
+
+
+@pytest.fixture(autouse=True)
 def _default_language() -> Iterator[None]:
     """Each test starts in the default language (Dutch). A request activates the
     language it answers in for its thread and leaves it there, as Django does; the next

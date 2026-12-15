@@ -322,7 +322,13 @@ def update_details(
             return document
         for name in changed:
             setattr(document, name, wanted[name])
-        document.save(update_fields=[*changed, "updated_at"])
+        saved = list(changed)
+        if "retain_until" in changed:
+            # A person set or cleared it: no longer the default's, and a cleared date stays
+            # cleared (no default puts it back; spec S 9.1).
+            document.retain_until_source = Document.RetainSource.MANUAL
+            saved.append("retain_until_source")
+        document.save(update_fields=[*saved, "updated_at"])
         if "expires_on" in changed or "title" in changed:
             # The open reminder follows the new end date and title, or ends with a cleared
             # date.
