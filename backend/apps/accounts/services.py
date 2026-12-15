@@ -39,6 +39,7 @@ from apps.audit.services import AuditActor, AuditTarget, actor_from_request, rec
 from apps.common.errors import ApiError
 from apps.common.net import valid_client_ip
 from apps.common.throttling import FailedAttemptThrottle
+from apps.tasks import alerts
 from apps.workspaces.models import Membership
 from apps.workspaces.services import create_workspace
 
@@ -124,6 +125,19 @@ def set_language(user: User, language: str) -> User:
     return user
 
 
+def set_alert_days(user: User, alert_days: list[int]) -> User:
+    """Store the account's heads-up days (spec "From letter to done" S 5.1): each once,
+    longest first. 422 `alert_days_invalid` for a day outside 0, 1, 2, 3, 7, 14 or for more
+    than four different ones; nothing changes then."""
+    stored = alerts.normalise(alert_days)
+    if stored is None:
+        raise ApiError(422, "alert_days_invalid", _("Kies hoogstens vier momenten uit de lijst."))
+    with transaction.atomic():
+        user.alert_days = stored
+        user.save(update_fields=["alert_days", "updated_at"])
+    return user
+
+
 def needs_setup() -> bool:
     return not User.objects.exists()
 
@@ -195,6 +209,8 @@ def setup_server(
                 _("De installatiecode klopt niet. Je vindt hem in het log van de server."),
             )
         user = build_user(email=email, name=name, password=password, is_server_admin=True)
+        # The moment of the grant (the first admin sets its factor up during the setup).
+        user.server_admin_since = timezone.now()
         user.save()
         workspace = create_workspace(
             name=_required(workspace_name, _("Geef de werkruimte een naam.")),

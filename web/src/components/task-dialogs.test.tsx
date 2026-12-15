@@ -50,6 +50,9 @@ const needsDate: Item = {
   can_hand_over: true,
   can_release: false,
   wait_over: false,
+  alert_due: false,
+  deadline_rule: "",
+  has_payment_details: false,
   through_grant: false,
 };
 

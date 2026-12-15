@@ -12,7 +12,7 @@ DROP_DEFAULT = "ALTER TABLE documents_documentevent ALTER COLUMN on_behalf_of_na
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("documents", "0036_kind_type_index"),
+        ("documents", "0039_document_retain_until_source"),
         ("people", "0009_postgrant_last_opened_through_at"),
     ]
 

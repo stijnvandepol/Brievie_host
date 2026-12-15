@@ -19,6 +19,8 @@ PRIVACY = {
     "lingering_enabled": False,
     "lingering_inbox_days": 2,
     "lingering_unopened_days": 5,
+    # The default retention of a new home workspace (spec S 9.1, Besluit B1).
+    "retention_years": 5,
 }
 
 if TYPE_CHECKING:

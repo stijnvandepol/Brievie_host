@@ -33,8 +33,10 @@ export default defineConfig({
         "src/**/*.test.{ts,tsx}",
       ],
       reporter: ["text-summary", "text", "cobertura"],
-      // THE ONE PLACE for the web's minimum: `thresholds: { lines: <percent> }`, set
-      // from the first CI run's total. Until then coverage is reported, never enforced.
+      // THE ONE PLACE for the web's minimum. CI measured lines 93.6, statements 90.7,
+      // functions 93.4, branches 85.3 (run 48115354226); the floors sit a few points below
+      // so a drop fails `pnpm test:coverage`. Ratchet them up, never down.
+      thresholds: { lines: 90, statements: 87, functions: 90, branches: 82 },
     },
   },
 });

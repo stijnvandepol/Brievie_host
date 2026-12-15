@@ -27,7 +27,7 @@ import { Loading, MessageBar } from "../components/ui";
 import { workspaceRoute } from "./workspace";
 
 type LabelOut = components["schemas"]["LabelOut"];
-type LabelBody = components["schemas"]["LabelIn"];
+type LabelBody = components["schemas"]["LabelUpdateIn"];
 type Person = components["schemas"]["PersonOut"];
 
 /** "Finance: Facturen": the suggestion when a label's name is taken (S 4.6). */
@@ -36,7 +36,7 @@ function prefixed(department: Person | undefined, name: string): string {
 }
 
 /** How many labels the start set of each kind holds (the server's `presets.py`). */
-const PRESET_SIZE: Record<string, number> = { home: 10, business: 9 };
+const PRESET_SIZE: Record<string, number> = { home: 11, business: 10 };
 
 /** What the form edits: `null` is closed, `"new"` adds a label. */
 type Editing = LabelOut | "new" | null;
@@ -57,9 +57,12 @@ function LabelDialog({
   onClose,
   departments,
   departmentWord,
+  isAdmin,
 }: {
   workspaceId: string;
   editing: Editing;
+  /** Only an admin gives a label its own retention term (the server refuses everyone else). */
+  isAdmin: boolean;
   onClose: () => void;
   /** The departments the caller may give a label to (all for an admin, their own for a
    * lead); empty when they may not, or departments are off. */
@@ -71,6 +74,10 @@ function LabelDialog({
   const [name, setName] = useState(label?.name ?? "");
   const [color, setColor] = useState(label?.color ?? "grey");
   const [owner, setOwner] = useState(label?.department_id ?? "");
+  const [years, setYears] = useState(label?.retention_years ? String(label.retention_years) : "");
+  const yearsNumber = Number(years);
+  const yearsValid =
+    years === "" || (Number.isInteger(yearsNumber) && yearsNumber >= 1 && yearsNumber <= 30);
   const ownerChanged = owner !== (label?.department_id ?? "");
   const chosen = departments.find((department) => department.id === owner);
 
@@ -79,6 +86,11 @@ function LabelDialog({
       const body: LabelBody = { name: name.trim(), color };
       // Only a change is sent: an update without department_id never moves a label.
       if (label ? ownerChanged : owner !== "") body.department_id = owner === "" ? null : owner;
+      if (isAdmin) {
+        const before = label?.retention_years ?? null;
+        if (years === "" && before !== null) body.clear_retention_years = true;
+        if (years !== "" && yearsNumber !== before) body.retention_years = yearsNumber;
+      }
       const path = { workspace_id: workspaceId };
       const { error } = label
         ? await api.PUT("/api/v1/workspaces/{workspace_id}/labels/{label_id}", {
@@ -144,6 +156,26 @@ function LabelDialog({
             ))}
           </div>
         </RadioGroup>
+        {isAdmin ? (
+          <div className="field form-narrow">
+            <label htmlFor="label-retention">{t`Bewaartermijn in jaren (leeg: die van de werkruimte)`}</label>
+            <input
+              id="label-retention"
+              type="number"
+              min={1}
+              max={30}
+              value={years}
+              aria-invalid={!yearsValid}
+              onChange={(event) => setYears(event.target.value)}
+            />
+            <span className="muted small">{t`Een langere termijn dan de standaard geldt voor elke brief met dit label. Advies, geen wet. Laat dit controleren door je boekhouder.`}</span>
+            {yearsValid ? null : (
+              <span className="field-error" role="alert">
+                {t`Kies een bewaartermijn van 1 tot 30 jaar.`}
+              </span>
+            )}
+          </div>
+        ) : null}
         <ErrorAlert error={save.error} />
         {save.error instanceof ApiFailure && save.error.code === "label_exists" && chosen ? (
           <p>
@@ -163,7 +195,12 @@ function LabelDialog({
           <Button className="button secondary" onPress={onClose}>
             {t`Annuleren`}
           </Button>
-          <Button type="submit" className="button" isPending={save.isPending}>
+          <Button
+            type="submit"
+            className="button"
+            isPending={save.isPending}
+            isDisabled={!yearsValid}
+          >
             {t`Opslaan`}
           </Button>
         </div>
@@ -532,6 +569,7 @@ function LabelsPage() {
               onClose={() => setOpen(null)}
               departments={ownable}
               departmentWord={departmentWord}
+              isAdmin={workspace.role === "admin"}
             />
           )}
         </Modal>

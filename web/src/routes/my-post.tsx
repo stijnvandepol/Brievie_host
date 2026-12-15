@@ -1,11 +1,12 @@
-import { t } from "@lingui/core/macro";
+import { plural, t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { createRoute, useNavigate } from "@tanstack/react-router";
+import { createRoute, Link, useNavigate } from "@tanstack/react-router";
 import { Button } from "react-aria-components";
 import {
   documentsQuery,
   labelsQuery,
   menuCountsQuery,
+  myTasksQuery,
   personsQuery,
   visibilityQuery,
 } from "../api/queries";
@@ -14,6 +15,7 @@ import { DocumentTable } from "../components/document-table";
 import { Icon } from "../components/icons";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { Loading, MessageBar } from "../components/ui";
+import { comingUp } from "../task-time";
 import { workspaceRoute } from "./workspace";
 
 type Search = { ongelezen?: true; afdeling?: true };
@@ -34,6 +36,9 @@ function MyPostPage() {
   const labels = useQuery(labelsQuery(workspace.id));
   const sight = useQuery(visibilityQuery(workspace.id));
   const counts = useQuery(menuCountsQuery(workspace.id));
+  // The heads-up (S 5.1): tasks of mine with a deadline close by; calculated by the server.
+  const tasks = useQuery(myTasksQuery(workspace.id, "mine", "open"));
+  const soon = comingUp(tasks.data?.items ?? []).length;
   const departments = sight.data?.departments_enabled === true;
   const { data, error, isPending } = useQuery(
     documentsQuery(workspace.id, {
@@ -74,6 +79,17 @@ function MyPostPage() {
           </Button>
         }
       />
+      {soon > 0 ? (
+        <MessageBar intent="info">
+          {plural(soon, {
+            one: "Je hebt # taak met een deadline binnenkort.",
+            other: "Je hebt # taken met een deadline binnenkort.",
+          })}{" "}
+          <Link to="/w/$workspaceId/taken" params={{ workspaceId: workspace.id }}>
+            {t`Naar Mijn taken`}
+          </Link>
+        </MessageBar>
+      ) : null}
       {noPerson ? (
         <MessageBar intent="info">
           {t`Je account hoort nog bij geen persoon in deze werkruimte, dus er staat hier geen post. Vraag een beheerder om je te koppelen bij Mensen.`}

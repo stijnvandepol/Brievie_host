@@ -10,6 +10,10 @@ msgid "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis o
 msgstr "Only the Brievie app works at this address. Use the web interface at home or through a VPN."
 
 #: apps/access/middleware.py
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true in the compose file, but only if no port on this machine is forwarded from the internet."
+
+#: apps/access/middleware.py
 msgid "Alleen de app"
 msgstr "Only the app"
 
@@ -28,6 +32,10 @@ msgstr "There must always be at least one server admin. That is why this account
 #: apps/accounts/api.py
 msgid "Vul de code uit de app in, of een herstelcode."
 msgstr "Enter the code from the app, or a recovery code."
+
+#: apps/accounts/auth.py apps/accounts/second_factor_policy.py
+msgid "Zet eerst tweestapsverificatie aan. Als serverbeheerder heb je dat nodig."
+msgstr "Switch on two-step verification first. As a server admin, you need it."
 
 #: apps/accounts/auth.py
 msgid "Je sessie is niet meer geldig voor deze pagina. Ververs de pagina en probeer het opnieuw."
@@ -57,6 +65,11 @@ msgstr "There is no account with this email address."
 #, python-format
 msgid "De tweestapsverificatie is gewist. Alle sessies van dit account zijn beëindigd; %(count)s apparaten zijn ontkoppeld."
 msgstr "Two-step verification is cleared. Every session of this account has ended; %(count)s devices are unpaired."
+
+#: apps/accounts/management/commands/clear_second_factor.py
+#, python-format
+msgid "Het wachtwoord van deze serverbeheerder werkt niet meer. Kies een nieuw wachtwoord met de opdracht reset_password --email %(email)s."
+msgstr "This server admin's password no longer works. Choose a new password with the command reset_password --email %(email)s."
 
 #: apps/accounts/management/commands/reset_password.py
 msgid "Nieuw wachtwoord: "
@@ -155,6 +168,14 @@ msgstr "Two-step verification required"
 #: apps/accounts/models.py apps/audit/codes.py
 msgid "Herstelcode gebruikt"
 msgstr "Recovery code used"
+
+#: apps/accounts/models.py
+msgid "Tweestapsverificatie ingesteld"
+msgstr "Two-step verification set up"
+
+#: apps/accounts/models.py
+msgid "Serverbeheerder stelde tweestapsverificatie in"
+msgstr "Server admin set up two-step verification"
 
 #: apps/accounts/models.py apps/audit/codes.py
 msgid "Serverbeheerder gemaakt"
@@ -279,6 +300,16 @@ msgstr "On %(date)s someone tried to sign in with your password but did not have
 #, python-format
 msgid "Zet tweestapsverificatie aan vóór %(until)s. Daarna kun je pas inloggen als je het hebt aangezet."
 msgstr "Switch on two-step verification before %(until)s. After that you can only sign in once you have switched it on."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? Laat je tweestapsverificatie dan meteen wissen, door een andere serverbeheerder of op de server, en kies een nieuw wachtwoord."
+msgstr "On %(date)s, two-step verification was set up for your account. Was this not you? Then have your two-step verification cleared straight away, by another server admin or on the server, and choose a new password."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat %(name)s dat zelf deed? Wis dan meteen de tweestapsverificatie van %(name)s en maak een herstellink, zodat %(name)s een nieuw wachtwoord kiest."
+msgstr "%(name)s set up two-step verification on %(date)s. Not sure %(name)s did this themselves? Then clear %(name)s's two-step verification straight away and make a reset link, so %(name)s chooses a new password."
 
 #: apps/accounts/notices.py
 #, python-format
@@ -573,6 +604,19 @@ msgstr "Start New phone again."
 msgid "Vul eerst je wachtwoord opnieuw in."
 msgstr "Enter your password again first."
 
+#: apps/accounts/second_factor_policy.py
+#, python-format
+msgid "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf %(when)s, na opnieuw inloggen met je code."
+msgstr "Your two-step verification is less than a day old. You can do this from %(when)s, after signing in again with your code."
+
+#: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/devices/services.py apps/workspaces/services.py
+msgid "Log opnieuw in met je code om dit te doen."
+msgstr "Sign in again with your code to do this."
+
+#: apps/accounts/services.py
+msgid "Kies hoogstens vier momenten uit de lijst."
+msgstr "Choose at most four moments from the list."
+
 #: apps/accounts/services.py
 msgid "Vul je naam in."
 msgstr "Enter your name."
@@ -625,10 +669,6 @@ msgstr "Unknown browser"
 #, python-format
 msgid "%(browser)s op %(system)s"
 msgstr "%(browser)s on %(system)s"
-
-#: apps/accounts/user_actions.py apps/backup/api.py apps/devices/services.py apps/workspaces/services.py
-msgid "Log opnieuw in met je code om dit te doen."
-msgstr "Sign in again with your code to do this."
 
 #: apps/audit/api.py
 msgid "Deze gebeurtenis kennen we niet."
@@ -829,6 +869,18 @@ msgid "Bewaren tot gewijzigd"
 msgstr "Keep until changed"
 
 #: apps/audit/codes.py
+msgid "Standaard bewaartermijn gewijzigd"
+msgstr "Default retention period changed"
+
+#: apps/audit/codes.py
+msgid "Bewaartermijn van een label gewijzigd"
+msgstr "Retention period of a label changed"
+
+#: apps/audit/codes.py
+msgid "Bewaartermijn toegepast op bestaande brieven"
+msgstr "Retention period applied to existing letters"
+
+#: apps/audit/codes.py
 msgid "Toegang tot post gegeven"
 msgstr "Access to mail given"
 
@@ -860,7 +912,7 @@ msgstr "Session"
 msgid "Regel"
 msgstr "Rule"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/documents/models.py
 msgid "Label"
 msgstr "Label"
 
@@ -1956,6 +2008,18 @@ msgstr "Normal"
 msgid "Privé"
 msgstr "Private"
 
+#: apps/documents/models.py
+msgid "Onbekend"
+msgstr "Unknown"
+
+#: apps/documents/models.py
+msgid "Met de hand"
+msgstr "By hand"
+
+#: apps/documents/models.py
+msgid "Standaard van de werkruimte"
+msgstr "The workspace's default"
+
 #: apps/documents/new_persons.py apps/documents/services.py
 msgid "We kunnen dit voorstel niet vinden."
 msgstr "We can't find this suggestion."
@@ -2074,6 +2138,10 @@ msgid "Dit document kun je nu niet bevestigen."
 msgstr "You can't confirm this document right now."
 
 #: apps/documents/review.py
+msgid "Dit moet een persoon bevestigen."
+msgstr "A person needs to confirm this."
+
+#: apps/documents/review.py
 msgid "Het bedrag klopt niet. Schrijf het als 1234,56."
 msgstr "That amount is not valid. Write it as 1234.56."
 
@@ -2088,6 +2156,10 @@ msgstr "We don't know this kind of document."
 #: apps/documents/review.py
 msgid "Een briefdatum ligt tussen 1 januari 1900 en een jaar na vandaag."
 msgstr "A letter date is between 1 January 1900 and one year from today."
+
+#: apps/documents/review.py
+msgid "Deze datum past niet bij de berekening. Vul hem zelf in als de brief iets anders zegt."
+msgstr "This date does not match the calculation. Fill it in yourself if the letter says something else."
 
 #: apps/documents/review.py
 msgid "Dit soort taak kennen we niet."
@@ -2759,6 +2831,10 @@ msgid "Abonnementen"
 msgstr "Subscriptions"
 
 #: apps/labels/presets.py
+msgid "Woning"
+msgstr "Property"
+
+#: apps/labels/presets.py
 msgid "Inkoop"
 msgstr "Purchases"
 
@@ -2781,6 +2857,10 @@ msgstr "KVK and government"
 #: apps/labels/presets.py
 msgid "Huisvesting"
 msgstr "Premises"
+
+#: apps/labels/presets.py
+msgid "Onroerend goed"
+msgstr "Real estate"
 
 #: apps/labels/services.py
 msgid "We kunnen dit label niet vinden."
@@ -2806,6 +2886,10 @@ msgstr "There is already a label with this name."
 #: apps/labels/services.py
 msgid "Kies een afdeling."
 msgstr "Choose a department."
+
+#: apps/labels/services.py apps/workspaces/settings_service.py
+msgid "Kies een bewaartermijn van 1 tot 30 jaar."
+msgstr "Choose a retention period of 1 to 30 years."
 
 #: apps/labels/services.py
 msgid "Deze werkruimte heeft het grootste aantal labels. Verwijder er eerst een."
@@ -3056,6 +3140,10 @@ msgid "Het adres van een externe AI-dienst moet met https:// beginnen."
 msgstr "The address of an external AI service must start with https://."
 
 #: apps/pipeline/api.py
+msgid "Een externe AI-dienst moet een openbaar adres hebben, geen intern IP-adres. Kies de optie voor je eigen netwerk."
+msgstr "An external AI service must have a public address, not an internal IP address. Choose the option for your own network."
+
+#: apps/pipeline/api.py
 msgid "Dit adres ligt niet op je eigen netwerk."
 msgstr "This address is not on your own network."
 
@@ -3119,8 +3207,8 @@ msgid "Verenigde Staten"
 msgstr "United States"
 
 #: apps/pipeline/settings_service.py
-msgid "Je zet de AI-autopilot aan. Lees dit eerst.\n\nBrievie zet brieven dan zelf onder personen en labels. Zet je ook \"Brieven zelf bevestigen\" aan? Dan bevestigt Brievie brieven ook zelf, zonder dat iemand eerst kijkt.\n\nEen label dat een regel voorstelt, zet Brievie er dan ook zelf op. Maar alleen als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel.\n\nEen regel op \"Automatisch toepassen\" zet een label altijd zelf op.\n\nDe AI leest wat er in de brief staat en gelooft dat. Maar een brief kan fout zijn, of je misleiden. Dan klopt ook de afzender, de datum of de taak niet.\n\nBrievie bevestigt een brief alleen als het de afzender, de datum en elke termijn in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n\nToch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n\nAlles wat Brievie zelf doet, krijgt het kenmerk \"Automatisch door AI\" (een label van een regel: \"Automatisch door regel\"). Je kunt het terugdraaien. Of je controleert de brief zelf met \"Zelf controleren\".\n"
-msgstr "You are switching on the AI autopilot. Read this first.\n\nBrievie then puts letters under persons and labels by itself. Do you also switch on \"Confirm letters automatically\"? Then Brievie also confirms letters by itself, without anyone looking first.\n\nA label that a rule suggests is then also added by Brievie itself. But only if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion.\n\nA rule set to \"Apply automatically\" always adds its label by itself.\n\nThe AI reads what is in the letter and believes it. But a letter can be wrong, or mislead you. Then the sender, the date or the task is wrong too.\n\nBrievie only confirms a letter if it found the sender, the date and every deadline in the letter itself. Does the letter name a deadline that Brievie cannot put in a task with a date? Then Brievie leaves the letter for you.\n\nStill, Brievie can miss something. Is a letter important? Then read the letter yourself.\n\nEverything Brievie does by itself is marked \"Automatically by AI\" (a label from a rule: \"Automatically by rule\"). You can undo it. Or you check the letter yourself with \"Check it yourself\".\n"
+msgid "Je zet de AI-autopilot aan. Lees dit eerst.\n\nBrievie zet brieven dan zelf onder personen en labels. Zet je ook \"Brieven zelf bevestigen\" aan? Dan bevestigt Brievie brieven ook zelf, zonder dat iemand eerst kijkt.\n\nEen label dat een regel voorstelt, zet Brievie er dan ook zelf op. Maar alleen als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel.\n\nEen regel op \"Automatisch toepassen\" zet een label altijd zelf op.\n\nDe AI leest wat er in de brief staat en gelooft dat. Maar een brief kan fout zijn, of je misleiden. Dan klopt ook de afzender, de datum of de taak niet.\n\nBrievie bevestigt een brief alleen als het de afzender, de datum en elke termijn in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n\nEen brief die Brievie zelf bevestigt, krijgt ook de bewaartermijn van de werkruimte.\n\nToch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n\nAlles wat Brievie zelf doet, krijgt het kenmerk \"Automatisch door AI\" (een label van een regel: \"Automatisch door regel\"). Je kunt het terugdraaien. Of je controleert de brief zelf met \"Zelf controleren\".\n"
+msgstr "You are switching on the AI autopilot. Read this first.\n\nBrievie then puts letters under persons and labels by itself. Do you also switch on \"Confirm letters automatically\"? Then Brievie also confirms letters by itself, without anyone looking first.\n\nA label that a rule suggests is then also added by Brievie itself. But only if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion.\n\nA rule set to \"Apply automatically\" always adds its label by itself.\n\nThe AI reads what is in the letter and believes it. But a letter can be wrong, or mislead you. Then the sender, the date or the task is wrong too.\n\nBrievie only confirms a letter if it found the sender, the date and every deadline in the letter itself. Does the letter name a deadline that Brievie cannot put in a task with a date? Then Brievie leaves the letter for you.\n\nA letter that Brievie confirms by itself also gets the workspace's retention period.\n\nStill, Brievie can miss something. Is a letter important? Then read the letter yourself.\n\nEverything Brievie does by itself is marked \"Automatically by AI\" (a label from a rule: \"Automatically by rule\"). You can undo it. Or you check the letter yourself with \"Check it yourself\".\n"
 
 #: apps/pipeline/settings_service.py
 msgid "onbekend. Zoek zelf op in welk land deze dienst staat."
@@ -3443,6 +3531,26 @@ msgstr "Open"
 #: apps/tasks/models.py
 msgid "Afgerond"
 msgstr "Done"
+
+#: apps/tasks/payment_details.py
+msgid "Deze gegevens kunnen we niet wissen."
+msgstr "We cannot clear these details."
+
+#: apps/tasks/payment_details.py
+msgid "Deze naam kunnen we niet opslaan."
+msgstr "We cannot save this name."
+
+#: apps/tasks/payment_details.py
+msgid "Dit rekeningnummer klopt niet. Kijk het na in de brief."
+msgstr "This account number is not right. Check it in the letter."
+
+#: apps/tasks/payment_details.py
+msgid "Dit betalingskenmerk klopt niet. Kijk het na in de brief."
+msgstr "This payment reference is not right. Check it in the letter."
+
+#: apps/tasks/payment_details.py apps/tasks/services.py
+msgid "Betaalgegevens horen bij een betaaltaak."
+msgstr "Payment details belong to a payment task."
 
 #: apps/tasks/services.py
 msgid "We kunnen deze taak niet vinden."

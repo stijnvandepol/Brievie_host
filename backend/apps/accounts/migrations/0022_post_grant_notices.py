@@ -6,7 +6,7 @@ from django.db import migrations, models
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("accounts", "0018_second_factor_last_failure"),
+        ("accounts", "0021_user_alert_days"),
     ]
 
     operations = [
@@ -29,6 +29,11 @@ class Migration(migrations.Migration):
                     ("second_factor_locked", "Inlogpoging zonder code"),
                     ("second_factor_required", "Tweestapsverificatie verplicht"),
                     ("second_factor_recovery_used", "Herstelcode gebruikt"),
+                    ("second_factor_set_up", "Tweestapsverificatie ingesteld"),
+                    (
+                        "admin_second_factor_set_up",
+                        "Serverbeheerder stelde tweestapsverificatie in",
+                    ),
                     ("server_admin_granted", "Serverbeheerder gemaakt"),
                     ("server_admin_revoked", "Geen serverbeheerder meer"),
                     ("emergency_access_switched_on", "Noodtoegang aangezet"),

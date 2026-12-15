@@ -11,7 +11,7 @@ from apps.workspaces.visibility_sql import grant_functions_reverse_sql, grant_fu
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("workspaces", "0010_unread_and_lingering"),
+        ("workspaces", "0011_workspace_retention_years"),
         ("people", "0007_postgrant"),
     ]
 

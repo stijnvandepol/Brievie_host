@@ -11,7 +11,7 @@ DROP_DEFAULT = "ALTER TABLE documents_documentshare ALTER COLUMN kept_as DROP DE
 
 class Migration(migrations.Migration):
     dependencies = [
-        ("documents", "0037_event_on_behalf_of"),
+        ("documents", "0040_event_on_behalf_of"),
     ]
 
     operations = [

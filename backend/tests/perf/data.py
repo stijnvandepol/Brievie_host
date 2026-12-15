@@ -392,8 +392,21 @@ def build(workspace_id: UUID, shape: Shape = DEFAULT, seed: int = SEED) -> PerfW
     """Write the plan into the workspace `workspace_id` (created here), as the system.
 
     Needs the migrated visibility schema (Task 7) and a connection outside
-    any transaction: the data is committed, then vacuumed and analysed.
+    any transaction: the data is committed, then vacuumed and analysed. Seeding the
+    world takes single statements past the app's `statement_timeout` (settings, DECISIONS
+    "Database time limits"), so this session lifts it while it builds; the measured
+    queries afterwards run under the limit a request gets.
     """
+    with connection.cursor() as c:
+        c.execute("SET statement_timeout = 0")
+    try:
+        return _build(workspace_id, shape, seed)
+    finally:
+        with connection.cursor() as c:
+            c.execute("RESET statement_timeout")
+
+
+def _build(workspace_id: UUID, shape: Shape, seed: int) -> PerfWorld:
     plan = make_plan(shape, seed)
     rng = random.Random(seed + 1)  # noqa: S311 - test data, not a secret
     users = _ids(rng, shape.members)

@@ -1,23 +1,59 @@
 #!/opt/venv/bin/python -I
-"""The image's HEALTHCHECK (spec S 3.8): the api's health over its socket, asked as Caddy.
+"""The image's HEALTHCHECK (spec S 3.8): the supervised services, and the api's health over
+its socket, asked as Caddy.
 
-Docker runs it as root with the container's capabilities. It reads this start's state (not
-`ready`: unhealthy, also while init-migrate still runs) and the api's own environment, to send the Host the api expects (as the
-nine-service file's health check derives it), then takes Caddy's uid, gid and group `web`
-and asks GET /api/v1/health through /run/brievie/api/api.sock. Prints nothing of a setting.
+Docker runs it as root with the container's capabilities. It reads this start's state and:
+
+- `ready`: every supervised service (PostgreSQL, Caddy, worker, keeper, intake) must be up
+  and not just restarted (`s6-svstat`, nothing secret); Caddy completes a TLS handshake on
+  its own port inside the container (it has no admin endpoint); the worker has touched its
+  heartbeat file (`apps.common.heartbeat`) within five minutes, once it has been up that long;
+  then the api answers
+  GET /api/v1/health through /run/brievie/api/api.sock, asked with the Host the api expects
+  (taken from the api's own environment) as Caddy's uid, gid and group `web`.
+- a refusal or a failure (`refused:`, `failed:`): unhealthy, always.
+- a start that is still going (no state yet, or an outcome while the check, the back-up and
+  the migrations run): "starting" (exit 1, which Docker does not count during the start
+  period) for the first minutes, then healthy while the work is alive, so that an
+  orchestrator that acts on "unhealthy" does not kill a long update. It stays unhealthy when
+  nothing is working on it any more (a failed migration leaves the outcome behind) and after
+  six hours.
+
+Prints nothing of a setting.
 """
 
 import http.client
 import os
+import re
 import socket
+import ssl
+import subprocess
 import sys
+import time
+from collections.abc import Callable
+from pathlib import Path
 
 sys.path.insert(0, "/app")
 
-from apps.common import ids  # noqa: E402
+from apps.common import heartbeat, ids  # noqa: E402
 from apps.installer import entry  # noqa: E402
 
 SOCKET = "/run/brievie/api/api.sock"
+SCANDIR = "/run/service"
+SVSTAT = "/command/s6-svstat"
+# The supervised services whose death the api's answer cannot show (the api itself is asked).
+SERVICES = ("postgres", "caddy", "worker", "keeper", "intake")
+# A service up for less than this keeps restarting (s6 restarts at most once a second).
+MIN_UP_SECONDS = 5
+# "starting" for this long (the image's --start-period is 10 minutes), healthy while the
+# update works until the limit.
+START_PERIOD_SECONDS = 540.0
+WORK_LIMIT_SECONDS = 6 * 3600.0
+# The worker touches its heartbeat every 30 s (a thread, so a long OCR job does not hide it).
+HEARTBEAT_MAX_AGE_SECONDS = 300.0
+# Caddy's https port inside this container (the admin endpoint is off).
+CADDY_TLS_PORT = int(entry.FIXED_VALUES["caddy"]["BRIEVIE_CADDY_HTTPS"])
+_UP = re.compile(r"up \(pid \d+(?: pgid \d+)?\) (\d+) seconds")
 
 
 class _Unix(http.client.HTTPConnection):
@@ -33,15 +69,167 @@ def host(environment: dict[str, str]) -> str:
     return "localhost" if first in ("", "*") else first
 
 
+def service_problem(name: str, text: str) -> str:
+    """"" when `s6-svstat`'s line says the service runs, otherwise what is wrong."""
+    found = _UP.match(text)
+    if found is None:
+        return f"{name} is down"
+    if int(found[1]) < MIN_UP_SECONDS:
+        return f"{name} keeps restarting"
+    return ""
+
+
+def svstat(name: str) -> str | None:
+    """`s6-svstat`'s line for the service, or None when it cannot be asked (no binary)."""
+    try:
+        done = subprocess.run(
+            [SVSTAT, f"{SCANDIR}/{name}"],
+            capture_output=True,
+            text=True,
+            timeout=3,
+            check=False,
+        )
+    except (OSError, subprocess.TimeoutExpired):
+        return None
+    return done.stdout.strip()
+
+
+def services_problem(ask: Callable[[str], str | None] = svstat) -> str:
+    """The first supervised service that is down or keeps restarting, or "". A service that
+    cannot be asked (None: no `s6-svstat`) is not judged, so the check never fails on itself."""
+    for name in SERVICES:
+        text = ask(name)
+        if text is None:
+            return ""
+        problem = service_problem(name, text)
+        if problem:
+            return problem
+    return ""
+
+
+def tls_answers(name: str, port: int, timeout: float = 3.0) -> bool:
+    """Caddy completes a TLS handshake on the loopback port (any certificate: it is Caddy's
+    own private CA, and nothing is sent)."""
+    context = ssl.create_default_context()
+    context.check_hostname = False
+    context.verify_mode = ssl.CERT_NONE
+    try:
+        with (
+            socket.create_connection(("127.0.0.1", port), timeout=timeout) as raw,
+            context.wrap_socket(raw, server_hostname=name) as tls,
+        ):
+            return tls.version() is not None
+    except (OSError, ValueError):
+        return False
+
+
+def heartbeat_age(path: Path = heartbeat.HEARTBEAT_FILE, now: float | None = None) -> float | None:
+    """Seconds since the worker touched its heartbeat, or None when there is no file."""
+    try:
+        modified = path.stat().st_mtime
+    except OSError:
+        return None
+    return max(0.0, (time.time() if now is None else now) - modified)
+
+
+def heartbeat_problem(worker_text: str, age: float | None) -> str:
+    """"" while the worker is younger than the limit (it has had no time to beat, or just
+    restarted) or its heartbeat is fresh; a worker that is down is `services_problem`'s."""
+    found = _UP.match(worker_text)
+    if found is None or int(found[1]) < HEARTBEAT_MAX_AGE_SECONDS:
+        return ""
+    if age is None:
+        return "the worker has written no heartbeat"
+    if age > HEARTBEAT_MAX_AGE_SECONDS:
+        return f"the worker's heartbeat is {int(age // 60)} minutes old"
+    return ""
+
+
+def processes(proc: str = "/proc") -> list[tuple[int, str]]:
+    found: list[tuple[int, str]] = []
+    try:
+        names = os.listdir(proc)
+    except OSError:
+        return found
+    for name in names:
+        if not name.isdigit():
+            continue
+        try:
+            with open(f"{proc}/{name}/cmdline", "rb") as handle:
+                raw = handle.read(4096)
+        except OSError:
+            continue
+        found.append((int(name), raw.replace(b"\0", b" ").decode("ascii", "replace").strip()))
+    return found
+
+
+def work_alive(listing: list[tuple[int, str]]) -> bool:
+    """Something works on the start: `entry` still holds pid 1 (the check, the back-up, the
+    owners), or a phase of `prepare_server` runs (the migrations of init-migrate)."""
+    for pid, line in listing:
+        if pid == 1 and "deploy/brievie/entry" in line:
+            return True
+        if "prepare_server" in line and "--phase" in line:
+            return True
+    return False
+
+
+def container_age(stat_line: str, uptime: float, ticks: int) -> float:
+    """Seconds since pid 1 started, from /proc/1/stat (field 22) and /proc/uptime; 0 when
+    it cannot be read."""
+    try:
+        fields = stat_line.rsplit(") ", 1)[1].split()
+        return max(0.0, uptime - int(fields[19]) / ticks)
+    except (IndexError, ValueError, ZeroDivisionError):
+        return 0.0
+
+
+def progress_verdict(state: str, alive: bool, age: float) -> tuple[int, str]:
+    """The exit code and the line for a state that is not `ready`."""
+    going = state == "" or state.startswith(entry.OUTCOME)
+    if not going:
+        return 1, f"brievie: {state}"
+    if not alive:
+        return 1, f"brievie: {state or 'starting'}, and nothing works on it"
+    if age < START_PERIOD_SECONDS or age > WORK_LIMIT_SECONDS:
+        return 1, "starting"
+    return 0, "brievie: starting (an update is running)"
+
+
+def read_age() -> float:
+    try:
+        with open("/proc/1/stat", encoding="ascii") as handle:
+            stat_line = handle.read()
+        with open("/proc/uptime", encoding="ascii") as handle:
+            uptime = float(handle.read().split()[0])
+    except (OSError, ValueError, IndexError):
+        return 0.0
+    return container_age(stat_line, uptime, os.sysconf("SC_CLK_TCK"))
+
+
 def main() -> int:
     state = entry.read_state()
     if state != entry.READY:
-        print(f"brievie: {state or 'starting'}")
+        code, line = progress_verdict(state, work_alive(processes()), read_age())
+        print(line)
+        return code
+    problem = services_problem()
+    if problem:
+        print(f"brievie: {problem}")
         return 1
     try:
         environment = entry.read_environment("api")
     except entry.EnvironmentListError:
         return 1
+    if not tls_answers(host(environment), CADDY_TLS_PORT):
+        print("brievie: caddy does not answer on its https port")
+        return 1
+    worker = svstat("worker")
+    if worker is not None:
+        problem = heartbeat_problem(worker, heartbeat_age())
+        if problem:
+            print(f"brievie: {problem}")
+            return 1
     os.setgroups([ids.CADDY, ids.WEB_GID])
     os.setgid(ids.CADDY)
     os.setuid(ids.CADDY)
@@ -57,4 +245,5 @@ def main() -> int:
     return 0 if status == 200 else 1
 
 
-sys.exit(main())
+if __name__ == "__main__":
+    sys.exit(main())
