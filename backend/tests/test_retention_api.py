@@ -178,6 +178,29 @@ def test_an_admin_sets_and_clears_a_labels_years_and_it_is_audited(ws_a: Workspa
     ]
 
 
+def test_a_device_cannot_set_or_clear_a_labels_years(ws_a: Workspace) -> None:
+    """Security review of 0.9.0, K5: as the workspace's default, a label's years are the
+    web's; the rest of a label stays open to the app."""
+    label = _label(ws_a, years=10)
+    _, token = paired(admin_of(ws_a))
+    device = Client(headers=bearer(token))
+    for body in (
+        {"name": "Erfgoed", "retention_years": 1},
+        {"name": "Erfgoed", "clear_retention_years": True},
+    ):
+        r = device.put(label_url(ws_a, label), body, content_type=JSON)
+        assert (r.status_code, r.json()["code"]) == (401, "web_session_required"), body
+    made = device.post(label_url(ws_a), {"name": "Kort", "retention_years": 1}, content_type=JSON)
+    assert (made.status_code, made.json()["code"]) == (401, "web_session_required")
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert Label.objects.get(id=label.id).retention_years == 10
+        assert not Label.objects.filter(workspace=ws_a, name="Kort").exists()
+    assert workspace_rows(ws_a, "label_retention_changed") == []
+    renamed = device.put(label_url(ws_a, label), {"name": "Huis"}, content_type=JSON)
+    assert renamed.status_code == 200
+    assert renamed.json()["retention_years"] == 10
+
+
 def test_a_member_cannot_give_a_label_years(ws_a: Workspace) -> None:
     label = _label(ws_a)
 
@@ -378,6 +401,18 @@ def test_the_button_counts_and_queues_one_job(ws_a: Workspace) -> None:
     assert _jobs(ws_a) == 1
     # The request itself changed nothing: that is the job's work.
     assert client.get(_backfill_url(ws_a)).json() == {"count": 3}
+
+
+def test_the_count_leaves_out_a_date_a_person_set_or_cleared(ws_a: Workspace) -> None:
+    """Security review of 0.9.0, K11: the run never changes a date set by hand, so the
+    count does not count it either."""
+    _letter(ws_a)
+    _letter(ws_a, retain_until=date(2027, 1, 1), retain_until_source="manual")
+    _letter(ws_a, retain_until=None, retain_until_source="manual")
+    client = as_user(admin_of(ws_a))
+
+    assert client.get(_backfill_url(ws_a)).json() == {"count": 1}
+    assert retention_backfill.run(ws_a.id) == 1
 
 
 def test_the_count_is_what_the_admin_sees_not_the_hidden_letters() -> None:

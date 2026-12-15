@@ -31,7 +31,18 @@ from apps.workspaces.models import Membership, Workspace
 logger = logging.getLogger(__name__)
 
 BATCH = 200
-_ROW = ("id", "kind", "status", "document_type", "letter_date", "confirmed_at", "retain_until")
+# Every field `retention.wanted` reads, so the preview counts what the run changes (a date a
+# person set stays; security review of 0.9.0, K11).
+_ROW = (
+    "id",
+    "kind",
+    "status",
+    "document_type",
+    "letter_date",
+    "confirmed_at",
+    "retain_until",
+    "retain_until_source",
+)
 
 
 def _letters(documents: QuerySet[Document]) -> QuerySet[Document]:
@@ -61,7 +72,17 @@ def _would_change(documents: QuerySet[Document], workspace_id: UUID, today: date
         .values_list(*_ROW, "label_years")
         .order_by("id")
     )
-    for id_, kind, status, doc_type, letter_date, confirmed_at, retain_until, label_years in rows:
+    for (
+        id_,
+        kind,
+        status,
+        doc_type,
+        letter_date,
+        confirmed_at,
+        retain_until,
+        source,
+        label_years,
+    ) in rows:
         probe = Document(
             id=id_,
             kind=kind,
@@ -70,6 +91,7 @@ def _would_change(documents: QuerySet[Document], workspace_id: UUID, today: date
             letter_date=letter_date,
             confirmed_at=confirmed_at,
             retain_until=retain_until,
+            retain_until_source=source,
         )
         if retention.wanted(
             probe, workspace_years=workspace_years, label_years=[label_years], today=today
