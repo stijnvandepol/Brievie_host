@@ -1,7 +1,7 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage: en\nPlural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: apps/access/api.py apps/audit/api.py apps/backup/api.py
+#: apps/access/api.py apps/audit/api.py apps/backup/api.py apps/workspaces/services.py
 msgid "Alleen een serverbeheerder mag dit doen."
 msgstr "Only a server admin may do this."
 
@@ -609,7 +609,7 @@ msgstr "Enter your password again first."
 msgid "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf %(when)s, na opnieuw inloggen met je code."
 msgstr "Your two-step verification is less than a day old. You can do this from %(when)s, after signing in again with your code."
 
-#: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/devices/services.py
+#: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/devices/services.py apps/workspaces/services.py
 msgid "Log opnieuw in met je code om dit te doen."
 msgstr "Sign in again with your code to do this."
 
@@ -629,7 +629,7 @@ msgstr "Brievie is already set up."
 msgid "De installatiecode klopt niet. Je vindt hem in het log van de server."
 msgstr "The setup code is not correct. You can find it in the server log."
 
-#: apps/accounts/services.py apps/workspaces/management/commands/create_workspace.py
+#: apps/accounts/services.py apps/workspaces/management/commands/create_workspace.py apps/workspaces/services.py
 msgid "Geef de werkruimte een naam."
 msgstr "Give the workspace a name."
 
@@ -3916,6 +3916,14 @@ msgstr "Emergency access is off."
 #, python-format
 msgid "Wie de server zelf beheert, kan technisch bij alle gegevens. Dat is %(names)s."
 msgstr "Whoever manages the server itself can technically reach all data. That is %(names)s."
+
+#: apps/workspaces/services.py
+msgid "Gebruik in de naam geen onzichtbare tekens en geen nieuwe regel."
+msgstr "Do not use invisible characters or a new line in the name."
+
+#: apps/workspaces/services.py
+msgid "Je hebt al een werkruimte met deze naam. Kies een andere naam."
+msgstr "You already have a workspace with this name. Choose another name."
 
 #: apps/workspaces/settings_service.py
 msgid "Dit kan alleen in een organisatie."

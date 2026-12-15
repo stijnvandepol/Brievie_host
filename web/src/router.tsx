@@ -17,6 +17,7 @@ import { languageRoute } from "./routes/language";
 import { loginRoute } from "./routes/login";
 import { memberDevicesRoute } from "./routes/member-devices";
 import { myPostRoute } from "./routes/my-post";
+import { newWorkspaceRoute } from "./routes/new-workspace";
 import { pairAppRoute } from "./routes/pair-app";
 import { passwordRoute } from "./routes/password";
 import { passwordResetRoute } from "./routes/password-reset";
@@ -55,6 +56,7 @@ const routeTree = rootRoute.addChildren([
   serverExternalAccessRoute,
   recoverySheetRoute,
   backupRoute,
+  newWorkspaceRoute,
   passwordRoute,
   securityRoute,
   languageRoute,

@@ -2290,6 +2290,10 @@ msgstr "Een vervanger heeft altijd een einddatum, hoogstens 90 dagen vooruit."
 msgid "Een werkruimte heeft eigen post en eigen leden, bijvoorbeeld Thuis of je bedrijf. Kies welke je wilt openen."
 msgstr "Een werkruimte heeft eigen post en eigen leden, bijvoorbeeld Thuis of je bedrijf. Kies welke je wilt openen."
 
+#: src/routes/new-workspace.tsx
+msgid "Een werkruimte heeft eigen post, eigen leden en eigen instellingen, bijvoorbeeld Thuis naast je bedrijf. Jij wordt de beheerder."
+msgstr "Een werkruimte heeft eigen post, eigen leden en eigen instellingen, bijvoorbeeld Thuis naast je bedrijf. Jij wordt de beheerder."
+
 #: src/components/payment-block.tsx
 msgid "Eerste keer dat we dit rekeningnummer zien bij deze afzender."
 msgstr "Eerste keer dat we dit rekeningnummer zien bij deze afzender."
@@ -3992,6 +3996,7 @@ msgstr "Naam kiezen"
 msgid "Naam van de map"
 msgstr "Naam van de map"
 
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 msgid "Naam, bijvoorbeeld 'Familie de Vries' of 'Bakkerij Jansen'"
 msgstr "Naam, bijvoorbeeld 'Familie de Vries' of 'Bakkerij Jansen'"
@@ -4197,6 +4202,11 @@ msgstr "Nieuwe uitleg lezen"
 #: src/components/autopilot-panel.tsx
 msgid "Nieuwe uitleg over automatisch verwerken"
 msgstr "Nieuwe uitleg over automatisch verwerken"
+
+#: src/components/page.tsx
+#: src/routes/new-workspace.tsx
+msgid "Nieuwe werkruimte"
+msgstr "Nieuwe werkruimte"
 
 #: src/routes/labels.tsx
 msgid "Noem een label niet naar een persoon of een gevoelig onderwerp."
@@ -4552,6 +4562,7 @@ msgstr "Oranje"
 
 #: src/components/rule-templates.tsx
 #: src/components/workspace-labels.ts
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 #: src/routes/visibility.tsx
 msgid "Organisatie"
@@ -5144,6 +5155,7 @@ msgstr "Test op bestaande post"
 
 #: src/components/rule-templates.tsx
 #: src/components/workspace-labels.ts
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 #: src/routes/visibility.tsx
 msgid "Thuis"
@@ -5190,6 +5202,22 @@ msgstr "Toegang die jij gaf"
 #: src/routes/post-access.tsx
 msgid "Toegang die jij kreeg"
 msgstr "Toegang die jij kreeg"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post beëindigd"
+msgstr "Toegang tot post beëindigd"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gegeven"
+msgstr "Toegang tot post gegeven"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gepauzeerd"
+msgstr "Toegang tot post gepauzeerd"
+
+#: src/components/audit-codes.ts
+msgid "Toegang tot post gewijzigd"
+msgstr "Toegang tot post gewijzigd"
 
 #: src/routes/post-access.tsx
 msgid "Toegang van {name} opnieuw bevestigen"
@@ -5647,6 +5675,7 @@ msgstr "Voor"
 msgid "Voor {others}"
 msgstr "Voor {others}"
 
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 msgid "Voor een bedrijf, praktijk of vereniging. Ieder ziet zijn eigen post en die van zijn afdeling."
 msgstr "Voor een bedrijf, praktijk of vereniging. Ieder ziet zijn eigen post en die van zijn afdeling."
@@ -5655,6 +5684,7 @@ msgstr "Voor een bedrijf, praktijk of vereniging. Ieder ziet zijn eigen post en 
 msgid "Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden."
 msgstr "Voor het herstelblad heb je tweestapsverificatie nodig. Zet het eerst aan, daarna kun je het herstelblad downloaden."
 
+#: src/routes/new-workspace.tsx
 #: src/routes/setup.tsx
 msgid "Voor jezelf en je gezin. Iedereen ziet alle post, behalve wat privé is."
 msgstr "Voor jezelf en je gezin. Iedereen ziet alle post, behalve wat privé is."
@@ -5754,6 +5784,10 @@ msgstr "Vul je wachtwoord in voordat je tweestapsverificatie aanzet. Zo weten we
 #: src/routes/setup.tsx
 msgid "Waar gebruik je Brievie voor?"
 msgstr "Waar gebruik je Brievie voor?"
+
+#: src/routes/new-workspace.tsx
+msgid "Waar gebruik je deze werkruimte voor?"
+msgstr "Waar gebruik je deze werkruimte voor?"
 
 #: src/components/page.tsx
 #: src/routes/sessions.tsx
@@ -5960,6 +5994,10 @@ msgstr "Werkruimte gemaakt"
 msgid "Werkruimte kiezen"
 msgstr "Werkruimte kiezen"
 
+#: src/routes/new-workspace.tsx
+msgid "Werkruimte maken"
+msgstr "Werkruimte maken"
+
 #: src/components/person-actions.tsx
 msgid "Werkruimte verlaten"
 msgstr "Werkruimte verlaten"
@@ -6084,6 +6122,7 @@ msgid "Wil je post scheiden binnen je huishouden? Maak groepen."
 msgstr "Wil je post scheiden binnen je huishouden? Maak groepen."
 
 #: src/routes/departments.tsx
+#: src/routes/new-workspace.tsx
 msgid "Wil je post scheiden binnen je organisatie? Maak afdelingen."
 msgstr "Wil je post scheiden binnen je organisatie? Maak afdelingen."
 
