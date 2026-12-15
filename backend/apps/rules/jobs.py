@@ -180,11 +180,17 @@ def apply_rule_to_documents(
 
 
 def defer_rule_on_documents(
-    workspace_id: UUID, rule_id: UUID, *, user_id: UUID, document_ids: list[UUID]
+    workspace_id: UUID,
+    rule_id: UUID,
+    *,
+    user_id: UUID,
+    document_ids: list[UUID],
+    at: datetime | None = None,
 ) -> None:
     """Queue applying the rule to the chosen letters, inside the caller's transaction, as
-    the member `user_id` who chose them. No queueing lock: two choices are two asks."""
-    apply_rule_to_documents.defer(
+    the member `user_id` who chose them. No queueing lock: two choices are two asks. `at`
+    starts it later (the throttle)."""
+    apply_rule_to_documents.configure(schedule_at=at).defer(
         workspace_id=str(workspace_id),
         rule_id=str(rule_id),
         user_id=str(user_id),
@@ -213,6 +219,17 @@ def apply_rule_to_chosen_batch(
         spec = _active_spec(workspace_id, rule_id)
         if spec is None:
             return
+        if throttled(workspace_id, spec):
+            # A throttle, not a cap: the same batch tries again later (spec S 5.5).
+            defer_rule_on_documents(
+                workspace_id,
+                rule_id,
+                user_id=user_id,
+                document_ids=document_ids,
+                at=timezone.now() + deliveries.THROTTLE_WAIT,
+            )
+            logger.info("Rule run waits: an integration it sends to has a full queue")
+            return
         locked = (
             Document.objects.filter(
                 LIVE, workspace_id=workspace_id, id__in=batch, kind=Document.Kind.LETTER
@@ -226,6 +243,7 @@ def apply_rule_to_chosen_batch(
                 document,
                 evaluate(facts_for(document), [spec]),
                 trigger=RuleRun.Trigger.MANUAL,
+                started_by=user_id,
             )
         if rest:
             defer_rule_on_documents(workspace_id, rule_id, user_id=user_id, document_ids=rest)
