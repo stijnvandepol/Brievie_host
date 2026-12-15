@@ -1,7 +1,7 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage: en\nPlural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: apps/access/api.py apps/audit/api.py apps/backup/api.py apps/workspaces/services.py
+#: apps/access/api.py apps/accounts/api.py apps/audit/api.py apps/backup/api.py apps/workspaces/services.py
 msgid "Alleen een serverbeheerder mag dit doen."
 msgstr "Only a server admin may do this."
 

@@ -5929,6 +5929,58 @@
         "title": "SessionOut",
         "type": "object"
       },
+      "SetupChecklistOut": {
+        "description": "What is still to do after the installation: booleans, one count, no name or path.",
+        "properties": {
+          "ai_mode": {
+            "default": "off",
+            "title": "Ai Mode",
+            "type": "string"
+          },
+          "backup": {
+            "default": false,
+            "title": "Backup",
+            "type": "boolean"
+          },
+          "device_paired": {
+            "default": false,
+            "title": "Device Paired",
+            "type": "boolean"
+          },
+          "first_letter": {
+            "default": false,
+            "title": "First Letter",
+            "type": "boolean"
+          },
+          "people": {
+            "default": 0,
+            "title": "People",
+            "type": "integer"
+          },
+          "recovery_sheet": {
+            "default": false,
+            "title": "Recovery Sheet",
+            "type": "boolean"
+          },
+          "scan_folder_mounted": {
+            "default": false,
+            "title": "Scan Folder Mounted",
+            "type": "boolean"
+          },
+          "scan_folder_on": {
+            "default": false,
+            "title": "Scan Folder On",
+            "type": "boolean"
+          },
+          "sso_enabled": {
+            "default": false,
+            "title": "Sso Enabled",
+            "type": "boolean"
+          }
+        },
+        "title": "SetupChecklistOut",
+        "type": "object"
+      },
       "SetupIn": {
         "properties": {
           "email": {
@@ -10506,6 +10558,54 @@
         "summary": "Create Recovery Sheet",
         "tags": [
           "backup"
+        ]
+      }
+    },
+    "/api/v1/server/setup-checklist": {
+      "get": {
+        "description": "Web session only: a bearer token answers 401 not_authenticated. Server admins only (403 forbidden). What is still to do after the installation, derived from the server's state: booleans, one count and the AI mode, never a name, address or path. The workspace lines are read in the caller's first workspace. Cache-Control: no-store.",
+        "operationId": "getSetupChecklist",
+        "parameters": [],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/SetupChecklistOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Setup Checklist",
+        "tags": [
+          "accounts"
         ]
       }
     },
