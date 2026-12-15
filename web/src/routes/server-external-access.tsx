@@ -64,6 +64,8 @@ function checkText(code: string, value: string): string {
       return t`Er kwamen verzoeken voor de publieke naam binnen van een adres dat niet in BRIEVIE_TRUSTED_PROXIES staat. Brievie behandelde ze als publiek (alleen de app) en telde het directe adres. Is dat je reverse proxy? Zet zijn adres dan in BRIEVIE_TRUSTED_PROXIES.`;
     case "unknown_proxy":
       return t`Er kwamen verzoeken binnen die door een proxy zijn doorgestuurd, van een adres dat niet in BRIEVIE_TRUSTED_PROXIES staat. Brievie behandelde ze als publiek (alleen de app). Is dat je eigen reverse proxy? Zet zijn adres dan in BRIEVIE_TRUSTED_PROXIES.`;
+    case "docker_gateway_only":
+      return t`Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd.`;
     case "parser_unavailable":
       return t`Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets.`;
     case "parser_unfiltered":

@@ -13,7 +13,15 @@ from django.utils.translation import gettext as _
 from apps.common.errors import ApiError
 from apps.common.privacy import holds_bsn, mask_bsns
 from apps.documents.models import Document
-from apps.rules.engine import ACTIONS, MAKE_PRIVATE, OPERATORS, Action, Condition, RuleSpec
+from apps.rules.engine import (
+    ACTIONS,
+    MAKE_PRIVATE,
+    OPERATORS,
+    SEND_TO,
+    Action,
+    Condition,
+    RuleSpec,
+)
 from apps.rules.models import Rule
 
 logger = logging.getLogger(__name__)
@@ -25,8 +33,17 @@ ACTIONS_MIN, ACTIONS_MAX = 1, 10
 # Length of a condition value after trimming, per field.
 VALUE_LENGTH: Mapping[str, tuple[int, int]] = {"text": (2, 100), "sender": (2, 200)}
 
-# (type, label_id, person_id) as the API carries an action.
-ActionIn = tuple[str, UUID | None, UUID | None]
+# (type, label_id, person_id) as the API carries an action, or with a fourth element, the
+# integration_id of `send_to`.
+ActionIn = tuple[str, UUID | None, UUID | None] | tuple[str, UUID | None, UUID | None, UUID | None]
+
+
+def action_parts(action: ActionIn) -> tuple[str, UUID | None, UUID | None, UUID | None]:
+    """(type, label_id, person_id, integration_id) of an action in either form."""
+    if len(action) == 4:
+        return action
+    kind, label_id, person_id = action
+    return kind, label_id, person_id, None
 
 
 def validate(
@@ -39,6 +56,8 @@ def validate(
     kept_values: Collection[str] = (),
     archived_person_ids: Collection[UUID] = (),
     mode: str = Rule.Mode.PROPOSE,
+    integration_ids: Collection[UUID] = (),
+    kept_integration_ids: Collection[UUID] = (),
 ) -> None:
     """Refuse a definition that breaks a limit, with a Dutch sentence that names it.
 
@@ -46,6 +65,9 @@ def validate(
     (see rules.services), `archived_person_ids` the archived ones it may not, only to
     say so. `kept_values` are the text and sender values the rule already stores: one
     masked before a BSN was refused here may stay (it matches nothing).
+    `integration_ids` are the workspace's active integrations a `send_to` may name;
+    `kept_integration_ids` the ones the rule already names (one paused or removed since
+    may stay, so the rule can still be switched off or edited; nothing is sent to it).
     """
     if match not in MATCHES:
         raise _invalid(_("Kies of alle voorwaarden moeten kloppen of een van de voorwaarden."))
@@ -73,10 +95,14 @@ def validate(
             label_ids=label_ids,
             person_ids=person_ids,
             archived_person_ids=archived_person_ids,
+            integration_ids=set(integration_ids) | set(kept_integration_ids),
         )
         if action[0] == MAKE_PRIVATE and mode != Rule.Mode.AUTO:
             # Only an automatic rule: a proposal "make it private" does not exist.
             raise _invalid(_("Privé maken kan alleen in een regel die automatisch werkt."))
+        if action[0] == SEND_TO and mode != Rule.Mode.AUTO:
+            # A proposal to send a letter away does not exist (S 8.1).
+            raise _invalid(_("Versturen kan alleen in een regel die automatisch werkt."))
 
 
 def _validate_condition(
@@ -132,10 +158,19 @@ def _validate_action(
     label_ids: Collection[UUID],
     person_ids: Collection[UUID],
     archived_person_ids: Collection[UUID],
+    integration_ids: Collection[UUID],
 ) -> None:
-    kind, label_id, person_id = action
+    kind, label_id, person_id, integration_id = action_parts(action)
     if kind not in ACTIONS:
         raise _invalid(_("Deze actie kennen we niet."))
+    if kind == SEND_TO:
+        if label_id is not None or person_id is not None or integration_id is None:
+            raise _invalid(_("Een actie 'versturen naar' noemt alleen een koppeling."))
+        if integration_id not in integration_ids:
+            raise _invalid(_("Een actie noemt een koppeling die niet werkt of niet bestaat."))
+        return
+    if integration_id is not None:
+        raise _invalid(_("Alleen een actie 'versturen naar' noemt een koppeling."))
     if kind == MAKE_PRIVATE:
         if label_id is not None or person_id is not None:
             raise _invalid(_("Een actie 'privé maken' noemt geen label en geen persoon."))
@@ -170,11 +205,16 @@ def to_json(
         "conditions": [
             {"field": c.field, "op": c.op, "value": _stored_value(c)} for c in conditions
         ],
-        "actions": [
-            {"type": kind, "label_id": _str(label_id), "person_id": _str(person_id)}
-            for kind, label_id, person_id in actions
-        ],
+        "actions": [_action_json(action) for action in actions],
     }
+
+
+def _action_json(action: ActionIn) -> dict[str, str | None]:
+    kind, label_id, person_id, integration_id = action_parts(action)
+    stored = {"type": kind, "label_id": _str(label_id), "person_id": _str(person_id)}
+    if kind == SEND_TO:
+        stored["integration_id"] = _str(integration_id)
+    return stored
 
 
 def _stored_value(condition: Condition) -> str:
@@ -248,7 +288,7 @@ def _parse_action(item: object) -> Action | None:
     if not isinstance(item, dict):
         return None
     kind = item.get("type")
-    key = "label_id" if kind == "add_label" else "person_id"
+    key = {"add_label": "label_id", SEND_TO: "integration_id"}.get(str(kind), "person_id")
     if kind not in ACTIONS or not isinstance(kind, str):
         return None
     if kind == MAKE_PRIVATE:
@@ -287,6 +327,22 @@ def named_ids(rule: Rule) -> tuple[frozenset[UUID], frozenset[UUID]]:
             if target is not None:
                 found.add(target)
     return frozenset(labels), frozenset(persons)
+
+
+def named_integration_ids(rule: Rule) -> frozenset[UUID]:
+    """The integrations the rule's `send_to` actions name (read from the raw definition)."""
+    data: object = rule.definition
+    if not isinstance(data, dict):
+        return frozenset()
+    found: set[UUID] = set()
+    for item in _list(data.get("actions")):
+        if not isinstance(item, dict) or item.get("type") != SEND_TO:
+            continue
+        value = item.get("integration_id")
+        target = _uuid(value) if isinstance(value, str) else None
+        if target is not None:
+            found.add(target)
+    return frozenset(found)
 
 
 def phrase_values(rule: Rule) -> frozenset[str]:

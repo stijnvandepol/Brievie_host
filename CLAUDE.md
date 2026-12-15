@@ -55,7 +55,9 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   two-container file and the `./brievie` wrapper are gone (`tests/test_one_release.py`,
   `test_no_legacy_form_left`). Every secret is a file: a
   secret setting `X` also reads `X_FILE` (`apps.common.secrets`; `X` wins). The keys live in
-  one vault (volume `secrets` at `/vault`, root only) and each process gets only its own files
+  one vault (volume `secrets` at `/vault`, root only; the split between processes is uids
+  and modes inside one container, so an escape or a `run-as` bug exposes all of it, see SECURITY.md)
+  and each process gets only its own files
   in memory under `/run/brievie/keys/<process>` (the keeper no master key, the api no
   superuser or owner password, the parser, caddy and publish none); a new process needs a key
   list and an env list (`deploy/brievie/env/<process>`) or a test fails.

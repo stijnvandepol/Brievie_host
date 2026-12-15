@@ -21,7 +21,7 @@ from django.db.models import Exists, OuterRef
 from django.http import HttpRequest
 
 from apps.access import observed
-from apps.access.route import is_public_route, peer_ip
+from apps.access.route import is_docker_gateway, is_public_route, peer_ip
 from apps.accounts.models import SecondFactor, User
 from apps.common.layout import ONE
 from apps.common.net import client_ip
@@ -66,6 +66,10 @@ CHECK_LEVELS: dict[str, Level] = {
     "app_update_needed": "warning",
     "public_name_from_untrusted_source": "problem",
     "unknown_proxy": "problem",
+    # Every request reaches Brievie from Docker's own gateway address while
+    # BRIEVIE_TRUST_DOCKER_GATEWAY is off (Docker Desktop, rootless Docker, a hairpin): the
+    # visitor's own address is hidden, so a device at home counts as outside.
+    "docker_gateway_only": "warning",
     # The parser process (two-container form, spec S 5.1): it refused to run without its
     # network filter, so no post is read; or it reads without one (owner ruling O3).
     "parser_unavailable": "problem",
@@ -312,6 +316,16 @@ def _address_codes(addresses_unknown: Callable[[], bool] | None) -> list[str]:
     return ["own_addresses_unknown"] if unknown() else []
 
 
+def _only_the_gateway(peer: str, seen: Callable[[str], datetime | None]) -> bool:
+    """`docker_gateway_only`: the owner has not said to trust Docker's gateway, this request or
+    an earlier one came from it, and no request came from any other address. A server that
+    sees one other address sees the visitors' own addresses, and nothing is hidden."""
+    if settings.BRIEVIE_TRUST_DOCKER_GATEWAY:
+        return False
+    from_gateway = is_docker_gateway(peer) or seen("docker_gateway_peer") is not None
+    return from_gateway and seen("other_peer") is None
+
+
 def external_access_status(
     request: HttpRequest,
     *,
@@ -393,6 +407,10 @@ def external_access_status(
     # rewrites Host and sends none of them would not be seen (SELFHOST: trust it first).
     if seen("unknown_proxy") is not None:
         codes.append("unknown_proxy")
+    # Only Docker's gateway is ever the visitor, here and in what the server saw before: the
+    # visitor's address is hidden, so home cannot be told from outside (SELFHOST).
+    if _only_the_gateway(seen_as.peer_ip, seen):
+        codes.append("docker_gateway_only")
     if public_way and needs_app_update(app_versions()):
         codes.append("app_update_needed")
     codes.extend(_parser_codes(parser_state))

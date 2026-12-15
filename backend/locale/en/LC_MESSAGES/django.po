@@ -1,13 +1,17 @@
 msgid ""
 msgstr "Content-Type: text/plain; charset=UTF-8\nContent-Transfer-Encoding: 8bit\nLanguage: en\nPlural-Forms: nplurals=2; plural=(n != 1);\n"
 
-#: apps/access/api.py apps/audit/api.py apps/backup/api.py
+#: apps/access/api.py apps/accounts/api.py apps/audit/api.py apps/backup/api.py apps/workspaces/services.py
 msgid "Alleen een serverbeheerder mag dit doen."
 msgstr "Only a server admin may do this."
 
 #: apps/access/middleware.py
 msgid "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis of via VPN."
 msgstr "Only the Brievie app works at this address. Use the web interface at home or through a VPN."
+
+#: apps/access/middleware.py
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true in the compose file, but only if no port on this machine is forwarded from the internet."
 
 #: apps/access/middleware.py
 msgid "Alleen de app"
@@ -28,6 +32,10 @@ msgstr "There must always be at least one server admin. That is why this account
 #: apps/accounts/api.py
 msgid "Vul de code uit de app in, of een herstelcode."
 msgstr "Enter the code from the app, or a recovery code."
+
+#: apps/accounts/auth.py apps/accounts/second_factor_policy.py
+msgid "Zet eerst tweestapsverificatie aan. Als serverbeheerder heb je dat nodig."
+msgstr "Switch on two-step verification first. As a server admin, you need it."
 
 #: apps/accounts/auth.py
 msgid "Je sessie is niet meer geldig voor deze pagina. Ververs de pagina en probeer het opnieuw."
@@ -57,6 +65,11 @@ msgstr "There is no account with this email address."
 #, python-format
 msgid "De tweestapsverificatie is gewist. Alle sessies van dit account zijn beëindigd; %(count)s apparaten zijn ontkoppeld."
 msgstr "Two-step verification is cleared. Every session of this account has ended; %(count)s devices are unpaired."
+
+#: apps/accounts/management/commands/clear_second_factor.py
+#, python-format
+msgid "Het wachtwoord van deze serverbeheerder werkt niet meer. Kies een nieuw wachtwoord met de opdracht reset_password --email %(email)s."
+msgstr "This server admin's password no longer works. Choose a new password with the command reset_password --email %(email)s."
 
 #: apps/accounts/management/commands/reset_password.py
 msgid "Nieuw wachtwoord: "
@@ -156,6 +169,14 @@ msgstr "Two-step verification required"
 msgid "Herstelcode gebruikt"
 msgstr "Recovery code used"
 
+#: apps/accounts/models.py
+msgid "Tweestapsverificatie ingesteld"
+msgstr "Two-step verification set up"
+
+#: apps/accounts/models.py
+msgid "Serverbeheerder stelde tweestapsverificatie in"
+msgstr "Server admin set up two-step verification"
+
 #: apps/accounts/models.py apps/audit/codes.py
 msgid "Serverbeheerder gemaakt"
 msgstr "Made server admin"
@@ -199,6 +220,26 @@ msgstr "Admins read all post"
 #: apps/accounts/models.py
 msgid "Iemand gaf zichzelf toegang"
 msgstr "Someone gave themselves access"
+
+#: apps/accounts/models.py
+msgid "Toegang tot post gekregen"
+msgstr "Access to mail received"
+
+#: apps/accounts/models.py
+msgid "Toegang tot je post gegeven"
+msgstr "Access to your mail given"
+
+#: apps/accounts/models.py
+msgid "Toegang tot post loopt af"
+msgstr "Access to mail ending"
+
+#: apps/accounts/models.py
+msgid "Toegang tot post gestopt"
+msgstr "Access to mail stopped"
+
+#: apps/accounts/models.py apps/audit/codes.py
+msgid "Toegang tot post gepauzeerd"
+msgstr "Access to mail paused"
 
 #: apps/accounts/notices.py
 #, python-format
@@ -262,6 +303,16 @@ msgstr "Switch on two-step verification before %(until)s. After that you can onl
 
 #: apps/accounts/notices.py
 #, python-format
+msgid "Op %(date)s is tweestapsverificatie voor je account ingesteld. Was jij dit niet? Laat je tweestapsverificatie dan meteen wissen, door een andere serverbeheerder of op de server, en kies een nieuw wachtwoord."
+msgstr "On %(date)s, two-step verification was set up for your account. Was this not you? Then have your two-step verification cleared straight away, by another server admin or on the server, and choose a new password."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft op %(date)s tweestapsverificatie ingesteld. Weet je niet zeker dat %(name)s dat zelf deed? Wis dan meteen de tweestapsverificatie van %(name)s en maak een herstellink, zodat %(name)s een nieuw wachtwoord kiest."
+msgstr "%(name)s set up two-step verification on %(date)s. Not sure %(name)s did this themselves? Then clear %(name)s's two-step verification straight away and make a reset link, so %(name)s chooses a new password."
+
+#: apps/accounts/notices.py
+#, python-format
 msgid "Op %(date)s is met een herstelcode op je account ingelogd. Je hebt nog %(count)s herstelcodes."
 msgstr "On %(date)s someone signed in to your account with a recovery code. You have %(count)s recovery codes left."
 
@@ -311,6 +362,31 @@ msgstr "%(name)s gave themselves access to unnamed post."
 
 #: apps/accounts/notices.py
 #, python-format
+msgid "Je kunt nu meekijken met de post van %(person)s."
+msgstr "You can now view the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s meekijken met je post."
+msgstr "%(name)s lets %(member)s view your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s stopt op %(until)s."
+msgstr "Your access to the mail of %(person)s stops on %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s is gestopt."
+msgstr "Your access to the mail of %(person)s has stopped."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Er is een back-up teruggezet. Daarom staat je toegang tot de post van %(person)s op pauze, tot %(person)s hem opnieuw bevestigt."
+msgstr "A back-up was restored. So your access to the mail of %(person)s is paused until %(person)s confirms it again."
+
+#: apps/accounts/notices.py
+#, python-format
 msgid "Je kunt als beheerder nu alle post zien die niet privé is. Dat heeft %(name)s op %(date)s ingesteld."
 msgstr "As an admin you can now see all post that is not private. %(name)s set this on %(date)s."
 
@@ -328,6 +404,11 @@ msgstr "You now also see the post for %(person)s. %(name)s set this on %(date)s.
 #, python-format
 msgid "Je ziet nu post zonder naam, om er een naam op te zetten. Dat heeft %(name)s op %(date)s ingesteld."
 msgstr "You now see unnamed post, to put a name on it. %(name)s set this on %(date)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(person)s gaf je toegang: je ziet nu ook die post."
+msgstr "%(person)s gave you access: you now also see that post."
 
 #: apps/accounts/notices.py
 msgid "Je leest als beheerder niet meer alle post."
@@ -349,6 +430,11 @@ msgstr "You no longer see unnamed post."
 
 #: apps/accounts/notices.py
 #, python-format
+msgid "Je ziet de post van %(person)s niet meer. De toegang is gestopt."
+msgstr "You no longer see the post for %(person)s. The access has stopped."
+
+#: apps/accounts/notices.py
+#, python-format
 msgid "%(name)s heeft zichzelf toegang gegeven tot de post van %(department)s."
 msgstr "%(name)s gave themselves access to the post for %(department)s."
 
@@ -356,6 +442,71 @@ msgstr "%(name)s gave themselves access to the post for %(department)s."
 #, python-format
 msgid "%(name)s heeft zichzelf toegang gegeven tot de post van %(person)s."
 msgstr "%(name)s gave themselves access to the post for %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu meekijken met de post van %(person)s, tot %(until)s."
+msgstr "You can now view the mail of %(person)s, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu helpen met de post van %(person)s."
+msgstr "You can now help with the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je kunt nu helpen met de post van %(person)s, tot %(until)s."
+msgstr "You can now help with the mail of %(person)s, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s meekijken met je post, tot %(until)s."
+msgstr "%(name)s lets %(member)s view your mail, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s helpen met je post."
+msgstr "%(name)s lets %(member)s help with your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s laat %(member)s helpen met je post, tot %(until)s."
+msgstr "%(name)s lets %(member)s help with your mail, until %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post stopt op %(until)s."
+msgstr "The access of %(member)s to your mail stops on %(until)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft je toegang tot de post van %(person)s gestopt."
+msgstr "%(name)s stopped your access to the mail of %(person)s."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Je toegang tot de post van %(person)s is gestopt: de einddatum is voorbij."
+msgstr "Your access to the mail of %(person)s has stopped: the end date has passed."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post is gestopt."
+msgstr "The access of %(member)s to your mail has stopped."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "%(name)s heeft de toegang van %(member)s tot je post gestopt."
+msgstr "%(name)s stopped the access of %(member)s to your mail."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "De toegang van %(member)s tot je post is gestopt: de einddatum is voorbij."
+msgstr "The access of %(member)s to your mail has stopped: the end date has passed."
+
+#: apps/accounts/notices.py
+#, python-format
+msgid "Er is een back-up teruggezet. Daarom staat de toegang van %(member)s tot je post op pauze. Had je die toegang gestopt nadat de back-up gemaakt was? Stop hem dan opnieuw op de pagina Wie kan mijn post zien. Anders kun je hem daar opnieuw bevestigen."
+msgstr "A back-up was restored. So the access of %(member)s to your mail is paused. Had you stopped that access after the back-up was made? Then stop it again on the page Who can see my post. Otherwise you can confirm it again there."
 
 #: apps/accounts/passwords.py
 #, python-format
@@ -453,6 +604,19 @@ msgstr "Start New phone again."
 msgid "Vul eerst je wachtwoord opnieuw in."
 msgstr "Enter your password again first."
 
+#: apps/accounts/second_factor_policy.py
+#, python-format
+msgid "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf %(when)s, na opnieuw inloggen met je code."
+msgstr "Your two-step verification is less than a day old. You can do this from %(when)s, after signing in again with your code."
+
+#: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/devices/services.py apps/workspaces/services.py
+msgid "Log opnieuw in met je code om dit te doen."
+msgstr "Sign in again with your code to do this."
+
+#: apps/accounts/services.py
+msgid "Kies hoogstens vier momenten uit de lijst."
+msgstr "Choose at most four moments from the list."
+
 #: apps/accounts/services.py
 msgid "Vul je naam in."
 msgstr "Enter your name."
@@ -465,7 +629,7 @@ msgstr "Brievie is already set up."
 msgid "De installatiecode klopt niet. Je vindt hem in het log van de server."
 msgstr "The setup code is not correct. You can find it in the server log."
 
-#: apps/accounts/services.py apps/workspaces/management/commands/create_workspace.py
+#: apps/accounts/services.py apps/workspaces/management/commands/create_workspace.py apps/workspaces/services.py
 msgid "Geef de werkruimte een naam."
 msgstr "Give the workspace a name."
 
@@ -505,10 +669,6 @@ msgstr "Unknown browser"
 #, python-format
 msgid "%(browser)s op %(system)s"
 msgstr "%(browser)s on %(system)s"
-
-#: apps/accounts/user_actions.py apps/backup/api.py apps/devices/services.py
-msgid "Log opnieuw in met je code om dit te doen."
-msgstr "Sign in again with your code to do this."
 
 #: apps/audit/api.py
 msgid "Deze gebeurtenis kennen we niet."
@@ -604,7 +764,7 @@ msgstr "Invitation accepted"
 msgid "Rol gewijzigd"
 msgstr "Role changed"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/people/models.py
 msgid "Lid verwijderd"
 msgstr "Member removed"
 
@@ -644,7 +804,7 @@ msgstr "Rule run by hand"
 msgid "Label verwijderd"
 msgstr "Label deleted"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/people/models.py
 msgid "Persoon verwijderd"
 msgstr "Person deleted"
 
@@ -709,6 +869,50 @@ msgid "Bewaren tot gewijzigd"
 msgstr "Keep until changed"
 
 #: apps/audit/codes.py
+msgid "Standaard bewaartermijn gewijzigd"
+msgstr "Default retention period changed"
+
+#: apps/audit/codes.py
+msgid "Bewaartermijn van een label gewijzigd"
+msgstr "Retention period of a label changed"
+
+#: apps/audit/codes.py
+msgid "Bewaartermijn toegepast op bestaande brieven"
+msgstr "Retention period applied to existing letters"
+
+#: apps/audit/codes.py
+msgid "Toegang tot post gegeven"
+msgstr "Access to mail given"
+
+#: apps/audit/codes.py
+msgid "Toegang tot post gewijzigd"
+msgstr "Access to mail changed"
+
+#: apps/audit/codes.py
+msgid "Toegang tot post beëindigd"
+msgstr "Access to mail ended"
+
+#: apps/audit/codes.py
+msgid "Koppeling toegevoegd"
+msgstr "Connection added"
+
+#: apps/audit/codes.py
+msgid "Koppeling gewijzigd"
+msgstr "Connection changed"
+
+#: apps/audit/codes.py
+msgid "Koppeling verwijderd"
+msgstr "Connection removed"
+
+#: apps/audit/codes.py
+msgid "Toestemming voor koppeling gegeven"
+msgstr "Consent given for a connection"
+
+#: apps/audit/codes.py
+msgid "Brief verstuurd naar een koppeling"
+msgstr "Letter sent to a connection"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
@@ -724,11 +928,11 @@ msgstr "System"
 msgid "Sessie"
 msgstr "Session"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/integrations/models.py
 msgid "Regel"
 msgstr "Rule"
 
-#: apps/audit/codes.py
+#: apps/audit/codes.py apps/documents/models.py
 msgid "Label"
 msgstr "Label"
 
@@ -747,6 +951,10 @@ msgstr "Workspace"
 #: apps/audit/codes.py
 msgid "Export"
 msgstr "Export"
+
+#: apps/audit/codes.py
+msgid "Koppeling"
+msgstr "Connection"
 
 #: apps/backup/api.py
 msgid "Het herstelblad is er alleen bij een installatie met een compose-bestand."
@@ -1728,7 +1936,7 @@ msgstr "Scan"
 msgid "Upload"
 msgstr "Upload"
 
-#: apps/documents/models.py
+#: apps/documents/models.py apps/integrations/models.py
 msgid "Mail"
 msgstr "Email"
 
@@ -1836,6 +2044,18 @@ msgstr "Normal"
 msgid "Privé"
 msgstr "Private"
 
+#: apps/documents/models.py
+msgid "Onbekend"
+msgstr "Unknown"
+
+#: apps/documents/models.py
+msgid "Met de hand"
+msgstr "By hand"
+
+#: apps/documents/models.py
+msgid "Standaard van de werkruimte"
+msgstr "The workspace's default"
+
 #: apps/documents/new_persons.py apps/documents/services.py
 msgid "We kunnen dit voorstel niet vinden."
 msgstr "We can't find this suggestion."
@@ -1845,7 +2065,7 @@ msgstr "We can't find this suggestion."
 msgid "Een document staat op naam van hoogstens %(max)d personen."
 msgstr "A document is addressed to at most %(max)d persons."
 
-#: apps/documents/organise.py apps/intake/scan_api.py apps/people/accounts.py apps/people/services.py apps/workspaces/invitations.py
+#: apps/documents/organise.py apps/intake/scan_api.py apps/people/accounts.py apps/people/post_grants.py apps/people/services.py apps/workspaces/invitations.py
 msgid "We kunnen deze persoon niet vinden."
 msgstr "We can't find this person."
 
@@ -1914,7 +2134,7 @@ msgstr "Choose who the document belongs to from the list of people."
 msgid "Kies de labels uit de lijst."
 msgstr "Choose the labels from the list."
 
-#: apps/documents/own.py apps/labels/services.py apps/people/services.py apps/tasks/assignment.py apps/tasks/services.py apps/workspaces/deps.py apps/workspaces/members.py apps/workspaces/visibility_settings.py
+#: apps/documents/own.py apps/labels/services.py apps/people/post_grants.py apps/people/services.py apps/tasks/assignment.py apps/tasks/services.py apps/workspaces/deps.py apps/workspaces/members.py apps/workspaces/visibility_settings.py
 msgid "Je mag dit niet doen in deze werkruimte."
 msgstr "You are not allowed to do this in this workspace."
 
@@ -1954,6 +2174,10 @@ msgid "Dit document kun je nu niet bevestigen."
 msgstr "You can't confirm this document right now."
 
 #: apps/documents/review.py
+msgid "Dit moet een persoon bevestigen."
+msgstr "A person needs to confirm this."
+
+#: apps/documents/review.py
 msgid "Het bedrag klopt niet. Schrijf het als 1234,56."
 msgstr "That amount is not valid. Write it as 1234.56."
 
@@ -1968,6 +2192,10 @@ msgstr "We don't know this kind of document."
 #: apps/documents/review.py
 msgid "Een briefdatum ligt tussen 1 januari 1900 en een jaar na vandaag."
 msgstr "A letter date is between 1 January 1900 and one year from today."
+
+#: apps/documents/review.py
+msgid "Deze datum past niet bij de berekening. Vul hem zelf in als de brief iets anders zegt."
+msgstr "This date does not match the calculation. Fill it in yourself if the letter says something else."
 
 #: apps/documents/review.py
 msgid "Dit soort taak kennen we niet."
@@ -2030,6 +2258,14 @@ msgid "Dit document hoeft niet opnieuw verwerkt te worden."
 msgstr "This document does not need to be processed again."
 
 #: apps/documents/services.py
+msgid "Je hebt deze brief gescand met toegang van een ander. Opnieuw controleren laat je aan de persoon zelf."
+msgstr "You scanned this letter with someone else's access. Leave checking it again to that person."
+
+#: apps/documents/services.py
+msgid "Iemand anders heeft deze brief gescand en zou hem dan weer zien. Met toegang van een ander kan dat niet: laat dit aan de persoon zelf."
+msgstr "Someone else scanned this letter and would see it again. You can't do that with someone else's access: leave this to that person."
+
+#: apps/documents/services.py
 msgid "Dit document kun je niet opnieuw controleren."
 msgstr "You can't check this document again."
 
@@ -2077,7 +2313,25 @@ msgstr "shared with them"
 msgid "noodtoegang tot %(time)s"
 msgstr "emergency access until %(time)s"
 
-#: apps/documents/visibility.py apps/people/services.py apps/workspaces/members.py
+#: apps/documents/visibility.py
+#, python-format
+msgid "%(person)s gaf toegang"
+msgstr "%(person)s gave access"
+
+#: apps/documents/visibility.py
+#, python-format
+msgid "%(person)s gaf toegang tot %(date)s"
+msgstr "%(person)s gave access until %(date)s"
+
+#: apps/documents/visibility.py apps/tasks/assignment.py
+msgid "Dit mag je niet doen met toegang van een ander."
+msgstr "You can't do this with access someone gave you."
+
+#: apps/documents/visibility.py
+msgid "Deze brief wordt privé. Met toegang van een ander kun je hem niet nakijken: laat dit aan de persoon zelf."
+msgstr "This letter becomes private. With access someone gave you, you cannot review it: leave this to the person."
+
+#: apps/documents/visibility.py apps/people/post_grants.py apps/people/services.py apps/workspaces/members.py
 msgid "We kunnen dit lid niet vinden."
 msgstr "We can't find this member."
 
@@ -2101,6 +2355,10 @@ msgstr "Give a reason of %(min)d to %(max)d characters."
 #: apps/documents/visibility.py
 msgid "Met noodtoegang kun je deze brief alleen lezen."
 msgstr "With emergency access you can only read this letter."
+
+#: apps/documents/visibility.py
+msgid "Je mag deze brief alleen bekijken."
+msgstr "You can only view this letter."
 
 #: apps/installer/entry.py
 msgid "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt de server op het adres en de poort van de koppeling; koppel hem opnieuw als hij Brievie niet meer vindt."
@@ -2276,6 +2534,10 @@ msgstr "The database stays read-only. Put the version in the compose file back t
 #: apps/installer/prepare.py
 msgid "Zet BRIEVIE_HOSTNAME op de naam of het IP-adres waarmee je iPhone deze server bereikt, bijvoorbeeld mijnnas.local. Er is niets veranderd."
 msgstr "Set BRIEVIE_HOSTNAME to the name or IP address your iPhone uses to reach this server, for example mynas.local. Nothing has changed."
+
+#: apps/installer/prepare.py
+msgid "Het herstel van een back-up is niet afgemaakt. Start Brievie nog niet: typ hetzelfde herstelcommando opnieuw, met dezelfde back-up, en wacht tot het herstel gelukt is. Er is niets veranderd."
+msgstr "A restore of a back-up did not finish. Do not start Brievie yet: type the same restore command again, with the same back-up, and wait until the restore has succeeded. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De database gebruikt een taalinstelling die deze versie van Brievie niet heeft, dus kan PostgreSQL de database niet openen. Zet het vorige compose-bestand terug en meld dit bij Brievie. Er is niets veranderd."
@@ -2564,6 +2826,125 @@ msgstr "This letter has no original file."
 msgid "Het originele bestand van deze brief is niet te lezen."
 msgstr "The original file of this letter cannot be read."
 
+#: apps/integrations/models.py
+msgid "Paperless"
+msgstr "Paperless"
+
+#: apps/integrations/models.py
+msgid "Webhook"
+msgstr "Webhook"
+
+#: apps/integrations/models.py
+msgid "Werkt"
+msgstr "Working"
+
+#: apps/integrations/models.py
+msgid "Gestopt"
+msgstr "Stopped"
+
+#: apps/integrations/models.py
+msgid "Werkt niet"
+msgstr "Not working"
+
+#: apps/integrations/models.py apps/workspaces/models.py
+msgid "Lid"
+msgstr "Member"
+
+#: apps/integrations/models.py
+msgid "Regel met de hand"
+msgstr "Rule run by hand"
+
+#: apps/integrations/models.py
+msgid "Wacht"
+msgstr "Waiting"
+
+#: apps/integrations/models.py
+msgid "Verstuurd"
+msgstr "Sent"
+
+#: apps/integrations/models.py
+msgid "Mislukt"
+msgstr "Failed"
+
+#: apps/integrations/models.py
+msgid "Opgegeven"
+msgstr "Given up"
+
+#: apps/integrations/models.py
+msgid "Overgeslagen"
+msgstr "Skipped"
+
+#: apps/integrations/sending.py apps/integrations/services.py
+msgid "We kunnen deze koppeling niet vinden."
+msgstr "We cannot find this connection."
+
+#: apps/integrations/sending.py
+msgid "Deze koppeling werkt nu niet. Vraag een beheerder om ernaar te kijken."
+msgstr "This connection is not working right now. Ask an administrator to look at it."
+
+#: apps/integrations/sending.py
+msgid "Deze brief is nog niet klaar. Stuur hem als hij verwerkt is."
+msgstr "This letter is not ready yet. Send it once it has been processed."
+
+#: apps/integrations/sending.py
+msgid "Deze brief is privé. In Paperless ziet iedereen met toegang hem."
+msgstr "This letter is private. In Paperless, everyone with access can see it."
+
+#: apps/integrations/sending.py
+msgid "Deze brief is al verstuurd of wacht al om verstuurd te worden."
+msgstr "This letter has already been sent or is already waiting to be sent."
+
+#: apps/integrations/services.py
+msgid "Lees eerst wat er naar dit adres gaat en geef akkoord."
+msgstr "First read what goes to this address and agree."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Je kunt hoogstens %(max)d koppelingen maken."
+msgstr "You can make at most %(max)d connections."
+
+#: apps/integrations/services.py
+msgid "Dit adres klopt niet. Begin met https://."
+msgstr "This address is not right. Start with https://."
+
+#: apps/integrations/services.py
+msgid "Dit adres mag Brievie niet gebruiken."
+msgstr "Brievie may not use this address."
+
+#: apps/integrations/services.py
+msgid "Geef de koppeling een naam van hoogstens 100 tekens."
+msgstr "Give the connection a name of at most 100 characters."
+
+#: apps/integrations/services.py
+msgid "Dit soort koppeling kennen we niet."
+msgstr "We do not know this kind of connection."
+
+#: apps/integrations/services.py
+msgid "Deze koppeling klopt niet."
+msgstr "This connection is not right."
+
+#: apps/integrations/services.py
+msgid "Vul de API-sleutel van Paperless in (zonder spaties)."
+msgstr "Enter the Paperless API key (without spaces)."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Brievie stuurt een bericht naar %(host)s als een regel dat zegt. Daarin staan alleen nummers en een link naar de brief, geen afzender, geen soort en geen inhoud. De link opent alleen voor wie in Brievie inlogt en de brief mag lezen."
+msgstr "Brievie sends a message to %(host)s when a rule says so. It holds only numbers and a link to the letter: no sender, no type and no content. The link opens only for someone who signs in to Brievie and may read the letter."
+
+#: apps/integrations/services.py
+#, python-format
+msgid "Brievie stuurt brieven naar %(host)s. Daar gaan heen: het bestand van de brief, de afzender, de datum, het soort brief en de labels. Op de pagina's is een BSN gewoon te lezen; Brievie kan dat op een foto niet weghalen. Wie daar mag kijken, ziet deze brieven."
+msgstr "Brievie sends letters to %(host)s. What goes there: the letter's file, the sender, the date, the type of letter and the labels. A BSN can be read on the pages; Brievie cannot remove it from a photo. Whoever may look there sees these letters."
+
+#: apps/integrations/services.py
+msgid "Alleen een webhook krijgt een geheim van Brievie."
+msgstr "Only a webhook gets a secret from Brievie."
+
+#: apps/integrations/services.py
+msgid "Deze koppeling is gestopt. Geef eerst opnieuw akkoord."
+msgstr "This connection has stopped. Agree again first."
+
 #: apps/labels/presets.py
 msgid "Belastingdienst"
 msgstr "Belastingdienst"
@@ -2605,6 +2986,10 @@ msgid "Abonnementen"
 msgstr "Subscriptions"
 
 #: apps/labels/presets.py
+msgid "Woning"
+msgstr "Property"
+
+#: apps/labels/presets.py
 msgid "Inkoop"
 msgstr "Purchases"
 
@@ -2627,6 +3012,10 @@ msgstr "KVK and government"
 #: apps/labels/presets.py
 msgid "Huisvesting"
 msgstr "Premises"
+
+#: apps/labels/presets.py
+msgid "Onroerend goed"
+msgstr "Real estate"
 
 #: apps/labels/services.py
 msgid "We kunnen dit label niet vinden."
@@ -2653,6 +3042,10 @@ msgstr "There is already a label with this name."
 msgid "Kies een afdeling."
 msgstr "Choose a department."
 
+#: apps/labels/services.py apps/workspaces/settings_service.py
+msgid "Kies een bewaartermijn van 1 tot 30 jaar."
+msgstr "Choose a retention period of 1 to 30 years."
+
 #: apps/labels/services.py
 msgid "Deze werkruimte heeft het grootste aantal labels. Verwijder er eerst een."
 msgstr "This workspace has the largest number of labels. Delete one first."
@@ -2670,9 +3063,106 @@ msgstr "Choose a status from the list."
 msgid "Deze persoon heeft geen actief account."
 msgstr "This person has no active account."
 
+#: apps/people/api.py
+msgid "Kies een einddatum of geen einddatum."
+msgstr "Choose an end date or no end date."
+
 #: apps/people/models.py
 msgid "Afdeling"
 msgstr "Department"
+
+#: apps/people/models.py
+msgid "Meekijken"
+msgstr "View"
+
+#: apps/people/models.py
+msgid "Helpen"
+msgstr "Help"
+
+#: apps/people/models.py
+msgid "De persoon zelf"
+msgstr "The person"
+
+#: apps/people/models.py
+msgid "Een beheerder"
+msgstr "An admin"
+
+#: apps/people/models.py
+msgid "Gestopt door de persoon"
+msgstr "Stopped by the person"
+
+#: apps/people/models.py
+msgid "Gestopt door wie toegang had"
+msgstr "Stopped by the one who had access"
+
+#: apps/people/models.py
+msgid "Gestopt door een beheerder"
+msgstr "Stopped by an admin"
+
+#: apps/people/models.py
+msgid "Einddatum voorbij"
+msgstr "End date passed"
+
+#: apps/people/models.py
+msgid "Persoon kreeg een eigen account"
+msgstr "The person got an account of their own"
+
+#: apps/people/models.py
+msgid "Persoon ontkoppeld"
+msgstr "Person unlinked"
+
+#: apps/people/models.py
+msgid "Back-up teruggezet"
+msgstr "Backup restored"
+
+#: apps/people/models.py
+msgid "Vervanger"
+msgstr "Substitute"
+
+#: apps/people/post_grants.py
+msgid "We kunnen deze toegang niet vinden."
+msgstr "We can't find this access."
+
+#: apps/people/post_grants.py
+msgid "Dit kan nog niet."
+msgstr "This is not possible yet."
+
+#: apps/people/post_grants.py
+msgid "Kies meekijken of helpen."
+msgstr "Choose view or help."
+
+#: apps/people/post_grants.py
+msgid "Kies een einddatum in de toekomst."
+msgstr "Choose an end date in the future."
+
+#: apps/people/post_grants.py
+msgid "Kies meekijken, helpen of vervanger."
+msgstr "Choose view, help or substitute."
+
+#: apps/people/post_grants.py
+msgid "Kies een einddatum: een vervanging stopt altijd."
+msgstr "Choose an end date: standing in for someone always stops."
+
+#: apps/people/post_grants.py
+msgid "Een vervanger kan hoogstens 90 dagen toegang krijgen."
+msgstr "A substitute can get access for 90 days at most."
+
+#: apps/people/post_grants.py
+msgid "Een vervanger helpt: kies Helpen als niveau."
+msgstr "A substitute helps: choose Help as the level."
+
+#: apps/people/post_grants.py
+msgid "Een afdeling geeft geen toegang. Wie in de afdeling zit, ziet de post al."
+msgstr "A department gives no access. Whoever is in the department sees its mail already."
+
+#: apps/people/post_grants.py
+msgid "Je kunt jezelf geen toegang geven."
+msgstr "You can't give yourself access."
+
+#: apps/people/post_grants.py
+#, python-format
+msgid "%(name)s heeft al toegang; wijzig die."
+msgstr "%(name)s already has access; change it instead."
 
 #: apps/people/services.py
 msgid "Een BSN bewaren we nooit, dus het kan niet in een naam staan. Post herkennen we aan de naam, niet aan het BSN. Laat het nummer weg."
@@ -2805,6 +3295,10 @@ msgid "Het adres van een externe AI-dienst moet met https:// beginnen."
 msgstr "The address of an external AI service must start with https://."
 
 #: apps/pipeline/api.py
+msgid "Een externe AI-dienst moet een openbaar adres hebben, geen intern IP-adres. Kies de optie voor je eigen netwerk."
+msgstr "An external AI service must have a public address, not an internal IP address. Choose the option for your own network."
+
+#: apps/pipeline/api.py
 msgid "Dit adres ligt niet op je eigen netwerk."
 msgstr "This address is not on your own network."
 
@@ -2868,8 +3362,8 @@ msgid "Verenigde Staten"
 msgstr "United States"
 
 #: apps/pipeline/settings_service.py
-msgid "Je zet de AI-autopilot aan. Lees dit eerst.\n\nBrievie zet brieven dan zelf onder personen en labels. Zet je ook \"Brieven zelf bevestigen\" aan? Dan bevestigt Brievie brieven ook zelf, zonder dat iemand eerst kijkt.\n\nEen label dat een regel voorstelt, zet Brievie er dan ook zelf op. Maar alleen als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel.\n\nEen regel op \"Automatisch toepassen\" zet een label altijd zelf op.\n\nDe AI leest wat er in de brief staat en gelooft dat. Maar een brief kan fout zijn, of je misleiden. Dan klopt ook de afzender, de datum of de taak niet.\n\nBrievie bevestigt een brief alleen als het de afzender, de datum en elke termijn in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n\nToch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n\nAlles wat Brievie zelf doet, krijgt het kenmerk \"Automatisch door AI\" (een label van een regel: \"Automatisch door regel\"). Je kunt het terugdraaien. Of je controleert de brief zelf met \"Zelf controleren\".\n"
-msgstr "You are switching on the AI autopilot. Read this first.\n\nBrievie then puts letters under persons and labels by itself. Do you also switch on \"Confirm letters automatically\"? Then Brievie also confirms letters by itself, without anyone looking first.\n\nA label that a rule suggests is then also added by Brievie itself. But only if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion.\n\nA rule set to \"Apply automatically\" always adds its label by itself.\n\nThe AI reads what is in the letter and believes it. But a letter can be wrong, or mislead you. Then the sender, the date or the task is wrong too.\n\nBrievie only confirms a letter if it found the sender, the date and every deadline in the letter itself. Does the letter name a deadline that Brievie cannot put in a task with a date? Then Brievie leaves the letter for you.\n\nStill, Brievie can miss something. Is a letter important? Then read the letter yourself.\n\nEverything Brievie does by itself is marked \"Automatically by AI\" (a label from a rule: \"Automatically by rule\"). You can undo it. Or you check the letter yourself with \"Check it yourself\".\n"
+msgid "Je zet de AI-autopilot aan. Lees dit eerst.\n\nBrievie zet brieven dan zelf onder personen en labels. Zet je ook \"Brieven zelf bevestigen\" aan? Dan bevestigt Brievie brieven ook zelf, zonder dat iemand eerst kijkt.\n\nEen label dat een regel voorstelt, zet Brievie er dan ook zelf op. Maar alleen als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel.\n\nEen regel op \"Automatisch toepassen\" zet een label altijd zelf op.\n\nDe AI leest wat er in de brief staat en gelooft dat. Maar een brief kan fout zijn, of je misleiden. Dan klopt ook de afzender, de datum of de taak niet.\n\nBrievie bevestigt een brief alleen als het de afzender, de datum en elke termijn in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n\nEen brief die Brievie zelf bevestigt, krijgt ook de bewaartermijn van de werkruimte.\n\nToch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n\nAlles wat Brievie zelf doet, krijgt het kenmerk \"Automatisch door AI\" (een label van een regel: \"Automatisch door regel\"). Je kunt het terugdraaien. Of je controleert de brief zelf met \"Zelf controleren\".\n"
+msgstr "You are switching on the AI autopilot. Read this first.\n\nBrievie then puts letters under persons and labels by itself. Do you also switch on \"Confirm letters automatically\"? Then Brievie also confirms letters by itself, without anyone looking first.\n\nA label that a rule suggests is then also added by Brievie itself. But only if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion.\n\nA rule set to \"Apply automatically\" always adds its label by itself.\n\nThe AI reads what is in the letter and believes it. But a letter can be wrong, or mislead you. Then the sender, the date or the task is wrong too.\n\nBrievie only confirms a letter if it found the sender, the date and every deadline in the letter itself. Does the letter name a deadline that Brievie cannot put in a task with a date? Then Brievie leaves the letter for you.\n\nA letter that Brievie confirms by itself also gets the workspace's retention period.\n\nStill, Brievie can miss something. Is a letter important? Then read the letter yourself.\n\nEverything Brievie does by itself is marked \"Automatically by AI\" (a label from a rule: \"Automatically by rule\"). You can undo it. Or you check the letter yourself with \"Check it yourself\".\n"
 
 #: apps/pipeline/settings_service.py
 msgid "onbekend. Zoek zelf op in welk land deze dienst staat."
@@ -2879,6 +3373,10 @@ msgstr "unknown. Look up yourself in which country this service is."
 #, python-format
 msgid "Je zet AI aan voor werkruimte %(workspace)s. Lees dit eerst.\n\nDit gaat naar de AI-dienst, bij elke brief:\n- De tekst van elke brief. Een BSN is daarin vervangen door [BSN]. Andere gegevens staan er gewoon in, ook over geld, gezondheid en andere mensen.\n- De namen van de labels in deze werkruimte.\n- De namen van de personen in deze werkruimte, ook andere schrijfwijzen van hun naam.\n\nDit gaat er nooit naartoe:\n- De foto's of scans van de pagina's.\n- Je regels en de interne nummers van brieven, labels en personen.\n\nHier gaat het naartoe:\n- Dienst: %(service)s, model %(model)s\n- Land: %(country)s\n\nLet op:\n- Wat de dienst met de tekst doet en hoe lang de dienst die bewaart, staat in de voorwaarden van de dienst zelf. Brievie heeft daar geen invloed op.\n- Jij beslist dit voor iedereen van wie post in deze werkruimte staat. Vertel het hun.\n- Brievie legt vast dat je akkoord bent, en wanneer. Elk lid van de werkruimte kan zien dat AI aan staat.\n- Je kunt AI altijd weer uitzetten. Wat al verstuurd is, haal je daarmee niet terug.\n"
 msgstr "You are switching on AI for workspace %(workspace)s. Read this first.\n\nThis goes to the AI service, with every letter:\n- The text of every letter. A BSN in it is replaced by [BSN]. Other details are simply in it, including about money, health and other people.\n- The names of the labels in this workspace.\n- The names of the persons in this workspace, including other spellings of their name.\n\nThis never goes there:\n- The photos or scans of the pages.\n- Your rules and the internal numbers of letters, labels and persons.\n\nThis is where it goes:\n- Service: %(service)s, model %(model)s\n- Country: %(country)s\n\nNote:\n- What the service does with the text and how long it keeps it is in the service's own terms. Brievie has no influence on that.\n- You decide this for everyone whose mail is in this workspace. Tell them.\n- Brievie records that you agreed, and when. Every member of the workspace can see that AI is on.\n- You can always switch AI off again. That does not take back what has already been sent.\n"
+
+#: apps/rules/api.py
+msgid "Een regel die brieven verstuurt, maak, wijzig of start je in de webinterface."
+msgstr "You make, change or run a rule that sends letters in the web interface."
 
 #: apps/rules/definition.py
 msgid "Kies of alle voorwaarden moeten kloppen of een van de voorwaarden."
@@ -2897,6 +3395,10 @@ msgstr "A rule has %(min)d to %(max)d actions."
 #: apps/rules/definition.py
 msgid "Privé maken kan alleen in een regel die automatisch werkt."
 msgstr "Make private only works in a rule that applies itself."
+
+#: apps/rules/definition.py
+msgid "Versturen kan alleen in een regel die automatisch werkt."
+msgstr "Sending is possible only in a rule that works automatically."
 
 #: apps/rules/definition.py
 msgid "Een voorwaarde gaat over iets wat we niet kennen."
@@ -2934,6 +3436,18 @@ msgstr "A condition names a person we can't find."
 #: apps/rules/definition.py
 msgid "Deze actie kennen we niet."
 msgstr "We don't know this action."
+
+#: apps/rules/definition.py
+msgid "Een actie 'versturen naar' noemt alleen een koppeling."
+msgstr "A 'send to' action names only a connection."
+
+#: apps/rules/definition.py
+msgid "Een actie noemt een koppeling die niet werkt of niet bestaat."
+msgstr "An action names a connection that does not work or does not exist."
+
+#: apps/rules/definition.py
+msgid "Alleen een actie 'versturen naar' noemt een koppeling."
+msgstr "Only a 'send to' action names a connection."
 
 #: apps/rules/definition.py
 msgid "Een actie 'privé maken' noemt geen label en geen persoon."
@@ -2992,6 +3506,15 @@ msgstr "We can't read this rule."
 #: apps/rules/services.py
 msgid "Deze regel staat uit. Zet hem eerst aan."
 msgstr "This rule is switched off. Switch it on first."
+
+#: apps/rules/services.py
+msgid "Kies minstens één brief."
+msgstr "Choose at least one letter."
+
+#: apps/rules/services.py
+#, python-format
+msgid "Je kunt een regel op hoogstens %(max)d brieven tegelijk toepassen."
+msgstr "You can apply a rule to at most %(max)d letters at once."
 
 #: apps/rules/templates.py
 msgid "Typ de naam van de afzender, zoals die op de brief staat."
@@ -3193,6 +3716,26 @@ msgstr "Open"
 msgid "Afgerond"
 msgstr "Done"
 
+#: apps/tasks/payment_details.py
+msgid "Deze gegevens kunnen we niet wissen."
+msgstr "We cannot clear these details."
+
+#: apps/tasks/payment_details.py
+msgid "Deze naam kunnen we niet opslaan."
+msgstr "We cannot save this name."
+
+#: apps/tasks/payment_details.py
+msgid "Dit rekeningnummer klopt niet. Kijk het na in de brief."
+msgstr "This account number is not right. Check it in the letter."
+
+#: apps/tasks/payment_details.py
+msgid "Dit betalingskenmerk klopt niet. Kijk het na in de brief."
+msgstr "This payment reference is not right. Check it in the letter."
+
+#: apps/tasks/payment_details.py apps/tasks/services.py
+msgid "Betaalgegevens horen bij een betaaltaak."
+msgstr "Payment details belong to a payment task."
+
 #: apps/tasks/services.py
 msgid "We kunnen deze taak niet vinden."
 msgstr "We can't find this task."
@@ -3384,10 +3927,6 @@ msgid "Beheerder"
 msgstr "Admin"
 
 #: apps/workspaces/models.py
-msgid "Lid"
-msgstr "Member"
-
-#: apps/workspaces/models.py
 msgid "Alleen lezen"
 msgstr "Read only"
 
@@ -3417,6 +3956,11 @@ msgstr "post for %(department)s"
 #, python-format
 msgid "post van %(person)s"
 msgstr "post for %(person)s"
+
+#: apps/workspaces/policy_text.py
+#, python-format
+msgid "post van %(person)s (met toegang)"
+msgstr "post for %(person)s (with access)"
 
 #: apps/workspaces/policy_text.py
 #, python-format
@@ -3499,6 +4043,11 @@ msgid "%(member)s beheert de post van %(persons)s."
 msgstr "%(member)s manages the mail of %(persons)s."
 
 #: apps/workspaces/policy_text.py
+#, python-format
+msgid "Je gaf toegang tot je post aan %(names)s."
+msgstr "You gave %(names)s access to your mail."
+
+#: apps/workspaces/policy_text.py
 msgid "Iedereen in Brievie ziet alle post, behalve privé-post."
 msgstr "Everyone in Brievie sees all post, except private post."
 
@@ -3547,6 +4096,14 @@ msgstr "Emergency access is off."
 #, python-format
 msgid "Wie de server zelf beheert, kan technisch bij alle gegevens. Dat is %(names)s."
 msgstr "Whoever manages the server itself can technically reach all data. That is %(names)s."
+
+#: apps/workspaces/services.py
+msgid "Gebruik in de naam geen onzichtbare tekens en geen nieuwe regel."
+msgstr "Do not use invisible characters or a new line in the name."
+
+#: apps/workspaces/services.py
+msgid "Je hebt al een werkruimte met deze naam. Kies een andere naam."
+msgstr "You already have a workspace with this name. Choose another name."
 
 #: apps/workspaces/settings_service.py
 msgid "Dit kan alleen in een organisatie."

@@ -14,6 +14,8 @@ INTAKE = 10004
 CADDY = 10005
 PARSER = 10006
 INIT = 10007
+# Calls out for an integration (export-integration spec S 5.1): queues `outbound` and `mail`.
+COURIER = 10008
 
 DATA_GID = 10010  # the documents tree
 WEB_GID = 10011  # may open the api's socket: only Caddy
@@ -51,6 +53,8 @@ PROCESSES: dict[str, Process] = {
     "caddy": Process(CADDY, CADDY, (WEB_GID,)),
     "parser": Process(PARSER, PARSER, ()),
     "init": Process(INIT, INIT, (DB_GID,)),
+    # Opens pages to send (`data`), every mail through the parser (`parse`); no scan group.
+    "courier": Process(COURIER, COURIER, (DATA_GID, PARSE_GID, DB_GID)),
     "publish": Process(CADDY, CADDY, (AUTHORITY_GID,)),
     # In no group, not even `db`: the socket gets its group from its directory (S 5.3).
     "postgres": Process(POSTGRES, POSTGRES, ()),

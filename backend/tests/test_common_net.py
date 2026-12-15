@@ -278,6 +278,7 @@ def over_unix_socket(route: str = "private") -> tuple[HttpRequest, socket.socket
         REMOTE_ADDR="",
         HTTP_X_BRIEVIE_ROUTE=route,
         HTTP_X_BRIEVIE_CLIENT_IP="203.0.113.9",
+        HTTP_X_BRIEVIE_PEER_IP="192.168.1.30",
         HTTP_X_BRIEVIE_VIA="home",
     )
     request.META["gunicorn.socket"] = server

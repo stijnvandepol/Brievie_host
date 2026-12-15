@@ -14,7 +14,10 @@ A category is a kind of post a member sees:
   member manages, or as sorter a person without an account nobody manages);
 - `department:<id>`: the letters on a department's name (a member while departments
   are on, or as sorter a department nobody reads through);
-- `unassigned`: the letters on nobody's name (sorters only).
+- `unassigned`: the letters on nobody's name (sorters only);
+- `grant:<id>`: the letters on a person's name that the person gave the member sight of
+  ("toegang tot je post", spec 2026-12-09 S 4.1), while the member does not see them
+  otherwise. A grant never makes the person "covered": giving sight takes nobody's away.
 
 `all` and `all_as_admin` each hold every other category: a member who sees all post
 gains nothing by a new category, and loses only the whole when it goes.
@@ -31,6 +34,7 @@ ALL_AS_ADMIN: Final = "all_as_admin"
 UNASSIGNED: Final = "unassigned"
 PERSON: Final = "person"
 DEPARTMENT: Final = "department"
+GRANT: Final = "grant"
 # The categories that hold every letter that is not private.
 EVERYTHING: Final = frozenset({ALL, ALL_AS_ADMIN})
 # What a sorter gains when post nobody reads falls to them: never a confirmation for
@@ -58,6 +62,9 @@ class MemberFacts:
     # Of `person_ids`, the persons the member manages (for wording only: their post is the
     # member's like their own).
     managed_ids: frozenset[UUID] = frozenset()
+    # The persons who gave the member an active grant (spec 2026-12-09 S 4.1, arm 2):
+    # their post is the member's to read, not to cover (never in `covered_ids`).
+    granted_ids: frozenset[UUID] = frozenset()
 
 
 @dataclass(frozen=True)
@@ -110,9 +117,11 @@ def _sees_all(snapshot: PolicySnapshot, member: MemberFacts) -> bool:
 
 
 def _my_post_ids(snapshot: PolicySnapshot, member: MemberFacts) -> frozenset[UUID]:
+    """`brievie_my_post_ids`: own and managed persons, departments while on, and the
+    persons who gave the member an active grant."""
     if snapshot.switches.departments_enabled:
-        return member.person_ids | member.department_ids
-    return member.person_ids
+        return member.person_ids | member.department_ids | member.granted_ids
+    return member.person_ids | member.granted_ids
 
 
 def expected_sight(snapshot: PolicySnapshot, letter: LetterFacts) -> frozenset[UUID]:
@@ -143,10 +152,14 @@ def department_category(department_id: UUID) -> str:
     return f"{DEPARTMENT}:{department_id}"
 
 
+def grant_category(person_id: UUID) -> str:
+    return f"{GRANT}:{person_id}"
+
+
 def split_category(category: str) -> tuple[str, UUID | None]:
-    """("person", id), ("department", id), or (the category, None)."""
+    """("person", id), ("department", id), ("grant", id), or (the category, None)."""
     kind, _sep, rest = category.partition(":")
-    if kind in (PERSON, DEPARTMENT) and rest:
+    if kind in (PERSON, DEPARTMENT, GRANT) and rest:
         return kind, UUID(rest)
     return category, None
 
@@ -168,10 +181,14 @@ def sight_categories(snapshot: PolicySnapshot, member: MemberFacts) -> frozenset
         categories |= {
             department_category(d) for d in snapshot.department_names if d not in covered
         }
+    # A grant adds a person's post only where the member does not see it already.
+    categories |= {
+        grant_category(p) for p in member.granted_ids if person_category(p) not in categories
+    }
     return frozenset(categories)
 
 
-_ORDER: Final = {ALL: 0, ALL_AS_ADMIN: 1, UNASSIGNED: 2, DEPARTMENT: 3, PERSON: 4}
+_ORDER: Final = {ALL: 0, ALL_AS_ADMIN: 1, UNASSIGNED: 2, DEPARTMENT: 3, PERSON: 4, GRANT: 5}
 
 
 def ordered(categories: Iterable[str]) -> tuple[str, ...]:
@@ -200,6 +217,26 @@ def _compare(before: frozenset[str], after: frozenset[str]) -> tuple[set[str], s
     return set(after - before), set(before - after)
 
 
+def _same_post(gains: set[str], loses: set[str]) -> None:
+    """A person's post that moves between `person:` and `grant:` (a member linked to, or
+    managing, the person who gave them a grant, or the reverse) is the same letters: no
+    gain and no loss. In place."""
+    for lost in list(loses):
+        kind, item = split_category(lost)
+        if item is None:
+            continue
+        twin = (
+            grant_category(item)
+            if kind == PERSON
+            else person_category(item)
+            if kind == GRANT
+            else ""
+        )
+        if twin in gains:
+            gains.discard(twin)
+            loses.discard(lost)
+
+
 def _persons_in_both(category: str, before: PolicySnapshot, after: PolicySnapshot) -> bool:
     """False for the post of a person that exists in only one of the two snapshots: one
     made or deleted by the change itself. Such a person is on no letter (a person on a
@@ -207,7 +244,7 @@ def _persons_in_both(category: str, before: PolicySnapshot, after: PolicySnapsho
     letter by it: Mensen gives a member a fresh person when they unlink their own, and
     linking takes that unused person away again (spec M8)."""
     kind, item = split_category(category)
-    if kind != PERSON or item is None:
+    if kind not in (PERSON, GRANT) or item is None:
         return True
     return item in before.person_names and item in after.person_names
 
@@ -228,6 +265,7 @@ def diff(before: PolicySnapshot, after: PolicySnapshot) -> list[Change]:
         had = sight_categories(before, old) if old is not None else frozenset()
         has = sight_categories(after, new) if new is not None else frozenset()
         gains, loses = _compare(had, has)
+        _same_post(gains, loses)
         gains = {c for c in gains if _persons_in_both(c, before, after)}
         loses = {c for c in loses if _persons_in_both(c, before, after)}
         if not gains and not loses:

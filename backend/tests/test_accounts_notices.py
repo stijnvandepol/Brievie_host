@@ -244,6 +244,8 @@ def test_every_workspace_code_is_one_the_services_send_with_a_workspace() -> Non
         "second_factor_locked",
         "second_factor_required",
         "second_factor_recovery_used",
+        "second_factor_set_up",
+        "admin_second_factor_set_up",
         "server_admin_granted",
         "server_admin_revoked",
     }

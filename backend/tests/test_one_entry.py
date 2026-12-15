@@ -649,7 +649,7 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
     environ = {
         **ENVIRON,
         "BRIEVIE_HOSTNAME": "brievie.test",
-        "DEBUG": "false",
+        "DEBUG": "true",
         "LANG": "C.UTF-8",
         "PYTHONUNBUFFERED": "1",
         "BRIEVIE_LAYOUT": "one",
@@ -660,7 +660,8 @@ def test_each_process_gets_its_list_and_its_fixed_values_only() -> None:
     api = entry.environment_for("api", environ, lists=LISTS)
     assert api["BRIEVIE_SETUP_TOKEN"] == ENVIRON["BRIEVIE_SETUP_TOKEN"]
     assert api["BRIEVIE_HOSTNAME"] == "brievie.test"
-    assert api["DEBUG"] == "false"
+    # Audit security 7: a server never runs with DEBUG, so the container's value never gets in.
+    assert "DEBUG" not in api
     # The fixed values win over the container's.
     assert api["BRIEVIE_STRICT_SECRET_FILES"] == "true"
     assert api["SECRET_KEY_FILE"] == "/run/brievie/keys/api/secret_key"
@@ -902,6 +903,8 @@ def test_the_run_directories_of_the_services(tmp_path: Path) -> None:
         # not the shared /tmp, where any uid could make the name first (PR #74, runtime L1).
         "keeper-home": (ids.KEEPER, ids.KEEPER, 0o700),
         "parser-tmp": (ids.PARSER, ids.PARSER, 0o700),
+        # The worker's heartbeat file, read by the health check (audit ops #5).
+        "worker-state": (ids.WORKER, ids.WORKER, 0o700),
     }
 
 
@@ -967,7 +970,7 @@ def test_only_the_api_is_a_compose_install() -> None:
 def test_the_database_addresses_per_process() -> None:
     app = "postgres://brievie_app@//run/postgresql/brievie"
     backup = "postgres://brievie_backup@//run/postgresql/brievie"
-    for process in ("worker", "intake"):
+    for process in ("worker", "intake", "courier"):
         environment = entry.environment_for(process, FULL, lists=LISTS)
         assert environment["DATABASE_URL"] == app, process
         assert "DATABASE_BACKUP_URL" not in environment, process
@@ -1096,6 +1099,91 @@ def test_unreadable_own_addresses_make_every_source_public(
     assert entry.local_addresses(lambda: ["172.18.0.3"]) == "127.0.0.0/8 ::1/128 172.18.0.3/32"
 
 
+ROUTE_TABLE = (
+    "Iface\tDestination\tGateway \tFlags\tRefCnt\tUse\tMetric\tMask\t\tMTU\tWindow\tIRTT\n"
+    "eth0\t00000000\t010012AC\t0003\t0\t0\t0\t00000000\t0\t0\t0\n"
+    "eth0\t000012AC\t00000000\t0001\t0\t0\t0\t0000FFFF\t0\t0\t0\n"
+)
+IPV6_ROUTE = (
+    "fd000000000000000000000000000000 40 " + "0" * 32 + " 00 " + "0" * 32 + " 100 1 0 1 eth0\n"
+)
+
+
+def test_the_gateways_are_read_from_the_route_tables(tmp_path: Path) -> None:
+    route, six = tmp_path / "route", tmp_path / "ipv6_route"
+    route.write_text(ROUTE_TABLE)
+    six.write_text(IPV6_ROUTE)
+    assert entry.own_gateways(route, six) == ["172.18.0.1/32", "fd00::1/128"]
+    # No IPv6 in the kernel: no file, no address, not a failure.
+    assert entry.own_gateways(route, tmp_path / "missing") == ["172.18.0.1/32"]
+    with pytest.raises(entry.AddressesUnknownError, match="ENOENT"):
+        entry.own_gateways(tmp_path / "missing", six)
+    folder = tmp_path / "folder"
+    folder.mkdir()
+    with pytest.raises(entry.AddressesUnknownError):
+        entry.own_gateways(folder, six)
+
+
+def test_docker_s_gateway_is_left_out_of_home_unless_the_owner_trusts_it() -> None:
+    read = lambda: ["172.18.0.1/32"]  # noqa: E731
+    expected = ["172.18.0.1/32", "192.168.65.0/24", "10.0.2.0/24"]
+    assert entry.gateway_ranges({}, read) == expected
+    assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": "false"}, read) == expected
+    for yes in ("true", "TRUE", "1", "yes"):
+        assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": yes}, read) == []
+
+
+def test_unreadable_gateways_make_every_source_public(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    """As for the own addresses (N6): a list that cannot be read fails closed, with one
+    line that holds an errno name and no address; trusting the gateway needs no list."""
+
+    def unreadable() -> list[str]:
+        raise entry.AddressesUnknownError("EACCES")
+
+    capsys.readouterr()
+    assert entry.gateway_ranges({}, unreadable) == ["0.0.0.0/0", "::/0"]
+    logged = capsys.readouterr().err.strip().splitlines()
+    assert len(logged) == 1
+    assert "EACCES" in logged[0]
+    assert not any(character.isdigit() for character in logged[0].replace("/proc/net", ""))
+    assert entry.gateway_ranges({"BRIEVIE_TRUST_DOCKER_GATEWAY": "true"}, unreadable) == []
+
+
+def test_caddy_and_the_api_get_the_same_gateways(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setattr(entry, "own_gateways", lambda: ["172.18.0.1/32", "fd00::1/128"])
+    caddy = entry.environment_for("caddy", FULL, lists=LISTS)
+    api = entry.environment_for("api", FULL, lists=LISTS)
+    listed = "172.18.0.1/32 fd00::1/128 192.168.65.0/24 10.0.2.0/24"
+    assert caddy["BRIEVIE_DOCKER_GATEWAYS"] == listed
+    assert api["BRIEVIE_DOCKER_GATEWAYS"] == caddy["BRIEVIE_DOCKER_GATEWAYS"]
+    for process in ("caddy", "api"):
+        assert "BRIEVIE_DOCKER_GATEWAYS" in entry.allowed_names(process, lists=LISTS)
+    # The container cannot set the list: the start derives it.
+    planted = {**FULL, "BRIEVIE_DOCKER_GATEWAYS": "203.0.113.9/32"}
+    for process in ("caddy", "api"):
+        derived = entry.environment_for(process, planted, lists=LISTS)
+        assert derived["BRIEVIE_DOCKER_GATEWAYS"] == listed
+    # The other processes need no list.
+    for process in ("worker", "intake", "keeper", "init"):
+        assert "BRIEVIE_DOCKER_GATEWAYS" not in entry.environment_for(process, FULL, lists=LISTS)
+
+
+def test_trusting_the_gateway_gives_caddy_a_range_that_matches_no_home_address(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    monkeypatch.setattr(entry, "own_gateways", lambda: ["172.18.0.1/32"])
+    trusted = {**FULL, "BRIEVIE_TRUST_DOCKER_GATEWAY": "true"}
+    caddy = entry.environment_for("caddy", trusted, lists=LISTS)
+    api = entry.environment_for("api", trusted, lists=LISTS)
+    assert caddy["BRIEVIE_DOCKER_GATEWAYS"] == "127.0.0.1/32"
+    assert api["BRIEVIE_DOCKER_GATEWAYS"] == ""
+    # The api reads the switch itself (settings.py).
+    assert api["BRIEVIE_TRUST_DOCKER_GATEWAY"] == "true"
+    assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in caddy
+
+
 def test_the_address_flag_tells_the_api_while_the_fallback_applies(tmp_path: Path) -> None:
     """Re-review of PR #88, N9: the fallback holds at every start until /proc/net can be
     read again, and the admin is told on the status page, not only in the container log.
@@ -1151,6 +1239,18 @@ def test_caddy_gets_the_defaults_of_the_nine_service_file() -> None:
     without = {k: v for k, v in FULL.items() if k != "BRIEVIE_PUBLIC_HOSTNAME"}
     caddy = entry.environment_for("caddy", without, lists=LISTS)
     assert caddy["BRIEVIE_PUBLIC_HOST_MATCH"] == "public-hostname-not-set.invalid"
+    # The VPN name Caddy matches for Tailscale's CGNAT range (security review of PR #142):
+    # a name that resolves nowhere while unset or empty, and the container cannot set it.
+    for vpn in ({}, {"BRIEVIE_VPN_HOSTNAME": ""}, {"BRIEVIE_VPN_HOSTNAME": "  "}):
+        caddy = entry.environment_for("caddy", {**without, **vpn}, lists=LISTS)
+        assert caddy["BRIEVIE_VPN_HOST_MATCH"] == "vpn-hostname-not-set.invalid"
+    named = {**FULL, "BRIEVIE_VPN_HOSTNAME": "nas.tail1234.ts.net"}
+    assert entry.environment_for("caddy", named, lists=LISTS)["BRIEVIE_VPN_HOST_MATCH"] == (
+        "nas.tail1234.ts.net"
+    )
+    planted = {**FULL, "BRIEVIE_VPN_HOST_MATCH": "evil.example"}
+    caddy = entry.environment_for("caddy", planted, lists=LISTS)
+    assert caddy["BRIEVIE_VPN_HOST_MATCH"] != "evil.example"
     set_ = {**FULL, "BRIEVIE_MAX_UPLOAD_BYTES": "1000", "BRIEVIE_TRUSTED_PROXIES": "10.0.0.0/8"}
     caddy = entry.environment_for("caddy", set_, lists=LISTS)
     assert caddy["BRIEVIE_MAX_UPLOAD_BYTES"] == "1000"
@@ -1277,7 +1377,7 @@ def test_another_process_never_gets_the_scan_group(tmp_path: Path) -> None:
     root = tmp_path / "env"
     state = tmp_path / "state"
     entry.write_environments({**FULL, "BRIEVIE_SCAN_GID": "1000"}, root=root, lists=LISTS)
-    for process in ("api", "worker", "keeper", "caddy", "parser", "publish", "init"):
+    for process in ("api", "worker", "courier", "keeper", "caddy", "parser", "publish", "init"):
         # init (the one-shot init-migrate) runs on the check's outcome, the others on ready.
         entry.write_state("outcome:same" if process == "init" else READY, state)
         seen: list[list[str]] = []
@@ -2237,6 +2337,7 @@ def _made_cluster(root: Path) -> None:
     pgdata.mkdir(parents=True, mode=0o700)
     pgdata.chmod(0o700)
     (pgdata / "PG_VERSION").write_text("18\n")
+    (pgdata / "postgresql.conf").write_text("#listen_addresses = 'localhost'\n")
 
 
 def _failed_initdb(root: Path) -> None:
@@ -2301,6 +2402,60 @@ def test_a_first_initdb_that_failed_starts_again_on_the_same_files(tmp_path: Pat
     assert _judge(tmp_path) == ""
     _run_start(_start_step(tmp_path))
     assert (tmp_path / "config" / database_server.MARKER).exists()
+
+
+def test_a_cluster_the_start_made_is_claimed_before_the_server_starts(tmp_path: Path) -> None:
+    """A kill after `initdb` and before the claim step must be a normal restart: the fresh
+    cluster holds the claim line (and the marker) when `start` returns, so a postmaster.pid an
+    early kill left is judged Brievie's (`judge_pid_file`, `claimed`)."""
+    _first_start_wrote_its_keys(tmp_path)
+    pgdata = tmp_path / "pg" / "18" / "docker"
+    seen: list[bool] = []
+
+    def server(descriptor: int) -> FakeServer:
+        seen.append(database_server.is_claimed(pgdata))
+        return FakeServer(descriptor)
+
+    database = entry.StartStepDatabase(
+        pgroot=tmp_path / "pg",
+        config=tmp_path / "config",
+        initdb=_made_cluster,
+        marker_owner=OWNER,
+        server=server,
+    )
+    database._lock = os.open(tmp_path / "lock", os.O_RDWR | os.O_CREAT, 0o600)
+    _run_start(database)
+    assert seen == [True]
+    assert database_server.is_claimed(pgdata)
+    assert (tmp_path / "config" / database_server.MARKER).exists()
+    pid = database_server.PidFile("", "")
+    assert database_server.judge_pid_file(pid, claimed=True) == "remove_then_start"
+
+
+def test_a_cluster_that_is_not_claimable_stops_the_start_without_a_marker(
+    tmp_path: Path,
+) -> None:
+    _first_start_wrote_its_keys(tmp_path)
+
+    def cluster_without_conf(root: Path) -> None:
+        _made_cluster(root)
+        (root / "18" / "docker" / "postgresql.conf").unlink()
+
+    with pytest.raises(database_server.DatabaseStartError):
+        _run_start(_start_step(tmp_path, cluster_without_conf))
+    assert not (tmp_path / "config" / database_server.MARKER).exists()
+
+
+def test_a_cluster_found_is_not_claimed_by_the_start(tmp_path: Path) -> None:
+    """Only a cluster the start made is claimed at once; a found one waits for the gate."""
+    _first_start_wrote_its_keys(tmp_path)
+    _made_cluster(tmp_path / "pg")
+
+    def no_initdb(root: Path) -> None:
+        raise AssertionError("an existing cluster is never made again")
+
+    _run_start(_start_step(tmp_path, no_initdb))
+    assert not database_server.is_claimed(tmp_path / "pg" / "18" / "docker")
 
 
 def test_the_marker_next_to_an_empty_volume_is_a_lost_database(tmp_path: Path) -> None:

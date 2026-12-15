@@ -119,6 +119,11 @@ def mark_read(membership: Membership, document_id: UUID) -> None:
             document_id=document.id, user_id=membership.user_id, opened_at__isnull=True
         ).update(opened_at=timezone.now())
         _note_addressee_opened(document, membership)
+        # "Laatst geopend" of a grant: only an opening through it (review of PR #126, I1).
+        if visibility.only_through_grant(document):
+            from apps.people import post_grants
+
+            post_grants.note_opening(document, membership.user_id)
 
 
 def mark_unread(membership: Membership, document_id: UUID) -> None:
@@ -157,10 +162,12 @@ def mark_scanned(document: Document, user: User) -> None:
 
 
 def my_post_ids(user_id: UUID) -> frozenset[UUID]:
-    """The persons (own and managed) and departments whose post is the user's: the
-    policy's own function (`brievie_my_post_ids`), so there is no second definition."""
+    """The persons (own and managed) and departments whose post is the user's own: the
+    policy's own function without grants (`brievie_own_post_ids`), so there is no second
+    definition. A grant's receiver is no addressee: their opening is theirs alone (spec
+    2026-12-09 S 4.3, "Gelezen" for themselves)."""
     with connection.cursor() as c:
-        c.execute("SELECT public.brievie_my_post_ids(%s)", [user_id])
+        c.execute("SELECT public.brievie_own_post_ids(%s)", [user_id])
         row = c.fetchone()
     return frozenset(row[0]) if row is not None and row[0] else frozenset()
 

@@ -1,5 +1,6 @@
 import ast
 import logging
+import re
 import runpy
 import weakref
 from datetime import timedelta
@@ -211,6 +212,34 @@ def test_a_failing_last_used_write_does_not_fail_the_request(
 
     assert r.status_code == 200
     assert "last use" in caplog.text
+
+
+def test_a_failing_last_used_write_is_logged_by_type_and_reference_only(
+    client: Client, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    """As for unexpected errors (apps.common.errors.describe_unexpected): a database error's
+    message and DETAIL can hold values of a row, so no message and no traceback with it."""
+    client.force_login(UserFactory.create())
+    UserSession.objects.update(last_used_at=timezone.now() - timedelta(minutes=2))
+
+    def broken(*args: object, **kwargs: object) -> None:
+        raise OperationalError(
+            "DETAIL:  Key (session_key)=(geheime-sessiesleutel) is still referenced"
+        )
+
+    monkeypatch.setattr("apps.accounts.middleware.touch_session", broken)
+    with caplog.at_level(logging.WARNING, logger="apps.accounts.middleware"):
+        r = client.get("/api/v1/me")
+
+    assert r.status_code == 200
+    [record] = [x for x in caplog.records if x.name == "apps.accounts.middleware"]
+    assert record.exc_info is None
+    assert record.exc_text is None
+    assert "OperationalError" in caplog.text
+    assert "test_accounts_sessions.py" in caplog.text
+    assert re.search(r"ref [0-9a-f]{12}", caplog.text)
+    assert "geheime-sessiesleutel" not in caplog.text
+    assert "DETAIL" not in caplog.text
 
 
 def test_expiry_is_the_earlier_of_idle_and_maximum(client: Client) -> None:

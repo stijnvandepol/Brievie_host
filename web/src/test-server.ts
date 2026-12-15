@@ -1,3 +1,12 @@
+import { HttpResponse, http } from "msw";
 import { setupServer } from "msw/node";
 
-export const server = setupServer();
+/**
+ * Answers every test may rely on without asking: a letter was sent nowhere and can be sent
+ * nowhere (the letter page asks on every open). A test's own handler goes first.
+ */
+export const server = setupServer(
+  http.get("*/api/v1/workspaces/:workspaceId/documents/:documentId/deliveries", () =>
+    HttpResponse.json({ deliveries: [], targets: [] }),
+  ),
+);

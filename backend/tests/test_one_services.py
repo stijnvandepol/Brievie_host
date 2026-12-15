@@ -21,12 +21,22 @@ ROOT = Path(__file__).resolve().parents[2]
 BRIEVIE = ROOT / "deploy" / "brievie"
 SERVICES = BRIEVIE / "s6-rc.d"
 DOCKERFILE = (ROOT / "deploy" / "Dockerfile.brievie").read_text()
-LONGRUNS = ("api", "worker", "intake", "keeper", "caddy", "publish", "parser", "postgres")
+LONGRUNS = (
+    "api",
+    "worker",
+    "intake",
+    "courier",
+    "keeper",
+    "caddy",
+    "publish",
+    "parser",
+    "postgres",
+)
 ONESHOTS = ("init-migrate",)
 # A service whose process has another name (T7: the migrations are `init`'s).
 PROCESS_OF = {"init-migrate": "init"}
 # The processes that write or read the documents tree (spec S 3.3: umask 0007).
-DATA_PROCESSES = ("api", "worker", "intake", "keeper")
+DATA_PROCESSES = ("api", "worker", "intake", "courier", "keeper")
 
 
 @pytest.fixture(autouse=True)
@@ -129,12 +139,37 @@ def test_the_api_listens_on_its_socket_only() -> None:
 
 @pytest.mark.parametrize(
     ("name", "queue", "checks_key"),
-    [("worker", "pipeline", True), ("intake", "intake", True), ("keeper", "backup", False)],
+    [
+        ("worker", "pipeline", True),
+        ("intake", "intake", True),
+        # Export-integration S 5.1: the outgoing calls and the mail rounds, off the worker.
+        ("courier", "outbound,mail", True),
+        ("keeper", "backup", False),
+    ],
 )
 def test_each_queue_has_its_process(name: str, queue: str, checks_key: bool) -> None:
     text = run(name)
     assert f"python manage.py procrastinate worker --queues {queue}" in text
     assert ("python manage.py check_master_key" in text) is checks_key
+
+
+def test_only_the_worker_beats_for_the_health_check() -> None:
+    assert "exec env BRIEVIE_WORKER_HEARTBEAT=1 python manage.py procrastinate worker" in run(
+        "worker"
+    )
+    for name in ("intake", "keeper", "api"):
+        assert "BRIEVIE_WORKER_HEARTBEAT" not in run(name)
+
+
+@pytest.mark.parametrize("name", ["worker", "intake", "keeper"])
+def test_a_finished_job_is_deleted_and_a_failed_one_kept(name: str) -> None:
+    """Audit ops #4: Procrastinate keeps every job row. `successful` drops the ones that
+    ended well (the minute and five-minute periodic jobs would add ~800k rows a year); a
+    failed job stays for diagnosis."""
+    text = run(name)
+    assert "--delete-jobs successful" in text
+    assert "--delete-jobs always" not in text
+    assert "--delete-jobs never" not in text
 
 
 def test_caddy_runs_the_repositorys_caddyfile_as_itself() -> None:
@@ -184,6 +219,8 @@ def test_the_image_has_a_health_check_through_the_socket() -> None:
     # Healthy only once init-migrate wrote `ready` (T7): an outcome is a start still going.
     assert "READY" in text
     assert "STATE_OK" not in text
+    # Audit ops #5: the supervised services too (the behaviour is in test_one_health.py).
+    assert "s6-svstat" in text
 
 
 def test_the_supervisor_waits_for_the_services_without_a_time_limit() -> None:
@@ -258,6 +295,7 @@ TIMEOUTS = {
     "postgres": 25000,
     "api": 10000,
     "intake": 10000,
+    "courier": 10000,
     "parser": 10000,
     "caddy": 10000,
     "publish": 10000,
@@ -279,7 +317,7 @@ def test_postgres_down_signal_is_sigint() -> None:
             assert not (SERVICES / name / "down-signal").exists(), name
 
 
-@pytest.mark.parametrize("name", ["init-migrate", "api", "worker", "intake", "keeper"])
+@pytest.mark.parametrize("name", ["init-migrate", "api", "worker", "intake", "courier", "keeper"])
 def test_db_clients_depend_on_postgres(name: str) -> None:
     assert "postgres" in depends(name)
 

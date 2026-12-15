@@ -199,6 +199,7 @@ export const ownDocument = {
   auto_addressee_ids: [],
   proposed_sender: "",
   proposed_document_type: "",
+  proposed_from_text: false,
   proposed_letter_date: null,
   open_duplicate_count: 0,
   visibility: "workspace",
@@ -239,6 +240,7 @@ export const documentSummary = {
   auto_addressee_ids: [],
   proposed_sender: "",
   proposed_document_type: "",
+  proposed_from_text: false,
   proposed_letter_date: null,
   open_duplicate_count: 0,
   visibility: "workspace",
@@ -268,6 +270,8 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
   proposals: [],
   summary: "Je krijgt een aanslag van 120 euro.",
   summary_by_ai: true,
+  retain_until_source: "",
+  payment_notice: "",
   tasks: [
     {
       id: "0f0e0d0c-0b0a-4908-8706-050403020101",
@@ -287,6 +291,12 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
       can_hand_over: true,
       can_release: false,
       wait_over: false,
+      deadline_rule: "",
+      payee_name: "",
+      iban: "",
+      payment_reference: "",
+      iban_check: "",
+      through_grant: false,
     },
   ],
   suggestions: [],
@@ -530,12 +540,43 @@ export const wozTemplate: RuleTemplate = {
 };
 
 /** The rules of the first workspace, plus the labels and persons their sentences need. */
+/** A working webhook Koppeling (export-integration S 7.3); the list never holds a secret. */
+export const ticketsHook: components["schemas"]["IntegrationOut"] = {
+  id: "c4444444-4444-4444-8444-444444444444",
+  kind: "webhook",
+  name: "Tickets",
+  address: "https://n8n.kantoor.lan/webhook/brievie",
+  plain_http: false,
+  ca_pem: "",
+  state: "active",
+  failure_code: "",
+  has_secret: true,
+  consent_in_force: true,
+  owner_name: "Anna",
+  last_success_at: null,
+  last_failure_code: "",
+  last_failure_at: null,
+  last_test_code: "",
+  last_test_at: null,
+  waiting_count: 0,
+};
+
+export function integrationHandlers(integrations: components["schemas"]["IntegrationOut"][] = []) {
+  return [
+    http.get(`*${API}/workspaces/${workspace.id}/integrations`, () =>
+      HttpResponse.json(integrations),
+    ),
+  ];
+}
+
 export function ruleHandlers(
   rules: Rule[] = [apkRule, bankRule],
   templates: RuleTemplate[] = [supplierTemplate, senderTemplate, wozTemplate],
+  integrations: components["schemas"]["IntegrationOut"][] = [],
 ) {
   return [
     ...personHandlers(),
+    ...integrationHandlers(integrations),
     http.get(`*${API}/workspaces/${workspace.id}/rules`, () => HttpResponse.json(rules)),
     http.get(`*${API}/workspaces/${workspace.id}/rules/templates`, () =>
       HttpResponse.json(templates),

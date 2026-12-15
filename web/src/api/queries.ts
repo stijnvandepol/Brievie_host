@@ -325,6 +325,8 @@ export type ArchiveFilters = {
   overdue?: boolean;
   automatic?: boolean;
   expiring?: boolean;
+  /** Only the letters whose "Bewaren tot" is before today ("Bewaartermijn voorbij"). */
+  retention_over?: boolean;
 };
 
 /**
@@ -350,6 +352,7 @@ export const archiveQuery = (workspaceId: string, filters: ArchiveFilters = {}) 
             overdue: filters.overdue ?? false,
             automatic: filters.automatic ?? false,
             expiring: filters.expiring ?? false,
+            retention_over: filters.retention_over ?? false,
           },
         },
       );
@@ -431,6 +434,19 @@ export const scanFolderQuery = (workspaceId: string) =>
     queryKey: ["workspaces", workspaceId, "scan-folder"],
     queryFn: async () => {
       const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/scan-folder", {
+        params: { path: { workspace_id: workspaceId } },
+      });
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      return data;
+    },
+  });
+
+/** The workspace's Koppelingen (admins, web session only). Never holds a secret. */
+export const integrationsQuery = (workspaceId: string) =>
+  queryOptions({
+    queryKey: ["workspaces", workspaceId, "integrations"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/integrations", {
         params: { path: { workspace_id: workspaceId } },
       });
       if (error !== undefined || !data) throw new ApiFailure(error);
@@ -652,6 +668,17 @@ export const externalAccessQuery = queryOptions({
   queryKey: ["server", "external-access"],
   queryFn: async () => {
     const { data, error } = await api.GET("/api/v1/server/external-access");
+    if (error !== undefined || !data) throw new ApiFailure(error);
+    return data;
+  },
+  gcTime: 0,
+});
+
+/** "Wat staat er nog open?" after the installation: server admins only; always fresh. */
+export const setupChecklistQuery = queryOptions({
+  queryKey: ["server", "setup-checklist"],
+  queryFn: async () => {
+    const { data, error } = await api.GET("/api/v1/server/setup-checklist");
     if (error !== undefined || !data) throw new ApiFailure(error);
     return data;
   },

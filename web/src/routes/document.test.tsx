@@ -41,6 +41,12 @@ const task = {
   can_hand_over: true,
   can_release: false,
   wait_over: false,
+  deadline_rule: "",
+  payee_name: "",
+  iban: "",
+  payment_reference: "",
+  iban_check: "",
+  through_grant: false,
 };
 const path = `/w/${workspace.id}/post/${documentSummary.id}`;
 
@@ -116,6 +122,7 @@ describe("document", () => {
             provider: "p",
             quote: "Belastingdienst Utrecht",
             value: "Belastingdienst",
+            deadline_rule: "",
           },
         ],
       }),
@@ -123,6 +130,34 @@ describe("document", () => {
     renderApp(path);
     expect(await screen.findByRole("heading", { name: "Wat de AI las" })).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Voorstel van de AI" })).not.toBeInTheDocument();
+  });
+
+  it("names plain reading's fields 'Gevonden in de tekst', without AI", async () => {
+    server.use(
+      ...loggedInHandlers(),
+      ...documentHandlers({
+        ...documentDetail,
+        status: "needs_review",
+        proposals: [
+          {
+            confidence: "0.500",
+            deadline_rule: "",
+            field: "letter_date",
+            group: 0,
+            model: "",
+            needs_attention: false,
+            provider: "plain",
+            quote: "Datum 3 november 2026",
+            value: "2026-11-03",
+          },
+        ],
+      }),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByRole("heading", { name: "Gevonden in de tekst" }),
+    ).toBeInTheDocument();
+    expect(screen.queryByRole("heading", { name: "Wat de AI las" })).not.toBeInTheDocument();
   });
 
   it("shows sender, summary, tasks and the letter text", async () => {
@@ -191,9 +226,7 @@ describe("document", () => {
   it("marks an AI summary", async () => {
     server.use(...loggedInHandlers(), ...documentHandlers());
     renderApp(path);
-    expect(
-      await screen.findByText("Gemaakt door AI. Controleer of het klopt."),
-    ).toBeInTheDocument();
+    expect(await screen.findByText("Uitleg door AI")).toBeInTheDocument();
   });
 
   it("does not mark a summary that is not from AI", async () => {
@@ -203,7 +236,7 @@ describe("document", () => {
     );
     renderApp(path);
     await screen.findByText("Je krijgt een aanslag van 120 euro.");
-    expect(screen.queryByText(/Gemaakt door AI/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Uitleg door AI/)).not.toBeInTheDocument();
   });
 
   it("points a document in review to the app and shows the proposals read-only", async () => {
@@ -222,6 +255,7 @@ describe("document", () => {
             provider: "p",
             quote: "Belastingdienst Utrecht",
             value: "Belastingdienst",
+            deadline_rule: "",
           },
         ],
       }),

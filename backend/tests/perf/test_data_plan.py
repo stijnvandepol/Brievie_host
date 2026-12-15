@@ -194,3 +194,21 @@ def test_unopened_letters_are_confirmed_and_addressed(plan: Plan) -> None:
         x.status == "done" and bool(x.persons or x.departments) for x in plan.letters
     )
     assert 0.02 < len(plan.unopened) / addressed_done < 0.04
+
+
+def test_grants_come_from_members_own_persons_to_others() -> None:
+    """Plan Task 9: 25 grants and 5 future hulpen; a grant never goes to its own giver,
+    and the plain member receives some, so the grant arm is in the measured lists."""
+    from tests.perf.data import GRANT_GIVERS_FROM, GRANTS_TO_PLAIN, grant_pairs
+
+    pairs = grant_pairs(DEFAULT)
+    assert DEFAULT.grants == 25
+    assert DEFAULT.helpers == 5
+    assert len(pairs) == DEFAULT.grants
+    assert sum(receiver == PLAIN for _giver, receiver in pairs) == GRANTS_TO_PLAIN
+    for giver, receiver in pairs:
+        assert GRANT_GIVERS_FROM <= giver < DEFAULT.members
+        assert giver != receiver
+    # One open grant per person and receiver (the table's unique constraint).
+    to_plain = [giver for giver, receiver in pairs if receiver == PLAIN]
+    assert len(set(to_plain)) == len(to_plain)

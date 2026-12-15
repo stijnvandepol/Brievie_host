@@ -60,6 +60,13 @@ LISTS: Final = (
     "archive_facets",
     "search_with_title",
     "list_archive_expiring",
+    # Toegang tot je post (plan Task 9, re-review N3): who may be given the tasks of Mijn
+    # taken (`editors`) and which of them the member sees only through a grant.
+    "task_flags_my_tasks",
+    "through_grant_my_tasks",
+    # The admin's "Alles exporteren" leaves out what the member sees only through a grant:
+    # one pass over every letter (re-review N3). An export is no list of S 4.9.5.
+    "export_grant_only_ids",
 )
 # Measured and shown, not part of P1's verdict (search is not a list of S 4.9.5); their
 # results must still match without the member filter.
@@ -67,7 +74,9 @@ LISTS: Final = (
 # planner reads the workspace through the policies instead of the GIN index for every
 # search term alike (search_sender 393-473 ms on the same runs, also on main). Measured and
 # shown on the same terms; DECISIONS "Archive" has the numbers.
-NOT_GATED: Final = frozenset({"search_sender", "search_common_word", "search_with_title"})
+NOT_GATED: Final = frozenset(
+    {"search_sender", "search_common_word", "search_with_title", "export_grant_only_ids"}
+)
 
 
 @dataclass

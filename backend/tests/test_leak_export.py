@@ -17,6 +17,7 @@ from django.conf import settings
 from django.utils import timezone
 
 from apps.documents import export, member_export
+from apps.documents.member_export import admin_document_ids, member_document_ids
 from apps.documents.models import Document, DocumentLabel, DocumentReader, MemberExport
 from apps.labels.models import Label
 from apps.people.models import Person
@@ -27,6 +28,7 @@ from tests.documents_support import jpeg
 from tests.export_support import export_documents
 from tests.export_v3_support import give_original
 from tests.factories import UserFactory
+from tests.post_grants_support import grant_raw, piet_gives_hans
 from tests.visibility_support import Office, as_actor, office, restrict_raw
 
 
@@ -216,3 +218,24 @@ def test_the_reader_of_the_private_letter_does_get_its_labels_and_original(
     assert "Geheimlabel" in text
     assert "Geheimpersoon" in text
     assert f"originals/{o.letters['private_femke'].id}.pdf" in archive.namelist()
+
+
+# --- toegang tot je post (spec 2026-12-09 S 9, plan Task 9) --------------------------
+
+
+def test_member_export_leaves_out_grant_letters() -> None:
+    o = office()
+    piet_gives_hans(o)
+    assert "own_piet" in o.visible(o.hr.id)
+    ids = member_document_ids(o.workspace.id, o.hr.id)
+    assert o.letters["own_piet"].id not in ids
+
+
+def test_admin_export_leaves_out_grant_only_letters() -> None:
+    """Anne (admin, "Beheerders lezen alle post" off) gets Piet's grant: her "Alles
+    exporteren" never holds his letters; Piet's own export does."""
+    o = office()
+    grant_raw(o, person=o.persons["Piet"], grantee=o.admin)
+    assert "own_piet" in o.visible(o.admin.id)
+    assert o.letters["own_piet"].id not in admin_document_ids(o.workspace.id, o.admin.id)
+    assert o.letters["own_piet"].id in member_document_ids(o.workspace.id, o.plain.id)
