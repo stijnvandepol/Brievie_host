@@ -1232,10 +1232,14 @@ def _condition_for(
     )
 
 
-# May edit: own post and the post of persons who gave a `handle` grant (spec 2026-12-09
-# S 4.3, plan Task 12), never a `see` grant, without the reader rows that only read.
-_EDITABLE: Final = _condition_for(
+# May edit (before the former-helper rule below): own post and the post of persons who gave
+# a `handle` grant (spec 2026-12-09 S 4.3, plan Task 12), never a `see` grant, without the
+# reader rows that only read.
+_EDITABLE_ANY_SCAN: Final = _condition_for(
     my_ids_function="brievie_handle_post_ids", excluded=_READ_ONLY_REASONS
+)
+_EDITABLE_NOT_SCANNING: Final = _condition_for(
+    my_ids_function="brievie_handle_post_ids", excluded=_READ_ONLY_REASONS, scanner_arm=False
 )
 # Sees it without emergency access, grants included.
 _SEEN_WITHOUT_EMERGENCY: Final = _condition_for(
@@ -1260,6 +1264,20 @@ _HELPED_FOR: Final = helped_for_sql(user="u.uid", table="d")
 # persons: a helper who scans for the person, or gets the review back, also after the
 # grant's end, has no scanner's rights on the person's post.
 _OWNS: Final = f"(({_OWN_NOT_SCANNING}) OR (({_SEEN_AS_OWN}) AND NOT ({_HELPED_FOR})))"
+# A former helper: one of the letter's persons once gave the user a grant, and none of them
+# is in their "my post" now (the grant ended or paused). Only to take away.
+_FORMER_HELPER: Final = (
+    f"(({_HELPED_FOR}) AND NOT COALESCE(d.addressee_ids OPERATOR(pg_catalog.&&)"
+    " public.brievie_my_post_ids(u.uid), false))"
+)
+# May edit. Having scanned a letter that is not done yet counts, but not for a former helper
+# of one of its persons (security review of 0.9.0, K2): the end of a grant ends the right to
+# confirm, label or change the payment of a letter they scanned for the person and left in
+# review, and their tasks on it are released (`editors`). A helper whose grant is open keeps
+# the review of their own scan (spec 2026-12-09 S 4.3, S 4.7).
+_EDITABLE: Final = (
+    f"(({_EDITABLE_NOT_SCANNING}) OR (({_EDITABLE_ANY_SCAN}) AND NOT {_FORMER_HELPER}))"
+)
 
 
 # The letter's row with `addressee_ids` read from its links: inside an `addressee_scope`
@@ -1454,7 +1472,16 @@ _ONLY_THROUGH_GRANT_COLUMNS: Final = (
     f" OR (({_columns_condition(my_ids='own_ids', excluded=_OWN_EXCLUDED)})"
     f" AND NOT {_HELPED_FOR_COLUMNS}))"
 )
-_EDITABLE_COLUMNS: Final = _columns_condition(my_ids="handle_ids", excluded=_READ_ONLY_REASONS)
+# As `_EDITABLE` (and `_FORMER_HELPER`), on the columns.
+_FORMER_HELPER_COLUMNS: Final = (
+    f"({_HELPED_FOR_COLUMNS}"
+    " AND NOT COALESCE(d.addressee_ids OPERATOR(pg_catalog.&&) u.my_ids, false))"
+)
+_EDITABLE_COLUMNS: Final = (
+    f"(({_columns_condition(my_ids='handle_ids', excluded=_READ_ONLY_REASONS, scanner_arm=False)})"
+    f" OR (({_columns_condition(my_ids='handle_ids', excluded=_READ_ONLY_REASONS)})"
+    f" AND NOT {_FORMER_HELPER_COLUMNS}))"
+)
 
 
 def has_grant_sight(user_id: UUID) -> bool:
