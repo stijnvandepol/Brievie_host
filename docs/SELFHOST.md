@@ -1614,6 +1614,7 @@ the lines; the version is in the `image:` line (the anchor `&image`). Do not cha
 `BRIEVIE_COMPOSE_REVISION` or the hardening.
 
 ```yaml
+# The compact form of docker-compose.parser.yml (docs/SELFHOST.md, section 24b)
 name: brievie
 
 x-hardening: &hardening   # the same for both containers: do not change
