@@ -6423,3 +6423,17 @@ holds for the built-in parser.
 - No new dependency. CI: job `one-parser` (a seccomp profile that refuses new filters stands in
   for the kernel). **Not proven**: the real Synology kernel; the owner tests it before a release
   says "works on Synology".
+
+## 2026-12-16: Trivy on restic, five Go findings (CVE-2026-97044, -97047, -97048, -97049, -97053)
+
+- The scan of restic 0.19.1 (Go 1.26.4, `golang.org/x/net` 0.55.0) reports five new HIGH
+  findings; the fixes are Go 1.26.12 / 1.27.5 and x/net 0.64.0. restic 0.20.0 is built with
+  Go 1.27.4 and x/net 0.62.0, so a bump does not fix them; the pin stays.
+- Accepted in `.trivyignore.yaml` until 2027-01-31, each for what Brievie does with restic: the
+  keeper and admin run it as a client with a fixed environment (`restic_env`: no proxy
+  variable, so 97053 cannot apply) against a folder, a REST server or S3. restic starts no HTTP
+  server in a release build (`ListenAndServe` is behind the `debug` tag) and has no
+  ReverseProxy, which leaves 97047, 97048 and 97049 (server, reverse proxy and multipart
+  parsing) without a path. 97044 (a long invalid hostname in IDNA conversion) can only come
+  from the destination's own redirect or the administrator's own address; it costs CPU in one
+  restic run, and a hostile destination can already refuse every run.
