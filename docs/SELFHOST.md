@@ -1598,6 +1598,83 @@ volume). It is proven in CI (job `one-parser`) on a Linux kernel under a seccomp
 refuses every new filter, which is how a kernel without filters looks to Brievie; the real kernel
 may still differ.
 
+### Compact form (only when your Docker tool allows it)
+
+The files above are long because they explain themselves. The same two services fit in 59 lines
+with YAML anchors: `&hardening` holds what both containers share, `<<: *hardening` takes it
+over, and `*image` makes the `parser` use the image of `brievie`. The result is **exactly** the
+file of this section: the same services and volumes (`.github/scripts/compact-parity.py` compares
+them in CI, job `one-parser`, after Docker has processed both). It is **only documentation**: it
+is not a release asset, and it has no digest form. Use the long file when you want the digest pin.
+
+Docker Compose itself (`docker compose up -d`) reads anchors and `<<`. **Niet getest** on
+Container Manager (Synology): whether its project editor accepts them is not confirmed. If it
+refuses the file, use `brievie-compose-parser.yml`. Change `BRIEVIE_HOSTNAME` (and the port) in
+the lines; the version is in the `image:` line (the anchor `&image`). Do not change
+`BRIEVIE_COMPOSE_REVISION` or the hardening.
+
+```yaml
+name: brievie
+
+x-hardening: &hardening   # the same for both containers: do not change
+  restart: unless-stopped
+  read_only: true
+  cap_drop: [ALL]
+  security_opt: [no-new-privileges:true]
+  logging: {driver: json-file, options: {max-size: 10m, max-file: "3"}}
+
+services:
+  brievie:
+    <<: *hardening
+    image: &image ghcr.io/stijnvandepol/brievie:0.9.1
+    ports: ["8443:8443"]
+    environment:
+      BRIEVIE_HOSTNAME: "192.168.1.2"
+      BRIEVIE_HTTPS_PORT: "8443"
+      # BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"   # optional, for your own tunnel
+      BRIEVIE_COMPOSE_REVISION: "3"
+    volumes:
+      - secrets:/vault
+      - pgdata:/var/lib/postgresql
+      - documents:/data/documents
+      - backup-config:/data/backup-config
+      - caddy-data:/caddy-data
+      - caddy-authority:/data/authority
+      - update-backup:/update-backup
+      - parser-io:/parser-io:ro
+      # - /volume1/brievie-backup:/backup   # optional: a back-up folder, owned by uid 10001
+    stop_grace_period: 100s
+    tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
+    cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, SETPCAP]
+
+  parser:
+    <<: *hardening
+    image: *image
+    entrypoint: ["/app/deploy/brievie/parser-external"]
+    user: "0:10012"
+    network_mode: none
+    volumes: [parser-io:/parser-io]
+    tmpfs: ["/tmp:mode=1777,size=512m"]
+    cap_add: [SETUID, SETGID, KILL]
+    healthcheck:
+      test: ["CMD", "/app/deploy/brievie/parser-external", "--health"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 1m
+
+volumes:
+  secrets:
+  pgdata:
+  documents:
+  backup-config:
+  caddy-data:
+  caddy-authority:
+  update-backup:
+  parser-io:
+    driver_opts: {type: tmpfs, device: tmpfs, o: "size=1m,nr_inodes=64,uid=0,gid=10012,mode=0750"}
+```
+
 ## 25. Van buiten bereikbaar (your own VPN, tunnel or proxy)
 
 At home the phone reaches Brievie at `BRIEVIE_HOSTNAME` and trusts Caddy's own certificate
