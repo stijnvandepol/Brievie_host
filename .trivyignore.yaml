@@ -4,8 +4,8 @@
 #
 # Only the restic binary (usr/local/bin/restic). restic 0.19.1 is pinned (2026-07-05); the
 # official image builds it with Go 1.26.4 and golang.org/x/net 0.55.0 (0.20.0, 2026-11-19, with
-# Go 1.27.4 and x/net 0.62.0, does not fix the Go and x/net findings below either). These findings are fixed upstream in a newer Go or module version but not
-# yet in a restic release. Rebuilding restic ourselves would make us the maintainer of a
+# Go 1.27.4 and x/net 0.62.0, does not fix the Go and x/net findings below either). These
+# findings are fixed upstream in a newer Go or module version but not yet in a restic release. Rebuilding restic ourselves would make us the maintainer of a
 # Go toolchain in the image; we take restic's next release instead. In Brievie, restic
 # only talks to the back-up destination the administrator configured (a folder, a REST
 # server or S3) and is never exposed to the network; it is run by the keeper and admin
