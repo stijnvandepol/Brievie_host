@@ -252,6 +252,28 @@ q {
   white-space: nowrap;
 }
 
+/* The skip link: out of sight until the Tab key reaches it (WCAG 2.4.1). */
+.skip-link {
+  position: absolute;
+  top: -100px;
+  left: var(--s-m);
+  z-index: 1000;
+  padding: var(--s-s) var(--s-m);
+  border: 1px solid var(--neutral-stroke1);
+  border-radius: var(--radius-medium);
+  background: var(--neutral-bg1);
+  color: var(--neutral-fg1);
+}
+
+.skip-link:focus {
+  top: var(--s-s);
+}
+
+/* The page takes the focus from the skip link, but is no control: no ring around it. */
+main:focus-visible {
+  outline: none;
+}
+
 /* Brand mark */
 
 .brand {

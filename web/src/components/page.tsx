@@ -103,16 +103,41 @@ function BrandMark() {
   );
 }
 
+/** The id of the page's `main`, which the skip link moves the focus to. */
+const MAIN_ID = "inhoud";
+
+/**
+ * The first stop of the Tab key: jumps over the bar and the menu to the content (WCAG
+ * 2.4.1). A script moves the focus because a hash link would be read as a route.
+ */
+function SkipLink() {
+  return (
+    <a
+      className="skip-link"
+      href={`#${MAIN_ID}`}
+      onClick={(event) => {
+        event.preventDefault();
+        document.getElementById(MAIN_ID)?.focus();
+      }}
+    >
+      {t`Ga naar de inhoud`}
+    </a>
+  );
+}
+
 /** A small centred screen without navigation (router errors, not found). */
 export function Plain({ children }: { children: ReactNode }) {
   return (
-    <main className="plain">
-      <p className="brand">
-        <BrandMark />
-        <span>Brievie</span>
-      </p>
-      <div className="plain-card">{children}</div>
-    </main>
+    <>
+      <SkipLink />
+      <main className="plain" id={MAIN_ID} tabIndex={-1}>
+        <p className="brand">
+          <BrandMark />
+          <span>Brievie</span>
+        </p>
+        <div className="plain-card">{children}</div>
+      </main>
+    </>
   );
 }
 
@@ -120,6 +145,7 @@ export function Plain({ children }: { children: ReactNode }) {
 export function Split({ children, wide = false }: { children: ReactNode; wide?: boolean }) {
   return (
     <div className="split">
+      <SkipLink />
       <aside className="split-aside">
         <p className="brand">
           <BrandMark />
@@ -130,7 +156,7 @@ export function Split({ children, wide = false }: { children: ReactNode; wide?: 
         </div>
         <p className="split-host">{t`Server: ${window.location.host}`}</p>
       </aside>
-      <main className="split-main">
+      <main className="split-main" id={MAIN_ID} tabIndex={-1}>
         <LanguageSwitch />
         <div className={wide ? "split-content wide" : "split-content"}>{children}</div>
       </main>
@@ -544,6 +570,7 @@ export function Shell({
 
   return (
     <div className="app" data-nav={nav.expanded ? "expanded" : "collapsed"}>
+      <SkipLink />
       <header className="topbar">
         <Button
           ref={toggleRef}
@@ -596,7 +623,7 @@ export function Shell({
           // A pointer shortcut; Escape and the menu button close the pane by keyboard.
           <div className="scrim" aria-hidden="true" onClick={close} />
         ) : null}
-        <main className="content">
+        <main className="content" id={MAIN_ID} tabIndex={-1}>
           <div className="content-inner">
             <ErrorAlert error={logout.error} />
             <SecondFactorDueBanner due={me?.second_factor_due} />

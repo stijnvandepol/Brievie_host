@@ -1629,6 +1629,14 @@ msgid "een voorwaarde"
 msgstr "a condition"
 
 #: apps/common/input_errors.py
+msgid "een zoekterm"
+msgstr "a search term"
+
+#: apps/common/input_errors.py
+msgid "een code"
+msgstr "a code"
+
+#: apps/common/input_errors.py
 msgid "voorwaarden"
 msgstr "conditions"
 
@@ -1671,6 +1679,10 @@ msgstr "An invitation is valid for 1, 7 or 30 days."
 #: apps/common/input_errors.py
 msgid "Kies Thuis of Zakelijk."
 msgstr "Choose Home or Business."
+
+#: apps/common/input_errors.py
+msgid "Kies een taal: Nederlands of Engels."
+msgstr "Choose a language: Dutch or English."
 
 #: apps/common/input_errors.py
 msgid "De gegevens kloppen niet. Controleer wat je hebt ingevuld."
@@ -3874,6 +3886,10 @@ msgstr "Enter the email address of this person. Only that address can use the in
 #: apps/workspaces/invitations.py
 msgid "Iemand met dit e-mailadres is al lid."
 msgstr "Someone with this email address is already a member."
+
+#: apps/workspaces/invitations.py
+msgid "Er staat al een uitnodiging open voor dit e-mailadres. Vernieuw die uitnodiging of trek hem eerst in."
+msgstr "An invitation for this email address is already open. Renew that invitation or withdraw it first."
 
 #: apps/workspaces/invitations.py
 msgid "Vul een geldig e-mailadres in."

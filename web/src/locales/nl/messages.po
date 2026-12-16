@@ -2593,6 +2593,10 @@ msgstr "factuurnummer"
 msgid "Factuurnummer"
 msgstr "Factuurnummer"
 
+#: src/components/page.tsx
+msgid "Ga naar de inhoud"
+msgstr "Ga naar de inhoud"
+
 #: src/components/visibility-preview-dialog.tsx
 msgid "Gaan meer zien"
 msgstr "Gaan meer zien"

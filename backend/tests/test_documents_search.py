@@ -119,6 +119,41 @@ def test_a_word_beginning_finds_the_whole_word(ws_a: Workspace) -> None:
     assert result.fuzzy is False
 
 
+@pytest.mark.parametrize(
+    ("term", "words"),
+    [
+        ("1234,56", ["1.234", "56"]),
+        ("1.234,56", ["1.234", "56"]),
+        ("123456,5", ["123.456", "5"]),
+        ("999,50", ["999", "50"]),
+        ("2026", ["2026"]),
+        ("1234,567", ["1234", "567"]),
+        ("1234, 56", ["1234", "56"]),
+    ],
+)
+def test_an_amount_is_searched_the_way_a_letter_prints_it(term: str, words: list[str]) -> None:
+    assert search_module.search_words(term)[0] == words
+
+
+@pytest.mark.parametrize("q", ["1234,56", "1.234,56"])
+def test_an_amount_finds_a_letter_that_prints_it_with_a_thousands_dot(
+    ws_a: Workspace, q: str
+) -> None:
+    found = letter(ws_a, "Te betalen: EUR 1.234,56 voor 1 januari.")
+    letter(ws_a, "Te betalen: EUR 99,56.")
+
+    assert ids(search(ws_a, q)) == [found.id]
+
+
+def test_an_amount_finds_a_letter_that_prints_it_without_a_thousands_dot(
+    ws_a: Workspace,
+) -> None:
+    found = letter(ws_a, "Te betalen: EUR 1234,56 voor 1 januari.")
+
+    assert ids(search(ws_a, "1234,56")) == [found.id]
+    assert ids(search(ws_a, "1.234,56")) == [found.id]
+
+
 def test_every_word_must_match(ws_a: Workspace) -> None:
     both = letter(ws_a, "Zorgverzekering polis 2027 en premie.")
     letter(ws_a, "Zorgverzekering: uw nieuwe pas.")

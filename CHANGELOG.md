@@ -7,6 +7,22 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Toegevoegd
+
+- **Een link "Ga naar de inhoud" voor wie met het toetsenbord werkt.** Druk je op Tab, dan is
+  dit de eerste stop. Zo spring je over de balk en het menu heen naar de pagina zelf.
+
+### Opgelost
+
+- **Zoeken op een bedrag zonder punt.** Een brief met "EUR 1.234,56" vond je niet als je
+  `1234,56` typte. Nu wel, ook als de brief het bedrag zonder punt schrijft.
+- **Een weigering zegt wat er niet klopt.** Een zoekterm van meer dan 200 tekens, een onbekende
+  taal of een ontbrekende code gaven alleen "De gegevens kloppen niet". Nu staat er welk veld
+  het is, zonder dat de zoekterm terugkomt.
+- **Geen twee open uitnodigingen voor hetzelfde e-mailadres.** Een tweede uitnodiging voor een
+  adres dat al open staat, wordt geweigerd met de vraag de eerste te vernieuwen of in te
+  trekken.
+
 ## [0.9.1] - 2026-12-15
 
 Een beveiligingsronde na 0.9.0 en een paar oplossingen voor de parsercontainer. Je hoeft niets

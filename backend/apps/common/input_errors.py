@@ -27,6 +27,8 @@ def _texts() -> Mapping[str, str]:
         "new_password": _("een wachtwoord"),
         "current_password": _("een wachtwoord"),
         "value": _("een voorwaarde"),
+        "q": _("een zoekterm"),
+        "code": _("een code"),
     }
 
 
@@ -57,6 +59,8 @@ def _choices() -> Mapping[str, str]:
         "role": _("Kies een rol: beheerder, lid of meekijker."),
         "expires_in_days": _("Een uitnodiging is 1, 7 of 30 dagen geldig."),
         "workspace_kind": _("Kies Thuis of Zakelijk."),
+        "language": _("Kies een taal: Nederlands of Engels."),
+        "summary_language": _("Kies een taal: Nederlands of Engels."),
     }
 
 
@@ -113,7 +117,7 @@ def message_for(errors: Sequence[Mapping[str, object]]) -> str:
             "min": low,
             "items": plural,
         }
-    if kind in ("literal_error", "enum") and field in _choices():
+    if kind in ("literal_error", "enum", "string_pattern_mismatch") and field in _choices():
         return _choices()[field]
     if kind in _DATES:
         return _("Deze datum bestaat niet. Schrijf hem als jjjj-mm-dd.")

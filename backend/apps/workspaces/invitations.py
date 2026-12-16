@@ -96,6 +96,17 @@ def invitable_person(workspace: Workspace, person_id: UUID, *, lock: bool = True
     return person
 
 
+def _has_open_invitation(workspace: Workspace, email: str) -> bool:
+    """An invitation for `email` that is neither accepted, revoked nor expired."""
+    return Invitation.objects.filter(
+        workspace=workspace,
+        email=email,
+        accepted_at=None,
+        revoked_at=None,
+        expires_at__gt=timezone.now(),
+    ).exists()
+
+
 def _issue(
     *,
     workspace: Workspace,
@@ -133,6 +144,15 @@ def _issue(
         )
     if email and Membership.objects.filter(workspace=workspace, user__email=email).exists():
         raise ApiError(409, "already_member", _("Iemand met dit e-mailadres is al lid."))
+    if email and _has_open_invitation(workspace, email):
+        raise ApiError(
+            409,
+            "invitation_already_open",
+            _(
+                "Er staat al een uitnodiging open voor dit e-mailadres. "
+                "Vernieuw die uitnodiging of trek hem eerst in."
+            ),
+        )
     token, digest = new_token()
     invitation = Invitation.objects.create(
         workspace=workspace,

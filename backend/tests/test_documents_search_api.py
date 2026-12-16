@@ -110,6 +110,8 @@ def test_a_term_of_201_characters_is_refused(client_a: Client, ws_a: Workspace) 
 
     assert r.status_code == 422
     assert r.json()["code"] == "validation_error"
+    # It names the field and the limit, never the term.
+    assert r.json()["message"] == "Dit is te lang: een zoekterm heeft hoogstens 200 tekens."
     assert "a" * 20 not in r.content.decode()
 
 
