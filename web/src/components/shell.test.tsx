@@ -70,6 +70,22 @@ describe("navigation pane", () => {
   });
 });
 
+describe("skip link", () => {
+  it("is the first stop of the Tab key and moves the focus to the content", async () => {
+    server.use(twoWorkspaces(), ...loggedInHandlers());
+    const u = userEvent.setup();
+    renderApp("/werkruimtes");
+    await screen.findByRole("button", { name: "Menu" });
+
+    await u.tab();
+    const skip = screen.getByRole("link", { name: "Ga naar de inhoud" });
+    expect(skip).toHaveFocus();
+
+    await u.keyboard("{Enter}");
+    expect(screen.getByRole("main")).toHaveFocus();
+  });
+});
+
 describe("Werkruimtes in the navigation", () => {
   it("is not in a workspace's menu: the switcher on top takes its place", async () => {
     server.use(twoWorkspaces(), ...loggedInHandlers());

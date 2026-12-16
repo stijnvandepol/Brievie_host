@@ -83,6 +83,12 @@ BSN_DIGITS = 9
 # A word of a fragment: letters and digits, joined by - ' or . ("e-mail", "o'brien").
 _FRAGMENT_WORD = re.compile(r"[^\W_]+(?:[-'.][^\W_]+)*")
 _SPACE = re.compile(r"\s+")
+# An amount typed without thousands dots ("1234,56"): the whole part has four to fifteen
+# digits and a comma with one or two decimals follows. A bounded run that starts at the
+# start of a digit run, so the match stays linear.
+_PLAIN_AMOUNT = re.compile(r"(?<![\d.,])(\d{4,15})(?=,\d{1,2}(?!\d))")
+# A whole part with thousands dots, as a letter writes it ("1.234", "12.345.678").
+_GROUPED_NUMBER = re.compile(r"\d{1,3}(?:\.\d{3})+")
 
 
 @dataclass(frozen=True)
@@ -173,12 +179,15 @@ def _without_bsn_digits(words: list[str]) -> tuple[list[str], bool]:
 
 def search_words(term: str) -> tuple[list[str], bool]:
     """At most `MAX_WORDS` words, lower-cased, of letters, digits, - ' and . (every other
-    character splits words); and whether a BSN or the word "BSN" was taken out.
+    character splits words); and whether a BSN or the word "BSN" was taken out. An amount
+    written without thousands dots ("1234,56") gets them first ("1.234", "56"), the way a
+    letter prints it.
 
     A word without a letter or digit is dropped, and so are the words "bsn" and
     "burgerservicenummer": stored text holds `[BSN]` for every masked number, so they
     would only find masked letters.
     """
+    term = _PLAIN_AMOUNT.sub(lambda m: f"{int(m[1]):,}".replace(",", "."), term)
     split = "".join(c if c.isalnum() or c in _WORD_CHARS else " " for c in term).lower()
     candidates, removed = _without_bsn_digits(split.split())
     words: list[str] = []
@@ -201,9 +210,20 @@ def _tsquery(words: list[str], operator: str = "&") -> SearchQuery:
     return SearchQuery(lexemes, search_type="raw", config="dutch")
 
 
-def _lexeme(word: str) -> str:
-    """`word` as a quoted tsquery lexeme with a prefix match."""
+def _quoted(word: str) -> str:
     return "'{}':*".format(word.replace("'", "''"))
+
+
+def _lexeme(word: str) -> str:
+    """`word` as a quoted tsquery lexeme with a prefix match.
+
+    A number with thousands dots ("1.234") also finds the same number written without
+    them ("1234"): a letter holds "EUR 1.234,56" or "EUR 1234,56", and PostgreSQL keeps
+    "1.234" and "1234" apart.
+    """
+    if _GROUPED_NUMBER.fullmatch(word):
+        return f"({_quoted(word)} | {_quoted(word.replace('.', ''))})"
+    return _quoted(word)
 
 
 def _validate(filters: SearchFilters) -> None:

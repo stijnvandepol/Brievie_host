@@ -211,6 +211,40 @@ def test_email_of_a_member_is_refused(ws_a: Workspace) -> None:
     assert not Invitation.objects.exists()
 
 
+def test_a_second_open_invitation_for_the_same_email_is_refused(ws_a: Workspace) -> None:
+    admin = as_admin(ws_a)
+    create(admin, ws_a, email="anne@example.nl")
+
+    r = post_json(admin, url(ws_a), {"email": " ANNE@example.nl ", "role": "viewer"})
+
+    assert r.status_code == 409
+    assert r.json()["code"] == "invitation_already_open"
+    assert Invitation.objects.count() == 1
+
+
+def test_an_email_can_be_invited_again_once_the_open_invitation_is_gone(ws_a: Workspace) -> None:
+    admin = as_admin(ws_a)
+    first = create(admin, ws_a, email="anne@example.nl")
+    old = Invitation.objects.get()
+
+    # Revoked, then expired: neither is open any more.
+    assert admin.delete(f"/api/v1{url(ws_a, f'/{old.id}')}").status_code == 204
+    second = create(admin, ws_a, email="anne@example.nl")
+    Invitation.objects.filter(token_hash=sha256(token_of(second))).update(
+        expires_at=timezone.now() - timedelta(days=1)
+    )
+    create(admin, ws_a, email="anne@example.nl")
+
+    assert token_of(first) != token_of(second)
+    assert Invitation.objects.count() == 3
+
+
+def test_the_same_email_in_another_workspace_is_no_clash(ws_a: Workspace, ws_b: Workspace) -> None:
+    create(as_admin(ws_a), ws_a, email="anne@example.nl")
+
+    create(as_admin(ws_b), ws_b, email="anne@example.nl")
+
+
 @pytest.mark.parametrize("role", ["member", "viewer"])
 def test_members_and_viewers_cannot_invite(ws_a: Workspace, role: str) -> None:
     client = join(ws_a, role)

@@ -29,6 +29,10 @@ class BodyIn(Schema):
     note: str = Field(default="", max_length=100)
     conditions: list[Item] = Field(default_factory=list, max_length=20)
     role: Literal["admin", "member", "viewer"] = "member"
+    language: Literal["", "nl", "en"] = ""
+    summary_language: str = Field(default="nl", pattern="^(nl|en)$")
+    q: str = Field(default="", max_length=200)
+    code: str = Field(default="", max_length=20)
     expires_in_days: Literal[1, 7, 30] = 7
     deadline: datetime.date | None = None
     label_id: UUID | None = None
@@ -50,6 +54,10 @@ client = TestClient(api)
         ({"note": "x" * 101}, "Dit is te lang: een notitie heeft hoogstens 100 tekens."),
         ({"name": ""}, "Vul een naam in."),
         ({"conditions": [{}] * 21}, "Dit zijn er te veel: hoogstens 20 voorwaarden."),
+        ({"q": "x" * 201}, "Dit is te lang: een zoekterm heeft hoogstens 200 tekens."),
+        ({"code": "1" * 21}, "Dit is te lang: een code heeft hoogstens 20 tekens."),
+        ({"language": "de"}, "Kies een taal: Nederlands of Engels."),
+        ({"summary_language": "fr"}, "Kies een taal: Nederlands of Engels."),
         ({"role": "owner"}, "Kies een rol: beheerder, lid of meekijker."),
         ({"expires_in_days": 3}, "Een uitnodiging is 1, 7 of 30 dagen geldig."),
         ({"deadline": "2026-02-30"}, "Deze datum bestaat niet. Schrijf hem als jjjj-mm-dd."),
