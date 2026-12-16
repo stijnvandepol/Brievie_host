@@ -1453,6 +1453,8 @@ jobs:
           persist-credentials: false
       - name: The file with the parser container is valid as pasted
         run: docker compose -f deploy/brievie/docker-compose.parser.yml config --quiet
+      - name: The compact form in SELFHOST.md equals that file (services and volumes)
+        run: python3 .github/scripts/compact-parity.py
       - name: A kernel without seccomp filters, as far as Brievie can tell
         run: |
           set -euo pipefail
