@@ -5135,6 +5135,11 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   `xcaddy build v2.11.9 --replace github.com/klauspost/compress=...@v1.20.2`. No new
   dependency: the same module at a fixed patch version; xcaddy ships in the pinned builder
   image. The build needs the Go module proxy; go.sum of Caddy still verifies every other module.
+- **Also `golang.org/x/net` 0.64.0 (2026-12-16).** Caddy 2.11.9 bundles 0.60.0; CVE-2026-97044
+  (IDNA hostname length) and CVE-2026-97047 (trailers, a reverse proxy's backend) are HIGH and
+  fixed in 0.64.0; no Caddy release has it (latest 2.11.9, 2026-11-05). Caddy is a reverse proxy
+  on the network, so these are not accepted but fixed with a second `--replace`, the same method.
+  The Caddy entry for CVE-2026-78661 (fixed in 0.62.0) in `.trivyignore.yaml` is removed.
 - No Trivy ignore. Remove the stage and copy from a digest-pinned `caddy` image again once a
   release has `klauspost/compress` >= 1.20.2.
 
@@ -6423,3 +6428,17 @@ holds for the built-in parser.
 - No new dependency. CI: job `one-parser` (a seccomp profile that refuses new filters stands in
   for the kernel). **Not proven**: the real Synology kernel; the owner tests it before a release
   says "works on Synology".
+
+## 2026-12-16: Trivy on restic, five Go findings (CVE-2026-97044, -97047, -97048, -97049, -97053)
+
+- The scan of restic 0.19.1 (Go 1.26.4, `golang.org/x/net` 0.55.0) reports five new HIGH
+  findings; the fixes are Go 1.26.12 / 1.27.5 and x/net 0.64.0. restic 0.20.0 is built with
+  Go 1.27.4 and x/net 0.62.0, so a bump does not fix them; the pin stays.
+- Accepted in `.trivyignore.yaml` until 2027-01-31, each for what Brievie does with restic: the
+  keeper and admin run it as a client with a fixed environment (`restic_env`: no proxy
+  variable, so 97053 cannot apply) against a folder, a REST server or S3. restic starts no HTTP
+  server in a release build (`ListenAndServe` is behind the `debug` tag) and has no
+  ReverseProxy, which leaves 97047, 97048 and 97049 (server, reverse proxy and multipart
+  parsing) without a path. 97044 (a long invalid hostname in IDNA conversion) can only come
+  from the destination's own redirect or the administrator's own address; it costs CPU in one
+  restic run, and a hostile destination can already refuse every run.

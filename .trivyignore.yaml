@@ -2,11 +2,11 @@
 # On `expired_at` the entry stops applying and the CI job `image` fails again, which is
 # the review: update restic (or the entry) then.
 #
-# Only the restic binary (usr/local/bin/restic). restic 0.19.1 is the newest release
-# (2026-07-05); the official image builds it with Go 1.25.10 and the module versions of
-# its go.mod. These findings are fixed upstream in a newer Go or module version but not
-# yet in a restic release. Rebuilding restic ourselves would make us the maintainer of a
-# Go toolchain in the image; we take restic's next release instead. In Brievie, restic
+# Only the restic binary (usr/local/bin/restic). restic 0.19.1 is pinned (2026-07-05); the
+# official image builds it with Go 1.26.4 and golang.org/x/net 0.55.0 (0.20.0, 2026-11-19, with
+# Go 1.27.4 and x/net 0.62.0, does not fix the Go and x/net findings below either). These
+# findings are fixed upstream in a newer Go or module version but not yet in a restic release.
+# Rebuilding restic ourselves would make us the maintainer of a Go toolchain in the image; we take restic's next release instead. In Brievie, restic
 # only talks to the back-up destination the administrator configured (a folder, a REST
 # server or S3) and is never exposed to the network; it is run by the keeper and admin
 # containers, never by the api.
@@ -137,13 +137,28 @@ vulnerabilities:
       - usr/local/bin/restic
     statement: "restic 0.19.1 ships stdlib Go 1.25.10; fixed in Go 1.26.10, not yet in a restic release."
     expired_at: 2027-01-31
-
-# The Caddy binary of the official image (it was the proxy image before 0.7.0; the brievie image copies it).
-# caddy 2.11.9 is the newest 2.11 release (2026-11-23) and the image's base; it is built
-# with golang.org/x/net 0.60.0. Fixed upstream in 0.62.0, not yet in a Caddy release. The
-# finding is in the HTML parser; the proxy never parses HTML (it forwards bodies as bytes).
-  - id: CVE-2026-78661
+  - id: CVE-2026-97044
     paths:
-      - usr/bin/caddy
-    statement: "caddy 2.11.9 ships golang.org/x/net 0.60.0; fixed in 0.62.0, not yet in a Caddy release. The proxy does not parse HTML."
+      - usr/local/bin/restic
+    statement: "restic 0.19.1 ships stdlib Go 1.26.4 and golang.org/x/net 0.55.0; fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0, not yet in a restic release. Only a hostile back-up destination could feed it a long invalid hostname (availability of one restic run only)."
+    expired_at: 2027-01-31
+  - id: CVE-2026-97047
+    paths:
+      - usr/local/bin/restic
+    statement: "restic 0.19.1 ships stdlib Go 1.26.4 and golang.org/x/net 0.55.0; fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0, not yet in a restic release. net/http server and ReverseProxy trailers; restic starts no HTTP server and has no ReverseProxy."
+    expired_at: 2027-01-31
+  - id: CVE-2026-97048
+    paths:
+      - usr/local/bin/restic
+    statement: "restic 0.19.1 ships stdlib Go 1.26.4 and golang.org/x/net 0.55.0; fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0, not yet in a restic release. Form, ReverseProxy and multipart parsing of requests; restic as a client parses none."
+    expired_at: 2027-01-31
+  - id: CVE-2026-97049
+    paths:
+      - usr/local/bin/restic
+    statement: "restic 0.19.1 ships stdlib Go 1.26.4 and golang.org/x/net 0.55.0; fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0, not yet in a restic release. Content-Disposition parsing of multipart bodies; restic as a client parses none."
+    expired_at: 2027-01-31
+  - id: CVE-2026-97053
+    paths:
+      - usr/local/bin/restic
+    statement: "restic 0.19.1 ships stdlib Go 1.26.4 and golang.org/x/net 0.55.0; fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0, not yet in a restic release. Needs an https:// proxy; the restic environment (restic_env) carries no proxy variable."
     expired_at: 2027-01-31
