@@ -162,13 +162,3 @@ vulnerabilities:
       - usr/local/bin/restic
     statement: "restic 0.19.1 ships stdlib Go 1.26.4 and golang.org/x/net 0.55.0; fixed in Go 1.26.12 / 1.27.5 and x/net 0.64.0, not yet in a restic release. Needs an https:// proxy; the restic environment (restic_env) carries no proxy variable."
     expired_at: 2027-01-31
-
-# The Caddy binary of the official image (it was the proxy image before 0.7.0; the brievie image copies it).
-# caddy 2.11.9 is the newest 2.11 release (2026-11-23) and the image's base; it is built
-# with golang.org/x/net 0.60.0. Fixed upstream in 0.62.0, not yet in a Caddy release. The
-# finding is in the HTML parser; the proxy never parses HTML (it forwards bodies as bytes).
-  - id: CVE-2026-78661
-    paths:
-      - usr/bin/caddy
-    statement: "caddy 2.11.9 ships golang.org/x/net 0.60.0; fixed in 0.62.0, not yet in a Caddy release. The proxy does not parse HTML."
-    expired_at: 2027-01-31

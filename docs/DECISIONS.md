@@ -5135,6 +5135,11 @@ The owner approved every recommended default ("ja akkoord"). The plan proceeds o
   `xcaddy build v2.11.9 --replace github.com/klauspost/compress=...@v1.20.2`. No new
   dependency: the same module at a fixed patch version; xcaddy ships in the pinned builder
   image. The build needs the Go module proxy; go.sum of Caddy still verifies every other module.
+- **Also `golang.org/x/net` 0.64.0 (2026-12-16).** Caddy 2.11.9 bundles 0.60.0; CVE-2026-97044
+  (IDNA hostname length) and CVE-2026-97047 (trailers, a reverse proxy's backend) are HIGH and
+  fixed in 0.64.0; no Caddy release has it (latest 2.11.9, 2026-11-05). Caddy is a reverse proxy
+  on the network, so these are not accepted but fixed with a second `--replace`, the same method.
+  The Caddy entry for CVE-2026-78661 (fixed in 0.62.0) in `.trivyignore.yaml` is removed.
 - No Trivy ignore. Remove the stage and copy from a digest-pinned `caddy` image again once a
   release has `klauspost/compress` >= 1.20.2.
 
