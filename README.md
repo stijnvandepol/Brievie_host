@@ -17,7 +17,7 @@ This repository is the server and its web interface. The iOS app is
 [`Brievie_ios`](https://github.com/stijnvandepol/Brievie_ios). More at
 [brievie.com](https://brievie.com).
 
-**Status:** version 0.9.1 is in preparation. Released versions are tags `vX.Y.Z` with a
+**Status:** version 0.9.2 is in preparation. Released versions are tags `vX.Y.Z` with a
 published image; see [CHANGELOG.md](CHANGELOG.md). See
 [Project status](#project-status-and-roadmap) for what is not there yet.
 
@@ -39,7 +39,7 @@ Portainer or Synology Container Manager (**Niet getest**). The first start makes
 itself; the installation code is in `docker compose logs brievie`. Every step, the back-up
 folder, the scan folder, updating and restoring are in [docs/SELFHOST.md](docs/SELFHOST.md)
 section 24. An installation of 0.6.0 moves over with section 24a. An older one goes to 0.6.0
-first (`min_upgrade_from` of 0.9.1 is 0.6.0).
+first (`min_upgrade_from` of 0.9.2 is 0.6.0).
 
 ## What it does today
 
