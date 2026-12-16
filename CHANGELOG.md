@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.2] - 2026-12-16
+
+Kleine verbeteringen aan de webinterface en bijgewerkte onderdelen. Je hoeft niets te doen
+behalve de regel `image:` bij te werken.
+
 ### Toegevoegd
 
 - **Een link "Ga naar de inhoud" voor wie met het toetsenbord werkt.** Druk je op Tab, dan is
@@ -22,6 +27,25 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 - **Geen twee open uitnodigingen voor hetzelfde e-mailadres.** Een tweede uitnodiging voor een
   adres dat al open staat, wordt geweigerd met de vraag de eerste te vernieuwen of in te
   trekken.
+
+### Gewijzigd
+
+- **Een kortere vorm van het bestand met de parsercontainer in de handleiding.** In
+  docs/SELFHOST.md, sectie 24b, staat nu ook dat bestand in 59 regels, met YAML-ankers. Docker
+  Compose leest die, maar op Container Manager van Synology is het nog niet getest. Valt het daar
+  om, gebruik dan `brievie-compose-parser.yml`. De bestanden zelf zijn niet veranderd en de
+  revisie blijft 3.
+
+### Beveiliging
+
+- **Caddy gebruikt een nieuwere netwerkbibliotheek.** Twee meldingen in `golang.org/x/net`
+  (een hostnaam die te lang mag zijn en een antwoord met extreem veel trailers) raken Caddy,
+  omdat die het verkeer van buiten aanneemt. Brievie bouwt Caddy daarom met `x/net` 0.64.0.
+- **Vijf meldingen in het back-upprogramma restic staan als uitzondering in de scan.** Brievie
+  gebruikt restic alleen als client, met een vaste omgeving en zonder proxy. Vier van de vijf
+  zijn daar niet bereikbaar. De vijfde (een te lange ongeldige hostnaam) kan hoogstens één
+  back-uprun processortijd kosten. De uitzonderingen vervallen op 2027-01-31 en staan met hun
+  reden in `.trivyignore.yaml`.
 
 ## [0.9.1] - 2026-12-15
 
