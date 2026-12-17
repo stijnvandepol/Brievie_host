@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.5] - 2026-12-17
+
+Een opgeruimd compose-bestand en betere uitleg bij de installatiecode. Werk alleen de regel
+`image:` bij; je eigen bestand blijft werken.
+
 ### Gewijzigd
 
 - **Een strak compose-bestand.** De uitleg staat niet meer in het bestand, maar in
