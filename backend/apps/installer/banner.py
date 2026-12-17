@@ -15,25 +15,18 @@ from django.utils.translation import gettext as _
 from apps.common import ids
 from apps.installer.backup_folder import Folder
 
-# What `/proc/self/status` says (`Seccomp:`); "" when the kernel has no such line.
-Reading = Literal["parser", "container", "no_seccomp"]
+# How letters are read here (0.9.6): through the parser container, in this container, or not
+# at all because the kernel refuses the parser's socket filter.
+Reading = Literal["parser", "container", "no_filter"]
 
 
-def reading(seccomp_field: str, *, parser_container: bool) -> Reading:
+def reading(*, filter_works: bool, parser_container: bool) -> Reading:
     """How letters are read here: the parser container when its volume is mounted; else in
-    this container when the kernel knows seccomp (any `Seccomp:` value); else not at all."""
+    this container when the filter really installs here (`nosocket.available`, the parser's
+    own test, not only the `Seccomp:` line of the kernel); else not at all."""
     if parser_container:
         return "parser"
-    return "container" if seccomp_field.strip() else "no_seccomp"
-
-
-def seccomp_field(status_text: str) -> str:
-    """The value of the `Seccomp:` line of a `/proc/<pid>/status` text; "" without one."""
-    for line in status_text.splitlines():
-        field, _sep, value = line.partition(":")
-        if field == "Seccomp":
-            return value.strip()
-    return ""
+    return "container" if filter_works else "no_filter"
 
 
 def _address(host: str, port: str) -> str:
@@ -46,8 +39,8 @@ def _reading_line(how: Reading) -> str:
     if how == "container":
         return _("Brieven lezen: in deze container.")
     return _(
-        "Brieven lezen: lukt hier niet, deze computer heeft geen seccomp (vaak een Synology). "
-        "Gebruik het bestand met de parsercontainer: brievie-compose-parser.yml "
+        "Brieven lezen: werkt niet met dit bestand, deze kernel laat de afscherming van het "
+        "lezen niet toe (vaak een Synology). Gebruik brievie-compose-parser.yml "
         "(docs/SELFHOST.md, sectie 24b)."
     )
 

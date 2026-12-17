@@ -6583,3 +6583,45 @@ not need.
   `${BRIEVIE_PORT:-8443}` (no cleaner form proven on Synology, Portainer and Compose alike).
   **Niet getest**: Portainer with the anchor form; Compose 2.20.2 is checked by `one-oldest`.
 
+
+## 2026-12-17: what the start says, the back-up owner, early setting checks, links (0.9.6)
+
+- **The start block tries the filter.** It said "in deze container" from the `Seccomp:` line of
+  `/proc/self/status`, while on a kernel with that line and no working filter the parser refused
+  (0.9.5 test report). The start now runs the parser's own test (`nosocket.available`, a forked
+  child, also as root it installs the same filter) unless `WITHOUT_FILTER` says the parser serves
+  without it. A test that errors counts as not working (said, the start goes on). The container
+  stays healthy: letters are kept, the block and one English line say to use the parser file.
+- **An empty back-up folder of another user becomes the keeper's**, when it is a mount point,
+  empty and not on the disk of the data (the device check of `destination.initialise`); owner,
+  emptiness and disk are judged again on the opened descriptor. This widens the 0.9.3 line (root's
+  only): a folder made in a NAS's file manager belongs to that user, and the promise "no terminal"
+  failed there. Emptiness is now what protects such a folder: one with anything in it is never
+  changed. A disk that cannot be judged leaves the folder. Root's empty folder keeps the 0.9.3 rule
+  (no disk check), so 0.9.5 installs see no change. The uid a Synology's File Station gives:
+  **Niet getest**.
+- **A setting that cannot work refuses the start** (`refused:setting`, before the key step, so
+  nothing changes): the ints, yes/no words, the second-factor rule and the setup token's length,
+  each the rule the process itself applies (`apps.installer.setting_values`). One trade-off: a
+  yes/no word django-environ does not know (`ja`, `aan`) was silently a no; it now refuses the
+  start. Such a line never did what its writer meant, and "false" stays allowed. A test ties the
+  rules to the table "Optional settings"; the proxies (E003), the scan group, the names and the
+  repository have checks of their own. The sentence names the setting and the rule, never the
+  value (the setup token is a secret).
+- **Invitation and reset links carry the home address**, also with `BRIEVIE_PUBLIC_WEB` on
+  (`links.link_base_url`: the first of `BRIEVIE_PUBLIC_URLS` that is not the public name; the
+  `create_workspace` command the same). With it on, the link went to the public name, where a
+  new account and a reset are refused (`second_factor_needed_outside`), so the person got a link
+  that could not work and named no address that could. Considered: the address the inviter is
+  signed in on (an admin signed in outside still gets a link that fails for a new account), and
+  only a sentence (leaves the broken link). The smallest safe change is the address where the
+  flow works; the existing `home_network_only` now judges that address, so the window says "Deze
+  link werkt alleen op je thuisnetwerk" when it is a home name; no API field changes. Lost: an
+  existing account with two-step verification could accept on the public name; it now accepts at
+  home or through the VPN, like a new one.
+- **No input to a command that asks is a sentence.** `reset_password` (and `configure_ai`'s key)
+  without a terminal and without a pipe ended in `EOFError`; it now says what to type and that
+  nothing changed (exit 1). A pipe still works (`one-check.sh` pipes the password through
+  `docker exec -i`), now without Python's `GetPassWarning` traceback-like line; getpass's own
+  "Warning: Password input may be echoed." stays (a pipe echoes nothing; under a terminal it
+  does not appear, measured with a pty).

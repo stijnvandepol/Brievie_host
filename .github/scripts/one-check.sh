@@ -1636,6 +1636,18 @@ PY
   if docker logs "$container" 2>&1 | grep -qF "$MANAGE_EMAIL"; then
     fail "an e-mail address of a brievie-manage command is in the container log"
   fi
+  # Without a terminal and without input (`docker exec` without -i, `docker compose exec -T`):
+  # one sentence and a non-zero exit, never a traceback (0.9.5 test report); nothing changes.
+  rc=0
+  out=$(docker exec "$container" brievie-manage reset_password --email "$MANAGE_EMAIL" </dev/null 2>&1) || rc=$?
+  [ "$rc" != 0 ] || fail "reset_password without input ended with 0"
+  grep -q "Er kwam geen wachtwoord binnen" <<<"$out" || { echo "$out" >&2; fail "reset_password without input did not say so"; }
+  if grep -q "Traceback" <<<"$out"; then
+    echo "$out" >&2
+    fail "reset_password without input printed a traceback"
+  fi
+  passed "brievie-manage reset_password without input says so in one sentence"
+
   passed "brievie-manage reset_password works as the api's uid with no capability"
 }
 

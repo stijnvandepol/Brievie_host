@@ -100,6 +100,10 @@ msgid "Er is al een code: in het log van de laatste start, of waar je de laatste
 msgstr "There is a code already: in the log of the last start, or where you last typed --new. Type --new for a new code: the old one then stops working."
 
 #: apps/accounts/management/commands/reset_password.py
+msgid "Er kwam geen wachtwoord binnen. Typ het commando in een terminal op de server: docker compose exec brievie brievie-manage reset_password --email <adres>. Er is niets veranderd."
+msgstr "No password came in. Type the command in a terminal on the server: docker compose exec brievie brievie-manage reset_password --email <address>. Nothing has changed."
+
+#: apps/accounts/management/commands/reset_password.py
 msgid "Nieuw wachtwoord: "
 msgstr "New password: "
 
@@ -2420,8 +2424,8 @@ msgid "Brieven lezen: in deze container."
 msgstr "Reading letters: in this container."
 
 #: apps/installer/banner.py
-msgid "Brieven lezen: lukt hier niet, deze computer heeft geen seccomp (vaak een Synology). Gebruik het bestand met de parsercontainer: brievie-compose-parser.yml (docs/SELFHOST.md, sectie 24b)."
-msgstr "Reading letters: not possible here, this computer has no seccomp (often a Synology). Use the file with the parser container: brievie-compose-parser.yml (docs/SELFHOST.md, section 24b)."
+msgid "Brieven lezen: werkt niet met dit bestand, deze kernel laat de afscherming van het lezen niet toe (vaak een Synology). Gebruik brievie-compose-parser.yml (docs/SELFHOST.md, sectie 24b)."
+msgstr "Reading letters: does not work with this file, this kernel does not allow the shielding of the reading (often a Synology). Use brievie-compose-parser.yml (docs/SELFHOST.md, section 24b)."
 
 #: apps/installer/banner.py
 msgid "Back-up: naar de opslag van BRIEVIE_BACKUP_REPOSITORY."
@@ -2843,6 +2847,31 @@ msgstr "The backup folder is ready for the backups."
 #: apps/installer/runtime.py
 msgid "De versiegegevens van dit image kloppen niet."
 msgstr "The version data of this image is not right."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s heeft een waarde die niet kan: gebruik een heel getal van %(low)d tot en met %(high)d, of haal de regel weg."
+msgstr "%(name)s has a value that cannot work: use a whole number from %(low)d to %(high)d, or remove the line."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s heeft een waarde die niet kan: gebruik een heel getal van %(low)d of meer, of haal de regel weg."
+msgstr "%(name)s has a value that cannot work: use a whole number of %(low)d or more, or remove the line."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s kan alleen \"true\" of \"false\" zijn, of haal de regel weg."
+msgstr "%(name)s can only be \"true\" or \"false\", or remove the line."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s kan alleen none, server_admins of everyone zijn."
+msgstr "%(name)s can only be none, server_admins or everyone."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s moet %(low)d tekens of meer hebben, of haal de regel weg."
+msgstr "%(name)s needs %(low)d characters or more, or remove the line."
 
 #: apps/intake/api.py
 msgid "Brievie kan nu geen bestanden lezen. Probeer het later opnieuw."
@@ -3437,6 +3466,11 @@ msgstr "This AI setting is not correct."
 #: apps/pipeline/management/commands/configure_ai.py
 msgid "De AI op je eigen netwerk leest de tekst van elke brief. Er gaat niets naar een dienst buiten je netwerk."
 msgstr "The AI on your own network reads the text of every letter. Nothing goes to a service outside your network."
+
+#: apps/pipeline/management/commands/configure_ai.py
+#, python-format
+msgid "AI is niet aangezet. Er kwam geen API-sleutel binnen. Zet hem in %(variable)s of typ het commando in een terminal."
+msgstr "AI was not switched on. No API key came in. Put it in %(variable)s or type the command in a terminal."
 
 #: apps/pipeline/management/commands/configure_ai.py
 #, python-format

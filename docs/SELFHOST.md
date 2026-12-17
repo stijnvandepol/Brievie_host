@@ -736,7 +736,9 @@ needs a sign-in with the code.
   VPN first. The same holds for setting up the server, accepting an invitation and a reset
   link: for an account without two-step verification they work only at home or through the
   VPN (the link stays usable), and a web session that began at home without the code does
-  not count outside. Home and VPN are unchanged.
+  not count outside. Home and VPN are unchanged. So an invitation or reset link always
+  carries the home address (or the server's own VPN name), also with `BRIEVIE_PUBLIC_WEB`
+  on (0.9.6); the invitation window then says the link works only on the home network.
 
 ## 19. The log and the member export
 
@@ -1061,14 +1063,18 @@ section 25 is set from it, so do not put that one in the `.env`. Everything belo
 **Niet getest**). Once the
 start has passed its checks it writes one block (0.9.3): the address, how to get an
 installation code, whether this machine reads letters in the container (a kernel without
-seccomp filters, often a Synology, needs the file of section 24b; **Niet getest**) and the state of the back-up
+seccomp filters, often a Synology, needs the file of section 24b; **Niet getest**; since 0.9.6
+the start tries the parser's filter itself, as the parser does, and then also writes the English
+line `no socket filter on this kernel; letters are not read with this compose file`) and the state of the back-up
 folder. While the start is refused or failed, the health check (built into the image, no line
 in the file) says the state and where the reason is.
 
-An empty back-up folder that Docker made (owned by root) is given to Brievie's uid 10001 at the
-start (the folder itself, never what is in it). Any other folder is left as it is; when
-Brievie cannot write in it, the start says the uid and the command
-(`sudo chown -R 10001:10001 <your back-up folder>`).
+An empty back-up folder is given to Brievie's uid 10001 at the start (the folder itself, never
+what is in it, one line in the log with the uid it had): one that Docker made (owned by root)
+always, and since 0.9.6 one a user of the machine made (a shared folder of a NAS, say uid 1026;
+**Niet getest** on a Synology) when it is not on the disk of Brievie's data, the same check as the
+back-up's own. A folder that holds anything is left as it is; when Brievie cannot write in it,
+the start says the uid and the command (`sudo chown -R 10001:10001 <your back-up folder>`).
 
 **A fixed network** (for a firewall rule that names the container's addresses, **Niet getest**
 on a NAS): add this at the end of the file. Brievie reads its gateway from the network itself,
@@ -1138,7 +1144,10 @@ next to the compose file sets only the two variables you fill in (`BRIEVIE_HOSTN
 
 Each is a line under `environment:` of the `brievie` service, for example
 `BRIEVIE_BACKUP_HOUR: "3"`; without the line the default holds. Every variable, with the
-process that reads it: section 25, "Every variable of `deploy/.env.example`".
+process that reads it: section 25, "Every variable of `deploy/.env.example`". A value that
+cannot work (an hour of 25, a word where a number goes, "ja" for `true`) stops the start at
+once (0.9.6): the health check says `refused:setting` and the log has one line per setting with
+what it may be (never the value). Nothing has changed then; fix or remove the line.
 
 | Setting | Default | What it does |
 |---|---|---|

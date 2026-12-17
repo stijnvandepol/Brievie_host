@@ -192,6 +192,7 @@ def container_age(stat_line: str, uptime: float, ticks: int) -> float:
 # sent nobody to the log). The reason itself is the start's own sentence in the log.
 LOG_HINT = "the reason and what to do are in the log: docker compose logs brievie"
 STEP_HINTS = {
+    "refused:setting": "a setting in the compose file has a value that cannot work",
     "failed:backup": (
         "the back-up before the update failed, nothing was changed (often a /backup folder "
         "that Brievie did not prepare)"

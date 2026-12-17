@@ -4,7 +4,7 @@ import pytest
 from django.test import RequestFactory
 from pytest_django import Settings
 
-from apps.common.links import fragment_link, home_network_only, public_base_url, web_urls
+from apps.common.links import fragment_link, home_network_only, link_base_url, web_urls
 from apps.common.tokens import new_token, token_hash
 
 
@@ -42,15 +42,15 @@ def test_without_a_public_url_the_request_host_decides(
     assert home_network_only(rf.get("/", HTTP_HOST="post.example.nl")) is False
 
 
-def test_public_base_url_and_fragment_link(rf: RequestFactory, settings: Settings) -> None:
+def test_link_base_url_and_fragment_link(rf: RequestFactory, settings: Settings) -> None:
     settings.BRIEVIE_PUBLIC_URLS = ["https://brievie.local/", "https://post.example.nl"]
     request = rf.get("/")
 
-    assert public_base_url(request) == "https://brievie.local"
+    assert link_base_url(request) == "https://brievie.local"
     assert fragment_link(request, "/pad", "abc") == "https://brievie.local/pad#abc"
 
     settings.BRIEVIE_PUBLIC_URLS = []
-    assert public_base_url(request) == "http://testserver"
+    assert link_base_url(request) == "http://testserver"
 
 
 def test_new_token_returns_the_token_and_its_hash() -> None:
@@ -77,30 +77,32 @@ def three_ways(settings: Settings) -> Settings:
     return settings
 
 
-def test_links_use_the_public_url_when_public_web_is_on(
+def test_links_stay_home_also_when_public_web_is_on(
     rf: RequestFactory, three_ways: Settings
 ) -> None:
+    # 0.9.5 test report: the link went to the public name, where a new account and a new
+    # password are refused (second_factor_needed_outside). What it opens works at home only.
     three_ways.BRIEVIE_PUBLIC_WEB = True
-    request = rf.get("/")
+    request = rf.get("/", HTTP_HOST="brievie.example.nl")
     assert web_urls() == [HOME, VPN, PUBLIC]
-    assert public_base_url(request) == PUBLIC
-    assert fragment_link(request, "/uitnodiging", "t") == f"{PUBLIC}/uitnodiging#t"
+    assert link_base_url(request) == HOME
+    assert fragment_link(request, "/uitnodiging", "t") == f"{HOME}/uitnodiging#t"
 
 
 def test_links_stay_home_when_public_web_is_off(rf: RequestFactory, three_ways: Settings) -> None:
     three_ways.BRIEVIE_PUBLIC_WEB = False
     request = rf.get("/")
     assert web_urls() == [HOME, VPN]
-    assert public_base_url(request) == HOME
+    assert link_base_url(request) == HOME
 
 
-def test_home_network_only_ignores_the_public_url_while_public_web_is_off(
+def test_home_network_only_judges_where_the_link_opens(
     rf: RequestFactory, three_ways: Settings
 ) -> None:
     request = rf.get("/", HTTP_HOST="192.168.1.20")
-    three_ways.BRIEVIE_PUBLIC_WEB = False
     # nas.tail1234.ts.net is no home name: through the VPN the link works away from home.
-    three_ways.BRIEVIE_PUBLIC_URLS = [HOME, PUBLIC]
-    assert home_network_only(request) is True
-    three_ways.BRIEVIE_PUBLIC_WEB = True
     assert home_network_only(request) is False
+    three_ways.BRIEVIE_PUBLIC_URLS = [HOME, PUBLIC]
+    for public_web in (False, True):
+        three_ways.BRIEVIE_PUBLIC_WEB = public_web
+        assert home_network_only(request) is True

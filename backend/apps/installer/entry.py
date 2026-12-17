@@ -64,7 +64,14 @@ from apps.access import gateways
 from apps.common import ids, nosocket
 from apps.common.mountpoint import is_mount_point
 from apps.common.nosocket import deny_sockets
-from apps.installer import admin_flags, legacy_keys, oneoff, placement, settings_copy
+from apps.installer import (
+    admin_flags,
+    legacy_keys,
+    oneoff,
+    placement,
+    setting_values,
+    settings_copy,
+)
 from apps.installer import state as start_state
 from apps.installer.state import OUTCOME, READY, StateFile
 
@@ -1314,6 +1321,19 @@ def say(code: str, environ: Mapping[str, str]) -> None:
     print(f"{sentence}{separator}{NOTHING_CHANGED}", file=sys.stderr)
 
 
+SETTING_REFUSAL = "setting"
+
+
+def say_settings(rules: Sequence[setting_values.Rule]) -> None:
+    """One line per setting whose value cannot work, in the server's language (never the
+    value itself)."""
+    from apps.installer import init_secrets  # Django, only to print these sentences
+
+    init_secrets._bootstrap_translation()
+    for rule in rules:
+        print(setting_values.sentence(rule), file=sys.stderr, flush=True)
+
+
 def supervisor_environment(environ: Mapping[str, str]) -> dict[str, str]:
     """What the supervisor sees: its own settings and PATH, nothing of the user's file.
 
@@ -1443,38 +1463,57 @@ def ownership_step(*, every_tree: bool = False) -> bool:
 
 
 def backup_owner_step() -> None:
-    """An empty, root-owned mounted `/backup` becomes the keeper's (`backup_folder`); for a
-    folder the keeper cannot write in, one line with the uid and the command."""
+    """An empty mounted `/backup` becomes the keeper's (`backup_folder`: root's, or another
+    user's on another disk than the data), said in one line with the uid it had; for a folder
+    the keeper cannot write in, one line with the uid and the command."""
     from apps.installer import backup_folder
 
+    before = backup_folder.look()
     word = backup_folder.prepare_owner()
     if word == backup_folder.CHANGED:
-        print(f"brievie entry: /backup (empty) now belongs to uid {ids.KEEPER}", flush=True)
+        had = f", uid {before.uid}" if before is not None else ""
+        print(f"brievie entry: /backup (empty{had}) now belongs to uid {ids.KEEPER}", flush=True)
         return
     line = backup_folder.owner_line(word, backup_folder.look())
     if line:
         print(line, file=sys.stderr, flush=True)
 
 
-def _seccomp_status() -> str:
+def filter_works() -> bool:
+    """Whether the parser's socket filter installs on this kernel: the parser's own test
+    (`nosocket.available`, in a forked child), so the start block says what the parser will
+    do. An error of the test counts as not working (said, never a stop of the start)."""
+    from apps.parser import server
+
+    if server.WITHOUT_FILTER != "refuse":
+        return True
     try:
-        return Path("/proc/self/status").read_text("utf-8", "replace")
-    except OSError:
-        return ""
+        return nosocket.available()
+    except Exception as error:  # noqa: BLE001 - reported by type; the start goes on
+        print(f"brievie entry: the filter test failed ({type(error).__name__})", file=sys.stderr)
+        return False
 
 
-def banner_step(environ: Mapping[str, str]) -> None:
-    """The block of a ready start (`apps.installer.banner`), on stdout."""
+NO_FILTER_LINE = (
+    "brievie entry: no socket filter on this kernel; letters are not read with this compose "
+    "file, use brievie-compose-parser.yml (docs/SELFHOST.md, section 24b)"
+)
+
+
+def banner_step(environ: Mapping[str, str], *, works: Callable[[], bool] = filter_works) -> None:
+    """The block of a ready start (`apps.installer.banner`), on stdout; where letters cannot
+    be read, also the English line on stderr (the block is in the server's language)."""
     from apps.common.mountpoint import is_mount_point
     from apps.installer import backup_folder, banner, init_secrets
     from apps.parser import EXTERNAL
 
     init_secrets._bootstrap_translation()
-    how = banner.reading(
-        banner.seccomp_field(_seccomp_status()), parser_container=is_mount_point(EXTERNAL)
-    )
+    external = is_mount_point(EXTERNAL)
+    how = banner.reading(filter_works=external or works(), parser_container=external)
     block = banner.lines(environ, version=image_version(), how=how, folder=backup_folder.look())
     print("\n".join(block), flush=True)  # the supervisor is exec'd next
+    if how == "no_filter":
+        print(NO_FILTER_LINE, file=sys.stderr, flush=True)
 
 
 def legacy_sentence() -> str:
@@ -2076,6 +2115,7 @@ class Steps:
     settings_copy: Callable[[Mapping[str, str]], None] = settings_copy_step
     write_state: Callable[[str], None] = write_state
     say: Callable[[str, Mapping[str, str]], None] = say
+    say_settings: Callable[[Sequence[setting_values.Rule]], None] = say_settings
     check: Callable[[Mapping[str, str]], str] = check
     backup: Callable[[Mapping[str, str], str], bool] = backup
     ownership: Callable[[], bool] = ownership_step
@@ -2308,9 +2348,14 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
         steps.idle()
         return 1
     refusal = steps.revision_refusal(compose_revision(environ), accepted_revisions())
+    wrong_settings = setting_values.wrong(environ)
     if refusal:
         steps.say(refusal, environ)
         state = f"refused:{refusal}"
+    elif wrong_settings:
+        # Before the key step: a value no process can start with refuses at once (0.9.6).
+        steps.say_settings(wrong_settings)
+        state = f"refused:{SETTING_REFUSAL}"
     elif external_database(environ):
         # Before the key step: nothing is made for a file that points elsewhere.
         steps.say(EXTERNAL_DATABASE_REFUSAL, environ)

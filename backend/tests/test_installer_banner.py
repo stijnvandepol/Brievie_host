@@ -23,25 +23,13 @@ def _text(environ: dict[str, str] = ENVIRON, **kwargs: object) -> str:
         return "\n".join(banner.lines(environ, **values))  # type: ignore[arg-type]
 
 
-@pytest.mark.parametrize(
-    ("status", "field"),
-    [
-        ("Name:\tx\nSeccomp:\t2\nSeccomp_filters:\t1\n", "2"),
-        ("Name:\tx\nSeccomp:\t0\n", "0"),
-        ("Name:\tx\nNoNewPrivs:\t0\n", ""),
-        ("", ""),
-    ],
-)
-def test_the_seccomp_field(status: str, field: str) -> None:
-    assert banner.seccomp_field(status) == field
-
-
 def test_how_letters_are_read() -> None:
-    assert banner.reading("2", parser_container=False) == "container"
-    assert banner.reading("0", parser_container=False) == "container"
-    assert banner.reading("", parser_container=False) == "no_seccomp"
+    assert banner.reading(filter_works=True, parser_container=False) == "container"
+    # A kernel with a `Seccomp:` line whose filter still does not install (0.9.5 test report):
+    # the real test decides, not the line.
+    assert banner.reading(filter_works=False, parser_container=False) == "no_filter"
     # Who already uses the parser container is not told to.
-    assert banner.reading("", parser_container=True) == "parser"
+    assert banner.reading(filter_works=False, parser_container=True) == "parser"
 
 
 def test_the_block_says_the_address_and_how_to_get_a_code() -> None:
@@ -75,8 +63,10 @@ def test_port_443_is_left_out_and_the_public_name_is_for_the_app() -> None:
     assert "Van buiten (alleen de app): https://post.example.nl" in found
 
 
-def test_a_kernel_without_seccomp_is_sent_to_the_parser_file() -> None:
-    text = _text(how="no_seccomp")
+def test_a_kernel_without_the_filter_is_sent_to_the_parser_file() -> None:
+    text = _text(how="no_filter")
+    assert "Brieven lezen: werkt niet met dit bestand" in text
+    assert "Brieven lezen: in deze container." not in text
     assert "brievie-compose-parser.yml" in text
     assert "24b" in text
 
@@ -111,6 +101,45 @@ def test_the_back_up_line(folder: Folder | None, environ: dict[str, str], expect
 
 def test_the_english_block_is_english() -> None:
     with translation.override("en"):
-        text = "\n".join(banner.lines(ENVIRON, version="0.9.3", how="no_seccomp", folder=None))
-    assert "seccomp" in text
+        text = "\n".join(banner.lines(ENVIRON, version="0.9.3", how="no_filter", folder=None))
+    assert "does not work with this file" in text
     assert "Brieven" not in text
+
+
+def test_the_start_says_it_in_english_too_when_the_filter_does_not_work(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from apps.installer import entry
+
+    with translation.override("nl"):
+        entry.banner_step(ENVIRON, works=lambda: False)
+    out, err = capsys.readouterr()
+    assert "Brieven lezen: in deze container." not in out
+    assert "brievie-compose-parser.yml" in out
+    assert entry.NO_FILTER_LINE in err.splitlines()
+
+
+def test_the_start_says_in_this_container_when_the_filter_works(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    from apps.installer import entry
+
+    with translation.override("nl"):
+        entry.banner_step(ENVIRON, works=lambda: True)
+    out, err = capsys.readouterr()
+    assert "Brieven lezen: in deze container." in out.splitlines()
+    assert "no socket filter" not in err
+
+
+def test_a_failing_filter_test_is_said_and_counts_as_not_working(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from apps.common import nosocket
+    from apps.installer import entry
+
+    def broken() -> bool:
+        raise OSError
+
+    monkeypatch.setattr(nosocket, "available", broken)
+    assert entry.filter_works() is False
+    assert "the filter test failed (OSError)" in capsys.readouterr().err

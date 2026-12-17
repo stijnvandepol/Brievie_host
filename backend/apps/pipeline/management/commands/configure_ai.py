@@ -85,7 +85,7 @@ class Command(BaseCommand):
                 )
             api_key = None
             if mode == AISettings.Mode.EXTERNAL:
-                api_key = os.environ.get(KEY_VARIABLE) or getpass("API key: ")
+                api_key = os.environ.get(KEY_VARIABLE) or self._ask_key()
             elif mode == AISettings.Mode.LOCAL:
                 api_key = os.environ.get(KEY_VARIABLE) or None
             with workspace_context(workspace, actor=NOBODY):
@@ -104,6 +104,20 @@ class Command(BaseCommand):
         if settings.mode != AISettings.Mode.OFF:
             summary += f" ({settings.base_url}, model {settings.model})"
         self.stdout.write(summary)
+
+    def _ask_key(self) -> str:
+        """The key from the terminal or a pipe; no input at all is a sentence, not a
+        traceback (reset_password's EOF of the 0.9.5 test report)."""
+        try:
+            return getpass("API key: ")
+        except EOFError:
+            raise CommandError(
+                _(
+                    "AI is niet aangezet. Er kwam geen API-sleutel binnen. Zet hem in "
+                    "%(variable)s of typ het commando in een terminal."
+                )
+                % {"variable": KEY_VARIABLE}
+            ) from None
 
     def _confirm(self, *, accepted: bool) -> None:
         """Stop unless the administrator agrees: with the flag, or by typing the word."""

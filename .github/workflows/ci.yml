@@ -714,6 +714,19 @@ jobs:
           test ! -e deploy/.env
           .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+      - name: The start block says letters are read here, as the parser does (0.9.6)
+        run: |
+          set -euo pipefail
+          brievie=$($COMPOSE ps -q brievie)
+          docker exec "$brievie" /opt/venv/bin/python -I -c \
+            'import sys; sys.path.insert(0, "/app"); from apps.installer import entry; print("works", entry.filter_works())' |
+            tee "$RUNNER_TEMP/filter.txt"
+          grep -qxF "works True" "$RUNNER_TEMP/filter.txt"
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | grep -F 'Brieven lezen: in deze container.'
+          if $COMPOSE logs --no-color brievie 2>&1 | grep -F 'no socket filter on this kernel'; then
+            echo "The start or the parser says there is no filter on a kernel that has one." >&2
+            exit 1
+          fi
       - name: The API answers through Caddy and reports the version
         run: |
           set -euo pipefail
@@ -1499,6 +1512,15 @@ jobs:
           set -euo pipefail
           $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode |
             grep -F 'brievie parser: no socket filter on this kernel; not serving'
+      - name: The start's own filter test agrees with the parser (0.9.6)
+        run: |
+          set -euo pipefail
+          brievie=$($COMPOSE ps -q brievie)
+          docker exec "$brievie" /opt/venv/bin/python -I -c \
+            'import sys; sys.path.insert(0, "/app"); from apps.installer import entry; print("works", entry.filter_works())' |
+            tee "$RUNNER_TEMP/filter.txt"
+          grep -qxF "works False" "$RUNNER_TEMP/filter.txt"
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | grep -F 'Brieven lezen: via de parsercontainer.'
       - name: The worker reads a PDF through the parser container
         run: |
           set -euo pipefail
