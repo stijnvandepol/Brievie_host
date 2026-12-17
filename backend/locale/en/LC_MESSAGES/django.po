@@ -88,8 +88,8 @@ msgid "BRIEVIE_SETUP_TOKEN is ingesteld: gebruik die code om Brievie in te stell
 msgstr "BRIEVIE_SETUP_TOKEN is set: use that code to set up Brievie."
 
 #: apps/accounts/management/commands/prepare_setup_token.py
-msgid "Er is al een code; die staat in het log van de laatste start. Typ --new voor een nieuwe code: de oude werkt dan niet meer."
-msgstr "There is a code already; it is in the log of the last start. Type --new for a new code: the old one then stops working."
+msgid "Er is al een code: in het log van de laatste start, of waar je de laatste keer --new typte. Typ --new voor een nieuwe code: de oude werkt dan niet meer."
+msgstr "There is a code already: in the log of the last start, or where you last typed --new. Type --new for a new code: the old one then stops working."
 
 #: apps/accounts/management/commands/reset_password.py
 msgid "Nieuw wachtwoord: "

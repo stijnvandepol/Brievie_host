@@ -57,7 +57,8 @@ class Command(BaseCommand):
         else:
             self.stdout.write(
                 _(
-                    "Er is al een code; die staat in het log van de laatste start. Typ --new "
-                    "voor een nieuwe code: de oude werkt dan niet meer."
+                    "Er is al een code: in het log van de laatste start, of waar je de laatste "
+                    "keer --new typte. Typ --new voor een nieuwe code: de oude werkt dan niet "
+                    "meer."
                 )
             )
