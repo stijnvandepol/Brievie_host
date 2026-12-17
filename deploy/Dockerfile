@@ -18,7 +18,7 @@ RUN pnpm build
 # Build stage: uv and the resolved virtualenv. Only /opt/venv is copied on, so the
 # running image has neither the uv binary nor its caches.
 # Pinned by index digest (amd64 and arm64); Dependabot's docker updates raise it.
-FROM python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50 AS builder
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e AS builder
 
 COPY --from=ghcr.io/astral-sh/uv:0.13.8@sha256:5cc1805e2426484abca4ad46ea783bab281fdb225fd82d8ce6d66a81254bac85 /uv /usr/local/bin/uv
 
@@ -30,7 +30,7 @@ WORKDIR /app
 COPY backend/pyproject.toml backend/uv.lock backend/.python-version ./
 RUN uv sync --frozen --no-dev --no-install-project
 
-FROM python:3.13-slim@sha256:7249d5587b78209a006dc4a3b5340678f84ea729239193aa559962cd8c1fce50
+FROM python:3.14-slim@sha256:03d49e06b761277805c529646a538515c22d7b1e2240fc62b704b0e027a2ae2e
 
 # BRIEVIE_IN_CONTAINER: the destructive commands (restore, sweep --delete, back-up
 # init) refuse to run anywhere else (safepaths.require_container).
