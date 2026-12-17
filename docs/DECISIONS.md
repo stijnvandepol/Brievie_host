@@ -6510,5 +6510,25 @@ not need.
   day. The jobs are maintenance rounds that already tolerate a lost tick.
 - **W005's hint** says a tunnel on the same machine may leave `BRIEVIE_TRUSTED_PROXIES` out and
   never to put Docker's own address there (SELFHOST section 25).
+- **The start writes one block after its checks** (`apps.installer.banner`, printed by `entry`
+  once the check and the back-up passed; before the migrations, so it says "start", not
+  "ready"): the address, how to get a code (without the code line's own word, which CI counts),
+  how letters are read (the parser container when `/parser-io` is mounted; else the kernel's
+  `Seccomp:` line in `/proc/self/status`, none meaning the parser file is needed) and the
+  back-up folder. Rejected: printing it from `init-migrate` (that uid cannot look into a
+  keeper's folder).
+- **An empty, root-owned mounted `/backup` becomes the keeper's** (`apps.installer.backup_folder`,
+  amends spec S 7.3): the folder only, through a descriptor opened without following a link,
+  judged again on the descriptor; on every start that passed the check. `ownership.apply` keeps
+  refusing `/backup`. A folder with anything in it, or of another user, is not touched: changing
+  a user's files is theirs to decide; the start says the uid and the `chown` command once.
+  Writable for everyone (`o+w`) counts as writable; ACLs are not judged (the back-up says it).
+- **The public route's page** says only that managing and signing in work on the local address
+  and that this address is for the app (no address, no setting). The API's JSON 403 keeps its
+  sentence: the app shows that one.
+- **Compose: no `healthcheck:` key** (the image has one; a key would change the effective
+  configuration and revision 3), the "it fails" lines as comments, the fixed-network example in
+  SELFHOST only (the gateway is read from the network, so any private range keeps the
+  home/outside judgement).
 - No new dependency. **Niet getest**: Container Manager and Portainer with the new file (it
   only adds comments), the one-off `manage backup_init` after a stopped update on a NAS.

@@ -210,7 +210,7 @@ def test_w005_says_it_is_optional_for_a_tunnel_and_never_dockers_address(
         (found,) = check_external_access(None)
     english = str(found.hint)
     assert "optional" in english
-    assert "never" in english
+    assert "never" in english.lower()
 
 
 # --- BRIEVIE_TRUSTED_PROXIES (security review of PR #53, point 4) ------------------------

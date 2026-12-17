@@ -12,6 +12,10 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 - **Een nieuwe installatiecode op een draaiende server.** Typ
   `docker compose exec brievie brievie-manage prepare_setup_token --new`. Je hoeft Brievie
   daarvoor niet meer te stoppen.
+- **Een overzicht na de start.** In het log staat na de controles één blok: het webadres, hoe
+  je aan een installatiecode komt, of deze computer brieven kan lezen in de container (zonder
+  seccomp, vaak een Synology, heb je het bestand met de parsercontainer nodig) en hoe het met de
+  back-upmap staat.
 
 ### Gewijzigd
 
@@ -26,13 +30,19 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 - **De waarschuwing `brievie.W005` zegt wanneer je niets hoeft te doen.** Draait je tunnel op
   dezelfde machine, dan is `BRIEVIE_TRUSTED_PROXIES` niet nodig. Zet daar nooit het adres van
   Docker zelf.
+- **Een lege back-upmap die Docker zelf maakte, krijgt de juiste eigenaar.** Is `/backup` leeg en
+  van root, dan maakt Brievie de map zelf van gebruiker 10001 (alleen de map, niet wat erin
+  staat). Bij elke andere map verandert er niets; kan Brievie er niet in schrijven, dan zegt de
+  start welk commando je typt.
+- **De pagina op het publieke adres zegt wat waar werkt.** Beheer en inloggen werken alleen via
+  je lokale adres, thuis of via VPN; het publieke adres is voor de app.
 
 ### Opgelost
 
 - **Een back-up vóór het bijwerken die mislukt, zegt waarom.** Stond er in de map `/backup` niet
   het kenmerk van Brievie (`brievie-backup.json`), bijvoorbeeld omdat het een nieuwe of lege map
   was, dan stond er alleen "de back-up is mislukt". Nu noemt Brievie de map en zegt het wat je
-  kunt doen. Brievie zet zo'n map nooit zelf klaar.
+  kunt doen. Brievie zet zo'n map nooit zelf klaar als back-upmap.
 - **De gezondheidscontrole wijst naar het log.** Na `brievie: failed:backup` en andere
   weigeringen staat nu waar je de reden vindt: `docker compose logs brievie`.
 - **Een rustiger log.** Zonder scanmap schreef de database elke minuut een foutregel over
