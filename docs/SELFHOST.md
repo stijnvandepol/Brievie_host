@@ -1142,7 +1142,10 @@ next to the compose file sets only the two variables you fill in (`BRIEVIE_HOSTN
 
 Each is a line under `environment:` of the `brievie` service, for example
 `BRIEVIE_BACKUP_HOUR: "3"`; without the line the default holds. Every variable, with the
-process that reads it: section 25, "Every variable of `deploy/.env.example`".
+process that reads it: section 25, "Every variable of `deploy/.env.example`". A value that
+cannot work (an hour of 25, a word where a number goes, "ja" for `true`) stops the start at
+once (0.9.6): the health check says `refused:setting` and the log has one line per setting with
+what it may be (never the value). Nothing has changed then; fix or remove the line.
 
 | Setting | Default | What it does |
 |---|---|---|

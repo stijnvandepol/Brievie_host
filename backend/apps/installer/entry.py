@@ -64,7 +64,14 @@ from apps.access import gateways
 from apps.common import ids, nosocket
 from apps.common.mountpoint import is_mount_point
 from apps.common.nosocket import deny_sockets
-from apps.installer import admin_flags, legacy_keys, oneoff, placement, settings_copy
+from apps.installer import (
+    admin_flags,
+    legacy_keys,
+    oneoff,
+    placement,
+    setting_values,
+    settings_copy,
+)
 from apps.installer import state as start_state
 from apps.installer.state import OUTCOME, READY, StateFile
 
@@ -1314,6 +1321,19 @@ def say(code: str, environ: Mapping[str, str]) -> None:
     print(f"{sentence}{separator}{NOTHING_CHANGED}", file=sys.stderr)
 
 
+SETTING_REFUSAL = "setting"
+
+
+def say_settings(rules: Sequence[setting_values.Rule]) -> None:
+    """One line per setting whose value cannot work, in the server's language (never the
+    value itself)."""
+    from apps.installer import init_secrets  # Django, only to print these sentences
+
+    init_secrets._bootstrap_translation()
+    for rule in rules:
+        print(setting_values.sentence(rule), file=sys.stderr, flush=True)
+
+
 def supervisor_environment(environ: Mapping[str, str]) -> dict[str, str]:
     """What the supervisor sees: its own settings and PATH, nothing of the user's file.
 
@@ -1463,7 +1483,6 @@ def filter_works() -> bool:
     """Whether the parser's socket filter installs on this kernel: the parser's own test
     (`nosocket.available`, in a forked child), so the start block says what the parser will
     do. An error of the test counts as not working (said, never a stop of the start)."""
-    from apps.common import nosocket
     from apps.parser import server
 
     if server.WITHOUT_FILTER != "refuse":
@@ -2096,6 +2115,7 @@ class Steps:
     settings_copy: Callable[[Mapping[str, str]], None] = settings_copy_step
     write_state: Callable[[str], None] = write_state
     say: Callable[[str, Mapping[str, str]], None] = say
+    say_settings: Callable[[Sequence[setting_values.Rule]], None] = say_settings
     check: Callable[[Mapping[str, str]], str] = check
     backup: Callable[[Mapping[str, str], str], bool] = backup
     ownership: Callable[[], bool] = ownership_step
@@ -2328,9 +2348,14 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
         steps.idle()
         return 1
     refusal = steps.revision_refusal(compose_revision(environ), accepted_revisions())
+    wrong_settings = setting_values.wrong(environ)
     if refusal:
         steps.say(refusal, environ)
         state = f"refused:{refusal}"
+    elif wrong_settings:
+        # Before the key step: a value no process can start with refuses at once (0.9.6).
+        steps.say_settings(wrong_settings)
+        state = f"refused:{SETTING_REFUSAL}"
     elif external_database(environ):
         # Before the key step: nothing is made for a file that points elsewhere.
         steps.say(EXTERNAL_DATABASE_REFUSAL, environ)

@@ -349,6 +349,24 @@ def test_a_revision_of_1_stops_before_the_key_step() -> None:
     assert recorder.calls[-2:] == ["drop_capabilities", f"exec:{entry.SUPERVISOR}"]
 
 
+def test_a_setting_that_cannot_work_stops_before_the_key_step(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    # 0.9.5 test report: BRIEVIE_BACKUP_HOUR "25" took 107 s and thousands of lines.
+    recorder = Recorder()
+    entry.main([], {**ENVIRON, "BRIEVIE_BACKUP_HOUR": "25"}, recorder.steps())
+    assert "key_step" not in recorder.calls
+    assert "write_environments" not in recorder.calls
+    assert recorder.states == ["refused:setting"]
+    assert recorder.calls[-2:] == ["drop_capabilities", f"exec:{entry.SUPERVISOR}"]
+    lines = [line for line in capsys.readouterr().err.splitlines() if line.strip()]
+    assert [line for line in lines if "BRIEVIE_BACKUP_HOUR" in line] == [
+        "BRIEVIE_BACKUP_HOUR heeft een waarde die niet kan: gebruik een heel getal van 0 tot en "
+        "met 23, of haal de regel weg. Er is niets veranderd."
+    ]
+    assert "Traceback" not in "\n".join(lines)
+
+
 def test_a_revision_of_1_never_calls_init_secrets(monkeypatch: pytest.MonkeyPatch) -> None:
     from apps.installer import init_secrets
 

@@ -2844,6 +2844,31 @@ msgstr "The backup folder is ready for the backups."
 msgid "De versiegegevens van dit image kloppen niet."
 msgstr "The version data of this image is not right."
 
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s heeft een waarde die niet kan: gebruik een heel getal van %(low)d tot en met %(high)d, of haal de regel weg."
+msgstr "%(name)s has a value that cannot work: use a whole number from %(low)d to %(high)d, or remove the line."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s heeft een waarde die niet kan: gebruik een heel getal van %(low)d of meer, of haal de regel weg."
+msgstr "%(name)s has a value that cannot work: use a whole number of %(low)d or more, or remove the line."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s kan alleen \"true\" of \"false\" zijn, of haal de regel weg."
+msgstr "%(name)s can only be \"true\" or \"false\", or remove the line."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s kan alleen none, server_admins of everyone zijn."
+msgstr "%(name)s can only be none, server_admins or everyone."
+
+#: apps/installer/setting_values.py
+#, python-format
+msgid "%(name)s moet %(low)d tekens of meer hebben, of haal de regel weg."
+msgstr "%(name)s needs %(low)d characters or more, or remove the line."
+
 #: apps/intake/api.py
 msgid "Brievie kan nu geen bestanden lezen. Probeer het later opnieuw."
 msgstr "Brievie cannot read files right now. Please try again later."

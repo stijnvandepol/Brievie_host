@@ -6600,3 +6600,11 @@ not need.
   changed. A disk that cannot be judged leaves the folder. Root's empty folder keeps the 0.9.3 rule
   (no disk check), so 0.9.5 installs see no change. The uid a Synology's File Station gives:
   **Niet getest**.
+- **A setting that cannot work refuses the start** (`refused:setting`, before the key step, so
+  nothing changes): the ints, yes/no words, the second-factor rule and the setup token's length,
+  each the rule the process itself applies (`apps.installer.setting_values`). One trade-off: a
+  yes/no word django-environ does not know (`ja`, `aan`) was silently a no; it now refuses the
+  start. Such a line never did what its writer meant, and "false" stays allowed. A test ties the
+  rules to the table "Optional settings"; the proxies (E003), the scan group, the names and the
+  repository have checks of their own. The sentence names the setting and the rule, never the
+  value (the setup token is a secret).
