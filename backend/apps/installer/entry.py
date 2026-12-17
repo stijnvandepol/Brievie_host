@@ -1456,25 +1456,42 @@ def backup_owner_step() -> None:
         print(line, file=sys.stderr, flush=True)
 
 
-def _seccomp_status() -> str:
+def filter_works() -> bool:
+    """Whether the parser's socket filter installs on this kernel: the parser's own test
+    (`nosocket.available`, in a forked child), so the start block says what the parser will
+    do. An error of the test counts as not working (said, never a stop of the start)."""
+    from apps.common import nosocket
+    from apps.parser import server
+
+    if server.WITHOUT_FILTER != "refuse":
+        return True
     try:
-        return Path("/proc/self/status").read_text("utf-8", "replace")
-    except OSError:
-        return ""
+        return nosocket.available()
+    except Exception as error:  # noqa: BLE001 - reported by type; the start goes on
+        print(f"brievie entry: the filter test failed ({type(error).__name__})", file=sys.stderr)
+        return False
 
 
-def banner_step(environ: Mapping[str, str]) -> None:
-    """The block of a ready start (`apps.installer.banner`), on stdout."""
+NO_FILTER_LINE = (
+    "brievie entry: no socket filter on this kernel; letters are not read with this compose "
+    "file, use brievie-compose-parser.yml (docs/SELFHOST.md, section 24b)"
+)
+
+
+def banner_step(environ: Mapping[str, str], *, works: Callable[[], bool] = filter_works) -> None:
+    """The block of a ready start (`apps.installer.banner`), on stdout; where letters cannot
+    be read, also the English line on stderr (the block is in the server's language)."""
     from apps.common.mountpoint import is_mount_point
     from apps.installer import backup_folder, banner, init_secrets
     from apps.parser import EXTERNAL
 
     init_secrets._bootstrap_translation()
-    how = banner.reading(
-        banner.seccomp_field(_seccomp_status()), parser_container=is_mount_point(EXTERNAL)
-    )
+    external = is_mount_point(EXTERNAL)
+    how = banner.reading(filter_works=external or works(), parser_container=external)
     block = banner.lines(environ, version=image_version(), how=how, folder=backup_folder.look())
     print("\n".join(block), flush=True)  # the supervisor is exec'd next
+    if how == "no_filter":
+        print(NO_FILTER_LINE, file=sys.stderr, flush=True)
 
 
 def legacy_sentence() -> str:

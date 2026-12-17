@@ -2420,8 +2420,8 @@ msgid "Brieven lezen: in deze container."
 msgstr "Reading letters: in this container."
 
 #: apps/installer/banner.py
-msgid "Brieven lezen: lukt hier niet, deze computer heeft geen seccomp (vaak een Synology). Gebruik het bestand met de parsercontainer: brievie-compose-parser.yml (docs/SELFHOST.md, sectie 24b)."
-msgstr "Reading letters: not possible here, this computer has no seccomp (often a Synology). Use the file with the parser container: brievie-compose-parser.yml (docs/SELFHOST.md, section 24b)."
+msgid "Brieven lezen: werkt niet met dit bestand, deze kernel laat de afscherming van het lezen niet toe (vaak een Synology). Gebruik brievie-compose-parser.yml (docs/SELFHOST.md, sectie 24b)."
+msgstr "Reading letters: does not work with this file, this kernel does not allow the shielding of the reading (often a Synology). Use brievie-compose-parser.yml (docs/SELFHOST.md, section 24b)."
 
 #: apps/installer/banner.py
 msgid "Back-up: naar de opslag van BRIEVIE_BACKUP_REPOSITORY."
