@@ -91,8 +91,13 @@ def lines(
         )
     block += [
         _(
-            "Nog niet ingesteld? Gebruik de installatiecode uit dit log. Kwijt? Typ docker "
-            "compose exec brievie brievie-manage prepare_setup_token --new."
+            "Nog niet ingesteld? De installatiecode staat in dit log. Synology Container "
+            "Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie."
+        ),
+        _(
+            "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het "
+            "compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie "
+            "brievie-manage prepare_setup_token --new."
         ),
         _reading_line(how),
         _backup_line(environ, folder),

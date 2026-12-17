@@ -48,6 +48,10 @@ def test_the_block_says_the_address_and_how_to_get_a_code() -> None:
     text = _text()
     assert "Webadres: https://nas.local:8443" in text.splitlines()
     assert "prepare_setup_token --new" in text
+    # Where the code is, per device, and how to choose one (0.9.5).
+    assert "Synology Container Manager: Container, brievie, Log." in text
+    assert "docker compose logs brievie" in text
+    assert "BRIEVIE_SETUP_TOKEN" in text
     assert "Brievie 0.9.3" in text
 
 

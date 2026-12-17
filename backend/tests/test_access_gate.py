@@ -155,7 +155,17 @@ def test_the_html_sentence_follows_the_browser_language() -> None:
     assert response.status_code == 403
     page = response.content.decode()
     assert "This address is for the Brievie app." in page
+    assert "web interface on this address too" in page
     assert 'lang="en"' in page
+
+
+def test_the_page_names_the_switch_for_the_web_interface_and_what_stays_at_home() -> None:
+    page = Client().get("/instellingen", headers=PUBLIC).content.decode()
+    assert "BRIEVIE_PUBLIC_WEB=true" in page
+    assert "alleen met tweestapsverificatie" in page
+    assert "alleen thuis of via VPN" in page
+    # The API's JSON stays one short sentence.
+    assert_refused(Client().get("/api/v1/setup", headers=PUBLIC))
 
 
 def test_private_route_is_unchanged() -> None:

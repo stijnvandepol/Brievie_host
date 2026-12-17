@@ -18,6 +18,15 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 - **De optionele instellingen staan in een tabel.** Elke instelling met haar standaardwaarde en
   één regel uitleg staat in `docs/SELFHOST.md` ("Optional settings"). Waarom elke
   beveiligingsregel er staat, lees je daar ook ("Why each hardening line is there").
+- **Waar de installatiecode staat.** De setuppagina en het startblok in het log zeggen per
+  apparaat waar je de code vindt: in Synology Container Manager onder Container, brievie, Log;
+  met gewoon Docker met `docker compose logs brievie`. Ze zeggen ook dat je zelf een code kunt
+  kiezen met `BRIEVIE_SETUP_TOKEN` (16 tekens of meer). Zonder code kun je Brievie nog steeds
+  niet instellen.
+- **De pagina op het publieke adres legt de webinterface uit.** Wie in de browser het adres van
+  buiten opent, leest nu dat `BRIEVIE_PUBLIC_WEB=true` de webinterface ook daar aanzet. Inloggen
+  kan dan alleen met tweestapsverificatie; instellen, een uitnodiging aannemen en een nieuw
+  wachtwoord kiezen kan alleen thuis of via VPN.
 
 ## [0.9.4] - 2026-12-17
 

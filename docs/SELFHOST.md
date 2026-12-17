@@ -1155,7 +1155,7 @@ process that reads it: section 25, "Every variable of `deploy/.env.example`".
 | `BRIEVIE_AI_AUTOPILOT_ALLOWED` | `true` | `"false"`: no workspace may switch the AI autopilot on. |
 | `BRIEVIE_AUDIT_RETENTION_DAYS` | `365` | Days the log of who did what keeps its rows, at least 90. |
 | `BRIEVIE_SCAN_GID` | `100` (`users`) | The group that may use the scan folder, when you mount one at `/scan`. |
-| `BRIEVIE_SETUP_TOKEN` | none (a code in the log) | Your own installation code instead of the one in the log, 16 characters or more, before the first start ("First start" below). |
+| `BRIEVIE_SETUP_TOKEN` | none (a code in the log) | Your own installation code instead of the one in the log, 16 characters or more; start again after setting it, before the setup ("First start" below). |
 
 ### Why each hardening line is there
 
@@ -1198,11 +1198,14 @@ Portainer: **Niet getest**.
 2. Wait a minute. The first start makes the keys and the database.
 3. Open `https://<your name>:8443`. The certificate warning is expected (README, "The private
    certificate"). The installation code is in the log: `docker compose logs brievie` (in your
-   Docker tool: the log of the container `brievie`), the line `Installatiecode: ...`. Until
+   Docker tool: the log of the container `brievie`; in Synology Container Manager **Container**,
+   `brievie`, **Log**, **Niet getest**), the line `Installatiecode: ...`. The setup page and the
+   start block in the log say the same. Until
    someone has set Brievie up, **every start makes a new code** and only the newest one works,
    so a recreated container (`docker compose up -d --force-recreate`, or a new project in your
    Docker tool) shows one again. Or set your own `BRIEVIE_SETUP_TOKEN` (16 characters or more)
-   under `environment:` before the first start; it wins over the made one and is never printed.
+   under `environment:` and start again, before anyone has set Brievie up; it wins over the made
+   one and is never printed. There is no setup without a code.
    Lost the code? Start Brievie again, or make a new one on the running server:
    `docker compose exec brievie brievie-manage prepare_setup_token --new`. Once an account
    exists, no code is made or printed any more.
