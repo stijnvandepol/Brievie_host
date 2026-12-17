@@ -100,6 +100,10 @@ msgid "Er is al een code: in het log van de laatste start, of waar je de laatste
 msgstr "There is a code already: in the log of the last start, or where you last typed --new. Type --new for a new code: the old one then stops working."
 
 #: apps/accounts/management/commands/reset_password.py
+msgid "Er kwam geen wachtwoord binnen. Typ het commando in een terminal op de server: docker compose exec brievie brievie-manage reset_password --email <adres>. Er is niets veranderd."
+msgstr "No password came in. Type the command in a terminal on the server: docker compose exec brievie brievie-manage reset_password --email <address>. Nothing has changed."
+
+#: apps/accounts/management/commands/reset_password.py
 msgid "Nieuw wachtwoord: "
 msgstr "New password: "
 
@@ -3462,6 +3466,11 @@ msgstr "This AI setting is not correct."
 #: apps/pipeline/management/commands/configure_ai.py
 msgid "De AI op je eigen netwerk leest de tekst van elke brief. Er gaat niets naar een dienst buiten je netwerk."
 msgstr "The AI on your own network reads the text of every letter. Nothing goes to a service outside your network."
+
+#: apps/pipeline/management/commands/configure_ai.py
+#, python-format
+msgid "AI is niet aangezet. Er kwam geen API-sleutel binnen. Zet hem in %(variable)s of typ het commando in een terminal."
+msgstr "AI was not switched on. No API key came in. Put it in %(variable)s or type the command in a terminal."
 
 #: apps/pipeline/management/commands/configure_ai.py
 #, python-format

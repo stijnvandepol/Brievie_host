@@ -86,3 +86,18 @@ def test_supplier_openai_without_a_model_is_refused(
 def test_unknown_supplier_is_refused_by_the_parser(ws_a: Workspace) -> None:
     with pytest.raises((CommandError, SystemExit)):
         run("--workspace", str(ws_a.id), "--mode", "external", "--supplier", "gemini")
+
+
+def test_no_key_and_no_input_is_a_sentence_and_ai_stays_off(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    # `docker exec` without -i: getpass reads an empty stdin (0.9.5 test report).
+    def no_input(prompt: str = "") -> str:
+        raise EOFError
+
+    monkeypatch.delenv("BRIEVIE_AI_API_KEY", raising=False)
+    monkeypatch.setattr("apps.pipeline.management.commands.configure_ai.getpass", no_input)
+    with pytest.raises(CommandError, match="BRIEVIE_AI_API_KEY"):
+        run("--workspace", str(ws_a.id), "--mode", "external", ACCEPT)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert not AISettings.objects.filter(mode="external").exists()

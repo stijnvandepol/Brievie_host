@@ -6619,3 +6619,7 @@ not need.
   link werkt alleen op je thuisnetwerk" when it is a home name; no API field changes. Lost: an
   existing account with two-step verification could accept on the public name; it now accepts at
   home or through the VPN, like a new one.
+- **No input to a command that asks is a sentence.** `reset_password` (and `configure_ai`'s key)
+  without a terminal and without a pipe ended in `EOFError`; it now says what to type and that
+  nothing changed (exit 1). A pipe still works (`one-check.sh` pipes the password through
+  `docker exec -i`), now without getpass's echo warning (a pipe echoes nothing).

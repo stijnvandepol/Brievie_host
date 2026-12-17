@@ -7,6 +7,38 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Gewijzigd
+
+- **Een instelling die niet kan, stopt de start meteen.** Staat er in het compose-bestand een
+  waarde die niet werkt, zoals `BRIEVIE_BACKUP_HOUR: "25"`, een woord waar een getal hoort of
+  "ja" in plaats van `"true"`, dan start Brievie niet. Dat zie je binnen seconden, niet pas na
+  twee minuten en duizenden foutregels. De gezondheidscheck zegt `refused:setting`. Het log
+  heeft per instelling één regel met wat er wel mag. Er is dan niets veranderd. Let op: een
+  ja/nee-instelling met een woord dat Brievie niet kent (zoals "ja"), telde eerst stil als nee
+  en stopt nu de start.
+- **Links in een uitnodiging of herstelmail wijzen naar je thuisadres.** Ook als
+  `BRIEVIE_PUBLIC_WEB` aan staat. Een nieuw account maken en een nieuw wachtwoord kiezen kan
+  alleen thuis of via VPN. De link wees eerst naar het publieke adres, waar dat niet lukt. Het
+  venster van de uitnodiging zegt nu dat de link alleen thuis werkt.
+
+### Opgelost
+
+- **Het startblok zegt eerlijk of Brievie brieven kan lezen.** Op een kernel waar de
+  afscherming van het lezen niet werkt, zei het blok "Brieven lezen: in deze container" terwijl
+  er niets gelezen werd. Brievie probeert de afscherming nu echt bij het starten. Werkt die
+  niet, dan staat er dat lezen met dit bestand niet werkt en dat je
+  `brievie-compose-parser.yml` gebruikt (docs/SELFHOST.md, sectie 24b), ook in een Engelse
+  regel.
+- **Een lege back-upmap van een gebruiker van de NAS werkt zonder terminal.** Brievie maakte
+  alleen een lege map van root zelf de zijne. Nu ook een lege map die een gebruiker heeft
+  gemaakt (bijvoorbeeld in File Station), zolang die niet op dezelfde schijf staat als de
+  gegevens van Brievie. Het log zegt in één regel wat er gebeurde. Een map met iets erin blijft
+  zoals hij is; dan staat het `sudo chown`-commando in het log.
+- **`reset_password` zonder terminal geeft een nette melding.** Zonder invoer (bijvoorbeeld
+  `docker exec` zonder `-i`) kwam er een Python-fout. Nu staat er één zin met het commando dat
+  wel werkt. Met een wachtwoord via een pipe werkt het zoals voorheen. Hetzelfde geldt voor de
+  API-sleutel bij `configure_ai`.
+
 ## [0.9.5] - 2026-12-17
 
 Een opgeruimd compose-bestand en betere uitleg bij de installatiecode. Werk alleen de regel

@@ -443,6 +443,25 @@ def test_reset_password_command_refuses_different_or_weak_passwords(
         call_command("reset_password", "--email", "niemand@example.nl", stdout=io.StringIO())
 
 
+def test_reset_password_command_without_input_says_so_and_changes_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # `docker compose exec -T` or `docker exec` without -i: no terminal and an empty stdin.
+    # 0.9.5 test report: a Python traceback (EOFError from getpass).
+    def no_input(prompt: str = "") -> str:
+        raise EOFError
+
+    admin = UserFactory.create(is_server_admin=True)
+    monkeypatch.setattr("apps.accounts.management.commands.reset_password.getpass", no_input)
+    with pytest.raises(CommandError) as raised:
+        call_command("reset_password", "--email", admin.email, stdout=io.StringIO())
+    message = str(raised.value)
+    assert message.startswith("Er kwam geen wachtwoord binnen.")
+    assert "docker compose exec brievie brievie-manage reset_password --email" in message
+    assert message.endswith("Er is niets veranderd.")
+    assert fresh(admin).check_password(TEST_PASSWORD)
+
+
 def test_reset_password_command_takes_no_password_argument() -> None:
     with pytest.raises(CommandError):
         call_command("reset_password", "--email", "a@example.nl", "--password", NEW_PASSWORD)
