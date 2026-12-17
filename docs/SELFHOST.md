@@ -994,7 +994,7 @@ name: brievie
 services:
   brievie:
     # The version. Change it only to update (docs/SELFHOST.md, section 21).
-    image: ghcr.io/stijnvandepol/brievie:0.9.2
+    image: ghcr.io/stijnvandepol/brievie:0.9.3
     restart: unless-stopped
 
     # ---- 1. Fill in: the name, the port, and (advised) a back-up folder under volumes ----
@@ -1734,7 +1734,7 @@ x-hardening: &hardening   # the same for both containers: do not change
 services:
   brievie:
     <<: *hardening
-    image: &image ghcr.io/stijnvandepol/brievie:0.9.2
+    image: &image ghcr.io/stijnvandepol/brievie:0.9.3
     ports: ["8443:8443"]
     environment:
       BRIEVIE_HOSTNAME: "192.168.1.2"
