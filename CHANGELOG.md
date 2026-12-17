@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.4] - 2026-12-17
+
+Twee oplossingen rond het opstarten. Werk alleen de regel `image:` bij; je compose-bestand
+blijft gelijk.
+
 ### Opgelost
 
 - **Een start die mislukt, zie je binnen seconden.** Mislukte bijvoorbeeld de back-up vóór het
