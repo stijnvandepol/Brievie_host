@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.6] - 2026-12-17
+
+Betere meldingen bij het opstarten en de installatie. Werk alleen de regel `image:` bij; je
+compose-bestand blijft gelijk.
+
 ### Gewijzigd
 
 - **Een instelling die niet kan, stopt de start meteen.** Staat er in het compose-bestand een
