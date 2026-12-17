@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.3] - 2026-12-17
+
+Installeren en opstarten wordt makkelijker. Je hoeft je eigen compose-bestand niet te vervangen;
+werk alleen de regel `image:` bij.
+
 ### Toegevoegd
 
 - **Een nieuwe installatiecode op een draaiende server.** Typ
