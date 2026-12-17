@@ -980,9 +980,12 @@ name: brievie
 
 # Brievie in one container. Paste this file into your Docker tool, or save it as
 # docker-compose.yml and run: docker compose up -d
-# Two values are variables, BRIEVIE_HOSTNAME and BRIEVIE_PORT. A value written ${NAME:-default}
-# is read from NAME (a .env file next to this file, or your Docker tool's variables); when NAME
-# is not set the default after ":-" is used. Pasted without a .env: change the default in the line.
+# Fill in part 1, start it, open https://<your name>:8443 and set it up with the installation
+# code from the log. Every other value has a safe default; part 2 lists what you can change.
+# A value written ${NAME:-default} is read from NAME (a .env file next to this file, or your
+# Docker tool's variables); when NAME is not set the default after ":-" is used. Pasted without
+# a .env: change the default in the line. A Synology on DSM 7 needs the parser container:
+# that is the file brievie-compose-parser.yml (section 24b).
 # Explained: docs/SELFHOST.md, section 24.
 
 services:
@@ -991,28 +994,55 @@ services:
     image: ghcr.io/stijnvandepol/brievie:0.9.2
     restart: unless-stopped
 
-    # ---- 1. Fill in --------------------------------------------------------------------
+    # ---- 1. Fill in: the name, the port, and (advised) a back-up folder under volumes ----
     ports:
-      # Left of the colon: the port of this machine. Inside, Brievie always listens on 8443.
+      # Left of the colon: the https port of this machine. Inside, Brievie listens on 8443.
       - "${BRIEVIE_PORT:-8443}:8443"
     environment:
-      # The name or IP address your iPhone uses for this server. The example name is refused.
+      # The name or IP address your iPhone uses for this server: a fixed IP address, or a name
+      # your network knows. The example name is refused.
       BRIEVIE_HOSTNAME: "${BRIEVIE_HOSTNAME:-verander-mij.local}"
       # The same number as the port above: it becomes part of the address in the QR code.
       BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-8443}"
+      # Do not change: it says which form of this file this is.
+      BRIEVIE_COMPOSE_REVISION: "3"
 
-      # ---- 2. Optional (remove the # to use a line) ------------------------------------
-      # The public name of your own tunnel or reverse proxy (only the name, no https://).
+      # ---- 2. Optional: remove the # of a line to use it (without it: the default) -------
+      # Away from home (section 25). The public name of your own tunnel or reverse proxy,
+      # only the name, no https:// (default: none, home network only).
       # BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
+      # The address(es) your reverse proxy or tunnel connects from, CIDRs separated by spaces
+      # (default: none). Never Docker's own address (often 172.x.0.1). A tunnel on this same
+      # machine may leave it out.
+      # BRIEVIE_TRUSTED_PROXIES: "192.168.1.5/32"
+      # The web interface on the public name too, sign-in with two-step verification only
+      # (default: false, the app only).
+      # BRIEVIE_PUBLIC_WEB: "true"
       # The server's own VPN name, when the VPN runs on this server (Tailscale on a NAS).
       # BRIEVIE_VPN_HOSTNAME: "nas.tail1234.ts.net"
-      # The address(es) Brievie sees for your reverse proxy, as CIDRs separated by spaces.
-      # BRIEVIE_TRUSTED_PROXIES: "192.168.1.5/32"
+      # Docker Desktop or rootless Docker with no port forwarded from the internet: count
+      # Docker's gateway as home (default: false).
+      # BRIEVIE_TRUST_DOCKER_GATEWAY: "true"
+      # Largest scan upload in bytes (default 33554432, 32 MB; behind Cloudflare at most 100 MB).
+      # BRIEVIE_MAX_UPLOAD_BYTES: "100000000"
+      # Back-ups (section 4): prepare an empty back-up folder at the start, once; never a
+      # folder that holds anything or is on the disk of the data (default: false).
+      # BRIEVIE_BACKUP_AUTO_INIT: "true"
+      # The hour of the nightly back-up (default: 2).
+      # BRIEVIE_BACKUP_HOUR: "3"
+      # A restic REST server or S3 instead of a folder; its user name and password: section 24.
+      # BRIEVIE_BACKUP_REPOSITORY: "rest:https://backup.example.nl/brievie"
+      # Who must use two-step sign-in: none, server_admins or everyone (default: none; a server
+      # admin always needs it).
+      # BRIEVIE_REQUIRE_SECOND_FACTOR: "everyone"
+      # May a workspace switch the AI autopilot on (default: true).
+      # BRIEVIE_AI_AUTOPILOT_ALLOWED: "false"
+      # Days the log of who did what keeps its rows, at least 90 (default: 365).
+      # BRIEVIE_AUDIT_RETENTION_DAYS: "730"
       # The group that may use the scan folder (default 100, "users"), if you mount one below.
       # BRIEVIE_SCAN_GID: "100"
-
-      # ---- 3. Do not change: it says which form of this file this is ------------------
-      BRIEVIE_COMPOSE_REVISION: "3"
+      # Your own installation code instead of the one in the log: BRIEVIE_SETUP_TOKEN, 16
+      # characters or more, before the first start (section 24). Every other setting: section 25.
 
     volumes:
       # Data. Keep them: "docker compose down" keeps them, "down -v" removes all of it.
@@ -1023,12 +1053,12 @@ services:
       - caddy-data:/caddy-data
       - caddy-authority:/data/authority
       - update-backup:/update-backup
-      # Optional (remove the # and use your own folder on the left): a back-up folder,
-      # owned by uid 10001, on another disk than the data; and a folder for the scanner.
+      # Advised (part 1; remove the # and use your own folder on the left): a back-up folder,
+      # owned by uid 10001, on another disk than the data. Optional: a folder for the scanner.
       # - /volume1/brievie-backup:/backup
       # - /volume1/brievie-scan:/scan
 
-    # ---- 4. Do not change: the hardening of the container -------------------------------
+    # ---- 3. Do not change: the hardening of the container -------------------------------
     stop_grace_period: 100s
     read_only: true
     tmpfs:
@@ -1062,9 +1092,10 @@ volumes:
   update-backup:
 ```
 
-The file starts with what you fill in (section 1: the name and the port), then what is optional
-(section 2: lines with a `#` in front, written out), then what you leave alone (sections 3 and 4:
-the revision and the hardening of the container). Two values are variables with a default:
+The file starts with what you fill in (part 1: the name, the port and, advised, a back-up
+folder), then what is optional (part 2: lines with a `#` in front, written out, each with its
+default above it), then what you leave alone (part 3: the hardening of the container; and the
+revision line of part 1). Two values are variables with a default:
 `${BRIEVIE_HOSTNAME:-verander-mij.local}` and `${BRIEVIE_PORT:-8443}`. A pasted stack has no
 `.env` next to it, so the default after `:-` is what runs: change it in the line itself. With
 `docker compose` you can also put `BRIEVIE_HOSTNAME=...` and `BRIEVIE_PORT=...` in a file `.env`
@@ -1076,10 +1107,15 @@ section 25 is set from it, so do not put that one in the `.env`. Everything belo
 
 ### What you change
 
-- **The version** in the `image:` line. Change it only to update (section 21).
+The file has three parts. **Part 1** is what you fill in; **part 2** lists the optional
+settings, each commented out with its default said above it; **part 3** (the hardening) you
+leave alone. Brievie starts with part 1 alone.
+
+Part 1:
+
 - **`BRIEVIE_HOSTNAME`**: the name or IP address your iPhone uses for the server (the default
-  of the variable, or the line in `.env`). The example name `verander-mij.local` is refused on
-  purpose.
+  of the variable, or the line in `.env`). A fixed IP address, or a name your network knows.
+  The example name `verander-mij.local` is refused on purpose.
 - **The port.** Inside the container Brievie listens on 8443 (https); the left number of the
   `ports` line is the port of your machine. `BRIEVIE_PORT` sets it, and the same variable sets
   `BRIEVIE_HTTPS_PORT`, so the two cannot differ: the number becomes part of the address in the
@@ -1087,22 +1123,39 @@ section 25 is set from it, so do not put that one in the `.env`. Everything belo
   the two lines that name it). A Synology keeps 80 and 443 for itself; 8443 is free there
   (**Niet getest** on a Synology). There is **no http port**: `http://<name>` gets no answer, use
   `https://<name>:8443`.
-- **A back-up folder** (optional, advised): remove the `#` of the prepared line in the
-  `volumes` list, for example `- /volume1/brievie-backup:/backup` (the folder on the left is yours; its owner must be
-  uid 10001, section 4). On a Synology it is a shared folder with write permission for uid 10001
+- **A back-up folder** (advised): remove the `#` of the prepared line in the `volumes` list,
+  for example `- /volume1/brievie-backup:/backup` (the folder on the left is yours; its owner
+  must be uid 10001, section 4). Add `BRIEVIE_BACKUP_AUTO_INIT: "true"` (part 2) and the start
+  prepares it, once, when it is empty and on another disk than the data; otherwise
+  `docker compose exec brievie brievie-manage backup_init` (section "Back-ups without a
+  terminal"). Brievie writes nothing into a folder it did not prepare itself: a mounted folder
+  without its marker `brievie-backup.json` stops an update with a sentence that names the folder
+  and the way on. On a Synology it is a shared folder with write permission for uid 10001
   (**Niet getest**).
+
+Part 2 holds the settings most people never need, grouped: away from home
+(`BRIEVIE_PUBLIC_HOSTNAME`, `BRIEVIE_TRUSTED_PROXIES`, `BRIEVIE_PUBLIC_WEB`,
+`BRIEVIE_VPN_HOSTNAME`, `BRIEVIE_TRUST_DOCKER_GATEWAY`; section 25), the upload limit, back-ups
+(`BRIEVIE_BACKUP_AUTO_INIT`, `BRIEVIE_BACKUP_HOUR`, `BRIEVIE_BACKUP_REPOSITORY`), two-step
+sign-in, the AI autopilot, the audit log and the scan folder's group. Remove the `#` of a line
+to use it. **Never put Docker's own gateway address in `BRIEVIE_TRUSTED_PROXIES`** (section 25,
+"Own reverse proxy"); a tunnel on the same machine may leave it out.
+
 - **A scan folder** (optional, section 11b): remove the `#` of the prepared line
   `- /volume1/brievie-scan:/scan` in the `volumes` list. The group that may use it is `100`
-  (`users`); another group goes in the prepared line `BRIEVIE_SCAN_GID: "<gid>"` under
-  `environment:` (remove its `#`). Only the `intake` process gets that group;
+  (`users`); another group goes in the prepared line `BRIEVIE_SCAN_GID: "<gid>"` in part 2
+  (remove its `#`). Only the `intake` process gets that group;
   the api, the worker and Caddy cannot read the folder unless it is open to everyone. On a
   Synology it is a shared folder for the group `users` (**Niet getest**).
+- **The version** in the `image:` line. Change it only to update (section 21).
 - Do not change `BRIEVIE_COMPOSE_REVISION`: it says which form of the file this is, and Brievie
   refuses a file of another form (section 21).
 
-Every other setting (section 4, section 25 and its table of variables: `BRIEVIE_PUBLIC_HOSTNAME`,
-`BRIEVIE_TRUSTED_PROXIES`, `BRIEVIE_BACKUP_REPOSITORY`, `BRIEVIE_SETUP_TOKEN`, ...) works as a line
-under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"`.
+Every other setting (section 4, section 25 and its table of variables, such as
+`BRIEVIE_SETUP_TOKEN` or the user name and password of a remote back-up) works as a line under
+`environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"`. A `.env` file
+next to the compose file sets only the two variables of part 1 (`BRIEVIE_HOSTNAME`,
+`BRIEVIE_PORT`); everything else is a line in the file itself, so one file says all of it.
 
 ### First start
 
@@ -1110,13 +1163,15 @@ under `environment:`, for example `BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
    `docker compose up -d`).
 2. Wait a minute. The first start makes the keys and the database.
 3. Open `https://<your name>:8443`. The certificate warning is expected (README, "The private
-   certificate"). The installation code is printed once in the log: `docker compose logs
-   brievie` (in your Docker tool: the log of the container `brievie`). Or set your own
-   `BRIEVIE_SETUP_TOKEN` (16 characters or more) under `environment:` before the first start.
-   Lost the code before you set up? Set that variable (it wins over the stored one) and start
-   again, or stop Brievie and make a new code:
-   `docker compose run --rm brievie manage prepare_setup_token --new`, then read it in the log
-   of that command.
+   certificate"). The installation code is in the log: `docker compose logs brievie` (in your
+   Docker tool: the log of the container `brievie`), the line `Installatiecode: ...`. Until
+   someone has set Brievie up, **every start makes a new code** and only the newest one works,
+   so a recreated container (`docker compose up -d --force-recreate`, or a new project in your
+   Docker tool) shows one again. Or set your own `BRIEVIE_SETUP_TOKEN` (16 characters or more)
+   under `environment:` before the first start; it wins over the made one and is never printed.
+   Lost the code? Start Brievie again, or make a new one on the running server:
+   `docker compose exec brievie brievie-manage prepare_setup_token --new`. Once an account
+   exists, no code is made or printed any more.
 4. Set up the account and its two-step verification (the setup asks for it: have an
    authenticator app on your phone ready). A day later, signed in with the code, **Account,
    Herstelblad**: download the recovery sheet, print it, keep it off the server (section 3). On the first start Brievie made the master key itself
@@ -1170,6 +1225,26 @@ once (never one that holds anything, never one on the same disk). For a remote p
 `docker compose exec brievie brievie-manage backup_init`. From then on the keeper backs up every
 night, and a server admin sees the state and asks for a back-up under Account, Back-up.
 
+**A back-up folder Brievie did not prepare.** Brievie writes only into a folder that holds its
+marker `brievie-backup.json` (written when it prepared the folder). A folder mounted at
+`/backup` without it (empty, never prepared, or another folder than before) is refused with
+`destination_not_ready`: the nightly back-up fails with a sentence that names `/backup`, and an
+update stops before it changes anything (`brievie: failed:backup` in the health check, the
+reason in `docker compose logs brievie`). Nothing is prepared or changed by itself. Check that
+the folder on the left of the `/backup` line is the right one, then prepare it once:
+
+- Brievie running: `docker compose exec brievie brievie-manage backup_init` (add
+  `--allow-same-disk` when the folder is on the same disk as the data, which a back-up should
+  not be).
+- An update that stopped: `docker compose stop brievie`, then
+  `docker compose run --rm brievie manage backup_init` (same option), then `docker compose up -d`.
+- Or, for an empty folder on another disk, `BRIEVIE_BACKUP_AUTO_INIT: "true"` and start again.
+
+`backup_init` never overwrites a back-up: a folder that already holds Brievie's back-up is
+`already_initialised`, and a restic repository without the marker is taken over only with the
+right password (`wrong_password` otherwise). The wrong folder? Put the right one on the left of
+the `/backup` line and start again.
+
 ### Commands on a running server
 
 `docker compose exec brievie brievie-manage <command> ...` runs a management command inside the
@@ -1182,6 +1257,7 @@ tab with the command `brievie-manage ...` (**Niet getest**).
 | Command | Runs as | What it does |
 | --- | --- | --- |
 | `brievie-manage reset_password --email <address>` | `api` | a new password for an account (asks twice), ends every session and unpairs every phone |
+| `brievie-manage prepare_setup_token --new` | `api` | a new installation code before the first set-up (the old one stops working); prints nothing once an account exists |
 | `brievie-manage set_server_admin --email <address> [--remove]` | `api` | appoints or removes a server admin |
 | `brievie-manage configure_ai --workspace <id> --mode off\|external\|local` | `api` | the AI of a workspace (README, "AI") |
 | `brievie-manage backup_init [--allow-same-disk]` | `keeper` | prepares the back-up destination once |
@@ -1280,7 +1356,6 @@ reading it.
 | --- | --- | --- |
 | Restoring (`restore_install`) | stops nothing itself, replaces data | `docker compose run --rm brievie restore_install ...` |
 | A repository check with a sample read-back | not on the list of `brievie-manage` | `docker compose run --rm brievie manage backup --check` with Brievie stopped |
-| A lost installation code, before the first set-up | not on the list of `brievie-manage` | `docker compose run --rm brievie manage prepare_setup_token --new` with Brievie stopped (section 24, the first start) |
 | A new workspace, a cleared second step | not on the list of `brievie-manage` | `docker compose run --rm brievie manage create_workspace ...` with Brievie stopped (sections 17 and 18) |
 | Installing Docker, the first `up`, a fixed IP or `.local` name | outside Brievie | your Docker tool and router |
 
@@ -1992,7 +2067,7 @@ V VPN, T your own tunnel, P own proxy (empty = default or not used).
 | `BRIEVIE_SESSION_IDLE_DAYS` / `BRIEVIE_SESSION_MAX_DAYS` | web session limits | `14` / `90` | | | | |
 | `BRIEVIE_AI_AUTOPILOT_ALLOWED` | may workspaces switch on the autopilot | `true` | | | | |
 | `BRIEVIE_REQUIRE_SECOND_FACTOR` / `BRIEVIE_SECOND_FACTOR_GRACE_DAYS` | who must use two-step sign-in (`none`, `server_admins`, `everyone`), and the days (0-30) to switch it on; a server admin needs it always (14 days, section 18) | `none` / `7` | | | | |
-| `BRIEVIE_SETUP_TOKEN` | installation code for the first setup | empty (printed once) | | | | |
+| `BRIEVIE_SETUP_TOKEN` | your own installation code for the first setup (16 characters or more; never printed) | empty (a new code in the log at every start until set-up) | | | | |
 | `ALLOWED_HOSTS`, `BRIEVIE_PUBLIC_URLS` | overrides; normally derived from the names above | derived | | | | |
 | `SESSION_COOKIE_SECURE`, `CSRF_COOKIE_SECURE` | only for local http development | `true` | | | | |
 

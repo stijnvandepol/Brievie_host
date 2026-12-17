@@ -6442,3 +6442,67 @@ holds for the built-in parser.
   parsing) without a path. 97044 (a long invalid hostname in IDNA conversion) can only come
   from the destination's own redirect or the administrator's own address; it costs CPU in one
   restic run, and a hostile destination can already refuse every run.
+
+## 2026-12-17: easy deploy and a first start that goes by itself (0.9.3)
+
+Found on the owner's Synology: the installation code gone after a recreate, an update stopped
+by an empty back-up folder with only "the back-up failed", a bare `failed:backup` in the health
+check, a database ERROR every minute and a W005 that sent a tunnel user after a setting he did
+not need.
+
+- **The compose file: one file, three parts, no anchors, no new variables.** Part 1 is what a
+  user fills in (`BRIEVIE_HOSTNAME`, the port, advised the `/backup` line), part 2 lists the
+  optional settings as commented literal lines, each with its default above it, part 3 the
+  hardening. The effective configuration is unchanged (`docker compose config` gives the same
+  JSON as 0.9.2), so the revision stays 3 and no installed file must change. Part 2 names only
+  settings that reach a process (an environment list in `deploy/brievie/env`, or `entry` for
+  `BRIEVIE_BACKUP_AUTO_INIT` and `BRIEVIE_SCAN_GID`; a test checks it and the variable table);
+  there is no mail setting in the environment, so none is listed, and no `BRIEVIE_SETUP_TOKEN`
+  line with a value (a placeholder someone forgets to change would let anyone set up the
+  server). Rejected: more `${VAR:-default}` (a `.env` splits the settings over two places, and
+  Container Manager has no editor for it; the two variables of part 1 stay, a paste without
+  `.env` still works), YAML anchors in the standard file (Docker Compose and Portainer read
+  them; Container Manager is **Niet getest**, so the standard file stays anchor-free and the
+  compact form stays documentation), `profiles` (no switch in a pasted stack), part 2 in
+  `deploy/brievie/.env.example` (it keeps only the two variables of part 1; an optional setting
+  stays one line in the one file).
+- **The parser container stays a second file, not a default service.** Merging it would give
+  every host a second, idle container, and the tmpfs volume `parser-io` is unproven on a real
+  Synology: if Container Manager refuses it, the standard file would fail for the very users
+  it is meant to help, where today only the parser file would. The standard file's header now
+  sends a Synology on DSM 7 to `brievie-compose-parser.yml`. Revisit once the owner has run the
+  parser file on his NAS.
+- **The installation code: a new code at every start before the setup, not a stored copy.**
+  Only the hash is stored, so a code cannot be shown again; storing it sealed would add a key
+  use, a migration and plaintext at rest for a value needed once. The api's start runs
+  `prepare_setup_token --at-start`, which replaces the code while no account exists and prints
+  it (still the one secret in the log, DECISIONS 1a); a recreated container prints one again,
+  and only the newest works, so an old log copy is worth less than before. It prints nothing
+  once an account exists, and never prints `BRIEVIE_SETUP_TOKEN`. `prepare_setup_token` joins
+  `brievie-manage` as the api, so a running server needs no stop for a new code (the follow-up
+  of 2026-12-08). Accepted: a restart of the api while someone types the code makes them read
+  the log again.
+- **`destination_not_ready` names `/backup` and the way on; no new command.** The sentence
+  names the fixed mount (never a path the user typed, as `BackupError` promises), and the update's
+  back-up now carries its reason code (`BackupResult.reason`) to the start's sentence, which
+  gives the one-off form (`brievie-manage` refuses before `ready`). The explicit way to adopt
+  an empty or unmarked folder already exists: `backup_init` (refuses a prepared folder, takes
+  over a restic repository only with the right password, never overwrites) and
+  `BRIEVIE_BACKUP_AUTO_INIT` (empty folder, other disk). A `--adopt-empty` would repeat them.
+  Nothing is prepared by itself.
+- **The health check says where the reason is**, after the state it always printed
+  (`brievie: failed:backup: ...; ... docker compose logs brievie`); the prefix stays.
+- **Each worker queues only the periodic jobs of its own queues** (`apps.common.periodic`,
+  Procrastinate's `PROCRASTINATE_ON_APP_READY`, reading the worker's `--queues`). The ERROR every
+  minute was no normal dedupe: `intake` idles without a scan folder, so its `scan_folders` job
+  waited forever and every other deferrer hit the queueing lock's unique index each minute
+  (seen in a local run of 0.9.2: two `todo` jobs of queue `intake`). A log level cannot hide a
+  PostgreSQL ERROR without hiding real ones, so the cause goes. A worker on every queue
+  (development) keeps every periodic job. The registration lines (`procrastinate.periodic`,
+  `procrastinate.blueprints`, one per periodic job in every Python process at import) are
+  WARNING-only; the worker's job lines stay. A stuck job of an older version stays `todo` and
+  runs when a scan folder is mounted.
+- **W005's hint** says a tunnel on the same machine may leave `BRIEVIE_TRUSTED_PROXIES` out and
+  never to put Docker's own address there (SELFHOST section 25).
+- No new dependency. **Niet getest**: Container Manager and Portainer with the new file (it
+  only adds comments), the one-off `manage backup_init` after a stopped update on a NAS.

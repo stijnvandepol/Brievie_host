@@ -180,6 +180,38 @@ def test_the_fallback_of_an_update_goes_to_the_volume_of_its_layout(
     assert seen == [(mount, True)]
 
 
+def test_the_reason_of_a_failed_update_back_up_reaches_the_start(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Found on a Synology (0.9.3): a /backup folder without Brievie's marker failed the
+    update with only "the back-up failed"; the code now travels to the sentence."""
+    settings.BRIEVIE_BACKUP_DIR_SET = True
+    settings.BRIEVIE_BACKUP_REPOSITORY = ""
+
+    class Run:
+        id = None
+        status = "failed"
+        reason_code = "destination_not_ready"
+
+    monkeypatch.setattr(backup_services, "run_update_safety", lambda *, label: Run())
+    result = runtime.backup_for("one")("pre-update-0.5.0")
+    assert result.ok is False
+    assert result.reason == "destination_not_ready"
+
+
+def test_a_refused_fallback_keeps_its_code(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.BRIEVIE_BACKUP_DIR_SET = False
+    settings.BRIEVIE_BACKUP_REPOSITORY = ""
+
+    def initialise(*, allow_same_disk: bool, fallback: bool = False) -> str:
+        raise BackupError("destination_not_writable")
+
+    monkeypatch.setattr(backup_services, "initialise_destination", initialise)
+    assert runtime.backup_for("one")("pre-update-0.5.0").reason == "destination_not_writable"
+
+
 def test_a_phase_needs_the_check_for_the_thaw(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as caught:
         call_command("prepare_server", "--phase", "migrate", "--thaw")

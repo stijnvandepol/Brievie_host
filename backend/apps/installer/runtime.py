@@ -134,13 +134,14 @@ def backup_for(layout: str) -> Callable[[str], BackupResult]:
                     backup_services.initialise_destination(allow_same_disk=True, fallback=True)
                 except BackupError as error:
                     if error.code != "already_initialised":
-                        return BackupResult(ok=False)
+                        return BackupResult(ok=False, reason=error.code)
                 run = backup_services.run_update_fallback(label=label)
             else:
                 run = backup_services.run_update_safety(label=label)
-        except BackupError:
-            return BackupResult(ok=False)
-        return BackupResult(ok=run.status == BackupRun.Status.SUCCEEDED, run_id=run.id)
+        except BackupError as error:
+            return BackupResult(ok=False, reason=error.code)
+        ok = run.status == BackupRun.Status.SUCCEEDED
+        return BackupResult(ok=ok, run_id=run.id, reason="" if ok else run.reason_code)
 
     return backup
 

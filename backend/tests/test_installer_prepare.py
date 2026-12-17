@@ -39,6 +39,7 @@ class Fakes:
     frozen_during: dict[str, bool] = field(default_factory=dict)
     backup_ok: bool = True
     backup_raises: bool = False
+    backup_reason: str = ""
     verify_ok: bool = True
     record_raises: bool = False
     migrate_error: MigrateError | None = None
@@ -73,7 +74,11 @@ class Fakes:
         self.frozen_during["backup"] = self.is_frozen()
         if self.backup_raises:
             raise RuntimeError("the destination went away mid-run")
-        return BackupResult(ok=self.backup_ok, run_id=RUN_ID if self.backup_ok else None)
+        return BackupResult(
+            ok=self.backup_ok,
+            run_id=RUN_ID if self.backup_ok else None,
+            reason="" if self.backup_ok else self.backup_reason,
+        )
 
     def verify_backup(self, run_id: UUID | None) -> bool:
         self.calls.append("verify")
@@ -696,6 +701,50 @@ def test_a_back_up_interrupted_before_any_migration_is_made_again(
     assert "earlier:pre-update-0.5.0" not in fakes.calls
     assert any("opnieuw gemaakt" in line for line in fakes.said)
     assert not fakes.is_frozen()
+
+
+def test_a_back_up_folder_brievie_did_not_prepare_says_which_and_what_to_do(
+    connect: Connect, scratch: Names
+) -> None:
+    """Found on a Synology (0.9.3): `/backup` was mounted, but empty (another folder than
+    before, or never prepared). The start names the folder and the ways on, changes nothing,
+    and prepares nothing by itself."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes(backup_ok=False, backup_reason="destination_not_ready")
+    assert prepare.run(make_deps(connect, scratch, fakes)) == 1
+    (sentence,) = fakes.complained
+    assert "De back-up vóór het bijwerken is mislukt" in sentence
+    assert "Er is niets veranderd" in sentence
+    for part in (
+        "/backup",
+        "brievie-backup.json",
+        "manage backup_init",
+        "--allow-same-disk",
+        "BRIEVIE_BACKUP_AUTO_INIT",
+    ):
+        assert part in sentence, part
+    assert "migrate" not in fakes.calls
+    assert not fakes.is_frozen()
+
+
+def test_another_reason_is_said_in_its_own_words(connect: Connect, scratch: Names) -> None:
+    from apps.backup.errors import REASONS
+
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes(backup_ok=False, backup_reason="destination_full")
+    assert prepare.run(make_deps(connect, scratch, fakes)) == 1
+    assert str(REASONS["destination_full"]) in fakes.complained[0]
+    assert "Er is niets veranderd" in fakes.complained[0]
+
+
+def test_an_unknown_reason_keeps_the_plain_sentence(connect: Connect, scratch: Names) -> None:
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = Fakes(backup_ok=False, backup_reason="backup_failed")
+    assert prepare.run(make_deps(connect, scratch, fakes)) == 1
+    assert fakes.complained == ["De back-up vóór het bijwerken is mislukt. Er is niets veranderd."]
 
 
 def test_a_back_up_that_raises_thaws_and_says_nothing_changed(

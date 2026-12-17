@@ -23,8 +23,8 @@ def run_backup(*, run_id: str, clean_up_run_ids: list[str] | None = None) -> Non
 
 
 @app.periodic(cron="*/5 * * * *")
-# Every worker defers every periodic task; the queueing lock keeps at most one
-# waiting when no keeper serves the queue (the deferrer skips AlreadyEnqueued).
+# Only the worker of this queue defers it (apps.common.periodic); the queueing lock keeps at
+# most one waiting.
 @app.task(
     name="retry_stalled_backup_jobs",
     queue=QUEUE,
@@ -72,7 +72,8 @@ def backup_due(timestamp: int, *, now: int, hour: int) -> bool:
 # a tick at half past every hour, and the job acts only in BRIEVIE_BACKUP_HOUR (default 2
 # in the night).
 @app.periodic(cron="30 * * * *")
-# Every worker defers every periodic task; the queueing lock keeps at most one waiting.
+# Only the worker of this queue defers it (apps.common.periodic); the queueing lock keeps at
+# most one waiting.
 @app.task(name="nightly_backup", queue=QUEUE, queueing_lock="nightly_backup")
 def nightly_backup(timestamp: int) -> None:
     """Ask for the night's back-up in its hour: only with a destination, and not when one

@@ -2,7 +2,7 @@ from pathlib import Path
 
 import pytest
 from django.core.checks import Error, Warning, run_checks
-from django.utils import timezone
+from django.utils import timezone, translation
 from pytest_django import Settings
 
 from apps.accounts.models import SecondFactor
@@ -189,6 +189,26 @@ def test_w005_public_name_without_trusted_proxies(settings: Settings) -> None:
     assert "tunnel token" not in found[0].msg
     settings.BRIEVIE_TRUSTED_PROXIES = ["192.168.1.5/32"]
     assert check_external_access(None) == []
+
+
+def test_w005_says_it_is_optional_for_a_tunnel_and_never_dockers_address(
+    settings: Settings,
+) -> None:
+    """Found on a Synology (0.9.3): a cloudflared on the same NAS needs nothing more (SELFHOST
+    section 25, "Your own Cloudflare Tunnel"), and the address to avoid is Docker's own."""
+    _external(settings, proxies=[], public_web=False)
+    settings.BRIEVIE_PUBLIC_HOSTNAME = "brievie.example.nl"
+    (found,) = check_external_access(None)
+    with translation.override("nl"):
+        hint = str(found.hint)
+    assert "optioneel" in hint
+    assert "dezelfde machine" in hint
+    assert "Docker" in hint
+    assert "nooit" in hint
+    with translation.override("en"):
+        english = str(found.hint)
+    assert "optional" in english
+    assert "never" in english
 
 
 # --- BRIEVIE_TRUSTED_PROXIES (security review of PR #53, point 4) ------------------------

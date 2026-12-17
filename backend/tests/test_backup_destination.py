@@ -432,3 +432,14 @@ def test_a_valid_marker_is_still_already_initialised(folder: Path, fake_restic: 
         destination.initialise(allow_same_disk=True, owner_uid=None)
     assert caught.value.code == "already_initialised"
     assert fake_restic.calls == []
+
+
+def test_a_folder_without_the_marker_is_named_with_the_way_on() -> None:
+    """Found on a Synology (0.9.3): the sentence names the folder and the command, never a
+    path the user typed, and nothing is prepared by itself."""
+    from apps.backup.errors import REASONS
+
+    sentence = str(REASONS["destination_not_ready"])
+    assert "/backup" in sentence
+    assert "brievie-backup.json" in sentence
+    assert "brievie-manage backup_init" in sentence

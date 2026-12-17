@@ -73,7 +73,8 @@ def test_compose_file_is_s_12_1() -> None:
 def test_short_commented_and_no_trailing_comment() -> None:
     """The file explains itself in comment lines of their own. A line of code never ends in a
     comment: the release scripts anchor on the image and the revision line."""
-    assert len(LINES) <= 90
+    # 0.9.3: part 2 lists the optional settings, so the file grew; still one screen or two.
+    assert len(LINES) <= 120
     assert TEXT.startswith("name: brievie\n")
     assert TEXT.endswith("\n")
     assert "#" in TEXT
@@ -139,20 +140,70 @@ def test_two_variables_with_a_default_and_no_secret() -> None:
         assert not re.search(r"[A-Za-z0-9+/]{32,}", line), line
 
 
+OPTIONAL = (
+    "BRIEVIE_PUBLIC_HOSTNAME",
+    "BRIEVIE_TRUSTED_PROXIES",
+    "BRIEVIE_PUBLIC_WEB",
+    "BRIEVIE_VPN_HOSTNAME",
+    "BRIEVIE_TRUST_DOCKER_GATEWAY",
+    "BRIEVIE_MAX_UPLOAD_BYTES",
+    "BRIEVIE_BACKUP_AUTO_INIT",
+    "BRIEVIE_BACKUP_HOUR",
+    "BRIEVIE_BACKUP_REPOSITORY",
+    "BRIEVIE_REQUIRE_SECOND_FACTOR",
+    "BRIEVIE_AI_AUTOPILOT_ALLOWED",
+    "BRIEVIE_AUDIT_RETENTION_DAYS",
+    "BRIEVIE_SCAN_GID",
+)
+# Read by `entry` itself, not passed on through a process's list.
+READ_BY_ENTRY = ("BRIEVIE_BACKUP_AUTO_INIT", "BRIEVIE_SCAN_GID")
+
+
 def test_the_optional_lines_are_commented_out() -> None:
     """Nothing optional is on by default; the lines are in the file, written out, with a #."""
-    for name in (
-        "BRIEVIE_PUBLIC_HOSTNAME",
-        "BRIEVIE_VPN_HOSTNAME",
-        "BRIEVIE_TRUSTED_PROXIES",
-        "BRIEVIE_SCAN_GID",
-    ):
+    for name in OPTIONAL:
         assert re.search(rf'^      # {name}: ".+"$', TEXT, re.M), name
         assert name not in CODE, name
     assert re.search(r"^      # - [^\s:]+:/backup$", TEXT, re.M)
     assert re.search(r"^      # - [^\s:]+:/scan$", TEXT, re.M)
     assert ":/backup" not in CODE
     assert ":/scan" not in CODE
+
+
+def test_part_two_lists_exactly_the_optional_settings_and_each_reaches_a_process() -> None:
+    """0.9.3: every optional line names a setting some process reads (its environment list, or
+    `entry` for the two it reads itself), with the default said above it; none is made up."""
+    listed = re.findall(r'^      # (BRIEVIE_[A-Z_]+): ".+"$', TEXT, re.M)
+    assert tuple(listed) == OPTIONAL
+    env_lists = ROOT / "deploy" / "brievie" / "env"
+    passed = {
+        line.strip()
+        for path in env_lists.iterdir()
+        for line in path.read_text().splitlines()
+        if line.strip() and not line.startswith("#")
+    }
+    entry_text = (ROOT / "backend" / "apps" / "installer" / "entry.py").read_text()
+    for name in OPTIONAL:
+        if name in READ_BY_ENTRY:
+            assert name in entry_text, name
+        else:
+            assert name in passed, name
+    # Each is in the table of every variable (SELFHOST section 25).
+    table = SELFHOST.split("### Every variable of `deploy/.env.example`", 1)[1]
+    for name in OPTIONAL:
+        assert f"`{name}`" in table, name
+
+
+def test_part_one_is_the_name_the_port_and_the_back_up_folder() -> None:
+    part_one = TEXT.split("# ---- 1. Fill in", 1)[1].split("# ---- 2. Optional", 1)[0]
+    assert "BRIEVIE_HOSTNAME:" in part_one
+    assert "${BRIEVIE_PORT:-8443}:8443" in part_one
+    assert "back-up folder" in TEXT.split("# ---- 1. Fill in", 1)[1].split("\n", 1)[0]
+    assert "# Advised (part 1;" in TEXT
+
+
+def test_the_file_sends_a_synology_to_the_file_with_the_parser() -> None:
+    assert "brievie-compose-parser.yml" in TEXT.split("\nservices:\n", 1)[0]
 
 
 def test_the_revision_is_the_one_of_form_one() -> None:

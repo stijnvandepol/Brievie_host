@@ -27,7 +27,8 @@ def build_member_export(*, workspace_id: str, export_id: str) -> None:
 
 
 @app.periodic(cron="*/30 * * * *")
-# Every worker defers every periodic task; the queueing lock keeps at most one waiting.
+# Only the worker of this queue defers it (apps.common.periodic); the queueing lock keeps at
+# most one waiting.
 @app.task(
     name="remove_expired_exports",
     queue=QUEUE,

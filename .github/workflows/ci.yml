@@ -2089,7 +2089,9 @@ jobs:
           .github/scripts/one-check.sh healthy "$container"
           test "$(key)" = "$first"
           test "$(.github/scripts/one-check.sh pollers "$container")" = 0
-          test "$($COMPOSE logs brievie | grep -c Installatiecode)" = 1
+          # Nobody set it up: each of the two starts printed a code (0.9.3: a new container has
+          # an empty log, so every start before the setup makes a new one).
+          test "$($COMPOSE logs brievie | grep -c Installatiecode)" = 2
       - name: Data written stays over restart, stop and up
         run: |
           set -euo pipefail

@@ -476,6 +476,8 @@ FILE_UPLOAD_MAX_MEMORY_SIZE: int = BRIEVIE_MAX_UPLOAD_BYTES
 
 # Background jobs live in each app's jobs.py ("tasks" is the name of a domain app).
 PROCRASTINATE_AUTODISCOVER_MODULE_NAME = "jobs"
+# Each worker queues only the periodic jobs of the queues it serves (apps.common.periodic).
+PROCRASTINATE_ON_APP_READY = "apps.common.periodic.on_app_ready"
 
 # Wraps every workspace's data key. Read lazily (apps.common.crypto.master_key), so
 # migrate and export_openapi run without it; the api and worker check it at start.
@@ -563,5 +565,11 @@ LOGGING = {
     # ./brievie sets WARNING for the commands it runs; the services keep INFO.
     "root": {"handlers": ["console"], "level": env.str("BRIEVIE_LOG_LEVEL", default="INFO")},
     # httpcore's DEBUG traces name the host and the receiver's headers (review of PR #127).
-    "loggers": {"httpcore": {"level": "WARNING"}},
+    "loggers": {
+        "httpcore": {"level": "WARNING"},
+        # One INFO line per periodic job at every import, in every process (hundreds per
+        # start), and one per job queued every minute; the worker's own job lines stay.
+        "procrastinate.periodic": {"level": "WARNING"},
+        "procrastinate.blueprints": {"level": "WARNING"},
+    },
 }

@@ -111,6 +111,20 @@ def test_a_refusal_or_a_failure_is_never_healthy(state: str) -> None:
     assert health.progress_verdict(state, alive=True, age=3600.0)[0] == 1
 
 
+@pytest.mark.parametrize("state", ["refused:jump_too_large", "failed:backup", "failed:check"])
+def test_a_refusal_or_a_failure_says_where_the_reason_is(state: str) -> None:
+    """Found on a Synology (0.9.3): `brievie: failed:backup` alone sent nobody to the log."""
+    _, line = health.progress_verdict(state, alive=True, age=3600.0)
+    assert line.startswith(f"brievie: {state}")
+    assert "docker compose logs brievie" in line
+
+
+def test_a_failed_back_up_says_what_failed() -> None:
+    _, line = health.progress_verdict("failed:backup", alive=False, age=60.0)
+    assert "back-up before the update" in line
+    assert "/backup" in line
+
+
 def test_the_work_alive_is_the_entry_or_a_phase_of_prepare_server() -> None:
     entry = "/opt/venv/bin/python -I /app/deploy/brievie/entry"
     phase = "/opt/venv/bin/python /app/manage.py prepare_server --phase migrate"

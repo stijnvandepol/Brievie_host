@@ -41,8 +41,11 @@ STATE = entry.STATE
 # keeper's: it reads every page path as the back-up role (BYPASSRLS, `apps.backup.sweep`),
 # which only the keeper's uid maps to, and the keeper is in group `data` (the documents tree).
 # Giving the worker, which handles every letter, a role that bypasses RLS would be worse.
+# `prepare_setup_token` (0.9.3): a lost installation code before the setup, on a running server
+# (the api's start makes one too; it prints nothing once someone set Brievie up).
 COMMANDS: dict[str, str] = {
     "reset_password": "api",
+    "prepare_setup_token": "api",
     "set_server_admin": "api",
     "configure_ai": "api",
     "backup_init": "keeper",

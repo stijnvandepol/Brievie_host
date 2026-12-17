@@ -7,6 +7,38 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Toegevoegd
+
+- **Een nieuwe installatiecode op een draaiende server.** Typ
+  `docker compose exec brievie brievie-manage prepare_setup_token --new`. Je hoeft Brievie
+  daarvoor niet meer te stoppen.
+
+### Gewijzigd
+
+- **Een duidelijker compose-bestand.** Bovenaan staat wat je invult: de naam, de poort en (aan
+  te raden) een map voor de back-ups. Daaronder staan de instellingen die je kunt gebruiken, elk
+  met een `#` ervoor en wat er gebeurt als je niets doet. Het bestand doet precies hetzelfde als
+  eerst en de revisie blijft 3: je hoeft je eigen bestand niet te vervangen.
+- **Elke start toont een installatiecode zolang Brievie niet is ingesteld.** Maakte je de
+  container opnieuw (`docker compose up -d --force-recreate`), dan was de code weg uit het log.
+  Nu staat er na elke start een nieuwe code; alleen de nieuwste werkt. Is Brievie ingesteld,
+  dan komt er geen code meer.
+- **De waarschuwing `brievie.W005` zegt wanneer je niets hoeft te doen.** Draait je tunnel op
+  dezelfde machine, dan is `BRIEVIE_TRUSTED_PROXIES` niet nodig. Zet daar nooit het adres van
+  Docker zelf.
+
+### Opgelost
+
+- **Een back-up vóór het bijwerken die mislukt, zegt waarom.** Stond er in de map `/backup` niet
+  het kenmerk van Brievie (`brievie-backup.json`), bijvoorbeeld omdat het een nieuwe of lege map
+  was, dan stond er alleen "de back-up is mislukt". Nu noemt Brievie de map en zegt het wat je
+  kunt doen. Brievie zet zo'n map nooit zelf klaar.
+- **De gezondheidscontrole wijst naar het log.** Na `brievie: failed:backup` en andere
+  weigeringen staat nu waar je de reden vindt: `docker compose logs brievie`.
+- **Een rustiger log.** Zonder scanmap schreef de database elke minuut een foutregel over
+  `procrastinate_jobs_queueing_lock_idx_v1`, en elke start honderden regels "Registering task".
+  Elke achtergrondtaak wordt nu alleen klaargezet door het proces dat hem uitvoert.
+
 ## [0.9.2] - 2026-12-16
 
 Kleine verbeteringen aan de webinterface en bijgewerkte onderdelen. Je hoeft niets te doen
