@@ -7,7 +7,6 @@ account, the first admin is invited and the link is printed once.
 
 from argparse import ArgumentParser
 
-from django.conf import settings
 from django.core.exceptions import ValidationError
 from django.core.management.base import BaseCommand, CommandError
 from django.db import transaction
@@ -16,15 +15,17 @@ from django.utils.translation import gettext as _
 from apps.accounts.models import User, normalise_email
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
+from apps.common.links import home_urls
 from apps.workspaces.invitations import INVITATION_PATH, invite_first_admin
 from apps.workspaces.models import Workspace
 from apps.workspaces.services import create_workspace, create_workspace_without_admin
 
 
 def invitation_link(token: str) -> str:
-    """The link with the token in its fragment, on the server's first public address;
-    a path only when none is set."""
-    urls: list[str] = settings.BRIEVIE_PUBLIC_URLS
+    """The link with the token in its fragment, on the server's first address that is not
+    the public name (`links.home_urls`: a new account is made at home only); a path only
+    when none is set."""
+    urls = home_urls()
     base = urls[0].rstrip("/") if urls else ""
     return f"{base}{INVITATION_PATH}#{token}"
 

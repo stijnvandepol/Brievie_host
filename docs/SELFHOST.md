@@ -736,7 +736,9 @@ needs a sign-in with the code.
   VPN first. The same holds for setting up the server, accepting an invitation and a reset
   link: for an account without two-step verification they work only at home or through the
   VPN (the link stays usable), and a web session that began at home without the code does
-  not count outside. Home and VPN are unchanged.
+  not count outside. Home and VPN are unchanged. So an invitation or reset link always
+  carries the home address (or the server's own VPN name), also with `BRIEVIE_PUBLIC_WEB`
+  on (0.9.6); the invitation window then says the link works only on the home network.
 
 ## 19. The log and the member export
 

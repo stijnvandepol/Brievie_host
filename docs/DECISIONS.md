@@ -6608,3 +6608,14 @@ not need.
   rules to the table "Optional settings"; the proxies (E003), the scan group, the names and the
   repository have checks of their own. The sentence names the setting and the rule, never the
   value (the setup token is a secret).
+- **Invitation and reset links carry the home address**, also with `BRIEVIE_PUBLIC_WEB` on
+  (`links.link_base_url`: the first of `BRIEVIE_PUBLIC_URLS` that is not the public name; the
+  `create_workspace` command the same). With it on, the link went to the public name, where a
+  new account and a reset are refused (`second_factor_needed_outside`), so the person got a link
+  that could not work and named no address that could. Considered: the address the inviter is
+  signed in on (an admin signed in outside still gets a link that fails for a new account), and
+  only a sentence (leaves the broken link). The smallest safe change is the address where the
+  flow works; the existing `home_network_only` now judges that address, so the window says "Deze
+  link werkt alleen op je thuisnetwerk" when it is a home name; no API field changes. Lost: an
+  existing account with two-step verification could accept on the public name; it now accepts at
+  home or through the VPN, like a new one.
