@@ -15,7 +15,8 @@ def _ask(prompt: str) -> str:
     all (no terminal and no input, `docker exec` without `-i`) is a sentence, never a
     traceback (0.9.5 test report)."""
     with warnings.catch_warnings():
-        # Without a terminal getpass warns it may echo: a pipe echoes nothing.
+        # Without a terminal getpass warns it may echo (Python's warning line, not its own
+        # short one): a pipe echoes nothing.
         warnings.simplefilter("ignore", GetPassWarning)
         try:
             return getpass(prompt)

@@ -6622,4 +6622,6 @@ not need.
 - **No input to a command that asks is a sentence.** `reset_password` (and `configure_ai`'s key)
   without a terminal and without a pipe ended in `EOFError`; it now says what to type and that
   nothing changed (exit 1). A pipe still works (`one-check.sh` pipes the password through
-  `docker exec -i`), now without getpass's echo warning (a pipe echoes nothing).
+  `docker exec -i`), now without Python's `GetPassWarning` traceback-like line; getpass's own
+  "Warning: Password input may be echoed." stays (a pipe echoes nothing; under a terminal it
+  does not appear, measured with a pty).
