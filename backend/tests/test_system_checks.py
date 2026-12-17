@@ -198,15 +198,17 @@ def test_w005_says_it_is_optional_for_a_tunnel_and_never_dockers_address(
     section 25, "Your own Cloudflare Tunnel"), and the address to avoid is Docker's own."""
     _external(settings, proxies=[], public_web=False)
     settings.BRIEVIE_PUBLIC_HOSTNAME = "brievie.example.nl"
-    (found,) = check_external_access(None)
+    # The checks translate when they run (eager gettext), so each language runs the check.
     with translation.override("nl"):
-        hint = str(found.hint)
+        (found,) = check_external_access(None)
+    hint = str(found.hint)
     assert "optioneel" in hint
     assert "dezelfde machine" in hint
     assert "Docker" in hint
     assert "nooit" in hint
     with translation.override("en"):
-        english = str(found.hint)
+        (found,) = check_external_access(None)
+    english = str(found.hint)
     assert "optional" in english
     assert "never" in english
 
