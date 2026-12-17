@@ -1,79 +1,31 @@
 name: brievie
 
-# Brievie in one container. Paste this file into your Docker tool, or save it as
-# docker-compose.yml and run: docker compose up -d
-# Fill in part 1, start it, open https://<your name>:8443 and set it up with the installation
-# code from the log. Every other value has a safe default; part 2 lists what you can change.
-# A value written ${NAME:-default} is read from NAME (a .env file next to this file, or your
-# Docker tool's variables); when NAME is not set the default after ":-" is used. Pasted without
-# a .env: change the default in the line. A Synology on DSM 7 needs the parser container:
-# that is the file brievie-compose-parser.yml (section 24b).
-# It fails? docker compose logs brievie says why; the block after the start says the address,
-# how letters are read and the back-up folder. The image checks its own health (no setting);
-# a fixed network for a firewall: section 24.
-# Explained: docs/SELFHOST.md, section 24.
-# This is the file WITH the separate parser container, for a NAS whose kernel has no
-# seccomp filters (Synology DSM 7): there Brievie reads no letter with the standard file.
-# Everything else is the standard file. Why and how: docs/SELFHOST.md, section 24b.
+# Explained in docs/SELFHOST.md, section 24b: with the parser container (Synology DSM 7).
+
+x-hardening: &hardening
+  restart: unless-stopped
+  read_only: true
+  cap_drop:
+    - ALL
+  security_opt:
+    - no-new-privileges:true
+  logging:
+    driver: json-file
+    options:
+      max-size: "10m"
+      max-file: "3"
 
 services:
   brievie:
-    # The version. Change it only to update (docs/SELFHOST.md, section 21).
     image: &brievie-image ghcr.io/stijnvandepol/brievie:0.9.4
-    restart: unless-stopped
-
-    # ---- 1. Fill in: the name, the port, and (advised) a back-up folder under volumes ----
     ports:
-      # Left of the colon: the https port of this machine. Inside, Brievie listens on 8443.
       - "${BRIEVIE_PORT:-8443}:8443"
     environment:
-      # The name or IP address your iPhone uses for this server: a fixed IP address, or a name
-      # your network knows. The example name is refused.
+      # A fixed IP address or a name your network knows; the example name is refused.
       BRIEVIE_HOSTNAME: "${BRIEVIE_HOSTNAME:-verander-mij.local}"
-      # The same number as the port above: it becomes part of the address in the QR code.
       BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-8443}"
-      # Do not change: it says which form of this file this is.
       BRIEVIE_COMPOSE_REVISION: "3"
-
-      # ---- 2. Optional: remove the # of a line to use it (without it: the default) -------
-      # Away from home (section 25). The public name of your own tunnel or reverse proxy,
-      # only the name, no https:// (default: none, home network only).
-      # BRIEVIE_PUBLIC_HOSTNAME: "brievie.example.nl"
-      # The address(es) your reverse proxy or tunnel connects from, CIDRs separated by spaces
-      # (default: none). Never Docker's own address (often 172.x.0.1). A tunnel on this same
-      # machine may leave it out.
-      # BRIEVIE_TRUSTED_PROXIES: "192.168.1.5/32"
-      # The web interface on the public name too, sign-in with two-step verification only
-      # (default: false, the app only).
-      # BRIEVIE_PUBLIC_WEB: "true"
-      # The server's own VPN name, when the VPN runs on this server (Tailscale on a NAS).
-      # BRIEVIE_VPN_HOSTNAME: "nas.tail1234.ts.net"
-      # Docker Desktop or rootless Docker with no port forwarded from the internet: count
-      # Docker's gateway as home (default: false).
-      # BRIEVIE_TRUST_DOCKER_GATEWAY: "true"
-      # Largest scan upload in bytes (default 33554432, 32 MB; behind Cloudflare at most 100 MB).
-      # BRIEVIE_MAX_UPLOAD_BYTES: "100000000"
-      # Back-ups (section 4): prepare an empty back-up folder at the start, once; never a
-      # folder that holds anything or is on the disk of the data (default: false).
-      # BRIEVIE_BACKUP_AUTO_INIT: "true"
-      # The hour of the nightly back-up (default: 2).
-      # BRIEVIE_BACKUP_HOUR: "3"
-      # A restic REST server or S3 instead of a folder; its user name and password: section 24.
-      # BRIEVIE_BACKUP_REPOSITORY: "rest:https://backup.example.nl/brievie"
-      # Who must use two-step sign-in: none, server_admins or everyone (default: none; a server
-      # admin always needs it).
-      # BRIEVIE_REQUIRE_SECOND_FACTOR: "everyone"
-      # May a workspace switch the AI autopilot on (default: true).
-      # BRIEVIE_AI_AUTOPILOT_ALLOWED: "false"
-      # Days the log of who did what keeps its rows, at least 90 (default: 365).
-      # BRIEVIE_AUDIT_RETENTION_DAYS: "730"
-      # The group that may use the scan folder (default 100, "users"), if you mount one below.
-      # BRIEVIE_SCAN_GID: "100"
-      # Your own installation code instead of the one in the log: BRIEVIE_SETUP_TOKEN, 16
-      # characters or more, before the first start (section 24). Every other setting: section 25.
-
     volumes:
-      # Data. Keep them: "docker compose down" keeps them, "down -v" removes all of it.
       - secrets:/vault
       - pgdata:/var/lib/postgresql
       - documents:/data/documents
@@ -81,23 +33,15 @@ services:
       - caddy-data:/caddy-data
       - caddy-authority:/data/authority
       - update-backup:/update-backup
-      # The parser container's socket (read-only here; section 24b).
       - parser-io:/parser-io:ro
-      # Advised (part 1; remove the # and use your own folder on the left): a back-up folder,
-      # owned by uid 10001, on another disk than the data. Brievie writes only into a folder it
-      # prepared: set BRIEVIE_BACKUP_AUTO_INIT (part 2) for an empty one, or run once
-      # docker compose exec brievie brievie-manage backup_init. Optional: a scan folder.
+      # Back-ups: a folder owned by uid 10001, or add BRIEVIE_BACKUP_AUTO_INIT: "true".
       # - /volume1/brievie-backup:/backup
       # - /volume1/brievie-scan:/scan
-
-    # ---- 3. Do not change: the hardening of the container -------------------------------
+    <<: *hardening
     stop_grace_period: 100s
-    read_only: true
     tmpfs:
       - /run:exec,mode=0755,size=2g
       - /tmp:mode=1777,size=512m
-    cap_drop:
-      - ALL
     cap_add:
       - CHOWN
       - DAC_OVERRIDE
@@ -106,47 +50,28 @@ services:
       - SETGID
       - KILL
       - SETPCAP
-    security_opt:
-      - no-new-privileges:true
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 
-  # ---- The parser container: reads PDFs and scans without a network ---------------------
-  # Do not change. The same image (the version above), no key, no data, no network. Its
-  # server makes each reader another user (hence SETUID, SETGID and KILL; section 24b).
+  # The parser container: do not change (section 24b).
   parser:
     image: *brievie-image
-    restart: unless-stopped
     entrypoint: ["/app/deploy/brievie/parser-external"]
     user: "0:10012"
     network_mode: none
     volumes:
       - parser-io:/parser-io
-    read_only: true
+    <<: *hardening
     tmpfs:
       - /tmp:mode=1777,size=512m
-    cap_drop:
-      - ALL
     cap_add:
       - SETUID
       - SETGID
       - KILL
-    security_opt:
-      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "/app/deploy/brievie/parser-external", "--health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 1m
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 
 volumes:
   secrets:
@@ -156,7 +81,6 @@ volumes:
   caddy-data:
   caddy-authority:
   update-backup:
-  # Only the parser's socket, in memory (1 MiB); its server owns it, group parse reads.
   parser-io:
     driver_opts:
       type: tmpfs

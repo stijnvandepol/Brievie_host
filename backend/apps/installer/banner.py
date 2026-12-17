@@ -57,8 +57,8 @@ def _backup_line(environ: Mapping[str, str], folder: Folder | None) -> str:
         if environ.get("BRIEVIE_BACKUP_REPOSITORY", "").strip():
             return _("Back-up: naar de opslag van BRIEVIE_BACKUP_REPOSITORY.")
         return _(
-            "Back-up: geen back-upmap. Koppel er een aan /backup (deel 1 van het "
-            "compose-bestand); zonder map maakt Brievie geen back-ups."
+            "Back-up: geen back-upmap. Koppel er een aan /backup (docs/SELFHOST.md, sectie "
+            "24); zonder map maakt Brievie geen back-ups."
         )
     if not folder.keepers:
         return _(

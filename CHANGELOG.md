@@ -7,6 +7,18 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Gewijzigd
+
+- **Een strak compose-bestand.** De uitleg staat niet meer in het bestand, maar in
+  `docs/SELFHOST.md` sectie 24. Je ziet alleen nog wat je invult (de naam, de poort en de
+  back-upmap) en een paar korte regels die er echt toe doen. De beveiliging van de container staat
+  in één gedeeld blok bovenaan. Het standaardbestand gaat van 119 naar 60 regels, het bestand
+  met de parsercontainer van 164 naar 88. Het bestand doet precies hetzelfde als 0.9.4 en de
+  revisie blijft 3: je hoeft je eigen bestand niet te vervangen.
+- **De optionele instellingen staan in een tabel.** Elke instelling met haar standaardwaarde en
+  één regel uitleg staat in `docs/SELFHOST.md` ("Optional settings"). Waarom elke
+  beveiligingsregel er staat, lees je daar ook ("Why each hardening line is there").
+
 ## [0.9.4] - 2026-12-17
 
 Twee oplossingen rond het opstarten. Werk alleen de regel `image:` bij; je compose-bestand

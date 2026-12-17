@@ -22,61 +22,55 @@ TEXT = FILE.read_text()
 CODE = "\n".join(line for line in TEXT.splitlines() if not line.lstrip().startswith("#"))
 SELFHOST = (ROOT / "docs" / "SELFHOST.md").read_text()
 
-HEADER_AFTER = "# Explained: docs/SELFHOST.md, section 24.\n"
+# The standard file's one header line, and the parser file's in its place (0.9.5: the
+# explanation is in docs/SELFHOST.md, not in the file).
+HEADER_STANDARD = (
+    "# Explained in docs/SELFHOST.md, section 24; a Synology (DSM 7) uses "
+    "brievie-compose-parser.yml.\n"
+)
 HEADER = (
-    "# This is the file WITH the separate parser container, for a NAS whose kernel has no\n"
-    "# seccomp filters (Synology DSM 7): there Brievie reads no letter with the standard file.\n"
-    "# Everything else is the standard file. Why and how: docs/SELFHOST.md, section 24b.\n"
+    "# Explained in docs/SELFHOST.md, section 24b: with the parser container (Synology DSM 7).\n"
 )
 IMAGE = "    image: ghcr.io/stijnvandepol/brievie:"
 ANCHORED = "    image: &brievie-image ghcr.io/stijnvandepol/brievie:"
 MOUNT_AFTER = "      - update-backup:/update-backup\n"
-MOUNT = (
-    "      # The parser container's socket (read-only here; section 24b).\n"
-    "      - parser-io:/parser-io:ro\n"
-)
+MOUNT = "      - parser-io:/parser-io:ro\n"
 SERVICE = f"""
-  # ---- The parser container: reads PDFs and scans without a network ---------------------
-  # Do not change. The same image (the version above), no key, no data, no network. Its
-  # server makes each reader another user (hence SETUID, SETGID and KILL; section 24b).
+  # The parser container: do not change (section 24b).
   parser:
     image: *brievie-image
-    restart: unless-stopped
     entrypoint: ["/app/deploy/brievie/parser-external"]
     user: "0:{ids.PARSE_GID}"
     network_mode: none
     volumes:
       - parser-io:{parser.EXTERNAL}
-    read_only: true
+    <<: *hardening
     tmpfs:
       - /tmp:mode=1777,size=512m
-    cap_drop:
-      - ALL
     cap_add:
       - SETUID
       - SETGID
       - KILL
-    security_opt:
-      - no-new-privileges:true
     healthcheck:
       test: ["CMD", "/app/deploy/brievie/parser-external", "--health"]
       interval: 30s
       timeout: 10s
       retries: 3
       start_period: 1m
-    logging:
-      driver: json-file
-      options:
-        max-size: "10m"
-        max-file: "3"
 """
-VOLUME = f"""  # Only the parser's socket, in memory (1 MiB); its server owns it, group parse reads.
-  parser-io:
+VOLUME = f"""  parser-io:
     driver_opts:
       type: tmpfs
       device: tmpfs
       o: "size=1m,nr_inodes=64,uid=0,gid={ids.PARSE_GID},mode=0750"
 """
+# The hardening both services share (`x-hardening`, taken over with `<<: *hardening`).
+HARDENING = (
+    (ROOT / "deploy" / "brievie" / "docker-compose.yml")
+    .read_text()
+    .split("x-hardening: &hardening\n", 1)[1]
+    .split("\n\n", 1)[0]
+)
 
 
 @pytest.fixture(autouse=True)
@@ -91,9 +85,9 @@ def _test_role_is_subject_to_rls() -> None:
 
 def with_parser(standard: str) -> str:
     """The standard file with the parser's additions, each in exactly one place."""
-    for once in (HEADER_AFTER, IMAGE, MOUNT_AFTER, "\nvolumes:\n"):
+    for once in (HEADER_STANDARD, IMAGE, MOUNT_AFTER, "\nvolumes:\n"):
         assert standard.count(once) == 1, once
-    text = standard.replace(HEADER_AFTER, HEADER_AFTER + HEADER)
+    text = standard.replace(HEADER_STANDARD, HEADER)
     text = text.replace(IMAGE, ANCHORED)
     text = text.replace(MOUNT_AFTER, MOUNT_AFTER + MOUNT)
     text = text.replace("\nvolumes:\n", SERVICE + "\nvolumes:\n")
@@ -125,12 +119,14 @@ def test_the_parser_server_is_root_with_three_capabilities_and_no_more() -> None
 
     block = CODE.split("\n  parser:\n", 1)[1].split("\nvolumes:\n", 1)[0]
     assert f'    user: "0:{ids.PARSE_GID}"\n' in block
-    assert "    read_only: true\n" in block
-    assert "    cap_drop:\n      - ALL\n" in block
+    # read_only, cap_drop ALL and no-new-privileges come from the shared hardening.
+    assert "    <<: *hardening\n" in block
+    assert "  read_only: true" in HARDENING
+    assert "  cap_drop:\n    - ALL" in HARDENING
+    assert "    - no-new-privileges:true" in HARDENING
     assert "    cap_add:\n      - SETUID\n      - SETGID\n      - KILL\n" in block
     assert external.CAPABILITIES == (1 << 5) | (1 << 6) | (1 << 7)
     assert external.CHILD_IDS == (ids.PARSER, ids.PARSER)
-    assert "      - no-new-privileges:true\n" in block
     assert '    entrypoint: ["/app/deploy/brievie/parser-external"]\n' in block
     assert ids.PROCESSES["api"].groups.count(ids.PARSE_GID) == 1
     assert ids.PROCESSES["worker"].groups.count(ids.PARSE_GID) == 1

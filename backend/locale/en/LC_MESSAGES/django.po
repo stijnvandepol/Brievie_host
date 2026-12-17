@@ -2424,8 +2424,8 @@ msgid "Back-up: naar de opslag van BRIEVIE_BACKUP_REPOSITORY."
 msgstr "Back-up: to the storage of BRIEVIE_BACKUP_REPOSITORY."
 
 #: apps/installer/banner.py
-msgid "Back-up: geen back-upmap. Koppel er een aan /backup (deel 1 van het compose-bestand); zonder map maakt Brievie geen back-ups."
-msgstr "Back-up: no back-up folder. Mount one at /backup (part 1 of the compose file); without a folder Brievie makes no back-ups."
+msgid "Back-up: geen back-upmap. Koppel er een aan /backup (docs/SELFHOST.md, sectie 24); zonder map maakt Brievie geen back-ups."
+msgstr "Back-up: no back-up folder. Mount one at /backup (docs/SELFHOST.md, section 24); without a folder Brievie makes no back-ups."
 
 #: apps/installer/banner.py
 #, python-format
