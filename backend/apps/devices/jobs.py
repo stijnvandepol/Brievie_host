@@ -7,7 +7,8 @@ from apps.pipeline.jobs import QUEUE
 
 
 @app.periodic(cron="*/5 * * * *")
-# Every worker defers every periodic task; the queueing lock keeps at most one waiting.
+# Only the worker of this queue defers it (apps.common.periodic); the queueing lock keeps at
+# most one waiting.
 @app.task(
     name="forget_expired_pairing_material",
     queue=QUEUE,

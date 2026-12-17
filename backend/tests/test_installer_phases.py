@@ -161,6 +161,21 @@ def test_the_back_up_phase_after_the_same_version_makes_no_back_up(
     assert state.read() == "outcome:same"
 
 
+def test_the_back_up_phase_names_a_back_up_folder_brievie_did_not_prepare(
+    connect: Connect, scratch: Names, state: StateFile
+) -> None:
+    """The one-container start (0.9.3): the keeper's phase says why, the start stops."""
+    prepared(connect, scratch)
+    seed(connect, scratch, installed="0.4.0")
+    fakes = PhaseFakes(backup_ok=False, backup_reason="destination_not_ready")
+    assert start(make_deps(connect, scratch, fakes), state) == [0, 1]
+    (sentence,) = fakes.complained
+    assert "/backup" in sentence
+    assert "backup_init" in sentence
+    assert "Er is niets veranderd" in sentence
+    assert not fakes.is_frozen()
+
+
 @pytest.mark.parametrize("text", ["", "refused:jump_too_large", "failed:check", READY])
 def test_the_back_up_phase_without_an_outcome_does_nothing_and_fails(
     connect: Connect, scratch: Names, state: StateFile, text: str

@@ -26,8 +26,9 @@ published image; see [CHANGELOG.md](CHANGELOG.md). See
 You need Docker with Compose v2, on Linux, macOS or a NAS, about 4 GB of free space and a
 fixed name or IP address for the server. Brievie is **one container**: the Brievie image holds
 PostgreSQL 18 as well. Take the file `deploy/brievie/docker-compose.yml` of a release
-(each release attaches it as `brievie-compose.yml`), change the name your iPhone uses
-(`BRIEVIE_HOSTNAME`) and start it:
+(each release attaches it as `brievie-compose.yml`), fill in its part 1 (the name your iPhone
+uses, `BRIEVIE_HOSTNAME`, the port and, advised, a back-up folder) and start it. Part 2 of the
+file lists the optional settings, each with its default; you need none of them to start:
 
 ```sh
 docker compose up -d
@@ -36,9 +37,10 @@ docker compose up -d
 Open `https://<your name>:8443`, accept the certificate warning once (see
 [The private certificate](#pairing-the-iphone)) and scan the QR code. Or paste the file into
 Portainer or Synology Container Manager (**Niet getest**). The first start makes the keys
-itself; the installation code is in `docker compose logs brievie`. Every step, the back-up
-folder, the scan folder, updating and restoring are in [docs/SELFHOST.md](docs/SELFHOST.md)
-section 24. An installation of 0.6.0 moves over with section 24a. An older one goes to 0.6.0
+itself; the installation code is in `docker compose logs brievie`. A Synology on DSM 7 needs
+the file with the parser container, `brievie-compose-parser.yml` (**Niet getest**,
+SELFHOST section 24b). The one quickstart, every step, the back-up folder, the scan folder,
+updating and restoring are in [docs/SELFHOST.md](docs/SELFHOST.md) section 24. An installation of 0.6.0 moves over with section 24a. An older one goes to 0.6.0
 first (`min_upgrade_from` of 0.9.2 is 0.6.0).
 
 ## What it does today
@@ -154,10 +156,11 @@ section 24. The file is `deploy/brievie/docker-compose.yml`. Moving 0.6.0 to it:
 
 Open `https://<BRIEVIE_HOSTNAME>:8443`. The browser warns about the certificate: that is
 expected, see below. The first person to set up the server becomes its administrator, so
-set-up asks for an installation code. Brievie prints it once in its log:
+set-up asks for an installation code. Brievie prints it in its log, a new one at every start
+until someone has set it up (only the newest works):
 
 ```sh
-docker compose logs brievie | grep Installatiecode
+docker compose logs brievie | grep Installatiecode | tail -n 1
 ```
 
 Or set your own code as `BRIEVIE_SETUP_TOKEN` (16 characters or more) under `environment:` in

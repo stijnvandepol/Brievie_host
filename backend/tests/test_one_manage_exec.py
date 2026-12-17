@@ -106,6 +106,7 @@ def test_the_commands_are_exactly_the_table_of_s_10_1() -> None:
     # the keeper's uid maps to it, and the keeper is in group `data` (the documents tree).
     assert manage_exec.COMMANDS == {
         "reset_password": "api",
+        "prepare_setup_token": "api",
         "set_server_admin": "api",
         "configure_ai": "api",
         "backup_init": "keeper",

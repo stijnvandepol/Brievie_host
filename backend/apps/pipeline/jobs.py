@@ -133,7 +133,8 @@ def requeue_abandoned_documents_job(timestamp: int) -> None:
 
 
 @app.periodic(cron="50 3 * * *")
-# Every worker defers every periodic task; the queueing lock keeps at most one waiting.
+# Only the worker of this queue defers it (apps.common.periodic); the queueing lock keeps at
+# most one waiting.
 @app.task(
     name="prune_failed_jobs",
     queue=QUEUE,

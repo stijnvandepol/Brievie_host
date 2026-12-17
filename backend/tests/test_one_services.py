@@ -128,9 +128,11 @@ def test_the_api_listens_on_its_socket_only() -> None:
     # gunicorn chowns its socket to its own uid and gid after the bind, so the directory
     # (api:web 0750, made by entry) is what lets only Caddy in; the socket itself is 0666.
     assert "--umask 0o111" in text
-    # As the image's CMD: the master key is checked and the setup token prepared first.
+    # As the image's CMD: the master key is checked and the setup token prepared first; a
+    # new code at every start while nobody set Brievie up (a new container has an empty log).
     assert (
-        "python manage.py check_master_key && python manage.py prepare_setup_token && exec "
+        "python manage.py check_master_key && python manage.py prepare_setup_token --at-start "
+        "&& exec "
         "gunicorn --config python:brievie.gunicorn_config brievie.wsgi:application" in text
     )
     for option in ("--workers 2", "--worker-class gthread", "--threads 4", "--timeout 120"):

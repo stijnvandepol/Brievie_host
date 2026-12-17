@@ -94,6 +94,33 @@ class MigrateError(Exception):
 class BackupResult:
     ok: bool
     run_id: UUID | None = None
+    # The code of `apps.backup.errors.REASONS` that stopped it, when one is known.
+    reason: str = ""
+
+
+def _backup_failed(result: BackupResult) -> str:
+    """What the start says when the update's back-up failed (0.9.3: the reason, and for a
+    back-up folder that Brievie did not prepare, which folder and the ways on; nothing is
+    prepared by itself)."""
+    from apps.backup.errors import REASONS  # Django's lazy text only
+
+    if result.reason == "destination_not_ready":
+        return _(
+            "De back-up vóór het bijwerken is mislukt: in de back-upmap /backup staat niet het "
+            "kenmerk van Brievie (brievie-backup.json). De map is leeg, nog niet klaargezet, "
+            "of het is een andere map dan eerst. Brievie schrijft niets in een map die het "
+            "niet zelf heeft klaargezet. Er is niets veranderd. Is het de goede map? Stop "
+            "Brievie en typ docker compose run --rm brievie manage backup_init (met "
+            "--allow-same-disk als de map op dezelfde schijf staat als de gegevens), of zet "
+            'BRIEVIE_BACKUP_AUTO_INIT: "true" bij een lege map op een andere schijf. Is het '
+            "de verkeerde map? Koppel de goede map aan /backup en start opnieuw "
+            "(docs/SELFHOST.md, sectie 24)."
+        )
+    if result.reason in REASONS:
+        return _("De back-up vóór het bijwerken is mislukt: %(reason)s Er is niets veranderd.") % {
+            "reason": REASONS[result.reason]
+        }
+    return _("De back-up vóór het bijwerken is mislukt. Er is niets veranderd.")
 
 
 @dataclass(frozen=True)
@@ -540,7 +567,7 @@ def _apply(deps: Deps, state: State, outcome: str) -> int:
                 result = BackupResult(ok=False)
             if not result.ok:
                 freeze.thaw(deps.connect, deps.names)
-                deps.complain(_("De back-up vóór het bijwerken is mislukt. Er is niets veranderd."))
+                deps.complain(_backup_failed(result))
                 return 1
             if not _checked(deps, result.run_id):
                 freeze.thaw(deps.connect, deps.names)
@@ -745,7 +772,7 @@ def _backup_phase(deps: Deps, state: StateFile) -> int:
     except Exception:  # noqa: BLE001 - whatever stopped it, nothing was migrated yet
         result = BackupResult(ok=False)
     if not result.ok:
-        deps.complain(_("De back-up vóór het bijwerken is mislukt. Er is niets veranderd."))
+        deps.complain(_backup_failed(result))
         return 1
     if not _checked(deps, result.run_id):
         deps.complain(

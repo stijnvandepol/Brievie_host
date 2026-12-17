@@ -10,6 +10,10 @@ msgid "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis o
 msgstr "Only the Brievie app works at this address. Use the web interface at home or through a VPN."
 
 #: apps/access/middleware.py
+msgid "Beheer en inloggen werken alleen via je lokale adres, thuis of via VPN. Dit adres is voor de Brievie-app."
+msgstr "Managing and signing in work only through your local address, at home or through VPN. This address is for the Brievie app."
+
+#: apps/access/middleware.py
 msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
 msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true in the compose file, but only if no port on this machine is forwarded from the internet."
 
@@ -74,6 +78,22 @@ msgstr "Two-step verification is cleared. Every session of this account has ende
 #, python-format
 msgid "Het wachtwoord van deze serverbeheerder werkt niet meer. Kies een nieuw wachtwoord met de opdracht reset_password --email %(email)s."
 msgstr "This server admin's password no longer works. Choose a new password with the command reset_password --email %(email)s."
+
+#: apps/accounts/management/commands/prepare_setup_token.py
+msgid "Gebruik deze code één keer om Brievie in te stellen. Elke start maakt een nieuwe code zolang Brievie niet is ingesteld; alleen de nieuwste werkt. Kwijt? Start Brievie opnieuw, of typ docker compose exec brievie brievie-manage prepare_setup_token --new."
+msgstr "Use this code once to set up Brievie. Every start makes a new code while Brievie is not set up; only the newest one works. Lost it? Start Brievie again, or type docker compose exec brievie brievie-manage prepare_setup_token --new."
+
+#: apps/accounts/management/commands/prepare_setup_token.py
+msgid "Brievie is al ingesteld: er is geen code meer nodig."
+msgstr "Brievie is already set up: no code is needed any more."
+
+#: apps/accounts/management/commands/prepare_setup_token.py
+msgid "BRIEVIE_SETUP_TOKEN is ingesteld: gebruik die code om Brievie in te stellen."
+msgstr "BRIEVIE_SETUP_TOKEN is set: use that code to set up Brievie."
+
+#: apps/accounts/management/commands/prepare_setup_token.py
+msgid "Er is al een code: in het log van de laatste start, of waar je de laatste keer --new typte. Typ --new voor een nieuwe code: de oude werkt dan niet meer."
+msgstr "There is a code already: in the log of the last start, or where you last typed --new. Type --new for a new code: the old one then stops working."
 
 #: apps/accounts/management/commands/reset_password.py
 msgid "Nieuw wachtwoord: "
@@ -992,8 +1012,8 @@ msgid "De back-updienst kan niet schrijven op deze bestemming. Kijk in SELFHOST.
 msgstr "The backup service cannot write to this destination. See SELFHOST.md for how to prepare the disk."
 
 #: apps/backup/errors.py
-msgid "De bestemming voor de back-up is nog niet klaar voor gebruik."
-msgstr "The backup destination is not ready for use yet."
+msgid "De back-upmap /backup is niet klaar: het kenmerk van Brievie (brievie-backup.json) ontbreekt. Brievie schrijft alleen in een map die het zelf heeft klaargezet. Is het de goede map? Typ dan docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, sectie 24)."
+msgstr "The back-up folder /backup is not ready: Brievie's marker (brievie-backup.json) is missing. Brievie writes only into a folder it prepared itself. Is it the right folder? Then type docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, section 24)."
 
 #: apps/backup/errors.py
 msgid "De back-up staat op dezelfde schijf als de gegevens. Kies een andere schijf."
@@ -1521,8 +1541,8 @@ msgid "Inloggen op de webinterface kan van buiten zonder tweede stap. Zet BRIEVI
 msgstr "Signing in to the web interface is possible from outside without a second step. Switch BRIEVIE_PUBLIC_WEB off, or use a VPN."
 
 #: apps/common/checks.py
-msgid "Zet BRIEVIE_TRUSTED_PROXIES op het adres van je tunnel of reverse proxy. Dat adres staat thuis op de pagina Van buiten bereikbaar."
-msgstr "Set BRIEVIE_TRUSTED_PROXIES to the address of your tunnel or reverse proxy. That address is on the External access page at home."
+msgid "Draait je tunnel (cloudflared) op dezelfde machine? Dan is dit optioneel: de publieke naam is toch publiek, alleen delen bezoekers dan het adres van de tunnel voor de inloglimieten. Anders: zet BRIEVIE_TRUSTED_PROXIES op het adres van je tunnel of reverse proxy; dat staat thuis op de pagina Van buiten bereikbaar. Zet daar nooit het adres van Docker zelf (vaak 172.x.0.1)."
+msgstr "Does your tunnel (cloudflared) run on the same machine? Then this is optional: the public name is public anyway, visitors then only share the tunnel's address for the sign-in limits. Otherwise: set BRIEVIE_TRUSTED_PROXIES to the address of your tunnel or reverse proxy; it is on the External access page at home. Never put Docker's own address there (often 172.x.0.1)."
 
 #: apps/common/checks.py
 msgid "Zet in BRIEVIE_TRUSTED_PROXIES alleen het adres van je reverse proxy, zoals 192.168.1.5/32. Een groter bereik kan alleen met BRIEVIE_TRUSTED_PROXIES_WIDE=true, alles nooit."
@@ -2387,6 +2407,58 @@ msgstr "With emergency access you can only read this letter."
 msgid "Je mag deze brief alleen bekijken."
 msgstr "You can only view this letter."
 
+#: apps/installer/banner.py
+msgid "Brieven lezen: via de parsercontainer."
+msgstr "Reading letters: through the parser container."
+
+#: apps/installer/banner.py
+msgid "Brieven lezen: in deze container."
+msgstr "Reading letters: in this container."
+
+#: apps/installer/banner.py
+msgid "Brieven lezen: lukt hier niet, deze computer heeft geen seccomp (vaak een Synology). Gebruik het bestand met de parsercontainer: brievie-compose-parser.yml (docs/SELFHOST.md, sectie 24b)."
+msgstr "Reading letters: not possible here, this computer has no seccomp (often a Synology). Use the file with the parser container: brievie-compose-parser.yml (docs/SELFHOST.md, section 24b)."
+
+#: apps/installer/banner.py
+msgid "Back-up: naar de opslag van BRIEVIE_BACKUP_REPOSITORY."
+msgstr "Back-up: to the storage of BRIEVIE_BACKUP_REPOSITORY."
+
+#: apps/installer/banner.py
+msgid "Back-up: geen back-upmap. Koppel er een aan /backup (deel 1 van het compose-bestand); zonder map maakt Brievie geen back-ups."
+msgstr "Back-up: no back-up folder. Mount one at /backup (part 1 of the compose file); without a folder Brievie makes no back-ups."
+
+#: apps/installer/banner.py
+#, python-format
+msgid "Back-up: Brievie kan niet schrijven in /backup. Typ op de NAS: sudo chown -R %(uid)s:%(uid)s <je back-upmap>."
+msgstr "Back-up: Brievie cannot write in /backup. Type on the NAS: sudo chown -R %(uid)s:%(uid)s <your back-up folder>."
+
+#: apps/installer/banner.py
+msgid "Back-up: /backup is nog niet klaargezet. Zet BRIEVIE_BACKUP_AUTO_INIT op \"true\" (een lege map), of typ docker compose exec brievie brievie-manage backup_init."
+msgstr "Back-up: /backup is not prepared yet. Set BRIEVIE_BACKUP_AUTO_INIT to \"true\" (an empty folder), or type docker compose exec brievie brievie-manage backup_init."
+
+#: apps/installer/banner.py
+msgid "Back-up: /backup is klaar."
+msgstr "Back-up: /backup is ready."
+
+#: apps/installer/banner.py
+#, python-format
+msgid "Brievie %(version)s start."
+msgstr "Brievie %(version)s is starting."
+
+#: apps/installer/banner.py
+#, python-format
+msgid "Webadres: %(address)s"
+msgstr "Web address: %(address)s"
+
+#: apps/installer/banner.py
+#, python-format
+msgid "Van buiten (alleen de app): %(address)s"
+msgstr "From outside (the app only): %(address)s"
+
+#: apps/installer/banner.py
+msgid "Nog niet ingesteld? Gebruik de installatiecode uit dit log. Kwijt? Typ docker compose exec brievie brievie-manage prepare_setup_token --new."
+msgstr "Not set up yet? Use the installation code from this log. Lost it? Type docker compose exec brievie brievie-manage prepare_setup_token --new."
+
 #: apps/installer/entry.py
 msgid "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt de server op het adres en de poort van de koppeling; koppel hem opnieuw als hij Brievie niet meer vindt."
 msgstr "The HTTPS port differs from the last start. A paired iPhone looks for the server at the address and port of its pairing; pair it again if it no longer finds Brievie."
@@ -2534,6 +2606,19 @@ msgid "prepare_server draait als schema-eigenaar (BRIEVIE_DB_ROLE=owner)."
 msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
 #: apps/installer/prepare.py
+msgid "De back-up vóór het bijwerken is mislukt: in de back-upmap /backup staat niet het kenmerk van Brievie (brievie-backup.json). De map is leeg, nog niet klaargezet, of het is een andere map dan eerst. Brievie schrijft niets in een map die het niet zelf heeft klaargezet. Er is niets veranderd. Is het de goede map? Stop Brievie en typ docker compose run --rm brievie manage backup_init (met --allow-same-disk als de map op dezelfde schijf staat als de gegevens), of zet BRIEVIE_BACKUP_AUTO_INIT: \"true\" bij een lege map op een andere schijf. Is het de verkeerde map? Koppel de goede map aan /backup en start opnieuw (docs/SELFHOST.md, sectie 24)."
+msgstr "The back-up before the update failed: the back-up folder /backup does not hold Brievie's marker (brievie-backup.json). The folder is empty, not prepared yet, or another folder than before. Brievie writes nothing into a folder it did not prepare itself. Nothing was changed. Is it the right folder? Stop Brievie and type docker compose run --rm brievie manage backup_init (with --allow-same-disk when the folder is on the same disk as the data), or set BRIEVIE_BACKUP_AUTO_INIT: \"true\" for an empty folder on another disk. Is it the wrong folder? Mount the right folder at /backup and start again (docs/SELFHOST.md, section 24)."
+
+#: apps/installer/prepare.py
+#, python-format
+msgid "De back-up vóór het bijwerken is mislukt: %(reason)s Er is niets veranderd."
+msgstr "The back-up before the update failed: %(reason)s Nothing was changed."
+
+#: apps/installer/prepare.py
+msgid "De back-up vóór het bijwerken is mislukt. Er is niets veranderd."
+msgstr "The back-up before the update failed. Nothing has changed."
+
+#: apps/installer/prepare.py
 #, python-format
 msgid "De database blijft alleen-lezen. Typ eerst, met dit compose-bestand, een voor een:\n%(now)s\nZet dan het vorige compose-bestand terug (met de vorige versie) en typ, een voor een:\n%(then)s"
 msgstr "The database stays read-only. First type, with this compose file, one at a time:\n%(now)s\nThen put the previous compose file back (with the previous version) and type, one at a time:\n%(then)s"
@@ -2618,10 +2703,6 @@ msgstr "Brievie is taking over this data: first a back-up (%(label)s)."
 #, python-format
 msgid "Brievie wordt bijgewerkt: eerst een back-up (%(label)s)."
 msgstr "Brievie is being updated: first a back-up (%(label)s)."
-
-#: apps/installer/prepare.py
-msgid "De back-up vóór het bijwerken is mislukt. Er is niets veranderd."
-msgstr "The back-up before the update failed. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De back-up vóór het bijwerken is gemaakt, maar de controle erop is mislukt. Er is niets veranderd."

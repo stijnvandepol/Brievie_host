@@ -87,7 +87,10 @@ class Recorder:
         claim_error: Exception | None = None,
         in_backup: Callable[[], None] | None = None,
         in_stop: Callable[[], None] | None = None,
+        watch_new: bool = False,
     ) -> None:
+        # Record the two steps of 0.9.3 too (off: the older lists stay as they were).
+        self.watch_new = watch_new
         self.has_data = has_data
         self.volume = volume
         self.lock_error = lock_error
@@ -225,6 +228,10 @@ class Recorder:
             # The ownership pass would look at the fixed volumes (test_two_ownership.py), the
             # old key copies at /legacy-keys and /vault (test_two_legacy_keys.py).
             ownership=ownership,
+            # /backup's own owner and the start's block (test_installer_backup_folder.py,
+            # test_installer_banner.py); their place: the tests below.
+            backup_owner=lambda: self.calls.append("backup_owner") if self.watch_new else None,
+            banner=lambda _: self.calls.append("banner") if self.watch_new else None,
             wipe_legacy_keys=legacy,
             forget_wiped=forget,
             no_new_privs=no_new_privs,
@@ -284,6 +291,41 @@ def test_a_good_start_checks_makes_keys_writes_and_becomes_the_supervisor() -> N
     ]
     # The check's outcome: `init-migrate` (s6) runs on it and writes `ready` (T7).
     assert recorder.states == ["outcome:fresh"]
+
+
+def test_the_start_block_comes_after_the_state_of_a_start_that_goes_on() -> None:
+    recorder = Recorder(watch_new=True)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.calls.index("banner") == recorder.calls.index("write_state") + 1
+    # Every start that passed the check, also one that backs up nothing (a later back-up).
+    assert recorder.calls.index("backup_owner") == recorder.calls.index("check") + 1
+
+
+def test_a_refused_start_prints_no_start_block() -> None:
+    recorder = Recorder(check="refused:hostname", watch_new=True)
+    entry.main([], ENVIRON, recorder.steps())
+    assert "banner" not in recorder.calls
+
+
+def test_the_back_up_folders_owner_comes_just_before_the_back_up() -> None:
+    recorder = Recorder(check="outcome:update", watch_new=True)
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.calls.index("backup_owner") + 1 == recorder.calls.index("backup:update")
+
+
+def test_a_start_block_that_fails_does_not_stop_the_start(
+    capsys: pytest.CaptureFixture[str],
+) -> None:
+    recorder = Recorder()
+    steps = recorder.steps()
+
+    def broken(environ: Mapping[str, str]) -> None:
+        raise RuntimeError
+
+    steps = dataclasses.replace(steps, banner=broken)
+    entry.main([], ENVIRON, steps)
+    assert recorder.calls[-1] == f"exec:{entry.SUPERVISOR}"
+    assert "no start block (RuntimeError)" in capsys.readouterr().err
 
 
 def test_the_supervisor_sees_nothing_of_the_users_file() -> None:

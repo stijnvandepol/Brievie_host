@@ -1,3 +1,4 @@
+import secrets
 import threading
 from io import StringIO
 
@@ -192,3 +193,85 @@ def test_surrounding_whitespace_is_ignored_for_a_configured_token(settings: Sett
     r = post_json(Client(), "/setup", {**BODY, "setup_token": " eigen-installatiecode-2026 "})
 
     assert r.status_code == 201
+
+
+# --- a code that survives a new container (0.9.3, found on a Synology) ----------------------
+
+
+# Made at run time: a literal would look like a secret to a scanner.
+OWN_CODE = secrets.token_urlsafe(16)
+
+
+def started_token() -> str:
+    """The code as the api's start prints it (`deploy/brievie/s6-rc.d/api/run`)."""
+    out = StringIO()
+    call_command("prepare_setup_token", "--at-start", stdout=out)
+    lines = [line for line in out.getvalue().splitlines() if line.startswith("Installatiecode: ")]
+    assert len(lines) == 1, out.getvalue()
+    return lines[0].removeprefix("Installatiecode: ")
+
+
+def test_every_start_before_the_setup_prints_a_working_code() -> None:
+    """`docker compose up -d --force-recreate` makes a new container with an empty log: the
+    next start prints a code again, and only the newest one works."""
+    first = started_token()
+    second = started_token()
+
+    assert second != first
+    assert SetupToken.objects.get().token_hash == sha256_hex(second)
+    assert post_json(Client(), "/setup", {**BODY, "setup_token": first}).status_code == 403
+    assert post_json(Client(), "/setup", {**BODY, "setup_token": second}).status_code == 201
+
+
+def test_a_start_after_the_setup_prints_nothing() -> None:
+    UserFactory.create()
+    out = StringIO()
+    call_command("prepare_setup_token", "--at-start", stdout=out)
+
+    assert out.getvalue() == ""
+    assert SetupToken.objects.count() == 0
+
+
+def test_a_start_with_an_own_code_prints_nothing(settings: Settings) -> None:
+    settings.BRIEVIE_SETUP_TOKEN = OWN_CODE
+    out = StringIO()
+    call_command("prepare_setup_token", "--at-start", stdout=out)
+
+    assert out.getvalue() == ""
+    assert OWN_CODE not in out.getvalue()
+
+
+def test_the_printed_code_says_how_to_get_a_new_one_on_a_running_server() -> None:
+    out = StringIO()
+    call_command("prepare_setup_token", "--at-start", stdout=out)
+
+    assert "brievie-manage prepare_setup_token --new" in out.getvalue()
+
+
+@pytest.mark.parametrize(
+    ("given", "says"),
+    [
+        ("user", "al ingesteld"),
+        ("env", "BRIEVIE_SETUP_TOKEN"),
+        ("code", "--new"),
+    ],
+)
+def test_by_hand_it_says_why_no_code_was_printed(settings: Settings, given: str, says: str) -> None:
+    if given == "user":
+        UserFactory.create()
+    elif given == "env":
+        settings.BRIEVIE_SETUP_TOKEN = OWN_CODE
+    else:
+        generated_token()
+    out = StringIO()
+    call_command("prepare_setup_token", stdout=out)
+
+    assert "Installatiecode: " not in out.getvalue()
+    assert says in out.getvalue()
+    assert OWN_CODE not in out.getvalue()
+
+
+def test_the_command_runs_on_a_running_server_as_the_api() -> None:
+    from apps.installer import manage_exec
+
+    assert manage_exec.COMMANDS["prepare_setup_token"] == "api"

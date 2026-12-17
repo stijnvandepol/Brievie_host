@@ -184,11 +184,30 @@ def container_age(stat_line: str, uptime: float, ticks: int) -> float:
         return 0.0
 
 
+# What a refused or failed start says next to its state (0.9.3: `brievie: failed:backup` alone
+# sent nobody to the log). The reason itself is the start's own sentence in the log.
+LOG_HINT = "the reason and what to do are in the log: docker compose logs brievie"
+STEP_HINTS = {
+    "failed:backup": (
+        "the back-up before the update failed, nothing was changed (often a /backup folder "
+        "that Brievie did not prepare)"
+    ),
+}
+
+
+def stopped_line(state: str) -> str:
+    """The line of a refused or failed start: the state, what it means when known, where the
+    reason is."""
+    hint = STEP_HINTS.get(state)
+    middle = f"{hint}; " if hint else ""
+    return f"brievie: {state}: {middle}{LOG_HINT}"
+
+
 def progress_verdict(state: str, alive: bool, age: float) -> tuple[int, str]:
     """The exit code and the line for a state that is not `ready`."""
     going = state == "" or state.startswith(entry.OUTCOME)
     if not going:
-        return 1, f"brievie: {state}"
+        return 1, stopped_line(state)
     if not alive:
         return 1, f"brievie: {state or 'starting'}, and nothing works on it"
     if age < START_PERIOD_SECONDS or age > WORK_LIMIT_SECONDS:

@@ -143,6 +143,14 @@ def _sentence() -> str:
     return _("Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis of via VPN.")
 
 
+def _page_sentence() -> str:
+    # The page of a browser (0.9.3): what works where, no details (no address, no setting).
+    return _(
+        "Beheer en inloggen werken alleen via je lokale adres, thuis of via VPN. Dit adres is "
+        "voor de Brievie-app."
+    )
+
+
 def _gateway_sentence() -> str:
     return _(
         "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat "
@@ -160,7 +168,7 @@ def _from_gateway(request: HttpRequest) -> bool:
 def _page(*, gateway: bool = False) -> HttpResponse:
     language = translation.get_language()
     title = escape(_("Alleen de app"))
-    sentences = [_sentence(), _gateway_sentence()] if gateway else [_sentence()]
+    sentences = [_page_sentence(), _gateway_sentence()] if gateway else [_page_sentence()]
     body = "</p><p>".join(escape(sentence) for sentence in sentences)
     html = (
         f'<!doctype html><html lang="{escape(language)}"><head><meta charset="utf-8">'

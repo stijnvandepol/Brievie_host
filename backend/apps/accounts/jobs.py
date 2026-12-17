@@ -28,7 +28,8 @@ logger = logging.getLogger(__name__)
 
 
 @app.periodic(cron="23 * * * *")
-# Every worker defers every periodic task; the queueing lock keeps at most one waiting.
+# Only the worker of this queue defers it (apps.common.periodic); the queueing lock keeps at
+# most one waiting.
 @app.task(name="remove_stale_sessions", queue=QUEUE, queueing_lock="remove_stale_sessions")
 def remove_stale_sessions(timestamp: int) -> None:
     """Delete session records whose Django session is gone or expired, and sessions past

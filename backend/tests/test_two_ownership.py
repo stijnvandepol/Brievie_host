@@ -484,6 +484,8 @@ class Spies:
             check=record("check", self.check_result),  # type: ignore[arg-type]
             backup=record("backup", self.backup_result),  # type: ignore[arg-type]
             ownership=ownership_step,
+            backup_owner=lambda: None,
+            banner=lambda _: None,
             wipe_legacy_keys=record("wipe"),  # type: ignore[arg-type]
             write_environments=record("write_environments", 0),  # type: ignore[arg-type]
             socket_directories=record("socket_directories"),  # type: ignore[arg-type]

@@ -18,7 +18,8 @@ logger = logging.getLogger(__name__)
 
 
 @app.periodic(cron="*/15 * * * *")
-# Every worker defers every periodic task; the queueing lock keeps at most one waiting.
+# Only the worker of this queue defers it (apps.common.periodic); the queueing lock keeps at
+# most one waiting.
 @app.task(name="record_ended_grants", queue=QUEUE, queueing_lock="record_ended_grants")
 def record_ended_grants(timestamp: int) -> None:
     """Every 15 minutes, as the system: record every grant a restore paused, end and

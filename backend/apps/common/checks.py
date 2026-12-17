@@ -100,8 +100,12 @@ def check_external_access(
                 "that name are served app-only, every visitor counted by the address of "
                 "whatever forwards them.",
                 hint=_(
-                    "Zet BRIEVIE_TRUSTED_PROXIES op het adres van je tunnel of reverse proxy. "
-                    "Dat adres staat thuis op de pagina Van buiten bereikbaar."
+                    "Draait je tunnel (cloudflared) op dezelfde machine? Dan is dit optioneel: "
+                    "de publieke naam is toch publiek, alleen delen bezoekers dan het adres van "
+                    "de tunnel voor de inloglimieten. Anders: zet BRIEVIE_TRUSTED_PROXIES op het "
+                    "adres van je tunnel of reverse proxy; dat staat thuis op de pagina Van "
+                    "buiten bereikbaar. Zet daar nooit het adres van Docker zelf (vaak "
+                    "172.x.0.1)."
                 ),
                 id="brievie.W005",
             )

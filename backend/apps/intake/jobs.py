@@ -11,8 +11,8 @@ QUEUE = "intake"
 
 
 @app.periodic(cron="*/1 * * * *")
-# Every worker defers every periodic task; the queueing lock keeps at most one waiting
-# (a server without an `intake` service gathers no pile), and the lock lets one run at a time.
+# Only the intake worker defers it (apps.common.periodic), so a server without a scan folder
+# queues none; the queueing lock keeps at most one waiting, the lock lets one run at a time.
 @app.task(name="scan_folders", queue=QUEUE, queueing_lock="scan_folders", lock="scan_folders")
 def scan_folders(timestamp: int) -> None:
     scan_round()
