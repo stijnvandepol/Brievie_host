@@ -825,6 +825,9 @@ name: brievie
 # Docker tool's variables); when NAME is not set the default after ":-" is used. Pasted without
 # a .env: change the default in the line. A Synology on DSM 7 needs the parser container:
 # that is the file brievie-compose-parser.yml (section 24b).
+# It fails? docker compose logs brievie says why; the block after the start says the address,
+# how letters are read and the back-up folder. The image checks its own health (no setting);
+# a fixed network for a firewall: section 24.
 # Explained: docs/SELFHOST.md, section 24.
 
 services:

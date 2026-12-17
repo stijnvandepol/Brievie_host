@@ -986,6 +986,9 @@ name: brievie
 # Docker tool's variables); when NAME is not set the default after ":-" is used. Pasted without
 # a .env: change the default in the line. A Synology on DSM 7 needs the parser container:
 # that is the file brievie-compose-parser.yml (section 24b).
+# It fails? docker compose logs brievie says why; the block after the start says the address,
+# how letters are read and the back-up folder. The image checks its own health (no setting);
+# a fixed network for a firewall: section 24.
 # Explained: docs/SELFHOST.md, section 24.
 
 services:
@@ -1106,6 +1109,32 @@ names as the stack's environment variables (**Niet getest**; a Synology's Contai
 takes a `.env` too, **Niet getest**). The `.env` is not attached to the release: the file works
 without it. The port variable is `BRIEVIE_PORT` (the machine's side); `BRIEVIE_HTTPS_PORT` of
 section 25 is set from it, so do not put that one in the `.env`. Everything below explains its lines.
+
+### When it does not start
+
+`docker compose logs brievie` says why (in Container Manager: the container's log). Once the
+start has passed its checks it writes one block (0.9.3): the address, how to get an
+installation code, whether this machine reads letters in the container (a kernel without
+seccomp filters, often a Synology, needs the file of section 24b) and the state of the back-up
+folder. While the start is refused or failed, the health check (built into the image, no line
+in the file) says the state and where the reason is.
+
+An empty back-up folder that Docker made (owned by root) is given to Brievie's uid 10001 at the
+start (the folder itself, never what is in it). Any other folder is left as it is; when
+Brievie cannot write in it, the start says the uid and the command
+(`sudo chown -R 10001:10001 <your back-up folder>`).
+
+**A fixed network** (for a firewall rule that names the container's addresses, **Niet getest**
+on a NAS): add this at the end of the file. Brievie reads its gateway from the network itself,
+so any private range works; pick one no other network on the machine uses.
+
+```yaml
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 172.30.50.0/24
+```
 
 ### What you change
 

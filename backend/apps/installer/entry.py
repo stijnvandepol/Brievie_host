@@ -1442,6 +1442,41 @@ def ownership_step(*, every_tree: bool = False) -> bool:
     return True
 
 
+def backup_owner_step() -> None:
+    """An empty, root-owned mounted `/backup` becomes the keeper's (`backup_folder`); for a
+    folder the keeper cannot write in, one line with the uid and the command."""
+    from apps.installer import backup_folder
+
+    word = backup_folder.prepare_owner()
+    if word == backup_folder.CHANGED:
+        print(f"brievie entry: /backup (empty) now belongs to uid {ids.KEEPER}", flush=True)
+        return
+    line = backup_folder.owner_line(word, backup_folder.look())
+    if line:
+        print(line, file=sys.stderr, flush=True)
+
+
+def _seccomp_status() -> str:
+    try:
+        return Path("/proc/self/status").read_text("utf-8", "replace")
+    except OSError:
+        return ""
+
+
+def banner_step(environ: Mapping[str, str]) -> None:
+    """The block of a ready start (`apps.installer.banner`), on stdout."""
+    from apps.common.mountpoint import is_mount_point
+    from apps.installer import backup_folder, banner, init_secrets
+    from apps.parser import EXTERNAL
+
+    init_secrets._bootstrap_translation()
+    how = banner.reading(
+        banner.seccomp_field(_seccomp_status()), parser_container=is_mount_point(EXTERNAL)
+    )
+    block = banner.lines(environ, version=image_version(), how=how, folder=backup_folder.look())
+    print("\n".join(block), flush=True)  # the supervisor is exec'd next
+
+
 def legacy_sentence() -> str:
     """The Dutch sentence a start says while the moving variant's four lines are still
     there and the old role volumes hold no key any more (S 7.2)."""
@@ -1534,6 +1569,8 @@ def after_keys(
     outcome = state[len(OUTCOME) :]
     backs_up = outcome in ("update", "adopt")
     progress.frozen = backs_up
+    # The back-up folder's own owner (an empty one of root's only), so a back-up can write.
+    steps.backup_owner()
     if backs_up or wants_auto_init(environ):
         passed = steps.backup(environ, outcome)
         # Ended either way: a failed back-up thawed already, a passed one keeps the freeze
@@ -2042,6 +2079,8 @@ class Steps:
     check: Callable[[Mapping[str, str]], str] = check
     backup: Callable[[Mapping[str, str], str], bool] = backup
     ownership: Callable[[], bool] = ownership_step
+    backup_owner: Callable[[], None] = backup_owner_step
+    banner: Callable[[Mapping[str, str]], None] = banner_step
     wipe_legacy_keys: Callable[[str], None] = legacy_step
     forget_wiped: Callable[[], None] = forget_wiped_marker
     no_new_privs: Callable[[], None] = set_no_new_privs
@@ -2325,6 +2364,11 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
     steps.write_state(state)
     if not state.startswith(OUTCOME):
         print(f"brievie entry: {state}; no service starts", file=sys.stderr)
+    else:
+        try:
+            steps.banner(environ)
+        except Exception as error:  # noqa: BLE001 - a block of the log never stops a start
+            print(f"brievie entry: no start block ({type(error).__name__})", file=sys.stderr)
     try:
         steps.drop_capabilities(SUPERVISOR_CAPABILITIES)
     except OSError as error:

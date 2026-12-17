@@ -10,6 +10,10 @@ msgid "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis o
 msgstr "Only the Brievie app works at this address. Use the web interface at home or through a VPN."
 
 #: apps/access/middleware.py
+msgid "Beheer en inloggen werken alleen via je lokale adres, thuis of via VPN. Dit adres is voor de Brievie-app."
+msgstr "Managing and signing in work only through your local address, at home or through VPN. This address is for the Brievie app."
+
+#: apps/access/middleware.py
 msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
 msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true in the compose file, but only if no port on this machine is forwarded from the internet."
 
@@ -2402,6 +2406,58 @@ msgstr "With emergency access you can only read this letter."
 #: apps/documents/visibility.py
 msgid "Je mag deze brief alleen bekijken."
 msgstr "You can only view this letter."
+
+#: apps/installer/banner.py
+msgid "Brieven lezen: via de parsercontainer."
+msgstr "Reading letters: through the parser container."
+
+#: apps/installer/banner.py
+msgid "Brieven lezen: in deze container."
+msgstr "Reading letters: in this container."
+
+#: apps/installer/banner.py
+msgid "Brieven lezen: lukt hier niet, deze computer heeft geen seccomp (vaak een Synology). Gebruik het bestand met de parsercontainer: brievie-compose-parser.yml (docs/SELFHOST.md, sectie 24b)."
+msgstr "Reading letters: not possible here, this computer has no seccomp (often a Synology). Use the file with the parser container: brievie-compose-parser.yml (docs/SELFHOST.md, section 24b)."
+
+#: apps/installer/banner.py
+msgid "Back-up: naar de opslag van BRIEVIE_BACKUP_REPOSITORY."
+msgstr "Back-up: to the storage of BRIEVIE_BACKUP_REPOSITORY."
+
+#: apps/installer/banner.py
+msgid "Back-up: geen back-upmap. Koppel er een aan /backup (deel 1 van het compose-bestand); zonder map maakt Brievie geen back-ups."
+msgstr "Back-up: no back-up folder. Mount one at /backup (part 1 of the compose file); without a folder Brievie makes no back-ups."
+
+#: apps/installer/banner.py
+#, python-format
+msgid "Back-up: Brievie kan niet schrijven in /backup. Typ op de NAS: sudo chown -R %(uid)s:%(uid)s <je back-upmap>."
+msgstr "Back-up: Brievie cannot write in /backup. Type on the NAS: sudo chown -R %(uid)s:%(uid)s <your back-up folder>."
+
+#: apps/installer/banner.py
+msgid "Back-up: /backup is nog niet klaargezet. Zet BRIEVIE_BACKUP_AUTO_INIT op \"true\" (een lege map), of typ docker compose exec brievie brievie-manage backup_init."
+msgstr "Back-up: /backup is not prepared yet. Set BRIEVIE_BACKUP_AUTO_INIT to \"true\" (an empty folder), or type docker compose exec brievie brievie-manage backup_init."
+
+#: apps/installer/banner.py
+msgid "Back-up: /backup is klaar."
+msgstr "Back-up: /backup is ready."
+
+#: apps/installer/banner.py
+#, python-format
+msgid "Brievie %(version)s start."
+msgstr "Brievie %(version)s is starting."
+
+#: apps/installer/banner.py
+#, python-format
+msgid "Webadres: %(address)s"
+msgstr "Web address: %(address)s"
+
+#: apps/installer/banner.py
+#, python-format
+msgid "Van buiten (alleen de app): %(address)s"
+msgstr "From outside (the app only): %(address)s"
+
+#: apps/installer/banner.py
+msgid "Nog niet ingesteld? Gebruik de installatiecode uit dit log. Kwijt? Typ docker compose exec brievie brievie-manage prepare_setup_token --new."
+msgstr "Not set up yet? Use the installation code from this log. Lost it? Type docker compose exec brievie brievie-manage prepare_setup_token --new."
 
 #: apps/installer/entry.py
 msgid "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt de server op het adres en de poort van de koppeling; koppel hem opnieuw als hij Brievie niet meer vindt."

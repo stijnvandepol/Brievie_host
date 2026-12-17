@@ -19,6 +19,11 @@ PUBLIC = {"X-Brievie-Route": "public"}
 # Private only from a home peer (apps.access.route.from_home_network).
 PRIVATE = {"X-Brievie-Route": "private", "X-Brievie-Peer-IP": "192.168.1.30"}
 SENTENCE = "Op dit adres werkt alleen de Brievie-app. Gebruik de webinterface thuis of via VPN."
+# The page of a browser (0.9.3); the API's JSON keeps SENTENCE.
+PAGE = (
+    "Beheer en inloggen werken alleen via je lokale adres, thuis of via VPN. Dit adres is voor "
+    "de Brievie-app."
+)
 
 CADDY_PEERS = {"127.0.0.1"}
 
@@ -141,7 +146,7 @@ def test_public_route_web_page_gets_the_html_sentence() -> None:
     response = Client().get("/instellingen", headers=PUBLIC)
     assert response.status_code == 403
     assert response["Content-Type"].startswith("text/html")
-    assert SENTENCE in response.content.decode()
+    assert PAGE in response.content.decode()
     assert response["Cache-Control"] == "no-store"
 
 
@@ -149,7 +154,7 @@ def test_the_html_sentence_follows_the_browser_language() -> None:
     response = Client().get("/", headers={**PUBLIC, "Accept-Language": "en"})
     assert response.status_code == 403
     page = response.content.decode()
-    assert "Only the Brievie app works at this address." in page
+    assert "This address is for the Brievie app." in page
     assert 'lang="en"' in page
 
 
@@ -530,10 +535,10 @@ def gateway_known(settings: Settings) -> None:
 @pytest.mark.usefixtures("gateway_known")
 def test_the_closed_page_names_the_switch_for_the_gateway_only() -> None:
     page = Client().get("/instellingen", headers=GATEWAY).content.decode()
-    assert SENTENCE in page
+    assert PAGE in page
     assert HINT in page
     other = Client().get("/instellingen", headers=OTHER).content.decode()
-    assert SENTENCE in other
+    assert PAGE in other
     assert HINT not in other
 
 
