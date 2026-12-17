@@ -1443,13 +1443,16 @@ def ownership_step(*, every_tree: bool = False) -> bool:
 
 
 def backup_owner_step() -> None:
-    """An empty, root-owned mounted `/backup` becomes the keeper's (`backup_folder`); for a
-    folder the keeper cannot write in, one line with the uid and the command."""
+    """An empty mounted `/backup` becomes the keeper's (`backup_folder`: root's, or another
+    user's on another disk than the data), said in one line with the uid it had; for a folder
+    the keeper cannot write in, one line with the uid and the command."""
     from apps.installer import backup_folder
 
+    before = backup_folder.look()
     word = backup_folder.prepare_owner()
     if word == backup_folder.CHANGED:
-        print(f"brievie entry: /backup (empty) now belongs to uid {ids.KEEPER}", flush=True)
+        had = f", uid {before.uid}" if before is not None else ""
+        print(f"brievie entry: /backup (empty{had}) now belongs to uid {ids.KEEPER}", flush=True)
         return
     line = backup_folder.owner_line(word, backup_folder.look())
     if line:

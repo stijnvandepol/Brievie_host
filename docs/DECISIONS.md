@@ -6583,3 +6583,20 @@ not need.
   `${BRIEVIE_PORT:-8443}` (no cleaner form proven on Synology, Portainer and Compose alike).
   **Niet getest**: Portainer with the anchor form; Compose 2.20.2 is checked by `one-oldest`.
 
+
+## 2026-12-17: what the start says, the back-up owner, early setting checks, links (0.9.6)
+
+- **The start block tries the filter.** It said "in deze container" from the `Seccomp:` line of
+  `/proc/self/status`, while on a kernel with that line and no working filter the parser refused
+  (0.9.5 test report). The start now runs the parser's own test (`nosocket.available`, a forked
+  child, also as root it installs the same filter) unless `WITHOUT_FILTER` says the parser serves
+  without it. A test that errors counts as not working (said, the start goes on). The container
+  stays healthy: letters are kept, the block and one English line say to use the parser file.
+- **An empty back-up folder of another user becomes the keeper's**, when it is a mount point,
+  empty and not on the disk of the data (the device check of `destination.initialise`); owner,
+  emptiness and disk are judged again on the opened descriptor. This widens the 0.9.3 line (root's
+  only): a folder made in a NAS's file manager belongs to that user, and the promise "no terminal"
+  failed there. Emptiness is now what protects such a folder: one with anything in it is never
+  changed. A disk that cannot be judged leaves the folder. Root's empty folder keeps the 0.9.3 rule
+  (no disk check), so 0.9.5 installs see no change. The uid a Synology's File Station gives:
+  **Niet getest**.

@@ -1,8 +1,10 @@
-"""`/backup`'s own owner at the start (0.9.3): only an empty, root-owned mount point becomes the
-keeper's; every other folder is left and named once. Everything under tmp_path, with the
+"""`/backup`'s own owner at the start (0.9.3, 0.9.6): an empty mount point of root's becomes the
+keeper's, and since 0.9.6 an empty one of another user on another disk than the data; every
+other folder is left and named once. Everything under tmp_path, with the
 change of owner injected (the tests run as no root)."""
 
 import os
+from collections.abc import Callable
 from pathlib import Path
 
 import pytest
@@ -73,15 +75,6 @@ def test_a_folder_of_roots_with_something_in_it_is_left(tmp_path: Path) -> None:
     assert owner.changes == []
 
 
-@pytest.mark.skipif(os.getuid() in (0, ids.KEEPER), reason="needs a user that is neither")
-def test_a_folder_of_another_user_is_left(tmp_path: Path) -> None:
-    owner = Owner()
-    tmp_path.chmod(0o755)
-    word = backup_folder.prepare_owner(tmp_path, mounted=_mounted, chown=owner.chown)
-    assert word == backup_folder.LEFT  # the test user is not the keeper, nor root
-    assert owner.changes == []
-
-
 @pytest.mark.usefixtures("as_root")
 def test_a_refused_change_is_failed_and_named_with_the_uid_and_the_command(tmp_path: Path) -> None:
     owner = Owner(error=PermissionError())
@@ -93,6 +86,109 @@ def test_a_refused_change_is_failed_and_named_with_the_uid_and_the_command(tmp_p
     assert "uid 0" in line
     assert f"sudo chown -R {ids.KEEPER}:{ids.KEEPER}" in line
     assert str(tmp_path) not in line  # never a folder of the host
+
+
+OTHER_USER = pytest.mark.skipif(
+    os.getuid() in (0, ids.KEEPER), reason="needs a user that is neither"
+)
+
+
+def _disks(folder: Path, *, same: bool) -> Callable[[Path], int]:
+    def device(path: Path) -> int:
+        return 1 if path == folder or same else 2
+
+    return device
+
+
+@OTHER_USER
+def test_an_empty_folder_of_another_user_on_another_disk_becomes_the_keepers(
+    tmp_path: Path,
+) -> None:
+    # A NAS user made the folder (File Station, uid 1026 say): no terminal is needed.
+    owner = Owner()
+    tmp_path.chmod(0o755)
+    word = backup_folder.prepare_owner(
+        tmp_path,
+        mounted=_mounted,
+        chown=owner.chown,
+        data=tmp_path / "data",
+        device=_disks(tmp_path, same=False),
+    )
+    assert word == backup_folder.CHANGED
+    assert owner.changes == [(ids.KEEPER, ids.KEEPER)]
+
+
+@OTHER_USER
+def test_an_empty_folder_of_another_user_on_the_disk_of_the_data_is_left(
+    tmp_path: Path,
+) -> None:
+    owner = Owner()
+    tmp_path.chmod(0o755)
+    word = backup_folder.prepare_owner(
+        tmp_path,
+        mounted=_mounted,
+        chown=owner.chown,
+        data=tmp_path / "data",
+        device=_disks(tmp_path, same=True),
+    )
+    assert word == backup_folder.SAME_DISK
+    assert owner.changes == []
+    line = backup_folder.owner_line(word, backup_folder.look(tmp_path, mounted=_mounted))
+    assert "on the disk of Brievie's data" in line
+    assert f"sudo chown -R {ids.KEEPER}:{ids.KEEPER} <your back-up folder>" in line
+    assert str(tmp_path) not in line
+
+
+@OTHER_USER
+def test_a_folder_of_another_user_with_something_in_it_is_left_with_the_command(
+    tmp_path: Path,
+) -> None:
+    (tmp_path / "photo.jpg").write_bytes(b"")
+    owner = Owner()
+    tmp_path.chmod(0o755)
+    word = backup_folder.prepare_owner(
+        tmp_path,
+        mounted=_mounted,
+        chown=owner.chown,
+        data=tmp_path / "data",
+        device=_disks(tmp_path, same=False),
+    )
+    assert word == backup_folder.LEFT
+    assert owner.changes == []
+    line = backup_folder.owner_line(word, backup_folder.look(tmp_path, mounted=_mounted))
+    assert line == (
+        f"brievie entry: /backup belongs to uid {os.getuid()}, Brievie writes there as uid "
+        f"{ids.KEEPER}; on the host: sudo chown -R {ids.KEEPER}:{ids.KEEPER} <your back-up folder>"
+    )
+
+
+@OTHER_USER
+def test_another_users_folder_is_left_when_the_disk_cannot_be_judged(tmp_path: Path) -> None:
+    def no_disk(_path: Path) -> int:
+        raise OSError
+
+    owner = Owner()
+    tmp_path.chmod(0o755)
+    word = backup_folder.prepare_owner(
+        tmp_path, mounted=_mounted, chown=owner.chown, device=no_disk
+    )
+    assert word == backup_folder.LEFT
+    assert owner.changes == []
+
+
+@pytest.mark.usefixtures("as_root")
+def test_an_empty_folder_of_roots_still_becomes_the_keepers_on_any_disk(tmp_path: Path) -> None:
+    # 0.9.3: what Docker made itself is nobody's folder; the disk is judged by the back-up.
+    owner = Owner()
+    word = backup_folder.prepare_owner(
+        tmp_path,
+        mounted=_mounted,
+        chown=owner.chown,
+        data=tmp_path / "data",
+        device=_disks(tmp_path, same=True),
+    )
+    assert word == backup_folder.CHANGED
+    assert owner.changes == [(ids.KEEPER, ids.KEEPER)]
 
 
 def test_a_link_is_not_followed(tmp_path: Path) -> None:

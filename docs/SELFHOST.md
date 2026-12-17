@@ -1067,10 +1067,12 @@ line `no socket filter on this kernel; letters are not read with this compose fi
 folder. While the start is refused or failed, the health check (built into the image, no line
 in the file) says the state and where the reason is.
 
-An empty back-up folder that Docker made (owned by root) is given to Brievie's uid 10001 at the
-start (the folder itself, never what is in it). Any other folder is left as it is; when
-Brievie cannot write in it, the start says the uid and the command
-(`sudo chown -R 10001:10001 <your back-up folder>`).
+An empty back-up folder is given to Brievie's uid 10001 at the start (the folder itself, never
+what is in it, one line in the log with the uid it had): one that Docker made (owned by root)
+always, and since 0.9.6 one a user of the machine made (a shared folder of a NAS, say uid 1026;
+**Niet getest** on a Synology) when it is not on the disk of Brievie's data, the same check as the
+back-up's own. A folder that holds anything is left as it is; when Brievie cannot write in it,
+the start says the uid and the command (`sudo chown -R 10001:10001 <your back-up folder>`).
 
 **A fixed network** (for a firewall rule that names the container's addresses, **Niet getest**
 on a NAS): add this at the end of the file. Brievie reads its gateway from the network itself,
