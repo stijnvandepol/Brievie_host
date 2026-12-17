@@ -205,8 +205,8 @@ def test_no_service_sleeps_as_a_one_shot() -> None:
 
 def test_the_image_has_a_health_check_through_the_socket() -> None:
     assert (
-        "HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=10m "
-        'CMD ["/app/deploy/brievie/health"]' in re.sub(r"\\\n\s*", "", DOCKERFILE)
+        "HEALTHCHECK --interval=5s --timeout=10m --retries=3 "
+        'CMD ["/app/deploy/brievie/health", "--wait"]' in re.sub(r"\\\n\s*", "", DOCKERFILE)
     )
     health = BRIEVIE / "health"
     assert health.stat().st_mode & 0o111

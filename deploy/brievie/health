@@ -19,6 +19,10 @@ Docker runs it as root with the container's capabilities. It reads this start's 
   nothing is working on it any more (a failed migration leaves the outcome behind) and after
   six hours.
 
+`--wait` (the image's HEALTHCHECK, 0.9.4): the same look, repeated while a start works or a
+running server has a short hitch, so Docker shows "starting" while the start works and
+"unhealthy" seconds after it stopped for good (`wait`). Without it the answer is at once.
+
 Prints nothing of a setting.
 """
 
@@ -226,43 +230,133 @@ def read_age() -> float:
     return container_age(stat_line, uptime, os.sysconf("SC_CLK_TCK"))
 
 
-def main() -> int:
+def api_answer(name: str) -> tuple[int, str]:
+    """The api's GET /api/v1/health through its socket, asked as Caddy (uid, gid, group
+    `web`). Asked in a forked child, so this process keeps root's view for the next round."""
+    reader, writer = os.pipe()
+    pid = os.fork()
+    if pid == 0:  # the child: becomes Caddy, asks, says one line, ends
+        os.close(reader)
+        code, line = 1, ""
+        try:
+            os.setgroups([ids.CADDY, ids.WEB_GID])
+            os.setgid(ids.CADDY)
+            os.setuid(ids.CADDY)
+            connection = _Unix("localhost", timeout=4)
+            try:
+                connection.request("GET", "/api/v1/health", headers={"Host": name})
+                status = connection.getresponse().status
+                code = 0 if status == 200 else 1
+                line = "" if code == 0 else f"brievie: the api answers {status}"
+            finally:
+                connection.close()
+        except OSError as error:
+            line = f"brievie: the api does not answer ({type(error).__name__})"
+        os.write(writer, line.encode("ascii", "replace"))
+        os._exit(code)
+    os.close(writer)
+    with os.fdopen(reader, "rb") as handle:
+        said = handle.read(400).decode("ascii", "replace")
+    _, status = os.waitpid(pid, 0)
+    return (0 if os.waitstatus_to_exitcode(status) == 0 else 1), said
+
+
+# What `judge` says the state is: done (healthy), stopped (a refusal, a failure, a start nobody
+# works on: it will not get better by itself), going (a start that works) or trouble (ready, but
+# something does not answer yet).
+OK, STOPPED, GOING, TROUBLE = "ok", "stopped", "going", "trouble"
+
+
+def judge() -> tuple[int, str, str]:
+    """One look: the exit code, the line and what kind of answer it is."""
     state = entry.read_state()
     if state != entry.READY:
         code, line = progress_verdict(state, work_alive(processes()), read_age())
-        print(line)
-        return code
+        if code == 0:
+            return code, line, OK
+        going = line == "starting"
+        return code, line, GOING if going else STOPPED
     problem = services_problem()
     if problem:
-        print(f"brievie: {problem}")
-        return 1
+        return 1, f"brievie: {problem}", TROUBLE
     try:
         environment = entry.read_environment("api")
     except entry.EnvironmentListError:
-        return 1
+        return 1, "", STOPPED
     if not tls_answers(host(environment), CADDY_TLS_PORT):
-        print("brievie: caddy does not answer on its https port")
-        return 1
+        return 1, "brievie: caddy does not answer on its https port", TROUBLE
     worker = svstat("worker")
     if worker is not None:
         problem = heartbeat_problem(worker, heartbeat_age())
         if problem:
-            print(f"brievie: {problem}")
-            return 1
-    os.setgroups([ids.CADDY, ids.WEB_GID])
-    os.setgid(ids.CADDY)
-    os.setuid(ids.CADDY)
-    connection = _Unix("localhost", timeout=4)
-    try:
-        connection.request("GET", "/api/v1/health", headers={"Host": host(environment)})
-        status = connection.getresponse().status
-    except OSError as error:
-        print(f"brievie: the api does not answer ({type(error).__name__})")
-        return 1
-    finally:
-        connection.close()
-    return 0 if status == 200 else 1
+            return 1, f"brievie: {problem}", TROUBLE
+    code, line = api_answer(host(environment))
+    return code, line, OK if code == 0 else TROUBLE
+
+
+# --wait (the image's HEALTHCHECK only, 0.9.4): Docker counts no failure during a start period,
+# so a start that failed for good showed "starting" for ten minutes (seen on a Synology, and in
+# the simulation: 11 min 44 s). Docker also shows "starting" while a check has not answered yet.
+# So the check waits while a start works, and answers at once when it stopped: Docker then says
+# "unhealthy" after its retries (seconds). A short hitch of a running server is waited out too.
+GOING_LIMIT_SECONDS = START_PERIOD_SECONDS + 15.0  # below the HEALTHCHECK's --timeout
+TROUBLE_LIMIT_SECONDS = 30.0
+API_RESTARTS = 2  # the api restarted this often within one wait: it keeps restarting
+_PID = re.compile(r"up \(pid (\d+)")
+
+
+def api_pid(ask: Callable[[str], str | None] = svstat) -> str:
+    found = _PID.match(ask("api") or "")
+    return found[1] if found else ""
+
+
+def keeps_restarting_line() -> str:
+    return f"brievie: the api keeps restarting; {LOG_HINT}"
+
+
+def wait(
+    look: Callable[[], tuple[int, str, str]] = judge,
+    pid: Callable[[], str] = api_pid,
+    clock: Callable[[], float] = time.monotonic,
+    pause: Callable[[float], None] = time.sleep,
+) -> tuple[int, str]:
+    """Looks until the answer is final: done, stopped, a start that worked too long, trouble
+    that lasted `TROUBLE_LIMIT_SECONDS`, or an api that keeps restarting."""
+    began = clock()
+    trouble_since: float | None = None
+    pids: set[str] = set()
+    while True:
+        code, line, kind = look()
+        if kind in (OK, STOPPED):
+            return code, line
+        now = clock()
+        if kind == GOING:
+            trouble_since = None
+            if now - began >= GOING_LIMIT_SECONDS:
+                return code, line
+            pause(1.0)
+            continue
+        if trouble_since is None:
+            trouble_since = now
+        seen = pid()
+        if seen:
+            pids.add(seen)
+        if len(pids) > API_RESTARTS:
+            return 1, keeps_restarting_line()
+        if now - trouble_since >= TROUBLE_LIMIT_SECONDS:
+            return code, line
+        pause(1.0)
+
+
+def main(argv: list[str]) -> int:
+    if argv[1:] == ["--wait"]:
+        code, line = wait()
+    else:
+        code, line, _ = judge()
+    if line:
+        print(line)
+    return code
 
 
 if __name__ == "__main__":
-    sys.exit(main())
+    sys.exit(main(sys.argv))

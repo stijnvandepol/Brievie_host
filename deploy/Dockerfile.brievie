@@ -198,8 +198,13 @@ RUN set -eu \
 # through its socket, asked as Caddy (deploy/brievie/health). A long update (the check, the
 # back-up, the migrations) is "starting", then healthy while the work lives, so an autoheal
 # sidecar does not kill it. The compose file needs no health check of its own.
-HEALTHCHECK --interval=5s --timeout=5s --retries=20 --start-period=10m \
-    CMD ["/app/deploy/brievie/health"]
+# 0.9.4: no start period. `--wait` holds its answer while a start works (Docker shows
+# "starting" while a check has not answered) and answers at once when a start stopped for good,
+# so "unhealthy" comes seconds after a refusal, not ten minutes. It also waits out a hitch of
+# 30 s, so three failed answers are about as long as the twenty of before. The timeout is above
+# the longest wait (health: GOING_LIMIT_SECONDS).
+HEALTHCHECK --interval=5s --timeout=10m --retries=3 \
+    CMD ["/app/deploy/brievie/health", "--wait"]
 
 ENTRYPOINT ["/app/deploy/brievie/entry"]
 CMD []

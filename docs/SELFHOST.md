@@ -898,8 +898,8 @@ real hardware, an update with a remote destination, and two releases in a row ov
 
 ## 22. A container that is slow or seems stuck
 
-- **"starting" for a long time.** The health check says "starting" for the first ten minutes
-  and "healthy" when Brievie is ready: the api answers and PostgreSQL, Caddy, the worker, the
+- **"starting" for a long time.** The health check says "starting" while the start works
+  (at most the first nine minutes) and "healthy" when Brievie is ready: the api answers and PostgreSQL, Caddy, the worker, the
   keeper and intake all run, Caddy completes a TLS handshake on its own port, and the worker
   has written its heartbeat in the last five minutes (a service that is down or keeps
   restarting, a Caddy that does not answer, or a worker that has been up for more than five
@@ -911,7 +911,9 @@ real hardware, an update with a remote destination, and two releases in a row ov
   restarts unhealthy containers does not kill an update halfway; it then says "healthy" before
   Brievie answers, so judge by the log. When nothing works on the start any more (a failed
   migration) it is "unhealthy" again. Read `docker compose logs brievie`: it says what the
-  container does.
+  container does. A start that was refused or failed, or an api that keeps restarting (a
+  setting it refuses), is "unhealthy" within about half a minute (0.9.4; before, it stayed
+  "starting" for those ten minutes).
 - **"unhealthy", nothing answers.** A refusal (section 21): the log has the reason as one Dutch
   sentence, the container is idle and changes nothing. Fix the cause or put the old version back.
 - **`docker compose stop` takes a minute and more.** On purpose: the worker and the keeper

@@ -332,3 +332,40 @@ def test_a_gateway_of_a_custom_network_is_a_warning_too(
     assert [m.id for m in check_trusted_proxies(None)] == ["brievie.W006"]
     settings.BRIEVIE_TRUSTED_PROXIES = ["192.168.0.5/32"]
     assert check_trusted_proxies(None) == []
+
+
+# --- one container: only the api judges the request settings (0.9.4) ----------------------
+
+
+@pytest.mark.parametrize("layout", ["one", "two"])
+def test_a_process_not_behind_caddy_in_one_container_says_nothing_of_the_proxies(
+    settings: Settings, layout: str
+) -> None:
+    """The courier has BRIEVIE_PUBLIC_HOSTNAME but not BRIEVIE_TRUSTED_PROXIES: it said W005
+    while the api's list was right (Synology simulation, S5)."""
+    _external(settings, proxies=[], public_web=True, behind_caddy=False)
+    settings.BRIEVIE_PUBLIC_HOSTNAME = "brievie.example.nl"
+    settings.BRIEVIE_LAYOUT = layout
+    assert check_external_access(None) == []
+
+
+def test_the_api_in_one_container_still_says_w005(settings: Settings) -> None:
+    _external(settings, proxies=[], public_web=False)
+    settings.BRIEVIE_PUBLIC_HOSTNAME = "brievie.example.nl"
+    settings.BRIEVIE_LAYOUT = "one"
+    assert [m.id for m in check_external_access(None)] == ["brievie.W005"]
+
+
+def test_in_one_container_only_the_api_has_the_proxy_list_and_is_behind_caddy() -> None:
+    """The rule above rests on these two facts of the image."""
+    from apps.installer.entry import FIXED_VALUES
+
+    env = Path(__file__).resolve().parents[2] / "deploy" / "brievie" / "env"
+    having = sorted(
+        path.name for path in env.iterdir() if "BRIEVIE_TRUSTED_PROXIES" in path.read_text().split()
+    )
+    assert having == ["api", "caddy"]  # Caddy is no Django: it runs no check
+    behind = sorted(
+        name for name, values in FIXED_VALUES.items() if "BRIEVIE_BEHIND_CADDY" in values
+    )
+    assert behind == ["api"]

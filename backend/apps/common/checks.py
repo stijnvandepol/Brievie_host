@@ -18,6 +18,7 @@ from django.utils.translation import gettext as _
 
 from apps.access import gateways as gateway_lists
 from apps.access.addresses import name_problems
+from apps.common.layout import supervised
 
 # Every secret in deploy/.env.example contains this: a server that still uses one is
 # open to anyone who has read this repository.
@@ -75,7 +76,14 @@ def check_names(app_configs: Iterable[AppConfig] | None, **kwargs: object) -> li
 def check_external_access(
     app_configs: Iterable[AppConfig] | None, **kwargs: object
 ) -> list[CheckMessage]:
-    """Warnings, never a refusal: the home network must keep working whatever is set."""
+    """Warnings, never a refusal: the home network must keep working whatever is set.
+
+    In one container only the api serves requests and has the proxy settings
+    (`deploy/brievie/env/api`); the courier also has the public name (for its links), so it
+    said W005 with a good BRIEVIE_TRUSTED_PROXIES (found in a Synology simulation, 0.9.4).
+    There the api alone judges them: the one process behind Caddy."""
+    if supervised(settings.BRIEVIE_LAYOUT) and not settings.BRIEVIE_BEHIND_CADDY:
+        return []
     messages: list[CheckMessage] = []
     public_way = bool(settings.BRIEVIE_TRUSTED_PROXIES) or bool(settings.BRIEVIE_PUBLIC_HOSTNAME)
     # Without Caddy no request counts as public (apps.access.route): nothing asks the second
