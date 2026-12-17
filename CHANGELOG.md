@@ -7,6 +7,17 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Opgelost
+
+- **Een start die mislukt, zie je binnen seconden.** Mislukte bijvoorbeeld de back-up vóór het
+  bijwerken, dan bleef de container ruim tien minuten op "starting" staan voordat Docker
+  "unhealthy" zei. Nu zegt Docker dat binnen ongeveer 20 seconden, ook als de webserver steeds
+  opnieuw start door een verkeerde instelling (dan binnen ongeveer 40 seconden). Een start of
+  update die gewoon loopt, blijft "starting" tot hij klaar is.
+- **Geen valse waarschuwing `brievie.W005` meer.** Stond `BRIEVIE_TRUSTED_PROXIES` goed, dan
+  meldde het proces voor mail en meldingen toch dat de instelling ontbrak. Alleen de webserver
+  beoordeelt die instellingen nu.
+
 ## [0.9.3] - 2026-12-17
 
 Installeren en opstarten wordt makkelijker. Je hoeft je eigen compose-bestand niet te vervangen;

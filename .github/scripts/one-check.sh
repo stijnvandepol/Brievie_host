@@ -1093,7 +1093,16 @@ idle() {
   if docker exec "$container" /app/deploy/brievie/health >/dev/null; then
     fail "$container: healthy after $want"
   fi
-  echo "$container: $want, up, idle, unhealthy"
+  # Docker's own verdict within a minute (0.9.4: the image's `health --wait` answers a stopped
+  # start at once; before, Docker said "starting" for ten minutes).
+  local health="" waited=0
+  for waited in $(seq 1 60); do
+    health=$(docker inspect --format '{{.State.Health.Status}}' "$container")
+    [ "$health" = unhealthy ] && break
+    sleep 1
+  done
+  [ "$health" = unhealthy ] || fail "$container: Docker says '$health' 60 s after $want"
+  echo "$container: $want, up, idle, unhealthy (Docker: after about ${waited} s more)"
 }
 
 # --- plan T6: the services on the compose stack --------------------------------------------

@@ -6532,3 +6532,32 @@ not need.
   home/outside judgement).
 - No new dependency. **Niet getest**: Container Manager and Portainer with the new file (it
   only adds comments), the one-off `manage backup_init` after a stopped update on a NAS.
+
+## 2026-12-17: a start that failed shows within seconds (0.9.4)
+
+- **The health check waits instead of a start period; the container still idles.** A refusal
+  or failure (`failed:backup`, an api that keeps restarting on `brievie.E003`) stayed "starting"
+  for the 10-minute start period (11 min 44 s in the Synology simulation). Measured with a probe
+  project: Docker shows "starting" while a check has not answered yet, also after the start
+  period; a container that exits under `restart: unless-stopped` shows "Up (health: starting)"
+  most of the time and "Restarting" only briefly. So: `HEALTHCHECK --interval=5s --timeout=10m
+  --retries=3` without a start period, running `health --wait`, which holds its answer while a
+  start works (until the old 9 minutes, then a long update is healthy as before), answers at once
+  for `refused:*`/`failed:*`, and says "the api keeps restarting" when it saw three api pids in
+  one wait. A hitch of a running server is waited out 30 s per answer: three answers are about
+  the old twenty. Measured locally: `failed:backup` unhealthy 10 s after the state (18 s after
+  `up`), E003 unhealthy 34 s after `ready`, a fresh start healthy after 21 s and an update after
+  22 s, neither ever unhealthy. Rejected: exiting PID 1 (repeats the check and the back-up each
+  round, shows as "Up", breaks the idle contract of PR #74 L3), a marker that skips the check on
+  the next round (strands an install its owner has fixed), only a shorter start period (a slow
+  update on a NAS would show "unhealthy"). `one-check.sh idle` now also asserts Docker's own
+  verdict within a minute. A plain `health` (people, CI) answers at once, as before.
+- **In one container only the api judges the request settings** (`check_external_access`): the
+  courier has `BRIEVIE_PUBLIC_HOSTNAME` for its links but not the proxy list, so it said W005 with
+  a good list. A test pins the two facts it rests on (only api and Caddy get the list, only the
+  api is behind Caddy). Not done: giving the courier the proxy list (it serves no request).
+- **Measured on 0.9.3, nothing to repair:** `brievie-manage backup_status` prints 7 lines, none
+  "Registering task" (the loggers of #165); no `procrastinate_jobs_queueing_lock_idx_v1` error in
+  5.5 minutes over the 5-minute and hourly ticks, fresh, after 0.9.2 ran first (its two stuck
+  intake jobs stay `todo`, harmless: nobody else queues them) and with a scan folder (none left).
+  The 18 errors and 36 lines of the simulation were 0.9.2.

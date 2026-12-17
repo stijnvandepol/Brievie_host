@@ -710,6 +710,18 @@ update with its emergency back-up on a NAS disk, which takes longer than 30 s + 
 longer shows "unhealthy" in Container Manager while it works. A refusal shows "unhealthy" after
 the start period; the log says why at once.
 
+**0.9.4 (replaces the start period):** a refusal stayed "starting" for those ten minutes (seen
+on a Synology; 11 min 44 s in a simulation), so nobody saw it fail. The check is now
+`health --wait` with interval 5 s, 3 retries and a 10-minute timeout, and no start period.
+Docker shows "starting" while a check has not answered, so the check holds its answer while a
+start works (at most until the old 9 minutes, after which a long update is healthy as before)
+and answers at once for `refused:*`, `failed:*` or an api that keeps restarting: "unhealthy"
+follows within seconds. A running server's hitch is waited out for 30 s per answer, so three
+failed answers take about as long as the twenty of before. A plain `health` (a person, CI)
+answers at once. The container still idles on a refusal (no exit: under `restart:
+unless-stopped` an exit would repeat the check and the back-up every round, and Docker shows a
+restarting container as "Up" most of the time).
+
 ### 9.3 Status page (server admin)
 
 Three new lines, from facts the check phase writes into `/run/brievie/flags/` (the existing

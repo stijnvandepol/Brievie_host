@@ -6,6 +6,7 @@ services (a dead Caddy, worker, keeper, intake or PostgreSQL) and about a long u
 import os
 import socket
 import threading
+from collections.abc import Callable
 from importlib.machinery import SourceFileLoader
 from importlib.util import module_from_spec, spec_from_loader
 from pathlib import Path
@@ -192,3 +193,94 @@ def test_a_listener_that_does_not_speak_tls_is_not_caddy() -> None:
 
 def test_caddys_own_port_is_the_one_inside_the_container() -> None:
     assert health.CADDY_TLS_PORT == 8443
+
+
+# --- --wait: the image's HEALTHCHECK (0.9.4) ----------------------------------------------
+
+
+class Clock:
+    """A clock that moves only when the check pauses."""
+
+    def __init__(self) -> None:
+        self.now = 0.0
+
+    def __call__(self) -> float:
+        return self.now
+
+    def pause(self, seconds: float) -> None:
+        self.now += seconds
+
+
+def looks(*answers: tuple[int, str, str]) -> Callable[[], tuple[int, str, str]]:
+    """The answers in turn, the last one for ever."""
+    queue = list(answers)
+
+    def look() -> tuple[int, str, str]:
+        return queue.pop(0) if len(queue) > 1 else queue[0]
+
+    return look
+
+
+GOING = (1, "starting", health.GOING)
+STOPPED = (1, "brievie: failed:backup: ...", health.STOPPED)
+DONE = (0, "", health.OK)
+NO_API = (1, "brievie: the api does not answer (FileNotFoundError)", health.TROUBLE)
+
+
+def test_a_start_that_failed_for_good_is_answered_at_once() -> None:
+    """Seen on a Synology: `failed:backup` stayed "starting" for ten minutes."""
+    clock = Clock()
+    assert health.wait(looks(STOPPED), lambda: "", clock, clock.pause) == (1, STOPPED[1])
+    assert clock.now == 0.0
+
+
+def test_a_start_that_works_is_waited_for_and_then_healthy() -> None:
+    clock = Clock()
+    assert health.wait(looks(GOING, GOING, GOING, DONE), lambda: "", clock, clock.pause) == (0, "")
+    assert clock.now == 3.0
+
+
+def test_a_start_that_works_and_then_fails_is_answered_when_it_fails() -> None:
+    clock = Clock()
+    code, line = health.wait(looks(GOING, GOING, STOPPED), lambda: "", clock, clock.pause)
+    assert (code, line) == (1, STOPPED[1])
+
+
+def test_the_wait_for_a_start_ends_below_the_timeout_of_the_check() -> None:
+    clock = Clock()
+    assert health.wait(looks(GOING), lambda: "", clock, clock.pause)[0] == 1
+    assert clock.now <= health.GOING_LIMIT_SECONDS + 1
+    # The HEALTHCHECK's --timeout (10 minutes) is above the longest wait.
+    assert health.GOING_LIMIT_SECONDS + health.TROUBLE_LIMIT_SECONDS < 600
+
+
+def test_an_api_that_boots_is_waited_for() -> None:
+    clock = Clock()
+    answers = looks(NO_API, NO_API, NO_API, NO_API, DONE)
+    assert health.wait(answers, lambda: "41", clock, clock.pause) == (0, "")
+
+
+def test_trouble_that_lasts_is_unhealthy_after_the_limit() -> None:
+    clock = Clock()
+    code, line = health.wait(looks(NO_API), lambda: "41", clock, clock.pause)
+    assert (code, line) == NO_API[:2]
+    assert health.TROUBLE_LIMIT_SECONDS <= clock.now <= health.TROUBLE_LIMIT_SECONDS + 1
+
+
+def test_an_api_that_keeps_restarting_is_answered_within_seconds() -> None:
+    """Seen in the simulation: an api refusing its settings (brievie.E003) restarted every few
+    seconds, and the container said "starting" for ten minutes."""
+    clock = Clock()
+    pids = iter(["41", "41", "", "57", "57", "", "63"])
+    code, line = health.wait(looks(NO_API), lambda: next(pids, "70"), clock, clock.pause)
+    assert code == 1
+    assert "the api keeps restarting" in line
+    assert "docker compose logs brievie" in line
+    assert clock.now < 10
+
+
+def test_the_pid_of_the_api_comes_from_s6_svstat() -> None:
+    answers = {"api": "up (pid 412 pgid 412) 3 seconds, ready 3 seconds"}
+    assert health.api_pid(answers.get) == "412"
+    assert health.api_pid({"api": "down (exitcode 1) 0 seconds"}.get) == ""
+    assert health.api_pid(lambda name: None) == ""
