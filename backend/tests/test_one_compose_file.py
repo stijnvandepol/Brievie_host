@@ -94,7 +94,10 @@ def test_short_commented_and_no_trailing_comment() -> None:
 
 
 def test_one_service_and_no_network() -> None:
-    assert re.findall(r"^  ([\w-]+):$", CODE.split("\nvolumes:\n")[0], re.M) == ["brievie"]
+    # The services block only: the shared x-hardening block above it holds no service.
+    services = CODE.split("\nservices:\n", 1)[1].split("\nvolumes:\n")[0]
+    assert re.findall(r"^  ([\w-]+):$", services, re.M) == ["brievie"]
+    assert re.findall(r"^([\w-]+):", CODE, re.M) == ["name", "x-hardening", "services", "volumes"]
     for word in ("  postgres:", "networks", "secrets-postgres", ":ro", "BRIEVIE_SCAN_GID", "8080"):
         assert word not in CODE, word
 

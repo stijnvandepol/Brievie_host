@@ -99,7 +99,9 @@ def test_the_file_is_the_standard_file_plus_the_parser() -> None:
 
 
 def test_two_services_and_the_parser_has_no_network() -> None:
-    services = CODE.split("\nvolumes:\n")[0]
+    # The services block only: the shared x-hardening block above it holds no service.
+    services = CODE.split("\nservices:\n", 1)[1].split("\nvolumes:\n")[0]
+    assert re.findall(r"^([\w-]+):", CODE, re.M) == ["name", "x-hardening", "services", "volumes"]
     assert re.findall(r"^  ([\w-]+):$", services, re.M) == ["brievie", "parser"]
     block = services.split("\n  parser:\n", 1)[1]
     assert "    network_mode: none\n" in block
