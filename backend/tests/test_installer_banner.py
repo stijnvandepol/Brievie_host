@@ -46,7 +46,7 @@ def test_how_letters_are_read() -> None:
 
 def test_the_block_says_the_address_and_how_to_get_a_code() -> None:
     text = _text()
-    assert "https://nas.local:8443" in text
+    assert "Webadres: https://nas.local:8443" in text.splitlines()
     assert "prepare_setup_token --new" in text
     assert "Brievie 0.9.3" in text
 
@@ -66,9 +66,9 @@ def test_port_443_is_left_out_and_the_public_name_is_for_the_app() -> None:
     text = _text(
         {**ENVIRON, "BRIEVIE_HTTPS_PORT": "443", "BRIEVIE_PUBLIC_HOSTNAME": "post.example.nl"}
     )
-    assert "https://nas.local\n" in text
-    assert "https://nas.local:443" not in text
-    assert "https://post.example.nl" in text
+    found = text.splitlines()
+    assert "Webadres: https://nas.local" in found
+    assert "Van buiten (alleen de app): https://post.example.nl" in found
 
 
 def test_a_kernel_without_seccomp_is_sent_to_the_parser_file() -> None:
