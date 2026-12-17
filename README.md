@@ -26,9 +26,10 @@ published image; see [CHANGELOG.md](CHANGELOG.md). See
 You need Docker with Compose v2, on Linux, macOS or a NAS, about 4 GB of free space and a
 fixed name or IP address for the server. Brievie is **one container**: the Brievie image holds
 PostgreSQL 18 as well. Take the file `deploy/brievie/docker-compose.yml` of a release
-(each release attaches it as `brievie-compose.yml`), fill in its part 1 (the name your iPhone
-uses, `BRIEVIE_HOSTNAME`, the port and, advised, a back-up folder) and start it. Part 2 of the
-file lists the optional settings, each with its default; you need none of them to start:
+(each release attaches it as `brievie-compose.yml`), fill in the top of its `brievie` service
+(the name your iPhone uses, `BRIEVIE_HOSTNAME`, the port and, advised, a back-up folder) and
+start it. The optional settings, each with its default, are a table in SELFHOST section 24
+("Optional settings"); you need none of them to start:
 
 ```sh
 docker compose up -d

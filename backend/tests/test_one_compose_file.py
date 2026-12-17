@@ -64,6 +64,15 @@ def block_list(key: str) -> list[str]:
     return [line[len("      - ") :].strip('"') for line in match.group(1).splitlines()]
 
 
+def hardening_list(key: str) -> list[str]:
+    """The items of a key of the shared hardening (`x-hardening: &hardening`, 0.9.5), which
+    every service takes over with `<<: *hardening`."""
+    block = CODE.split("x-hardening: &hardening\n", 1)[1].split("\n\n", 1)[0]
+    match = re.search(rf"^  {key}:\n((?:    - .*\n)+)", block + "\n", re.M)
+    assert match, key
+    return [line[len("    - ") :].strip('"') for line in match.group(1).splitlines()]
+
+
 def test_compose_file_is_s_12_1() -> None:
     """The block of S 12.1 byte for byte, but for the version: the spec names the release it
     ships in (0.7.0), the file carries the backend's version until then."""
@@ -73,8 +82,10 @@ def test_compose_file_is_s_12_1() -> None:
 def test_short_commented_and_no_trailing_comment() -> None:
     """The file explains itself in comment lines of their own. A line of code never ends in a
     comment: the release scripts anchor on the image and the revision line."""
-    # 0.9.3: part 2 lists the optional settings, so the file grew; still one screen or two.
-    assert len(LINES) <= 120
+    # 0.9.5: the explanation and the optional settings are in SELFHOST (section 24), the
+    # hardening is one shared block; the file holds only the few comments that matter.
+    assert len(LINES) <= 60
+    assert sum(1 for line in LINES if line.lstrip().startswith("#")) <= 5
     assert TEXT.startswith("name: brievie\n")
     assert TEXT.endswith("\n")
     assert "#" in TEXT
@@ -83,7 +94,10 @@ def test_short_commented_and_no_trailing_comment() -> None:
 
 
 def test_one_service_and_no_network() -> None:
-    assert re.findall(r"^  ([\w-]+):$", CODE.split("\nvolumes:\n")[0], re.M) == ["brievie"]
+    # The services block only: the shared x-hardening block above it holds no service.
+    services = CODE.split("\nservices:\n", 1)[1].split("\nvolumes:\n")[0]
+    assert re.findall(r"^  ([\w-]+):$", services, re.M) == ["brievie"]
+    assert re.findall(r"^([\w-]+):", CODE, re.M) == ["name", "x-hardening", "services", "volumes"]
     for word in ("  postgres:", "networks", "secrets-postgres", ":ro", "BRIEVIE_SCAN_GID", "8080"):
         assert word not in CODE, word
 
@@ -103,14 +117,15 @@ def test_a_file_without_the_port_line_still_matches() -> None:
 
 
 def test_the_security_options_and_seven_capabilities() -> None:
-    assert "    read_only: true\n" in TEXT
-    assert block_list("cap_drop") == ["ALL"]
+    assert "  read_only: true\n" in CODE.split("\nservices:\n", 1)[0]
+    assert "    <<: *hardening\n" in CODE
+    assert hardening_list("cap_drop") == ["ALL"]
     named = block_list("cap_add")
     # The six the start needs and SETPCAP, the second wall (S 12.1, ruling D1).
     assert named == ["CHOWN", "DAC_OVERRIDE", "FOWNER", "SETUID", "SETGID", "KILL", "SETPCAP"]
     assert set(named) - {"SETPCAP"} == set(ids.CONTAINER_CAPABILITIES)
     assert entry.CAP_SETPCAP == 8
-    assert block_list("security_opt") == ["no-new-privileges:true"]
+    assert hardening_list("security_opt") == ["no-new-privileges:true"]
     assert "privileged" not in CODE
 
 
@@ -159,22 +174,25 @@ OPTIONAL = (
 READ_BY_ENTRY = ("BRIEVIE_BACKUP_AUTO_INIT", "BRIEVIE_SCAN_GID")
 
 
-def test_the_optional_lines_are_commented_out() -> None:
-    """Nothing optional is on by default; the lines are in the file, written out, with a #."""
+def test_no_optional_setting_is_in_the_file_only_the_two_example_folders() -> None:
+    """0.9.5: the file holds what runs; the optional settings are SELFHOST's table."""
     for name in OPTIONAL:
-        assert re.search(rf'^      # {name}: ".+"$', TEXT, re.M), name
-        assert name not in CODE, name
+        assert name not in TEXT.replace('BRIEVIE_BACKUP_AUTO_INIT: "true".', ""), name
     assert re.search(r"^      # - [^\s:]+:/backup$", TEXT, re.M)
     assert re.search(r"^      # - [^\s:]+:/scan$", TEXT, re.M)
     assert ":/backup" not in CODE
     assert ":/scan" not in CODE
 
 
-def test_part_two_lists_exactly_the_optional_settings_and_each_reaches_a_process() -> None:
-    """0.9.3: every optional line names a setting some process reads (its environment list, or
-    `entry` for the two it reads itself), with the default said above it; none is made up."""
-    listed = re.findall(r'^      # (BRIEVIE_[A-Z_]+): ".+"$', TEXT, re.M)
-    assert tuple(listed) == OPTIONAL
+def test_selfhost_lists_every_optional_setting_with_its_default_and_each_reaches_a_process() -> (
+    None
+):
+    """Every optional setting the file used to list is a row of SELFHOST's table "Optional
+    settings" (name, default, one line); each names a setting some process reads (its
+    environment list, or `entry` for the two it reads itself); none is made up."""
+    table = SELFHOST.split("### Optional settings", 1)[1].split("\n### ", 1)[0]
+    rows = re.findall(r"^\| `(BRIEVIE_[A-Z_]+)` \|", table, re.M)
+    assert set(OPTIONAL) <= set(rows), set(OPTIONAL) - set(rows)
     env_lists = ROOT / "deploy" / "brievie" / "env"
     passed = {
         line.strip()
@@ -183,23 +201,22 @@ def test_part_two_lists_exactly_the_optional_settings_and_each_reaches_a_process
         if line.strip() and not line.startswith("#")
     }
     entry_text = (ROOT / "backend" / "apps" / "installer" / "entry.py").read_text()
-    for name in OPTIONAL:
+    for name in rows:
         if name in READ_BY_ENTRY:
             assert name in entry_text, name
         else:
             assert name in passed, name
-    # Each is in the table of every variable (SELFHOST section 25).
-    table = SELFHOST.split("### Every variable of `deploy/.env.example`", 1)[1]
+    # Each is in the table of every variable (SELFHOST section 25) too.
+    every = SELFHOST.split("### Every variable of `deploy/.env.example`", 1)[1]
     for name in OPTIONAL:
-        assert f"`{name}`" in table, name
+        assert f"`{name}`" in every, name
 
 
-def test_part_one_is_the_name_the_port_and_the_back_up_folder() -> None:
-    part_one = TEXT.split("# ---- 1. Fill in", 1)[1].split("# ---- 2. Optional", 1)[0]
-    assert "BRIEVIE_HOSTNAME:" in part_one
-    assert "${BRIEVIE_PORT:-8443}:8443" in part_one
-    assert "back-up folder" in TEXT.split("# ---- 1. Fill in", 1)[1].split("\n", 1)[0]
-    assert "# Advised (part 1;" in TEXT
+def test_the_few_comments_say_the_name_and_the_back_up_folder() -> None:
+    comments = [line.strip() for line in LINES if line.lstrip().startswith("#")]
+    assert any("fixed IP address" in line for line in comments)
+    assert any("10001" in line and "BRIEVIE_BACKUP_AUTO_INIT" in line for line in comments)
+    assert any("docs/SELFHOST.md, section 24" in line for line in comments)
 
 
 def test_the_file_sends_a_synology_to_the_file_with_the_parser() -> None:
@@ -234,8 +251,9 @@ def test_nothing_compose_2_20_2_cannot_read() -> None:
         "cloudflared",
     ):
         assert word not in CODE, word
-    for key in ("ports", "volumes", "tmpfs", "security_opt"):
+    for key in ("ports", "volumes", "tmpfs", "cap_add"):
         assert block_list(key), key
+    assert hardening_list("security_opt")
 
 
 def test_the_volumes_the_start_needs() -> None:

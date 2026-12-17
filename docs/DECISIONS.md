@@ -6561,3 +6561,25 @@ not need.
   5.5 minutes over the 5-minute and hourly ticks, fresh, after 0.9.2 ran first (its two stuck
   intake jobs stay `todo`, harmless: nobody else queues them) and with a scan folder (none left).
   The 18 errors and 36 lines of the simulation were 0.9.2.
+
+## 2026-12-17: a clean compose file (0.9.5)
+
+- **The explanation leaves the file; the hardening is one shared block.** On the owner's wish
+  the user's files hold only what runs and at most about five comment lines (the docs link with
+  the Synology pointer, that the name must be a fixed IP or a known name, the back-up folder's
+  uid 10001 or `BRIEVIE_BACKUP_AUTO_INIT`, the two example folders; the parser file adds "do not
+  change" above its service). The optional settings with default and one line, and why each
+  hardening line is there, are tables in SELFHOST section 24. The hardening (`restart`,
+  `read_only`, `cap_drop: ALL`, `no-new-privileges`, log rotation) is `x-hardening: &hardening`,
+  taken over with `<<: *hardening`; each service keeps its own `cap_add`, `tmpfs` and
+  `stop_grace_period`. Nothing of the hardening was removed. This reverses the 0.9.3 line that
+  kept the standard file free of anchors: the owner's Synology runs the anchor form (the compact
+  form of section 24b). Measured: `docker compose config` gives the same `name`, `services`,
+  `volumes` and `networks` as 0.9.4 for both files; the only addition is the extension key
+  `x-hardening` itself, which Compose ignores. Revision stays 3; the image line, the two
+  variables and the revision line are unchanged, so the release scripts and `one-move-lib.sh`
+  anchor on the same lines. The parser file keeps the anchor name `&brievie-image` (the release
+  scripts read it). Kept as they were: `${BRIEVIE_HOSTNAME:-verander-mij.local}` and
+  `${BRIEVIE_PORT:-8443}` (no cleaner form proven on Synology, Portainer and Compose alike).
+  **Niet getest**: Portainer with the anchor form; Compose 2.20.2 is checked by `one-oldest`.
+

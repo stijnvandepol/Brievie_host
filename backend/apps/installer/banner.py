@@ -57,8 +57,8 @@ def _backup_line(environ: Mapping[str, str], folder: Folder | None) -> str:
         if environ.get("BRIEVIE_BACKUP_REPOSITORY", "").strip():
             return _("Back-up: naar de opslag van BRIEVIE_BACKUP_REPOSITORY.")
         return _(
-            "Back-up: geen back-upmap. Koppel er een aan /backup (deel 1 van het "
-            "compose-bestand); zonder map maakt Brievie geen back-ups."
+            "Back-up: geen back-upmap. Koppel er een aan /backup (docs/SELFHOST.md, sectie "
+            "24); zonder map maakt Brievie geen back-ups."
         )
     if not folder.keepers:
         return _(
@@ -91,8 +91,13 @@ def lines(
         )
     block += [
         _(
-            "Nog niet ingesteld? Gebruik de installatiecode uit dit log. Kwijt? Typ docker "
-            "compose exec brievie brievie-manage prepare_setup_token --new."
+            "Nog niet ingesteld? De installatiecode staat in dit log. Synology Container "
+            "Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie."
+        ),
+        _(
+            "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het "
+            "compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie "
+            "brievie-manage prepare_setup_token --new."
         ),
         _reading_line(how),
         _backup_line(environ, folder),

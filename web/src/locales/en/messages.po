@@ -3565,8 +3565,8 @@ msgid "Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereik
 msgstr "Your server is set to 'localhost'. Your phone cannot reach that. Set the name or IP address of your server in the .env file (BRIEVIE_HOSTNAME)."
 
 #: src/routes/setup.tsx
-msgid "Je vindt de installatiecode in het logboek van de Brievie-container."
-msgstr "You can find the setup code in the log of the Brievie container."
+msgid "Je vindt de installatiecode in het logboek van de Brievie-container. Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie. Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw."
+msgstr "You can find the setup code in the log of the Brievie container. Synology Container Manager: Container, brievie, Log. Plain Docker: docker compose logs brievie. Rather your own code? Set BRIEVIE_SETUP_TOKEN (16 characters or more) in the compose file and start again."
 
 #: src/routes/ai.tsx
 msgid "Je vult zelf in wat er in een brief staat. Er gaat niets naar een AI."

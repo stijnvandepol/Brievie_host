@@ -14,6 +14,10 @@ msgid "Beheer en inloggen werken alleen via je lokale adres, thuis of via VPN. D
 msgstr "Managing and signing in work only through your local address, at home or through VPN. This address is for the Brievie app."
 
 #: apps/access/middleware.py
+msgid "Wil je de webinterface ook op dit adres? Zet BRIEVIE_PUBLIC_WEB=true in het compose-bestand. Inloggen kan dan alleen met tweestapsverificatie. Instellen, een uitnodiging aannemen en een nieuw wachtwoord kiezen kan alleen thuis of via VPN."
+msgstr "Want the web interface on this address too? Set BRIEVIE_PUBLIC_WEB=true in the compose file. Signing in then works only with two-step verification. Setting up, accepting an invitation and choosing a new password work only at home or through VPN."
+
+#: apps/access/middleware.py
 msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
 msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true in the compose file, but only if no port on this machine is forwarded from the internet."
 
@@ -2424,8 +2428,8 @@ msgid "Back-up: naar de opslag van BRIEVIE_BACKUP_REPOSITORY."
 msgstr "Back-up: to the storage of BRIEVIE_BACKUP_REPOSITORY."
 
 #: apps/installer/banner.py
-msgid "Back-up: geen back-upmap. Koppel er een aan /backup (deel 1 van het compose-bestand); zonder map maakt Brievie geen back-ups."
-msgstr "Back-up: no back-up folder. Mount one at /backup (part 1 of the compose file); without a folder Brievie makes no back-ups."
+msgid "Back-up: geen back-upmap. Koppel er een aan /backup (docs/SELFHOST.md, sectie 24); zonder map maakt Brievie geen back-ups."
+msgstr "Back-up: no back-up folder. Mount one at /backup (docs/SELFHOST.md, section 24); without a folder Brievie makes no back-ups."
 
 #: apps/installer/banner.py
 #, python-format
@@ -2456,8 +2460,12 @@ msgid "Van buiten (alleen de app): %(address)s"
 msgstr "From outside (the app only): %(address)s"
 
 #: apps/installer/banner.py
-msgid "Nog niet ingesteld? Gebruik de installatiecode uit dit log. Kwijt? Typ docker compose exec brievie brievie-manage prepare_setup_token --new."
-msgstr "Not set up yet? Use the installation code from this log. Lost it? Type docker compose exec brievie brievie-manage prepare_setup_token --new."
+msgid "Nog niet ingesteld? De installatiecode staat in dit log. Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie."
+msgstr "Not set up yet? The setup code is in this log. Synology Container Manager: Container, brievie, Log. Plain Docker: docker compose logs brievie."
+
+#: apps/installer/banner.py
+msgid "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie brievie-manage prepare_setup_token --new."
+msgstr "Rather your own code? Set BRIEVIE_SETUP_TOKEN (16 characters or more) in the compose file and start again. Lost it? Type docker compose exec brievie brievie-manage prepare_setup_token --new."
 
 #: apps/installer/entry.py
 msgid "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt de server op het adres en de poort van de koppeling; koppel hem opnieuw als hij Brievie niet meer vindt."

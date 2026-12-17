@@ -7,6 +7,27 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Gewijzigd
+
+- **Een strak compose-bestand.** De uitleg staat niet meer in het bestand, maar in
+  `docs/SELFHOST.md` sectie 24. Je ziet alleen nog wat je invult (de naam, de poort en de
+  back-upmap) en een paar korte regels die er echt toe doen. De beveiliging van de container staat
+  in één gedeeld blok bovenaan. Het standaardbestand gaat van 119 naar 60 regels, het bestand
+  met de parsercontainer van 164 naar 88. Het bestand doet precies hetzelfde als 0.9.4 en de
+  revisie blijft 3: je hoeft je eigen bestand niet te vervangen.
+- **De optionele instellingen staan in een tabel.** Elke instelling met haar standaardwaarde en
+  één regel uitleg staat in `docs/SELFHOST.md` ("Optional settings"). Waarom elke
+  beveiligingsregel er staat, lees je daar ook ("Why each hardening line is there").
+- **Waar de installatiecode staat.** De setuppagina en het startblok in het log zeggen per
+  apparaat waar je de code vindt: in Synology Container Manager onder Container, brievie, Log;
+  met gewoon Docker met `docker compose logs brievie`. Ze zeggen ook dat je zelf een code kunt
+  kiezen met `BRIEVIE_SETUP_TOKEN` (16 tekens of meer). Zonder code kun je Brievie nog steeds
+  niet instellen.
+- **De pagina op het publieke adres legt de webinterface uit.** Wie in de browser het adres van
+  buiten opent, leest nu dat `BRIEVIE_PUBLIC_WEB=true` de webinterface ook daar aanzet. Inloggen
+  kan dan alleen met tweestapsverificatie; instellen, een uitnodiging aannemen en een nieuw
+  wachtwoord kiezen kan alleen thuis of via VPN.
+
 ## [0.9.4] - 2026-12-17
 
 Twee oplossingen rond het opstarten. Werk alleen de regel `image:` bij; je compose-bestand

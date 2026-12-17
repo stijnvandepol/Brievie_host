@@ -142,9 +142,12 @@ describe("setup", () => {
     renderApp("/setup");
     expect(
       await screen.findByText(
-        "Je vindt de installatiecode in het logboek van de Brievie-container.",
+        /Je vindt de installatiecode in het logboek van de Brievie-container\./,
       ),
     ).toBeInTheDocument();
+    const help = screen.getByText(/docker compose logs brievie/);
+    expect(help).toHaveTextContent("Synology Container Manager: Container, brievie, Log.");
+    expect(help).toHaveTextContent("BRIEVIE_SETUP_TOKEN");
   });
 
   it("goes to the login screen when the server is already set up", async () => {
