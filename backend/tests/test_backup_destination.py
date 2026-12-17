@@ -443,3 +443,19 @@ def test_a_folder_without_the_marker_is_named_with_the_way_on() -> None:
     assert "/backup" in sentence
     assert "brievie-backup.json" in sentence
     assert "brievie-manage backup_init" in sentence
+
+
+def test_every_reason_fits_the_column_of_a_run_in_both_languages() -> None:
+    """A reason longer than `BackupRun.reason` made recording the failure raise (seen in a
+    local update run of 0.9.3), and the run stayed open without its code."""
+    from django.utils import translation
+
+    from apps.backup.errors import REASONS
+    from apps.backup.models import BackupRun
+
+    limit = BackupRun._meta.get_field("reason").max_length
+    assert limit is not None
+    for language in ("nl", "en"):
+        with translation.override(language):
+            too_long = [code for code, text in REASONS.items() if len(str(text)) > limit]
+        assert too_long == [], language

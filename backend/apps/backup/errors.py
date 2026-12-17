@@ -17,13 +17,13 @@ REASONS: dict[str, Promise] = {
         "De back-updienst kan niet schrijven op deze bestemming. "
         "Kijk in SELFHOST.md hoe je de schijf klaarzet."
     ),
-    # 0.9.3: names the folder (a fixed path, never one the user typed) and the way on.
+    # 0.9.3: names the folder (a fixed path, never one the user typed) and the way on. Like
+    # every reason it fits `BackupRun.reason` (300 characters) in Dutch and in English.
     "destination_not_ready": _(
         "De back-upmap /backup is niet klaar: het kenmerk van Brievie (brievie-backup.json) "
-        "ontbreekt. De map is leeg, nog niet klaargezet, of een andere map dan eerst. Brievie "
-        "schrijft niets in een map die het niet zelf heeft klaargezet. Is het de goede map? "
-        "Typ docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, "
-        "sectie 24)."
+        "ontbreekt. Brievie schrijft alleen in een map die het zelf heeft klaargezet. Is het de "
+        "goede map? Typ dan docker compose exec brievie brievie-manage backup_init "
+        "(docs/SELFHOST.md, sectie 24)."
     ),
     "same_disk": _("De back-up staat op dezelfde schijf als de gegevens. Kies een andere schijf."),
     "already_initialised": _("Op deze bestemming staat al een back-up."),

@@ -212,6 +212,19 @@ def test_a_refused_fallback_keeps_its_code(
     assert runtime.backup_for("one")("pre-update-0.5.0").reason == "destination_not_writable"
 
 
+def test_a_fallback_that_is_not_ready_is_not_blamed_on_the_back_up_folder(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    settings.BRIEVIE_BACKUP_DIR_SET = False
+    settings.BRIEVIE_BACKUP_REPOSITORY = ""
+
+    def initialise(*, allow_same_disk: bool, fallback: bool = False) -> str:
+        raise BackupError("destination_not_ready")
+
+    monkeypatch.setattr(backup_services, "initialise_destination", initialise)
+    assert runtime.backup_for("one")("pre-update-0.5.0").reason == "update_backup_unavailable"
+
+
 def test_a_phase_needs_the_check_for_the_thaw(capsys: pytest.CaptureFixture[str]) -> None:
     with pytest.raises(SystemExit) as caught:
         call_command("prepare_server", "--phase", "migrate", "--thaw")

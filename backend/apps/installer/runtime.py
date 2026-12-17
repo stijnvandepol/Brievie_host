@@ -134,7 +134,11 @@ def backup_for(layout: str) -> Callable[[str], BackupResult]:
                     backup_services.initialise_destination(allow_same_disk=True, fallback=True)
                 except BackupError as error:
                     if error.code != "already_initialised":
-                        return BackupResult(ok=False, reason=error.code)
+                        # Not the user's /backup: the sentence of that one would mislead.
+                        code = error.code
+                        if code == "destination_not_ready":
+                            code = "update_backup_unavailable"
+                        return BackupResult(ok=False, reason=code)
                 run = backup_services.run_update_fallback(label=label)
             else:
                 run = backup_services.run_update_safety(label=label)

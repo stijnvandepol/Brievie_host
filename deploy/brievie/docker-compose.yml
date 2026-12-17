@@ -76,7 +76,9 @@ services:
       - caddy-authority:/data/authority
       - update-backup:/update-backup
       # Advised (part 1; remove the # and use your own folder on the left): a back-up folder,
-      # owned by uid 10001, on another disk than the data. Optional: a folder for the scanner.
+      # owned by uid 10001, on another disk than the data. Brievie writes only into a folder it
+      # prepared: set BRIEVIE_BACKUP_AUTO_INIT (part 2) for an empty one, or run once
+      # docker compose exec brievie brievie-manage backup_init. Optional: a scan folder.
       # - /volume1/brievie-backup:/backup
       # - /volume1/brievie-scan:/scan
 

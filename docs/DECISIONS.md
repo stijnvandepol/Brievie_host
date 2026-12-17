@@ -6460,10 +6460,11 @@ not need.
   there is no mail setting in the environment, so none is listed, and no `BRIEVIE_SETUP_TOKEN`
   line with a value (a placeholder someone forgets to change would let anyone set up the
   server). Rejected: more `${VAR:-default}` (a `.env` splits the settings over two places, and
-  Container Manager has no editor for it; the two variables of part 1 stay, a paste without
-  `.env` still works), YAML anchors in the standard file (Docker Compose and Portainer read
-  them; Container Manager is **Niet getest**, so the standard file stays anchor-free and the
-  compact form stays documentation), `profiles` (no switch in a pasted stack), part 2 in
+  whether Container Manager and Portainer take one as SELFHOST describes is not verified; the
+  two variables of part 1 stay, a paste without `.env` still works), YAML anchors in the
+  standard file (Docker Compose reads them, proven by `compact-parity.py`; Portainer and
+  Container Manager are not verified, so the standard file stays anchor-free and the compact
+  form stays documentation), `profiles` (no switch in a pasted stack), part 2 in
   `deploy/brievie/.env.example` (it keeps only the two variables of part 1; an optional setting
   stays one line in the one file).
 - **The parser container stays a second file, not a default service.** Merging it would give
@@ -6502,6 +6503,11 @@ not need.
   `procrastinate.blueprints`, one per periodic job in every Python process at import) are
   WARNING-only; the worker's job lines stay. A stuck job of an older version stays `todo` and
   runs when a scan folder is mounted.
+  Accepted: a periodic job is now queued only by its own worker, so while that worker is down
+  nobody queues it (before, another worker queued it to wait). When the worker comes back, its
+  deferrer queues the ticks it missed within Procrastinate's catch-up window (`MAX_DELAY`, 10
+  minutes); a daily job whose worker was down longer than that at its hour waits for the next
+  day. The jobs are maintenance rounds that already tolerate a lost tick.
 - **W005's hint** says a tunnel on the same machine may leave `BRIEVIE_TRUSTED_PROXIES` out and
   never to put Docker's own address there (SELFHOST section 25).
 - No new dependency. **Niet getest**: Container Manager and Portainer with the new file (it

@@ -1008,8 +1008,8 @@ msgid "De back-updienst kan niet schrijven op deze bestemming. Kijk in SELFHOST.
 msgstr "The backup service cannot write to this destination. See SELFHOST.md for how to prepare the disk."
 
 #: apps/backup/errors.py
-msgid "De back-upmap /backup is niet klaar: het kenmerk van Brievie (brievie-backup.json) ontbreekt. De map is leeg, nog niet klaargezet, of een andere map dan eerst. Brievie schrijft niets in een map die het niet zelf heeft klaargezet. Is het de goede map? Typ docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, sectie 24)."
-msgstr "The back-up folder /backup is not ready: Brievie's marker (brievie-backup.json) is missing. The folder is empty, not prepared yet, or another folder than before. Brievie writes nothing into a folder it did not prepare itself. Is it the right folder? Type docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, section 24)."
+msgid "De back-upmap /backup is niet klaar: het kenmerk van Brievie (brievie-backup.json) ontbreekt. Brievie schrijft alleen in een map die het zelf heeft klaargezet. Is het de goede map? Typ dan docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, sectie 24)."
+msgstr "The back-up folder /backup is not ready: Brievie's marker (brievie-backup.json) is missing. Brievie writes only into a folder it prepared itself. Is it the right folder? Then type docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, section 24)."
 
 #: apps/backup/errors.py
 msgid "De back-up staat op dezelfde schijf als de gegevens. Kies een andere schijf."
