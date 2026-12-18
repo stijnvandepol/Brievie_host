@@ -1,10 +1,10 @@
 """The block a start writes in the log once it is ready (0.9.3): where Brievie is, how to set
 it up, whether this machine reads letters in the container, and the back-up folder.
 
-Pure: `lines` takes what the start saw and returns the Dutch text (through gettext, so an
-English server says it in English). `entry` prints it; it is never a code, a token or a
-folder of the host. It does not say the word the installation code's own line starts with
-(CI counts those lines).
+Pure: `lines` takes what the start saw and returns the text through gettext (Dutch is the
+source); `entry` prints it in the log's language, English (`apps.common.log_language`). It is
+never a code, a token or a folder of the host. It does not say the words the installation
+code's own line starts with ("Setup code:"; CI counts those lines).
 """
 
 from collections.abc import Mapping
@@ -66,10 +66,43 @@ def _backup_line(environ: Mapping[str, str], folder: Folder | None) -> str:
     return _("Back-up: /backup is klaar.")
 
 
+def _own_code(environ: Mapping[str, str]) -> bool:
+    return bool(
+        environ.get("BRIEVIE_SETUP_TOKEN", "").strip()
+        or environ.get("BRIEVIE_SETUP_TOKEN_FILE", "").strip()
+    )
+
+
+def _code_lines(environ: Mapping[str, str], set_up: bool | None) -> list[str]:
+    """Where the installation code is (0.9.7): only while nobody has set Brievie up, or when
+    that is not known (`set_up` None); with an own BRIEVIE_SETUP_TOKEN no code is in the log,
+    so the block says to use that one."""
+    if set_up:
+        return []
+    if _own_code(environ):
+        return [_("Nog niet ingesteld? Gebruik je eigen code uit BRIEVIE_SETUP_TOKEN.")]
+    return [
+        _(
+            "Nog niet ingesteld? De installatiecode staat in dit log. Synology Container "
+            "Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie."
+        ),
+        _(
+            "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het "
+            "compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie "
+            "brievie-manage prepare_setup_token --new."
+        ),
+    ]
+
+
 def lines(
-    environ: Mapping[str, str], *, version: str, how: Reading, folder: Folder | None
+    environ: Mapping[str, str],
+    *,
+    version: str,
+    how: Reading,
+    folder: Folder | None,
+    set_up: bool | None = None,
 ) -> list[str]:
-    """The block, line by line."""
+    """The block, line by line. `set_up`: whether an account exists (None: not known)."""
     host = environ.get("BRIEVIE_HOSTNAME", "").strip()
     port = environ.get("BRIEVIE_HTTPS_PORT", "").strip()
     public = environ.get("BRIEVIE_PUBLIC_HOSTNAME", "").strip()
@@ -82,16 +115,8 @@ def lines(
         block.append(
             _("Van buiten (alleen de app): %(address)s") % {"address": _address(public, "")}
         )
+    block += _code_lines(environ, set_up)
     block += [
-        _(
-            "Nog niet ingesteld? De installatiecode staat in dit log. Synology Container "
-            "Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie."
-        ),
-        _(
-            "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het "
-            "compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie "
-            "brievie-manage prepare_setup_token --new."
-        ),
         _reading_line(how),
         _backup_line(environ, folder),
         "----",

@@ -7,6 +7,10 @@ from django.utils.translation import gettext as _
 from apps.accounts.models import User
 from apps.accounts.services import prepare_setup_token
 
+# The start of the code's own line in the log (English since 0.9.7, `log_language`; it was
+# "Installatiecode: "). CI counts and hides these lines by it.
+SETUP_CODE_PREFIX = "Setup code: "
+
 
 class Command(BaseCommand):
     help = (
@@ -36,7 +40,7 @@ class Command(BaseCommand):
             # The one place a secret is written to a log (DECISIONS): the server owner needs it
             # once to set the server up; it stops working afterwards, and at the next start of
             # a server that is still not set up (only the hash is stored, so it is made anew).
-            self.stdout.write(f"Installatiecode: {token}")
+            self.stdout.write(f"{SETUP_CODE_PREFIX}{token}")
             self.stdout.write(
                 _(
                     "Gebruik deze code één keer om Brievie in te stellen. Elke start maakt een "

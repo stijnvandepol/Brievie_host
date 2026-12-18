@@ -722,7 +722,7 @@ jobs:
             'import sys; sys.path.insert(0, "/app"); from apps.installer import entry; print("works", entry.filter_works())' |
             tee "$RUNNER_TEMP/filter.txt"
           grep -qxF "works True" "$RUNNER_TEMP/filter.txt"
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | grep -F 'Brieven lezen: in deze container.'
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | grep -F 'Reading letters: in this container.'
           if $COMPOSE logs --no-color brievie 2>&1 | grep -F 'no socket filter on this kernel'; then
             echo "The start or the parser says there is no filter on a kernel that has one." >&2
             exit 1
@@ -826,7 +826,7 @@ jobs:
       - name: No peer authentication failure for root in the whole log
         run: |
           set -euo pipefail
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode > "$RUNNER_TEMP/one-stack.log"
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' > "$RUNNER_TEMP/one-stack.log"
           test -s "$RUNNER_TEMP/one-stack.log"
           if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/one-stack.log"; then exit 1; fi
       # Audit ops #5: the health check also judges Caddy's own port and the worker's heartbeat.
@@ -878,7 +878,7 @@ jobs:
         # is planted, but the filter stays).
         run: |
           $COMPOSE ps --all || true
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | tail -n 150 || true
       - name: Stop
         if: always()
         run: $COMPOSE down --volumes || true
@@ -938,7 +938,7 @@ jobs:
       # No token planted here: as a user does, the installation code is read from the log,
       # where it is printed once (only the count is shown).
       - name: The installation code is printed once
-        run: test "$($COMPOSE logs brievie | grep -c Installatiecode)" = 1
+        run: test "$($COMPOSE logs brievie | grep -c 'Setup code:')" = 1
       - name: The old Compose gives the stop its 100 seconds
         run: |
           set -euo pipefail
@@ -949,7 +949,7 @@ jobs:
         if: failure()
         run: |
           $COMPOSE ps --all || true
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | tail -n 150 || true
       - name: Stop
         if: always()
         run: $COMPOSE down --volumes || true
@@ -1012,7 +1012,7 @@ jobs:
           docker ps --all || true
           for name in $(docker ps --all --format '{{.Names}}' | grep -E '^(gate|one)-'); do
             echo "== $name"
-            docker logs "$name" 2>&1 | grep -v Installatiecode | tail -n 80 || true
+            docker logs "$name" 2>&1 | grep -v 'Setup code:' | tail -n 80 || true
           done
       - name: Stop
         if: always()
@@ -1107,8 +1107,8 @@ jobs:
           container=$($COMPOSE ps -q brievie)
           .github/scripts/one-check.sh idle "$container" refused:jump_too_large
           $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/jump.log"
-          grep -q 'niet in één keer' "$RUNNER_TEMP/jump.log"
-          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/jump.log"
+          grep -q 'in one step' "$RUNNER_TEMP/jump.log"
+          grep -q 'Nothing has changed' "$RUNNER_TEMP/jump.log"
           # Docker's own verdict, from the image's HEALTHCHECK: never healthy (one-check.sh
           # idle asserts the health command fails; Docker may still say `starting`).
           test "$(docker inspect --format '{{.State.Health.Status}}' "$container")" != healthy
@@ -1150,7 +1150,7 @@ jobs:
             jq -e --arg want "$GOOD" '.server_version == $want'
           test "$($COMPOSE exec -T brievie cat /run/brievie/state)" = ready
           $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
-          grep -q "Brievie $GOOD is klaar om te starten" "$RUNNER_TEMP/brievie.log"
+          grep -q "Brievie $GOOD is ready to start" "$RUNNER_TEMP/brievie.log"
           sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
           test "$(sql "select version from updates_installedversion")" = "$GOOD"
           test "$(sql "select from_version || '>' || to_version from updates_serverupdate")" = "$INSTALLED>$GOOD"
@@ -1198,7 +1198,7 @@ jobs:
           $COMPOSE up -d
           .github/scripts/one-check.sh idle "$($COMPOSE ps -q brievie)" refused:no_space
           $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
-          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/brievie.log"
+          grep -q 'Nothing has changed' "$RUNNER_TEMP/brievie.log"
           sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
           test "$(sql "select count(*) from pg_db_role_setting s join pg_database d on d.oid = s.setdatabase where d.datname = 'brievie'")" = 0
           test "$(sql "select count(*) from backup_backuprun where label like 'pre-update-%' and label <> 'pre-update-$GOOD'")" = 0
@@ -1228,7 +1228,7 @@ jobs:
           test "$marked" = 1
           docker kill "$($COMPOSE ps -q brievie)"
           $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
-          grep -q 'opnieuw gemaakt' "$RUNNER_TEMP/brievie.log"
+          grep -q 'it is being made again' "$RUNNER_TEMP/brievie.log"
           test "$(sql "select count(*) $settings and c like 'default_transaction_read_only=%'")" = 1
           test "$(sql "select count(*) from backup_backuprun where label = 'pre-update-$SLOW' and status = 'succeeded'")" = 1
           # The next start finishes the update on that back-up and makes no second one.
@@ -1250,7 +1250,7 @@ jobs:
           $COMPOSE up -d
           .github/scripts/one-check.sh idle "$($COMPOSE ps -q brievie)" failed:migrate
           $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/failed.log"
-          grep -q 'halverwege mislukt' "$RUNNER_TEMP/failed.log"
+          grep -q 'The update failed halfway' "$RUNNER_TEMP/failed.log"
           grep -q "pre-update-$BAD" "$RUNNER_TEMP/failed.log"
           # The one-container lines (the data is of the one-container form): stop and release
           # with this file, then restore and start with the previous one (S 8.3); never the
@@ -1309,7 +1309,7 @@ jobs:
           $COMPOSE run --rm brievie database --release
           export BRIEVIE_CI_TAG="$SLOW"
           $COMPOSE run --rm brievie restore_install "pre-update-$BAD" --replace | tee "$RUNNER_TEMP/way-back.log"
-          grep -q 'Herstel gelukt' "$RUNNER_TEMP/way-back.log"
+          grep -q 'Restore succeeded' "$RUNNER_TEMP/way-back.log"
           $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
@@ -1325,7 +1325,7 @@ jobs:
         if: failure()
         run: |
           $COMPOSE ps --all || true
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | tail -n 200 || true
       - name: Stop
         if: always()
         env:
@@ -1435,7 +1435,7 @@ jobs:
         if: failure()
         run: |
           $COMPOSE ps --all || true
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | tail -n 150 || true
       - name: Stop
         if: always()
         run: $COMPOSE down --volumes || true
@@ -1510,7 +1510,7 @@ jobs:
       - name: The built-in parser refuses, and says why
         run: |
           set -euo pipefail
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode |
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' |
             grep -F 'brievie parser: no socket filter on this kernel; not serving'
       - name: The start's own filter test agrees with the parser (0.9.6)
         run: |
@@ -1520,7 +1520,7 @@ jobs:
             'import sys; sys.path.insert(0, "/app"); from apps.installer import entry; print("works", entry.filter_works())' |
             tee "$RUNNER_TEMP/filter.txt"
           grep -qxF "works False" "$RUNNER_TEMP/filter.txt"
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | grep -F 'Brieven lezen: via de parsercontainer.'
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | grep -F 'Reading letters: through the parser container.'
       - name: The worker reads a PDF through the parser container
         run: |
           set -euo pipefail
@@ -1629,7 +1629,7 @@ jobs:
         if: failure()
         run: |
           $COMPOSE ps --all || true
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | tail -n 150 || true
           $COMPOSE logs --no-color parser 2>&1 | tail -n 50 || true
       - name: Stop
         if: always()
@@ -1743,7 +1743,7 @@ jobs:
           .github/scripts/one-check.sh idle "$container" refused:jump_too_large
           .github/scripts/one-check.sh no-database-process "$container"
           $NEW logs --no-color brievie > "$RUNNER_TEMP/refused.log"
-          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/refused.log"
+          grep -q 'Nothing has changed' "$RUNNER_TEMP/refused.log"
           $NEW down
           volumes_list > "$RUNNER_TEMP/volumes-after.txt"
           diff "$RUNNER_TEMP/volumes-before.txt" "$RUNNER_TEMP/volumes-after.txt"
@@ -1760,7 +1760,7 @@ jobs:
           $NEW up -d --remove-orphans
           .github/scripts/one-check.sh idle "$($NEW ps -q brievie)" failed:migrate
           $NEW logs --no-color brievie > "$RUNNER_TEMP/failed.log"
-          grep -q 'halverwege mislukt' "$RUNNER_TEMP/failed.log"
+          grep -q 'The update failed halfway' "$RUNNER_TEMP/failed.log"
           # Data of 0.6.0: the lines of a 0.6.0 two-container file, then the nine-service
           # file's, labelled (Task 9 carry-forward 7).
           for line in \
@@ -1769,7 +1769,7 @@ jobs:
             "  docker compose up -d postgres" \
             "  docker compose run --rm brievie restore_install pre-update-0.7.0 --replace" \
             "  docker compose up -d" \
-            "Was je vorige bestand het bestand met negen diensten" \
+            "Was your previous file the" \
             "  docker compose run --rm brievie ownership --legacy" \
             "  BRIEVIE_BACKUP_DIR=update-backup docker compose --profile admin run --rm admin python manage.py restore_install pre-update-0.7.0 --replace" \
             "  docker compose up -d --remove-orphans"; do
@@ -1828,9 +1828,9 @@ jobs:
         if: failure()
         run: |
           $NEW ps --all || true
-          $NEW logs --no-color 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $NEW logs --no-color 2>&1 | grep -v 'Setup code:' | tail -n 200 || true
           $OLD ps --all || true
-          $OLD logs --no-color 2>&1 | grep -v Installatiecode | tail -n 120 || true
+          $OLD logs --no-color 2>&1 | grep -v 'Setup code:' | tail -n 120 || true
       - name: Stop
         if: always()
         run: |
@@ -1902,7 +1902,7 @@ jobs:
           .github/scripts/one-check.sh idle "$container" refused:old_database_running
           .github/scripts/one-check.sh no-database-process "$container"
           $NEW logs --no-color brievie > "$RUNNER_TEMP/refused.log"
-          grep -q 'Er is niets veranderd' "$RUNNER_TEMP/refused.log"
+          grep -q 'Nothing has changed' "$RUNNER_TEMP/refused.log"
           $NEW rm --stop --force brievie
           volumes_list > "$RUNNER_TEMP/volumes-after.txt"
           diff "$RUNNER_TEMP/volumes-before.txt" "$RUNNER_TEMP/volumes-after.txt"
@@ -1944,7 +1944,7 @@ jobs:
         if: failure()
         run: |
           $NEW ps --all || true
-          $NEW logs --no-color 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $NEW logs --no-color 2>&1 | grep -v 'Setup code:' | tail -n 200 || true
           $OLD logs --no-color postgres 2>&1 | tail -n 60 || true
       - name: Stop
         if: always()
@@ -2020,7 +2020,7 @@ jobs:
           $NEW up -d
           .github/scripts/one-check.sh idle "$($NEW ps -q brievie)" refused:data_without_keys
           .github/scripts/one-check.sh no-database-process "$($NEW ps -q brievie)"
-          $NEW logs --no-color brievie 2>&1 | grep -qF 'Er zijn al gegevens, maar de sleutels ontbreken.'
+          $NEW logs --no-color brievie 2>&1 | grep -qF 'There is already data, but the keys are missing.'
           test -z "$(docker run --rm --user 0 --network none -v brievie_secrets:/v:ro --entrypoint ls brievie/backend:ci -A /v)"
           $NEW rm --stop --force brievie
       - name: The keys of deploy/.env into the vault, from the file
@@ -2062,7 +2062,7 @@ jobs:
         if: failure()
         run: |
           $NEW ps --all || true
-          $NEW logs --no-color 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $NEW logs --no-color 2>&1 | grep -v 'Setup code:' | tail -n 200 || true
           cat "$RUNNER_TEMP/install/deploy/.brievie-last.log" || true
       - name: Stop
         if: always()
@@ -2113,7 +2113,7 @@ jobs:
           test "$(.github/scripts/one-check.sh pollers "$container")" = 0
           # Nobody set it up: each of the two starts printed a code (0.9.3: a new container has
           # an empty log, so every start before the setup makes a new one).
-          test "$($COMPOSE logs brievie | grep -c Installatiecode)" = 2
+          test "$($COMPOSE logs brievie | grep -c 'Setup code:')" = 2
       - name: Data written stays over restart, stop and up
         run: |
           set -euo pipefail
@@ -2182,7 +2182,7 @@ jobs:
         if: failure()
         run: |
           $COMPOSE ps --all || true
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | tail -n 200 || true
       - name: Stop
         if: always()
         run: $COMPOSE down --volumes || true
@@ -2334,11 +2334,11 @@ jobs:
           sleep 2
           docker stop ci-restore > /dev/null || true
           wait "$runner" || rc=$?
-          cat "$RUNNER_TEMP/restore-1.log" | grep -v Installatiecode | tail -n 20
+          cat "$RUNNER_TEMP/restore-1.log" | grep -v 'Setup code:' | tail -n 20
           test "$rc" != 0
-          grep -qF 'Het herstel is onderbroken en is niet af.' "$RUNNER_TEMP/restore-1.log"
+          grep -qF 'The restore was interrupted and is not complete.' "$RUNNER_TEMP/restore-1.log"
           $COMPOSE run --rm brievie restore_install pre-update-0.7.0 --replace | tee "$RUNNER_TEMP/restore-2.log"
-          grep -q 'Herstel gelukt' "$RUNNER_TEMP/restore-2.log"
+          grep -q 'Restore succeeded' "$RUNNER_TEMP/restore-2.log"
           $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/root.pem"
@@ -2377,7 +2377,7 @@ jobs:
         if: failure()
         run: |
           $COMPOSE ps --all || true
-          $COMPOSE logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 200 || true
+          $COMPOSE logs --no-color brievie 2>&1 | grep -v 'Setup code:' | tail -n 200 || true
       - name: Stop
         if: always()
         run: |
@@ -2500,7 +2500,7 @@ jobs:
           docker compose stop brievie
           docker compose run --rm brievie restore_install --replace 2>&1 | tee "$RUNNER_TEMP/restore.log"
           docker compose up -d
-          grep -q 'Herstel gelukt' "$RUNNER_TEMP/restore.log"
+          grep -q 'Restore succeeded' "$RUNNER_TEMP/restore.log"
           grep -q 'a new database cluster is made' "$RUNNER_TEMP/restore.log"
           .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
           # The cluster's marker is there again (the restore emptied the back-up config).
@@ -2554,7 +2554,7 @@ jobs:
           docker compose run --rm brievie restore_install --replace > "$RUNNER_TEMP/running.log" 2>&1 || rc=$?
           cat "$RUNNER_TEMP/running.log"
           test "$rc" != 0
-          grep -q 'draait nog' "$RUNNER_TEMP/running.log"
+          grep -q 'is still running' "$RUNNER_TEMP/running.log"
           grep -q 'docker compose stop brievie' "$RUNNER_TEMP/running.log"
           test "$(digest)" = "$before"
           test "$(docker inspect "$(docker compose ps -q brievie)" --format '{{.RestartCount}}')" = 0
@@ -2570,7 +2570,7 @@ jobs:
           test -s "$RUNNER_TEMP/backup-status.log"
           if grep -F 'Peer authentication failed for user "root"' "$RUNNER_TEMP/backup-status.log"; then exit 1; fi
           docker compose up -d
-          grep -q 'Herstel gelukt' "$RUNNER_TEMP/replace.log"
+          grep -q 'Restore succeeded' "$RUNNER_TEMP/replace.log"
           .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
       - name: The grant in that back-up came back paused, with no sight (B13)
@@ -2603,14 +2603,14 @@ jobs:
           docker compose stop brievie
           docker compose run --rm brievie restore_install --replace | tee "$RUNNER_TEMP/way-back.log"
           docker compose up -d
-          grep -q 'Herstel gelukt' "$RUNNER_TEMP/way-back.log"
+          grep -q 'Restore succeeded' "$RUNNER_TEMP/way-back.log"
           .github/scripts/one-check.sh healthy "$(docker compose ps -q brievie)"
           .github/scripts/restore-check.sh "$RUNNER_TEMP/seed.json" "$RUNNER_TEMP/old-root.pem"
       - name: Container state on failure
         if: failure()
         run: |
           docker compose ps --all || true
-          docker compose logs --no-color brievie 2>&1 | grep -v Installatiecode | tail -n 150 || true
+          docker compose logs --no-color brievie 2>&1 | grep -v 'Setup code:' | tail -n 150 || true
       - name: Stop
         if: always()
         run: |

@@ -30,6 +30,7 @@ from apps.backup import safepaths
 from apps.backup.errors import BackupError
 from apps.common import ids
 from apps.common import secrets as secret_files
+from apps.common.log_language import LOG_LANGUAGE
 
 VAULT_NAMES = (
     "postgres_password",
@@ -622,14 +623,15 @@ def _read_import_file(path: str) -> str:
 
 
 def _bootstrap_translation() -> None:
-    """Dutch texts without the project's settings (this runs without a database)."""
+    """The log's texts (English, `apps.common.log_language`) without the project's settings
+    (this runs without a database)."""
     import django
     from django.conf import settings
 
     if not settings.configured:
         settings.configure(
             USE_I18N=True,
-            LANGUAGE_CODE="nl",
+            LANGUAGE_CODE=LOG_LANGUAGE,  # the log is English (apps.common.log_language)
             LOCALE_PATHS=[str(Path(__file__).resolve().parents[2] / "locale")],
             INSTALLED_APPS=[],
         )

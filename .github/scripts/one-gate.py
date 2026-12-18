@@ -71,7 +71,8 @@ ENVIRONMENT = {
     "BRIEVIE_HTTPS_PORT": "8443",
     "BRIEVIE_COMPOSE_REVISION": "3",
 }
-NOTHING_CHANGED = "Er is niets veranderd."
+# The log is English (0.9.7, apps.common.log_language); the Dutch text stays in the catalogue.
+NOTHING_CHANGED = "Nothing has changed."
 # A postmaster.pid as the official image's server leaves it when it is killed: socket
 # directory /var/run/postgresql and listen address `*` (S 6.3), never Brievie's.
 OFFICIAL_PID = (
@@ -467,7 +468,7 @@ ALSO_PROVED = {
 }
 
 # Run as the api in the good install (Django set up, the image's catalogue): prints, per
-# leg, the sentence the log must hold, in Dutch and in English.
+# leg, the sentence in Dutch and in English; the log holds the English one (0.9.7).
 SENTENCES_SCRIPT = r"""
 import contextlib, io, json
 from django.utils import translation
@@ -604,7 +605,7 @@ def check_sentence(code: str, sentences: dict[str, dict[str, str]]) -> str:
     dutch, english = sentences[code]["nl"], sentences[code]["en"]
     if not dutch or not english or dutch == english:
         fail(f"{code}: no English text in the catalogue")
-    return dutch
+    return english
 
 
 def run_start(leg: Leg, image: str, prefix: str, sentences: dict[str, dict[str, str]]) -> None:
@@ -615,16 +616,16 @@ def run_start(leg: Leg, image: str, prefix: str, sentences: dict[str, dict[str, 
     if state != f"refused:{leg.code}":
         print(run(["docker", "logs", name], check=False)[-3000:], file=sys.stderr)
         fail(f"{leg.code}: state '{state}'")
-    dutch = check_sentence(leg.code, sentences)
-    expect_logged(name, dutch, leg.code)
-    if NOTHING_CHANGED not in dutch:
+    sentence = check_sentence(leg.code, sentences)
+    expect_logged(name, sentence, leg.code)
+    if NOTHING_CHANGED not in sentence:
         fail(f"{leg.code}: the sentence does not say that nothing changed")
     subprocess.run(["sleep", "5"], check=True)  # noqa: S607
     status = run(["docker", "inspect", "--format", "{{.State.Status}} {{.RestartCount}}", name])
     if status.strip() != "running 0":
         fail(f"{leg.code}: not up, or restarted ({status.strip()})")
     no_database_process(name)
-    manage_refused(name, sentences["brievie_not_ready"]["nl"])
+    manage_refused(name, sentences["brievie_not_ready"]["en"])
     if subprocess.run(["docker", "exec", name, "/app/deploy/brievie/health"],  # noqa: S603, S607
                       capture_output=True, check=False).returncode == 0:  # fmt: skip
         fail(f"{leg.code}: healthy after a refusal")
@@ -649,8 +650,8 @@ def run_one_off(leg: Leg, image: str, prefix: str, sentences: dict[str, dict[str
         )  # fmt: skip
     if done.returncode == 0:
         fail(f"{leg.code}: the one-off succeeded")
-    dutch = check_sentence(leg.code, sentences)
-    if dutch not in done.stdout + done.stderr:
+    sentence = check_sentence(leg.code, sentences)
+    if sentence not in done.stdout + done.stderr:
         print((done.stdout + done.stderr)[-2000:], file=sys.stderr)
         fail(f"{leg.code}: the one-off does not say why")
 

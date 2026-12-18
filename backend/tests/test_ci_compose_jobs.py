@@ -102,7 +102,7 @@ def test_the_oldest_compose_runs_the_one_container_file_and_its_stop() -> None:
     assert "{{.Config.StopTimeout}}" in block
     assert 'ps -q brievie)")" = 100' in block
     # Unplanted here: the user reads the installation code from the log, once.
-    assert 'grep -c Installatiecode)" = 1' in block
+    assert "grep -c 'Setup code:')\" = 1" in block
     # The user's file alone, as pasted, before the CI override is put over it.
     assert "docker compose -f deploy/brievie/docker-compose.yml config --quiet" in block
 
@@ -159,7 +159,7 @@ def test_the_one_restore_job_restores_both_forms_of_0_6_0_with_the_printed_lines
     stopped = block[block.index("Restore over the data with the three lines") :]
     manage = stopped.index("docker compose run --rm brievie manage backup_status")
     assert stopped.index("docker compose stop brievie") < manage < stopped.index("up -d")
-    assert "draait nog" in block
+    assert "is still running" in block
     assert ".github/scripts/one-check.sh healthy" in block
     assert "two-check.sh" not in block
 
@@ -221,7 +221,7 @@ def test_the_switch_job_moves_both_0_6_0_forms_and_takes_the_printed_way_back() 
         '"999:999 700"',
         'Peer authentication failed for user "root"',
         ".github/scripts/restore-check.sh",
-        "Was je vorige bestand het bestand met negen diensten",
+        "Was your previous file the",
     ):
         assert needle in block, needle
 

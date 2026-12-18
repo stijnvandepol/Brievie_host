@@ -31,9 +31,9 @@ def _no_env_token(settings: Settings) -> None:
 def generated_token() -> str:
     out = StringIO()
     call_command("prepare_setup_token", stdout=out)
-    lines = [line for line in out.getvalue().splitlines() if line.startswith("Installatiecode: ")]
+    lines = [line for line in out.getvalue().splitlines() if line.startswith("Setup code: ")]
     assert len(lines) == 1, out.getvalue()
-    return lines[0].removeprefix("Installatiecode: ")
+    return lines[0].removeprefix("Setup code: ")
 
 
 def test_correct_generated_token_sets_up_the_server() -> None:
@@ -91,7 +91,7 @@ def test_env_token_is_used_and_nothing_is_generated(settings: Settings) -> None:
     out = StringIO()
     call_command("prepare_setup_token", stdout=out)
 
-    assert "Installatiecode: " not in out.getvalue()
+    assert "Setup code: " not in out.getvalue()
     assert SetupToken.objects.count() == 0
     assert post_json(Client(), "/setup", {**BODY, "setup_token": "fout"}).status_code == 403
     r = post_json(Client(), "/setup", {**BODY, "setup_token": "uit-de-omgeving-123"})
@@ -116,7 +116,7 @@ def test_token_is_generated_once_and_printed_once() -> None:
     call_command("prepare_setup_token", stdout=out)
 
     assert first not in out.getvalue()
-    assert "Installatiecode: " not in out.getvalue()
+    assert "Setup code: " not in out.getvalue()
     assert SetupToken.objects.get().token_hash == sha256_hex(first)
 
 
@@ -124,7 +124,7 @@ def test_new_flag_replaces_the_token() -> None:
     first = generated_token()
     out = StringIO()
     call_command("prepare_setup_token", "--new", stdout=out)
-    second = out.getvalue().split("Installatiecode: ")[1].split()[0]
+    second = out.getvalue().split("Setup code: ")[1].split()[0]
 
     assert second != first
     assert post_json(Client(), "/setup", {**BODY, "setup_token": first}).status_code == 403
@@ -136,7 +136,7 @@ def test_nothing_is_generated_once_a_user_exists() -> None:
     out = StringIO()
     call_command("prepare_setup_token", stdout=out)
 
-    assert "Installatiecode: " not in out.getvalue()
+    assert "Setup code: " not in out.getvalue()
     assert SetupToken.objects.count() == 0
 
 
@@ -206,9 +206,9 @@ def started_token() -> str:
     """The code as the api's start prints it (`deploy/brievie/s6-rc.d/api/run`)."""
     out = StringIO()
     call_command("prepare_setup_token", "--at-start", stdout=out)
-    lines = [line for line in out.getvalue().splitlines() if line.startswith("Installatiecode: ")]
+    lines = [line for line in out.getvalue().splitlines() if line.startswith("Setup code: ")]
     assert len(lines) == 1, out.getvalue()
-    return lines[0].removeprefix("Installatiecode: ")
+    return lines[0].removeprefix("Setup code: ")
 
 
 def test_every_start_before_the_setup_prints_a_working_code() -> None:
@@ -266,7 +266,7 @@ def test_by_hand_it_says_why_no_code_was_printed(settings: Settings, given: str,
     out = StringIO()
     call_command("prepare_setup_token", stdout=out)
 
-    assert "Installatiecode: " not in out.getvalue()
+    assert "Setup code: " not in out.getvalue()
     assert says in out.getvalue()
     assert OWN_CODE not in out.getvalue()
 

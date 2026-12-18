@@ -1408,8 +1408,8 @@ msgid "Sluit de back-upschijf aan. Gebruik je een back-up op afstand? Zorg dan d
 msgstr "Connect the backup disk. Do you use a remote backup? Then make sure you have the address of that backup at hand."
 
 #: apps/backup/sheet.py
-msgid "Wacht tot je „Herstel gelukt.” ziet. Open Brievie daarna zoals je gewend bent."
-msgstr "Wait until you see “Herstel gelukt.” (“Restore succeeded.”). Then open Brievie as you are used to."
+msgid "Wacht tot je „Restore succeeded.” ziet. Open Brievie daarna zoals je gewend bent."
+msgstr "Wait until you see “Restore succeeded.”. Then open Brievie as you are used to."
 
 #: apps/backup/sheet.py
 msgid "Nog niet ingesteld"
@@ -2449,6 +2449,18 @@ msgid "Back-up: /backup is klaar."
 msgstr "Back-up: /backup is ready."
 
 #: apps/installer/banner.py
+msgid "Nog niet ingesteld? Gebruik je eigen code uit BRIEVIE_SETUP_TOKEN."
+msgstr "Not set up yet? Use your own code from BRIEVIE_SETUP_TOKEN."
+
+#: apps/installer/banner.py
+msgid "Nog niet ingesteld? De installatiecode staat in dit log. Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie."
+msgstr "Not set up yet? The setup code is in this log. Synology Container Manager: Container, brievie, Log. Plain Docker: docker compose logs brievie."
+
+#: apps/installer/banner.py
+msgid "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie brievie-manage prepare_setup_token --new."
+msgstr "Rather your own code? Set BRIEVIE_SETUP_TOKEN (16 characters or more) in the compose file and start again. Lost it? Type docker compose exec brievie brievie-manage prepare_setup_token --new."
+
+#: apps/installer/banner.py
 #, python-format
 msgid "Brievie %(version)s start."
 msgstr "Brievie %(version)s is starting."
@@ -2462,14 +2474,6 @@ msgstr "Web address: %(address)s"
 #, python-format
 msgid "Van buiten (alleen de app): %(address)s"
 msgstr "From outside (the app only): %(address)s"
-
-#: apps/installer/banner.py
-msgid "Nog niet ingesteld? De installatiecode staat in dit log. Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie."
-msgstr "Not set up yet? The setup code is in this log. Synology Container Manager: Container, brievie, Log. Plain Docker: docker compose logs brievie."
-
-#: apps/installer/banner.py
-msgid "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie brievie-manage prepare_setup_token --new."
-msgstr "Rather your own code? Set BRIEVIE_SETUP_TOKEN (16 characters or more) in the compose file and start again. Lost it? Type docker compose exec brievie brievie-manage prepare_setup_token --new."
 
 #: apps/installer/entry.py
 msgid "De HTTPS-poort is anders dan bij de vorige start. Een gekoppelde iPhone zoekt de server op het adres en de poort van de koppeling; koppel hem opnieuw als hij Brievie niet meer vindt."
@@ -2619,12 +2623,12 @@ msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
 #: apps/installer/prepare.py
 msgid "De back-up vóór het bijwerken is mislukt: in de back-upmap /backup staat niet het kenmerk van Brievie (brievie-backup.json). De map is leeg, nog niet klaargezet, of het is een andere map dan eerst. Brievie schrijft niets in een map die het niet zelf heeft klaargezet. Er is niets veranderd. Is het de goede map? Stop Brievie en typ docker compose run --rm brievie manage backup_init (met --allow-same-disk als de map op dezelfde schijf staat als de gegevens), of zet BRIEVIE_BACKUP_AUTO_INIT: \"true\" bij een lege map op een andere schijf. Is het de verkeerde map? Koppel de goede map aan /backup en start opnieuw (docs/SELFHOST.md, sectie 24)."
-msgstr "The back-up before the update failed: the back-up folder /backup does not hold Brievie's marker (brievie-backup.json). The folder is empty, not prepared yet, or another folder than before. Brievie writes nothing into a folder it did not prepare itself. Nothing was changed. Is it the right folder? Stop Brievie and type docker compose run --rm brievie manage backup_init (with --allow-same-disk when the folder is on the same disk as the data), or set BRIEVIE_BACKUP_AUTO_INIT: \"true\" for an empty folder on another disk. Is it the wrong folder? Mount the right folder at /backup and start again (docs/SELFHOST.md, section 24)."
+msgstr "The back-up before the update failed: the back-up folder /backup does not hold Brievie's marker (brievie-backup.json). The folder is empty, not prepared yet, or another folder than before. Brievie writes nothing into a folder it did not prepare itself. Nothing has changed. Is it the right folder? Stop Brievie and type docker compose run --rm brievie manage backup_init (with --allow-same-disk when the folder is on the same disk as the data), or set BRIEVIE_BACKUP_AUTO_INIT: \"true\" for an empty folder on another disk. Is it the wrong folder? Mount the right folder at /backup and start again (docs/SELFHOST.md, section 24)."
 
 #: apps/installer/prepare.py
 #, python-format
 msgid "De back-up vóór het bijwerken is mislukt: %(reason)s Er is niets veranderd."
-msgstr "The back-up before the update failed: %(reason)s Nothing was changed."
+msgstr "The back-up before the update failed: %(reason)s Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De back-up vóór het bijwerken is mislukt. Er is niets veranderd."
@@ -2683,11 +2687,11 @@ msgstr "The database cannot be reached. Nothing has changed."
 #: apps/installer/prepare.py
 #, python-format
 msgid "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is niet te lezen. Er is niets veranderd. Geef de mappen hun eigenaars terug met %(command)s en start daarna opnieuw met %(start)s."
-msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing was changed. Give the folders their owners back with %(command)s, then start again with %(start)s."
+msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing has changed. Give the folders their owners back with %(command)s, then start again with %(start)s."
 
 #: apps/installer/prepare.py
 msgid "De ruimte voor de back-up kon niet worden gemeten: de map met de documenten is niet te lezen. Er is niets veranderd."
-msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing was changed."
+msgstr "The space for the back-up could not be measured: the folder with the documents cannot be read. Nothing has changed."
 
 #: apps/installer/prepare.py
 msgid "De database kon niet worden ingericht. Er is niets veranderd."
@@ -2762,7 +2766,7 @@ msgstr "The database cannot be reached."
 #: apps/installer/prepare.py
 #, python-format
 msgid "Er is geen back-up %(label)s, dus er wordt niets bijgewerkt. Er is niets veranderd."
-msgstr "There is no back-up %(label)s, so nothing is updated. Nothing was changed."
+msgstr "There is no back-up %(label)s, so nothing is updated. Nothing has changed."
 
 #: apps/installer/restore_install.py
 msgid "Brievie draait nog. Stop eerst de services die de database gebruiken: docker compose stop api worker intake keeper caddy. Er is niets veranderd."

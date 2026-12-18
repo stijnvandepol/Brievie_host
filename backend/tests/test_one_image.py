@@ -467,7 +467,7 @@ def test_the_stack_job_proves_the_process_model_on_the_real_services() -> None:
     # The log holds the installation code: never shown whole.
     for step in block.split("- name: ")[1:]:
         if "logs" in step:
-            assert "grep -v Installatiecode" in step, step[:60]
+            assert "grep -v 'Setup code:'" in step, step[:60]
 
 
 def test_the_stack_check_asks_the_running_database_what_s_13_1_lists() -> None:

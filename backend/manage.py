@@ -10,6 +10,10 @@ def main() -> None:
     from apps.common.hardening import forbid_inspection
 
     forbid_inspection()
+    # A command writes the log in English; a worker's jobs stay in the server's language.
+    from apps.common.log_language import mark_command
+
+    mark_command(sys.argv, os.environ)
     from django.core.management import execute_from_command_line
 
     execute_from_command_line(sys.argv)

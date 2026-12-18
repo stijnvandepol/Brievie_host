@@ -161,7 +161,7 @@ set-up asks for an installation code. Brievie prints it in its log, a new one at
 until someone has set it up (only the newest works):
 
 ```sh
-docker compose logs brievie | grep Installatiecode | tail -n 1
+docker compose logs brievie | grep 'Setup code' | tail -n 1
 ```
 
 Or set your own code as `BRIEVIE_SETUP_TOKEN` (16 characters or more) under `environment:` in

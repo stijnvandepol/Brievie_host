@@ -1003,11 +1003,11 @@ refusals() {
     --volume one-refuse-pgdata:/p "$image" \
     -c 'mkdir -p /p/18/docker && echo 18 > /p/18/docker/PG_VERSION && chown -R 999:999 /p && chmod 0700 /p/18/docker'
   start_like_the_file one-refuse "$image" --volume one-refuse-pgdata:/var/lib/postgresql
-  expect_refusal one-refuse data_without_keys "Er zijn al gegevens, maar de sleutels ontbreken."
+  expect_refusal one-refuse data_without_keys "There is already data, but the keys are missing."
   no_database_process one-refuse
   # A file without the pgdata line: the start cannot see a database, so it makes nothing.
   start_like_the_file one-nopg "$image"
-  expect_refusal one-nopg pgdata_not_mounted "Zet 'pgdata:/var/lib/postgresql' terug in de regel volumes"
+  expect_refusal one-nopg pgdata_not_mounted "Put 'pgdata:/var/lib/postgresql' back in the volumes line"
   no_database_process one-nopg
   for name in one-refuse one-nopg; do
     docker rm --force "$name" >/dev/null
@@ -1625,7 +1625,7 @@ PY
   rc=0
   wait "$pid" || rc=$?
   [ "$rc" = 0 ] || { cat "$out" >&2; fail "brievie-manage reset_password ended with $rc"; }
-  grep -q "Het wachtwoord is ingesteld" "$out" || { cat "$out" >&2; fail "reset_password did not say it was set"; }
+  grep -q "The password is set" "$out" || { cat "$out" >&2; fail "reset_password did not say it was set"; }
   if grep -qF "$password" "$out"; then
     fail "the new password is in the output of reset_password"
   fi
@@ -1641,7 +1641,7 @@ PY
   rc=0
   out=$(docker exec "$container" brievie-manage reset_password --email "$MANAGE_EMAIL" </dev/null 2>&1) || rc=$?
   [ "$rc" != 0 ] || fail "reset_password without input ended with 0"
-  grep -q "Er kwam geen wachtwoord binnen" <<<"$out" || { echo "$out" >&2; fail "reset_password without input did not say so"; }
+  grep -q "No password came in" <<<"$out" || { echo "$out" >&2; fail "reset_password without input did not say so"; }
   if grep -q "Traceback" <<<"$out"; then
     echo "$out" >&2
     fail "reset_password without input printed a traceback"

@@ -7,6 +7,23 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Gewijzigd
+
+- **Het log van de container is Engels.** Alles wat Brievie in het log zet, is nu Engels, in
+  welke taal je Brievie ook gebruikt: het startblok, de reden van een geweigerde start, de
+  gezondheidscheck, de back-up- en parserregels en wat de commando's van `brievie-manage` en
+  `docker compose run --rm brievie` zeggen (ook `reset_password`). Zo vind je een melding
+  makkelijker terug op internet. De webinterface, de app, e-mail en het herstelblad blijven in
+  jouw taal.
+- **De installatiecode heet in het log nu `Setup code:`.** Zoek je de code? Typ
+  `docker compose logs brievie | grep 'Setup code' | tail -n 1`. Een eigen zoekopdracht op
+  `Installatiecode` vindt niets meer.
+- **Het startblok noemt de installatiecode alleen als die nog nodig is.** Is Brievie al
+  ingesteld, dan staat de uitleg over de code er niet meer in. Heb je een eigen
+  `BRIEVIE_SETUP_TOKEN`, dan zegt het startblok dat je die gebruikt.
+- **Het herstelblad citeert de Engelse slotregel.** Wacht na een herstel tot je
+  „Restore succeeded.” ziet.
+
 ## [0.9.6] - 2026-12-17
 
 Betere meldingen bij het opstarten en de installatie. Werk alleen de regel `image:` bij; je

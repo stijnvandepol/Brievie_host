@@ -45,6 +45,7 @@ from apps.backup.manifest import (
 from apps.backup.models import OPEN_STATUSES, BackupRun
 from apps.backup.privatefile import write_private
 from apps.common import ids
+from apps.common.log_language import stored
 
 logger = logging.getLogger(__name__)
 
@@ -171,7 +172,7 @@ def request_run(kind: str, *, requested_by: str = "cli", label: str = "") -> Bac
             existing.id,
             BackupRun.Status.INTERRUPTED,
             reason_code="abandoned",
-            reason=str(REASONS["abandoned"]),
+            reason=stored(REASONS["abandoned"]),
         )
         if existing.kind == BackupRun.Kind.BACKUP:
             clean_up += [str(existing.id), *_pending_clean_up(existing.id)]
@@ -418,7 +419,7 @@ def _back_up(
             warning = _apply_retention(run_restic, run.id) if _prunes(run) else None
         fields: dict[str, object] = {"size_bytes": total}
         if warning is not None:
-            fields.update(reason_code=warning, reason=str(REASONS[warning]))
+            fields.update(reason_code=warning, reason=stored(REASONS[warning]))
         _finish(run.id, BackupRun.Status.SUCCEEDED, **fields)
 
 
@@ -555,7 +556,7 @@ def _record_failure(run_id: UUID, code: str, *, size_bytes: int | None = None) -
             run_id,
             BackupRun.Status.FAILED,
             reason_code=code,
-            reason=str(REASONS[code]),
+            reason=stored(REASONS[code]),
             size_bytes=size_bytes,
         )
     except Exception as error:  # noqa: BLE001 - the job must end; request_run recovers the run

@@ -45,7 +45,7 @@ def test_sheet_holds_name_date_key_fingerprint_destination(
     assert "/Volumes/Back &amp; Up" in html
     assert data.created_on == date.today()
     assert html.count("restore_install") >= 1
-    assert "Herstel gelukt" in html
+    assert "Restore succeeded" in html
 
 
 def test_destination_is_not_yet_set_when_missing_or_broken(settings: object) -> None:
@@ -154,7 +154,7 @@ def test_text_names_both_secrets_only_with_a_separate_password(settings: object)
     assert "Zonder deze sleutel kan niemand de back-up openen." in plain
     assert "het aparte wachtwoord" not in plain
     assert "restore_install" in plain
-    assert "Herstel gelukt." in plain
+    assert "Restore succeeded." in plain
 
     settings.BRIEVIE_BACKUP_PASSWORD = "eigen-wachtwoord-1"  # type: ignore[attr-defined]
     both = sheet.render_sheet(sheet.sheet_data())
@@ -164,7 +164,7 @@ def test_text_names_both_secrets_only_with_a_separate_password(settings: object)
     ) in both
     assert "het aparte wachtwoord" in both
     assert "restore_install" in both
-    assert "Herstel gelukt." in both
+    assert "Restore succeeded." in both
 
 
 def test_the_sheet_is_in_the_active_language_and_says_so() -> None:
@@ -193,17 +193,17 @@ def test_the_sheet_is_in_the_active_language_and_says_so() -> None:
     assert "Brievie recovery sheet" in english
     assert "Herstelblad" not in english
     assert "5 March 2026" in dated
-    # The restore itself answers in the server's language (Dutch): the step quotes that line.
-    assert "Herstel gelukt." in english
+    # The restore itself answers in the log's language (English): the step quotes that line.
+    assert "Restore succeeded." in english
 
 
 def test_the_last_step_quotes_the_final_line() -> None:
     plain = sheet.render_sheet(sheet.sheet_data())
-    assert "Wacht tot je „Herstel gelukt.” ziet." in plain or (
-        "Wacht tot je &bdquo;Herstel gelukt.&rdquo; ziet." in plain
+    assert "Wacht tot je „Restore succeeded.” ziet." in plain or (
+        "Wacht tot je &bdquo;Restore succeeded.&rdquo; ziet." in plain
     )
     assert "Open Brievie daarna zoals je gewend bent." in plain
-    assert "je Herstel gelukt. ziet" not in plain
+    assert "je Restore succeeded. ziet" not in plain
 
 
 def test_a_separate_password_is_put_in_place_before_import_keys() -> None:
