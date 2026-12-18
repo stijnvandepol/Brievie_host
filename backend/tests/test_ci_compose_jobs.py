@@ -254,7 +254,7 @@ def test_the_restart_and_shutdown_jobs_cover_their_rows() -> None:
         "received fast shutdown request",
         "pre-update-0.7.0",
         "docker.initdb-",
-        "Het herstel is onderbroken",
+        "The restore was interrupted",
         "{{.State.ExitCode}}",
         # Review I4: the job is seen `doing` at the stop and `succeeded` after; the thaw is
         # read offline between the stop and the next start.
