@@ -164,8 +164,9 @@ until someone has set it up (only the newest works):
 docker compose logs brievie | grep 'Setup code' | tail -n 1
 ```
 
-Or set your own code as `BRIEVIE_SETUP_TOKEN` (16 characters or more) under `environment:` in
-the compose file before the first start. The code is deleted after set-up.
+Or fill in your own code in the line `BRIEVIE_SETUP_TOKEN` of the compose file before the
+first start: 16 characters or more, for example from `openssl rand -hex 12`. Empty means a code
+in the log; an example value is not used. The code does nothing after set-up.
 
 ### Pairing the iPhone
 

@@ -275,3 +275,22 @@ def test_the_command_runs_on_a_running_server_as_the_api() -> None:
     from apps.installer import manage_exec
 
     assert manage_exec.COMMANDS["prepare_setup_token"] == "api"
+
+
+def test_an_example_token_is_not_used_and_the_log_says_so(settings: Settings) -> None:
+    """0.9.7: `brievie.settings` reads a known example value as empty (the value is gone)
+    and marks it; the start then prints a code and one line why, never the value."""
+    settings.BRIEVIE_SETUP_TOKEN_IS_EXAMPLE = True
+    from django.utils import translation
+
+    out = StringIO()
+    with translation.override("en"):
+        call_command("prepare_setup_token", "--at-start", stdout=out)
+    text = out.getvalue()
+    assert "BRIEVIE_SETUP_TOKEN is an example code and is not used" in text
+    assert "openssl rand -hex 12" in text
+    assert sum(line.startswith("Setup code: ") for line in text.splitlines()) == 1
+    UserFactory.create()
+    out = StringIO()
+    call_command("prepare_setup_token", "--at-start", stdout=out)
+    assert out.getvalue() == ""

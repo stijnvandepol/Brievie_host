@@ -6657,3 +6657,36 @@ not need.
   `accounts=0|1` to the facts file (`admin_flags`; an older facts file without it still reads),
   and the block leaves the two code lines out once an account exists. With an own
   `BRIEVIE_SETUP_TOKEN` no code is in the log, so the block says to use that one.
+
+## 2026-12-18: the settings almost everyone changes are in the compose file (0.9.7)
+
+- **The compose files hold a fill-in block**: `BRIEVIE_HOSTNAME`, the port, `BRIEVIE_SETUP_TOKEN`,
+  `BRIEVIE_PUBLIC_HOSTNAME`, `BRIEVIE_PUBLIC_WEB` (each `${NAME:-default}`, so a `.env` or
+  Portainer's stack variables fill them too) and `BRIEVIE_BACKUP_AUTO_INIT: "true"`. People
+  stopped at "which line do I add, and where"; now they change a value. SELFHOST's table "What
+  you fill in" names exactly these lines (a test ties it to the file); "Optional settings" keeps
+  the rest. Six lines more (five settings, one comment); the hardening is unchanged, so
+  `BRIEVIE_COMPOSE_REVISION` stays "3" (no test asked otherwise: the revision says the form of
+  mounts and hardening, not which environment lines are there).
+- **An empty value is not set**: the setup token, the public name (Caddy's match, the routes,
+  `ALLOWED_HOSTS`, W005 all read empty as none), and the start's checks (`setting_values`). A
+  test runs the settings and the checks with the file's empty values (no warning, no public
+  route), and CI's `one-oldest` checks the running container. `BRIEVIE_TRUST_DOCKER_GATEWAY` is
+  never in the file: with a public name it would count every visitor as home.
+- **No built-in setup code.** Empty means a code in the log, as before. A known example value
+  (`verander`, `voorbeeld`, `changeme`, `example`, `placeholder`, `your-` and the like, or fewer
+  than six different characters) is not used: the setting reads as empty, the log says so in one
+  line and prints a code. Not a refused start: after the setup the code does nothing, and an
+  install that still carries such a line would otherwise stop at its next update. Shorter than
+  16 still refuses the start (0.9.6). The block says `openssl rand -hex 12` (24 characters).
+- **The back-up line is ready but off** (`# - ${BRIEVIE_BACKUP_DIR:-/volume1/brievie-backup}:/backup`).
+  The order asked for an active line with a default (such as `./backup`). Measured against the
+  code, that is not safe: a mount at `/backup` makes every install a folder destination
+  (`BRIEVIE_BACKUP_DIR_SET`), so the back-up before an update no longer goes to the volume
+  `update-backup`; a default folder next to the compose file or a Docker volume is on the disk of
+  the data, so `BRIEVIE_BACKUP_AUTO_INIT` refuses to prepare it (`same_disk`), and a mounted
+  folder without its marker stops every update. A fresh install with the default and an
+  existing install that takes over the new file would both lose updates. Portainer resolves a
+  relative path inside its own data folder (**Niet getest**). Considered: treating an empty
+  same-disk volume as "not set" (changes the back-up rules in a compose change). Lost: a person
+  still removes one `#` and names a folder; the line and the table say how.

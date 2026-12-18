@@ -23,6 +23,15 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   `BRIEVIE_SETUP_TOKEN`, dan zegt het startblok dat je die gebruikt.
 - **Het herstelblad citeert de Engelse slotregel.** Wacht na een herstel tot je
   „Restore succeeded.” ziet.
+- **De instellingen die bijna iedereen aanpast, staan in het compose-bestand.** Bovenaan staan
+  nu ook `BRIEVIE_SETUP_TOKEN`, `BRIEVIE_PUBLIC_HOSTNAME` en `BRIEVIE_PUBLIC_WEB`, en
+  `BRIEVIE_BACKUP_AUTO_INIT` staat aan. Je past een waarde aan in plaats van een regel te
+  zoeken. Een lege waarde betekent: niet ingesteld. De regel voor de back-upmap staat klaar;
+  haal het `#` weg en zet je map op een andere schijf erin.
+- **Een voorbeeldcode werkt niet als installatiecode.** Staat er in `BRIEVIE_SETUP_TOKEN` een
+  voorbeeld zoals `verander-mij...` of `changeme`, dan gebruikt Brievie die niet. Het log zegt
+  dat en toont een code. Een eigen code maak je met `openssl rand -hex 12`. Na de installatie
+  doet de code niets meer.
 
 ## [0.9.6] - 2026-12-17
 

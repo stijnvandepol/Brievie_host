@@ -24,6 +24,24 @@ YES = ("true", "on", "ok", "y", "yes", "1")  # environ.Env.BOOLEAN_TRUE_STRINGS
 NO = ("false", "off", "n", "no", "0", "")
 SECOND_FACTOR = ("none", "server_admins", "everyone")  # settings.SECOND_FACTOR_RULES
 SETUP_TOKEN_MIN = 16
+# A setup token that is a known example (0.9.7): words of example values, in any case, or too
+# few different characters ("aaaaaaaaaaaaaaaa"). Such a code is not used: the start makes one
+# in the log instead (`brievie.settings`, `prepare_setup_token`). Never a built-in code.
+EXAMPLE_WORDS = (
+    "verander",
+    "vervang",
+    "voorbeeld",
+    "change-me",
+    "changeme",
+    "change_me",
+    "example",
+    "placeholder",
+    "replace",
+    "your-",
+    "jouw-",
+    "xxxx",
+)
+EXAMPLE_MIN_DIFFERENT = 6
 
 
 @dataclass(frozen=True)
@@ -63,7 +81,7 @@ def _holds(rule: Rule, value: str) -> bool:
         return value.strip().lower() in YES + NO
     if rule.kind == "choice":
         return value in SECOND_FACTOR
-    return value == "" or len(value) >= rule.low
+    return value.strip() == "" or len(value.strip()) >= rule.low
 
 
 def wrong(environ: Mapping[str, str]) -> list[Rule]:
@@ -100,3 +118,11 @@ def sentence(rule: Rule) -> str:
     else:
         text = _("%(name)s moet %(low)d tekens of meer hebben, of haal de regel weg.")
     return f"{text % values} {NOTHING_CHANGED}"
+
+
+def example_setup_token(value: str) -> bool:
+    """Whether a (non-empty) setup token is a known example value and is not used."""
+    text = value.strip().lower()
+    if not text:
+        return False
+    return any(word in text for word in EXAMPLE_WORDS) or len(set(text)) < EXAMPLE_MIN_DIFFERENT

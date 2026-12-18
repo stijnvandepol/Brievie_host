@@ -24,6 +24,11 @@ services:
       # A fixed IP address or a name your network knows; the example name is refused.
       BRIEVIE_HOSTNAME: "${BRIEVIE_HOSTNAME:-verander-mij.local}"
       BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-8443}"
+      # Empty = not set: code in the log, home only.
+      BRIEVIE_SETUP_TOKEN: "${BRIEVIE_SETUP_TOKEN:-}"
+      BRIEVIE_PUBLIC_HOSTNAME: "${BRIEVIE_PUBLIC_HOSTNAME:-}"
+      BRIEVIE_PUBLIC_WEB: "${BRIEVIE_PUBLIC_WEB:-false}"
+      BRIEVIE_BACKUP_AUTO_INIT: "true"
       BRIEVIE_COMPOSE_REVISION: "3"
     volumes:
       - secrets:/vault
@@ -33,8 +38,8 @@ services:
       - caddy-data:/caddy-data
       - caddy-authority:/data/authority
       - update-backup:/update-backup
-      # Back-ups: a folder owned by uid 10001, or add BRIEVIE_BACKUP_AUTO_INIT: "true".
-      # - /volume1/brievie-backup:/backup
+      # Back-ups on another disk: remove the #.
+      # - ${BRIEVIE_BACKUP_DIR:-/volume1/brievie-backup}:/backup
       # - /volume1/brievie-scan:/scan
     <<: *hardening
     stop_grace_period: 100s
