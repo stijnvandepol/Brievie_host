@@ -164,9 +164,8 @@ def test_no_code_lines_once_brievie_is_set_up() -> None:
         assert "Webadres: https://nas.local:8443" in text.splitlines()
 
 
-@pytest.mark.parametrize("key", ["BRIEVIE_SETUP_TOKEN", "BRIEVIE_SETUP_TOKEN_FILE"])
-def test_an_own_code_is_not_in_the_log_so_the_block_says_to_use_it(key: str) -> None:
-    text = _text({**NO_OWN_CODE, key: "/run/secrets/x" if key.endswith("FILE") else "x" * 20})
+def test_an_own_code_is_not_in_the_log_so_the_block_says_to_use_it() -> None:
+    text = _text({**NO_OWN_CODE, "BRIEVIE_SETUP_TOKEN": "x" * 20})
     assert "Gebruik je eigen code uit BRIEVIE_SETUP_TOKEN." in text
     assert "staat in dit log" not in text
     assert "x" * 20 not in text

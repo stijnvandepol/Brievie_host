@@ -67,10 +67,8 @@ def _backup_line(environ: Mapping[str, str], folder: Folder | None) -> str:
 
 
 def _own_code(environ: Mapping[str, str]) -> bool:
-    return bool(
-        environ.get("BRIEVIE_SETUP_TOKEN", "").strip()
-        or environ.get("BRIEVIE_SETUP_TOKEN_FILE", "").strip()
-    )
+    # The setting has no `_FILE` form (`brievie.settings` reads the value only).
+    return bool(environ.get("BRIEVIE_SETUP_TOKEN", "").strip())
 
 
 def _code_lines(environ: Mapping[str, str], set_up: bool | None) -> list[str]:

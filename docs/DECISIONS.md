@@ -6656,4 +6656,4 @@ not need.
 - **The start block names the setup code only while it is needed:** the check phase writes
   `accounts=0|1` to the facts file (`admin_flags`; an older facts file without it still reads),
   and the block leaves the two code lines out once an account exists. With an own
-  `BRIEVIE_SETUP_TOKEN` (or `_FILE`) no code is in the log, so the block says to use that one.
+  `BRIEVIE_SETUP_TOKEN` no code is in the log, so the block says to use that one.
