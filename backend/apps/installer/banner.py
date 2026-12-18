@@ -14,6 +14,7 @@ from django.utils.translation import gettext as _
 
 from apps.common import ids
 from apps.installer.backup_folder import Folder
+from apps.installer.setting_values import example_setup_token
 
 # How letters are read here (0.9.6): through the parser container, in this container, or not
 # at all because the kernel refuses the parser's socket filter.
@@ -67,8 +68,10 @@ def _backup_line(environ: Mapping[str, str], folder: Folder | None) -> str:
 
 
 def _own_code(environ: Mapping[str, str]) -> bool:
-    # The setting has no `_FILE` form (`brievie.settings` reads the value only).
-    return bool(environ.get("BRIEVIE_SETUP_TOKEN", "").strip())
+    # The setting has no `_FILE` form (`brievie.settings` reads the value only); an example
+    # value is not used, so the code is in the log then.
+    value = environ.get("BRIEVIE_SETUP_TOKEN", "").strip()
+    return bool(value) and not example_setup_token(value)
 
 
 def _code_lines(environ: Mapping[str, str], set_up: bool | None) -> list[str]:
@@ -85,8 +88,9 @@ def _code_lines(environ: Mapping[str, str], set_up: bool | None) -> list[str]:
             "Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie."
         ),
         _(
-            "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het "
-            "compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie "
+            "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer, maak er een "
+            "met openssl rand -hex 12) in het compose-bestand en start opnieuw. Na de "
+            "installatie doet de code niets meer. Kwijt? Typ docker compose exec brievie "
             "brievie-manage prepare_setup_token --new."
         ),
     ]

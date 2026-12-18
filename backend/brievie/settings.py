@@ -13,6 +13,7 @@ from apps.access.gateways import is_trusted as _is_trusted
 from apps.common import secrets as _secrets
 from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
+from apps.installer.setting_values import example_setup_token as _example_setup_token
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -424,9 +425,14 @@ BRIEVIE_CA_CERT_PATH: str = env.str(
 
 # First-run setup needs this code. Unset: `manage.py prepare_setup_token` (run when
 # the api container starts) generates one, stores its hash and prints it once.
-BRIEVIE_SETUP_TOKEN: str = env.str("BRIEVIE_SETUP_TOKEN", default="")
+# Empty is not set (the compose file holds the line empty). A known example value is never
+# used (0.9.7): the start makes a code in the log instead and says why.
+BRIEVIE_SETUP_TOKEN: str = env.str("BRIEVIE_SETUP_TOKEN", default="").strip()
 if BRIEVIE_SETUP_TOKEN and len(BRIEVIE_SETUP_TOKEN) < 16:
     raise ImproperlyConfigured("BRIEVIE_SETUP_TOKEN must be at least 16 characters long.")
+BRIEVIE_SETUP_TOKEN_IS_EXAMPLE: bool = _example_setup_token(BRIEVIE_SETUP_TOKEN)
+if BRIEVIE_SETUP_TOKEN_IS_EXAMPLE:
+    BRIEVIE_SETUP_TOKEN = ""
 
 # Largest request body. Caddy enforces the same value (request_body max_size), so a
 # too-large body gets 413 from the proxy instead of a connection reset. The document

@@ -1,4 +1,5 @@
 import runpy
+import string
 from pathlib import Path
 
 import environ
@@ -83,9 +84,19 @@ def test_setup_token_from_env_must_be_long_enough(monkeypatch: pytest.MonkeyPatc
 
 
 def test_setup_token_of_16_characters_is_accepted(monkeypatch: pytest.MonkeyPatch) -> None:
+    # Sixteen different characters: one character repeated is an example value (0.9.7).
+    token = string.ascii_lowercase[:16]
+    monkeypatch.setenv("BRIEVIE_SETUP_TOKEN", token)
+    monkeypatch.setattr(environ.Env, "read_env", lambda *args, **kwargs: None)
+    assert runpy.run_path(str(Path(brievie.settings.__file__)))["BRIEVIE_SETUP_TOKEN"] == token
+
+
+def test_an_example_setup_token_is_read_as_empty(monkeypatch: pytest.MonkeyPatch) -> None:
     monkeypatch.setenv("BRIEVIE_SETUP_TOKEN", "x" * 16)
     monkeypatch.setattr(environ.Env, "read_env", lambda *args, **kwargs: None)
-    assert runpy.run_path(str(Path(brievie.settings.__file__)))["BRIEVIE_SETUP_TOKEN"] == "x" * 16
+    values = runpy.run_path(str(Path(brievie.settings.__file__)))
+    assert values["BRIEVIE_SETUP_TOKEN"] == ""
+    assert values["BRIEVIE_SETUP_TOKEN_IS_EXAMPLE"] is True
 
 
 def test_body_limit_defaults_to_2_5_mib(fresh_settings: dict[str, object]) -> None:

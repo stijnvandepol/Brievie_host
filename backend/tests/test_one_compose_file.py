@@ -84,8 +84,9 @@ def test_short_commented_and_no_trailing_comment() -> None:
     comment: the release scripts anchor on the image and the revision line."""
     # 0.9.5: the explanation and the optional settings are in SELFHOST (section 24), the
     # hardening is one shared block; the file holds only the few comments that matter.
-    assert len(LINES) <= 60
-    assert sum(1 for line in LINES if line.lstrip().startswith("#")) <= 5
+    # 0.9.7: five fill-in lines and one comment more (the settings almost everyone changes).
+    assert len(LINES) <= 65
+    assert sum(1 for line in LINES if line.lstrip().startswith("#")) <= 6
     assert TEXT.startswith("name: brievie\n")
     assert TEXT.endswith("\n")
     assert "#" in TEXT
@@ -137,32 +138,81 @@ def test_the_stop_grace_outlasts_the_supervisor() -> None:
     assert int(grace.group(1)) > S6_STOP_SECONDS
 
 
-def test_two_variables_with_a_default_and_no_secret() -> None:
-    """A pasted stack has no `.env`: every `${...}` carries its default after `:-`, and only the
-    host name and the port are variables. The image and the revision stay literal (the
-    release scripts and the start gate read them), and a `:?` would fail a paste."""
+def test_the_fill_in_variables_have_a_default_and_no_secret() -> None:
+    """A pasted stack has no `.env`: every `${...}` carries its default after `:-`. The image
+    and the revision stay literal (the release scripts and the start gate read them), and a
+    `:?` would fail a paste. The setup token's default is empty (0.9.7): never a built-in
+    code, empty is not set."""
     found = re.findall(r"\$\{([^}]*)\}", CODE)
     assert found == [
         "BRIEVIE_PORT:-8443",
         "BRIEVIE_HOSTNAME:-verander-mij.local",
         "BRIEVIE_PORT:-8443",
+        "BRIEVIE_SETUP_TOKEN:-",
+        "BRIEVIE_PUBLIC_HOSTNAME:-",
+        "BRIEVIE_PUBLIC_WEB:-false",
     ]
     assert ":?" not in CODE
     for line in CODE.splitlines():
         if line.lstrip().startswith(("image:", "BRIEVIE_COMPOSE_REVISION:")):
             assert "$" not in line, line
+        if line.strip() == 'BRIEVIE_SETUP_TOKEN: "${BRIEVIE_SETUP_TOKEN:-}"':
+            continue
         assert not re.search(r"(PASSWORD|SECRET|TOKEN|MASTER_KEY|_KEY)\s*:\s*\S", line), line
         assert not re.search(r"[A-Za-z0-9+/]{32,}", line), line
 
 
-OPTIONAL = (
+# The lines almost everyone changes (0.9.7), at the top of `environment:` and in the volumes;
+# SELFHOST's table "What you fill in" names exactly these.
+FILL_IN = (
+    "BRIEVIE_HOSTNAME",
+    "BRIEVIE_PORT",
+    "BRIEVIE_SETUP_TOKEN",
     "BRIEVIE_PUBLIC_HOSTNAME",
-    "BRIEVIE_TRUSTED_PROXIES",
     "BRIEVIE_PUBLIC_WEB",
+    "BRIEVIE_BACKUP_AUTO_INIT",
+    "BRIEVIE_BACKUP_DIR",
+)
+
+
+def test_the_fill_in_block() -> None:
+    environment = CODE.split("    environment:\n", 1)[1].split("    volumes:\n", 1)[0]
+    assert environment.splitlines() == [
+        '      BRIEVIE_HOSTNAME: "${BRIEVIE_HOSTNAME:-verander-mij.local}"',
+        '      BRIEVIE_HTTPS_PORT: "${BRIEVIE_PORT:-8443}"',
+        '      BRIEVIE_SETUP_TOKEN: "${BRIEVIE_SETUP_TOKEN:-}"',
+        '      BRIEVIE_PUBLIC_HOSTNAME: "${BRIEVIE_PUBLIC_HOSTNAME:-}"',
+        '      BRIEVIE_PUBLIC_WEB: "${BRIEVIE_PUBLIC_WEB:-false}"',
+        '      BRIEVIE_BACKUP_AUTO_INIT: "true"',
+        '      BRIEVIE_COMPOSE_REVISION: "3"',
+    ]
+    # Never with a public name in an example: Docker's gateway counts as home then.
+    assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in TEXT
+    # The back-up line is ready but off: a folder on the disk of the data is refused, and a
+    # mounted folder that is not prepared stops every update (DECISIONS 2026-12-18).
+    assert "      # - ${BRIEVIE_BACKUP_DIR:-/volume1/brievie-backup}:/backup\n" in TEXT
+    named = set(re.findall(r"\b(BRIEVIE_[A-Z_]+)", TEXT)) - {"BRIEVIE_HTTPS_PORT"}
+    assert named - {"BRIEVIE_COMPOSE_REVISION"} == set(FILL_IN)
+
+
+def test_selfhost_fill_in_table_is_the_file() -> None:
+    """Every fill-in line is a row of SELFHOST's table "What you fill in" with its default,
+    when to change it and what it does; no other row."""
+    table = SELFHOST.split("### What you fill in", 1)[1].split("\n### ", 1)[0]
+    rows = re.findall(r"^\| `(BRIEVIE_[A-Z_]+)` \| (.+?) \| (.+?) \| (.+?) \|$", table, re.M)
+    assert [row[0] for row in rows] == list(FILL_IN)
+    defaults = dict(re.findall(r"\$\{(BRIEVIE_[A-Z_]+):-([^}]*)\}", TEXT))
+    defaults["BRIEVIE_BACKUP_AUTO_INIT"] = "true"
+    for name, default, _what, _when in rows:
+        shown = defaults[name]
+        assert (f"`{shown}`" in default) if shown else ("empty" in default), (name, default)
+
+
+OPTIONAL = (
+    "BRIEVIE_TRUSTED_PROXIES",
     "BRIEVIE_VPN_HOSTNAME",
     "BRIEVIE_TRUST_DOCKER_GATEWAY",
     "BRIEVIE_MAX_UPLOAD_BYTES",
-    "BRIEVIE_BACKUP_AUTO_INIT",
     "BRIEVIE_BACKUP_HOUR",
     "BRIEVIE_BACKUP_REPOSITORY",
     "BRIEVIE_REQUIRE_SECOND_FACTOR",
@@ -175,10 +225,11 @@ READ_BY_ENTRY = ("BRIEVIE_BACKUP_AUTO_INIT", "BRIEVIE_SCAN_GID")
 
 
 def test_no_optional_setting_is_in_the_file_only_the_two_example_folders() -> None:
-    """0.9.5: the file holds what runs; the optional settings are SELFHOST's table."""
+    """0.9.5: the file holds what runs; the optional settings are SELFHOST's table (0.9.7:
+    but for the fill-in lines)."""
     for name in OPTIONAL:
-        assert name not in TEXT.replace('BRIEVIE_BACKUP_AUTO_INIT: "true".', ""), name
-    assert re.search(r"^      # - [^\s:]+:/backup$", TEXT, re.M)
+        assert name not in TEXT, name
+    assert re.search(r"^      # - \S+:/backup$", TEXT, re.M)
     assert re.search(r"^      # - [^\s:]+:/scan$", TEXT, re.M)
     assert ":/backup" not in CODE
     assert ":/scan" not in CODE
@@ -193,6 +244,12 @@ def test_selfhost_lists_every_optional_setting_with_its_default_and_each_reaches
     table = SELFHOST.split("### Optional settings", 1)[1].split("\n### ", 1)[0]
     rows = re.findall(r"^\| `(BRIEVIE_[A-Z_]+)` \|", table, re.M)
     assert set(OPTIONAL) <= set(rows), set(OPTIONAL) - set(rows)
+    fill_in = SELFHOST.split("### What you fill in", 1)[1].split("\n### ", 1)[0]
+    rows += [
+        name
+        for name in re.findall(r"^\| `(BRIEVIE_[A-Z_]+)` \|", fill_in, re.M)
+        if name not in ("BRIEVIE_HOSTNAME", "BRIEVIE_PORT", "BRIEVIE_BACKUP_DIR")
+    ]
     env_lists = ROOT / "deploy" / "brievie" / "env"
     passed = {
         line.strip()
@@ -208,14 +265,15 @@ def test_selfhost_lists_every_optional_setting_with_its_default_and_each_reaches
             assert name in passed, name
     # Each is in the table of every variable (SELFHOST section 25) too.
     every = SELFHOST.split("### Every variable of `deploy/.env.example`", 1)[1]
-    for name in OPTIONAL:
+    for name in (*OPTIONAL, "BRIEVIE_SETUP_TOKEN", "BRIEVIE_PUBLIC_HOSTNAME", "BRIEVIE_PUBLIC_WEB"):
         assert f"`{name}`" in every, name
 
 
 def test_the_few_comments_say_the_name_and_the_back_up_folder() -> None:
     comments = [line.strip() for line in LINES if line.lstrip().startswith("#")]
     assert any("fixed IP address" in line for line in comments)
-    assert any("10001" in line and "BRIEVIE_BACKUP_AUTO_INIT" in line for line in comments)
+    assert any("Back-ups on another disk" in line for line in comments)
+    assert any(line.startswith("# Empty = not set") for line in comments)
     assert any("docs/SELFHOST.md, section 24" in line for line in comments)
 
 

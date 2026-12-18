@@ -1,6 +1,8 @@
 """The block of a ready start (0.9.3): where Brievie is, the code, how letters are read here
 and the back-up folder; never a secret, never the code line's own word."""
 
+import string
+
 import pytest
 from django.utils import translation
 
@@ -165,7 +167,15 @@ def test_no_code_lines_once_brievie_is_set_up() -> None:
 
 
 def test_an_own_code_is_not_in_the_log_so_the_block_says_to_use_it() -> None:
-    text = _text({**NO_OWN_CODE, "BRIEVIE_SETUP_TOKEN": "x" * 20})
+    own = string.ascii_lowercase[:20]
+    text = _text({**NO_OWN_CODE, "BRIEVIE_SETUP_TOKEN": own})
     assert "Gebruik je eigen code uit BRIEVIE_SETUP_TOKEN." in text
     assert "staat in dit log" not in text
-    assert "x" * 20 not in text
+    assert own not in text
+
+
+def test_an_example_code_is_not_used_so_the_code_is_in_the_log() -> None:
+    """0.9.7: `brievie.settings` reads an example value as empty and prints a code."""
+    text = _text({**NO_OWN_CODE, "BRIEVIE_SETUP_TOKEN": "x" * 20})
+    assert "De installatiecode staat in dit log." in text
+    assert "openssl rand -hex 12" in text

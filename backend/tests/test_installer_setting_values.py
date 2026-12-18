@@ -86,7 +86,43 @@ def test_the_sentence_names_the_rule_and_never_the_value(language: str) -> None:
 
 def test_every_row_of_the_table_is_judged_or_has_a_check_of_its_own() -> None:
     table = SELFHOST.split("\n### Optional settings\n", 1)[1].split("\n### ", 1)[0]
+    # 0.9.7: the settings in the file are the table "What you fill in"; judged the same way.
+    table += SELFHOST.split("\n### What you fill in\n", 1)[1].split("\n### ", 1)[0]
     rows = set(re.findall(r"^\| `(BRIEVIE_[A-Z_]+)` \|", table, re.M))
+    rows -= {"BRIEVIE_HOSTNAME", "BRIEVIE_BACKUP_DIR"}  # a name check; the folder is a mount
     judged = {rule.shown for rule in setting_values.RULES}
     assert rows - OWN_CHECK <= judged
     assert rows >= OWN_CHECK
+
+
+@pytest.mark.parametrize(
+    "value",
+    [
+        "verander-mij-0123456789",
+        "Change-Me-Please-0123",
+        "changeme0123456789",
+        "voorbeeld-installatiecode",
+        "example-setup-code-1234",
+        "your-own-code-goes-here",
+        "aaaaaaaaaaaaaaaaaaaa",
+        "1212121212121212",
+    ],
+)
+def test_a_known_example_setup_token_is_not_used(value: str) -> None:
+    assert setting_values.example_setup_token(value)
+
+
+def test_an_own_setup_token_is_used_and_empty_is_not_set() -> None:
+    import secrets
+
+    assert not setting_values.example_setup_token(secrets.token_hex(12))
+    assert not setting_values.example_setup_token("one-stack-planted-setup-token-0123")
+    assert not setting_values.example_setup_token("")
+    # Empty lines of the compose file are not set: nothing refuses the start.
+    empty = {
+        "BRIEVIE_SETUP_TOKEN": "",
+        "BRIEVIE_PUBLIC_HOSTNAME": "",
+        "BRIEVIE_PUBLIC_WEB": "false",
+    }
+    assert setting_values.wrong(empty) == []
+    assert setting_values.wrong({"BRIEVIE_SETUP_TOKEN": "   "}) == []

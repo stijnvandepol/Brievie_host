@@ -84,6 +84,10 @@ msgid "Het wachtwoord van deze serverbeheerder werkt niet meer. Kies een nieuw w
 msgstr "This server admin's password no longer works. Choose a new password with the command reset_password --email %(email)s."
 
 #: apps/accounts/management/commands/prepare_setup_token.py
+msgid "BRIEVIE_SETUP_TOKEN is een voorbeeldcode en wordt niet gebruikt; de code hieronder werkt wel. Kies een eigen code van 16 tekens of meer (typ openssl rand -hex 12) of laat de regel leeg."
+msgstr "BRIEVIE_SETUP_TOKEN is an example code and is not used; the code below does work. Choose your own code of 16 characters or more (type openssl rand -hex 12) or leave the line empty."
+
+#: apps/accounts/management/commands/prepare_setup_token.py
 msgid "Gebruik deze code één keer om Brievie in te stellen. Elke start maakt een nieuwe code zolang Brievie niet is ingesteld; alleen de nieuwste werkt. Kwijt? Start Brievie opnieuw, of typ docker compose exec brievie brievie-manage prepare_setup_token --new."
 msgstr "Use this code once to set up Brievie. Every start makes a new code while Brievie is not set up; only the newest one works. Lost it? Start Brievie again, or type docker compose exec brievie brievie-manage prepare_setup_token --new."
 
@@ -2457,8 +2461,8 @@ msgid "Nog niet ingesteld? De installatiecode staat in dit log. Synology Contain
 msgstr "Not set up yet? The setup code is in this log. Synology Container Manager: Container, brievie, Log. Plain Docker: docker compose logs brievie."
 
 #: apps/installer/banner.py
-msgid "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw. Kwijt? Typ docker compose exec brievie brievie-manage prepare_setup_token --new."
-msgstr "Rather your own code? Set BRIEVIE_SETUP_TOKEN (16 characters or more) in the compose file and start again. Lost it? Type docker compose exec brievie brievie-manage prepare_setup_token --new."
+msgid "Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer, maak er een met openssl rand -hex 12) in het compose-bestand en start opnieuw. Na de installatie doet de code niets meer. Kwijt? Typ docker compose exec brievie brievie-manage prepare_setup_token --new."
+msgstr "Rather your own code? Set BRIEVIE_SETUP_TOKEN (16 characters or more, make one with openssl rand -hex 12) in the compose file and start again. After the setup the code does nothing any more. Lost it? Type docker compose exec brievie brievie-manage prepare_setup_token --new."
 
 #: apps/installer/banner.py
 #, python-format

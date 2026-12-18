@@ -939,6 +939,18 @@ jobs:
       # where it is printed once (only the count is shown).
       - name: The installation code is printed once
         run: test "$($COMPOSE logs brievie | grep -c 'Setup code:')" = 1
+      # 0.9.7: the file holds the fill-in lines empty; empty is not set (no own code, no public
+      # name, no warning), and the container gets them as empty values.
+      - name: The empty fill-in lines are not set
+        run: |
+          set -euo pipefail
+          container=$($COMPOSE ps -q brievie)
+          env=$(docker inspect --format '{{range .Config.Env}}{{println .}}{{end}}' "$container")
+          grep -qx 'BRIEVIE_PUBLIC_HOSTNAME=' <<<"$env"
+          grep -qx 'BRIEVIE_BACKUP_AUTO_INIT=true' <<<"$env"
+          logs=$($COMPOSE logs --no-color brievie 2>&1 | grep -Ev 'Setup code:|Installatiecode')
+          if grep -E 'brievie\.W005|From outside \(the app only\)|example code' <<<"$logs"; then exit 1; fi
+          grep -qF 'The setup code is in this log.' <<<"$logs"
       - name: The old Compose gives the stop its 100 seconds
         run: |
           set -euo pipefail
