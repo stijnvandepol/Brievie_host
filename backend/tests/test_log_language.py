@@ -28,8 +28,9 @@ def test_a_command_is_marked_and_a_worker_is_not() -> None:
     environ: dict[str, str] = {}
     log_language.mark_command(["manage.py", "prepare_server", "--phase", "check"], environ)
     assert environ[log_language.MARK] == "en"
-    log_language.mark_command(["manage.py", "procrastinate", "worker"], environ)
-    assert log_language.MARK not in environ
+    for command in ("procrastinate", "export_openapi", "update_messages"):
+        log_language.mark_command(["manage.py", command], environ)
+        assert log_language.MARK not in environ
     log_language.mark_command(["manage.py"], environ)
     assert log_language.MARK not in environ
 

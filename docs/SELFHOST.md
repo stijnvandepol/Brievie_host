@@ -175,7 +175,8 @@ than a day in the future (the server's clock was wrong when it was made), nothin
 removed and the status says so. A clock that runs behind is not noticed. On
 a destination that only accepts new data nothing is removed by Brievie (section 10).
 
-If a back-up stops with "De plek voor de back-up is niet klaar", check first that the
+If a back-up stops with "The back-up folder /backup is not ready" (in the web interface
+"De back-upmap /backup is niet klaar"), check first that the
 disk is plugged in and mounted; only a destination that was never set up needs
 `backup_init`.
 
@@ -221,8 +222,8 @@ certificate authority.
 **If a restore stops halfway** (a power cut), the data may be half replaced. Do not start
 Brievie: run the same restore again, with the same back-up (give its run id). This case is
 not proven (section 12). A restore that stopped after the database was loaded leaves a mark
-on it, and Brievie refuses to start until the restore has run again to the end ("Het
-herstel van een back-up is niet afgemaakt"): until then the access to post it brought back
+on it, and Brievie refuses to start until the restore has run again to the end ("A
+restore of a back-up did not finish"): until then the access to post it brought back
 is not paused yet.
 
 ## 8. After a restore

@@ -28,8 +28,9 @@ from collections.abc import Iterator, Sequence
 LOG_LANGUAGE = "en"
 # Set by manage.py for a command that runs in the log's language; read by apps.common.
 MARK = "BRIEVIE_COMMAND_LANGUAGE"
-# Commands whose work is for people (the workers' jobs): the server's language.
-NOT_MARKED = frozenset({"procrastinate"})
+# Commands whose work is for people (the workers' jobs) or a file of the repository (the API
+# schema, the catalogue): the server's language.
+NOT_MARKED = frozenset({"procrastinate", "export_openapi", "update_messages"})
 
 
 def mark_command(argv: Sequence[str], environ: "os._Environ[str] | dict[str, str]") -> None:
