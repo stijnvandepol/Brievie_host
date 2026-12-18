@@ -141,7 +141,8 @@ For a folder it also leaves a marker file there, and every later back-up refuses
 without it. That is on purpose: a disk that is not plugged in would otherwise leave an empty
 folder on the system disk, and the "back-up" would sit next to the data it should protect.
 
-- "De back-up staat op dezelfde schijf als de gegevens" (the same-disk refusal): the
+- "The backup is on the same disk as the data" (the same-disk refusal; the web interface
+  says "De back-up staat op dezelfde schijf als de gegevens"): the
   folder is on the same disk as the documents. Choose another disk. Only if you know what you
   are doing, for a test for example: `brievie-manage backup_init --allow-same-disk`. The check
   is best effort; it can miss some setups, such as Docker Desktop.
@@ -174,7 +175,8 @@ than a day in the future (the server's clock was wrong when it was made), nothin
 removed and the status says so. A clock that runs behind is not noticed. On
 a destination that only accepts new data nothing is removed by Brievie (section 10).
 
-If a back-up stops with "De plek voor de back-up is niet klaar", check first that the
+If a back-up stops with "The back-up folder /backup is not ready" (in the web interface
+"De back-upmap /backup is niet klaar"), check first that the
 disk is plugged in and mounted; only a destination that was never set up needs
 `backup_init`.
 
@@ -220,8 +222,8 @@ certificate authority.
 **If a restore stops halfway** (a power cut), the data may be half replaced. Do not start
 Brievie: run the same restore again, with the same back-up (give its run id). This case is
 not proven (section 12). A restore that stopped after the database was loaded leaves a mark
-on it, and Brievie refuses to start until the restore has run again to the end ("Het
-herstel van een back-up is niet afgemaakt"): until then the access to post it brought back
+on it, and Brievie refuses to start until the restore has run again to the end ("A
+restore of a back-up did not finish"): until then the access to post it brought back
 is not paused yet.
 
 ## 8. After a restore
@@ -752,6 +754,16 @@ at night once older than `BRIEVIE_AUDIT_RETENTION_DAYS` (default 365, at least 9
 number stops Brievie from starting). A back-up holds the log like the rest of the database.
 The CSV file has the newest 10,000 rows at most and says so when it is cut short.
 
+**The container log is English (0.9.7).** What Brievie writes to the container log
+(`docker compose logs brievie`, the log in your Docker tool) is English, whatever language you
+use Brievie in: the start block, refusals (`refused:*`) and their sentence, the health check,
+the back-up and parser lines, the setup code (`Setup code: ...`) and the output of
+`brievie-manage` and `docker compose run --rm brievie ...` commands, `reset_password` and
+`prepare_setup_token` included. One language is easier to search for and to ask about. The web
+interface, the app, e-mail and the recovery sheet stay in your language. Older versions wrote
+these lines in Dutch; a quote from before 0.9.7 (such as `Installatiecode: ...`) is the same
+line in English now. The log (Logboek) above is a page in Brievie, not this log.
+
 **The export (Mijn post exporteren).** A member can download a ZIP with their own post:
 a photo of every page, a data file and a short readme. It is made on request, kept for 24
 hours, one per member and workspace. It is sealed on the server and not in the back-up;
@@ -868,7 +880,7 @@ not in it, which is why the update freezes the database before it backs up. The 
 update from 0.6.0 has a longer way back (section 24a, "The way back").
 
 **A first start that was stopped while it migrated** leaves data without a recorded version. The
-next start refuses: "Er zijn gegevens, maar niet vastgelegd welke versie erbij hoort." As that
+next start refuses: "There is data, but it is not recorded which version it belongs to." As that
 sentence says: when the version in the image line is the one that ran, add
 `BRIEVIE_ADOPT_VERSION: "<that version>"` under `environment:` and start again. As with every
 adoption, Brievie makes the back-up `pre-adopt-<version>` before it changes anything. The line
@@ -1208,8 +1220,10 @@ Portainer: **Niet getest**.
 3. Open `https://<your name>:8443`. The certificate warning is expected (README, "The private
    certificate"). The installation code is in the log: `docker compose logs brievie` (in your
    Docker tool: the log of the container `brievie`; in Synology Container Manager **Container**,
-   `brievie`, **Log**, **Niet getest**), the line `Installatiecode: ...`. The setup page and the
-   start block in the log say the same. Until
+   `brievie`, **Log**, **Niet getest**), the line `Setup code: ...` (`docker compose logs brievie
+   | grep 'Setup code'`). The setup page and the start block in the log say the same; the start
+   block says where the code is only while nobody has set Brievie up and no own
+   `BRIEVIE_SETUP_TOKEN` is set. Until
    someone has set Brievie up, **every start makes a new code** and only the newest one works,
    so a recreated container (`docker compose up -d --force-recreate`, or a new project in your
    Docker tool) shows one again. Or set your own `BRIEVIE_SETUP_TOKEN` (16 characters or more)
@@ -1502,8 +1516,8 @@ line.
   ```
 
   Then put the 0.6.0 file back (with its version). If no migration ran, start it
-  (`docker compose up -d --remove-orphans`). If the move failed halfway (the log says "Het
-  bijwerken is halverwege mislukt" and prints the way back with your version), restore the
+  (`docker compose up -d --remove-orphans`). If the move failed halfway (the log says "The
+  update failed halfway." and prints the way back with your version), restore the
   back-up of the move with the 0.6.0 file, one by one. For data of 0.6.x the 0.7.0 image always
   prints both ways in one text, nine lines in all: the first two (stop, release) and these
   three are the way of a two-container file (this one); then, labelled, the line

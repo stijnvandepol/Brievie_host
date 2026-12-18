@@ -32,8 +32,11 @@ def test_how_letters_are_read() -> None:
     assert banner.reading(filter_works=False, parser_container=True) == "parser"
 
 
+NO_OWN_CODE = {k: v for k, v in ENVIRON.items() if k != "BRIEVIE_SETUP_TOKEN"}
+
+
 def test_the_block_says_the_address_and_how_to_get_a_code() -> None:
-    text = _text()
+    text = _text(NO_OWN_CODE)
     assert "Webadres: https://nas.local:8443" in text.splitlines()
     assert "prepare_setup_token --new" in text
     # Where the code is, per device, and how to choose one (0.9.5).
@@ -51,7 +54,7 @@ def test_the_block_never_holds_a_secret_nor_the_code_lines_word() -> None:
     with translation.override("en"):
         english = "\n".join(banner.lines(ENVIRON, version="0.9.3", how="container", folder=READY))
     assert "Installatiecode" not in english
-    assert "Installation code" not in english
+    assert "Setup code" not in english
 
 
 def test_port_443_is_left_out_and_the_public_name_is_for_the_app() -> None:
@@ -143,3 +146,26 @@ def test_a_failing_filter_test_is_said_and_counts_as_not_working(
     monkeypatch.setattr(nosocket, "available", broken)
     assert entry.filter_works() is False
     assert "the filter test failed (OSError)" in capsys.readouterr().err
+
+
+@pytest.mark.parametrize("set_up", [False, None])
+def test_the_code_lines_while_nobody_has_set_brievie_up(set_up: bool | None) -> None:
+    """0.9.7: the code is named while it is needed, or when that is not known."""
+    text = _text(NO_OWN_CODE, set_up=set_up)
+    assert "De installatiecode staat in dit log." in text
+    assert "prepare_setup_token --new" in text
+
+
+def test_no_code_lines_once_brievie_is_set_up() -> None:
+    for environ in (ENVIRON, NO_OWN_CODE):
+        text = _text(environ, set_up=True)
+        assert "installatiecode" not in text.lower()
+        assert "BRIEVIE_SETUP_TOKEN" not in text
+        assert "Webadres: https://nas.local:8443" in text.splitlines()
+
+
+def test_an_own_code_is_not_in_the_log_so_the_block_says_to_use_it() -> None:
+    text = _text({**NO_OWN_CODE, "BRIEVIE_SETUP_TOKEN": "x" * 20})
+    assert "Gebruik je eigen code uit BRIEVIE_SETUP_TOKEN." in text
+    assert "staat in dit log" not in text
+    assert "x" * 20 not in text

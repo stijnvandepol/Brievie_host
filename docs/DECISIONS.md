@@ -204,7 +204,7 @@ command). Dropped: Ninja's `export_openapi_schema` (no `--check`).
   environment, or a code that `manage.py prepare_setup_token` generates when the api
   container starts (no user, no env value, no code yet): `secrets.token_urlsafe(16)`,
   stored only as SHA-256 in the one-row table `accounts_setuptoken`, printed once to
-  stdout as `Installatiecode: …`. **That line is the one allowed exception to "no
+  stdout as `Setup code: …` (`Installatiecode: …` before 0.9.7). **That line is the one allowed exception to "no
   secrets in logs"**: the owner needs it once, it is useless after setup. Generation
   takes the same advisory lock as setup, so concurrent starts create one code and
   print it once; a later start prints nothing (`--new` replaces a lost code).
@@ -6625,3 +6625,35 @@ not need.
   `docker exec -i`), now without Python's `GetPassWarning` traceback-like line; getpass's own
   "Warning: Password input may be echoed." stays (a pipe echoes nothing; under a terminal it
   does not appear, measured with a pty).
+
+## 2026-12-18: the container log is English (0.9.7)
+
+- **What goes to the container log is English, whatever language Brievie speaks to people.** The
+  start block, the refusal sentences, the health check, the setup code line (`Setup code: …`),
+  the back-up and parser lines and the output of every management command (`brievie-manage`,
+  `docker compose run --rm brievie …`, `reset_password` and `prepare_setup_token` included). The
+  log is read by whoever runs the server, often with a search engine or an AI and often in a
+  forum thread: one language, the one those tools and threads use. The web interface, the app,
+  e-mail, the recovery sheet and the API's `message` stay Dutch first, through gettext.
+- **How:** the texts stay `gettext` with a Dutch msgid (one catalogue, one source, the English
+  already in `backend/locale/en`), and the log's processes run in English
+  (`apps.common.log_language`): `entry` and the other steps before Django set `LANGUAGE_CODE`
+  to `en` in their bootstrap settings; `manage.py` marks a command (not `procrastinate`) and
+  `apps.common` activates English once Django is ready; the system checks use `log_gettext`
+  (English in every process, gunicorn too). Considered: English literals in the code (two
+  sources for one sentence, the status page and the log would drift) and switching
+  `LANGUAGE_CODE` to `en` (every e-mail, notice and preset label would change language).
+  Choice for the commands the owner types on the NAS (the order allowed either): English too,
+  through gettext, so their output equals the log's and a quote can be searched once.
+- **What a command makes for people stays in the server's language** (`server_language`,
+  `stored`): a back-up run's reason (shown on the status page), the preset labels and rules and
+  the invitation's maker of `create_workspace`, the recovery sheet. The workers
+  (`procrastinate worker`) are not marked: their jobs write mail and notices.
+- **Lost:** a Dutch reader of the log reads English (B1-level sentences, the same words as the
+  web interface's English). Every grep on the old Dutch lines breaks: CI's, the docs', and a
+  user's own (`grep Installatiecode` is now `grep 'Setup code'`). A test fails when a line in
+  `deploy/` holds Dutch words (the API's own message in Caddy's fallback excepted).
+- **The start block names the setup code only while it is needed:** the check phase writes
+  `accounts=0|1` to the facts file (`admin_flags`; an older facts file without it still reads),
+  and the block leaves the two code lines out once an account exists. With an own
+  `BRIEVIE_SETUP_TOKEN` no code is in the log, so the block says to use that one.

@@ -14,11 +14,11 @@ from django.conf import settings
 from django.core.checks import CheckMessage, Error, Warning, register
 from django.db import DatabaseError
 from django.http.request import validate_host
-from django.utils.translation import gettext as _
 
 from apps.access import gateways as gateway_lists
 from apps.access.addresses import name_problems
 from apps.common.layout import supervised
+from apps.common.log_language import log_gettext as _  # the hints are read in the log
 
 # Every secret in deploy/.env.example contains this: a server that still uses one is
 # open to anyone who has read this repository.

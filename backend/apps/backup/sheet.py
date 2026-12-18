@@ -61,7 +61,8 @@ def _restore_steps(*, separate_password: bool) -> list[str]:
             "Zorg dan dat je het adres van die back-up bij de hand hebt."
         ),
         ask,
-        _("Wacht tot je „Herstel gelukt.” ziet. Open Brievie daarna zoals je gewend bent."),
+        # The restore answers in the log's language, English (0.9.7): the step quotes that line.
+        _("Wacht tot je „Restore succeeded.” ziet. Open Brievie daarna zoals je gewend bent."),
     ]
 
 

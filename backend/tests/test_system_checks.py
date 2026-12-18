@@ -198,19 +198,15 @@ def test_w005_says_it_is_optional_for_a_tunnel_and_never_dockers_address(
     section 25, "Your own Cloudflare Tunnel"), and the address to avoid is Docker's own."""
     _external(settings, proxies=[], public_web=False)
     settings.BRIEVIE_PUBLIC_HOSTNAME = "brievie.example.nl"
-    # The checks translate when they run (eager gettext), so each language runs the check.
-    with translation.override("nl"):
-        (found,) = check_external_access(None)
-    hint = str(found.hint)
-    assert "optioneel" in hint
-    assert "dezelfde machine" in hint
-    assert "Docker" in hint
-    assert "nooit" in hint
-    with translation.override("en"):
-        (found,) = check_external_access(None)
-    english = str(found.hint)
-    assert "optional" in english
-    assert "never" in english.lower()
+    # The checks are read in the log: English, whatever language is active (0.9.7).
+    for language in ("nl", "en"):
+        with translation.override(language):
+            (found,) = check_external_access(None)
+        english = str(found.hint)
+        assert "optional" in english
+        assert "never" in english.lower()
+        assert "Docker" in english
+        assert "optioneel" not in english
 
 
 # --- BRIEVIE_TRUSTED_PROXIES (security review of PR #53, point 4) ------------------------
@@ -273,7 +269,7 @@ def test_a_required_second_factor_without_an_admin_who_has_one_warns(settings: S
 
     assert isinstance(message, Warning)
     assert message.id == "brievie.W004"
-    assert message.msg == "Nog geen serverbeheerder heeft tweestapsverificatie aan."
+    assert message.msg == "No server admin has two-step verification on yet."
 
 
 def test_an_unconfirmed_factor_does_not_count(settings: Settings) -> None:

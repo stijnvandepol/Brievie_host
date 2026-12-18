@@ -1501,8 +1501,9 @@ NO_FILTER_LINE = (
 
 
 def banner_step(environ: Mapping[str, str], *, works: Callable[[], bool] = filter_works) -> None:
-    """The block of a ready start (`apps.installer.banner`), on stdout; where letters cannot
-    be read, also the English line on stderr (the block is in the server's language)."""
+    """The block of a ready start (`apps.installer.banner`, English like the whole log), on
+    stdout; where letters cannot be read, also the technical line on stderr. The code lines
+    follow whether anyone has set Brievie up (the check phase's facts, `admin_flags`)."""
     from apps.common.mountpoint import is_mount_point
     from apps.installer import backup_folder, banner, init_secrets
     from apps.parser import EXTERNAL
@@ -1510,7 +1511,14 @@ def banner_step(environ: Mapping[str, str], *, works: Callable[[], bool] = filte
     init_secrets._bootstrap_translation()
     external = is_mount_point(EXTERNAL)
     how = banner.reading(filter_works=external or works(), parser_container=external)
-    block = banner.lines(environ, version=image_version(), how=how, folder=backup_folder.look())
+    accounts = admin_flags.read_facts().accounts
+    block = banner.lines(
+        environ,
+        version=image_version(),
+        how=how,
+        folder=backup_folder.look(),
+        set_up=None if accounts < 0 else accounts == 1,
+    )
     print("\n".join(block), flush=True)  # the supervisor is exec'd next
     if how == "no_filter":
         print(NO_FILTER_LINE, file=sys.stderr, flush=True)

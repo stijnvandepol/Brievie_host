@@ -75,6 +75,11 @@ def extract(root: Path, folders: Sequence[str] = ("apps", "brievie")) -> list[Me
     return list(found.values())
 
 
+# `apps.common.log_language.log_gettext` is gettext in the log's language: its texts are
+# in the catalogue like any other.
+_LOG_MODULE = "apps.common.log_language"
+
+
 def _from_python(source: str) -> list[tuple[str, str]]:
     tree = ast.parse(source)
     names: dict[str, str] = {}
@@ -82,6 +87,10 @@ def _from_python(source: str) -> list[tuple[str, str]]:
         if isinstance(node, ast.ImportFrom) and node.module == "django.utils.translation":
             for alias in node.names:
                 names[alias.asname or alias.name] = alias.name
+        elif isinstance(node, ast.ImportFrom) and node.module == _LOG_MODULE:
+            for alias in node.names:
+                if alias.name == "log_gettext":
+                    names[alias.asname or alias.name] = "gettext"
     calls: list[tuple[int, int, str, str]] = []
     for node in ast.walk(tree):
         if not (isinstance(node, ast.Call) and isinstance(node.func, ast.Name)):
@@ -116,9 +125,10 @@ def non_literal_calls(root: Path, folders: Sequence[str] = ("apps", "brievie")) 
             names = {
                 alias.asname or alias.name
                 for node in ast.walk(tree)
-                if isinstance(node, ast.ImportFrom) and node.module == "django.utils.translation"
+                if isinstance(node, ast.ImportFrom)
+                and (node.module == "django.utils.translation" or node.module == _LOG_MODULE)
                 for alias in node.names
-                if alias.name in _SINGULAR | _PLURAL
+                if alias.name in _SINGULAR | _PLURAL | {"log_gettext"}
             }
             for node in ast.walk(tree):
                 if (

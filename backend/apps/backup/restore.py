@@ -46,6 +46,7 @@ from apps.backup.queue import settle_restored_queue
 from apps.backup.services import INSTALLATION_ID_NAME, location_secrets
 from apps.common import crypto
 from apps.common.layout import supervised
+from apps.common.log_language import stored
 from apps.installer import freeze, ownership
 from apps.workspaces import visibility_sql
 from apps.workspaces.context import RAW_CONTEXT_SQL, raw_system_context_params
@@ -660,7 +661,7 @@ def close_interrupted_runs(conninfo: str) -> int:
                 " SET status = 'interrupted', reason_code = 'interrupted_by_restore',"
                 " reason = %s, finished_at = %s, updated_at = %s"
                 " WHERE status IN ('queued', 'running')",
-                [str(REASONS["interrupted_by_restore"]), timezone.now(), timezone.now()],
+                [stored(REASONS["interrupted_by_restore"]), timezone.now(), timezone.now()],
             )
             closed = cursor.rowcount
             settled = settle_restored_queue(conn)

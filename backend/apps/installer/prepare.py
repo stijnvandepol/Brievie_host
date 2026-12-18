@@ -13,6 +13,7 @@ each other only the state file's word (`apps.installer.state`).
 """
 
 import contextlib
+import dataclasses
 import re
 import time
 from collections.abc import Callable, Iterable
@@ -713,6 +714,22 @@ def report_server_settings(connect: Connect, say: Callable[[str], None]) -> admi
     return admin_flags.ServerFacts(version_num=version_num, collations=collations)
 
 
+def _accounts(connect: Connect, database: str) -> int:
+    """Whether anyone has set Brievie up (an account exists): 1, 0, or -1 when not known
+    (for the start block, `admin_flags`). Never stops the check."""
+    try:
+        with connect(database) as conn:
+            present = conn.execute(
+                "SELECT to_regclass('public.accounts_user') IS NOT NULL"
+            ).fetchone()
+            if not present or not present[0]:
+                return 0
+            row = conn.execute("SELECT EXISTS (SELECT 1 FROM accounts_user)").fetchone()
+    except psycopg.Error:
+        return -1
+    return 1 if row and row[0] else 0
+
+
 def _check_phase(deps: Deps, state: StateFile) -> int:
     """As `init`: the gate; for an update or an adoption the freeze. Writes the outcome."""
     _wait_for_database(deps)
@@ -721,7 +738,10 @@ def _check_phase(deps: Deps, state: StateFile) -> int:
         state.write(judged)
         return 1
     if deps.layout == ONE:
-        facts = report_server_settings(deps.connect, deps.say)
+        facts = dataclasses.replace(
+            report_server_settings(deps.connect, deps.say),
+            accounts=_accounts(deps.connect, deps.names.database),
+        )
         if deps.facts_path is not None:
             # For `entry`, which makes flags of it (the status page); never stops the check.
             with contextlib.suppress(OSError):

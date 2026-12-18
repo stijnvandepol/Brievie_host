@@ -16,6 +16,7 @@ from apps.accounts.models import User, normalise_email
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common.links import home_urls
+from apps.common.log_language import server_language
 from apps.workspaces.invitations import INVITATION_PATH, invite_first_admin
 from apps.workspaces.models import Workspace
 from apps.workspaces.services import create_workspace, create_workspace_without_admin
@@ -56,7 +57,9 @@ class Command(BaseCommand):
         if not address:
             raise CommandError(_("Dit e-mailadres klopt niet."), returncode=2)
         admin = User.objects.filter(email=address, is_active=True).first()
-        with transaction.atomic():
+        # The preset labels and rules are named for people: the server's language, not the
+        # log's (apps.common.log_language).
+        with transaction.atomic(), server_language():
             if admin is not None:
                 workspace = create_workspace(name=name, kind=kind, admin=admin)
                 token = ""

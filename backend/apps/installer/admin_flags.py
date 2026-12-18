@@ -26,7 +26,8 @@ POSTGRES_VERSION = "postgres-version"
 FACTS_PATH = Path("/run/brievie/facts")
 
 _VERSION = re.compile(r"[0-9]{1,3}\.[0-9]{1,5}")
-_FACTS = re.compile(r"postgres=([0-9]{5,7})\ncollation=([0-9]{1,4})\n")
+# `accounts` since 0.9.7 (whether anyone has set Brievie up, for the start block).
+_FACTS = re.compile(r"postgres=([0-9]{5,7})\ncollation=([0-9]{1,4})\n(?:accounts=([01])\n)?")
 _MAX_READ = 128
 
 
@@ -37,6 +38,8 @@ class ServerFacts:
 
     version_num: int = 0
     collations: int = 0
+    # Whether an account exists: 1 yes, 0 no, -1 not known (an older check, a failed query).
+    accounts: int = -1
 
     @property
     def version(self) -> str:
@@ -69,7 +72,10 @@ def write_facts(path: Path, facts: ServerFacts) -> None:
         raise OSError("the facts file is not there")
     try:
         os.ftruncate(descriptor, 0)
-        data = f"postgres={facts.version_num}\ncollation={facts.collations}\n".encode("ascii")
+        text = f"postgres={facts.version_num}\ncollation={facts.collations}\n"
+        if facts.accounts in (0, 1):
+            text += f"accounts={facts.accounts}\n"
+        data = text.encode("ascii")
         os.write(descriptor, data)
     finally:
         os.close(descriptor)
@@ -95,7 +101,8 @@ def read_facts(path: Path = FACTS_PATH) -> ServerFacts:
         return ServerFacts()
     if match is None:
         return ServerFacts()
-    return ServerFacts(version_num=int(match[1]), collations=int(match[2]))
+    accounts = int(match[3]) if match[3] is not None else -1
+    return ServerFacts(version_num=int(match[1]), collations=int(match[2]), accounts=accounts)
 
 
 def publish_facts(facts: ServerFacts, flags: Path = FLAGS) -> None:

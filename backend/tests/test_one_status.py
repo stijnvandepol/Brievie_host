@@ -291,6 +291,21 @@ def test_the_check_phase_facts_reach_the_status_page_as_flags(tmp_path: Path, fl
     assert "collation_differs" not in codes()
 
 
+def test_the_facts_say_whether_anyone_has_set_brievie_up(tmp_path: Path) -> None:
+    """0.9.7, for the start block; a facts file of an older check (no `accounts`) still reads."""
+    path = tmp_path / "facts"
+    path.write_text("")
+    for accounts in (0, 1):
+        facts = admin_flags.ServerFacts(version_num=180004, collations=0, accounts=accounts)
+        admin_flags.write_facts(path, facts)
+        assert admin_flags.read_facts(path) == facts
+    admin_flags.write_facts(path, admin_flags.ServerFacts(version_num=180004))
+    assert "accounts" not in path.read_text()
+    assert admin_flags.read_facts(path).accounts == -1
+    path.write_text("postgres=180004\ncollation=0\n")
+    assert admin_flags.read_facts(path) == admin_flags.ServerFacts(version_num=180004)
+
+
 def test_facts_that_are_not_facts_are_nothing(tmp_path: Path, flags: Path) -> None:
     path = tmp_path / "facts"
     for text in ("", "postgres=18.4.1\n", "postgres=abc\ncollation=x\n", "x" * 5000):
