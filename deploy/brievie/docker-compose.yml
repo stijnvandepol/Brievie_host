@@ -17,7 +17,7 @@ x-hardening: &hardening
 
 services:
   brievie:
-    image: ghcr.io/stijnvandepol/brievie:0.9.6
+    image: ghcr.io/stijnvandepol/brievie:0.9.7
     ports:
       - "${BRIEVIE_PORT:-8443}:8443"
     environment:

@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.7] - 2026-12-18
+
+Het log is Engels en het compose-bestand heeft een invulblok. Werk alleen de regel `image:` bij;
+je eigen compose-bestand blijft werken.
+
 ### Gewijzigd
 
 - **Het log van de container is Engels.** Alles wat Brievie in het log zet, is nu Engels, in
@@ -32,6 +37,13 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   voorbeeld zoals `verander-mij...` of `changeme`, dan gebruikt Brievie die niet. Het log zegt
   dat en toont een code. Een eigen code maak je met `openssl rand -hex 12`. Na de installatie
   doet de code niets meer.
+
+### Voor je bijwerkt
+
+- **Zoek je in het log naar Nederlandse tekst, pas dat aan.** Het log van de container is nu
+  Engels, dus een eigen zoekopdracht of melding op bijvoorbeeld `Installatiecode` vindt niets
+  meer. Gebruik `Setup code`. De gezondheidscheck en zijn codes (zoals `refused:setting`)
+  blijven gelijk.
 
 ## [0.9.6] - 2026-12-17
 
