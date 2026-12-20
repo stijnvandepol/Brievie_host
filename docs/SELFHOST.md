@@ -1794,6 +1794,7 @@ services:
       BRIEVIE_SETUP_TOKEN: ""
       BRIEVIE_PUBLIC_HOSTNAME: ""
       BRIEVIE_PUBLIC_WEB: "false"
+      BRIEVIE_TRUST_DOCKER_GATEWAY: "false"
       BRIEVIE_BACKUP_AUTO_INIT: "true"
       BRIEVIE_COMPOSE_REVISION: "3"
     volumes:
