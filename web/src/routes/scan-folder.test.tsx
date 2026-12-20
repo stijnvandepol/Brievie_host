@@ -153,7 +153,7 @@ describe("Scanmap", () => {
     renderApp(path);
     expect(
       await screen.findByText(
-        "Brievie kan de scanmap niet lezen. Geef de groep 'users' lees- en schrijfrechten op deze map.",
+        "Brievie kan niet schrijven in de scanmap. Geef de groep 'users' lees- en schrijfrechten op deze map.",
       ),
     ).toBeVisible();
     expect(screen.getByText(/1026/)).toBeVisible();

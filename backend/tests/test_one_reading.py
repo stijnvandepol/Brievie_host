@@ -41,6 +41,9 @@ def test_a_member_is_told_when_the_parser_refuses(
     body = client.get("/api/v1/me").json()
     assert body["reading_available"] is False
     assert "kernel" in body["reading_unavailable_reason"]
+    # A PDF is refused here, so the reason does not promise it is kept (Synology test, B2).
+    assert "Een PDF kan Brievie hier niet aannemen" in body["reading_unavailable_reason"]
+    assert "brievie-compose-parser.yml" in body["reading_unavailable_reason"]
 
 
 def test_without_a_filter_but_serving_reading_is_available(

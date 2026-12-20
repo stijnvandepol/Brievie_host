@@ -19,11 +19,18 @@ REASONS: dict[str, Promise] = {
     ),
     # 0.9.3: names the folder (a fixed path, never one the user typed) and the way on. Like
     # every reason it fits `BackupRun.reason` (300 characters) in Dutch and in English.
+    # 0.9.9: first the disk that is not connected (Synology test of 0.9.8, K2); `backup_init`
+    # only for a new disk, with --new-disk.
     "destination_not_ready": _(
-        "De back-upmap /backup is niet klaar: het kenmerk van Brievie (brievie-backup.json) "
-        "ontbreekt. Brievie schrijft alleen in een map die het zelf heeft klaargezet. Is het de "
-        "goede map? Typ dan docker compose exec brievie brievie-manage backup_init "
-        "(docs/SELFHOST.md, sectie 24)."
+        "De back-upmap /backup is niet klaar. Misschien is de back-upschijf niet aangesloten: "
+        "sluit die aan, dan gaat het weer vanzelf. Alleen voor een nieuwe, lege schijf typ je "
+        "docker compose exec brievie brievie-manage backup_init --new-disk."
+    ),
+    # 0.9.9: `backup_init` on an empty or unprepared folder after an earlier destination.
+    "destination_prepared_before": _(
+        "Hier was al eerder een back-upschijf klaargezet. Sluit eerst die schijf aan: dan is er "
+        "niets te doen. Is dit echt een nieuwe, lege schijf? Typ dan docker compose exec "
+        "brievie brievie-manage backup_init --new-disk."
     ),
     "same_disk": _("De back-up staat op dezelfde schijf als de gegevens. Kies een andere schijf."),
     "already_initialised": _("Op deze bestemming staat al een back-up."),

@@ -193,8 +193,8 @@ def _auto_init() -> str:
             "klaargezet. Brievie zet deze lege map niet vanzelf klaar: misschien is de "
             "back-upschijf niet aangesloten. Er is niets in de map geschreven, en er komen "
             "geen back-ups tot de goede map er weer is. Sluit de schijf aan en start "
-            "opnieuw. Is het echt een nieuwe, lege map? Stop Brievie en typ docker compose "
-            "run --rm brievie manage backup_init."
+            "opnieuw. Alleen voor een nieuwe, lege schijf typ je docker compose exec brievie "
+            "brievie-manage backup_init --new-disk."
         )
     try:
         backup_services.initialise_destination(allow_same_disk=False)

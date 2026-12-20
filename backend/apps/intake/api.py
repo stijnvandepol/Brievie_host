@@ -11,6 +11,7 @@ from ninja import File, Form, Router, Status
 from ninja.files import UploadedFile
 from pydantic import ValidationError
 
+from apps.access import reading
 from apps.accounts.auth import session_auth
 from apps.accounts.services import current_user
 from apps.audit.services import actor_from_request
@@ -23,6 +24,8 @@ from apps.intake.files import PARSER_UNAVAILABLE, FileRefusedError
 from apps.workspaces.deps import workspace_member
 from apps.workspaces.models import Membership
 
+READING_UNAVAILABLE = "reading_unavailable"
+
 router = Router(tags=["documents"])
 
 WEB_SESSION_ONLY = "Web session only: a bearer token answers 401 not_authenticated."
@@ -31,6 +34,18 @@ WEB_SESSION_ONLY = "Web session only: a bearer token answers 401 not_authenticat
 def refusal(error: FileRefusedError) -> ApiError:
     """The Dutch sentence for a refused file (intake spec S 2); it names no value of it."""
     if error.code == PARSER_UNAVAILABLE:
+        if reading.reading_unavailable():
+            # It does not pass by itself (Synology test of 0.9.8, B2): the kernel has no filter
+            # and no parser container serves. Nothing is kept: the parser counts the pages.
+            return ApiError(
+                503,
+                READING_UNAVAILABLE,
+                _(
+                    "Deze server kan geen PDF lezen: de kernel laat de afscherming van het "
+                    "lezen niet toe (vaak een Synology). Het bestand is niet bewaard. Gebruik "
+                    "het compose-bestand met de parsercontainer (brievie-compose-parser.yml)."
+                ),
+            )
         return ApiError(
             503,
             PARSER_UNAVAILABLE,
@@ -88,7 +103,8 @@ def refusal(error: FileRefusedError) -> ApiError:
     " `too_many_uploads` (lower limits of its"
     " own, and those shared with `createDocument`); 507 `storage_full` when the server's"
     " disk is nearly full; 503 `parser_unavailable` when the server cannot read files right"
-    " now (try again later). A read-only member gets 403.",
+    " now (try again later), `reading_unavailable` when this server cannot read files at all"
+    " (no seccomp filter and no parser container; nothing is kept). A read-only member gets 403.",
 )
 def upload_document_file(
     request: HttpRequest,

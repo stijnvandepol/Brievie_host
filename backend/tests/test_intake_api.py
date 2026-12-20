@@ -323,6 +323,30 @@ def test_a_parser_that_is_away_answers_503_not_unreadable(
     assert _files() == []
 
 
+def test_a_server_that_cannot_read_at_all_says_so_and_names_the_parser_file(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Synology test of 0.9.8 (B2): the one container on a kernel without a filter and no
+    parser container. "Try again later" never passes; the answer says what to do."""
+    from apps.access import reading
+
+    def away(data: bytes, *, timeout: float) -> int:
+        raise sandbox.ParserUnavailableError
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", away)
+    monkeypatch.setattr(reading, "reading_unavailable", lambda: True)
+
+    r = _send(_client(admin_of(ws_a)), ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 503  # type: ignore[attr-defined]
+    body = r.json()  # type: ignore[attr-defined]
+    assert body["code"] == "reading_unavailable"
+    assert "brievie-compose-parser.yml" in body["message"]
+    assert "niet bewaard" in body["message"]
+    assert "later" not in body["message"]
+    assert _count(ws_a) == 0
+
+
 # --- no request transaction while the file is checked (audit, architecture #2) ---
 
 

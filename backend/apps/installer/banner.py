@@ -68,10 +68,9 @@ def _backup_line(environ: Mapping[str, str], folder: Folder | None) -> str:
         ) % {"uid": ids.KEEPER}
     if not folder.marker and _auto_init_on(environ):
         return _(
-            "Back-up: /backup is nog niet klaargezet. BRIEVIE_BACKUP_AUTO_INIT zet alleen een "
-            "lege map vanzelf klaar, en alleen als hier nooit eerder een back-upbestemming was "
-            "(de reden staat dan hierboven in dit log). Is dit de goede map? Typ docker compose "
-            "exec brievie brievie-manage backup_init."
+            "Back-up: /backup is niet klaar. Misschien is de back-upschijf niet aangesloten: "
+            "sluit die aan en start opnieuw. Alleen voor een nieuwe, lege schijf typ je docker "
+            "compose exec brievie brievie-manage backup_init --new-disk."
         )
     if not folder.marker:
         return _(

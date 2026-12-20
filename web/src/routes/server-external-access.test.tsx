@@ -84,7 +84,7 @@ describe("the external access page", () => {
     const items = within(list).getAllByRole("listitem");
     expect(items[0]).toHaveTextContent("Probleem");
     expect(items[0]).toHaveTextContent(
-      "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard.",
+      "Brievie kan nu geen post lezen. Een PDF neemt Brievie hier niet aan",
     );
     expect(items[1]).toHaveTextContent("Let op");
     expect(items[1]).toHaveTextContent("zonder afscherming van het netwerk");

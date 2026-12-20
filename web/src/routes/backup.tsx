@@ -93,6 +93,11 @@ function BackupPage() {
                 : t`Er is nog geen enkele back-up gelukt.`}
             </MessageBar>
           ) : null}
+          {found.destination_ready === false ? (
+            <MessageBar intent="warning" role="alert">
+              {t`De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan, dan gaan de back-ups vanzelf weer door. Alleen voor een nieuwe, lege schijf typ je docker compose exec brievie brievie-manage backup_init --new-disk.`}
+            </MessageBar>
+          ) : null}
           {found.last_failure_reason ? (
             <MessageBar intent="error" role="alert">
               {found.last_failure_reason}

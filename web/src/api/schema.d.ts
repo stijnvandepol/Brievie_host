@@ -1081,7 +1081,7 @@ export interface paths {
         put?: never;
         /**
          * Upload Document File
-         * @description Web session only: a bearer token answers 401 not_authenticated. Add a PDF, JPEG or PNG as one document (multipart/form-data): `metadata` is a JSON string (schema `FileMetadataIn`: `client_id` and, for an own document, the archive fields of `UploadMetadataIn`), `file` the file. The kind is read from the content. The server keeps the original sealed and makes the pages in the background; the document answers `processing` with no pages yet. The same `client_id` and file again answers 200 with the existing document, another file 409 `document_conflict`. 422 `file_type_not_supported`, `file_unreadable`, `too_many_pages`, `file_encrypted`, `image_too_large`; 413 `file_too_large`, or `payload_too_large` when the whole request is over the limit (refused before it is read, also by the proxy); 429 `too_many_uploads` (lower limits of its own, and those shared with `createDocument`); 507 `storage_full` when the server's disk is nearly full; 503 `parser_unavailable` when the server cannot read files right now (try again later). A read-only member gets 403.
+         * @description Web session only: a bearer token answers 401 not_authenticated. Add a PDF, JPEG or PNG as one document (multipart/form-data): `metadata` is a JSON string (schema `FileMetadataIn`: `client_id` and, for an own document, the archive fields of `UploadMetadataIn`), `file` the file. The kind is read from the content. The server keeps the original sealed and makes the pages in the background; the document answers `processing` with no pages yet. The same `client_id` and file again answers 200 with the existing document, another file 409 `document_conflict`. 422 `file_type_not_supported`, `file_unreadable`, `too_many_pages`, `file_encrypted`, `image_too_large`; 413 `file_too_large`, or `payload_too_large` when the whole request is over the limit (refused before it is read, also by the proxy); 429 `too_many_uploads` (lower limits of its own, and those shared with `createDocument`); 507 `storage_full` when the server's disk is nearly full; 503 `parser_unavailable` when the server cannot read files right now (try again later), `reading_unavailable` when this server cannot read files at all (no seccomp filter and no parser container; nothing is kept). A read-only member gets 403.
          */
         post: operations["uploadDocumentFile"];
         delete?: never;
@@ -3352,6 +3352,11 @@ export interface components {
         BackupStatusOut: {
             /** Destination */
             destination: string;
+            /**
+             * Destination Ready
+             * @default true
+             */
+            destination_ready: boolean;
             /**
              * Last Check At
              * Format: date-time

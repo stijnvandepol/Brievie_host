@@ -32,10 +32,24 @@ SETTINGS_COPY_KEYS = (
 )
 
 
+# The copy's own format (0.9.9): a copy without it was written by 0.9.8 or older, before
+# Brievie recorded a prepared back-up destination (`apps.backup.services.ever_prepared`).
+COPY_FORMAT_KEY = "BRIEVIE_SETTINGS_COPY_FORMAT"
+COPY_FORMAT = "2"
+
+
 def settings_copy_text(environ: Mapping[str, str]) -> str:
     lines = ["# Written by Brievie at start (compose install): the settings without secrets."]
     lines += [f"{key}={environ[key]}" for key in SETTINGS_COPY_KEYS if environ.get(key)]
+    lines.append(f"{COPY_FORMAT_KEY}={COPY_FORMAT}")
     return "\n".join(lines) + "\n"
+
+
+def older_copy_with_backup_folder(copy: Mapping[str, str]) -> bool:
+    """A copy of 0.9.8 or older that saw a back-up folder mounted at its start (review of
+    0.9.8, K1): such a start may have prepared it (0.9.7 auto-init left no record), so the
+    folder counts as prepared before."""
+    return copy.get("BRIEVIE_BACKUP_DIR_SET", "").lower() in _ON and COPY_FORMAT_KEY not in copy
 
 
 # Entry writes "1" or "0"; a copy of the nine-service form may say "true" (compose's own word).

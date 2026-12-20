@@ -46,6 +46,7 @@ from apps.backup.models import OPEN_STATUSES, BackupRun
 from apps.backup.privatefile import write_private
 from apps.common import ids
 from apps.common.log_language import stored
+from apps.installer.settings_copy import older_copy_with_backup_folder, parse_settings_copy
 
 logger = logging.getLogger(__name__)
 
@@ -60,6 +61,8 @@ DUMP_COMMAND = ("pg_dump", "--format=custom", "--no-password")
 # A request takes this transaction lock, so two requests never make two open runs.
 _REQUEST_LOCK_KEY = int.from_bytes(b"brvbkreq", "big")
 _STDERR_TAIL = 500
+# restic prints the cause first and a Go stack after it (Synology test of 0.9.8): both ends.
+_STDERR_HEAD = 300
 # For restic calls that start no child and should be quick: unlock and the clean-up.
 SHORT_RESTIC_TIMEOUT = 600
 _VERSION_TIMEOUT = 30
@@ -68,10 +71,30 @@ _PG_DUMP_VERSION = re.compile(r"\(PostgreSQL\)\s+(\S+)")
 _RESTIC_VERSION = re.compile(r"^restic\s+(\S+)")
 
 
-def initialise_destination(*, allow_same_disk: bool, fallback: bool = False) -> str:
+def stderr_ends(stderr: str) -> str:
+    """The first lines (the cause) and the end of restic's stderr, already redacted."""
+    if len(stderr) <= _STDERR_HEAD + _STDERR_TAIL:
+        return stderr
+    head = stderr.lstrip()[:_STDERR_HEAD]
+    return f"{head} [...] {stderr[-_STDERR_TAIL:]}"
+
+
+def initialise_destination(
+    *, allow_same_disk: bool, fallback: bool = False, new_disk: bool = False
+) -> str:
     """Prepare the configured destination (or an update's fallback) for the first time;
-    returns its kind."""
+    returns its kind.
+
+    A folder that is not ready after an earlier destination is refused without `new_disk`
+    (`destination_prepared_before`, 0.9.9): it is most likely the empty folder an unplugged
+    disk leaves. As root, an empty folder of another user becomes the keeper's first, as the
+    start does (`apps.installer.backup_folder.prepare_owner`), so the next start can write.
+    """
+    if not fallback and not new_disk and _unready_folder_after_earlier():
+        raise BackupError("destination_prepared_before")
     owner_uid = KEEPER_UID if os.geteuid() == 0 else None
+    if owner_uid is not None and not fallback:
+        _keeper_owns_empty_folder()
     with backup_lock():
         destination.initialise(
             allow_same_disk=allow_same_disk, owner_uid=owner_uid, fallback=fallback
@@ -79,6 +102,26 @@ def initialise_destination(*, allow_same_disk: bool, fallback: bool = False) -> 
     if not fallback:
         remember_prepared()
     return destination.destination_kind()
+
+
+def _unready_folder_after_earlier() -> bool:
+    try:
+        kind = destination_kind()
+    except BackupError:
+        return False
+    return kind == "folder" and not destination.folder_is_ready() and ever_prepared()
+
+
+def _keeper_owns_empty_folder() -> None:
+    """The one owner the start sets (an empty mounted folder of root's, or of another user on
+    another disk than the data), for a `backup_init` in a one-off container (Synology test of
+    0.9.8, B5: the start then said it could not write)."""
+    from apps.installer import backup_folder
+
+    backup_folder.prepare_owner(
+        safepaths.configured_path(settings.BRIEVIE_BACKUP_MOUNT),
+        data=Path(settings.BRIEVIE_STORAGE_ROOT),
+    )
 
 
 # 0.9.8 (review B1): that a back-up destination was ever prepared here, in the config folder
@@ -140,16 +183,65 @@ def prepared_is_recorded() -> bool:
     return _record_state() is True
 
 
-def ever_prepared() -> bool:
-    """Whether a back-up destination was ever prepared here: the record, or a back-up that
-    succeeded to one. What cannot be read counts as prepared (auto-init then refuses)."""
-    found = _record_state()
-    if found is None or found:
-        return True
+_COPY_LIMIT = 65536
+
+
+def _older_copy_saw_a_folder() -> bool | None:
+    """The settings copy of the last start (written by `entry` after the keeper's phase, so
+    it is the previous start's) is one of 0.9.8 or older with a back-up folder mounted. None
+    when it cannot be read; False when there is none (a first start)."""
+    config = safepaths.configured_path(settings.BRIEVIE_BACKUP_CONFIG_DIR)
     try:
-        return _succeeded_own_backup()
+        descriptor = safepaths.open_dir_nofollow(config)
+    except FileNotFoundError:
+        return False
+    except (BackupError, OSError):
+        return None
+    try:
+        data = safepaths.read_regular_at(descriptor, ENV_COPY_NAME, limit=_COPY_LIMIT)
+    except (BackupError, OSError):
+        return None
+    finally:
+        os.close(descriptor)
+    if data is None:
+        return False
+    copy = parse_settings_copy(data.decode("utf-8", errors="replace"))
+    return older_copy_with_backup_folder(copy)
+
+
+# Why a destination counts as prepared before ("" when it does not).
+RECORD, OLDER_COPY, HISTORY, UNKNOWN = "record", "older_copy", "history", "unknown"
+
+
+def prepared_evidence() -> str:
+    """Why a back-up destination counts as prepared on this installation, or "": the record;
+    a settings copy of 0.9.8 or older that saw a back-up folder (0.9.7's auto-init wrote no
+    record, review of 0.9.8 K1); a back-up that succeeded to an own destination; or what
+    cannot be read (`unknown`: fails closed)."""
+    found = _record_state()
+    if found is None:
+        return UNKNOWN
+    if found:
+        return RECORD
+    older = _older_copy_saw_a_folder()
+    if older is None:
+        return UNKNOWN
+    if older:
+        return OLDER_COPY
+    try:
+        return HISTORY if _succeeded_own_backup() else ""
     except DatabaseError:
-        return True
+        return UNKNOWN
+
+
+def ever_prepared() -> bool:
+    """Whether a back-up destination was ever prepared here (`prepared_evidence`). The
+    evidence of an older version is recorded, so it is not lost when the next copy is
+    written."""
+    evidence = prepared_evidence()
+    if evidence in (OLDER_COPY, HISTORY):
+        remember_prepared()
+    return bool(evidence)
 
 
 INSTALLATION_ID_NAME = "installation-id"
@@ -330,7 +422,7 @@ class _Restic:
         env = restic.restic_env(self.repository, self.password, extra=extra)
         result = restic.run(argv, env, secrets=self.secrets, timeout=timeout)
         if result.returncode != 0:
-            self.failures.append(result.stderr[-_STDERR_TAIL:])
+            self.failures.append(stderr_ends(result.stderr))
         return result
 
     def __call__(

@@ -7,6 +7,47 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Toegevoegd
+
+- **Het back-upscherm zegt meteen dat de back-upmap niet klaar is.** Ontbreekt bij de start het
+  kenmerk in `/backup`, dan zeggen Account, Back-up en `backup_status` dat direct, niet pas na
+  een mislukte back-up. De API heeft daarvoor het veld `destination_ready` (standaard `true`).
+- **`backup_init --new-disk`.** Daarmee zet je een nieuwe, lege schijf klaar nadat hier al een
+  back-upschijf was.
+
+### Gewijzigd
+
+- **Eerst de schijf aansluiten.** Was hier al een back-upschijf, dan weigert `backup_init` een
+  lege map zonder `--new-disk`. Het startblok, het log en het back-upscherm zeggen nu eerst:
+  misschien is de back-upschijf niet aangesloten. Overal staat dezelfde opdracht.
+- **Een PDF op een server zonder afscherming.** Kan de server niet lezen (geen seccomp-filter en
+  geen parsercontainer, zoals op een Synology), dan zegt een upload niet meer "probeer het
+  later opnieuw". De melding `reading_unavailable` zegt dat het bestand niet bewaard is en noemt
+  het compose-bestand met de parsercontainer. De uitleg op het statusscherm belooft niet meer
+  dat nieuwe post bewaard wordt.
+- **De gezondheidscheck draait elke 15 seconden in plaats van elke 5.** Dat scheelt rekenwerk op
+  een kleine NAS. Het image noemt poort 8443.
+
+### Opgelost
+
+- **Een installatie die 0.9.7 vanzelf klaarzette, telt als klaargezet.** Startte zo'n
+  installatie zonder de USB-schijf, dan kon de lege map alsnog een nieuwe back-upplek worden.
+  Nu telt Brievie de instellingenkopie van de vorige start mee.
+- **`backup_init` in een losse container maakt de lege map van gebruiker 10001.** De volgende
+  start zegt dan niet meer ten onrechte dat hij niet kan schrijven.
+- **De scanmap noemt de echte eigenaar.** Kan Brievie de map van een werkruimte niet maken, dan
+  staat er "kan niet schrijven" met de eigenaar van de map erboven, niet `0:0`.
+- **Duidelijkere logregels.** De oorzaak van een fout van restic staat in het log (het begin
+  van de melding, niet alleen het einde). `backup_status --list` toont labels zoals
+  `pre-update-0.9.8`. Met de parsercontainer zegt de ingebouwde parser dat zijn weigering
+  verwacht is. De hint bij `failed:backup` noemt ook een niet aangesloten schijf.
+
+### Voor je bijwerkt
+
+- Had je met 0.9.8 een back-upmap gekoppeld die Brievie nooit klaarzette? Dan weigert de eerste
+  start die nu als eerder klaargezet. Zet hem klaar met
+  `docker compose exec brievie brievie-manage backup_init --new-disk`.
+
 ## [0.9.8] - 2026-12-20
 
 Oplossingen na de review van 0.9.7, vooral rond de back-upmap en de installatiecode. Werk alleen

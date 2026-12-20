@@ -1257,7 +1257,11 @@ def key_step(
             except nosocket.NoSocketError:
                 # Only Brievie's own files are read here; without the filter the step still
                 # runs rather than stop the install on such a kernel (the parser refuses).
-                print("brievie entry: no socket filter on this kernel", file=sys.stderr)
+                print(
+                    "brievie entry: no socket filter on this kernel (for the key step only; "
+                    "the start block says how letters are read)",
+                    file=sys.stderr,
+                )
             code = _make_and_place(environ, layout, keys_root, chown, import_path)
         except Exception as error:  # noqa: BLE001 (reported as a code; the type only)
             print(f"brievie entry: the key step failed ({type(error).__name__})", file=sys.stderr)
@@ -1500,7 +1504,12 @@ NO_FILTER_LINE = (
 )
 
 
-def banner_step(environ: Mapping[str, str], *, works: Callable[[], bool] = filter_works) -> None:
+def banner_step(
+    environ: Mapping[str, str],
+    *,
+    works: Callable[[], bool] = filter_works,
+    flags: Path = legacy_keys.FLAGS,
+) -> None:
     """The block of a ready start (`apps.installer.banner`, English like the whole log), on
     stdout; where letters cannot be read, also the technical line on stderr. The code lines
     follow whether anyone has set Brievie up (the check phase's facts, `admin_flags`)."""
@@ -1512,11 +1521,21 @@ def banner_step(environ: Mapping[str, str], *, works: Callable[[], bool] = filte
     external = is_mount_point(EXTERNAL)
     how = banner.reading(filter_works=works(), parser_container=external)
     accounts = admin_flags.read_facts().accounts
+    folder = backup_folder.look()
+    try:
+        legacy_keys.set_flag(
+            admin_flags.BACKUP_NOT_READY, folder is not None and not folder.marker, flags
+        )
+    except OSError as error:
+        print(
+            f"brievie entry: the back-up flag not written ({type(error).__name__})",
+            file=sys.stderr,
+        )
     block = banner.lines(
         environ,
         version=image_version(),
         how=how,
-        folder=backup_folder.look(),
+        folder=folder,
         set_up=None if accounts < 0 else accounts == 1,
     )
     print("\n".join(block), flush=True)  # the supervisor is exec'd next

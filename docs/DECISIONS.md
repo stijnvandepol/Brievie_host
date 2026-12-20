@@ -6729,3 +6729,34 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   parser when its filter works, also when a parser container is mounted (it then says the
   parser container is not needed here); the parser container only where the filter fails.
 
+
+## 2026-12-21: a missing back-up disk, and a server that cannot read (0.9.9, Synology test of 0.9.8)
+
+- **An older settings copy counts as "prepared before" (K1).** 0.9.7 auto-initialised a folder and
+  left no record; without a back-up yet there was no other trace. The copy of the last start
+  (`/data/backup-config/env`) now carries `BRIEVIE_SETTINGS_COPY_FORMAT=2`. A copy without that
+  line that says `BRIEVIE_BACKUP_DIR_SET=1` was written by 0.9.8 or older with a folder mounted,
+  which may have been prepared: it counts, and the record is written at once (the next copy
+  carries the format line). A copy that cannot be read counts too (fail closed). This is not the
+  rejected use of 2026-12-20 (telling the same folder from another one): it only says that a
+  folder was there. Known cost: a 0.9.8 install with a mounted folder that was never prepared
+  gets one refusal and needs `backup_init --new-disk`.
+- **`backup_init` asks for `--new-disk` after an earlier destination (K2)**, with the same
+  evidence. Every text leads with "connect the disk" and names one command form
+  (`docker compose exec brievie brievie-manage …`). The one exception is the text of an update
+  that stopped: Brievie is not running then, so it names `docker compose run --rm brievie manage
+  … --new-disk` (`brievie-manage` refuses before the server is ready).
+- **The status knows it from the start (B3)** through a root-written flag (`backup-not-ready`,
+  set by the start's banner step from what it saw in `/backup`): the api cannot read the keeper's
+  folder. A back-up that succeeds after the flag was set overrides it, because a `backup_init`
+  in the running container cannot remove a flag of root's. Additive field `destination_ready`
+  (default `true`).
+- **A PDF is refused with `reading_unavailable` where reading cannot happen at all (B2)**,
+  rather than kept. Keeping it would need the page count without the parser, that is PDFium in
+  the api process on a stranger's file without the filter: against the parser rule. The answer
+  stays 503, says nothing was kept and names `brievie-compose-parser.yml`; app scans (images,
+  checked without the parser) are still kept and wait. `reading_unavailable_reason` and the
+  status texts no longer promise that new post is kept.
+- **Health check every 15 s, two failures (B7)**: a probe starts a Python process, which costs a
+  small NAS CPU all day. A refusal still reads "unhealthy" within about 30 s; each answer still
+  waits out a hitch of 30 s.
