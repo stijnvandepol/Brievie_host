@@ -216,7 +216,7 @@ describe("pair the app", () => {
     await u.click(await screen.findByRole("button", { name: /koppelcode maken/i }));
 
     expect(await screen.findByRole("alert")).toHaveTextContent(
-      "Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereiken. Stel in het bestand .env de naam of het IP-adres van je server in (BRIEVIE_HOSTNAME).",
+      "Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereiken. Zet de naam of het IP-adres van je server bij BRIEVIE_HOSTNAME in je compose-bestand (of in Portainer of Synology Container Manager) en start Brievie opnieuw.",
     );
   });
 

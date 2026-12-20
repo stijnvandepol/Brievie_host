@@ -238,7 +238,7 @@ function ExternalAccessPage() {
     <Shell>
       <PageHeader
         title={t`Van buiten bereikbaar`}
-        description={t`Hoe telefoons en browsers deze server buiten je thuisnetwerk bereiken. Je stelt dit in met deploy/.env of de instellingen van je compose-bestand; deze pagina laat zien wat er nu is ingesteld.`}
+        description={t`Hoe telefoons en browsers deze server buiten je thuisnetwerk bereiken. Je stelt dit in in je compose-bestand (of in Portainer of Synology Container Manager); deze pagina laat zien wat er nu is ingesteld.`}
       />
       {status.isPending ? <Loading /> : null}
       <ErrorAlert error={status.error} />

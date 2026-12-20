@@ -8,6 +8,7 @@ import { ApiFailure, api } from "../api/client";
 import { meQuery } from "../api/queries";
 import { formatTimeLeft, useSecondsLeft } from "../components/countdown";
 import { DeviceTable } from "../components/device-table";
+import { FactorDayNote } from "../components/factor-day-note";
 import { Icon } from "../components/icons";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { CodeField } from "../components/second-factor-setup";
@@ -166,6 +167,7 @@ function PairAppPage() {
           ) : null
         }
       />
+      <FactorDayNote />
 
       {needsPassword ? (
         <Form onSubmit={submitPassword} className="form form-narrow">
@@ -196,7 +198,7 @@ function PairAppPage() {
 
       {pairing !== undefined && onlyReachableOnTheServer(pairing.qr_payload) ? (
         <MessageBar intent="warning" role="alert">
-          {t`Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereiken. Stel in het bestand .env de naam of het IP-adres van je server in (BRIEVIE_HOSTNAME).`}
+          {t`Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereiken. Zet de naam of het IP-adres van je server bij BRIEVIE_HOSTNAME in je compose-bestand (of in Portainer of Synology Container Manager) en start Brievie opnieuw.`}
         </MessageBar>
       ) : null}
 

@@ -97,6 +97,12 @@ function Checklist({
             <Status done={done.firstLetter} />
           </li>
         </ul>
+        {/* The checklist is a server admin's only: the one-day rule is theirs (B5). */}
+        {done.recoverySheet && done.device ? null : (
+          <p className="muted">
+            {t`Herstelblad en app koppelen: als serverbeheerder kan dat meteen na de installatie, in dezelfde sessie. Anders pas een dag nadat je tweestapsverificatie hebt aangezet. Dat is een veiligheidsregel.`}
+          </p>
+        )}
       </section>
       {isAdmin ? (
         <section className="panel panel-pad" aria-labelledby="summary-optional">

@@ -33,6 +33,9 @@
 	servers :{$BRIEVIE_CADDY_HTTPS:443} {
 		trusted_proxies static {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}
 		trusted_proxies_strict
+		# No HTTP/3: no compose file publishes a UDP port, and its Alt-Svc header named the
+		# port inside the container instead of the published one.
+		protocols h1 h2
 	}
 }
 

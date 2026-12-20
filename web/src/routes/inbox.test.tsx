@@ -177,6 +177,19 @@ describe("inbox", () => {
     expect(inPanel).toHaveAttribute("href", `/w/${workspace.id}/archief`);
   });
 
+  it("lets an editor add a letter from this computer, and says so when nothing waits", async () => {
+    // Browser test of 0.9.8, B3: the buttons were only on Archief.
+    server.use(
+      counts({ new: 0, review: 0, unassigned: 0 }),
+      ...loggedInHandlers(),
+      ...personHandlers(),
+      letters([]),
+    );
+    renderApp(path);
+    expect(await screen.findByRole("button", { name: "Brief toevoegen" })).toBeInTheDocument();
+    expect(await screen.findByText(/voeg een PDF of foto toe met Brief toevoegen/)).toBeVisible();
+  });
+
   it("ignores the tab of an old bookmark", async () => {
     server.use(
       counts({ new: 1, review: 1, unassigned: 0 }),
@@ -240,6 +253,7 @@ describe("inbox labels and roles", () => {
     );
     renderApp(path);
     expect(await screen.findByRole("button", { name: /Op naam van/ })).toBeDisabled();
+    expect(screen.queryByRole("button", { name: "Brief toevoegen" })).not.toBeInTheDocument();
   });
 });
 

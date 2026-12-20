@@ -6729,3 +6729,28 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   parser when its filter works, also when a parser container is mounted (it then says the
   parser container is not needed here); the parser container only where the filter fails.
 
+
+## 2026-12-21: browser test of 0.9.8 (web, accounts, closed page)
+
+- **`BRIEVIE_TRUST_DOCKER_GATEWAY` is in the compose file's fill-in block, `false`**, with a
+  one-line comment (Docker Desktop only, never with a public name or open port). This reverses
+  "never in the file": a tester on Docker Desktop could not find the switch, and the closed page
+  named a setting that was nowhere to be seen. The default stays off, so nothing changes for an
+  install that does not touch it; both compose files, the spec block and SELFHOST stay equal.
+- **The closed page trusts Caddy's word**: `Via: outside` with a private peer means a hidden
+  visitor (a Docker gateway), also when the api's own gateway list misses that address. A peer
+  that is neither global nor loopback gets a softer hint. The page's style is a file
+  (`/_brievie/closed.css`, served by the gate) because Caddy's CSP has `style-src 'self'`.
+  The cause on the tester's Docker Desktop is not proven; CI checks the page on Linux.
+- **Guessable passwords are refused without a new dependency**:
+  `apps.accounts.passwords.GuessablePasswordValidator` strips digits, punctuation and spaces from
+  both ends and checks the core against a short Dutch list and Django's own common-password list,
+  and refuses short repeats. Rejected: zxcvbn (a dependency and a large word list for one check).
+- **A letter "collected by direct debit" needs a statement**: a sentence that offers or
+  conditions it (`kunt`, `wilt`, `machtiging afgeven`, `indien`, `niet` ...) does not count. The
+  check stays linear: split on sentence ends, then two word-bounded regexes per sentence.
+- **A task made at review writes no "payment details changed" line**: the details are the
+  task's first ones, not a change (reverses a minor of the PR #133 review).
+- **HTTP/3 is off** (`protocols h1 h2`): no compose file publishes a UDP port and Alt-Svc named
+  the inner port. Rejected for now: a catch-all site for visits by IP address (K16): the
+  Caddyfile keeps one site, and a second one changes which certificate answers.

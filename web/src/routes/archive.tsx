@@ -330,7 +330,9 @@ function ArchivePage() {
           hint={
             filtered || expiring || retentionOver
               ? t`Kies bij een filter een andere waarde, of zet hem op Alle.`
-              : t`Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser.`
+              : workspace.role === "viewer"
+                ? t`Brieven komen hier zodra ze zijn gecontroleerd.`
+                : t`Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document voeg je toe met Document toevoegen.`
           }
         />
       ) : null}

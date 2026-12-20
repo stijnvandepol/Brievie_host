@@ -7,6 +7,47 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+Oplossingen na een browsertest van 0.9.8.
+
+### Toegevoegd
+
+- **`BRIEVIE_TRUST_DOCKER_GATEWAY` staat in het compose-bestand, uit.** Op Docker Desktop (Mac,
+  Windows) ziet Brievie elke bezoeker als iemand van buiten. Zet hem daar op `"true"`; nooit met
+  een publieke naam of een open poort. De pagina "Niet bereikbaar" herkent dit geval nu en noemt
+  de instelling, en het log waarschuwt elk uur.
+- **Brief toevoegen in de Inbox.** Je kunt een PDF of foto nu ook in de Inbox toevoegen, niet
+  alleen in het Archief.
+
+### Gewijzigd
+
+- **Makkelijk te raden wachtwoorden worden geweigerd**, ook woorden als `wachtwoord` of `welkom`
+  met alleen cijfers of tekens erachter. Een nieuw wachtwoord moet minstens 12 tekens hebben; het
+  formulier zegt dat al voor het versturen.
+- **De herinnering om tweestapsverificatie aan te zetten verdwijnt zodra die aan staat**, en staat
+  maar één keer op de pagina. In het Engels staat de datum in het Engels.
+- **De eendagsregel wordt uitgelegd.** Herstelblad en app koppelen kunnen als serverbeheerder
+  meteen na de installatie, of pas een dag nadat je tweestapsverificatie aanzette. De installatie,
+  de koppelpagina, het herstelblad en de lijst "Dit moet nog" zeggen dat nu, met de reden.
+- **Een foute installatiecode** zegt dat je je eigen `BRIEVIE_SETUP_TOKEN` moet gebruiken als je die
+  zelf hebt gezet.
+- **De back-uppagina** zegt dat je bij `volumes` het `#` voor de back-upregel weghaalt.
+- **Teksten over instellingen** noemen het compose-bestand (of Portainer of Synology), niet `.env`.
+- **Een brief uit de Inbox** heeft "Inbox" als kruimelpad, en na verwijderen ga je terug naar de
+  Inbox. Zoekresultaten gebruiken dezelfde statuswoorden als het Archief ("Afgehandeld").
+- **HTTP/3 staat uit.** De header `alt-svc` noemde de poort binnen de container; er staat ook geen
+  UDP-poort open.
+
+### Opgelost
+
+- **Een aanbod om automatisch te betalen** ("u kunt ook een machtiging afgeven") telt niet meer
+  als automatische incasso. Alleen een zin die zegt dat het bedrag wordt afgeschreven, telt.
+- **Geen regel "betaalgegevens aangepast"** in de geschiedenis als er niets veranderde.
+- De pagina "Niet bereikbaar" werkt met de strenge CSP (geen inline stijl meer).
+- Datum brief staat op de briefpagina ook als voorstel, en "Gevonden in de tekst" toont datums
+  als "15 dec 2026".
+- Het periodefilter bij Zoeken past op een scherm van 1366 pixels; de tabel op Mensen scrolt op
+  een telefoon binnen zijn kader; een link in een melding is onderstreept.
+
 ## [0.9.8] - 2026-12-20
 
 Oplossingen na de review van 0.9.7, vooral rond de back-upmap en de installatiecode. Werk alleen
