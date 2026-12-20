@@ -336,7 +336,7 @@ function SecurityPage() {
               </Button>
             </div>
           )}
-          {data.enabled && data.required && !requirement ? (
+          {data.enabled && data.required ? (
             <p className="muted">{t`Uitzetten kan niet: tweestapsverificatie is verplicht.`}</p>
           ) : null}
         </section>

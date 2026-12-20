@@ -158,6 +158,12 @@ describe("document", () => {
       await screen.findByRole("heading", { name: "Gevonden in de tekst" }),
     ).toBeInTheDocument();
     expect(screen.queryByRole("heading", { name: "Wat de AI las" })).not.toBeInTheDocument();
+    // Browser test of 0.9.8, K6: a date as people write it, never 2026-11-03.
+    const found = screen
+      .getByRole("heading", { name: "Gevonden in de tekst" })
+      .closest("section") as HTMLElement;
+    expect(within(found).queryByText("2026-11-03")).not.toBeInTheDocument();
+    expect(within(found).getByText(/3 nov\.? 2026/)).toBeInTheDocument();
   });
 
   it("shows sender, summary, tasks and the letter text", async () => {
@@ -716,6 +722,28 @@ describe("document made by the autopilot", () => {
     expect(within(byHand).queryByText("Automatisch door AI")).not.toBeInTheDocument();
   });
 
+  it("goes back to the Inbox after trashing a letter the Inbox lists", async () => {
+    // Browser test of 0.9.8, K5: the crumb and the trash always said Archief.
+    server.use(
+      http.post(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}/trash`, () =>
+        HttpResponse.json(trashedLetter()),
+      ),
+      ...loggedInHandlers(),
+      ...documentHandlers({ ...documentDetail, inbox_state: "unassigned" }),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    const crumbs = await screen.findByRole("navigation", { name: "Kruimelpad" });
+    expect(within(crumbs).getByRole("link", { name: "Inbox" })).toHaveAttribute(
+      "href",
+      `/w/${workspace.id}/inbox`,
+    );
+    await user.click(await screen.findByRole("button", { name: "Verwijderen" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Brief verwijderen?" });
+    await user.click(within(dialog).getByRole("button", { name: "Naar de prullenbak" }));
+    expect(await screen.findByRole("heading", { level: 1, name: "Inbox" })).toBeVisible();
+  });
+
   it("asks before Verwijderen, trashes and offers undo on Alle post", async () => {
     const trashed: string[] = [];
     server.use(
@@ -724,10 +752,13 @@ describe("document made by the autopilot", () => {
         return HttpResponse.json(trashedLetter());
       }),
       ...loggedInHandlers(),
-      ...documentHandlers(),
+      // A sorted letter is in Archief: the crumb and the way back say so.
+      ...documentHandlers({ ...documentDetail, inbox_state: "" }),
     );
     const user = userEvent.setup();
     renderApp(path);
+    const crumbs = await screen.findByRole("navigation", { name: "Kruimelpad" });
+    expect(within(crumbs).getByRole("link", { name: "Archief" })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Verwijderen" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Brief verwijderen?" });
     expect(

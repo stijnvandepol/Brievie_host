@@ -211,17 +211,20 @@ function useReopen(workspaceId: string, documentId: string) {
   });
 }
 
-/** A letter not reviewed yet is in the Inbox; a reviewed one and an own document in Archief
- * (browser test of 0.9.8, K5: the crumb and the trash always said Archief). */
-function inInbox(document: Pick<Document, "kind" | "status">): boolean {
-  return document.kind !== "document" && document.status !== "done";
+const INBOX_STATES = ["new", "review", "unassigned"];
+
+/** A letter the Inbox lists (being read, to check, or without a name) belongs there; a sorted
+ * one and an own document in Archief (browser test of 0.9.8, K5: the crumb and the trash
+ * always said Archief). */
+function inInbox(document: Pick<Document, "inbox_state">): boolean {
+  return INBOX_STATES.includes(document.inbox_state);
 }
 
 /**
  * Moves the letter to the trash, then goes back where it was (Inbox or Archief) with the undo
  * bar. The letter's own cache entry goes: it answers `document_in_trash` from now on.
  */
-function useTrash(workspaceId: string, document: Pick<Document, "id" | "kind" | "status">) {
+function useTrash(workspaceId: string, document: Pick<Document, "id" | "inbox_state">) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
   const documentId = document.id;

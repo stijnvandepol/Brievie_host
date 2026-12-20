@@ -3743,7 +3743,6 @@ msgstr "Kies maximaal 50 bestanden tegelijk."
 #: src/routes/invitation.tsx
 #: src/routes/password-reset.tsx
 #: src/routes/password.tsx
-#: src/routes/setup.tsx
 msgid "Kies minstens 12 tekens."
 msgstr "Kies minstens 12 tekens."
 

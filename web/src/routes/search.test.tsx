@@ -148,7 +148,7 @@ describe("search results", () => {
   it("names a handled letter Afgehandeld, as Archief does, not Klaar", async () => {
     // Browser test of 0.9.8, K7.
     const { handler } = searchHandler(() =>
-      answer({ items: [hit({ status: "done", letter_status: "handled" })] }),
+      answer({ items: [hit({ status: "done", inbox_state: "", letter_status: "handled" })] }),
     );
     server.use(...loggedInHandlers(), ...documentHandlers(), handler);
     renderApp(`/w/${workspace.id}/archief`);

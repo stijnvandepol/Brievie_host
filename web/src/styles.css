@@ -3329,10 +3329,10 @@ a.menu-item:hover {
   border: 0;
   padding: 0;
   margin: 0;
-  max-width: none;
-  /* A fieldset is min-content wide by default: at 1366 px the two dates pushed the page
-     wider than the window (browser test of 0.9.8, K8). */
-  min-inline-size: 0;
+  /* As wide as its two dates and wrapping as one unit: laid out at the 160 px of a filter, the
+     dates pushed the page wider than the window at 1366 px (browser test of 0.9.8, K8). */
+  flex: 0 1 auto;
+  max-width: 100%;
 }
 
 .filter-period legend {
