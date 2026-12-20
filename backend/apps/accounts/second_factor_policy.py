@@ -308,9 +308,11 @@ def check_admin_power(
         raise ApiError(
             403,
             "second_factor_too_new",
+            # Says why (browser test of 0.9.8, B5): the wait is a safety rule, not a fault.
             _(
-                "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf %(when)s, "
-                "na opnieuw inloggen met je code."
+                "Je tweestapsverificatie is nog geen dag oud. Dat is een veiligheidsregel: zo "
+                "is er tijd om het te merken als iemand anders hem heeft ingesteld. Je kunt "
+                "dit doen vanaf %(when)s. Log dan eerst opnieuw in met je code."
             )
             % {"when": when},
         )

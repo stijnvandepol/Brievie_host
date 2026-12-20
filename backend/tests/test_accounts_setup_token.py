@@ -95,7 +95,11 @@ def test_env_token_is_used_and_nothing_is_generated(settings: Settings) -> None:
 
     assert "Setup code: " not in out.getvalue()
     assert SetupToken.objects.count() == 0
-    assert post_json(Client(), "/setup", {**BODY, "setup_token": "fout"}).status_code == 403
+    wrong = post_json(Client(), "/setup", {**BODY, "setup_token": "fout"})
+    assert wrong.status_code == 403
+    # The log prints no code then: the message points at the owner's own (0.9.8, K2).
+    assert "BRIEVIE_SETUP_TOKEN" in wrong.json()["message"]
+    assert "Setup code:" not in wrong.json()["message"]
     r = post_json(Client(), "/setup", {**BODY, "setup_token": "uit-de-omgeving-123"})
     assert r.status_code == 201
 

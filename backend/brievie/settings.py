@@ -119,6 +119,7 @@ AUTH_PASSWORD_VALIDATORS = [
     {"NAME": "apps.accounts.passwords.MinimumLengthValidator", "OPTIONS": {"min_length": 12}},
     {"NAME": "apps.accounts.passwords.CommonPasswordValidator"},
     {"NAME": "apps.accounts.passwords.NumericPasswordValidator"},
+    {"NAME": "apps.accounts.passwords.GuessablePasswordValidator"},
 ]
 
 MIDDLEWARE = [

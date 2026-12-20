@@ -37,7 +37,13 @@ from ninja.constants import NOT_SET
 from ninja.operation import Operation, PathView
 
 from apps.access import observed
-from apps.access.route import is_docker_gateway, is_public_route, peer_ip, via
+from apps.access.route import (
+    from_home_network,
+    is_docker_gateway,
+    is_public_route,
+    peer_ip,
+    via,
+)
 from apps.common.errors import error_response
 from apps.common.net import client_ip
 from apps.devices.auth import DeviceTokenAuth
@@ -152,41 +158,101 @@ def _page_sentence() -> str:
 
 
 def _public_web_sentence() -> str:
-    # How to open the web interface here too (0.9.5): the switch, and what stays at home.
+    # How to open the web interface here too (0.9.5): the switch, and what stays at home
+    # whatever it says (the first setup too: browser test of 0.9.8, B1).
     return _(
         "Wil je de webinterface ook op dit adres? Zet BRIEVIE_PUBLIC_WEB=true in het "
-        "compose-bestand. Inloggen kan dan alleen met tweestapsverificatie. Instellen, een "
-        "uitnodiging aannemen en een nieuw wachtwoord kiezen kan alleen thuis of via VPN."
+        "compose-bestand. Inloggen kan dan alleen met tweestapsverificatie. Brievie instellen, "
+        "een uitnodiging aannemen en een nieuw wachtwoord kiezen kan ook dan alleen thuis of "
+        "via VPN."
     )
 
 
-def _gateway_sentence() -> str:
+def _gateway_sentences() -> list[str]:
+    # Docker's own address (browser test of 0.9.8, B1): the visitor is very likely at home,
+    # so the switch for the web interface outside is no help; the gateway switch is.
+    return [
+        _(
+            "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat "
+            "thuis is. Dat gebeurt bij Docker Desktop op een Mac of Windows-computer."
+        ),
+        _(
+            'Zet dan in het compose-bestand, bij environment, BRIEVIE_TRUST_DOCKER_GATEWAY: "true" '
+            "en start Brievie opnieuw. Doe dit alleen bij Docker Desktop, alleen als geen enkele "
+            "poort van deze computer vanaf internet is doorgestuurd, en nooit samen met een "
+            "publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+        ),
+    ]
+
+
+def _unclear_sentence() -> str:
+    # An address that is neither home nor on the internet: perhaps Docker hides the visitor.
     return _(
-        "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat "
-        "thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen "
-        "als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+        "Ben je thuis en gebruik je Docker Desktop op een Mac of Windows-computer? Dan ziet "
+        'Brievie elk apparaat als van buiten. Zet dan BRIEVIE_TRUST_DOCKER_GATEWAY: "true" in '
+        "het compose-bestand. Doe dat nooit als een poort van deze computer vanaf internet is "
+        "doorgestuurd."
     )
 
 
-def _from_gateway(request: HttpRequest) -> bool:
-    """Whether Caddy says the request came from Docker's gateway (not home: see
-    `apps.access.gateways`). The page then says why, since it cannot be told apart."""
-    return via(request) == "outside" and is_docker_gateway(peer_ip(request))
+GATEWAY = "gateway"
+UNCLEAR = "unclear"
 
 
-def _page(*, gateway: bool = False) -> HttpResponse:
+def _hidden_visitor(request: HttpRequest) -> str:
+    """Whether Docker may hide the visitor of a request Caddy calls `outside`: `GATEWAY` for
+    one of the gateways `entry` read, or any home address (Caddy calls a home address
+    `outside` only when it is on its own gateway list, so its word counts even where the
+    api's list would not say so); `UNCLEAR` for an address that is neither home nor on the
+    internet; else empty (an internet address: nothing is hidden)."""
+    if via(request) != "outside":
+        return ""
+    peer = peer_ip(request)
+    if is_docker_gateway(peer) or from_home_network(peer):
+        return GATEWAY
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return ""
+    if address.is_global or address.is_loopback or address.is_unspecified:
+        return ""
+    return UNCLEAR
+
+
+# The page's own style sheet: the CSP allows no inline style (browser test of 0.9.8, B1),
+# and the gate closes every other path here, so the gate answers this one itself.
+PAGE_STYLE_PATH = "/_brievie/closed.css"
+PAGE_STYLE = (
+    "body{font-family:system-ui,sans-serif;line-height:1.5;margin:3rem auto;max-width:34rem;"
+    "padding:0 1rem;color:#1d2433;background:#fff}h1{font-size:1.5rem}"
+    "code{font-family:ui-monospace,monospace;background:#eef1f5;padding:0 .2em;"
+    "border-radius:3px;overflow-wrap:anywhere}"
+)
+
+
+def _style() -> HttpResponse:
+    response = HttpResponse(PAGE_STYLE, content_type="text/css; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def _page(*, hidden: str = "") -> HttpResponse:
     language = translation.get_language()
     title = escape(_("Alleen de app"))
-    sentences = [_page_sentence(), _public_web_sentence()]
-    if gateway:
-        sentences.append(_gateway_sentence())
+    sentences = [_page_sentence()]
+    if hidden == GATEWAY:
+        sentences += _gateway_sentences()
+    else:
+        sentences.append(_public_web_sentence())
+        if hidden == UNCLEAR:
+            sentences.append(_unclear_sentence())
     body = "</p><p>".join(escape(sentence) for sentence in sentences)
     html = (
         f'<!doctype html><html lang="{escape(language)}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<link rel="stylesheet" href="{PAGE_STYLE_PATH}">'
         f"<title>Brievie · {title}</title></head>"
-        f'<body style="font-family: system-ui, sans-serif; margin: 3rem auto; max-width: 32rem; '
-        f'padding: 0 1rem"><h1>Brievie</h1><p>{body}</p></body></html>'
+        f"<body><h1>Brievie</h1><p>{body}</p></body></html>"
     )
     return HttpResponse(html, status=403, content_type="text/html; charset=utf-8")
 
@@ -207,6 +273,8 @@ class PublicRouteGate:
             return self.get_response(request)
         if operation is not None and open_on_public_route(operation, _api()):
             return self.get_response(request)
+        if path == PAGE_STYLE_PATH and request.method in ("GET", "HEAD"):
+            return _style()
         language = translation.get_language_from_request(request)
         response: HttpResponse
         with translation.override(language):
@@ -219,7 +287,10 @@ class PublicRouteGate:
             elif is_api:
                 response = error_response(403, CODE, _sentence())
             else:
-                response = _page(gateway=_from_gateway(request))
+                hidden = _hidden_visitor(request)
+                if hidden and not settings.BRIEVIE_TRUST_DOCKER_GATEWAY:
+                    warn_gateway_only()
+                response = _page(hidden=hidden)
         response["Cache-Control"] = "no-store"
         return response
 
@@ -239,9 +310,10 @@ def warn_gateway_only() -> None:
         return
     _gateway_warned_at = now
     logger.warning(
-        "Brievie sees only Docker's own address for visitors, so it cannot tell home from "
-        "outside: devices at home count as outside. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true "
-        "only if no port on this machine is forwarded from the internet."
+        "Brievie sees only Docker's own address for visitors (as on Docker Desktop for Mac or "
+        "Windows), so it cannot tell home from outside: devices at home count as outside and "
+        "the web interface stays closed to them. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true only if "
+        "no port on this machine is forwarded from the internet."
     )
 
 
@@ -269,7 +341,9 @@ def observe(request: HttpRequest) -> None:
         source = peer_ip(request)
         if settings.BRIEVIE_TRUST_DOCKER_GATEWAY:
             pass  # nothing is hidden by decision: the warning has nothing to say
-        elif is_docker_gateway(source):
+        elif is_docker_gateway(source) or (way == "outside" and from_home_network(source)):
+            # A home address that Caddy calls outside is on Caddy's gateway list (browser
+            # test of 0.9.8, B1: the warning did not come where the api's list missed it).
             observed.note("docker_gateway_peer")
             warn_gateway_only()
         elif _is_real_peer(source):

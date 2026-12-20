@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.test import Client
+from django.utils import translation
 
 from apps.accounts.models import AccountNotice, User, UserSession
 from apps.accounts.notices import WORKSPACE_CODES, can_dismiss, notice_message, notify
@@ -286,6 +287,13 @@ def test_notices_of_a_workspace_left_are_not_listed() -> None:
         ),
         (
             "second_factor_required",
+            {"until": "2026-05-10"},
+            "Zet tweestapsverificatie aan vóór 10 mei. Daarna kun je pas inloggen als je het "
+            "hebt aangezet.",
+        ),
+        # A notice of before 0.9.9 kept the Dutch day itself.
+        (
+            "second_factor_required",
             {"until": "10 mei"},
             "Zet tweestapsverificatie aan vóór 10 mei. Daarna kun je pas inloggen als je het "
             "hebt aangezet.",
@@ -311,6 +319,20 @@ def test_two_step_sign_in_notices_read_like_the_design(
     )
 
     assert notice_message(notice) == text
+
+
+def test_the_reminder_names_its_day_in_the_readers_language() -> None:
+    # Browser test of 0.9.8, K10: "before 3 januari" in English.
+    notice = notice_on(
+        UserFactory.create(),
+        "second_factor_required",
+        datetime(2026, 12, 20, 12, tzinfo=AMSTERDAM),
+        until="2027-01-03",
+    )
+    with translation.override("en"):
+        message = notice_message(notice)
+    assert "3 January" in message
+    assert "januari" not in message
 
 
 def test_no_two_step_sign_in_notice_takes_a_code_or_a_secret() -> None:

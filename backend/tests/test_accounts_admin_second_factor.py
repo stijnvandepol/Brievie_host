@@ -199,6 +199,26 @@ def test_setting_the_factor_up_lifts_the_limit() -> None:
     assert (me["second_factor_setup_only"], me["second_factor_due"]) == (False, None)
 
 
+def test_setting_the_factor_up_settles_the_reminder() -> None:
+    # Browser test of 0.9.8, B7: "Zet tweestapsverificatie aan vóór ..." stayed after it was on.
+    user = in_grace_admin()
+    client = Client()
+    password_step(client, user)
+    assert len(open_notices(user, AccountNotice.Code.SECOND_FACTOR_REQUIRED)) == 1
+
+    set_up_in_session(client)
+
+    assert open_notices(user, AccountNotice.Code.SECOND_FACTOR_REQUIRED) == []
+    codes = [notice["code"] for notice in client.get("/api/v1/me/notices").json()]
+    assert "second_factor_required" not in codes
+
+
+def test_the_reminder_keeps_the_day_as_a_date() -> None:
+    assert grace_day(datetime(2027, 1, 3, 22, 30, tzinfo=UTC)) == "2027-01-03"
+    # 23:30 UTC on 3 January is 4 January in the Netherlands.
+    assert grace_day(datetime(2027, 1, 3, 23, 30, tzinfo=UTC)) == "2027-01-04"
+
+
 def test_a_member_who_is_no_admin_is_not_limited() -> None:
     rule_started(timezone.now() - timedelta(days=1))
     member = UserFactory.create()
