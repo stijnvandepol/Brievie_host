@@ -89,6 +89,12 @@ def _is_fallback() -> bool:
     return content is not None and content.get("purpose") == UPDATE_FALLBACK_PURPOSE
 
 
+def folder_is_ready() -> bool:
+    """The mounted folder holds Brievie's own marker (not an update's fallback)."""
+    content = _marker_content()
+    return content is not None and content.get("purpose") != UPDATE_FALLBACK_PURPOSE
+
+
 def _remote_repository(kind: str) -> restic.Repository:
     location: str = settings.BRIEVIE_BACKUP_REPOSITORY.strip()
     if kind == "rest":

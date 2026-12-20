@@ -14,7 +14,7 @@ from django.db.migrations.executor import MigrationExecutor
 from django.db.migrations.loader import MigrationLoader
 from django.utils.translation import gettext as _
 
-from apps.backup import safepaths
+from apps.backup import destination, safepaths
 from apps.backup import services as backup_services
 from apps.backup.destination import destination_kind
 from apps.backup.envcopy import store_env_copy
@@ -169,16 +169,33 @@ def _session_migrating() -> bool:
 
 
 def _auto_init() -> str:
-    """The back-up folder, prepared once when it is safe (apps.installer.autoinit)."""
+    """The back-up folder, prepared once when it is safe (apps.installer.autoinit): only
+    while no back-up destination was ever prepared here (0.9.8). A ready folder is recorded
+    as prepared (installs prepared before 0.9.8 have no record yet)."""
     if not settings.BRIEVIE_BACKUP_AUTO_INIT:
         return ""
     try:
         kind = destination_kind()
     except BackupError:
         return ""
+    if kind != "folder":
+        return ""
+    if destination.folder_is_ready():
+        if not backup_services.prepared_is_recorded():
+            backup_services.remember_prepared()
+        return ""
     mount = Path(settings.BRIEVIE_BACKUP_MOUNT)
     if not should_auto_init(enabled=True, kind=kind, mount=mount):
         return ""
+    if backup_services.ever_prepared():
+        return _(
+            "De back-upmap /backup is leeg, maar er was hier al eerder een back-upbestemming "
+            "klaargezet. Brievie zet deze lege map niet vanzelf klaar: misschien is de "
+            "back-upschijf niet aangesloten. Er is niets in de map geschreven, en er komen "
+            "geen back-ups tot de goede map er weer is. Sluit de schijf aan en start "
+            "opnieuw. Is het echt een nieuwe, lege map? Stop Brievie en typ docker compose "
+            "run --rm brievie manage backup_init."
+        )
     try:
         backup_services.initialise_destination(allow_same_disk=False)
     except BackupError as error:

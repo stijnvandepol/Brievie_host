@@ -137,3 +137,33 @@ def test_the_word_list_finds_a_dutch_line() -> None:
     assert DUTCH.search('echo "Het wachtwoord is ingesteld"')
     assert DUTCH.search('passed "Er kwam geen wachtwoord binnen"')
     assert not DUTCH.search('echo "the password is set; the key is ready"')
+
+
+@pytest.mark.django_db
+def test_create_workspace_says_a_wrong_address_in_english_and_keeps_nothing(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    """0.9.8 (review K6): the invitation's refusal comes inside the server-language block;
+    its sentence is still the log's, and the workspace made before it is rolled back."""
+    from django.core.exceptions import ValidationError
+    from django.core.management.base import CommandError
+
+    from apps.workspaces.management.commands import create_workspace
+
+    def refuse(**kwargs: object) -> None:
+        raise ValidationError("refused")
+
+    monkeypatch.setattr(create_workspace, "invite_first_admin", refuse)
+    with translation.override("en"), pytest.raises(CommandError) as caught:
+        call_command(
+            "create_workspace",
+            "--name",
+            "Kantoor",
+            "--kind",
+            "business",
+            "--admin-email",
+            "nieuw@example.nl",
+            stdout=io.StringIO(),
+        )
+    assert str(caught.value) == "This email address is not right."
+    assert not Workspace.objects.filter(name="Kantoor").exists()

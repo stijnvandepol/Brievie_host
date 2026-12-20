@@ -76,7 +76,80 @@ def initialise_destination(*, allow_same_disk: bool, fallback: bool = False) -> 
         destination.initialise(
             allow_same_disk=allow_same_disk, owner_uid=owner_uid, fallback=fallback
         )
+    if not fallback:
+        remember_prepared()
     return destination.destination_kind()
+
+
+# 0.9.8 (review B1): that a back-up destination was ever prepared here, in the config folder
+# (it outlives the destination: an unplugged disk leaves an empty folder at /backup).
+# BRIEVIE_BACKUP_AUTO_INIT prepares an empty folder only while this is not so.
+PREPARED_NAME = "destination-prepared"
+_PREPARED_TEXT = "A back-up destination was prepared on this installation.\n"
+# The kinds of a back-up that went to an own destination (not an update's fallback).
+_OWN_DESTINATIONS = ("folder", "rest", "s3")
+
+
+def remember_prepared() -> None:
+    """Write the record (best effort: the next start that sees the marker writes it again)."""
+    owner = KEEPER_UID if os.geteuid() == 0 else None
+    try:
+        write_private(
+            Path(settings.BRIEVIE_BACKUP_CONFIG_DIR), PREPARED_NAME, _PREPARED_TEXT, owner=owner
+        )
+    except (BackupError, OSError):
+        logger.warning("backup: the record of a prepared destination was not written")
+
+
+def _record_state() -> bool | None:
+    """True: the record is there; False: it is not; None: it cannot be told."""
+    config = safepaths.configured_path(settings.BRIEVIE_BACKUP_CONFIG_DIR)
+    try:
+        descriptor = safepaths.open_dir_nofollow(config)
+    except FileNotFoundError:
+        return False
+    except (BackupError, OSError):
+        return None
+    try:
+        os.stat(PREPARED_NAME, dir_fd=descriptor, follow_symlinks=False)
+    except FileNotFoundError:
+        return False
+    except OSError:
+        return None
+    finally:
+        os.close(descriptor)
+    return True
+
+
+def _succeeded_own_backup() -> bool:
+    """A back-up that succeeded to an own destination (installs prepared before 0.9.8 have
+    no record). No table yet (a first start runs before the migrations): none."""
+    with connection.cursor() as cursor:
+        cursor.execute("SELECT to_regclass(%s) IS NOT NULL", [BackupRun._meta.db_table])
+        row = cursor.fetchone()
+    if not row or not row[0]:
+        return False
+    return BackupRun.objects.filter(
+        kind=BackupRun.Kind.BACKUP,
+        status=BackupRun.Status.SUCCEEDED,
+        destination_kind__in=_OWN_DESTINATIONS,
+    ).exists()
+
+
+def prepared_is_recorded() -> bool:
+    return _record_state() is True
+
+
+def ever_prepared() -> bool:
+    """Whether a back-up destination was ever prepared here: the record, or a back-up that
+    succeeded to one. What cannot be read counts as prepared (auto-init then refuses)."""
+    found = _record_state()
+    if found is None or found:
+        return True
+    try:
+        return _succeeded_own_backup()
+    except DatabaseError:
+        return True
 
 
 INSTALLATION_ID_NAME = "installation-id"

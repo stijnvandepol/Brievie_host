@@ -140,3 +140,49 @@ def test_long_random_secret_key_is_accepted(monkeypatch: pytest.MonkeyPatch) -> 
 def test_debug_accepts_a_short_secret_key(monkeypatch: pytest.MonkeyPatch) -> None:
     values = run_settings(monkeypatch, DEBUG="true", SECRET_KEY="change-me")
     assert values["SECRET_KEY"] == "change-me"
+
+
+@pytest.mark.parametrize("word", ["changeme", "voorbeeld", "-".join(("verander", "mij"))])
+def test_a_short_example_setup_token_is_not_used_rather_than_refused(
+    monkeypatch: pytest.MonkeyPatch, word: str
+) -> None:
+    """0.9.8 (review K1): the example check comes before the length check."""
+    monkeypatch.setenv("BRIEVIE_SETUP_TOKEN", word)
+    monkeypatch.setattr(environ.Env, "read_env", lambda *args, **kwargs: None)
+    values = runpy.run_path(str(Path(brievie.settings.__file__)))
+    assert values["BRIEVIE_SETUP_TOKEN"] == ""
+    assert values["BRIEVIE_SETUP_TOKEN_IS_EXAMPLE"] is True
+
+
+def test_server_names_lose_the_spaces_around_them(monkeypatch: pytest.MonkeyPatch) -> None:
+    """0.9.8 (review K2): as entry and Caddy read them; only spaces is not set."""
+    monkeypatch.setenv("BRIEVIE_HOSTNAME", " nas.local ")
+    monkeypatch.setenv("BRIEVIE_PUBLIC_HOSTNAME", "   ")
+    monkeypatch.setenv("BRIEVIE_VPN_HOSTNAME", " nas.tailnet.ts.net")
+    for name in ("ALLOWED_HOSTS", "BRIEVIE_PUBLIC_URLS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(environ.Env, "read_env", lambda *args, **kwargs: None)
+    values = runpy.run_path(str(Path(brievie.settings.__file__)))
+    assert values["BRIEVIE_HOSTNAME"] == "nas.local"
+    assert values["BRIEVIE_PUBLIC_HOSTNAME"] == ""
+    assert values["BRIEVIE_VPN_HOSTNAME"] == "nas.tailnet.ts.net"
+    hosts = values["ALLOWED_HOSTS"]
+    assert isinstance(hosts, list | tuple)
+    assert "" not in hosts
+    assert "nas.local" in hosts
+    urls = values["BRIEVIE_PUBLIC_URLS"]
+    assert isinstance(urls, list | tuple)
+    assert "https://" not in urls
+
+
+def test_a_padded_public_name_is_the_name(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BRIEVIE_HOSTNAME", "nas.local")
+    monkeypatch.setenv("BRIEVIE_PUBLIC_HOSTNAME", " post.example.nl")
+    for name in ("ALLOWED_HOSTS", "BRIEVIE_PUBLIC_URLS"):
+        monkeypatch.delenv(name, raising=False)
+    monkeypatch.setattr(environ.Env, "read_env", lambda *args, **kwargs: None)
+    values = runpy.run_path(str(Path(brievie.settings.__file__)))
+    assert values["BRIEVIE_PUBLIC_HOSTNAME"] == "post.example.nl"
+    hosts = values["ALLOWED_HOSTS"]
+    assert isinstance(hosts, list | tuple)
+    assert "post.example.nl" in hosts

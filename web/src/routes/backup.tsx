@@ -36,7 +36,7 @@ function NotSetUp({ contradicting }: { contradicting: boolean }) {
       )}
       <p>{t`Zet deze regels bij de instellingen van Brievie (in het compose-bestand, Portainer of Synology) en start Brievie opnieuw:`}</p>
       <pre className="code-block">
-        {"BRIEVIE_BACKUP_DIR=/volume1/brievie-backup\nBRIEVIE_BACKUP_AUTO_INIT=true"}
+        {"BRIEVIE_BACKUP_DIR=/volumeUSB1/usbshare/brievie\nBRIEVIE_BACKUP_AUTO_INIT=true"}
       </pre>
       <p className="muted">{t`De map moet op een andere schijf staan dan de gegevens en eigendom zijn van gebruiker 10001. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map.`}</p>
     </section>

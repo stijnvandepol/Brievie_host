@@ -7,6 +7,47 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Gewijzigd
+
+- **Brievie zet alleen de eerste back-upmap vanzelf klaar.** Met
+  `BRIEVIE_BACKUP_AUTO_INIT: "true"` zette elke start een lege map op `/backup` klaar. Was je
+  USB-schijf na een herstart nog niet aangesloten, dan werd de lege map op de systeemschijf
+  stil een nieuwe back-upplek. Nu zet de start een lege map alleen klaar als er hier nog nooit
+  een back-upplek was. Anders zegt het log waarom niet, en stopt een update tot de goede schijf
+  er weer is. Een nieuwe schijf zet je zelf klaar met `backup_init`.
+- **Het voorbeeld voor de back-upmap in het compose-bestand staat op een andere schijf.** Het
+  wijst nu naar een USB-schijf (`/volumeUSB1/usbshare/brievie`), niet naar de schijf van de
+  gegevens.
+- **Het startblok zegt pas dat de back-upmap vanzelf klaargezet kan worden als dat uit staat.**
+  Staat `BRIEVIE_BACKUP_AUTO_INIT` al aan, dan zegt het waarom de map toch niet klaar is.
+- **De installatiepagina zegt waar de code in het log staat.** De code staat achter
+  `Setup code:`; dat zeggen de pagina en de melding bij een foute code nu ook.
+- **Duidelijkere teksten bij het starten.** Na "is starting" volgt niet meer "is ready to start"
+  maar "the database is ready, the services start now". De gezondheidscheck zegt tijdens het
+  starten "still starting, wait a minute".
+
+### Opgelost
+
+- **Een korte voorbeeldcode stopte de start.** `changeme`, `voorbeeld` of `verander-mij` in
+  `BRIEVIE_SETUP_TOKEN` gaven een geweigerde start. Nu gebruikt Brievie zo'n voorbeeld niet en
+  staat er een code in het log, zoals bij een lang voorbeeld.
+- **Een publieke naam met spaties eromheen.** Een spatie voor of na `BRIEVIE_PUBLIC_HOSTNAME`
+  (of alleen spaties) liet de api steeds opnieuw starten. Brievie haalt de spaties nu weg.
+- **De melding over een voorbeeldcode zegt alleen "de code hieronder" als er een code onder
+  staat.**
+- **Een te korte code: "laat de waarde leeg".** De melding zei "haal de regel weg", maar de
+  regel hoort nu in het compose-bestand.
+- **Het startblok met het parserbestand.** Op een gewone kernel zei het "via de
+  parsercontainer", terwijl Brievie zelf de brieven leest. Nu zegt het dat, en dat de
+  parsercontainer hier niet nodig is.
+- **Een fout e-mailadres bij `create_workspace` staat in het Engels in het log.**
+
+### Voor je bijwerkt
+
+- **Print je herstelblad opnieuw als het van vóór 0.9.7 is.** Een oud blad zegt dat je moet
+  wachten op „Herstel gelukt.”, maar het herstel zegt nu „Restore succeeded.”: Account,
+  Herstelblad.
+
 ## [0.9.7] - 2026-12-18
 
 Het log is Engels en het compose-bestand heeft een invulblok. Werk alleen de regel `image:` bij;

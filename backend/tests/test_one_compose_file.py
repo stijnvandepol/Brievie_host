@@ -190,7 +190,7 @@ def test_the_fill_in_block() -> None:
     assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in TEXT
     # The back-up line is ready but off: a folder on the disk of the data is refused, and a
     # mounted folder that is not prepared stops every update (DECISIONS 2026-12-18).
-    assert "      # - ${BRIEVIE_BACKUP_DIR:-/volume1/brievie-backup}:/backup\n" in TEXT
+    assert "      # - ${BRIEVIE_BACKUP_DIR:-/volumeUSB1/usbshare/brievie}:/backup\n" in TEXT
     named = set(re.findall(r"\b(BRIEVIE_[A-Z_]+)", TEXT)) - {"BRIEVIE_HTTPS_PORT"}
     assert named - {"BRIEVIE_COMPOSE_REVISION"} == set(FILL_IN)
 

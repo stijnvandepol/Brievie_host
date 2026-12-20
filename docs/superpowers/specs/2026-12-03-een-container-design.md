@@ -868,7 +868,7 @@ services:
       - caddy-authority:/data/authority
       - update-backup:/update-backup
       # Back-ups on another disk: remove the #.
-      # - ${BRIEVIE_BACKUP_DIR:-/volume1/brievie-backup}:/backup
+      # - ${BRIEVIE_BACKUP_DIR:-/volumeUSB1/usbshare/brievie}:/backup
       # - /volume1/brievie-scan:/scan
     <<: *hardening
     stop_grace_period: 100s
@@ -899,7 +899,7 @@ owner's earlier wish for a compact file without comments; 0.6.0 had 37 of YAML a
 The explanation of every line lives on the website and in SELFHOST: the three values a user
 changes (version, name, port, the last two always together with the left number of `ports`),
 and the two optional folders, each a quoted item added to the `volumes` list:
-`"/volume1/brievie-backup:/backup"` (owner uid 10001) and `"/volume1/scans/brievie:/scan"`.
+`"/volumeUSB1/usbshare/brievie:/backup"` (owner uid 10001) and `"/volume1/scans/brievie:/scan"`.
 The owner's decision E6 is covered by the admin-check warnings of S 8.2, not by comments.
 
 What changed and why:

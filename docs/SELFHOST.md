@@ -25,8 +25,8 @@ Terminal tab (**Niet getest**).
    Download the recovery sheet, print it, keep it off this machine, and remove the file
    (section 3).
 2. Plug in an external disk (or mount a NAS share) and mount it in the file at `/backup`:
-   add `"/path/to/the/disk:/backup"` to the `volumes:` list and
-   `BRIEVIE_BACKUP_AUTO_INIT: "true"` under `environment:`, then start the file again
+   remove the `#` of the `/backup` line in `volumes:` and put the disk's folder on the left
+   (`BRIEVIE_BACKUP_AUTO_INIT: "true"` is already in the file), then start the file again
    (`docker compose up -d`). Read section 4 first if the disk is new.
 3. Without `BRIEVIE_BACKUP_AUTO_INIT` you prepare the disk once yourself:
    `docker compose exec brievie brievie-manage backup_init`.
@@ -83,7 +83,7 @@ Set exactly one of the two. Setting both is refused.
 ### An external disk or a NAS share
 
 Mount the folder at `/backup`: one more item in the `volumes:` list of the file, for example
-`"/volume1/brievie-backup:/backup"` (the folder on the left is yours). The disk must be mounted
+`"/volumeUSB1/usbshare/brievie:/backup"` (the folder on the left is yours). The disk must be mounted
 before Brievie starts, and the back-up process (user id 10001) must be able to write to it.
 
 - A Linux disk (ext4): `sudo chown 10001:10001 /path/to/the/disk`
@@ -136,7 +136,9 @@ try a restore at least once a year, on a spare machine or after a clean install 
 `docker compose exec brievie brievie-manage backup_init`
 
 This prepares the destination once. With `BRIEVIE_BACKUP_AUTO_INIT: "true"` the start does it
-for you, for an empty folder only (never one that holds anything, never one on the same disk).
+for you, for an empty folder only (never one that holds anything, never one on the same disk),
+and only while no back-up destination was ever prepared on this installation (0.9.8). An empty
+folder after an earlier one is refused with a line in the log; prepare a new disk by hand.
 For a folder it also leaves a marker file there, and every later back-up refuses a folder
 without it. That is on purpose: a disk that is not plugged in would otherwise leave an empty
 folder on the system disk, and the "back-up" would sit next to the data it should protect.
@@ -1033,7 +1035,7 @@ services:
       - caddy-authority:/data/authority
       - update-backup:/update-backup
       # Back-ups on another disk: remove the #.
-      # - ${BRIEVIE_BACKUP_DIR:-/volume1/brievie-backup}:/backup
+      # - ${BRIEVIE_BACKUP_DIR:-/volumeUSB1/usbshare/brievie}:/backup
       # - /volume1/brievie-scan:/scan
     <<: *hardening
     stop_grace_period: 100s
@@ -1124,15 +1126,15 @@ the name in a `.env` next to the file. An empty value is not set.
 | `BRIEVIE_SETUP_TOKEN` | empty (a code in the log) | Your own installation code, 16 characters or more; make one with `openssl rand -hex 12` (24 characters). An example value (`verander-mij...`, `changeme`, too few different characters) is not used: the code is then in the log and the log says why. After the setup the code does nothing. | When you want to choose the code before the first start instead of reading it from the log. |
 | `BRIEVIE_PUBLIC_HOSTNAME` | empty (home network only) | The public name of your own tunnel or reverse proxy, only the name, no `https://` (section 25). | When you want to use the app away from home without a VPN. |
 | `BRIEVIE_PUBLIC_WEB` | `false` (the app only) | `"true"`: the web interface on the public name too, sign-in with two-step verification only. | Only with a public name, when you want the web interface from outside. |
-| `BRIEVIE_BACKUP_AUTO_INIT` | `true` | The start prepares an empty back-up folder once, when it is on another disk than the data; never a folder that holds anything. Without a folder at `/backup` it does nothing. | `"false"` when you prepare the folder yourself (`brievie-manage backup_init`). |
-| `BRIEVIE_BACKUP_DIR` | empty (the line has a `#`; `/volume1/brievie-backup` in it) | The back-up folder on another disk, mounted at `/backup` once you remove the `#` of the prepared line in `volumes`. | Advised, once you have a folder on another disk (a USB disk, another volume); see below. |
+| `BRIEVIE_BACKUP_AUTO_INIT` | `true` | The start prepares an empty back-up folder once, when it is on another disk than the data and no back-up destination was ever prepared here (0.9.8: an empty folder after an earlier one, such as an unplugged disk, is refused); never a folder that holds anything. Without a folder at `/backup` it does nothing. | `"false"` when you prepare the folder yourself (`brievie-manage backup_init`). |
+| `BRIEVIE_BACKUP_DIR` | empty (the line has a `#`; `/volumeUSB1/usbshare/brievie` in it) | The back-up folder on another disk, mounted at `/backup` once you remove the `#` of the prepared line in `volumes`. | Advised, once you have a folder on another disk (a USB disk, another volume); see below. |
 
 **The back-up folder** stays off until you remove its `#` (DECISIONS 2026-12-18): a folder that
 is mounted is the destination of every back-up, also the one before an update. A default folder
 next to the compose file (or a Docker volume) is on the disk of the data: Brievie refuses to
 prepare it there, and a mounted folder that is not prepared stops every update. Without the
 line the back-up before an update goes to the volume `update-backup` and keeps working. So:
-remove the `#`, put your folder on the left (`- /volume1/brievie-backup:/backup`, or set
+remove the `#`, put your folder on the left (`- /volumeUSB1/usbshare/brievie:/backup`, or set
 `BRIEVIE_BACKUP_DIR`), and the start prepares it (`BRIEVIE_BACKUP_AUTO_INIT`). Its owner becomes
 uid 10001 (section 4); a folder that holds anything is left as it is
 (`docker compose exec brievie brievie-manage backup_init`, section "Back-ups without a
@@ -1290,8 +1292,9 @@ file. The access key id and the REST user name are no secrets.
 ### Back-ups without a terminal
 
 Mount a back-up folder at `/backup` (owner uid 10001, on another disk than the data) and add
-`BRIEVIE_BACKUP_AUTO_INIT: "true"` under `environment:`: the next start prepares an empty folder
-once (never one that holds anything, never one on the same disk). For a remote place set
+`BRIEVIE_BACKUP_AUTO_INIT: "true"` under `environment:` (the 0.9.7 file has it): the next start
+prepares an empty folder once (never one that holds anything, never one on the same disk, and
+only the first destination of this installation: a later empty folder is refused, 0.9.8). For a remote place set
 `BRIEVIE_BACKUP_REPOSITORY` (and its user name and password) and run once
 `docker compose exec brievie brievie-manage backup_init`. From then on the keeper backs up every
 night, and a server admin sees the state and asks for a back-up under Account, Back-up.
@@ -1309,7 +1312,9 @@ the folder on the left of the `/backup` line is the right one, then prepare it o
   not be).
 - An update that stopped: `docker compose stop brievie`, then
   `docker compose run --rm brievie manage backup_init` (same option), then `docker compose up -d`.
-- Or, for an empty folder on another disk, `BRIEVIE_BACKUP_AUTO_INIT: "true"` and start again.
+- Or, for the first back-up folder of this installation (empty, on another disk),
+  `BRIEVIE_BACKUP_AUTO_INIT: "true"` and start again. After an earlier destination the start
+  never prepares an empty folder by itself: an unplugged disk leaves exactly that.
 
 `backup_init` never overwrites a back-up: a folder that already holds Brievie's back-up is
 `already_initialised`, and a restic repository without the marker is taken over only with the
@@ -1794,7 +1799,7 @@ services:
       - update-backup:/update-backup
       - parser-io:/parser-io:ro
       # Back-ups on another disk: remove the #.
-      # - ${BRIEVIE_BACKUP_DIR:-/volume1/brievie-backup}:/backup
+      # - ${BRIEVIE_BACKUP_DIR:-/volumeUSB1/usbshare/brievie}:/backup
     stop_grace_period: 100s
     tmpfs: ["/run:exec,mode=0755,size=2g", "/tmp:mode=1777,size=512m"]
     cap_add: [CHOWN, DAC_OVERRIDE, FOWNER, SETUID, SETGID, KILL, SETPCAP]

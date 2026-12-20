@@ -35,16 +35,27 @@ class Command(BaseCommand):
     def handle(
         self, *args: object, new: bool = False, at_start: bool = False, **options: object
     ) -> None:
-        if settings.BRIEVIE_SETUP_TOKEN_IS_EXAMPLE and not User.objects.exists():
-            # Never the value: only that it is an example and not used (0.9.7).
-            self.stdout.write(
-                _(
-                    "BRIEVIE_SETUP_TOKEN is een voorbeeldcode en wordt niet gebruikt; de code "
-                    "hieronder werkt wel. Kies een eigen code van 16 tekens of meer (typ "
-                    "openssl rand -hex 12) of laat de regel leeg."
-                )
-            )
+        example = settings.BRIEVIE_SETUP_TOKEN_IS_EXAMPLE and not User.objects.exists()
         token = prepare_setup_token(new=new or at_start)
+        if example:
+            # Never the value: only that it is an example and not used (0.9.7); "below" only
+            # when a code follows (0.9.8, review K3).
+            if token is not None:
+                self.stdout.write(
+                    _(
+                        "BRIEVIE_SETUP_TOKEN is een voorbeeldcode en wordt niet gebruikt; de "
+                        "code hieronder werkt wel. Kies een eigen code van 16 tekens of meer "
+                        "(typ openssl rand -hex 12) of laat de regel leeg."
+                    )
+                )
+            else:
+                self.stdout.write(
+                    _(
+                        "BRIEVIE_SETUP_TOKEN is een voorbeeldcode en wordt niet gebruikt. Kies "
+                        "een eigen code van 16 tekens of meer (typ openssl rand -hex 12) of laat "
+                        "de regel leeg."
+                    )
+                )
         if token is not None:
             # The one place a secret is written to a log (DECISIONS): the server owner needs it
             # once to set the server up; it stops working afterwards, and at the next start of
