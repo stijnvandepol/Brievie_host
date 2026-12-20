@@ -32,6 +32,37 @@ def test_how_letters_are_read() -> None:
     assert banner.reading(filter_works=False, parser_container=False) == "no_filter"
     # Who already uses the parser container is not told to.
     assert banner.reading(filter_works=False, parser_container=True) == "parser"
+    # The built-in parser reads when its filter works, also next to a parser container
+    # (`apps.parser.client.choose`; 0.9.7 test report: the block said the parser container).
+    assert banner.reading(filter_works=True, parser_container=True) == "container_spare"
+
+
+def test_a_spare_parser_container_is_named_but_not_said_to_read() -> None:
+    text = _text(how="container_spare")
+    assert "Brieven lezen: in deze container." in text
+    assert "parsercontainer" in text
+    assert "via de parsercontainer" not in text
+    with translation.override("en"):
+        english = "\n".join(
+            banner.lines(ENVIRON, version="0.9.8", how="container_spare", folder=READY)
+        )
+    assert "Reading letters: in this container." in english
+    assert "through the parser container" not in english
+
+
+def test_the_start_reads_in_the_container_next_to_a_parser_container(
+    monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    from apps.common import mountpoint
+    from apps.installer import entry
+
+    monkeypatch.setattr(mountpoint, "is_mount_point", lambda path: True)
+    with translation.override("en"):
+        entry.banner_step(ENVIRON, works=lambda: True)
+    out = capsys.readouterr().out
+    assert any(line.startswith("Reading letters: in this container.") for line in out.splitlines())
+    assert "not needed here" in out
+    assert "through the parser container" not in out
 
 
 NO_OWN_CODE = {k: v for k, v in ENVIRON.items() if k != "BRIEVIE_SETUP_TOKEN"}
@@ -102,6 +133,37 @@ def test_the_back_up_line(folder: Folder | None, environ: dict[str, str], expect
     text = _text(environ, folder=folder)
     assert expected in text
     assert "example.invalid" not in text  # the repository's value is never said
+
+
+UNPREPARED = Folder(uid=ids.KEEPER, gid=ids.KEEPER, mode=0o700, empty=True, marker=False)
+
+
+def test_the_back_up_hint_names_auto_init_only_while_it_is_off() -> None:
+    """0.9.8 (review K4): the compose file has the line on; advising it again is wrong."""
+    off = _text({**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "false"}, folder=UNPREPARED)
+    assert 'Zet BRIEVIE_BACKUP_AUTO_INIT op "true"' in off
+    assert 'Zet BRIEVIE_BACKUP_AUTO_INIT op "true"' in _text(ENVIRON, folder=UNPREPARED)
+    on = _text({**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "true"}, folder=UNPREPARED)
+    assert 'Zet BRIEVIE_BACKUP_AUTO_INIT op "true"' not in on
+    assert "backup_init" in on
+    with translation.override("en"):
+        english = "\n".join(
+            banner.lines(
+                {**ENVIRON, "BRIEVIE_BACKUP_AUTO_INIT": "true"},
+                version="0.9.8",
+                how="container",
+                folder=UNPREPARED,
+            )
+        )
+    assert "BRIEVIE_BACKUP_AUTO_INIT to" not in english
+    assert "backup_init" in english
+
+
+def test_a_public_name_of_spaces_is_not_set_and_spaces_around_it_go() -> None:
+    blank = _text({**ENVIRON, "BRIEVIE_PUBLIC_HOSTNAME": "   "})
+    assert "Van buiten" not in blank
+    padded = _text({**ENVIRON, "BRIEVIE_PUBLIC_HOSTNAME": " post.example.nl "})
+    assert "Van buiten (alleen de app): https://post.example.nl" in padded.splitlines()
 
 
 def test_the_english_block_is_english() -> None:

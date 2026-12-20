@@ -14,20 +14,22 @@ from django.utils.translation import gettext as _
 
 from apps.common import ids
 from apps.installer.backup_folder import Folder
-from apps.installer.setting_values import example_setup_token
+from apps.installer.setting_values import YES, example_setup_token, server_name
 
-# How letters are read here (0.9.6): through the parser container, in this container, or not
-# at all because the kernel refuses the parser's socket filter.
-Reading = Literal["parser", "container", "no_filter"]
+# How letters are read here (0.9.6): through the parser container, in this container (0.9.8:
+# `container_spare` when a parser container is there too and waits), or not at all because
+# the kernel refuses the parser's socket filter.
+Reading = Literal["parser", "container", "container_spare", "no_filter"]
 
 
 def reading(*, filter_works: bool, parser_container: bool) -> Reading:
-    """How letters are read here: the parser container when its volume is mounted; else in
-    this container when the filter really installs here (`nosocket.available`, the parser's
-    own test, not only the `Seccomp:` line of the kernel); else not at all."""
-    if parser_container:
-        return "parser"
-    return "container" if filter_works else "no_filter"
+    """How letters are read here, as `apps.parser.client.choose` picks: in this container
+    when the filter really installs here (`nosocket.available`, the parser's own test, not
+    only the `Seccomp:` line of the kernel); else the parser container when its volume is
+    mounted; else not at all."""
+    if filter_works:
+        return "container_spare" if parser_container else "container"
+    return "parser" if parser_container else "no_filter"
 
 
 def _address(host: str, port: str) -> str:
@@ -39,6 +41,11 @@ def _reading_line(how: Reading) -> str:
         return _("Brieven lezen: via de parsercontainer.")
     if how == "container":
         return _("Brieven lezen: in deze container.")
+    if how == "container_spare":
+        return _(
+            "Brieven lezen: in deze container. De parsercontainer draait ook, maar is hier niet "
+            "nodig: die leest alleen waar de kernel de afscherming niet toelaat."
+        )
     return _(
         "Brieven lezen: werkt niet met dit bestand, deze kernel laat de afscherming van het "
         "lezen niet toe (vaak een Synology). Gebruik brievie-compose-parser.yml "
@@ -59,12 +66,23 @@ def _backup_line(environ: Mapping[str, str], folder: Folder | None) -> str:
             "Back-up: Brievie kan niet schrijven in /backup. Typ op de NAS: sudo chown -R "
             "%(uid)s:%(uid)s <je back-upmap>."
         ) % {"uid": ids.KEEPER}
+    if not folder.marker and _auto_init_on(environ):
+        return _(
+            "Back-up: /backup is nog niet klaargezet. BRIEVIE_BACKUP_AUTO_INIT zet alleen een "
+            "lege map vanzelf klaar, en alleen als hier nooit eerder een back-upbestemming was "
+            "(de reden staat dan hierboven in dit log). Is dit de goede map? Typ docker compose "
+            "exec brievie brievie-manage backup_init."
+        )
     if not folder.marker:
         return _(
             'Back-up: /backup is nog niet klaargezet. Zet BRIEVIE_BACKUP_AUTO_INIT op "true" '
             "(een lege map), of typ docker compose exec brievie brievie-manage backup_init."
         )
     return _("Back-up: /backup is klaar.")
+
+
+def _auto_init_on(environ: Mapping[str, str]) -> bool:
+    return environ.get("BRIEVIE_BACKUP_AUTO_INIT", "").strip().lower() in YES
 
 
 def _own_code(environ: Mapping[str, str]) -> bool:
@@ -105,9 +123,9 @@ def lines(
     set_up: bool | None = None,
 ) -> list[str]:
     """The block, line by line. `set_up`: whether an account exists (None: not known)."""
-    host = environ.get("BRIEVIE_HOSTNAME", "").strip()
+    host = server_name(environ.get("BRIEVIE_HOSTNAME", ""))
     port = environ.get("BRIEVIE_HTTPS_PORT", "").strip()
-    public = environ.get("BRIEVIE_PUBLIC_HOSTNAME", "").strip()
+    public = server_name(environ.get("BRIEVIE_PUBLIC_HOSTNAME", ""))
     block = [
         "----",
         _("Brievie %(version)s start.") % {"version": version or "?"},

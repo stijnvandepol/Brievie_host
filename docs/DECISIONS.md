@@ -6690,3 +6690,42 @@ not need.
   relative path inside its own data folder (**Niet getest**). Considered: treating an empty
   same-disk volume as "not set" (changes the back-up rules in a compose change). Lost: a person
   still removes one `#` and names a folder; the line and the table say how.
+
+## 2026-12-20: auto-init prepares only the first back-up destination (0.9.8)
+
+Review B1 of 0.9.7: with `BRIEVIE_BACKUP_AUTO_INIT: "true"` fixed in the compose file, every
+start prepared any empty folder at `/backup`. An unplugged USB disk leaves exactly that (an
+empty folder of root on the system partition, mounted through a bind of a missing host path),
+and the same-disk check (`st_dev`) misses it whenever the data are not on the root file system
+(a Synology's `/volume1/@docker`, btrfs subvolumes). The back-ups then silently went to a new
+repository on the system partition. "Prepares an empty folder once" (2026-11-23)
+and "Nothing is prepared by itself" (0.9.3) now hold literally:
+
+- **Once per installation, not per folder.** `apps.backup.services.ever_prepared`: a record
+  `destination-prepared` in `/data/backup-config` (written by `initialise_destination` for an
+  own destination, by hand or by auto-init, and by any start with auto-init that sees a ready
+  folder), or a back-up that succeeded to an own destination (`folder`, `rest`, `s3`; installs
+  prepared before 0.9.8 have no record). A failed run does not count: it records `folder` for
+  an unprepared mount too. The update's fallback (`update`) never counts.
+- **Fails closed.** A record that cannot be read, or a database error, counts as prepared. A
+  missing `backup_backuprun` table (a first start runs before the migrations) counts as none.
+- **Refused with one English line**, and nothing is written into the folder. The nightly back-up
+  and an update then stop on `destination_not_ready`, as in 0.9.6. A new disk is prepared by
+  hand (`backup_init`), which is the person's own decision.
+- **The record lives in the config folder**, so it is in every files snapshot and survives a
+  restore; a restore onto a new machine with a new, empty disk prepares it by hand too.
+- Rejected: remembering the last folder's identity (device, inode): a re-plugged disk can get
+  another device number, and a NAS share has none that is stable. Rejected: comparing with the
+  settings copy's `BRIEVIE_BACKUP_DIR_SET` (true for the unplugged disk's empty bind too).
+- The example back-up line of the compose file points to a USB disk
+  (`/volumeUSB1/usbshare/brievie`, as on brievie.com), not to `/volume1`, the data's disk on a
+  Synology (**Niet getest** on a real Synology).
+- The start's block names `BRIEVIE_BACKUP_AUTO_INIT` only while it is off; with it on it says
+  that only the first, empty folder is prepared.
+- Short example setup tokens (`changeme`, `voorbeeld`) are not used rather than refused (review
+  K1): the example check comes before the length check, in `brievie.settings` and in the start's
+  own check. A short own code still refuses ("or leave it empty": the line is in the file).
+- The block says how letters are read as `apps.parser.client.choose` decides: the built-in
+  parser when its filter works, also when a parser container is mounted (it then says the
+  parser container is not needed here); the parser container only where the filter fails.
+

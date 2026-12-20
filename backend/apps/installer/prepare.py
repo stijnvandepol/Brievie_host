@@ -112,10 +112,10 @@ def _backup_failed(result: BackupResult) -> str:
             "of het is een andere map dan eerst. Brievie schrijft niets in een map die het "
             "niet zelf heeft klaargezet. Er is niets veranderd. Is het de goede map? Stop "
             "Brievie en typ docker compose run --rm brievie manage backup_init (met "
-            "--allow-same-disk als de map op dezelfde schijf staat als de gegevens), of zet "
-            'BRIEVIE_BACKUP_AUTO_INIT: "true" bij een lege map op een andere schijf. Is het '
-            "de verkeerde map? Koppel de goede map aan /backup en start opnieuw "
-            "(docs/SELFHOST.md, sectie 24)."
+            "--allow-same-disk als de map op dezelfde schijf staat als de gegevens). "
+            'BRIEVIE_BACKUP_AUTO_INIT: "true" zet alleen de eerste back-upmap vanzelf klaar, '
+            "als die leeg is en op een andere schijf staat. Is het de verkeerde map? Koppel "
+            "de goede map aan /backup en start opnieuw (docs/SELFHOST.md, sectie 24)."
         )
     if result.reason in REASONS:
         return _("De back-up vóór het bijwerken is mislukt: %(reason)s Er is niets veranderd.") % {
@@ -638,7 +638,11 @@ def _finish(
         return 1
     freeze.thaw(deps.connect, deps.names)
     deps.store_settings_copy()
-    deps.say(_("Brievie %(version)s is klaar om te starten.") % {"version": deps.image})
+    # Not "ready to start" right after the block's "is starting" (0.9.7 test report).
+    deps.say(
+        _("Brievie %(version)s: de database is klaar, nu starten de diensten.")
+        % {"version": deps.image}
+    )
     return 0
 
 

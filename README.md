@@ -203,9 +203,10 @@ Every change of decision is recorded.
 ## Back-up and restore
 
 ```sh
-# compose file: the line "/path/to/an/external/disk:/backup" under volumes: and
-# BRIEVIE_BACKUP_AUTO_INIT: "true" under environment:, then start it again
-docker compose exec brievie brievie-manage backup_init     # once, without AUTO_INIT
+# compose file: remove the # of the /backup line under volumes: and put your folder on
+# another disk on the left (BRIEVIE_BACKUP_AUTO_INIT is already "true": the start prepares
+# the first empty folder), then start it again
+docker compose exec brievie brievie-manage backup_init     # by hand: AUTO_INIT off, or a later disk
 docker compose exec brievie brievie-manage backup_status   # how the back-ups are doing
 # restoring (on a new machine put the key of your recovery sheet in the vault first,
 # docs/SELFHOST.md section 24, "Restoring"):

@@ -13,7 +13,7 @@ Docker runs it as root with the container's capabilities. It reads this start's 
   (taken from the api's own environment) as Caddy's uid, gid and group `web`.
 - a refusal or a failure (`refused:`, `failed:`): unhealthy, always.
 - a start that is still going (no state yet, or an outcome while the check, the back-up and
-  the migrations run): "starting" (exit 1, which Docker does not count during the start
+  the migrations run): "still starting" (exit 1, which Docker does not count during the start
   period) for the first minutes, then healthy while the work is alive, so that an
   orchestrator that acts on "unhealthy" does not kill a long update. It stays unhealthy when
   nothing is working on it any more (a failed migration leaves the outcome behind) and after
@@ -53,6 +53,12 @@ MIN_UP_SECONDS = 5
 # update works until the limit.
 START_PERIOD_SECONDS = 540.0
 WORK_LIMIT_SECONDS = 6 * 3600.0
+# Between the steps of a start (entry hands pid 1 to the supervisor, which then starts the
+# migrations) nothing is seen working for a moment: in the first minutes that is a start
+# (0.9.7 test report: "nothing works on it" during a normal first start).
+NOT_ALIVE_GRACE_SECONDS = 120.0
+# The line of a start that works (`judge` knows it by this line).
+STARTING = "brievie: still starting, wait a minute"
 # The worker touches its heartbeat every 30 s (a thread, so a long OCR job does not hide it).
 HEARTBEAT_MAX_AGE_SECONDS = 300.0
 # Caddy's https port inside this container (the admin endpoint is off).
@@ -214,9 +220,11 @@ def progress_verdict(state: str, alive: bool, age: float) -> tuple[int, str]:
     if not going:
         return 1, stopped_line(state)
     if not alive:
-        return 1, f"brievie: {state or 'starting'}, and nothing works on it"
+        if age < NOT_ALIVE_GRACE_SECONDS:
+            return 1, STARTING
+        return 1, f"brievie: {state or 'starting'}, and nothing works on it any more; {LOG_HINT}"
     if age < START_PERIOD_SECONDS or age > WORK_LIMIT_SECONDS:
-        return 1, "starting"
+        return 1, STARTING
     return 0, "brievie: starting (an update is running)"
 
 
@@ -275,7 +283,7 @@ def judge() -> tuple[int, str, str]:
         code, line = progress_verdict(state, work_alive(processes()), read_age())
         if code == 0:
             return code, line, OK
-        going = line == "starting"
+        going = line == STARTING
         return code, line, GOING if going else STOPPED
     problem = services_problem()
     if problem:

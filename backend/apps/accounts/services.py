@@ -206,7 +206,10 @@ def setup_server(
             raise ApiError(
                 403,
                 "setup_token_invalid",
-                _("De installatiecode klopt niet. Je vindt hem in het log van de server."),
+                _(
+                    "De installatiecode klopt niet. Je vindt hem in het log van de server, "
+                    'achter "Setup code:".'
+                ),
             )
         user = build_user(email=email, name=name, password=password, is_server_admin=True)
         # The moment of the grant (the first admin sets its factor up during the setup).

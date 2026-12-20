@@ -40,7 +40,7 @@ services:
       - update-backup:/update-backup
       - parser-io:/parser-io:ro
       # Back-ups on another disk: remove the #.
-      # - ${BRIEVIE_BACKUP_DIR:-/volume1/brievie-backup}:/backup
+      # - ${BRIEVIE_BACKUP_DIR:-/volumeUSB1/usbshare/brievie}:/backup
       # - /volume1/brievie-scan:/scan
     <<: *hardening
     stop_grace_period: 100s

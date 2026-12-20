@@ -124,7 +124,7 @@ function SetupPage() {
         />
         <Field
           label={t`Installatiecode`}
-          description={t`Je vindt de installatiecode in het logboek van de Brievie-container. Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie. Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw.`}
+          description={t`Je vindt de installatiecode in het logboek van de Brievie-container, achter "Setup code:". Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie | grep "Setup code". Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw.`}
           name="setup_token"
           autoComplete="off"
           literal

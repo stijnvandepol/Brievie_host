@@ -2,6 +2,7 @@
 refused at once, with the rule and never the value; every value that works today still does."""
 
 import re
+import string
 from pathlib import Path
 
 import pytest
@@ -46,7 +47,8 @@ def test_no_line_is_the_default_and_holds() -> None:
         ("BRIEVIE_BACKUP_AUTO_INIT", ["true", "false", ""], ["ja"]),
         ("BRIEVIE_AI_AUTOPILOT_ALLOWED", ["true", "false"], ["nooit"]),
         ("BRIEVIE_REQUIRE_SECOND_FACTOR", ["none", "server_admins", "everyone"], ["all", ""]),
-        ("BRIEVIE_SETUP_TOKEN", ["", "x" * 16], ["x" * 15]),
+        # An example of any length is read as empty (0.9.8), so the bad value is an own code.
+        ("BRIEVIE_SETUP_TOKEN", ["", "x" * 16, "x" * 15], [string.ascii_lowercase[:15]]),
     ],
 )
 def test_each_rule_is_the_one_the_process_applies(
@@ -126,3 +128,26 @@ def test_an_own_setup_token_is_used_and_empty_is_not_set() -> None:
     }
     assert setting_values.wrong(empty) == []
     assert setting_values.wrong({"BRIEVIE_SETUP_TOKEN": "   "}) == []
+
+
+@pytest.mark.parametrize("word", setting_values.EXAMPLE_WORDS)
+def test_a_short_example_setup_token_does_not_refuse_the_start(word: str) -> None:
+    """0.9.8 (review K1): an example of any length is not used (read as empty), so the
+    start's own check lets it through; a short own code still refuses."""
+    assert setting_values.example_setup_token(word)
+    assert setting_values.wrong({"BRIEVIE_SETUP_TOKEN": word}) == []
+    assert setting_values.wrong({"BRIEVIE_SETUP_TOKEN": "te-kort-123"}) != []
+
+
+def test_a_short_setup_token_is_told_to_leave_the_value_empty() -> None:
+    """The line is in the compose file (0.9.7), so the advice is to leave it empty."""
+    (rule,) = setting_values.wrong({"BRIEVIE_SETUP_TOKEN": "te-kort-123"})
+    with translation.override("en"):
+        text = setting_values.sentence(rule)
+    assert "or leave it empty" in text
+    assert "remove the line" not in text
+
+
+def test_a_server_name_loses_the_spaces_around_it() -> None:
+    assert setting_values.server_name(" post.example.nl ") == "post.example.nl"
+    assert setting_values.server_name("   ") == ""

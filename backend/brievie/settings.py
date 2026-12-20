@@ -14,6 +14,7 @@ from apps.common import secrets as _secrets
 from apps.common.layout import supervised as _supervised
 from apps.common.mountpoint import is_mount_point as _is_mount_point
 from apps.installer.setting_values import example_setup_token as _example_setup_token
+from apps.installer.setting_values import server_name as _server_name
 
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -53,9 +54,10 @@ if _secret_key_problem:
 # The server's names (S 6, apps.access.addresses): the home name, the server's own VPN
 # name and the public name of a tunnel or an own reverse proxy. ALLOWED_HOSTS and
 # BRIEVIE_PUBLIC_URLS follow from them (below) unless deploy/.env sets them itself.
-BRIEVIE_HOSTNAME: str = env.str("BRIEVIE_HOSTNAME", default="")
-BRIEVIE_VPN_HOSTNAME: str = env.str("BRIEVIE_VPN_HOSTNAME", default="")
-BRIEVIE_PUBLIC_HOSTNAME: str = env.str("BRIEVIE_PUBLIC_HOSTNAME", default="")
+# Spaces around a name go, as in entry and Caddy's match (`server_name`).
+BRIEVIE_HOSTNAME: str = _server_name(env.str("BRIEVIE_HOSTNAME", default=""))
+BRIEVIE_VPN_HOSTNAME: str = _server_name(env.str("BRIEVIE_VPN_HOSTNAME", default=""))
+BRIEVIE_PUBLIC_HOSTNAME: str = _server_name(env.str("BRIEVIE_PUBLIC_HOSTNAME", default=""))
 # S 12.1: the one-container file publishes 8443; the two-container files pass their own value.
 BRIEVIE_HTTPS_PORT: int = env.int("BRIEVIE_HTTPS_PORT", default=8443)
 # Nothing is derived without a home name (a developer's test run): today's defaults.
@@ -426,13 +428,14 @@ BRIEVIE_CA_CERT_PATH: str = env.str(
 # First-run setup needs this code. Unset: `manage.py prepare_setup_token` (run when
 # the api container starts) generates one, stores its hash and prints it once.
 # Empty is not set (the compose file holds the line empty). A known example value is never
-# used (0.9.7): the start makes a code in the log instead and says why.
+# used (0.9.7): the start makes a code in the log instead and says why. The example check
+# comes first (0.9.8): a short example such as `changeme` is not used either, not refused.
 BRIEVIE_SETUP_TOKEN: str = env.str("BRIEVIE_SETUP_TOKEN", default="").strip()
-if BRIEVIE_SETUP_TOKEN and len(BRIEVIE_SETUP_TOKEN) < 16:
-    raise ImproperlyConfigured("BRIEVIE_SETUP_TOKEN must be at least 16 characters long.")
 BRIEVIE_SETUP_TOKEN_IS_EXAMPLE: bool = _example_setup_token(BRIEVIE_SETUP_TOKEN)
 if BRIEVIE_SETUP_TOKEN_IS_EXAMPLE:
     BRIEVIE_SETUP_TOKEN = ""
+if BRIEVIE_SETUP_TOKEN and len(BRIEVIE_SETUP_TOKEN) < 16:
+    raise ImproperlyConfigured("BRIEVIE_SETUP_TOKEN must be at least 16 characters long.")
 
 # Largest request body. Caddy enforces the same value (request_body max_size), so a
 # too-large body gets 413 from the proxy instead of a connection reset. The document

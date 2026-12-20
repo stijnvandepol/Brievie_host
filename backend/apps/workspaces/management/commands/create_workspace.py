@@ -57,6 +57,8 @@ class Command(BaseCommand):
         if not address:
             raise CommandError(_("Dit e-mailadres klopt niet."), returncode=2)
         admin = User.objects.filter(email=address, is_active=True).first()
+        # In the log's language, made before the block below switches to the server's.
+        invalid_address = _("Dit e-mailadres klopt niet.")
         # The preset labels and rules are named for people: the server's language, not the
         # log's (apps.common.log_language).
         with transaction.atomic(), server_language():
@@ -68,7 +70,7 @@ class Command(BaseCommand):
                 try:
                     _invitation, token = invite_first_admin(workspace=workspace, email=address)
                 except ValidationError as exc:
-                    raise CommandError(_("Dit e-mailadres klopt niet."), returncode=2) from exc
+                    raise CommandError(invalid_address, returncode=2) from exc
             record(
                 AuditCode.WORKSPACE_CREATED,
                 actor=AuditActor.system(),

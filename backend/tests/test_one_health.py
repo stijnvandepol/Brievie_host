@@ -86,8 +86,18 @@ def test_without_s6_svstat_nothing_is_judged() -> None:
 
 
 def test_a_start_that_is_going_on_is_not_judged_before_the_start_period_ends() -> None:
-    assert health.progress_verdict("outcome:update", alive=True, age=60.0) == (1, "starting")
-    assert health.progress_verdict("", alive=True, age=60.0) == (1, "starting")
+    assert health.progress_verdict("outcome:update", alive=True, age=60.0) == (1, health.STARTING)
+    assert health.progress_verdict("", alive=True, age=60.0) == (1, health.STARTING)
+
+
+def test_a_young_start_between_its_steps_is_still_starting() -> None:
+    """0.9.7 test report: a normal first start showed "nothing works on it" for a moment."""
+    assert health.progress_verdict("outcome:fresh", alive=False, age=20.0) == (1, health.STARTING)
+    assert "wait a minute" in health.STARTING
+    assert "nothing works" not in health.STARTING
+    _, line = health.progress_verdict("outcome:fresh", alive=False, age=600.0)
+    assert "nothing works on it any more" in line
+    assert "docker compose logs brievie" in line
 
 
 def test_a_long_update_stays_healthy_past_the_start_period() -> None:
@@ -221,7 +231,7 @@ def looks(*answers: tuple[int, str, str]) -> Callable[[], tuple[int, str, str]]:
     return look
 
 
-GOING = (1, "starting", health.GOING)
+GOING = (1, health.STARTING, health.GOING)
 STOPPED = (1, "brievie: failed:backup: ...", health.STOPPED)
 DONE = (0, "", health.OK)
 NO_API = (1, "brievie: the api does not answer (FileNotFoundError)", health.TROUBLE)

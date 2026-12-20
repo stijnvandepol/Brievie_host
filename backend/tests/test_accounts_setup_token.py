@@ -52,6 +52,8 @@ def test_wrong_token_is_403_and_creates_nothing() -> None:
 
     assert r.status_code == 403
     assert r.json()["code"] == "setup_token_invalid"
+    # The log's own words, so the code can be found there (0.9.7 test report).
+    assert '"Setup code:"' in r.json()["message"]
     assert User.objects.count() == 0
     assert Workspace.objects.count() == 0
 
@@ -294,3 +296,25 @@ def test_an_example_token_is_not_used_and_the_log_says_so(settings: Settings) ->
     out = StringIO()
     call_command("prepare_setup_token", "--at-start", stdout=out)
     assert out.getvalue() == ""
+
+
+def test_the_example_line_says_below_only_when_a_code_follows(settings: Settings) -> None:
+    """0.9.8 (review K3): without --new and with a code already made, no code follows."""
+    settings.BRIEVIE_SETUP_TOKEN_IS_EXAMPLE = True
+    from django.utils import translation
+
+    call_command("prepare_setup_token", "--at-start", stdout=StringIO())
+    out = StringIO()
+    with translation.override("en"):
+        call_command("prepare_setup_token", stdout=out)
+    text = out.getvalue()
+    assert "BRIEVIE_SETUP_TOKEN is an example code and is not used" in text
+    assert "openssl rand -hex 12" in text
+    assert "below" not in text
+    assert "Setup code: " not in text
+    out = StringIO()
+    with translation.override("en"):
+        call_command("prepare_setup_token", "--new", stdout=out)
+    lines = out.getvalue().splitlines()
+    assert "the code below does work" in lines[0]
+    assert lines[1].startswith("Setup code: ")

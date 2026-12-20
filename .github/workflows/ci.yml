@@ -1162,7 +1162,8 @@ jobs:
             jq -e --arg want "$GOOD" '.server_version == $want'
           test "$($COMPOSE exec -T brievie cat /run/brievie/state)" = ready
           $COMPOSE logs --no-color brievie > "$RUNNER_TEMP/brievie.log"
-          grep -q "Brievie $GOOD is ready to start" "$RUNNER_TEMP/brievie.log"
+          # 0.9.8 says "Brievie X: the database is ready"; older releases "is ready to start".
+          grep -Eq "Brievie $GOOD( is ready to start|: the database is ready)" "$RUNNER_TEMP/brievie.log"
           sql() { .github/scripts/one-check.sh sql "$($COMPOSE ps -aq brievie)" "brievie/brievie:$BRIEVIE_CI_TAG" brievie_pgdata postgres "$1"; }
           test "$(sql "select version from updates_installedversion")" = "$GOOD"
           test "$(sql "select from_version || '>' || to_version from updates_serverupdate")" = "$INSTALLED>$GOOD"

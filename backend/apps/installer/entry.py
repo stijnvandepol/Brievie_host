@@ -545,8 +545,8 @@ def derived_environment(process: str, environ: Mapping[str, str]) -> dict[str, s
     Caddy the VPN name it matches for Tailscale's range (the same while unset) and the
     addresses a process inside can connect from (`local_addresses`)."""
     if process == "caddy":
-        public = environ.get("BRIEVIE_PUBLIC_HOSTNAME", "").strip()
-        vpn = environ.get("BRIEVIE_VPN_HOSTNAME", "").strip()
+        public = setting_values.server_name(environ.get("BRIEVIE_PUBLIC_HOSTNAME", ""))
+        vpn = setting_values.server_name(environ.get("BRIEVIE_VPN_HOSTNAME", ""))
         return {
             "BRIEVIE_PUBLIC_HOST_MATCH": public or PUBLIC_NAME_UNSET,
             "BRIEVIE_VPN_HOST_MATCH": vpn or VPN_NAME_UNSET,
@@ -1510,7 +1510,7 @@ def banner_step(environ: Mapping[str, str], *, works: Callable[[], bool] = filte
 
     init_secrets._bootstrap_translation()
     external = is_mount_point(EXTERNAL)
-    how = banner.reading(filter_works=external or works(), parser_container=external)
+    how = banner.reading(filter_works=works(), parser_container=external)
     accounts = admin_flags.read_facts().accounts
     block = banner.lines(
         environ,

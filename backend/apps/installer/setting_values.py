@@ -81,6 +81,10 @@ def _holds(rule: Rule, value: str) -> bool:
         return value.strip().lower() in YES + NO
     if rule.kind == "choice":
         return value in SECOND_FACTOR
+    # An example code is not used, whatever its length (0.9.8, review K1): it is read as
+    # empty, the start makes a code in the log and says why.
+    if rule.variable == "BRIEVIE_SETUP_TOKEN" and example_setup_token(value):
+        return True
     return value.strip() == "" or len(value.strip()) >= rule.low
 
 
@@ -116,7 +120,8 @@ def sentence(rule: Rule) -> str:
     elif rule.kind == "choice":
         text = _("%(name)s kan alleen none, server_admins of everyone zijn.")
     else:
-        text = _("%(name)s moet %(low)d tekens of meer hebben, of haal de regel weg.")
+        # The line is in the compose file (0.9.7): empty is not set.
+        text = _("%(name)s moet %(low)d tekens of meer hebben, of laat de waarde leeg.")
     return f"{text % values} {NOTHING_CHANGED}"
 
 
@@ -126,3 +131,9 @@ def example_setup_token(value: str) -> bool:
     if not text:
         return False
     return any(word in text for word in EXAMPLE_WORDS) or len(set(text)) < EXAMPLE_MIN_DIFFERENT
+
+
+def server_name(value: str) -> str:
+    """A server name as every reader takes it (settings, entry, Caddy's match, the block):
+    without the spaces around it, so a name of only spaces is not set (0.9.8, review K2)."""
+    return value.strip()
