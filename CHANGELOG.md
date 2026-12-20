@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.9.8] - 2026-12-20
+
+Oplossingen na de review van 0.9.7, vooral rond de back-upmap en de installatiecode. Werk alleen
+de regel `image:` bij; je eigen compose-bestand blijft werken.
+
 ### Gewijzigd
 
 - **Brievie zet alleen de eerste back-upmap vanzelf klaar.** Met
