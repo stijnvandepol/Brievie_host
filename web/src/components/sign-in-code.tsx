@@ -13,16 +13,19 @@ type User = components["schemas"]["UserOut"];
  * The second step after the password (or an invitation, a reset, the setup) answered 202.
  * `code`: the six digits from the authenticator app, or a recovery code for a lost phone.
  * `setup`: two-step verification is required and must be switched on first. The browser is
- * signed in only after this step; `onSignedIn` gets the account.
+ * signed in only after this step; `onSignedIn` gets the account. `firstSetup`: the server's
+ * own setup, whose session may pair the iPhone and fetch the recovery sheet at once.
  */
 export function SignInCode({
   step,
   onSignedIn,
   onRestart,
+  firstSetup = false,
 }: {
   step: string;
   onSignedIn: (user: User) => void | Promise<void>;
   onRestart: () => void;
+  firstSetup?: boolean;
 }) {
   const [recovery, setRecovery] = useState(false);
   const [code, setCode] = useState("");
@@ -62,7 +65,10 @@ export function SignInCode({
       <>
         <div className="heading">
           <h1>{t`Tweestapsverificatie aanzetten`}</h1>
-          <p className="lede">{t`Op deze server is tweestapsverificatie verplicht. Zet het nu aan; daarna ben je ingelogd.`}</p>
+          <p className="lede">{t`Op deze server is tweestapsverificatie verplicht. Zet het nu aan; daarna ben je ingelogd. Stop je nu, dan vraagt Brievie het opnieuw na het inloggen, en tot het aan staat kun je alleen je beveiliging instellen.`}</p>
+          {firstSetup ? (
+            <p>{t`Doe het nu, in één keer: dan kun je meteen daarna je iPhone koppelen en het herstelblad downloaden. Zet je het later aan, dan kan dat pas een dag later. Dat is een veiligheidsregel.`}</p>
+          ) : null}
         </div>
         <SecondFactorSetup pending onDone={() => me.mutate()} />
         <ErrorAlert error={me.error} />

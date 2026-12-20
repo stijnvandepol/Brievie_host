@@ -85,8 +85,9 @@ def test_short_commented_and_no_trailing_comment() -> None:
     # 0.9.5: the explanation and the optional settings are in SELFHOST (section 24), the
     # hardening is one shared block; the file holds only the few comments that matter.
     # 0.9.7: five fill-in lines and one comment more (the settings almost everyone changes).
-    assert len(LINES) <= 65
-    assert sum(1 for line in LINES if line.lstrip().startswith("#")) <= 6
+    # 0.9.9: the Docker Desktop switch and its one comment (browser test of 0.9.8, B1).
+    assert len(LINES) <= 67
+    assert sum(1 for line in LINES if line.lstrip().startswith("#")) <= 7
     assert TEXT.startswith("name: brievie\n")
     assert TEXT.endswith("\n")
     assert "#" in TEXT
@@ -151,6 +152,7 @@ def test_the_fill_in_variables_have_a_default_and_no_secret() -> None:
         "BRIEVIE_SETUP_TOKEN:-",
         "BRIEVIE_PUBLIC_HOSTNAME:-",
         "BRIEVIE_PUBLIC_WEB:-false",
+        "BRIEVIE_TRUST_DOCKER_GATEWAY:-false",
     ]
     assert ":?" not in CODE
     for line in CODE.splitlines():
@@ -170,6 +172,7 @@ FILL_IN = (
     "BRIEVIE_SETUP_TOKEN",
     "BRIEVIE_PUBLIC_HOSTNAME",
     "BRIEVIE_PUBLIC_WEB",
+    "BRIEVIE_TRUST_DOCKER_GATEWAY",
     "BRIEVIE_BACKUP_AUTO_INIT",
     "BRIEVIE_BACKUP_DIR",
 )
@@ -183,11 +186,15 @@ def test_the_fill_in_block() -> None:
         '      BRIEVIE_SETUP_TOKEN: "${BRIEVIE_SETUP_TOKEN:-}"',
         '      BRIEVIE_PUBLIC_HOSTNAME: "${BRIEVIE_PUBLIC_HOSTNAME:-}"',
         '      BRIEVIE_PUBLIC_WEB: "${BRIEVIE_PUBLIC_WEB:-false}"',
+        '      BRIEVIE_TRUST_DOCKER_GATEWAY: "${BRIEVIE_TRUST_DOCKER_GATEWAY:-false}"',
         '      BRIEVIE_BACKUP_AUTO_INIT: "true"',
         '      BRIEVIE_COMPOSE_REVISION: "3"',
     ]
-    # Never with a public name in an example: Docker's gateway counts as home then.
-    assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in TEXT
+    # Docker Desktop's switch is in the file (browser test of 0.9.8, B1: a Mac user found it
+    # only deep in SELFHOST), off: with a public name Docker's gateway would count as home.
+    comment = TEXT.split('      BRIEVIE_TRUST_DOCKER_GATEWAY: "', 1)[0].splitlines()[-1]
+    assert "Docker Desktop" in comment
+    assert "never with a public name" in comment
     # The back-up line is ready but off: a folder on the disk of the data is refused, and a
     # mounted folder that is not prepared stops every update (DECISIONS 2026-12-18).
     assert "      # - ${BRIEVIE_BACKUP_DIR:-/volumeUSB1/usbshare/brievie}:/backup\n" in TEXT
@@ -211,7 +218,6 @@ def test_selfhost_fill_in_table_is_the_file() -> None:
 OPTIONAL = (
     "BRIEVIE_TRUSTED_PROXIES",
     "BRIEVIE_VPN_HOSTNAME",
-    "BRIEVIE_TRUST_DOCKER_GATEWAY",
     "BRIEVIE_MAX_UPLOAD_BYTES",
     "BRIEVIE_BACKUP_HOUR",
     "BRIEVIE_BACKUP_REPOSITORY",
@@ -265,7 +271,8 @@ def test_selfhost_lists_every_optional_setting_with_its_default_and_each_reaches
             assert name in passed, name
     # Each is in the table of every variable (SELFHOST section 25) too.
     every = SELFHOST.split("### Every variable of `deploy/.env.example`", 1)[1]
-    for name in (*OPTIONAL, "BRIEVIE_SETUP_TOKEN", "BRIEVIE_PUBLIC_HOSTNAME", "BRIEVIE_PUBLIC_WEB"):
+    named = ("BRIEVIE_SETUP_TOKEN", "BRIEVIE_PUBLIC_HOSTNAME", "BRIEVIE_PUBLIC_WEB")
+    for name in (*OPTIONAL, *named, "BRIEVIE_TRUST_DOCKER_GATEWAY"):
         assert f"`{name}`" in every, name
 
 

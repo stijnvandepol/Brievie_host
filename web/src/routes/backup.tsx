@@ -34,11 +34,11 @@ function NotSetUp({ contradicting }: { contradicting: boolean }) {
       ) : (
         <p>{t`Er is nog geen back-up ingesteld. Zonder back-up zijn je documenten weg als de schijf van deze server kapotgaat.`}</p>
       )}
-      <p>{t`Zet deze regels bij de instellingen van Brievie (in het compose-bestand, Portainer of Synology) en start Brievie opnieuw:`}</p>
+      <p>{t`In het compose-bestand (of de stack in Portainer of Synology) staat bij volumes al een regel voor de back-upmap, met een # ervoor. Haal het # weg, zet links de map op een andere schijf en start Brievie opnieuw. Brievie maakt de lege map dan zelf klaar:`}</p>
       <pre className="code-block">
-        {"BRIEVIE_BACKUP_DIR=/volumeUSB1/usbshare/brievie\nBRIEVIE_BACKUP_AUTO_INIT=true"}
+        {"    volumes:\n      - /volumeUSB1/usbshare/brievie:/backup"}
       </pre>
-      <p className="muted">{t`De map moet op een andere schijf staan dan de gegevens en eigendom zijn van gebruiker 10001. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map.`}</p>
+      <p className="muted">{t`Alleen een instelling zoals BRIEVIE_BACKUP_DIR toevoegen is niet genoeg: zonder die regel bij volumes komt er geen back-up. De map moet op een andere schijf staan dan de gegevens. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map.`}</p>
     </section>
   );
 }

@@ -522,15 +522,21 @@ function AccountMenu({
 }
 
 /** Layout of the screens after login: app bar, navigation pane, then the page. */
+const FACTOR_REMINDER = ["second_factor_required"] as const;
+const NO_CODES = [] as const;
+
 export function Shell({
   children,
   workspace,
   allNotices = false,
+  factorPage = false,
 }: {
   children: ReactNode;
   workspace?: NavWorkspace;
   /** Every notice, also those about a workspace (the overview of workspaces). */
   allNotices?: boolean;
+  /** The page of the user's own two-step verification: it says itself by when. */
+  factorPage?: boolean;
 }) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
@@ -626,8 +632,14 @@ export function Shell({
         <main className="content" id={MAIN_ID} tabIndex={-1}>
           <div className="content-inner">
             <ErrorAlert error={logout.error} />
-            <SecondFactorDueBanner due={me?.second_factor_due} />
-            <NoticeBar workspaceId={workspace?.id} all={allNotices} />
+            {factorPage ? null : <SecondFactorDueBanner due={me?.second_factor_due} />}
+            {/* The reminder to turn two-step verification on says it once: not beside the
+                banner of a server admin or the page itself (browser test of 0.9.8, B7). */}
+            <NoticeBar
+              workspaceId={workspace?.id}
+              all={allNotices}
+              skip={factorPage || me?.second_factor_due ? FACTOR_REMINDER : NO_CODES}
+            />
             {me?.is_server_admin ? <ServerClockWarning /> : null}
             {workspace ? <UndoBar workspaceId={workspace.id} /> : null}
             {children}
@@ -677,6 +689,8 @@ export function Field({
   minLength?: number;
   /** For codes typed on a phone: no capital letters, no autocorrect, no spell check. */
   literal?: boolean;
+  /** A sentence under the field when the value does not hold, else null. */
+  validate?: (value: string) => string | null;
 }) {
   const { literal, ...fieldProps } = props;
   return (

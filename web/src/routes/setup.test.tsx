@@ -104,6 +104,39 @@ describe("setup", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent("Deze installatiecode klopt niet.");
   });
 
+  it("says a short password is too short and sends nothing", async () => {
+    // Browser test of 0.9.8, K1: seven characters gave no message and no request.
+    needsSetup();
+    let sent = false;
+    server.use(
+      http.post(`*${API}/setup`, () => {
+        sent = true;
+        return HttpResponse.json({ user, workspace }, { status: 201 });
+      }),
+    );
+    const u = userEvent.setup();
+    renderApp("/setup");
+    await u.click(await screen.findByRole("radio", { name: /thuis/i }));
+    await fillIn(u);
+    const password = screen.getByLabelText(/^wachtwoord/i);
+    expect(password).toHaveAttribute("minlength", "12");
+    await u.clear(password);
+    await u.type(password, "kort123");
+    await u.click(screen.getByRole("button", { name: /^start/i }));
+    expect(
+      await screen.findByText("Dit wachtwoord is te kort. Gebruik minstens 12 tekens."),
+    ).toBeInTheDocument();
+    expect(sent).toBe(false);
+  });
+
+  it("says where the installation code is, also for an own code", () => {
+    needsSetup();
+    renderApp("/setup");
+    return screen
+      .findByText(/achter "Setup code:"/)
+      .then((help) => expect(help).toHaveTextContent("BRIEVIE_SETUP_TOKEN"));
+  });
+
   it("keeps the installation code field free of mobile keyboard help", async () => {
     needsSetup();
     renderApp("/setup");

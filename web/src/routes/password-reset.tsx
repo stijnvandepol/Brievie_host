@@ -2,7 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { createRoute, useNavigate } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
-import { Button, Form, Input, Label, Text, TextField } from "react-aria-components";
+import { Button, FieldError, Form, Input, Label, Text, TextField } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
 import { meQuery, workspacesQuery } from "../api/queries";
 import type { components } from "../api/schema";
@@ -10,6 +10,7 @@ import { useFragmentToken } from "../components/fragment-token";
 import { ErrorAlert, Split, usePageTitle } from "../components/page";
 import { SignInCode } from "../components/sign-in-code";
 import { MessageBar } from "../components/ui";
+import { newPasswordRule, PASSWORD_MIN } from "../password-rule";
 import { rootRoute } from "./root";
 
 function PasswordResetPage() {
@@ -94,10 +95,13 @@ function PasswordResetPage() {
               value={password}
               onChange={setPassword}
               isRequired
+              minLength={PASSWORD_MIN}
+              validate={newPasswordRule}
             >
               <Label>{t`Nieuw wachtwoord`}</Label>
               <Text slot="description">{t`Kies minstens 12 tekens.`}</Text>
               <Input autoComplete="new-password" />
+              <FieldError />
             </TextField>
             <TextField
               type="password"

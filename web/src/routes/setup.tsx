@@ -10,6 +10,7 @@ import { Icon } from "../components/icons";
 import { ErrorAlert, Field, Split, usePageTitle } from "../components/page";
 import { SignInCode } from "../components/sign-in-code";
 import { requireVisitor } from "../guards";
+import { newPasswordRule, PASSWORD_MIN } from "../password-rule";
 import { rootRoute } from "./root";
 
 type SetupBody = components["schemas"]["SetupIn"];
@@ -63,6 +64,7 @@ function SetupPage() {
       <Split>
         <SignInCode
           step={step}
+          firstSetup
           onSignedIn={async (user) => {
             queryClient.setQueryData(meQuery.queryKey, user);
             await navigate({ to: "/" });
@@ -117,14 +119,16 @@ function SetupPage() {
         <Field label={t`E-mailadres`} name="email" type="email" autoComplete="username" />
         <Field
           label={t`Wachtwoord`}
-          description={t`Kies minstens 12 tekens.`}
+          description={t`Kies minstens 12 tekens. Geen bekend woord met alleen cijfers erachter, zoals 'wachtwoord12'.`}
           name="password"
           type="password"
           autoComplete="new-password"
+          minLength={PASSWORD_MIN}
+          validate={newPasswordRule}
         />
         <Field
           label={t`Installatiecode`}
-          description={t`Je vindt de installatiecode in het logboek van de Brievie-container, achter "Setup code:". Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie | grep "Setup code". Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw.`}
+          description={t`Heb je zelf BRIEVIE_SETUP_TOKEN in het compose-bestand gezet? Gebruik dan die eigen code; het logboek toont er dan geen. Anders vind je de code in het logboek van de Brievie-container, achter "Setup code:". Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie | grep "Setup code".`}
           name="setup_token"
           autoComplete="off"
           literal

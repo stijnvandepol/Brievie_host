@@ -2,11 +2,12 @@ import { t } from "@lingui/core/macro";
 import { useMutation } from "@tanstack/react-query";
 import { createRoute } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
-import { Button, Form, Input, Label, Text, TextField } from "react-aria-components";
+import { Button, FieldError, Form, Input, Label, Text, TextField } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { MessageBar } from "../components/ui";
 import { requireUser } from "../guards";
+import { newPasswordRule, PASSWORD_MIN } from "../password-rule";
 import { rootRoute } from "./root";
 
 function PasswordPage() {
@@ -58,10 +59,19 @@ function PasswordPage() {
           <Label>{t`Huidig wachtwoord`}</Label>
           <Input autoComplete="current-password" />
         </TextField>
-        <TextField type="password" className="field" value={next} onChange={setNext} isRequired>
+        <TextField
+          type="password"
+          className="field"
+          value={next}
+          onChange={setNext}
+          isRequired
+          minLength={PASSWORD_MIN}
+          validate={newPasswordRule}
+        >
           <Label>{t`Nieuw wachtwoord`}</Label>
           <Text slot="description">{t`Kies minstens 12 tekens.`}</Text>
           <Input autoComplete="new-password" />
+          <FieldError />
         </TextField>
         <TextField type="password" className="field" value={again} onChange={setAgain} isRequired>
           <Label>{t`Herhaal nieuw wachtwoord`}</Label>

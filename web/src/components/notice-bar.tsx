@@ -53,9 +53,20 @@ export function shownHere(
  * notice that may be dismissed has "Gezien"; one that may not says nothing more and stays
  * until a later sign-in. A notice that cannot be read is no reason to disturb the page.
  */
-export function NoticeBar({ workspaceId, all = false }: { workspaceId?: string; all?: boolean }) {
+export function NoticeBar({
+  workspaceId,
+  all = false,
+  skip = [],
+}: {
+  workspaceId?: string;
+  all?: boolean;
+  /** Codes another part of the page already says (the reminder of two-step verification). */
+  skip?: readonly string[];
+}) {
   const { data } = useQuery(noticesQuery);
-  const shown = (data ?? []).filter((notice) => shownHere(notice, { workspaceId, all }));
+  const shown = (data ?? []).filter(
+    (notice) => shownHere(notice, { workspaceId, all }) && !skip.includes(notice.code),
+  );
   if (shown.length === 0) return null;
   return (
     <div className="notice-bar">
