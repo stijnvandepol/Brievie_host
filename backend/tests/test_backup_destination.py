@@ -441,8 +441,9 @@ def test_a_folder_without_the_marker_is_named_with_the_way_on() -> None:
 
     sentence = str(REASONS["destination_not_ready"])
     assert "/backup" in sentence
-    assert "brievie-backup.json" in sentence
-    assert "brievie-manage backup_init" in sentence
+    # Synology test of 0.9.8 (K2): the disk first, then one command for a new disk.
+    assert "niet aangesloten" in sentence
+    assert "brievie-manage backup_init --new-disk" in sentence
 
 
 def test_every_reason_fits_the_column_of_a_run_in_both_languages() -> None:
