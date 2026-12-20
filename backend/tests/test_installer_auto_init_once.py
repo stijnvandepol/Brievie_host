@@ -3,6 +3,7 @@ ever prepared here (0.9.8, review B1): an unplugged disk leaves an empty folder 
 and that must never silently become a new repository."""
 
 import json
+import shutil
 from collections.abc import Callable
 from pathlib import Path
 from unittest import mock
@@ -55,7 +56,7 @@ def test_an_empty_folder_after_an_earlier_one_is_refused(
     # The disk is unplugged: an empty folder at /backup again.
     for entry in mount.iterdir():
         if entry.is_dir():
-            entry.rmdir()
+            shutil.rmtree(entry)  # only under this test's tmp_path
         else:
             entry.unlink()
     calls_before = len(fake_restic.calls)

@@ -60,7 +60,10 @@ def test_the_start_reads_in_the_container_next_to_a_parser_container(
     with translation.override("en"):
         entry.banner_step(ENVIRON, works=lambda: True)
     out = capsys.readouterr().out
-    assert "Reading letters: in this container." in out.splitlines()
+    assert any(
+        line.startswith("Reading letters: in this container.") for line in out.splitlines()
+    )
+    assert "not needed here" in out
     assert "through the parser container" not in out
 
 

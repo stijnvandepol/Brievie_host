@@ -2,6 +2,7 @@
 refused at once, with the rule and never the value; every value that works today still does."""
 
 import re
+import string
 from pathlib import Path
 
 import pytest
@@ -46,7 +47,8 @@ def test_no_line_is_the_default_and_holds() -> None:
         ("BRIEVIE_BACKUP_AUTO_INIT", ["true", "false", ""], ["ja"]),
         ("BRIEVIE_AI_AUTOPILOT_ALLOWED", ["true", "false"], ["nooit"]),
         ("BRIEVIE_REQUIRE_SECOND_FACTOR", ["none", "server_admins", "everyone"], ["all", ""]),
-        ("BRIEVIE_SETUP_TOKEN", ["", "x" * 16], ["x" * 15]),
+        # An example of any length is read as empty (0.9.8), so the bad value is an own code.
+        ("BRIEVIE_SETUP_TOKEN", ["", "x" * 16, "x" * 15], [string.ascii_lowercase[:15]]),
     ],
 )
 def test_each_rule_is_the_one_the_process_applies(
