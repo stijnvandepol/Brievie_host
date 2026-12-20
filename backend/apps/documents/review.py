@@ -266,12 +266,11 @@ def _write_confirmation(
             created_by=user,
         )
         # The autopilot never writes payment details (`confirm_automatically` refuses them).
-        # Sealed after the insert: the task's id is in the IBAN's AAD.
+        # Sealed after the insert: the task's id is in the IBAN's AAD. A task made by this
+        # confirm gets its details with it: nothing changed, so no `task_payment_changed`
+        # line ("bevestigde deze brief" says who; browser test of 0.9.8, B8).
         if user is not None and not task.payment.empty:
-            changed = payment_details.changes(made, task.payment)
             made.save(update_fields=payment_details.apply(made, task.payment))
-            if changed:
-                organise.record_payment_changed(document, user, changed)
     # A Zorg label that could not make the letter private for lack of readers (ruling d:
     # the autopilot or a rule put it on before any person) does it now that the confirm
     # names its persons (re-review 2 of PR #128, I2).

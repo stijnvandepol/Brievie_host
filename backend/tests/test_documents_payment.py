@@ -137,6 +137,12 @@ def test_ibans_in_the_text() -> None:
         "Wij innen dit via automatische incasso.",
         "Het bedrag wordt geïncasseerd op 1 december.",
         "Betaling via SEPA-incasso.",
+        # Statements that the amount will be collected (0.9.9, browser test B8).
+        "U betaalt via automatische incasso.",
+        "Het bedrag van € 87,60 wordt rond 28 januari automatisch afgeschreven van uw rekening.",
+        "De termijnen worden maandelijks via automatische incasso van uw\nrekening afgeschreven.",
+        "Betaal vóór 31 januari. U kunt ook kiezen voor termijnen. Het bedrag wordt "
+        "automatisch afgeschreven.",
     ],
 )
 def test_direct_debit(text: str) -> None:
@@ -149,6 +155,19 @@ def test_direct_debit(text: str) -> None:
         "Betaal vóór 1 december op NL91 ABNA 0417 1643 00.",
         "Betaalt u niet, dan dragen wij de vordering over aan een incassobureau.",
         "De incassokosten zijn € 40.",
+        # An offer of a direct debit is no statement that it happens (browser test B8): the
+        # payment block stays, since hiding it wrongly can cost a reminder.
+        "Maak het bedrag vóór 31 januari over op NL91 ABNA 0417 1643 00. U kunt ook kiezen "
+        "voor automatische incasso in tien termijnen.",
+        "Wilt u voortaan betalen via automatische incasso? Vul dan het machtigingsformulier in.",
+        "Machtig ons voor automatische incasso via mijn.gemeente.nl.",
+        "Betaal gemakkelijk met automatische incasso: machtig ons op onze website.",
+        "Automatische incasso is ook mogelijk.",
+        "Liever automatische incasso? Meld u aan op de website.",
+        "U kunt het bedrag ook laten afschrijven via automatische\nincasso.",
+        "Als u ons een machtiging geeft, wordt het bedrag automatisch afgeschreven.",
+        "Dit bedrag wordt niet automatisch afgeschreven.",
+        "U heeft geen automatische incasso afgesloten.",
     ],
 )
 def test_no_direct_debit(text: str) -> None:
@@ -216,6 +235,9 @@ def test_epc_payload_is_at_most_331_bytes() -> None:
         "1036 0000 " * 12_000,
         "automatisch " * 10_000,
         "incasso " * 15_000,
+        "automatische incasso " * 5_000,
+        "u kunt automatisch afgeschreven " * 4_000,
+        "\n \n" * 34_000,
         "1" * 100_000,
     ],
 )

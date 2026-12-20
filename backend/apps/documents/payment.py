@@ -57,7 +57,8 @@ _DIGITS_WITH_GAPS = re.compile(r"[0-9][0-9 .\-]{0,40}")
 _WHITESPACE = re.compile(r"\s+")
 
 # "Dit bedrag wordt automatisch afgeschreven", "via automatische incasso": the letter says
-# the money is collected, so there is nothing to transfer.
+# the money is collected, so there is nothing to transfer. Judged per sentence, together
+# with `_DIRECT_DEBIT_OFFER`.
 _DIRECT_DEBIT = re.compile(
     r"automatische?\s{1,3}(?:incasso|afschrijving)"
     r"|automatisch\s{1,3}(?:afgeschreven|ge[iï]ncasseerd|van\s{1,3}uw\s{1,3}rekening)"
@@ -65,6 +66,19 @@ _DIRECT_DEBIT = re.compile(
     r"|sepa[\s\-]{0,2}incasso\b",
     re.IGNORECASE,
 )
+# The words that make a sentence about a direct debit an offer, a condition or a denial,
+# not a statement that the amount is collected (browser test of 0.9.8, B8): "U kunt ook
+# kiezen voor automatische incasso", "Machtig ons", "Wilt u ...?", "Als u ...", "niet".
+# Hiding the payment block wrongly can cost a reminder, so any of them is enough.
+_DIRECT_DEBIT_OFFER = re.compile(
+    r"\b(?:kunt|kun|kunnen|kan|wilt|wil|kies|kiest|kiezen|liever|mogelijk|mogelijkheid"
+    r"|machtig|machtigt|machtigen|machtigingsformulier|aanvragen|aanmelden|meld|afsluiten"
+    r"|overweeg|overweegt|indien|wanneer|als|niet|geen)\b",
+    re.IGNORECASE,
+)
+# The end of a sentence: a full stop, question or exclamation mark, or an empty line. A
+# single line break is not one: scanned text breaks lines inside sentences.
+_SENTENCE_END = re.compile(r"[.!?]|\n[ \t\r\f\v]{0,20}\n")
 # The words next to an IBAN that say: pay to this account.
 _PAY_INSTRUCTION = re.compile(
     r"\bmaak\b[^.\n]{0,40}\bover\b|\bover\s{0,3}maken\b|\bovermaken\b|\bbetalen\b|\bbetaal\b|\bbetaling\b"
@@ -155,8 +169,15 @@ def pays_to(quote: str, iban: str) -> bool:
 
 def collected_by_direct_debit(text: str) -> bool:
     """Whether the letter says the amount is collected ("automatisch afgeschreven",
-    "automatische incasso"): the card then shows no payment block (S 8.1)."""
-    return bool(_DIRECT_DEBIT.search(unicodedata.normalize("NFC", text)))
+    "via automatische incasso"): the card then shows no payment block (S 8.1). Only a
+    sentence that states it counts; one that offers it ("U kunt ook kiezen voor
+    automatische incasso"), makes it a condition or denies it does not
+    (`_DIRECT_DEBIT_OFFER`). Linear: every sentence is searched once by each pattern."""
+    normal = unicodedata.normalize("NFC", text)
+    return any(
+        _DIRECT_DEBIT.search(sentence) and not _DIRECT_DEBIT_OFFER.search(sentence)
+        for sentence in _SENTENCE_END.split(normal)
+    )
 
 
 def normalise_reference(text: str) -> str:
