@@ -310,6 +310,8 @@ def test_command_says_what_leaves_the_server_before_it_asks(
         "api.mistral.ai",
         "Frankrijk",
         "voorwaarden van de dienst",
+        "Volgens de voorwaarden van de dienst is hij verwerker",
+        "Je zet AI aan voor werkruimte",
         "iedereen van wie post",
         "Thuis",
     ):
@@ -345,6 +347,11 @@ def test_command_does_not_guess_the_country_of_another_service(
     assert "Frankrijk" not in output
     assert "Mistral" not in output
     assert "onbekend" in output
+    # Brievie knows nothing of this service: no processor claim, and whole sentences.
+    assert "Brievie weet dat niet." in output
+    assert "is hij verwerker" not in output
+    assert "verwerkt de tekst onbekend" not in output
+    assert ".." not in output
 
 
 def test_command_asks_again_only_for_another_service(

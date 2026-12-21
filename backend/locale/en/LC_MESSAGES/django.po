@@ -3564,18 +3564,6 @@ msgstr "This AI setting is not correct."
 msgid "Vraag tussen 1 en %(max)d brieven tegelijk op."
 msgstr "Ask for between 1 and %(max)d letters at a time."
 
-#: apps/pipeline/api.py
-msgid "Lees eerst wat er bij Volledig naar de AI-dienst gaat en geef akkoord."
-msgstr "First read what goes to the AI service under Full, and agree."
-
-#: apps/pipeline/api.py
-msgid "Bij Gemaskeerd en Streng worden namen altijd vervangen door een code. Wil je namen meesturen? Kies dan Volledig."
-msgstr "Under Masked and Strict, names are always replaced by a code. Do you want to send names? Then choose Full."
-
-#: apps/pipeline/api.py
-msgid "Deze privacy-instelling bestaat niet."
-msgstr "This privacy setting does not exist."
-
 #: apps/pipeline/management/commands/configure_ai.py
 msgid "De AI op je eigen netwerk leest de tekst van elke brief. Er gaat niets naar een dienst buiten je netwerk."
 msgstr "The AI on your own network reads the text of every letter. Nothing goes to a service outside your network."
@@ -3599,6 +3587,11 @@ msgstr "Nothing has changed. There is no keyboard to agree to Full. In a script,
 #, python-format
 msgid "AI is niet aangezet. Er is geen toetsenbord om akkoord te geven. Geef in een script %(flag)s mee als je akkoord gaat."
 msgstr "AI has not been switched on. There is no keyboard to give consent. In a script, pass %(flag)s if you agree."
+
+#: apps/pipeline/management/commands/configure_ai.py
+#, python-format
+msgid "Typ \"%(word)s\" om Volledig te kiezen: "
+msgstr "Type \"%(word)s\" to choose Full: "
 
 #: apps/pipeline/management/commands/configure_ai.py
 #, python-format
@@ -3666,20 +3659,36 @@ msgid "in de Verenigde Staten of elders in de wereld. Je kunt niet kiezen voor a
 msgstr "in the United States or elsewhere in the world. You cannot choose the European Union only"
 
 #: apps/pipeline/settings_service.py
+msgid "Lees eerst wat er bij Volledig naar de AI-dienst gaat en geef akkoord."
+msgstr "First read what goes to the AI service under Full, and agree."
+
+#: apps/pipeline/settings_service.py
+msgid "Bij Gemaskeerd en Streng kun je namen niet uitzetten: namen die Brievie herkent, worden een code. Wil je namen meesturen? Kies dan Volledig."
+msgstr "Under Masked and Strict you cannot switch names off: names that Brievie recognizes become a code. Do you want to send names? Then choose Full."
+
+#: apps/pipeline/settings_service.py
+msgid "Deze privacy-instelling bestaat niet."
+msgstr "This privacy setting does not exist."
+
+#: apps/pipeline/settings_service.py
 msgid "Je zet de AI-autopilot aan. Lees dit eerst.\n\nBrievie zet brieven dan zelf onder personen en labels. Zet je ook \"Brieven zelf bevestigen\" aan? Dan bevestigt Brievie brieven ook zelf, zonder dat iemand eerst kijkt.\n\nEen label dat een regel voorstelt, zet Brievie er dan ook zelf op. Maar alleen als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel.\n\nEen regel op \"Automatisch toepassen\" zet een label altijd zelf op.\n\nDe AI leest wat er in de brief staat en gelooft dat. Maar een brief kan fout zijn, of je misleiden. Dan klopt ook de afzender, de datum of de taak niet.\n\nBrievie bevestigt een brief alleen als het de afzender, de datum en elke termijn in de brief zelf heeft gevonden. Noemt de brief een termijn die Brievie niet in een taak met een datum kan zetten? Dan laat Brievie de brief voor jou staan.\n\nEen brief die Brievie zelf bevestigt, krijgt ook de bewaartermijn van de werkruimte.\n\nToch kan Brievie iets missen. Is een brief belangrijk? Lees dan zelf de brief.\n\nAlles wat Brievie zelf doet, krijgt het kenmerk \"Automatisch door AI\" (een label van een regel: \"Automatisch door regel\"). Je kunt het terugdraaien. Of je controleert de brief zelf met \"Zelf controleren\".\n"
 msgstr "You are switching on the AI autopilot. Read this first.\n\nBrievie then puts letters under persons and labels by itself. Do you also switch on \"Confirm letters automatically\"? Then Brievie also confirms letters by itself, without anyone looking first.\n\nA label that a rule suggests is then also added by Brievie itself. But only if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down in the letter and is the AI not sure? Then it stays a suggestion.\n\nA rule set to \"Apply automatically\" always adds its label by itself.\n\nThe AI reads what is in the letter and believes it. But a letter can be wrong, or mislead you. Then the sender, the date or the task is wrong too.\n\nBrievie only confirms a letter if it found the sender, the date and every deadline in the letter itself. Does the letter name a deadline that Brievie cannot put in a task with a date? Then Brievie leaves the letter for you.\n\nA letter that Brievie confirms by itself also gets the workspace's retention period.\n\nStill, Brievie can miss something. Is a letter important? Then read the letter yourself.\n\nEverything Brievie does by itself is marked \"Automatically by AI\" (a label from a rule: \"Automatically by rule\"). You can undo it. Or you check the letter yourself with \"Check it yourself\".\n"
 
 #: apps/pipeline/settings_service.py
-msgid "Wat er bij elke brief naar de AI-dienst gaat, hangt af van de privacy-instelling:\n- Gemaskeerd (standaard): de tekst van de brief. Namen, adressen, telefoonnummers, e-mailadressen en nummers (zoals een IBAN of klantnummer) die Brievie herkent, zijn vervangen door een code, zoals [PERSOON_1] of [IBAN_1]. De afzender, datums en bedragen blijven staan. De namen van de labels gaan mee.\n- Streng: zoals Gemaskeerd. Ook een afzender die Brievie al kent, wordt een code: [AFZENDER]. Wie de brief krijgt, heet [ONTVANGER]. De namen van de labels gaan niet mee.\n- Volledig: de hele tekst van de brief. Alleen een BSN is vervangen door [BSN]. Ook de namen van de labels en van de personen in deze werkruimte gaan mee. Daarin staan ook gegevens over geld, gezondheid en andere mensen.\nEen BSN gaat nooit mee. Gemaskeerd is niet anoniem: Brievie herkent niet alles. Een naam die Brievie niet kent, kan blijven staan. En uit de rest van de brief kan iemand soms toch afleiden over wie hij gaat.\n"
-msgstr "What goes to the AI service with each letter depends on the privacy setting:\n- Masked (default): the text of the letter. Names, addresses, phone numbers, email addresses and numbers (such as an IBAN or customer number) that Brievie recognises are replaced by a code, such as [PERSOON_1] or [IBAN_1]. The sender, dates and amounts stay. The names of the labels go along.\n- Strict: like Masked. A sender Brievie already knows also becomes a code: [AFZENDER]. Whoever receives the letter is called [ONTVANGER]. The names of the labels do not go along.\n- Full: the whole text of the letter. Only a BSN is replaced by [BSN]. The names of the labels and of the persons in this workspace go along too. The text also holds details about money, health and other people.\nA BSN never goes along. Masked is not anonymous: Brievie does not recognise everything. A name Brievie does not know can stay. And from the rest of the letter, someone can sometimes still tell who it is about.\n"
+msgid "Wat er bij elke brief naar de AI-dienst gaat, hangt af van de privacy-instelling:\n- Gemaskeerd (standaard): de tekst van de brief. De namen van je personen, adressen, telefoonnummers, e-mailadressen en nummers (zoals een IBAN of klantnummer) die Brievie herkent, zijn vervangen door een code, zoals [PERSOON_1] of [IBAN_1]. Andere namen blijven staan. De afzender, bedragen en de meeste datums blijven staan. De namen van de labels gaan mee, behalve van labels die op \"Nooit naar AI\" staan.\n- Streng: zoals Gemaskeerd. Ook een naam na meneer, mevrouw of Geachte wordt een code, en een afzender die Brievie al kent: [AFZENDER]. Wie de brief krijgt, heet [ONTVANGER]. De namen van de labels gaan niet mee: de AI stelt dan geen labels voor.\n- Volledig: de hele tekst van de brief. Alleen een BSN dat Brievie herkent, is vervangen door [BSN]. Ook de namen van de labels en van de personen in deze werkruimte gaan mee. Daarin staan ook gegevens over geld, gezondheid en andere mensen.\nEen BSN dat Brievie herkent, gaat nooit mee. Gemaskeerd is niet anoniem: Brievie herkent niet alles. Een naam die Brievie niet kent, kan blijven staan. En uit de rest van de brief kan iemand soms toch afleiden over wie hij gaat.\n"
+msgstr "What goes to the AI service with each letter depends on the privacy setting:\n- Masked (default): the text of the letter. The names of your persons, addresses, phone numbers, email addresses and numbers (such as an IBAN or customer number) that Brievie recognizes are replaced by a code, such as [PERSOON_1] or [IBAN_1]. Other names stay. The sender, amounts and most dates stay. The names of the labels go along, except those of labels set to \"Never sent to AI\".\n- Strict: like Masked. A name after Mr, Mrs or Dear also becomes a code, and so does a sender Brievie already knows: [AFZENDER]. Whoever receives the letter is called [ONTVANGER]. The names of the labels do not go along, so the AI suggests no labels.\n- Full: the whole text of the letter. Only a BSN that Brievie recognizes is replaced by [BSN]. The names of the labels and of the persons in this workspace go along too. The text also holds details about money, health and other people.\nA BSN that Brievie recognizes never goes along. Masked is not anonymous: Brievie does not recognize everything. A name Brievie does not know can stay. And from the rest of the letter, someone can sometimes still tell who it is about.\n"
 
 #: apps/pipeline/settings_service.py
 msgid "onbekend. Zoek zelf op in welk land deze dienst staat."
-msgstr "unknown. Look up yourself in which country this service is."
+msgstr "unknown. Check which country this service is based in."
 
 #: apps/pipeline/settings_service.py
-msgid "onbekend. Zoek zelf op waar deze dienst de tekst verwerkt."
-msgstr "unknown. Look up yourself where this service processes the text."
+msgid "- Waar: onbekend. Zoek zelf op waar deze dienst de tekst verwerkt.\n"
+msgstr "- Where: unknown. Check where this service processes the text.\n"
+
+#: apps/pipeline/settings_service.py
+msgid "Of deze dienst je tekst alleen voor jou gebruikt (verwerker is), staat in zijn eigen voorwaarden. Brievie weet dat niet."
+msgstr "Whether this service uses your text only for you (acts as a processor) is in its own terms. Brievie does not know."
 
 #: apps/pipeline/settings_service.py
 msgid "- Hoe lang deze dienst de tekst bewaart en of hij er zijn AI mee traint, staat in de voorwaarden van de dienst zelf. Brievie weet dat niet en heeft daar geen invloed op.\n"
@@ -3687,13 +3696,32 @@ msgstr "- How long this service keeps the text, and whether it trains its AI on 
 
 #: apps/pipeline/settings_service.py
 #, python-format
-msgid "- De dienst bewaart de tekst meestal tot ongeveer 30 dagen, om misbruik op te sporen. Korter of helemaal niet kan alleen met een aparte afspraak met de dienst (zero data retention). Brievie kan dat niet regelen of controleren.\n- Volgens de voorwaarden van de dienst gebruikt hij de tekst niet om zijn AI te trainen. Brievie las die voorwaarden op %(checked)s. Ze kunnen veranderen; Brievie heeft daar geen invloed op.\n"
-msgstr "- The service usually keeps the text for up to about 30 days, to detect abuse. Shorter or not at all is only possible with a separate agreement with the service (zero data retention). Brievie cannot arrange or check that.\n- According to the service's terms, it does not use the text to train its AI. Brievie read those terms on %(checked)s. They can change; Brievie has no say in that.\n"
+msgid "- De dienst verwerkt de tekst %(where)s.\n"
+msgstr "- The service processes the text %(where)s.\n"
+
+#: apps/pipeline/settings_service.py
+msgid "Volgens de voorwaarden van de dienst is hij verwerker: hij mag de tekst alleen gebruiken om de brief voor je te lezen."
+msgstr "Under the service's terms it is a processor: it may only use the text to read the letter for you."
 
 #: apps/pipeline/settings_service.py
 #, python-format
-msgid "Je zet AI aan voor werkruimte %(workspace)s. Lees dit eerst.\n\nEen AI-dienst leest dan je brieven voor Brievie. De dienst is verwerker: hij mag de tekst alleen gebruiken om de brief voor je te lezen.\n\n%(presets)sNu gekozen: %(preset)s. Een beheerder kan dit later veranderen. Wie later Volledig kiest, geeft daar eerst apart akkoord voor.\n\nDit gaat er nooit naartoe:\n- De foto's of scans van de pagina's.\n- Je regels en de interne nummers van brieven, labels en personen.\n- Privébrieven, en brieven of labels die op \"niet naar AI\" staan.\n\nHier gaat het naartoe:\n- Dienst: %(service)s, model %(model)s\n- Land: %(country)s\n- De dienst verwerkt de tekst %(where)s.\n\nLet op:\n%(terms)s- Jij beslist dit voor iedereen van wie post in deze werkruimte staat. Vertel het hun.\n- Brievie legt vast dat je akkoord bent, en wanneer. Elk lid van de werkruimte kan zien dat AI aan staat.\n- Je kunt AI altijd weer uitzetten. Wat al verstuurd is, haal je daarmee niet terug.\n- Kies je later een ander adres voor de AI-dienst? Dan vraagt Brievie opnieuw om akkoord. Een ander model bij dezelfde dienst valt onder dit akkoord.\n"
-msgstr "You are switching on AI for workspace %(workspace)s. Read this first.\n\nAn AI service then reads your letters for Brievie. The service is a processor: it may only use the text to read the letter for you.\n\n%(presets)sChosen now: %(preset)s. An admin can change this later. Whoever chooses Full later agrees to that separately first.\n\nThis never goes there:\n- The photos or scans of the pages.\n- Your rules and the internal numbers of letters, labels and persons.\n- Private letters, and letters or labels set to \"not to AI\".\n\nThis is where it goes:\n- Service: %(service)s, model %(model)s\n- Country: %(country)s\n- The service processes the text %(where)s.\n\nNote:\n%(terms)s- You decide this for everyone whose post is in this workspace. Tell them.\n- Brievie records that you agreed, and when. Every member of the workspace can see that AI is on.\n- You can always switch AI off again. That does not take back what was already sent.\n- Do you choose another address for the AI service later? Then Brievie asks for agreement again. Another model at the same service falls under this agreement.\n"
+msgid "- De dienst bewaart de tekst meestal tot ongeveer 30 dagen, om misbruik op te sporen. Korter of helemaal niet kan alleen met een aparte afspraak met de dienst (zero data retention). Brievie kan dat niet regelen of controleren.\n- Of de dienst de tekst gebruikt om zijn AI te trainen, staat in de voorwaarden van de dienst. Dat kan per abonnement verschillen, bijvoorbeeld bij een gratis sleutel. Kijk het daar na.\n- Brievie las de voorwaarden van de dienst op %(checked)s. Ze kunnen veranderen; Brievie heeft daar geen invloed op.\n"
+msgstr "- The service usually keeps the text for up to about 30 days, to detect abuse. Shorter or not at all is only possible with a separate agreement with the service (zero data retention). Brievie cannot arrange or check that.\n- Whether the service uses the text to train its AI is in the service's terms. That can differ per plan, for example with a free key. Check it there.\n- Brievie read the service's terms on %(checked)s. They can change; Brievie has no say in that.\n"
+
+#: apps/pipeline/settings_service.py
+#, python-format
+msgid "Je kiest Volledig voor werkruimte %(workspace)s. Lees dit eerst."
+msgstr "You are choosing Full for workspace %(workspace)s. Read this first."
+
+#: apps/pipeline/settings_service.py
+#, python-format
+msgid "Je zet AI aan voor werkruimte %(workspace)s. Lees dit eerst."
+msgstr "You are switching on AI for workspace %(workspace)s. Read this first."
+
+#: apps/pipeline/settings_service.py
+#, python-format
+msgid "%(opening)s\n\nEen AI-dienst leest dan je brieven voor Brievie. %(role)s\n\n%(presets)sNu gekozen: %(preset)s. Een beheerder kan dit later veranderen. Wie later Volledig kiest, geeft daar eerst apart akkoord voor.\n\nDit gaat er nooit naartoe:\n- De foto's of scans van de pagina's.\n- Je regels en de interne nummers van brieven, labels en personen.\n- Privébrieven, brieven die op \"Niet naar AI\" staan, en brieven die al een label op \"Nooit naar AI\" hebben als de AI ze zou lezen.\n\nHier gaat het naartoe:\n- Dienst: %(service)s, model %(model)s\n- Land: %(country)s\n%(where)s\nLet op:\n%(terms)s- Jij beslist dit voor iedereen van wie post in deze werkruimte staat. Vertel het hun.\n- Brievie legt vast dat je akkoord bent, en wanneer. Elk lid van de werkruimte kan zien dat AI aan staat.\n- Je kunt AI altijd weer uitzetten. Wat al verstuurd is, haal je daarmee niet terug.\n- Kies je later een ander adres voor de AI-dienst? Dan vraagt Brievie opnieuw om akkoord. Een ander model bij dezelfde dienst valt onder dit akkoord.\n"
+msgstr "%(opening)s\n\nAn AI service then reads your letters for Brievie. %(role)s\n\n%(presets)sChosen now: %(preset)s. An admin can change this later. Choosing Full later needs a separate agreement first.\n\nThis never goes there:\n- The photos or scans of the pages.\n- Your rules and the internal numbers of letters, labels and persons.\n- Private letters, letters set to \"Not sent to AI\", and letters that already have a label set to \"Never sent to AI\" when the AI would read them.\n\nThis is where it goes:\n- Service: %(service)s, model %(model)s\n- Country: %(country)s\n%(where)s\nNote:\n%(terms)s- You decide this for everyone whose post is in this workspace. Tell them.\n- Brievie records that you agreed, and when. Every member of the workspace can see that AI is on.\n- You can always switch AI off again. That does not take back what was already sent.\n- If you later choose another address for the AI service, Brievie asks for agreement again. Another model at the same service falls under this agreement.\n"
 
 #: apps/rules/api.py
 msgid "Een regel die brieven verstuurt, maak, wijzig of start je in de webinterface."
