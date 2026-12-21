@@ -21,9 +21,11 @@ import { ApiFailure, api } from "../api/client";
 import { aiStatusQuery, aiSuppliersQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { AiLabelSuggestion } from "../components/ai-label-suggestion";
+import { AiPrivacyPanel } from "../components/ai-privacy-panel";
 import { AiSendLog } from "../components/ai-send-log";
 import { AiStatusLine } from "../components/ai-status-line";
 import { AutopilotPanel } from "../components/autopilot-panel";
+import { NoticeText } from "../components/notice-text";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { Loading, MessageBar } from "../components/ui";
 import { workspaceRoute } from "./workspace";
@@ -42,7 +44,7 @@ function isMode(value: string): value is Mode {
 
 /**
  * The notice of the server and the explicit yes. The text is the server's own, the same
- * the terminal command prints, so it is shown as it comes: line by line.
+ * the terminal command prints: its lines are shown as headings, lists and paragraphs.
  */
 function ConsentDialog({
   preview,
@@ -64,7 +66,7 @@ function ConsentDialog({
       <Heading slot="title" className="dialog-title">
         {t`AI aanzetten?`}
       </Heading>
-      <p className="consent-notice">{preview.notice}</p>
+      <NoticeText text={preview.notice} level={4} />
       <div className="check">
         <input
           id={checkId}
@@ -392,6 +394,7 @@ function AiPage() {
       ) : (
         <p className="muted">{t`Alleen de beheerder van deze werkruimte kan dit veranderen.`}</p>
       )}
+      <AiPrivacyPanel workspaceId={workspace.id} admin={admin} />
       <AutopilotPanel workspaceId={workspace.id} admin={admin} />
       {admin ? <AiLabelSuggestion workspaceId={workspace.id} /> : null}
       {admin ? <AiSendLog workspaceId={workspace.id} /> : null}

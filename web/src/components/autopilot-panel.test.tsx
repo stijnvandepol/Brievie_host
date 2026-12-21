@@ -61,7 +61,7 @@ describe("automatisch verwerken", () => {
     expect(
       screen.queryByRole("heading", { name: "Automatisch verwerken" }),
     ).not.toBeInTheDocument();
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /^Brieven zelf/ })).not.toBeInTheDocument();
   });
 
   it("says the server's administrator switched it off, with no switches", async () => {
@@ -72,7 +72,7 @@ describe("automatisch verwerken", () => {
         "De beheerder van de server heeft automatisch verwerken uitgezet. Hier kun je het niet aanzetten.",
       ),
     ).toBeVisible();
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /^Brieven zelf/ })).not.toBeInTheDocument();
   });
 
   it("shows both switches with a label and a description, in their state", async () => {
@@ -210,7 +210,7 @@ describe("automatisch verwerken", () => {
     }
     expect(screen.queryByText("Brieven worden niet automatisch verwerkt.")).not.toBeInTheDocument();
     expect(screen.queryByText(/automatisch verwerkt door de AI/)).not.toBeInTheDocument();
-    expect(screen.queryByRole("switch")).not.toBeInTheDocument();
+    expect(screen.queryByRole("switch", { name: /^Brieven zelf/ })).not.toBeInTheDocument();
   });
 
   it("tells a member that letters are not processed automatically", async () => {
@@ -251,7 +251,9 @@ describe("automatisch verwerken", () => {
       ]),
     );
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    await waitFor(() => expect(screen.queryByRole("switch")).not.toBeInTheDocument());
+    await waitFor(() =>
+      expect(screen.queryByRole("switch", { name: /^Brieven zelf/ })).not.toBeInTheDocument(),
+    );
   });
 
   it("clears a refusal when the question is cancelled", async () => {

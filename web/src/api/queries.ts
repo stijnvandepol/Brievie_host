@@ -467,6 +467,23 @@ export const aiStatusQuery = (workspaceId: string) =>
     },
   });
 
+/**
+ * How much of a letter goes to an external AI service: the privacy preset, its categories,
+ * the preset in force and the notice (the whole one for an admin who may choose Volledig,
+ * what each preset sends for anybody else).
+ */
+export const aiPrivacyQuery = (workspaceId: string) =>
+  queryOptions({
+    queryKey: ["workspaces", workspaceId, "ai", "privacy"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/privacy", {
+        params: { path: { workspace_id: workspaceId } },
+      });
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      return data;
+    },
+  });
+
 /** The autopilot switches, whether the server allows them, and the notice shown before a yes. */
 export const aiAutopilotQuery = (workspaceId: string) =>
   queryOptions({
