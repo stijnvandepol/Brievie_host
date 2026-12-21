@@ -215,6 +215,8 @@ def test_a_pattern_is_masked(text: str, value: str, tag: str) -> None:
         "Ons kenmerk volgt. Betaal 1250 euro voor 1 maart.",  # not past the sentence
         "Uw kenmerken en referenties: zie 12 Januaristraat.",
         "Datum 12-03-1980 en klantnummer 12-03-1980.",  # a date only after a birth word
+        "Afspraak 05-03-2026 14:30 uur.",  # a date and a time are no phone number
+        "Betaal voor 06-12-2026. 14 dagen later volgt een aanmaning.",
     ],
 )
 def test_no_pattern_where_there_is_none(text: str) -> None:
@@ -225,6 +227,11 @@ def test_no_phone_number_is_read_inside_a_longer_number() -> None:
     assert masked("Volgnummer 0612345678901234 is lang.") == "Volgnummer [NUMMER_1] is lang."
     # Nine digits are no phone number, but long enough to be masked as a number.
     assert masked("Bel 06-1234567 (te kort).") == "Bel [NUMMER_1] (te kort)."
+
+
+def test_a_valid_iban_before_a_currency_word_is_masked() -> None:
+    assert masked("NL91ABNA0417164300 EUR 25,00") == "[IBAN_1] EUR 25,00"
+    assert masked("NL91 ABNA 0417 1643 00 EUR") == "[IBAN_1] EUR"
 
 
 def test_a_date_of_birth_is_masked_under_names() -> None:
@@ -256,9 +263,9 @@ def test_dates_and_amounts_are_never_masked() -> None:
 
 def test_an_iban_close_after_its_word_is_masked_even_when_the_check_fails() -> None:
     assert masked("Rekeningnummer: NL91 ABNA 0417 1643 01") == "Rekeningnummer: [IBAN_1]"
-    # A Dutch IBAN shape is masked anywhere; another country's only with a valid check.
+    # An IBAN shape is masked anywhere, also when its check fails.
     assert masked("Zie NL91 ABNA 0417 1643 01") == "Zie [IBAN_1]"
-    assert "[IBAN_" not in masked("Zie DE89 3704 0044 0532 0130 01")
+    assert masked("Zie DE89 3704 0044 0532 0130 01") == "Zie [IBAN_1]"
 
 
 def test_a_header_row_names_the_values_on_the_line_below() -> None:

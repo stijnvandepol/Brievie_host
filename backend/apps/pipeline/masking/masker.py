@@ -4,8 +4,8 @@ The masker collects spans from every detector of the enabled categories over the
 BSN-masked letter, settles overlaps once (`spans.resolve`) and replaces in one pass, so a
 tag is never scanned again and a replacement never shifts another span.
 
-The last check before sending is `guard.guard_scan`: it shares no detector with this
-module, so a miss here is not a miss there.
+The last check before sending is `guard.guard_scan`: it does not run these detectors, so
+a miss here is not a miss there.
 """
 
 from collections import Counter

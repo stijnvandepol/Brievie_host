@@ -144,21 +144,22 @@ class Protected:
 
 
 def _survives(span: Span, protected: Protected) -> bool:
-    if span.rank is Rank.DICTIONARY or span.covers_protected:
+    if span.rank in (Rank.DICTIONARY, Rank.CHECKSUM) or span.covers_protected:
         return True
     if not protected.touches(span.start, span.end):
         return True
-    return span.rank in (Rank.CHECKSUM, Rank.PATTERN) and protected.within(span.start, span.end)
+    # An e-mail address may hold a date ("jan.12-03-1980@..."); a phone number may not:
+    # its walk would take a real date and the digits after it ("05-03-2026 14:30").
+    return span.kind is TagKind.EMAIL and protected.within(span.start, span.end)
 
 
 def resolve(spans: Sequence[Span], protected: Protected) -> list[Span]:
     """The spans to mask: without overlaps, in text order.
 
     A span that touches a date or an amount is dropped, except a dictionary span (the
-    workspace's own value), a date of birth, and a checksum or pattern span that holds
-    the date or amount whole (`06-12-34-56-78` is a phone number, not a date with digits
-    around it). Of overlapping spans the best rank wins, then the longest, then the
-    first. O(n log n) in the spans.
+    workspace's own value), a checksum span (a valid IBAN or VAT id before "EUR"), a date
+    of birth, and an e-mail address that holds the date whole. Of overlapping spans the
+    best rank wins, then the longest, then the first. O(n log n) in the spans.
     """
     candidates = [span for span in spans if span.end > span.start and _survives(span, protected)]
     candidates.sort(key=lambda s: (s.rank, s.start - s.end, s.start))

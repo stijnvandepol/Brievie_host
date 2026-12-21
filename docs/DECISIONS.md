@@ -6841,8 +6841,9 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   ("Bakker belt", "BAKKER, P.", "Dhr J de Vries"), with initials and a "surname, initials" order
   masked with them; lower case ("bakker") is a trade. Proof such as a title is not asked: the guard
   would stop the letter on the same word anyway.
-- **The guard shares no detector with the masker** (`guard.py`): a miss in one is not a miss in
-  the other. It reads the outgoing text with simpler, looser rules: every known name form, address
+- **The guard does not run the masker's detectors** (`guard.py`; it reuses only small helpers such
+  as the IBAN length walk and the date and amount spans): a miss in one is not a miss in the
+  other. It reads the outgoing text with simpler, looser rules: every known name form, address
   part and number compared with case, accents, spaces, line breaks and punctuation dropped (a
   split IBAN or "Jan de Vr-\nies" is caught), any IBAN shape, any run of nine digits or more that
   is no date or amount, any `@`, any postcode in a loose form. Any hit blocks the request. The

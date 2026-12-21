@@ -110,10 +110,15 @@ def test_the_guard_reads_the_outgoing_text_with_its_own_looser_rules(
         "Het is 1500 km ver, petra en bakker in kleine letters, IN 2026 EN 2027.",
         "Een kenmerk van acht cijfers: 12345678.",
         "Bakkerij De Vriesland",
+        "Kom in de winter langs.",  # a surname of two words needs its capital
+        "Betaal voor 1 Jan 2027.",  # a given name inside a date is the month
     ],
 )
 def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
-    assert guard_scan(text, KNOWN, MASKED).total == 0
+    winter = KnownPerson(uuid.uuid4(), "Kees de Winter")
+    known = KnownEntities(persons=(*KNOWN.persons, winter), customer_numbers=KNOWN.customer_numbers)
+
+    assert guard_scan(text, known, MASKED).total == 0
 
 
 def test_the_guard_stops_what_the_masker_missed() -> None:

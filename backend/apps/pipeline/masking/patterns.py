@@ -1,8 +1,8 @@
 """Layer 2: identifiers recognised by their shape, with a checksum where one exists.
 
-- IBAN: every SEPA IBAN whose mod-97 check holds, also printed over two lines; a Dutch
-  IBAN shape (`NL00AAAA0000000000`) also when its check fails (an OCR misread), and close
-  after "IBAN" or "rekeningnummer" any IBAN shape.
+- IBAN: every SEPA IBAN shape (exactly the country's length), also printed over two
+  lines; checksum rank when its mod-97 check holds, pattern rank when it fails (an OCR
+  misread).
 - E-mail: anchored on the `@`, with bounded parts on both sides.
 - Phone: Dutch numbers (`06-12345678`, `(06) 12345678`, `06.12.34.56.78`, `030 123 45 67`,
   `+31 (0)6 1234 5678`, `0031 20 1234567`, `0800-1234`): exactly the digits a Dutch
@@ -39,7 +39,6 @@ from apps.pipeline.masking.tags import TAG_PATTERN, TagKind, is_tag_word
 _IBAN_START = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{2}[0-9]{2}")
 # Between the characters of a printed IBAN: up to two of these, at most one line break.
 _IBAN_GAPS = frozenset(" \u00a0\u2009\u202f-")
-_DUTCH_IBAN = re.compile(r"NL[0-9]{2}[A-Z]{4}[0-9]{10}")
 
 
 def iban_key(iban: str) -> str:
@@ -72,8 +71,8 @@ def iban_walk(text: str, start: int) -> tuple[int, int, str] | None:
 
 
 def iban_spans(text: str) -> Iterator[Span]:
-    """Every valid SEPA IBAN (rank checksum) and every Dutch IBAN shape whose check fails
-    (rank pattern)."""
+    """Every SEPA IBAN shape: rank checksum when its mod-97 check holds, else rank
+    pattern (an OCR misread is still somebody's account)."""
     last_end = 0
     for match in _IBAN_START.finditer(text):
         if match.start() < last_end:
@@ -82,12 +81,7 @@ def iban_spans(text: str) -> Iterator[Span]:
         if found is None:
             continue
         start, end, iban = found
-        if iban_valid(iban):
-            rank = Rank.CHECKSUM
-        elif _DUTCH_IBAN.fullmatch(iban):
-            rank = Rank.PATTERN
-        else:
-            continue
+        rank = Rank.CHECKSUM if iban_valid(iban) else Rank.PATTERN
         last_end = end
         yield Span(start, end, TagKind.IBAN, iban_key(iban), rank)
 

@@ -1,16 +1,18 @@
 """The guard: the last check on text about to go to an AI service.
 
-It shares no detector with the masker on purpose. A detector that missed something in
-the letter would miss it here too; so the guard reads the outgoing text with its own,
-simpler and more aggressive rules, with our tags blanked out:
+It does not run the masker's detectors on purpose: a detector that missed something in
+the letter would miss it here too. It reuses only small shared helpers (the IBAN length
+walk, the date and amount spans, how a surname is derived) and reads the outgoing text
+with its own, simpler and looser rules, with our tags blanked out:
 
 - names: every form the workspace knows of a person (display name, variants, surnames,
   given names; under `strict` also the senders), compared after folding case and
   accents and dropping every space, line break and punctuation mark, so "Jan de Vr-\\nies"
-  and "DEVRIES" are caught; a one-word form only where the letter writes it with a
-  capital ("Bakker" the name, not "bakker" the trade);
+  and "DEVRIES" are caught; a one-word or derived form only where the letter writes it
+  with a capital ("Bakker" the name, not "bakker" the trade; "de Winter" the surname,
+  not "in de winter"), and a derived one not inside a date ("1 Jan 2027");
 - addresses: every known address part with a digit, compared the same way, and every
-  Dutch postcode in a loose form ("1234 AB", "1234ab", "1234  ab");
+  Dutch postcode ("1234 AB", "1234ab", "1234  AB"; a lower-case pair before a town);
 - contact: every `@` between two word characters (with the token around it);
 - numbers: every known IBAN and customer number (spaces, dots, line breaks ignored),
   every IBAN shape of a SEPA country whether or not its check holds (also over two
@@ -35,6 +37,7 @@ from apps.pipeline.masking.dictionary import (
     surname_of,
 )
 from apps.pipeline.masking.patterns import iban_walk
+from apps.pipeline.masking.shapes import POSTCODE, postcode_counts
 from apps.pipeline.masking.spans import Protected
 from apps.pipeline.masking.tags import tag_spans
 from apps.pipeline.masking.values import Category, KnownEntities, MaskCounts, MaskPolicy
@@ -43,15 +46,6 @@ from apps.pipeline.masking.values import Category, KnownEntities, MaskCounts, Ma
 # nor a digit and that no rule takes.
 BLANK = "\uffff"
 
-_LOOSE_POSTCODE = re.compile(
-    r"(?<![0-9A-Za-z])[1-9][0-9]{3}[ \u00a0]{0,2}[A-Za-z]{2}(?![0-9A-Za-z])"
-)
-# Letter pairs after four digits in lower case that are a unit or a word, not a postcode.
-_NOT_POSTCODE = frozenset({"km", "kg", "cm", "mm", "ml", "cl", "dl", "kw", "mb", "gb", "kb",
-                           "pk", "en", "in", "op", "of", "te", "om", "nu", "al", "er", "is",
-                           "de", "na", "uw", "ca", "st", "eu", "sa", "sd", "ss"})  # fmt: skip
-_YEAR_WORDS = frozenset({"AN", "AT", "BY", "DE", "EN", "HE", "IN", "IS", "IT", "NO", "OF",
-                         "ON", "OP", "OR", "TE", "TO", "UW", "WE"})  # fmt: skip
 _AT = re.compile(r"[\w.%+\-]{1,64}@[\w\-][\w.\-]{0,253}")
 _IBAN_START = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{2}[0-9]{2}")
 _DIGITS = re.compile(r"[0-9]{1,40}")
@@ -97,13 +91,17 @@ def _flat_needle(value: str) -> str:
     return "".join(char for char in normalise(value) if char.isalnum())
 
 
-def _flat_hits(flat: _Flat, value: str, *, capital: bool) -> Iterator[tuple[int, int]]:
+def _flat_hits(
+    flat: _Flat, value: str, *, capital: str = "", protected: Protected | None = None
+) -> Iterator[tuple[int, int]]:
     """Where `value` stands in the letter however it is spaced, split or accented, as a
-    whole: no letter or digit right before or after it. With `capital` its first letter
-    must be a capital in the letter."""
+    whole: no letter or digit right before or after it. `capital` "first" or "last": that
+    word must start with a capital in the letter. With `protected`, a hit that touches a
+    date or an amount does not count."""
     needle = _flat_needle(value)
     if len(needle) < MIN_FORM_LENGTH:
         return
+    last_word = len(_flat_needle(value.split()[-1])) if capital == "last" else len(needle)
     original = flat.original
     position = flat.text.find(needle)
     while position != -1:
@@ -112,46 +110,55 @@ def _flat_hits(flat: _Flat, value: str, *, capital: bool) -> Iterator[tuple[int,
         whole = (start == 0 or not original[start - 1].isalnum()) and (
             end == len(original) or not original[end].isalnum()
         )
-        if whole and (not capital or original[start].isupper()):
+        first_letter = flat.origin[position + len(needle) - last_word]
+        if (
+            whole
+            and (not capital or original[first_letter].isupper())
+            and (protected is None or not protected.touches(start, end))
+        ):
             yield start, end
         position = flat.text.find(needle, position + 1)
 
 
-def _name_forms(known: KnownEntities, policy: MaskPolicy) -> list[tuple[str, bool]]:
-    """Every name form to look for and whether it needs a capital (one word)."""
-    forms: list[str] = []
+@dataclass(frozen=True, slots=True)
+class _NameForm:
+    phrase: str
+    capital: str  # "", "first" or "last"
+    derived: bool
+
+
+def _name_forms(known: KnownEntities, policy: MaskPolicy) -> list[_NameForm]:
+    """Every name form to look for, with the proof the masker asks of it: a form the
+    workspace typed counts as it is (one word needs a capital); a derived surname or given
+    name needs a capital and gives way to a date or an amount."""
+    forms: list[_NameForm] = []
     for person in known.persons:
         for phrase in (person.display_name, *person.variants):
-            forms.append(phrase)
+            one_word = len(phrase.split()) == 1
+            forms.append(_NameForm(phrase, "first" if one_word else "", derived=False))
             surname = surname_of(phrase)
             if surname is not None:
-                forms.append(surname)
+                forms.append(_NameForm(surname, "last", derived=True))
         given = given_name_of(person.display_name)
         if given is not None:
-            forms.append(given)
+            forms.append(_NameForm(given, "first", derived=True))
     if policy.strict:
-        forms += known.sender_names
-    seen: dict[str, tuple[str, bool]] = {}
+        forms += [_NameForm(name, "", derived=False) for name in known.sender_names]
+    seen: dict[str, _NameForm] = {}
     for form in forms:
-        needle = _flat_needle(form)
-        one_word = len(form.split()) == 1
-        if needle not in seen or not one_word:
-            seen[needle] = (form, one_word)
+        needle = _flat_needle(form.phrase)
+        known_form = seen.get(needle)
+        if known_form is None or (known_form.derived and not form.derived):
+            seen[needle] = form
     return list(seen.values())
 
 
 def _postcodes(text: str, protected: Protected) -> Iterator[tuple[int, int]]:
-    for match in _LOOSE_POSTCODE.finditer(text):
-        value = match.group()
-        letters = value[-2:]
-        digits = int(value[:4])
-        if protected.touches(*match.span()):
-            continue
-        if letters.isupper() and 1900 <= digits <= 2099 and letters in _YEAR_WORDS:
-            continue
-        if not letters.isupper() and letters.casefold() in _NOT_POSTCODE:
-            continue
-        yield match.span()
+    """Every postcode, up to two spaces, either case (`shapes.postcode_counts` decides
+    for a lower-case pair, as the masker does: "1500 km" is no postcode)."""
+    for match in POSTCODE.finditer(text):
+        if not protected.touches(*match.span()) and postcode_counts(text, match):
+            yield match.span()
 
 
 def _ibans(text: str) -> Iterator[tuple[int, int]]:
@@ -162,7 +169,7 @@ def _ibans(text: str) -> Iterator[tuple[int, int]]:
 
 
 def _known_hits(flat: _Flat, values: Sequence[str]) -> list[tuple[int, int]]:
-    return [span for value in values for span in _flat_hits(flat, value, capital=False)]
+    return [span for value in values for span in _flat_hits(flat, value)]
 
 
 def _digit_runs(text: str, protected: Protected) -> Iterator[tuple[int, int, str]]:
@@ -232,8 +239,13 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     flat = _flatten(prepare(text))
     found: dict[Category, list[tuple[int, int]]] = {category: [] for category in Category}
     if policy.masks(Category.NAMES):
-        for form, one_word in _name_forms(known, policy):
-            found[Category.NAMES] += _flat_hits(flat, form, capital=one_word)
+        for form in _name_forms(known, policy):
+            found[Category.NAMES] += _flat_hits(
+                flat,
+                form.phrase,
+                capital=form.capital,
+                protected=protected if form.derived else None,
+            )
     if policy.masks(Category.ADDRESSES):
         parts = [
             part.strip()
