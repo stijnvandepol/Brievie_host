@@ -7,7 +7,10 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
-Oplossingen na een browsertest van 0.9.8.
+## [0.9.9] - 2026-12-21
+
+Oplossingen na een browsertest van 0.9.8, en een sterkere back-upmap en -melding. Werk de regel
+`image:` bij; je eigen compose-bestand blijft werken.
 
 ### Toegevoegd
 
@@ -19,6 +22,11 @@ Oplossingen na een browsertest van 0.9.8.
   schakelaar aan samen met een publieke naam, dan zegt elke start dat in het log.
 - **Brief toevoegen in de Inbox.** Je kunt een PDF of foto nu ook in de Inbox toevoegen, niet
   alleen in het Archief.
+- **Het back-upscherm zegt meteen dat de back-upmap niet klaar is.** Ontbreekt bij de start het
+  kenmerk in `/backup`, dan zeggen Account, Back-up en `backup_status` dat direct, niet pas na
+  een mislukte back-up. De API heeft daarvoor het veld `destination_ready` (standaard `true`).
+- **`backup_init --new-disk`.** Daarmee zet je een nieuwe, lege schijf klaar nadat hier al een
+  back-upschijf was.
 
 ### Gewijzigd
 
@@ -39,32 +47,6 @@ Oplossingen na een browsertest van 0.9.8.
   Inbox. Zoekresultaten gebruiken dezelfde statuswoorden als het Archief ("Afgehandeld").
 - **HTTP/3 staat uit.** De header `alt-svc` noemde de poort binnen de container; er staat ook geen
   UDP-poort open.
-
-### Opgelost
-
-- **Een aanbod om automatisch te betalen** telt niet meer als automatische incasso: een zin met
-  "kunt", "wilt", "machtiging", "gemakkelijk" en dergelijke, een vraag ("Betaalt u al via
-  automatische incasso?") of een kopje ("Automatische incasso: ..."). Staat zo'n zin ergens in de
-  brief, dan blijft het betaalblok staan, ook als een andere zin zegt dat het bedrag wordt
-  afgeschreven. Bij twijfel blijft het betaalblok. Een punt in een bedrag (€ 1.250,00) breekt de
-  zin niet meer.
-- **Geen regel "betaalgegevens aangepast"** in de geschiedenis als er niets veranderde.
-- De pagina "Alleen de app" werkt met de strenge CSP (geen inline stijl meer).
-- Datum brief staat op de briefpagina ook als voorstel, en "Gevonden in de tekst" toont datums
-  als "15 dec 2026".
-- Het periodefilter bij Zoeken past op een scherm van 1366 pixels; de tabel op Mensen scrolt op
-  een telefoon binnen zijn kader; een link in een melding is onderstreept.
-
-### Toegevoegd
-
-- **Het back-upscherm zegt meteen dat de back-upmap niet klaar is.** Ontbreekt bij de start het
-  kenmerk in `/backup`, dan zeggen Account, Back-up en `backup_status` dat direct, niet pas na
-  een mislukte back-up. De API heeft daarvoor het veld `destination_ready` (standaard `true`).
-- **`backup_init --new-disk`.** Daarmee zet je een nieuwe, lege schijf klaar nadat hier al een
-  back-upschijf was.
-
-### Gewijzigd
-
 - **Eerst de schijf aansluiten en Brievie herstarten.** Was hier al een back-upmap, dan weigert
   `backup_init` een lege map zonder `--new-disk`. Het startblok, het log en het back-upscherm
   zeggen nu eerst: misschien is de back-upschijf niet aangesloten. Sluit hem aan en herstart
@@ -82,6 +64,18 @@ Oplossingen na een browsertest van 0.9.8.
 
 ### Opgelost
 
+- **Een aanbod om automatisch te betalen** telt niet meer als automatische incasso: een zin met
+  "kunt", "wilt", "machtiging", "gemakkelijk" en dergelijke, een vraag ("Betaalt u al via
+  automatische incasso?") of een kopje ("Automatische incasso: ..."). Staat zo'n zin ergens in de
+  brief, dan blijft het betaalblok staan, ook als een andere zin zegt dat het bedrag wordt
+  afgeschreven. Bij twijfel blijft het betaalblok. Een punt in een bedrag (€ 1.250,00) breekt de
+  zin niet meer.
+- **Geen regel "betaalgegevens aangepast"** in de geschiedenis als er niets veranderde.
+- De pagina "Alleen de app" werkt met de strenge CSP (geen inline stijl meer).
+- Datum brief staat op de briefpagina ook als voorstel, en "Gevonden in de tekst" toont datums
+  als "15 dec 2026".
+- Het periodefilter bij Zoeken past op een scherm van 1366 pixels; de tabel op Mensen scrolt op
+  een telefoon binnen zijn kader; een link in een melding is onderstreept.
 - **Een installatie die 0.9.7 vanzelf klaarzette, telt als klaargezet.** Startte zo'n
   installatie zonder de USB-schijf, dan kon de lege map alsnog een nieuwe back-upplek worden.
   Nu telt Brievie de instellingenkopie van de vorige start mee, zolang de database nog van vóór
@@ -97,6 +91,21 @@ Oplossingen na een browsertest van 0.9.8.
 
 ### Voor je bijwerkt
 
+- **Sluit eerst je back-upschijf (USB) aan, en werk dan pas bij.** Zonder schijf weigert Brievie
+  de update (de back-up vóór het bijwerken lukt niet) en blijft hij op "unhealthy" staan; sluit de
+  schijf aan en herstart Brievie. Een nieuwe, lege schijf zet je klaar met
+  `backup_init --new-disk`, waar eerst een andere schijf in gebruik was.
+- **Een server zonder seccomp (Synology DSM 7) heeft het bestand met de parsercontainer nodig.**
+  Met alleen het gewone bestand weigert Brievie een PDF bij het uploaden (`reading_unavailable`)
+  en bewaart hij hem niet. Gebruik `brievie-compose-parser.yml` (docs/SELFHOST.md, sectie 24b).
+- **Een start die mislukt staat nu binnen ongeveer 30 seconden op "unhealthy"** (was ongeveer
+  20): de gezondheidscheck draait elke 15 seconden in plaats van elke 5. Wacht dus iets langer
+  voor je denkt dat een start hangt.
+- **Nieuwe wachtwoordregels.** Een nieuw wachtwoord moet minstens 12 tekens hebben en makkelijk te
+  raden wachtwoorden worden geweigerd. Een bestaand wachtwoord blijft werken tot je het wijzigt.
+- **Je compose-bestand hoef je niet te vervangen.** De revisie blijft 3. Het nieuwe bestand heeft
+  een regel erbij, `BRIEVIE_TRUST_DOCKER_GATEWAY` (standaard uit); zonder die regel werkt je
+  oude bestand zoals voorheen.
 - Werk je bij vanaf 0.9.7 of ouder, met een back-upmap gekoppeld die Brievie nooit klaarzette?
   Dan telt die nu als eerder gekoppeld, en Brievie zet geen lege map meer vanzelf klaar. Dat
   blijft zo tot je hem klaarzet met
