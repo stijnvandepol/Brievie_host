@@ -906,6 +906,7 @@ def document_out(
         failure_code=document.failure_code,
         summary=document.summary,
         summary_by_ai=document.summary_by_ai,
+        never_to_ai=document.never_to_ai,
         pages=[
             PageOut(index=page.index, ocr_text=page.ocr_text)
             for page in document.pages.order_by("index")

@@ -272,6 +272,7 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
   summary_by_ai: true,
   retain_until_source: "",
   payment_notice: "",
+  never_to_ai: false,
   tasks: [
     {
       id: "0f0e0d0c-0b0a-4908-8706-050403020101",
@@ -352,6 +353,7 @@ export const belasting: Label = {
   color: "blue",
   system_key: "belastingdienst",
   document_count: 2,
+  never_to_ai: false,
 };
 
 export const sales: Label = {
@@ -360,6 +362,7 @@ export const sales: Label = {
   color: "teal",
   system_key: "",
   document_count: 0,
+  never_to_ai: false,
 };
 
 export function labelHandlers(labels: Label[] = [belasting, sales]) {

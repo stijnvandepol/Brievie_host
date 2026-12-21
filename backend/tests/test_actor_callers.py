@@ -15,6 +15,11 @@ ALLOWED_SYSTEM_CALLERS = {
     "apps/common/models.py",
     "apps/pipeline/steps.py",
     "apps/pipeline/jobs.py",
+    # The AI send log: the pipeline's own row about a letter, written as the system in a
+    # short transaction of its own (AI privacy).
+    "apps/pipeline/send_log.py",
+    # Fills `external_notice_version` of every consent in force (pipeline/0007).
+    "apps/pipeline/migrations/0007_aisettings_external_notice_version.py",
     "apps/documents/export.py",
     # The one writer of addressee_ids and reader rows, and the nightly check.
     "apps/documents/visibility.py",

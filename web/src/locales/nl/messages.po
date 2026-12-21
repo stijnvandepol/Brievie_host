@@ -488,6 +488,14 @@ msgstr "{who} zette het label {label} erop"
 msgid "{who} zette het label {label} erop (uit de dubbele brief)"
 msgstr "{who} zette het label {label} erop (uit de dubbele brief)"
 
+#: src/components/document-history.tsx
+msgid "{who} zette Niet naar AI aan"
+msgstr "{who} zette Niet naar AI aan"
+
+#: src/components/document-history.tsx
+msgid "{who} zette Niet naar AI uit"
+msgstr "{who} zette Niet naar AI uit"
+
 #: src/routes/trash.tsx
 msgid "1 brief blijft in de prullenbak tot zijn bewaartermijn voorbij is (tot {firstRetained})."
 msgstr "1 brief blijft in de prullenbak tot zijn bewaartermijn voorbij is (tot {firstRetained})."
@@ -4615,6 +4623,10 @@ msgstr "Noodtoegang: {name}"
 #: src/routes/people.tsx
 msgid "Nooit ingelogd"
 msgstr "Nooit ingelogd"
+
+#: src/components/audit-codes.ts
+msgid "Nooit naar AI van een label gewijzigd"
+msgstr "Nooit naar AI van een label gewijzigd"
 
 #: src/components/invite-dialog.tsx
 msgid "Notitie voor jezelf"

@@ -1000,6 +1000,10 @@ msgid "Brief verstuurd naar een koppeling"
 msgstr "Letter sent to a connection"
 
 #: apps/audit/codes.py
+msgid "Nooit naar AI van een label gewijzigd"
+msgstr "Never sent to AI of a label changed"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 
@@ -2246,12 +2250,20 @@ msgid "Je mag dit niet doen in deze werkruimte."
 msgstr "You are not allowed to do this in this workspace."
 
 #: apps/documents/own.py
-msgid "Bij een brief kun je alleen Bewaren tot aanpassen."
-msgstr "For a letter you can only change Keep until."
+msgid "Bij een brief kun je alleen Bewaren tot en Niet naar AI aanpassen."
+msgstr "For a letter you can only change Keep until and Not sent to AI."
 
 #: apps/documents/own.py
 msgid "Kies een nieuwe datum of haal de datum weg, niet allebei."
 msgstr "Choose a new date or remove the date, not both."
+
+#: apps/documents/own.py
+msgid "Niet naar AI zet je uit in de webinterface."
+msgstr "Switch off Not sent to AI in the web interface."
+
+#: apps/documents/own.py
+msgid "Alleen wie Niet naar AI aanzette of een beheerder zet het weer uit."
+msgstr "Only whoever switched on Not sent to AI, or an administrator, can switch it off."
 
 #: apps/documents/reading.py
 msgid "Kies hoogstens 200 brieven."
@@ -3272,6 +3284,10 @@ msgid "Kies een bewaartermijn van 1 tot 30 jaar."
 msgstr "Choose a retention period of 1 to 30 years."
 
 #: apps/labels/services.py
+msgid "Nooit naar AI van een label zet je uit in de webinterface."
+msgstr "Switch off Never sent to AI of a label in the web interface."
+
+#: apps/labels/services.py
 msgid "Deze werkruimte heeft het grootste aantal labels. Verwijder er eerst een."
 msgstr "This workspace has the largest number of labels. Delete one first."
 
@@ -3538,6 +3554,11 @@ msgstr "This address of the AI service is not correct."
 #: apps/pipeline/api.py
 msgid "Deze AI-instelling klopt niet."
 msgstr "This AI setting is not correct."
+
+#: apps/pipeline/api.py
+#, python-format
+msgid "Vraag tussen 1 en %(max)d brieven tegelijk op."
+msgstr "Ask for between 1 and %(max)d letters at a time."
 
 #: apps/pipeline/management/commands/configure_ai.py
 msgid "De AI op je eigen netwerk leest de tekst van elke brief. Er gaat niets naar een dienst buiten je netwerk."

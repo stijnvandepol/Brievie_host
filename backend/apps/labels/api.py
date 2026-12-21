@@ -58,6 +58,7 @@ def create_label(request: HttpRequest, workspace_id: UUID, payload: LabelIn) -> 
         color=payload.color,
         department_id=payload.department_id,
         retention_years=payload.retention_years,
+        never_to_ai=bool(payload.never_to_ai),
         audit_actor=actor_from_request(request),
         actor=membership,
     )
@@ -84,7 +85,10 @@ def apply_label_preset(request: HttpRequest, workspace_id: UUID) -> list[Label]:
     operation_id="updateLabel",
     description=(
         "`retention_years` and `clear_retention_years` only from a web session (401 "
-        "`web_session_required` for a device token)."
+        "`web_session_required` for a device token). `never_to_ai` goes on by whoever may "
+        "edit the label; off only by an admin (403 `forbidden`) from a web session (401 "
+        "`web_session_required`). Each change of `never_to_ai` is in the audit log "
+        "(`label_ai_exclusion_changed`)."
     ),
 )
 def update_label(
@@ -104,6 +108,8 @@ def update_label(
         department_id=payload.department_id,
         retention_years=payload.retention_years,
         clear_retention_years=bool(payload.clear_retention_years),
+        never_to_ai=payload.never_to_ai,
+        from_web=getattr(request, "device", None) is None,
         audit_actor=actor_from_request(request),
         actor=membership,
     )

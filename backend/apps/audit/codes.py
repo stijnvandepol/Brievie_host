@@ -103,6 +103,11 @@ class AuditCode(models.TextChoices):
     # A member's own "Naar Paperless": the letter by its id, the kind of the integration
     # only (a rule's sends are in the letter's history, not one row each).
     DOCUMENT_SENT = "document_sent", _("Brief verstuurd naar een koppeling")
+    # A label's "nooit naar AI" switched on or off (AI privacy): the label by its id only.
+    LABEL_AI_EXCLUSION_CHANGED = (
+        "label_ai_exclusion_changed",
+        _("Nooit naar AI van een label gewijzigd"),
+    )
 
 
 class ActorKind(models.TextChoices):
@@ -251,4 +256,6 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.INTEGRATION_CONSENT_GIVEN: frozenset({"kind"}),
     # integration_kind: paperless.
     AuditCode.DOCUMENT_SENT: frozenset({"integration_kind"}),
+    # on: whether the label is now kept from the AI.
+    AuditCode.LABEL_AI_EXCLUSION_CHANGED: frozenset({"on"}),
 }

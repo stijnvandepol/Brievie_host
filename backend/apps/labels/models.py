@@ -32,6 +32,11 @@ class Label(WorkspaceModel):
     # own). The largest term of the letter's labels and the workspace's default wins
     # (`apps.documents.retention`, spec S 9.1). Set by an admin only.
     retention_years = models.PositiveSmallIntegerField(null=True, blank=True)
+    # "Nooit naar AI": a letter with this label when its reading starts is read as with AI
+    # off (`apps.pipeline.exclusions`). On for the preset's sensitive labels in a new
+    # workspace (`apps.labels.presets`). Also a database default false (labels 0004) for raw
+    # inserts; no `db_default`.
+    never_to_ai = models.BooleanField(default=False)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

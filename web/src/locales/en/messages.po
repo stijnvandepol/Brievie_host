@@ -488,6 +488,14 @@ msgstr "{who} added the label {label}"
 msgid "{who} zette het label {label} erop (uit de dubbele brief)"
 msgstr "{who} added the label {label} (from the duplicate letter)"
 
+#: src/components/document-history.tsx
+msgid "{who} zette Niet naar AI aan"
+msgstr "{who} switched on Not sent to AI"
+
+#: src/components/document-history.tsx
+msgid "{who} zette Niet naar AI uit"
+msgstr "{who} switched off Not sent to AI"
+
 #: src/routes/trash.tsx
 msgid "1 brief blijft in de prullenbak tot zijn bewaartermijn voorbij is (tot {firstRetained})."
 msgstr "1 letter stays in the trash until its retention period is over (until {firstRetained})."
@@ -4615,6 +4623,10 @@ msgstr "Emergency access: {name}"
 #: src/routes/people.tsx
 msgid "Nooit ingelogd"
 msgstr "Never signed in"
+
+#: src/components/audit-codes.ts
+msgid "Nooit naar AI van een label gewijzigd"
+msgstr "Never sent to AI of a label changed"
 
 #: src/components/invite-dialog.tsx
 msgid "Notitie voor jezelf"

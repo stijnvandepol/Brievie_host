@@ -224,6 +224,14 @@ class Document(WorkspaceModel):
     visibility = models.CharField(
         max_length=20, choices=Visibility.choices, default=Visibility.WORKSPACE
     )
+    # "Niet naar AI": no AI service ever reads this letter, also not a local one; it is read
+    # as with AI off (`apps.pipeline.exclusions`). Set at upload or later by a member who
+    # may change the letter; switching it on keeps what an earlier reading proposed. Also a
+    # database default false (documents 0043) for raw inserts; no `db_default`.
+    never_to_ai = models.BooleanField(default=False)
+    # Who switched "niet naar AI" on (a user id, no foreign key: it only says who may switch
+    # it off besides an admin); null when it is off or nobody is known.
+    never_to_ai_by = models.UUIDField(null=True, blank=True)
     # The persons and departments the letter is on (S 4.9.2), derived from its
     # `DocumentAddressee` rows. Written only by `documents.visibility.sync_addressee_ids`.
     addressee_ids = ArrayField(models.UUIDField(), default=list, blank=True)
