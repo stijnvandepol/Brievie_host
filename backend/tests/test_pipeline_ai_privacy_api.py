@@ -423,6 +423,40 @@ def test_with_ai_off_nothing_would_go(ws_a: Workspace) -> None:
     )
 
 
+def test_without_consent_for_the_address_nothing_would_go(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.filter(workspace=ws_a).update(
+            consented_base_url="https://elders.example/v1"
+        )
+    document = _letter(ws_a)
+
+    body = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id)).json()
+
+    assert (body["mode"], body["sends"], body["kept"], body["text"]) == (
+        "external",
+        False,
+        "no_consent",
+        "",
+    )
+
+
+def test_an_own_document_would_not_go(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    document = _letter(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Document.objects.filter(id=document.id).update(kind=Document.Kind.DOCUMENT)
+
+    body = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id)).json()
+
+    assert (body["sends"], body["kept"], body["text"], body["persons"]) == (
+        False,
+        "own_document",
+        "",
+        [],
+    )
+
+
 def test_the_letter_preview_refuses_a_device_token(ws_a: Workspace) -> None:
     document = _letter(ws_a)
 
