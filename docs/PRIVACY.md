@@ -156,8 +156,9 @@ AI is off until an administrator of the workspace switches it on: on the page "A
 the web interface, or with `manage.py configure_ai`. Both go through the same rules.
 
 - **Asked first.** Before a workspace is switched to `external`, the command says in
-  Dutch (notice version 2): that a known service is a processor under its terms (for another
-  address: that Brievie does not know); what each privacy preset sends
+  Dutch (notice version 2): that a known service is a processor under its terms for its API,
+  and that whether this holds for the administrator's plan (a free key, for example) is in
+  those terms (for another address: that Brievie does not know); what each privacy preset sends
   and which one is chosen ("gemaskeerd", never "anoniem"); what never goes; the service,
   host, country and where it processes the text (Mistral: in the EU; OpenAI and Claude: the
   United States or elsewhere, Claude without an EU-only option; another address: unknown,

@@ -34,7 +34,7 @@ function Status({ done }: { done: boolean }) {
 }
 
 function aiModeText(mode: string): string {
-  if (mode === "external") return t`Aan, met een externe dienst`;
+  if (mode === "external") return t`Aan, met een AI-dienst op internet`;
   if (mode === "local") return t`Aan, op het eigen netwerk`;
   return t`Uit`;
 }

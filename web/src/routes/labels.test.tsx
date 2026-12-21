@@ -270,7 +270,7 @@ describe("labels", () => {
   it.each([
     [
       "full",
-      "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest.",
+      "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
     ],
     [
       "masked",
@@ -299,6 +299,23 @@ describe("labels", () => {
     );
     renderApp(path);
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it("says what Volledig sends when the privacy setting cannot be read", async () => {
+    server.use(
+      ...aiHandlers("external"),
+      ...loggedInHandlers(),
+      ...labelHandlers(),
+      http.get(`*${API}/workspaces/${workspace.id}/ai/privacy`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
+      ),
+    ).toBeInTheDocument();
   });
 
   it.each(["off", "local"])("says nothing about names when the AI is %s", async (mode) => {

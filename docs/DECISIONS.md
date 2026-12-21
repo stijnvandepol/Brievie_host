@@ -7070,8 +7070,10 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
   the titled names, the known sender and that the AI then suggests no labels. A label on
   "Nooit naar AI" keeps a letter only once the label is on it; the notice and the label
   screens say so, as PRIVACY does.
-- **Processor and training.** For a known service the notice says it is a processor "volgens
-  de voorwaarden van de dienst"; for another address it says Brievie does not know. The
+- **Processor and training.** For a known service the notice says it is a processor under the
+  service's terms for its API, and that whether this holds for your plan (a free key, for
+  example) is in those terms: no unverified "only to read the letter" claim. For another
+  address it says Brievie does not know. The
   training line no longer states that a named service does not train, nor anything else
   about it: it points to the service's terms (Brievie did not verify each plan, a free key
   for example). This supersedes "no training per the terms" in the B2 entry above.

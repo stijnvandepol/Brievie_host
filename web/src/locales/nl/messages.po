@@ -565,8 +565,8 @@ msgid "Aan wie geef je deze taak?"
 msgstr "Aan wie geef je deze taak?"
 
 #: src/routes/setup-summary.tsx
-msgid "Aan, met een externe dienst"
-msgstr "Aan, met een externe dienst"
+msgid "Aan, met een AI-dienst op internet"
+msgstr "Aan, met een AI-dienst op internet"
 
 #: src/routes/setup-summary.tsx
 msgid "Aan, op het eigen netwerk"
@@ -3724,6 +3724,10 @@ msgstr "Je bent nu lid. Koppel ook de Brievie-app op je telefoon, dan scan je br
 #: src/components/external-ai-notice.tsx
 msgid "Je gebruikt een AI-dienst op internet. Bij de privacy-instelling Streng gaan de namen van labels niet mee."
 msgstr "Je gebruikt een AI-dienst op internet. Bij de privacy-instelling Streng gaan de namen van labels niet mee."
+
+#: src/components/external-ai-notice.tsx
+msgid "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI."
+msgstr "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI."
 
 #: src/components/external-ai-notice.tsx
 msgid "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest."

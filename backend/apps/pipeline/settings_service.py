@@ -909,8 +909,9 @@ def external_notice(
             "where": str(supplier.processing)
         }
         role = gettext(
-            "Volgens de voorwaarden van de dienst is hij verwerker: hij mag de tekst alleen "
-            "gebruiken om de brief voor je te lezen."
+            "Volgens de voorwaarden van de dienst voor zijn API is hij verwerker. Of dat ook "
+            "geldt voor jouw abonnement (bijvoorbeeld een gratis sleutel), staat in die "
+            "voorwaarden."
         )
         terms = gettext(
             "- De dienst bewaart de tekst meestal tot ongeveer 30 dagen, om misbruik op te "
@@ -938,8 +939,9 @@ def external_notice(
         "Dit gaat er nooit naartoe:\n"
         "- De foto's of scans van de pagina's.\n"
         "- Je regels en de interne nummers van brieven, labels en personen.\n"
-        '- Privébrieven, brieven die op "Niet naar AI" staan, en brieven die al een label '
-        'op "Nooit naar AI" hebben als de AI ze zou lezen.\n'
+        '- Privébrieven, brieven die op "Niet naar AI" staan, en brieven met een label op '
+        '"Nooit naar AI", als het label er al op staat of een regel het geeft voordat de AI '
+        "de brief leest.\n"
         "\n"
         "Hier gaat het naartoe:\n"
         "- Dienst: %(service)s, model %(model)s\n"

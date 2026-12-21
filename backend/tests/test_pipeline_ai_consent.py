@@ -310,7 +310,8 @@ def test_command_says_what_leaves_the_server_before_it_asks(
         "api.mistral.ai",
         "Frankrijk",
         "voorwaarden van de dienst",
-        "Volgens de voorwaarden van de dienst is hij verwerker",
+        "Volgens de voorwaarden van de dienst voor zijn API is hij verwerker",
+        "jouw abonnement",
         "Je zet AI aan voor werkruimte",
         "iedereen van wie post",
         "Thuis",
@@ -318,6 +319,8 @@ def test_command_says_what_leaves_the_server_before_it_asks(
         assert part in output, part
     # Masked is never called anonymous.
     assert output.count("anoniem") == output.count("niet anoniem")
+    # No unverified claim on what the service may do with the text (it depends on the plan).
+    assert "alleen gebruiken" not in output
     assert API_KEY not in output
 
 
