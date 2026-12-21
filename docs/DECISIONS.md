@@ -6748,9 +6748,10 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   IPv6) or rootless Docker, and the advice is another device over IPv4 first. A fail-closed
   gateway list says the networks could not be read; a Tailscale address is told about
   `BRIEVIE_VPN_HOSTNAME`; neither of those two logs the gateway warning.
-- **Trusted gateway with a public name is said, not refused** (review of PR #179): every
-  start logs one English line. A refusal would stop Docker Desktop behind a tunnel (no
-  forwarded port, safe) and CI's one-stack, which runs that combination on purpose.
+- **Trusted gateway with a public name is said, not refused (yet)** (review of PR #179):
+  every start logs one English line. The review asked for a refusal; CI's one-stack runs this
+  combination on purpose (home over the runner's gateway and the public-name route in one
+  stack, `routes-check.sh caddy`), so a refusal first needs that job split. Open.
 - **Guessable passwords are refused without a new dependency**:
   `apps.accounts.passwords.GuessablePasswordValidator` strips digits, punctuation and spaces from
   both ends and checks the core against a short Dutch list and Django's own common-password list,

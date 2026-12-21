@@ -167,8 +167,8 @@ def test_a_server_name_loses_the_spaces_around_it() -> None:
 def test_the_gateway_trusted_with_a_public_name_is_said_never_refused(
     trust: str, public: str, said: bool
 ) -> None:
-    # Review of PR #179, B3: the start says it in the log; it does not refuse (a tunnel
-    # forwards no port, and CI's one-stack runs this on purpose).
+    # Review of PR #179, B3: the start says it in the log; it does not refuse yet (CI's
+    # one-stack runs this combination on purpose).
     environ = {"BRIEVIE_TRUST_DOCKER_GATEWAY": trust, "BRIEVIE_PUBLIC_HOSTNAME": public}
     assert setting_values.wrong(environ) == []
     lines = setting_values.risky(environ)

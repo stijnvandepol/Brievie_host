@@ -139,15 +139,15 @@ def server_name(value: str) -> str:
     return value.strip()
 
 
-# Said at every start, never refused (review of PR #179): Docker's gateway trusted while a
-# public name is set. CI's one-stack runs exactly this on a runner with no forwarded port, and
-# Docker Desktop behind a tunnel with no forwarded port is safe too; the danger is a port
-# forwarded to this machine, which nothing inside the container can see.
+# Said at every start (review of PR #179): Docker's gateway trusted while a public name is
+# set. Not refused (yet): CI's one-stack runs exactly this on a runner with no forwarded port
+# and no tunnel. The danger is a forwarded port or a tunnel on this machine, which nothing
+# inside the container can see.
 GATEWAY_WITH_PUBLIC_NAME = (
     "brievie entry: BRIEVIE_TRUST_DOCKER_GATEWAY is true while BRIEVIE_PUBLIC_HOSTNAME is set:"
-    " every visitor that reaches this machine through a forwarded port now counts as home."
-    " Keep it only if no port of this machine is forwarded from the internet (a tunnel such as"
-    " cloudflared forwards none); otherwise set BRIEVIE_TRUST_DOCKER_GATEWAY=false."
+    " every visitor that reaches this machine through a forwarded port or a tunnel on this"
+    " machine now counts as home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=false, or remove"
+    " BRIEVIE_PUBLIC_HOSTNAME."
 )
 
 

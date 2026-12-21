@@ -1907,8 +1907,8 @@ loopback (`127.0.0.1`, `::1`) is not home either. Two consequences:
   Desktop VM (LinuxKit, WSL 2, OrbStack); on a Linux server it says to open Brievie from
   another device over IPv4 first. When the route tables could not be read, it says that. A
   Tailscale address (`100.64.0.0/10`) is told to use `BRIEVIE_VPN_HOSTNAME`. With
-  `BRIEVIE_PUBLIC_HOSTNAME` set as well, every start says in the log that the switch is on
-  (not refused: a tunnel such as cloudflared forwards no port). Never do that while a
+  `BRIEVIE_PUBLIC_HOSTNAME` set as well, every start warns in the log: a tunnel on this
+  machine (cloudflared) also arrives as the gateway. Never do that while a
   port is forwarded: every visitor from the internet would be home.
 
 Whatever you use forwards to Caddy's normal **https port** (`BRIEVIE_HTTPS_PORT`). There is no
