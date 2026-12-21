@@ -48,10 +48,7 @@ def _name_spans(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Spa
     )
     found += patterns.birthdate_spans(patterns.ocr_digits(text))
     if policy.strict:
-        found += dictionary.sender_spans(prepared, known.sender_names)
-        found += dictionary.sender_spans(
-            prepared, known.uncounted_senders, prefix=dictionary.UNCOUNTED_SENDER
-        )
+        found += dictionary.sender_spans(prepared, (*known.sender_names, *known.uncounted_senders))
         titled = list(names.titled_name_spans(text))
         found += _widened(found, titled)
         found += titled
@@ -292,13 +289,7 @@ def repeated_spans(text: str, spans: list[Span]) -> list[Span]:
 
 
 def _counts(spans: Iterable[Span], bsn: int) -> MaskCounts:
-    """How many places per category; a sender known only from private letters is masked
-    but never counted (`KnownEntities.uncounted_senders`)."""
-    per = Counter(
-        span.category
-        for span in spans
-        if span.category is not None and not span.key.startswith(dictionary.UNCOUNTED_SENDER)
-    )
+    per = Counter(span.category for span in spans if span.category is not None)
     return MaskCounts(
         names=per[Category.NAMES],
         addresses=per[Category.ADDRESSES],

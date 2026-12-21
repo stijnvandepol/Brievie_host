@@ -98,9 +98,10 @@ class KnownEntities:
     `addresses` are free text ("Kerkstraat 12, 1234 AB Utrecht"); each part with a digit
     is looked for on its own, because a letter breaks an address over lines.
     `sender_names` are senders confirmed before; only `strict` masks them.
-    `uncounted_senders` are masked under `strict` as well, but never counted: senders known
-    only from private letters, whose existence a count would show to someone who may not
-    see them.
+    `uncounted_senders` are masked under `strict` as well: senders known only from private
+    letters. The masker and the guard treat them as senders; the caller shows only the
+    counts of a run without them (`apps.pipeline.outgoing.prepare`), so no count tells that
+    such a letter exists.
     """
 
     persons: tuple[KnownPerson, ...] = ()

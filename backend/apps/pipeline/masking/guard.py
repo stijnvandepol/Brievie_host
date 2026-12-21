@@ -685,7 +685,11 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
                         or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
                     ) and not _a_date(text, start, end)
                 elif need == _CAPITAL:
-                    named = text[start].isupper() or _named_before(text, start, givens)
+                    named = (
+                        text[start].isupper()
+                        or _named_before(text, start, givens)
+                        or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
+                    )
 
                 else:
                     named = True

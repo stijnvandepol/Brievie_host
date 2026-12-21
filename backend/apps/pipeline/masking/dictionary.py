@@ -340,12 +340,14 @@ def _accepted_span(
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
     lone = " " not in normalise(form.phrase)
     capital = _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME)
+    # A salutation line is name context too: "Beste anne en berg,", "Lieve Marie en jansen,".
+    named = name_context(text, start, givens) or in_salutation(text, start)
     if form.shape is Shape.WORD:
-        if not (capital or name_context(text, start, givens)):
+        if not (capital or named):
             return None  # "een groot bedrag": a word, not the surname
         return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
     if form.shape is Shape.SURNAME:
-        if lone and not (capital or name_context(text, start, givens)):
+        if lone and not (capital or named):
             return None
     elif not (capital or name_context(text, start, frozenset()) or in_salutation(text, start)):
         return None  # a given name in lower case only in a salutation ("Beste X en daan,")
@@ -435,13 +437,8 @@ def person_spans(
                 yield replace(accepted, key=key, primary=primary)
 
 
-UNCOUNTED_SENDER = "uncounted-sender:"
-
-
-def sender_spans(
-    prepared: Prepared, sender_names: Sequence[str], *, prefix: str = "sender:"
-) -> Iterator[Span]:
-    """Every place a known sender is named (`strict` only). Key `<prefix><name>`."""
+def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Span]:
+    """Every place a known sender is named (`strict` only)."""
     letters = _letters_only(prepared)
     for name in sender_names:
         needle = normalise(name)
@@ -451,7 +448,7 @@ def sender_spans(
         # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": what the guard reads.
         found.update(_split_spans(prepared.original, letters, name))
         for start, end in sorted(found):
-            yield Span(start, end, TagKind.SENDER, f"{prefix}{needle}", Rank.DICTIONARY)
+            yield Span(start, end, TagKind.SENDER, f"sender:{needle}", Rank.DICTIONARY)
 
 
 def address_spans(prepared: Prepared, addresses: Sequence[str]) -> Iterator[Span]:

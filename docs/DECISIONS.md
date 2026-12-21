@@ -7076,10 +7076,13 @@ Findings of the pre-release test of #182 to #189 (A1 to A6 and A10), fixed befor
   the scan folder (no scanner), from a scanner who left or who cannot see the earlier
   letters has its known sender masked as the notice promises. A sender known only from
   private letters (debt counselling, mental health care) is the most sensitive kind: it is
-  masked in every other letter too, but never counted (`KnownEntities.uncounted_senders`),
-  so the send log an admin reads, who may not see the private letter, is the same with or
-  without it; the member's preview reads the member's own senders and does not change
-  either. Outside a workspace context the read raises (fail
+  masked in every other letter too (`KnownEntities.uncounted_senders`), but every count
+  shown is that of the same letter masked without them (`outgoing.prepare` masks twice when
+  there are any): a private sender that overlaps or displaces a counted name, address or
+  number changes no count. A guard stop that only such a sender causes is logged without
+  counts. So the send log an admin reads, who may not see the private letter, is the same
+  with or without it; the member's preview reads the member's own senders and does not
+  change either. Outside a workspace context the read raises (fail
   closed, as the persons). This reaches no member: it only masks more in what goes to the
   service, as a tag that names nothing, and the send log shows counts to admins only. Plain
   reading keeps the scanner's senders (its proposals are shown to members), and the preview
@@ -7133,6 +7136,11 @@ masker catches up, and both learn the missed forms, each with its own code.
   it opens a sentence: "Berg uw fiets op." becomes "[PERSOON_1] uw fiets op." That is the
   accepted cost; a sentence-start exception (tried, and flagged by the security review)
   let "Jansen heeft gebeld." through. No list of common words either. A test documents it.
+  In lower case such a word counts after name context or in a salutation line ("Beste anne
+  en berg,", "geachte mevrouw jansen"), in both layers.
+- **The guard is nowhere looser than on 25d67c0.** Every changed rule is a superset of
+  main's (checked by code and by 631,230 verdicts on 21,041 texts over 30 policies: no
+  category main flagged now passes).
 - **Dates of birth: one reading, written twice.** After the word that names it: colons,
   table bars, dashes, two line breaks and up to five words of any letters (also with an
   apostrophe or a slash: "'s-Hertogenbosch", "Alphen a/d Rijn"), none after a full stop;

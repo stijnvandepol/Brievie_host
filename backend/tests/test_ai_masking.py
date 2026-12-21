@@ -828,17 +828,23 @@ def test_half_a_double_surname_with_name_context_or_inside_a_sentence_is_masked(
     assert guard_scan(expected, ANNE_MARIE, MASKED).total == 0
 
 
-def test_a_sender_known_only_from_private_letters_is_masked_but_not_counted() -> None:
-    text = "Uw schuldhulpverlener Stichting Rond schreef u. Beste Jo,"
-    plain = KnownEntities(persons=(JO,))
-    private = KnownEntities(persons=(JO,), uncounted_senders=("Stichting Rond",))
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A half of a double name in lower case in a salutation line: both layers read it.
+        ("beste marie,", "beste [PERSOON_1],"),
+        ("geachte mevrouw jansen", "geachte mevrouw [PERSOON_1]"),
+        ("Beste anne en berg,", "Beste [PERSOON_1] en [PERSOON_1],"),
+        ("Lieve Marie en jansen,", "Lieve [PERSOON_1] en [PERSOON_1],"),
+        ("hoi anne-marie", "hoi [PERSOON_1]"),
+    ],
+)
+def test_a_lower_case_half_in_a_greeting_is_masked(
+    text: str, expected: str, policy: MaskPolicy
+) -> None:
+    assert guard_scan(text, ANNE_MARIE, policy).names >= 1
+    result = mask_text(text, ANNE_MARIE, policy)
 
-    without = mask_text(text, plain, STRICT)
-    with_private = mask_text(text, private, STRICT)
-
-    assert "Stichting Rond" in without.text
-    assert "Stichting Rond" not in with_private.text
-    assert "[AFZENDER]" in with_private.text
-    assert with_private.counts == without.counts
-    assert guard_scan(without.text, private, STRICT).names >= 1  # the guard reads it too
-    assert guard_scan(with_private.text, private, STRICT).total == 0
+    assert result.text == expected
+    assert guard_scan(result.text, ANNE_MARIE, policy).total == 0
