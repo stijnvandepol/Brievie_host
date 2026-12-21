@@ -50,7 +50,7 @@ from apps.pipeline.validation import (
 from apps.rules import triggers
 from apps.tasks import nl_terms
 from apps.tasks.models import Task
-from apps.workspaces.context import SYSTEM, workspace_context
+from apps.workspaces.context import SYSTEM, current_workspace_id, workspace_context
 from apps.workspaces.models import Membership, Workspace
 
 logger = logging.getLogger(__name__)
@@ -97,6 +97,9 @@ def run_pipeline(
         persons = active_persons()
         # Whom the masker must know (archived persons too); read here, under the RLS context.
         masked_persons = every_person()
+        # The senders `strict` masks: every settled one of the workspace, also for a letter
+        # from the scan folder (no scanner) or a scanner who cannot see them.
+        masked_senders = senders_to_mask(today=day)
         # Why the letter is kept from the AI service (decided under the row lock), or the
         # request before masking; neither when AI is off.
         kept: AIRequestLog.Outcome | None = None
@@ -113,7 +116,7 @@ def run_pipeline(
         own_names.append(_workspace_name(workspace_id))
         scanner_id = document.scanned_by_id
 
-    # The senders the scanner knows: for plain reading, and for `strict`, which masks them.
+    # The senders the scanner knows: for plain reading (its proposals show them).
     known: list[str] = []
     if scanner_id is not None:
         # As the member who scanned the letter: only senders of letters they may see,
@@ -126,11 +129,10 @@ def run_pipeline(
         if kept is not None:
             _record_kept(workspace_id, document_id, provider, sending, kept)
         elif request is not None:
-            letter = Letter(request, known_entities(text, masked_persons, known))
+            letter = Letter(request, known_entities(text, masked_persons, masked_senders))
             answer = _ask(workspace_id, document_id, provider, letter)
     # Who read the letter: the AI service, or nobody (plain reading), as with AI off.
     reader = provider if answer is not None else None
-    payload = answer.payload if answer is not None else None
 
     values: list[ValidatedValue] = []
     choices: list[ValidatedChoice] = []
@@ -171,11 +173,14 @@ def run_pipeline(
             if in_force is not None and in_force.organise:
                 applied_ok = _autopilot_guarded(document)
             confirmed = False
-            # When applying failed, nothing says the persons are right either.
-            if in_force is not None and in_force.confirm and payload is not None and applied_ok:
+            # When applying failed, nothing says the persons are right either. Nor is an
+            # answer whole that lost a value on the way back (a code that was never sent):
+            # a dropped action could be the one without a date that stops the confirm.
+            whole = _whole_payload(document_id, answer)
+            if in_force is not None and in_force.confirm and whole is not None and applied_ok:
                 confirmed = _confirm_guarded(
                     document,
-                    payload,
+                    whole,
                     values,
                     text,
                     day,
@@ -338,10 +343,28 @@ def load_text(document: Document) -> str:
 @dataclass(frozen=True)
 class _Answer:
     """The service's answer, its tags restored, and the request as it was sent: its person
-    and label lists are what a pick is checked against."""
+    and label lists are what a pick is checked against. `left_out` > 0 means the answer is
+    not whole: the autopilot never confirms it."""
 
     payload: ExtractionPayload
     request: ExtractionRequest = field(repr=False)
+    # How many strings held a code that was not sent (each became "" or its list item went).
+    left_out: int = 0
+
+
+def _whole_payload(document_id: UUID, answer: "_Answer | None") -> ExtractionPayload | None:
+    """The AI's answer when it came back whole (none of its values held a code that was
+    never sent), else None. Only such an answer may be confirmed automatically."""
+    if answer is None:
+        return None
+    if answer.left_out:
+        logger.info(
+            "Document %s not confirmed by AI: %d values of its answer were left out",
+            document_id,
+            answer.left_out,
+        )
+        return None
+    return answer.payload
 
 
 def _may_send(
@@ -406,7 +429,8 @@ def _ask(
     answer's tags are restored before the schema is checked. One send log row: `sent`;
     the reason when the letter is kept; `failed` when text left and no usable answer came,
     also when the second try is stopped after the first left; the error is raised again
-    for the job."""
+    for the job. Two rows only when both tries left under another privacy: the first is
+    `failed` with its own preset and counts."""
     sending: SendState | None = None
     outgoing: Outgoing | None = None
     # The last request that left: text went out with it.
@@ -437,6 +461,12 @@ def _ask(
                 workspace_id, document_id, provider, sending, Outcome.BLOCKED_BY_GUARD, found
             )
             return None
+        if sent is not None and sent is not outgoing:
+            # The privacy changed between the tries: the first request left masked as it
+            # was then. It gets its own `failed` row with its own preset and counts, so the
+            # log never says a letter went more masked than it did.
+            _record(workspace_id, document_id, provider, sending, sent, failed=True)
+            sent = None
         try:
             raw = provider.extract(outgoing.request)
         except Exception:
@@ -454,7 +484,7 @@ def _ask(
                 parsed.dropped,
             )
         _record(workspace_id, document_id, provider, sending, outgoing, failed=False)
-        return _Answer(parsed.payload, outgoing.request)
+        return _Answer(parsed.payload, outgoing.request, parsed.dropped)
     if sending is not None and sent is not None:
         _record(workspace_id, document_id, provider, sending, sent, failed=True)
     raise PermanentError("ai_invalid_output") from None
@@ -498,6 +528,37 @@ def known_senders(workspace_id: UUID, user_id: UUID, *, today: date) -> list[str
     rows = (
         visibility.visible_documents(membership)
         .filter(
+            kind=Document.Kind.LETTER,
+            visibility=Document.Visibility.WORKSPACE,
+            confirmed_at__gte=since,
+        )
+        .exclude(sender="")
+        .values("sender")
+        .annotate(last=Max("confirmed_at"))
+        .order_by("-last", "sender")[:KNOWN_SENDERS_MAX]
+    )
+    return [str(row["sender"]) for row in rows]
+
+
+def senders_to_mask(*, today: date) -> list[str]:
+    """The senders `strict` masks in a letter: those of every confirmed letter of the
+    workspace (not a private one, as `known_senders`), confirmed in the last
+    `KNOWN_SENDERS_YEARS` years, the most recent first (at most `KNOWN_SENDERS_MAX`).
+
+    Read as the system, not as the scanner: a letter from the scan folder has no scanner,
+    and a scanner may not see every letter, so the scanner's senders would leave a known
+    sender unmasked. Nothing of this list reaches a member: it only masks more in what goes
+    to the AI service (the preview reads as the member, and so never shows more than the
+    member may read). Needs the workspace's RLS context, as the system; outside one RLS
+    shows no letter and every sender would leave, so it fails before anything is sent."""
+    if current_workspace_id() is None:
+        raise RuntimeError("Reading the senders to mask needs a workspace context.")
+    since = timezone.make_aware(
+        datetime.combine(today - timedelta(days=365 * KNOWN_SENDERS_YEARS), datetime.min.time())
+    )
+    rows = (
+        Document.objects.filter(
+            LIVE,
             kind=Document.Kind.LETTER,
             visibility=Document.Visibility.WORKSPACE,
             confirmed_at__gte=since,
