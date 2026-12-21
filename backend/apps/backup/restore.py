@@ -233,6 +233,16 @@ class ListedRun:
     run_id: UUID
     created_at: datetime  # of its database snapshot (or its files, when that is missing)
     complete: bool  # both snapshots exist: it can be restored
+    # An update's safety back-up (`pre-update-X.Y.Z`, `pre-adopt-X.Y.Z`); "" for others.
+    label: str = ""
+
+
+def _label(snapshot: restic.Snapshot | None) -> str:
+    for tag in snapshot.tags if snapshot is not None else ():
+        name = tag.removeprefix("label:")
+        if tag.startswith("label:") and restic.LABEL_PATTERN.fullmatch(name):
+            return name
+    return ""
 
 
 def list_runs(repository: restic.Repository, password: str) -> list[ListedRun]:
@@ -244,6 +254,7 @@ def list_runs(repository: restic.Repository, password: str) -> list[ListedRun]:
             run_id=run_id,
             created_at=(db.get(run_id) or files[run_id]).time,
             complete=run_id in db and run_id in files,
+            label=_label(db.get(run_id) or files.get(run_id)),
         )
         for run_id in {*db, *files}
     ]

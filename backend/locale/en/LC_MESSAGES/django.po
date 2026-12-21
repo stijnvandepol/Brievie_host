@@ -62,8 +62,12 @@ msgid "De aparte parsercontainer leest nu geen post: hij is gestopt, start nog o
 msgstr "The separate parser container is not reading mail right now: it has stopped, is still starting or refuses. Letters are read as soon as it runs again."
 
 #: apps/access/reading.py
-msgid "Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen."
-msgstr "This server does not allow the shield around reading (the kernel lacks the filter, as on a Synology). New mail is kept, but not read."
+msgid "Brievie kan nu even geen post lezen: het lezen start nog of reageert niet. Brieven worden gelezen zodra het weer werkt."
+msgstr "Brievie cannot read mail for a moment: reading is still starting or does not respond. Letters are read as soon as it works again."
+
+#: apps/access/reading.py
+msgid "Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Een PDF kan Brievie hier niet aannemen; scans uit de app worden bewaard, maar niet gelezen. Gebruik het compose-bestand met de parsercontainer (brievie-compose-parser.yml)."
+msgstr "This server does not allow the shielding of the reading (the kernel lacks the filter, as on a Synology). Brievie cannot accept a PDF here; scans from the app are kept, but not read. Use the compose file with the parser container (brievie-compose-parser.yml)."
 
 #: apps/accounts/account_state.py
 msgid "Er is altijd minstens één serverbeheerder nodig. Dit account kan daarom niet weg."
@@ -1068,12 +1072,16 @@ msgid "De back-updienst kan niet schrijven op deze bestemming. Kijk in SELFHOST.
 msgstr "The backup service cannot write to this destination. See SELFHOST.md for how to prepare the disk."
 
 #: apps/backup/errors.py
-msgid "De back-upmap /backup is niet klaar: het kenmerk van Brievie (brievie-backup.json) ontbreekt. Brievie schrijft alleen in een map die het zelf heeft klaargezet. Is het de goede map? Typ dan docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, sectie 24)."
-msgstr "The back-up folder /backup is not ready: Brievie's marker (brievie-backup.json) is missing. Brievie writes only into a folder it prepared itself. Is it the right folder? Then type docker compose exec brievie brievie-manage backup_init (docs/SELFHOST.md, section 24)."
+msgid "De back-upmap /backup is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager stoppen en starten). Alleen voor een nieuwe, lege schijf: docker compose exec brievie brievie-manage backup_init --new-disk."
+msgstr "The back-up folder /backup is not ready. The back-up disk may not be connected: connect it and restart Brievie (docker compose restart brievie, or stop and start it in Container Manager). Only for a new, empty disk: docker compose exec brievie brievie-manage backup_init --new-disk."
 
 #: apps/backup/errors.py
-msgid "De back-up staat op dezelfde schijf als de gegevens. Kies een andere schijf."
-msgstr "The backup is on the same disk as the data. Choose another disk."
+msgid "Hier was eerder al een back-upmap gekoppeld. Ontbreekt die schijf nu? Sluit hem aan en herstart Brievie. Is dit een nieuwe, lege schijf, of heeft Brievie de map nooit klaargezet? Typ de opdracht dan opnieuw met --new-disk (en --allow-same-disk als de map op de schijf van de gegevens staat)."
+msgstr "A back-up folder was mounted here before. Is that disk missing now? Connect it and restart Brievie. Is this a new, empty disk, or did Brievie never prepare the folder? Then type the command again with --new-disk (and --allow-same-disk if the folder is on the disk of the data)."
+
+#: apps/backup/errors.py
+msgid "De back-up staat op dezelfde schijf als de gegevens. Kies een andere schijf. Wil je dat echt, voor een test? Typ dan backup_init --allow-same-disk."
+msgstr "The backup is on the same disk as the data. Choose another disk. Do you really want this, for a test? Then type backup_init --allow-same-disk."
 
 #: apps/backup/errors.py
 msgid "Op deze bestemming staat al een back-up."
@@ -1323,6 +1331,11 @@ msgstr "Destination: %(v)s"
 
 #: apps/backup/management/commands/backup_status.py
 #, python-format
+msgid "Let op: %(reason)s"
+msgstr "Note: %(reason)s"
+
+#: apps/backup/management/commands/backup_status.py
+#, python-format
 msgid "Laatste geslaagde back-up: %(v)s"
 msgstr "Last successful backup: %(v)s"
 
@@ -1330,11 +1343,6 @@ msgstr "Last successful backup: %(v)s"
 #, python-format
 msgid "Laatste geslaagde back-up: %(when)s (%(size)s)"
 msgstr "Last successful backup: %(when)s (%(size)s)"
-
-#: apps/backup/management/commands/backup_status.py
-#, python-format
-msgid "Let op: %(reason)s"
-msgstr "Note: %(reason)s"
 
 #: apps/backup/management/commands/backup_status.py
 #, python-format
@@ -2493,8 +2501,8 @@ msgid "Back-up: Brievie kan niet schrijven in /backup. Typ op de NAS: sudo chown
 msgstr "Back-up: Brievie cannot write in /backup. Type on the NAS: sudo chown -R %(uid)s:%(uid)s <your back-up folder>."
 
 #: apps/installer/banner.py
-msgid "Back-up: /backup is nog niet klaargezet. BRIEVIE_BACKUP_AUTO_INIT zet alleen een lege map vanzelf klaar, en alleen als hier nooit eerder een back-upbestemming was (de reden staat dan hierboven in dit log). Is dit de goede map? Typ docker compose exec brievie brievie-manage backup_init."
-msgstr "Back-up: /backup is not prepared yet. BRIEVIE_BACKUP_AUTO_INIT prepares only an empty folder by itself, and only when there was never a back-up destination here before (the reason is then above in this log). Is this the right folder? Type docker compose exec brievie brievie-manage backup_init."
+msgid "Back-up: /backup is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie. Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
+msgstr "Back-up: /backup is not ready. The back-up disk may not be connected: connect it and restart Brievie. A new, empty disk, or a folder Brievie never prepared: type docker compose exec brievie brievie-manage backup_init --new-disk."
 
 #: apps/installer/banner.py
 msgid "Back-up: /backup is nog niet klaargezet. Zet BRIEVIE_BACKUP_AUTO_INIT op \"true\" (een lege map), of typ docker compose exec brievie brievie-manage backup_init."
@@ -2678,8 +2686,8 @@ msgid "prepare_server draait als schema-eigenaar (BRIEVIE_DB_ROLE=owner)."
 msgstr "prepare_server runs as the schema owner (BRIEVIE_DB_ROLE=owner)."
 
 #: apps/installer/prepare.py
-msgid "De back-up vóór het bijwerken is mislukt: in de back-upmap /backup staat niet het kenmerk van Brievie (brievie-backup.json). De map is leeg, nog niet klaargezet, of het is een andere map dan eerst. Brievie schrijft niets in een map die het niet zelf heeft klaargezet. Er is niets veranderd. Is het de goede map? Stop Brievie en typ docker compose run --rm brievie manage backup_init (met --allow-same-disk als de map op dezelfde schijf staat als de gegevens). BRIEVIE_BACKUP_AUTO_INIT: \"true\" zet alleen de eerste back-upmap vanzelf klaar, als die leeg is en op een andere schijf staat. Is het de verkeerde map? Koppel de goede map aan /backup en start opnieuw (docs/SELFHOST.md, sectie 24)."
-msgstr "The back-up before the update failed: the back-up folder /backup does not hold Brievie's marker (brievie-backup.json). The folder is empty, not prepared yet, or another folder than before. Brievie writes nothing into a folder it did not prepare itself. Nothing has changed. Is it the right folder? Stop Brievie and type docker compose run --rm brievie manage backup_init (with --allow-same-disk when the folder is on the same disk as the data). BRIEVIE_BACKUP_AUTO_INIT: \"true\" prepares only the first back-up folder by itself, when it is empty and on another disk. Is it the wrong folder? Mount the right folder at /backup and start again (docs/SELFHOST.md, section 24)."
+msgid "De back-up vóór het bijwerken is mislukt: de back-upmap /backup is niet klaar (het kenmerk brievie-backup.json ontbreekt). Er is niets veranderd. Misschien is de back-upschijf niet aangesloten: sluit die aan en start Brievie opnieuw, dan gaat het bijwerken verder. Is het de verkeerde map? Koppel de goede map aan /backup. Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: stop Brievie en typ docker compose run --rm brievie manage backup_init --new-disk (met --allow-same-disk als de map op dezelfde schijf staat als de gegevens; docs/SELFHOST.md, sectie 24)."
+msgstr "The back-up before the update failed: the back-up folder /backup is not ready (the marker brievie-backup.json is missing). Nothing has changed. The back-up disk may not be connected: connect it and start Brievie again, and the update goes on. Is it the wrong folder? Mount the right folder at /backup. A new, empty disk, or a folder Brievie never prepared: stop Brievie and type docker compose run --rm brievie manage backup_init --new-disk (with --allow-same-disk if the folder is on the same disk as the data; docs/SELFHOST.md, section 24)."
 
 #: apps/installer/prepare.py
 #, python-format
@@ -2896,8 +2904,8 @@ msgid "Deze stap heeft geen beheerder van de database."
 msgstr "This step has no administrator of the database."
 
 #: apps/installer/runtime.py
-msgid "De back-upmap /backup is leeg, maar er was hier al eerder een back-upbestemming klaargezet. Brievie zet deze lege map niet vanzelf klaar: misschien is de back-upschijf niet aangesloten. Er is niets in de map geschreven, en er komen geen back-ups tot de goede map er weer is. Sluit de schijf aan en start opnieuw. Is het echt een nieuwe, lege map? Stop Brievie en typ docker compose run --rm brievie manage backup_init."
-msgstr "The back-up folder /backup is empty, but a back-up destination was prepared here before. Brievie does not prepare this empty folder by itself: the back-up disk may not be connected. Nothing was written into the folder, and there are no back-ups until the right folder is back. Connect the disk and start again. Is it really a new, empty folder? Stop Brievie and type docker compose run --rm brievie manage backup_init."
+msgid "De back-upmap /backup is leeg, maar hier was eerder al een back-upmap gekoppeld. Brievie zet deze lege map niet vanzelf klaar: misschien is de back-upschijf niet aangesloten. Er is niets in de map geschreven, en er komen geen back-ups tot de goede map er weer is. Sluit de schijf aan en herstart Brievie. Is het een nieuwe, lege schijf, of zette Brievie de map nooit klaar? Verderop in het log staat wat je dan typt (backup_init --new-disk)."
+msgstr "The back-up folder /backup is empty, but a back-up folder was mounted here before. Brievie does not prepare this empty folder by itself: the back-up disk may not be connected. Nothing was written into the folder, and there are no back-ups until the right folder is back. Connect the disk and restart Brievie. Is it a new, empty disk, or did Brievie never prepare the folder? Further on in the log is what you type then (backup_init --new-disk)."
 
 #: apps/installer/runtime.py
 #, python-format
@@ -2936,6 +2944,10 @@ msgstr "%(name)s can only be none, server_admins or everyone."
 #, python-format
 msgid "%(name)s moet %(low)d tekens of meer hebben, of laat de waarde leeg."
 msgstr "%(name)s needs %(low)d characters or more, or leave it empty."
+
+#: apps/intake/api.py
+msgid "Deze server kan geen PDF lezen: de kernel laat de afscherming van het lezen niet toe (vaak een Synology). Het bestand is niet bewaard. Gebruik het compose-bestand met de parsercontainer (brievie-compose-parser.yml)."
+msgstr "This server cannot read a PDF: the kernel does not allow the shielding of the reading (often a Synology). The file was not kept. Use the compose file with the parser container (brievie-compose-parser.yml)."
 
 #: apps/intake/api.py
 msgid "Brievie kan nu geen bestanden lezen. Probeer het later opnieuw."

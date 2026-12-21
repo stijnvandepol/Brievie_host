@@ -668,3 +668,13 @@ def test_the_entrypoint_is_undumpable_before_it_imports_the_server() -> None:
     assert text.index("hardening.forbid_inspection()") < text.index("from apps.parser.external")
     assert "sys.exit(main(sys.argv[1:]))" in text
     assert script.stat().st_mode & 0o111
+
+
+def test_the_built_in_parser_says_its_refusal_is_fine_beside_the_parser_container() -> None:
+    """Synology test of 0.9.8: "not serving" read like a fault where the parser container
+    reads the letters."""
+    alone = server.refusal_line(parser_container=False)
+    assert alone == "brievie parser: no socket filter on this kernel; not serving"
+    beside = server.refusal_line(parser_container=True)
+    assert beside.startswith(alone)
+    assert "the parser container reads the letters instead" in beside

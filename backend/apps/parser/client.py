@@ -166,7 +166,7 @@ _WORDS = frozenset({parser.READY, parser.UNFILTERED, parser.UNAVAILABLE})
 
 
 def state(
-    path: str | None = None, *, owner: int = ids.PARSER, now: Callable[[], float] = time.time
+    path: str | None = None, *, owner: int | None = None, now: Callable[[], float] = time.time
 ) -> str:
     """What the parser wrote about itself: `apps.parser.READY`, `UNFILTERED` or
     `UNAVAILABLE`, else `""` (not started yet, not this form, or anything else). A word the
@@ -179,25 +179,42 @@ def state(
     words is ever returned. A time after now is stale too: a child could otherwise date the
     file in a far year, and a server stopped then would read `ready` for ever (re-review of
     PR #88, N10)."""
-    try:
-        descriptor = os.open(path or parser.STATE, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
-    except OSError:
+    found = _word(path or parser.STATE, ids.PARSER if owner is None else owner)
+    if found is None:
         return ""
-    try:
-        found = os.fstat(descriptor)
-        if not stat.S_ISREG(found.st_mode) or found.st_uid != owner:
-            return ""
-        word = os.read(descriptor, 64).decode("ascii").strip()
-    except (OSError, UnicodeDecodeError):
-        return ""
-    finally:
-        os.close(descriptor)
-    if word not in _WORDS:
-        return ""
-    age = now() - found.st_mtime
+    word, written = found
+    age = now() - written
     if age < 0 or age > parser.STALE:
         return parser.UNAVAILABLE
     return word
+
+
+def _word(path: str, owner: int) -> tuple[str, float] | None:
+    """The word in the state file and when it was written; None when there is none (no
+    link followed, a regular file of `owner`, one of the three words)."""
+    try:
+        descriptor = os.open(path, os.O_RDONLY | os.O_NOFOLLOW | os.O_NONBLOCK)
+    except OSError:
+        return None
+    try:
+        found = os.fstat(descriptor)
+        if not stat.S_ISREG(found.st_mode) or found.st_uid != owner:
+            return None
+        word = os.read(descriptor, 64).decode("ascii").strip()
+    except (OSError, UnicodeDecodeError):
+        return None
+    finally:
+        os.close(descriptor)
+    return (word, found.st_mtime) if word in _WORDS else None
+
+
+def refused(path: str | None = None, *, owner: int | None = None) -> bool:
+    """Whether the built-in parser said itself that it does not serve: the word
+    `unavailable`, which only its refusal on a kernel without the filter writes (once, so its
+    age does not count). A parser that hangs or restarts leaves `ready` or nothing (review of
+    PR #180, B-2)."""
+    found = _word(path or parser.STATE, ids.PARSER if owner is None else owner)
+    return found is not None and found[0] == parser.UNAVAILABLE
 
 
 Where = Literal["builtin", "external", ""]

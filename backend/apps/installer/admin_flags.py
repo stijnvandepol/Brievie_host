@@ -21,6 +21,9 @@ from apps.installer import legacy_keys
 FLAGS = legacy_keys.FLAGS
 HTTPS_PORT_CHANGED = "https-port-changed"
 BACKUP_FOLDER_GONE = "backup-folder-gone"
+# 0.9.9 (Synology test of 0.9.8, B3): `/backup` is mounted at this start but holds no marker
+# (an unplugged disk, a folder not prepared). The back-up status says so from the start.
+BACKUP_NOT_READY = "backup-not-ready"
 COLLATION_DIFFERS = "collation-differs"
 POSTGRES_VERSION = "postgres-version"
 FACTS_PATH = Path("/run/brievie/facts")

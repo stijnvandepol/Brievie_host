@@ -6,7 +6,7 @@ from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from apps.backup import destination, restore, services
-from apps.backup.errors import BackupError
+from apps.backup.errors import REASONS, BackupError
 from apps.backup.models import BackupRun
 
 
@@ -67,6 +67,9 @@ class Command(BaseCommand):
             _("restic: %(v)s") % {"v": status.restic_version},
             _("Bestemming: %(v)s") % {"v": _destination(status.destination_kind)},
         ]
+        if status.destination_kind == "folder" and not destination.folder_is_ready():
+            # 0.9.9 (Synology test of 0.9.8, B3): before the night's back-up fails.
+            lines.append(_("Let op: %(reason)s") % {"reason": REASONS["destination_not_ready"]})
         success = status.last_success
         if success is None:
             lines.append(_("Laatste geslaagde back-up: %(v)s") % {"v": never})
@@ -119,14 +122,13 @@ class Command(BaseCommand):
             return
         yes, no = _("ja"), _("nee")
         for run in runs:
-            self.stdout.write(
-                _("%(run)s  %(when)s  compleet: %(complete)s")
-                % {
-                    "run": run.run_id,
-                    "when": _when(run.created_at),
-                    "complete": yes if run.complete else no,
-                }
-            )
+            line = _("%(run)s  %(when)s  compleet: %(complete)s") % {
+                "run": run.run_id,
+                "when": _when(run.created_at),
+                "complete": yes if run.complete else no,
+            }
+            # The label a restore also accepts (0.9.9, Synology test of 0.9.8).
+            self.stdout.write(f"{line}  {run.label}" if run.label else line)
 
 
 def _open_run_line(run: BackupRun) -> str:

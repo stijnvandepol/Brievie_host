@@ -428,7 +428,23 @@ def test_probe_reports_ok_and_leaves_nothing(root_fd: int, scan_root: Path) -> N
 
 
 def test_probe_reports_a_missing_folder(root_fd: int) -> None:
-    assert probe(root_fd, ("kantoor",)).state == "missing"
+    result = probe(root_fd, ("kantoor",))
+    assert result.state == "missing"
+    # The owner of the folder above, not 0:0 (Synology test of 0.9.8, B6).
+    assert result.owner_uid == os.getuid()
+
+
+@pytest.mark.skipif(os.geteuid() == 0, reason="root writes everywhere")
+def test_a_folder_it_could_not_make_names_the_owner_above(root_fd: int, scan_root: Path) -> None:
+    """A NAS share of another user without group write (File Station's 755): Brievie cannot
+    make the workspace's folder, and the page says so with the real owner."""
+    scan_root.chmod(0o555)
+    try:
+        result = probe(root_fd, ("kantoor",))
+        assert result.state == "not_writable"
+        assert (result.owner_uid, result.owner_gid) == (os.getuid(), os.getgid())
+    finally:
+        scan_root.chmod(0o755)
 
 
 @pytest.mark.skipif(os.geteuid() == 0, reason="root writes everywhere")

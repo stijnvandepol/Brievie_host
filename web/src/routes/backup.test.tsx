@@ -14,6 +14,7 @@ const quiet = {
   last_check_at: null,
   running: false,
   late: false,
+  destination_ready: true,
 };
 
 function asServerAdmin(status: object) {
@@ -66,6 +67,17 @@ describe("the back-up panel", () => {
     expect(
       screen.getByText("De bestemming van de back-up is niet bereikbaar."),
     ).toBeInTheDocument();
+  });
+
+  it("says from the start that the back-up disk may not be connected", async () => {
+    asServerAdmin({ ...quiet, destination_ready: false });
+    renderApp("/server/back-up");
+    const alert = await screen.findByRole("alert");
+    expect(alert).toHaveTextContent("Misschien is de back-upschijf niet aangesloten");
+    expect(alert).toHaveTextContent("backup_init --new-disk");
+    // A disk connected later needs a restart (review of PR #180, B-1).
+    expect(alert).toHaveTextContent("herstart Brievie");
+    expect(alert).not.toHaveTextContent("vanzelf");
   });
 
   it("starts a back-up and shows that one is running", async () => {

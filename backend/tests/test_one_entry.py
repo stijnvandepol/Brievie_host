@@ -1667,6 +1667,15 @@ def test_a_failed_back_up_starts_nothing() -> None:
     assert "write_environments" not in recorder.calls
 
 
+def test_the_keepers_phase_reads_the_copy_of_the_last_good_start() -> None:
+    """K1 of the Synology test of 0.9.8 rests on this order (review of PR #180): the keeper's
+    phase (auto-init, the update's back-up) runs before the settings copy is written, and a
+    failed back-up leaves the older copy as it is (above)."""
+    recorder = Recorder(check="outcome:update")
+    entry.main([], ENVIRON, recorder.steps())
+    assert recorder.calls.index("backup:update") < recorder.calls.index("settings_copy")
+
+
 class Runs:
     """`run_as`, recorded: the process, the argument list, the extra groups and variables;
     `write` is what the phase leaves in the state file."""

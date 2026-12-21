@@ -44,6 +44,7 @@ from typing import BinaryIO, Literal, Protocol
 
 from apps import parser
 from apps.common import hardening, nosocket
+from apps.common.mountpoint import is_mount_point
 from apps.intake import parsers, sandbox
 
 # Owner ruling O3 (decided 2026-12-02: refuse): what the parser does on a kernel without
@@ -519,6 +520,15 @@ def _no_filter(mode: nosocket.Mode) -> None:
     """`WITHOUT_FILTER = "uid_only"`: serve without the filter."""
 
 
+def refusal_line(parser_container: bool) -> str:
+    """The built-in parser's line where the kernel has no filter. With the parser container
+    mounted that is expected, and the line says so (Synology test of 0.9.8)."""
+    line = "brievie parser: no socket filter on this kernel; not serving"
+    if parser_container:
+        return f"{line} here; the parser container reads the letters instead, which is fine"
+    return line
+
+
 def run(
     socket_path: Path = Path(parser.SOCKET),
     state_path: Path = Path(parser.STATE),
@@ -564,7 +574,7 @@ def run(
             )
         elif WITHOUT_FILTER == "refuse":
             unavailable()
-            print("brievie parser: no socket filter on this kernel; not serving", file=sys.stderr)
+            print(refusal_line(is_mount_point(parser.EXTERNAL)), file=sys.stderr)
             while True:
                 wait()
         else:

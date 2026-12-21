@@ -8,6 +8,7 @@ EXPECTED_CODES = {
     "destination_conflict",
     "destination_not_writable",
     "destination_not_ready",
+    "destination_prepared_before",
     "same_disk",
     "already_initialised",
     "repository_has_credentials",

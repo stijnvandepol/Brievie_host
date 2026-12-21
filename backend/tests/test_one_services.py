@@ -205,9 +205,11 @@ def test_no_service_sleeps_as_a_one_shot() -> None:
 
 def test_the_image_has_a_health_check_through_the_socket() -> None:
     assert (
-        "HEALTHCHECK --interval=5s --timeout=10m --retries=3 "
+        "HEALTHCHECK --interval=15s --timeout=10m --retries=2 "
         'CMD ["/app/deploy/brievie/health", "--wait"]' in re.sub(r"\\\n\s*", "", DOCKERFILE)
     )
+    # The port Brievie serves on, not the old 8000 of the api (Synology test of 0.9.8).
+    assert "EXPOSE 8443" in DOCKERFILE
     health = BRIEVIE / "health"
     assert health.stat().st_mode & 0o111
     text = health.read_text()

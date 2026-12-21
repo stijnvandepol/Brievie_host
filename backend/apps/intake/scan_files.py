@@ -552,7 +552,7 @@ def probe(root_fd: int, folder: RelPath) -> ProbeResult:
             try:
                 current = os.open(name, _DIR_FLAGS, dir_fd=current)
             except FileNotFoundError:
-                return ProbeResult("missing", 0, 0)
+                return _missing_in(current)
             except OSError:
                 return ProbeResult("not_readable", 0, 0)
             fds.append(current)
@@ -560,6 +560,16 @@ def probe(root_fd: int, folder: RelPath) -> ProbeResult:
     finally:
         for fd in reversed(fds):
             os.close(fd)
+
+
+def _missing_in(parent: int) -> ProbeResult:
+    """A folder that is not there: often Brievie could not make it, because the folder above
+    belongs to another user without write access for its group (Synology test of 0.9.8, B6).
+    Then `not_writable` with the owner of that folder, so the page names the real owner."""
+    found = _probe_in(parent)
+    if found.state == "ok":
+        return ProbeResult("missing", found.owner_uid, found.owner_gid)
+    return found
 
 
 def _probe_in(fd: int) -> ProbeResult:

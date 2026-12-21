@@ -19,6 +19,14 @@ class Command(BaseCommand):
             help="Allow the back-up on the same disk as the documents.",
         )
         parser.add_argument(
+            "--new-disk",
+            action="store_true",
+            help=(
+                "Prepare an empty folder although a destination was prepared here before "
+                "(a new disk; otherwise connect the old one)."
+            ),
+        )
+        parser.add_argument(
             "--update-fallback",
             action="store_true",
             help=(
@@ -37,6 +45,7 @@ class Command(BaseCommand):
             services.initialise_destination(
                 allow_same_disk=bool(options["allow_same_disk"]),
                 fallback=bool(options["update_fallback"]),
+                new_disk=bool(options["new_disk"]),
             )
         except BackupError as error:
             raise CommandError(error.message) from error

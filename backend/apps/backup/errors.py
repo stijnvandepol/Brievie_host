@@ -19,13 +19,29 @@ REASONS: dict[str, Promise] = {
     ),
     # 0.9.3: names the folder (a fixed path, never one the user typed) and the way on. Like
     # every reason it fits `BackupRun.reason` (300 characters) in Dutch and in English.
+    # 0.9.9: first the disk that is not connected (Synology test of 0.9.8, K2); `backup_init`
+    # only for a new disk, with --new-disk. A disk connected later needs a restart: the
+    # container keeps the empty folder it was given at its start (review of PR #180, B-1).
     "destination_not_ready": _(
-        "De back-upmap /backup is niet klaar: het kenmerk van Brievie (brievie-backup.json) "
-        "ontbreekt. Brievie schrijft alleen in een map die het zelf heeft klaargezet. Is het de "
-        "goede map? Typ dan docker compose exec brievie brievie-manage backup_init "
-        "(docs/SELFHOST.md, sectie 24)."
+        "De back-upmap /backup is niet klaar. Misschien is de back-upschijf niet aangesloten: "
+        "sluit die aan en herstart Brievie (docker compose restart brievie, of in Container "
+        "Manager stoppen en starten). Alleen voor een nieuwe, lege schijf: docker compose exec "
+        "brievie brievie-manage backup_init --new-disk."
     ),
-    "same_disk": _("De back-up staat op dezelfde schijf als de gegevens. Kies een andere schijf."),
+    # 0.9.9: `backup_init` on an empty or unprepared folder after an earlier destination, or
+    # after a folder that was mounted but never prepared (review of PR #180, B-3). It names
+    # no command form: the one typed works at that moment (exec, or `run --rm` after a
+    # stopped update).
+    "destination_prepared_before": _(
+        "Hier was eerder al een back-upmap gekoppeld. Ontbreekt die schijf nu? Sluit hem aan "
+        "en herstart Brievie. Is dit een nieuwe, lege schijf, of heeft Brievie de map nooit "
+        "klaargezet? Typ de opdracht dan opnieuw met --new-disk (en --allow-same-disk als de "
+        "map op de schijf van de gegevens staat)."
+    ),
+    "same_disk": _(
+        "De back-up staat op dezelfde schijf als de gegevens. Kies een andere schijf. Wil je "
+        "dat echt, voor een test? Typ dan backup_init --allow-same-disk."
+    ),
     "already_initialised": _("Op deze bestemming staat al een back-up."),
     "repository_has_credentials": _(
         "Het adres van de back-up bevat een gebruikersnaam of wachtwoord. Haal die eruit."
