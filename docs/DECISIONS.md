@@ -6737,24 +6737,32 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   (`/data/backup-config/env`) now carries `BRIEVIE_SETTINGS_COPY_FORMAT=2`. A copy without that
   line that says `BRIEVIE_BACKUP_DIR_SET=1` was written by 0.9.8 or older with a folder mounted,
   which may have been prepared: it counts, and the record is written at once (the next copy
-  carries the format line). A copy that cannot be read counts too (fail closed). This is not the
-  rejected use of 2026-12-20 (telling the same folder from another one): it only says that a
-  folder was there. Known cost: a 0.9.8 install with a mounted folder that was never prepared
-  gets one refusal and needs `backup_init --new-disk`.
+  carries the format line). A copy that cannot be read, or says nothing sensible, counts too (fail
+  closed). Only while the database belongs to a version before 0.9.8 (or that cannot be told):
+  0.9.8 records a prepared destination itself, so its copy would only block a folder 0.9.8 let be
+  prepared (review of PR #180, B-3). The record makes it permanent until a folder is prepared with
+  `--new-disk`; it is also written on a start without a folder, so the evidence survives the next
+  copy. This is not the rejected use of 2026-12-20 (telling the same folder from another one): it
+  only says that a folder was there. Known cost: an update from 0.9.7 or older with a mounted
+  folder that was never prepared stays refused until `backup_init --new-disk`; the texts say so.
 - **`backup_init` asks for `--new-disk` after an earlier destination (K2)**, with the same
   evidence. Every text leads with "connect the disk" and names one command form
   (`docker compose exec brievie brievie-manage …`). The one exception is the text of an update
   that stopped: Brievie is not running then, so it names `docker compose run --rm brievie manage
   … --new-disk` (`brievie-manage` refuses before the server is ready).
+- **Connecting the disk needs a restart.** The container keeps the empty folder Docker gave it at
+  its start; every text says "connect it and restart Brievie", none "it goes on by itself".
 - **The status knows it from the start (B3)** through a root-written flag (`backup-not-ready`,
-  set by the start's banner step from what it saw in `/backup`): the api cannot read the keeper's
-  folder. A back-up that succeeds after the flag was set overrides it, because a `backup_init`
+  set by the start's banner step from what it saw in `/backup`, made again at every start so its
+  time is that start's also where `/run` is no tmpfs): the api cannot read the keeper's folder. A back-up that succeeds after the flag was set overrides it, because a `backup_init`
   in the running container cannot remove a flag of root's. Additive field `destination_ready`
   (default `true`).
 - **A PDF is refused with `reading_unavailable` where reading cannot happen at all (B2)**,
   rather than kept. Keeping it would need the page count without the parser, that is PDFium in
   the api process on a stranger's file without the filter: against the parser rule. The answer
-  stays 503, says nothing was kept and names `brievie-compose-parser.yml`; app scans (images,
+  stays 503, says nothing was kept and names `brievie-compose-parser.yml`; it is given only for
+  the built-in parser's own refusal word (written once, so its age does not count) with no
+  parser container mounted or speaking, else `parser_unavailable` ("try again later"); app scans (images,
   checked without the parser) are still kept and wait. `reading_unavailable_reason` and the
   status texts no longer promise that new post is kept.
 - **Health check every 15 s, two failures (B7)**: a probe starts a Python process, which costs a

@@ -111,10 +111,12 @@ def _backup_failed(result: BackupResult) -> str:
         return _(
             "De back-up vóór het bijwerken is mislukt: de back-upmap /backup is niet klaar (het "
             "kenmerk brievie-backup.json ontbreekt). Er is niets veranderd. Misschien is de "
-            "back-upschijf niet aangesloten: sluit die aan en start opnieuw, dan gaat het "
-            "bijwerken verder. Is het de verkeerde map? Koppel de goede map aan /backup. Alleen "
-            "voor een nieuwe, lege schijf: stop Brievie en typ docker compose run --rm brievie "
-            "manage backup_init --new-disk (docs/SELFHOST.md, sectie 24)."
+            "back-upschijf niet aangesloten: sluit die aan en start Brievie opnieuw, dan gaat "
+            "het bijwerken verder. Is het de verkeerde map? Koppel de goede map aan /backup. "
+            "Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: stop Brievie en "
+            "typ docker compose run --rm brievie manage backup_init --new-disk (met "
+            "--allow-same-disk als de map op dezelfde schijf staat als de gegevens; "
+            "docs/SELFHOST.md, sectie 24)."
         )
     if result.reason in REASONS:
         return _("De back-up vóór het bijwerken is mislukt: %(reason)s Er is niets veranderd.") % {

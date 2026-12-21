@@ -45,15 +45,25 @@ def settings_copy_text(environ: Mapping[str, str]) -> str:
     return "\n".join(lines) + "\n"
 
 
-def older_copy_with_backup_folder(copy: Mapping[str, str]) -> bool:
-    """A copy of 0.9.8 or older that saw a back-up folder mounted at its start (review of
-    0.9.8, K1): such a start may have prepared it (0.9.7 auto-init left no record), so the
-    folder counts as prepared before."""
-    return copy.get("BRIEVIE_BACKUP_DIR_SET", "").lower() in _ON and COPY_FORMAT_KEY not in copy
+def older_copy_saw_a_folder(copy: Mapping[str, str]) -> bool | None:
+    """Whether a copy of 0.9.8 or older saw a back-up folder mounted at its start (review of
+    0.9.8, K1): such a start may have prepared it (0.9.7 auto-init left no record). False for
+    a copy of this format or one that says no folder; None for one that says neither (rubbish,
+    or a copy older than `BRIEVIE_BACKUP_DIR_SET`): the caller fails closed (review of PR
+    #180, K-3)."""
+    if COPY_FORMAT_KEY in copy:
+        return False
+    word = copy.get("BRIEVIE_BACKUP_DIR_SET", "").lower()
+    if word in _ON:
+        return True
+    if word in _OFF:
+        return False
+    return None
 
 
 # Entry writes "1" or "0"; a copy of the nine-service form may say "true" (compose's own word).
 _ON = frozenset({"1", "true"})
+_OFF = frozenset({"0", "false"})
 _LINE = re.compile(r"([A-Z][A-Z0-9_]{0,63})=([^\s#]{0,256})")
 
 

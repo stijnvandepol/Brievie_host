@@ -17,13 +17,16 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ### Gewijzigd
 
-- **Eerst de schijf aansluiten.** Was hier al een back-upschijf, dan weigert `backup_init` een
-  lege map zonder `--new-disk`. Het startblok, het log en het back-upscherm zeggen nu eerst:
-  misschien is de back-upschijf niet aangesloten. Overal staat dezelfde opdracht.
+- **Eerst de schijf aansluiten en Brievie herstarten.** Was hier al een back-upmap, dan weigert
+  `backup_init` een lege map zonder `--new-disk`. Het startblok, het log en het back-upscherm
+  zeggen nu eerst: misschien is de back-upschijf niet aangesloten. Sluit hem aan en herstart
+  Brievie; alleen aansluiten is niet genoeg. Na een gestopte update noemt het log alleen de
+  opdracht die dan werkt.
 - **Een PDF op een server zonder afscherming.** Kan de server niet lezen (geen seccomp-filter en
   geen parsercontainer, zoals op een Synology), dan zegt een upload niet meer "probeer het
   later opnieuw". De melding `reading_unavailable` zegt dat het bestand niet bewaard is en noemt
-  het compose-bestand met de parsercontainer. De uitleg op het statusscherm belooft niet meer
+  het compose-bestand met de parsercontainer. Start de parsercontainer nog, of hangt het lezen,
+  dan blijft het "probeer het later opnieuw". De uitleg op het statusscherm belooft niet meer
   dat nieuwe post bewaard wordt.
 - **De gezondheidscheck draait elke 15 seconden in plaats van elke 5.** Dat scheelt rekenwerk op
   een kleine NAS. Het image noemt poort 8443.
@@ -32,7 +35,8 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 - **Een installatie die 0.9.7 vanzelf klaarzette, telt als klaargezet.** Startte zo'n
   installatie zonder de USB-schijf, dan kon de lege map alsnog een nieuwe back-upplek worden.
-  Nu telt Brievie de instellingenkopie van de vorige start mee.
+  Nu telt Brievie de instellingenkopie van de vorige start mee, zolang de database nog van vóór
+  0.9.8 is.
 - **`backup_init` in een losse container maakt de lege map van gebruiker 10001.** De volgende
   start zegt dan niet meer ten onrechte dat hij niet kan schrijven.
 - **De scanmap noemt de echte eigenaar.** Kan Brievie de map van een werkruimte niet maken, dan
@@ -44,9 +48,12 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ### Voor je bijwerkt
 
-- Had je met 0.9.8 een back-upmap gekoppeld die Brievie nooit klaarzette? Dan weigert de eerste
-  start die nu als eerder klaargezet. Zet hem klaar met
-  `docker compose exec brievie brievie-manage backup_init --new-disk`.
+- Werk je bij vanaf 0.9.7 of ouder, met een back-upmap gekoppeld die Brievie nooit klaarzette?
+  Dan telt die nu als eerder gekoppeld, en Brievie zet geen lege map meer vanzelf klaar. Dat
+  blijft zo tot je hem klaarzet met
+  `docker compose run --rm brievie manage backup_init --new-disk` (Brievie gestopt) of
+  `docker compose exec brievie brievie-manage backup_init --new-disk` (Brievie draait). Vanaf
+  0.9.8 verandert er voor jou niets.
 
 ## [0.9.8] - 2026-12-20
 

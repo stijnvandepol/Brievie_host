@@ -56,14 +56,76 @@ def test_the_copy_now_carries_its_format() -> None:
     text = settings_copy.settings_copy_text({"BRIEVIE_BACKUP_DIR_SET": "1"})
     copy = settings_copy.parse_settings_copy(text)
     assert copy[settings_copy.COPY_FORMAT_KEY] == settings_copy.COPY_FORMAT
-    assert not settings_copy.older_copy_with_backup_folder(copy)
+    assert settings_copy.older_copy_saw_a_folder(copy) is False
 
 
-def test_an_older_copy_with_a_folder_counts_as_prepared() -> None:
-    old = settings_copy.parse_settings_copy(OLD_COPY)
-    assert settings_copy.older_copy_with_backup_folder(old)
-    without = settings_copy.parse_settings_copy(OLD_COPY.replace("DIR_SET=1", "DIR_SET=0"))
-    assert not settings_copy.older_copy_with_backup_folder(without)
+@pytest.mark.parametrize(
+    ("text", "saw"),
+    [
+        (OLD_COPY, True),
+        (OLD_COPY.replace("DIR_SET=1", "DIR_SET=0"), False),
+        # The nine-service form's own word.
+        (OLD_COPY.replace("DIR_SET=1", "DIR_SET=true"), True),
+        # A copy older than the key, or rubbish: nothing sensible, so the caller fails closed
+        # (review of PR #180, K-3).
+        ("# Written by Brievie at start\nBRIEVIE_HOSTNAME=nas.local\n", None),
+        ("rubbish \x00 that is no copy\n", None),
+        ("", None),
+    ],
+)
+def test_what_an_older_copy_says_about_a_folder(text: str, saw: bool | None) -> None:
+    assert settings_copy.older_copy_saw_a_folder(settings_copy.parse_settings_copy(text)) is saw
+
+
+def test_a_readable_copy_that_says_nothing_sensible_fails_closed(settings: Settings) -> None:
+    _copy(settings, "rubbish that is no copy\n")
+    assert services.prepared_evidence() == services.UNKNOWN
+    assert services.ever_prepared()
+
+
+def _installed(version: str) -> None:
+    from apps.updates.models import InstalledVersion
+
+    InstalledVersion.objects.all().delete()
+    InstalledVersion.objects.create(version=version)
+
+
+def test_an_older_copy_counts_only_for_a_database_of_before_0_9_8(settings: Settings) -> None:
+    """0.9.8 records a prepared destination itself: a database that belongs to it needs no
+    copy, and its copy must not block a folder 0.9.8 let be prepared (review of PR #180,
+    B-3)."""
+    _copy(settings, OLD_COPY)
+    _installed("0.9.8")
+    assert services.prepared_evidence() == ""
+    _copy(settings, "rubbish that is no copy\n")
+    assert services.prepared_evidence() == ""
+    _copy(settings, OLD_COPY)
+    _installed("0.9.7")
+    assert services.prepared_evidence() == services.OLDER_COPY
+
+
+def test_the_evidence_holds_when_the_record_cannot_be_written(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    _copy(settings, OLD_COPY)
+
+    def refuse(*args: object, **kwargs: object) -> None:
+        raise OSError("read-only")
+
+    monkeypatch.setattr(services, "write_private", refuse)
+    assert services.ever_prepared()
+    # Nothing rewrote the copy (a failed start never does): the next start sees it again.
+    assert services.ever_prepared()
+
+
+def test_the_older_evidence_is_kept_on_a_start_without_a_folder(settings: Settings) -> None:
+    """Review of PR #180: an update without the /backup line writes a copy of this format;
+    the record keeps what the older copy said."""
+    settings.BRIEVIE_BACKUP_DIR_SET = False
+    settings.BRIEVIE_BACKUP_REPOSITORY = ""
+    _copy(settings, OLD_COPY)
+    runtime._auto_init()
+    assert (_config(settings) / services.PREPARED_NAME).is_file()
 
 
 def test_a_0_9_7_install_without_a_back_up_is_not_prepared_again(
@@ -73,8 +135,11 @@ def test_a_0_9_7_install_without_a_back_up_is_not_prepared_again(
     _copy(settings, OLD_COPY)
     with translation.override("en"):
         note = runtime._auto_init()
-    assert "was prepared here before" in note
+    assert "was mounted here before" in note
+    assert "restart Brievie" in note
     assert "--new-disk" in note
+    # No command form here: the line after it names the one that works (review, K-1).
+    assert "docker compose" not in note
     assert fake_restic.calls == []
     assert list(mount.iterdir()) == []
     # Recorded: the next copy (of this version) no longer says it, the record does.
@@ -115,8 +180,10 @@ def test_backup_init_refuses_an_empty_folder_after_an_earlier_destination(
     with translation.override("en"), pytest.raises(CommandError) as caught:
         call_command("backup_init")
     message = str(caught.value)
-    assert message.startswith("A back-up disk was prepared here before. Connect that disk first")
-    assert "docker compose exec brievie brievie-manage backup_init --new-disk" in message
+    assert message.startswith("A back-up folder was mounted here before. Is that disk missing")
+    assert "did Brievie never prepare the folder" in message
+    assert "--new-disk" in message
+    assert "--allow-same-disk" in message
     assert fake_restic.calls == []
     assert list(mount.iterdir()) == []
 
@@ -135,13 +202,39 @@ def test_backup_init_on_a_first_folder_needs_no_flag(mount: Path, fake_restic: F
     assert fake_restic.calls == [["init"]]
 
 
-def test_every_way_on_says_the_disk_first_and_one_command() -> None:
+def test_backup_init_refuses_after_an_older_copy_also_with_auto_init_off(
+    mount: Path, fake_restic: FakeBinary, settings: Settings
+) -> None:
+    settings.BRIEVIE_BACKUP_AUTO_INIT = False
+    _copy(settings, OLD_COPY)
+    assert runtime._auto_init() == ""
+    with pytest.raises(CommandError):
+        call_command("backup_init")
+    assert fake_restic.calls == []
+
+
+def test_the_fallback_of_an_update_writes_no_record(
+    settings: Settings, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setattr(destination, "initialise", lambda **kwargs: None)
+    services.initialise_destination(allow_same_disk=True, fallback=True)
+    assert not (_config(settings) / services.PREPARED_NAME).exists()
+
+
+def test_every_way_on_says_the_disk_and_a_restart_first() -> None:
     with translation.override("en"):
         for code in ("destination_not_ready", "destination_prepared_before"):
             text = str(REASONS[code])
             assert "connect" in text.lower()
-            assert "docker compose exec brievie brievie-manage backup_init --new-disk" in text
+            # A disk connected later needs a restart (review of PR #180, B-1).
+            assert "restart Brievie" in text
+            assert "by itself" not in text
+            assert "--new-disk" in text
             assert len(text) <= 300
+        assert "docker compose exec brievie brievie-manage backup_init --new-disk" in str(
+            REASONS["destination_not_ready"]
+        )
+        assert "--allow-same-disk" in str(REASONS["same_disk"])
     with translation.override("nl"):
         for code in ("destination_not_ready", "destination_prepared_before"):
             assert len(str(REASONS[code])) <= 300
@@ -286,3 +379,104 @@ def test_restics_cause_and_its_end_reach_the_log() -> None:
     assert kept.startswith("Fatal: unable to open cache")
     assert kept.endswith(stack[-50:])
     assert services.stderr_ends("short") == "short"
+
+
+# --- review of PR #180: the flag's time, the chown before a refusal, the update end to end ----
+
+
+def test_every_start_makes_the_flag_again_also_where_run_is_no_tmpfs(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch, capsys: pytest.CaptureFixture[str]
+) -> None:
+    """K-2: a flag left from an earlier start must not keep its old time, or a back-up made in
+    between would read as "ready" while the folder is not."""
+    from apps.installer import backup_folder, entry
+
+    directory = tmp_path / "flags"
+    directory.mkdir()
+    monkeypatch.setattr(
+        backup_folder,
+        "look",
+        lambda: backup_folder.Folder(uid=10001, gid=10001, mode=0o700, empty=True, marker=False),
+    )
+    flag = directory / admin_flags.BACKUP_NOT_READY
+    entry.banner_step({"BRIEVIE_HOSTNAME": "nas.local"}, works=lambda: True, flags=directory)
+    old = (timezone.now() - timedelta(days=2)).timestamp()
+    os.utime(flag, (old, old))
+    entry.banner_step({"BRIEVIE_HOSTNAME": "nas.local"}, works=lambda: True, flags=directory)
+    assert flag.stat().st_mtime > old + 3600
+    capsys.readouterr()
+
+
+def test_the_status_after_a_back_up_from_before_this_start_is_not_ready(
+    configured_folder: Path, flags: Path
+) -> None:
+    BackupRun.objects.create(
+        kind=BackupRun.Kind.BACKUP,
+        status=BackupRun.Status.SUCCEEDED,
+        destination_kind="folder",
+        finished_at=timezone.now() - timedelta(hours=1),
+    )
+    (flags / admin_flags.BACKUP_NOT_READY).write_bytes(b"1")
+    assert schedule.status().destination_ready is False
+
+
+def test_a_root_backup_init_refused_for_the_same_disk_has_given_the_folder_away(
+    mount: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """K-5, recorded as it is: the start gives the same empty folder to the keeper too, so
+    the owner change before the refusal is no new step."""
+    from apps.backup.errors import BackupError
+    from apps.installer import backup_folder
+
+    given: list[Path] = []
+
+    def prepare_owner(path: Path, **kwargs: object) -> str:
+        given.append(path)
+        return backup_folder.CHANGED
+
+    def same_disk(**kwargs: object) -> None:
+        raise BackupError("same_disk")
+
+    monkeypatch.setattr(backup_folder, "prepare_owner", prepare_owner)
+    monkeypatch.setattr(destination, "initialise", same_disk)
+    with mock.patch("os.geteuid", return_value=0), pytest.raises(BackupError):
+        services.initialise_destination(allow_same_disk=False)
+    assert given == [mount]
+
+
+def test_an_update_from_0_9_7_with_an_empty_folder_stops_and_writes_nothing(
+    mount: Path, fake_restic: FakeBinary, settings: Settings, tmp_path: Path
+) -> None:
+    """The keeper's phase of an update end to end (K1): 0.9.7 auto-initialised the disk, no
+    back-up yet, and the update starts with the disk missing. The auto-init refuses, the
+    update's back-up fails on the unready folder, nothing is written to /backup, and the
+    record keeps the evidence."""
+    import dataclasses
+
+    from apps.installer import prepare
+    from apps.installer.database import Names
+    from apps.installer.state import StateFile
+    from tests.test_installer_prepare import Fakes, make_deps
+
+    _copy(settings, OLD_COPY)
+    _installed("0.9.7")
+    fakes = Fakes()
+    deps = dataclasses.replace(
+        # The keeper's phase has no superuser (runtime._no_superuser), as in production.
+        make_deps(runtime._no_superuser, Names(), fakes),
+        auto_init=runtime._auto_init,
+        backup=runtime.backup_for("one"),
+        migrating_mark=lambda: False,
+    )
+    state = StateFile(tmp_path / "state")
+    state.write("outcome:update")
+    with translation.override("en"):
+        assert prepare._backup_phase(deps, state) == 1
+    assert any("was mounted here before" in line for line in fakes.said)
+    (failure,) = fakes.complained
+    assert "docker compose run --rm brievie manage backup_init --new-disk" in failure
+    assert "--allow-same-disk" in failure
+    assert "docker compose exec" not in failure
+    assert fake_restic.calls == []
+    assert list(mount.iterdir()) == []
+    assert (_config(settings) / services.PREPARED_NAME).is_file()

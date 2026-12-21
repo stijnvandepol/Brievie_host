@@ -34,9 +34,10 @@ WEB_SESSION_ONLY = "Web session only: a bearer token answers 401 not_authenticat
 def refusal(error: FileRefusedError) -> ApiError:
     """The Dutch sentence for a refused file (intake spec S 2); it names no value of it."""
     if error.code == PARSER_UNAVAILABLE:
-        if reading.reading_unavailable():
+        if reading.kernel_refuses():
             # It does not pass by itself (Synology test of 0.9.8, B2): the kernel has no filter
-            # and no parser container serves. Nothing is kept: the parser counts the pages.
+            # and no parser container is there. Nothing is kept: the parser counts the pages.
+            # A parser container that starts, or a parser that hangs, is "try again later".
             return ApiError(
                 503,
                 READING_UNAVAILABLE,

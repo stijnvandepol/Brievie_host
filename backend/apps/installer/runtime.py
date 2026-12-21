@@ -172,6 +172,7 @@ def _auto_init() -> str:
     """The back-up folder, prepared once when it is safe (apps.installer.autoinit): only
     while no back-up destination was ever prepared here (0.9.8). A ready folder is recorded
     as prepared (installs prepared before 0.9.8 have no record yet)."""
+    backup_services.keep_older_evidence()
     if not settings.BRIEVIE_BACKUP_AUTO_INIT:
         return ""
     try:
@@ -188,13 +189,16 @@ def _auto_init() -> str:
     if not should_auto_init(enabled=True, kind=kind, mount=mount):
         return ""
     if backup_services.ever_prepared():
+        # No command here (review of PR #180, K-1): after a stopped update only the
+        # `run --rm` form works, on a normal start the `exec` form. The line that follows (the
+        # update's failure, or the start block) names the one that works then.
         return _(
-            "De back-upmap /backup is leeg, maar er was hier al eerder een back-upbestemming "
-            "klaargezet. Brievie zet deze lege map niet vanzelf klaar: misschien is de "
-            "back-upschijf niet aangesloten. Er is niets in de map geschreven, en er komen "
-            "geen back-ups tot de goede map er weer is. Sluit de schijf aan en start "
-            "opnieuw. Alleen voor een nieuwe, lege schijf typ je docker compose exec brievie "
-            "brievie-manage backup_init --new-disk."
+            "De back-upmap /backup is leeg, maar hier was eerder al een back-upmap gekoppeld. "
+            "Brievie zet deze lege map niet vanzelf klaar: misschien is de back-upschijf niet "
+            "aangesloten. Er is niets in de map geschreven, en er komen geen back-ups tot de "
+            "goede map er weer is. Sluit de schijf aan en herstart Brievie. Is het een nieuwe, "
+            "lege schijf, of zette Brievie de map nooit klaar? Verderop in het log staat wat "
+            "je dan typt (backup_init --new-disk)."
         )
     try:
         backup_services.initialise_destination(allow_same_disk=False)

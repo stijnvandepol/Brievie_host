@@ -1523,8 +1523,13 @@ def banner_step(
     accounts = admin_flags.read_facts().accounts
     folder = backup_folder.look()
     try:
+        # Made again at every start (with a word), so its time is this start's even where
+        # /run is no tmpfs (review of PR #180, K-2): the status compares back-ups with it.
         legacy_keys.set_flag(
-            admin_flags.BACKUP_NOT_READY, folder is not None and not folder.marker, flags
+            admin_flags.BACKUP_NOT_READY,
+            folder is not None and not folder.marker,
+            flags,
+            text=b"1",
         )
     except OSError as error:
         print(

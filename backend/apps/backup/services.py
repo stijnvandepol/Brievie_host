@@ -46,7 +46,7 @@ from apps.backup.models import OPEN_STATUSES, BackupRun
 from apps.backup.privatefile import write_private
 from apps.common import ids
 from apps.common.log_language import stored
-from apps.installer.settings_copy import older_copy_with_backup_folder, parse_settings_copy
+from apps.installer.settings_copy import older_copy_saw_a_folder, parse_settings_copy
 
 logger = logging.getLogger(__name__)
 
@@ -187,9 +187,10 @@ _COPY_LIMIT = 65536
 
 
 def _older_copy_saw_a_folder() -> bool | None:
-    """The settings copy of the last start (written by `entry` after the keeper's phase, so
-    it is the previous start's) is one of 0.9.8 or older with a back-up folder mounted. None
-    when it cannot be read; False when there is none (a first start)."""
+    """The settings copy of the last start (written by `entry` after the keeper's phase and
+    never after a failed one, so it is the previous good start's) is one of 0.9.8 or older
+    with a back-up folder mounted. None when it cannot be read or says nothing sensible;
+    False when there is none (a first start)."""
     config = safepaths.configured_path(settings.BRIEVIE_BACKUP_CONFIG_DIR)
     try:
         descriptor = safepaths.open_dir_nofollow(config)
@@ -206,7 +207,33 @@ def _older_copy_saw_a_folder() -> bool | None:
     if data is None:
         return False
     copy = parse_settings_copy(data.decode("utf-8", errors="replace"))
-    return older_copy_with_backup_folder(copy)
+    return older_copy_saw_a_folder(copy)
+
+
+# The first version that records a prepared destination itself (0.9.8, review B1): where
+# the database already belongs to it, its record and history say all, and an older copy
+# would only block a folder that 0.9.8 let be prepared (review of PR #180, B-3).
+RECORDING_SINCE = "0.9.8"
+
+
+def _installed_before_recording() -> bool:
+    """The database belongs to a version before 0.9.8, or that cannot be told (no table, no
+    row, a broken value): fails closed."""
+    from apps.updates.models import InstalledVersion
+    from apps.updates.release import ReleaseError, Version
+
+    try:
+        with connection.cursor() as cursor:
+            cursor.execute("SELECT to_regclass(%s) IS NOT NULL", [InstalledVersion._meta.db_table])
+            row = cursor.fetchone()
+        if not row or not row[0]:
+            return True
+        from apps.updates.services import installed_version
+
+        found = installed_version()
+    except (DatabaseError, ReleaseError):
+        return True
+    return found is None or found < Version.parse(RECORDING_SINCE)
 
 
 # Why a destination counts as prepared before ("" when it does not).
@@ -224,10 +251,8 @@ def prepared_evidence() -> str:
     if found:
         return RECORD
     older = _older_copy_saw_a_folder()
-    if older is None:
-        return UNKNOWN
-    if older:
-        return OLDER_COPY
+    if older is not False and _installed_before_recording():
+        return UNKNOWN if older is None else OLDER_COPY
     try:
         return HISTORY if _succeeded_own_backup() else ""
     except DatabaseError:
@@ -242,6 +267,13 @@ def ever_prepared() -> bool:
     if evidence in (OLDER_COPY, HISTORY):
         remember_prepared()
     return bool(evidence)
+
+
+def keep_older_evidence() -> None:
+    """Record what only the previous start's copy knows, also on a start without a folder
+    at /backup: the next copy no longer says it (review of PR #180, edge case of section 1)."""
+    if prepared_evidence() == OLDER_COPY:
+        remember_prepared()
 
 
 INSTALLATION_ID_NAME = "installation-id"

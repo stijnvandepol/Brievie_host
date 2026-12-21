@@ -139,12 +139,17 @@ This prepares the destination once. With `BRIEVIE_BACKUP_AUTO_INIT: "true"` the 
 for you, for an empty folder only (never one that holds anything, never one on the same disk),
 and only while no back-up destination was ever prepared on this installation (0.9.8). An empty
 folder after an earlier one is refused with a line in the log: the back-up disk may not be
-connected. Connect it and start again; nothing else is needed. Since 0.9.9 an installation that
-0.9.7 prepared by itself also counts (seen in the settings copy of the last start), and
-`backup_init` too refuses an empty folder after an earlier destination
-(`destination_prepared_before`). Only for a really new, empty disk:
-`docker compose exec brievie brievie-manage backup_init --new-disk`. The web interface (Account,
-Back-up) and `backup_status` say from the start that the folder is not ready.
+connected. Connect it and restart Brievie (`docker compose restart brievie`): the container
+keeps the empty folder it was given at its start, so connecting the disk alone is not enough.
+Since 0.9.9 an installation whose database is older than 0.9.8 and whose last start saw a folder
+at `/backup` also counts (seen in the settings copy of that start: 0.9.7 prepared folders without
+a record), and `backup_init` too refuses an empty or unprepared folder after an earlier one
+(`destination_prepared_before`). That stays so until you prepare a folder with `--new-disk`:
+for a really new, empty disk, or a folder Brievie never prepared,
+`docker compose exec brievie brievie-manage backup_init --new-disk` (add `--allow-same-disk` for
+a folder on the disk of the data). The web interface (Account, Back-up) and `backup_status` say
+from the start that the folder is not ready. A restore of an older back-up brings its settings
+copy back, so a new, empty disk after a restore needs `--new-disk` too.
 For a folder it also leaves a marker file there, and every later back-up refuses a folder
 without it. That is on purpose: a disk that is not plugged in would otherwise leave an empty
 folder on the system disk, and the "back-up" would sit next to the data it should protect.
@@ -186,8 +191,9 @@ a destination that only accepts new data nothing is removed by Brievie (section 
 
 If a back-up stops with "The back-up folder /backup is not ready" (in the web interface
 "De back-upmap /backup is niet klaar"), check first that the
-disk is plugged in and mounted; only a destination that was never set up needs
-`backup_init` (a new disk after an earlier one: `backup_init --new-disk`).
+disk is plugged in and mounted, then restart Brievie (`docker compose restart brievie`); only a
+destination that was never set up needs `backup_init` (a new disk after an earlier one:
+`backup_init --new-disk`).
 
 **Disks that sleep.** Brievie's own periodic jobs (the health check every 15 seconds, the
 scan-folder round, the worker's heartbeat and the nightly back-up) read the data disk, so a NAS
@@ -386,7 +392,10 @@ insecure); such a scanner can often send by FTP(S) to DSM instead, into the same
 **Not verified yet (Niet getest):** that a DSM ACL granting `users` read and write is honoured for the
 container (supplementary gid 100), and that files the scanner makes can be removed by that
 group. When the page says it cannot read or write, note the owner and group it shows and
-the Machtiging screen; the fix is the folder's rights or `BRIEVIE_SCAN_GID`.
+the Machtiging screen; the fix is the folder's rights or `BRIEVIE_SCAN_GID`. When the
+workspace's folder could not be made, the owner shown is that of the folder above it (0.9.9):
+to tell, the check makes and removes an empty file `.brievie-check` there for a moment, as it
+does in the workspace's own folder (only its own file is removed).
 
 ## 11c. Koppelingen: a webhook for a rule
 
@@ -1319,8 +1328,8 @@ marker `brievie-backup.json` (written when it prepared the folder). A folder mou
 `destination_not_ready`: the nightly back-up fails with a sentence that names `/backup`, and an
 update stops before it changes anything (`brievie: failed:backup` in the health check, the
 reason in `docker compose logs brievie`). Nothing is prepared or changed by itself. Check that
-that the back-up disk is connected first: an unplugged disk is the usual cause, and once it is
-back the back-ups go on by themselves. Check that the folder on the left of the `/backup` line is
+that the back-up disk is connected first: an unplugged disk is the usual cause. Connect it and
+restart Brievie (`docker compose restart brievie`); the back-ups then go on. Check that the folder on the left of the `/backup` line is
 the right one. Only for a new folder, prepare it once (after an earlier destination add
 `--new-disk`, 0.9.9):
 
@@ -1718,7 +1727,9 @@ away. Some kernels have no seccomp filters at all, such as the Linux 4.4 kernel 
 DSM 7 (`/proc/self/status` has no `Seccomp` line). There the built-in parser refuses and the
 web interface says "Brieven lezen is op deze server niet beschikbaar". A PDF is refused at upload
 with `reading_unavailable` (its pages are counted by the parser; nothing is kept, 0.9.9), scans
-from the app are kept but not read. With the parser container the log line of the built-in
+from the app are kept but not read. That code comes only from the built-in parser's own refusal
+with no parser container there; while the parser container starts or is stopped, or the parser
+hangs, an upload says `parser_unavailable` ("try again later"). With the parser container the log line of the built-in
 parser ("not serving here; the parser container reads the letters instead") is expected. (On a Synology: **Niet getest**, see the end of this section.)
 
 On such a machine, use the **file with the parser container** instead of the standard file:

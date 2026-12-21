@@ -1881,8 +1881,8 @@ msgid "De afzender"
 msgstr "De afzender"
 
 #: src/routes/backup.tsx
-msgid "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan, dan gaan de back-ups vanzelf weer door. Alleen voor een nieuwe, lege schijf typ je docker compose exec brievie brievie-manage backup_init --new-disk."
-msgstr "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan, dan gaan de back-ups vanzelf weer door. Alleen voor een nieuwe, lege schijf typ je docker compose exec brievie brievie-manage backup_init --new-disk."
+msgid "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
+msgstr "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
 
 #: src/routes/server-external-access.tsx
 msgid "De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van Brievie zelf. Zet de regel voor /backup terug in het compose-bestand als dat niet de bedoeling is."

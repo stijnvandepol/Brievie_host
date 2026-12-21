@@ -95,7 +95,7 @@ function BackupPage() {
           ) : null}
           {found.destination_ready === false ? (
             <MessageBar intent="warning" role="alert">
-              {t`De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan, dan gaan de back-ups vanzelf weer door. Alleen voor een nieuwe, lege schijf typ je docker compose exec brievie brievie-manage backup_init --new-disk.`}
+              {t`De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk.`}
             </MessageBar>
           ) : null}
           {found.last_failure_reason ? (

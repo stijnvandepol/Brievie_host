@@ -191,6 +191,17 @@ def test_manage_exec_becomes_the_listed_process(command: str, process: str) -> N
     assert row.gid != 0
 
 
+def test_backup_init_new_disk_reaches_the_keepers_command() -> None:
+    """`docker compose exec brievie brievie-manage backup_init --new-disk`: the flag reaches
+    manage.py as the keeper (Synology test of 0.9.8, K2)."""
+    fake = Fake(code=0)
+    assert manage_exec.main(["backup_init", "--new-disk"], steps=fake.steps()) == 0
+    assert fake.spawned == [
+        ([oneoff.PYTHON, oneoff.MANAGE, "backup_init", "--new-disk"], fake.environment)
+    ]
+    assert "environment:keeper" in fake.calls
+
+
 def test_the_borrowed_groups_include_db_for_every_command() -> None:
     """Peer authentication as that process's role: the socket is for group `db` only."""
     for process in set(manage_exec.COMMANDS.values()):
