@@ -251,8 +251,10 @@ def prepared_evidence() -> str:
     if found:
         return RECORD
     older = _older_copy_saw_a_folder()
-    if older is not False and _installed_before_recording():
-        return UNKNOWN if older is None else OLDER_COPY
+    if older is None:
+        return UNKNOWN
+    if older and _installed_before_recording():
+        return OLDER_COPY
     try:
         return HISTORY if _succeeded_own_backup() else ""
     except DatabaseError:

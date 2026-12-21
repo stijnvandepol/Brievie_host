@@ -6737,8 +6737,9 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   (`/data/backup-config/env`) now carries `BRIEVIE_SETTINGS_COPY_FORMAT=2`. A copy without that
   line that says `BRIEVIE_BACKUP_DIR_SET=1` was written by 0.9.8 or older with a folder mounted,
   which may have been prepared: it counts, and the record is written at once (the next copy
-  carries the format line). A copy that cannot be read, or says nothing sensible, counts too (fail
-  closed). Only while the database belongs to a version before 0.9.8 (or that cannot be told):
+  carries the format line). A copy that cannot be read, or says nothing sensible, counts always (fail
+  closed). A copy that saw a folder counts only while the database belongs to a version before
+  0.9.8 (or that cannot be told; the keeper's role `brievie_app` may read `InstalledVersion`):
   0.9.8 records a prepared destination itself, so its copy would only block a folder 0.9.8 let be
   prepared (review of PR #180, B-3). The record makes it permanent until a folder is prepared with
   `--new-disk`; it is also written on a start without a folder, so the evidence survives the next

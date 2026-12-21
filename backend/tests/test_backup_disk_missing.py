@@ -97,8 +97,9 @@ def test_an_older_copy_counts_only_for_a_database_of_before_0_9_8(settings: Sett
     _copy(settings, OLD_COPY)
     _installed("0.9.8")
     assert services.prepared_evidence() == ""
+    # A copy that says nothing sensible still fails closed (coordinator's item 6).
     _copy(settings, "rubbish that is no copy\n")
-    assert services.prepared_evidence() == ""
+    assert services.prepared_evidence() == services.UNKNOWN
     _copy(settings, OLD_COPY)
     _installed("0.9.7")
     assert services.prepared_evidence() == services.OLDER_COPY
