@@ -10,16 +10,16 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
 - names: every word of every name the workspace knows (display name, variants; under
   `strict` also the senders), and each name whole, compared after folding case and
   accents and dropping every space, line break and punctuation mark, so "Jan de Vr-\\nies"
-  and "DEVRIES" are caught. A whole name counts in any case ("de vries" for a person
-  named "De Vries", "jan de vries"); a single word of a longer name only with a capital
-  ("Groot", "GROOT"; "een groot bedrag" passes), and a given name (the first word) that
-  is a month word with a day right before it or a year right after it ("1 Jan 2027") is
-  a date. Otherwise a date or an amount around a name never hides it;
+  and "DEVRIES" are caught. A whole name and everything after the given name ("de vries",
+  "van den berg") count in any case; a single word of a longer name with a capital
+  ("Groot", "GROOT") or, in lower case, right after a salutation, a title, initials or a
+  known given name ("dhr. groot", "j. bakker"; "een groot bedrag" passes). A given name
+  that is a month word with a day right before it or a year right after it ("1 Jan
+  2027") is a date. Otherwise a date or an amount around a name never hides it;
 - addresses: every known address part with a digit, compared the same way, and every
-  four digits and two capitals ("1234 AB", "1234AB") except a year before a word in
-  capitals ("IN 2026 EN"); in lower case ("1234 ab") only after "postcode" or a street
-  line (a word and a house number, on the line or the line above), or before a
-  capitalised word that is no unit or short word ("1000 mg Paracetamol" passes);
+  four digits and two letters ("1234 AB", "1234ab", "1234  Ab") except a year before a
+  word in capitals ("IN 2026 EN") and, not in capitals, a unit or short word of a stoplist
+  ("1000 mg", "2024 je") unless "postcode" stands before it;
 - contact: every `@` between two word characters, also with a space on either side of
   it before a dotted domain ("jan @ gmail.com");
 - numbers: every known IBAN and customer number (spaces, dots, line breaks ignored),
@@ -68,22 +68,17 @@ _IBAN_GROUPS = re.compile(
     r"(?:(?:[ \u00a0\-]{1,2}\n?|\n)[0-9A-Z]{1,4}){1,7}(?![0-9A-Za-z])"
 )
 _POSTCODE = re.compile(r"(?<![0-9A-Za-z])([1-9][0-9]{3})[ \u00a0]{0,2}([A-Za-z]{2})(?![0-9A-Za-z])")
-# Two letters after four digits that, in lower case, are a unit or a word.
+# Two letters after four digits that, not in capitals, are a unit or a word.
 _NOT_POSTCODE = frozenset({
     "km", "kg", "cm", "mm", "ml", "cl", "dl", "mg", "ha", "kw", "mb", "gb", "kb", "pk",
     "en", "in", "op", "of", "te", "om", "nu", "al", "er", "is", "de", "na", "uw", "ca",
     "st", "eu", "af", "an", "at", "by", "he", "it", "no", "on", "or", "to", "we", "ja",
     "ik", "zo", "je", "ze", "me", "ma", "di", "wo", "do", "vr", "za", "bv", "vs", "pp",
-    "nl", "ct", "nv", "ex", "ad", "ok", "sa", "sd", "ss",
+    "nl", "ct", "nv", "ex", "ad", "ok", "ga", "ge", "as", "ei", "la", "mn", "oh", "os",
+    "pa", "re", "ta", "ti", "zn", "am", "be", "go", "if", "my", "so", "up", "us",
+    "sa", "sd", "ss",
 })  # fmt: skip
 _POSTCODE_WORD = re.compile(r"postcode[ \u00a0:]{0,3}$", re.IGNORECASE)
-# A street line right before: a capitalised word and a house number (with an addition), on the same
-# line (perhaps after a comma) or ending the line above.
-_STREET_BEFORE = re.compile(
-    r"(?<![A-Za-z])[A-Z][A-Za-z.'\-]{2,40}[ \u00a0]{1,2}[1-9][0-9]{0,4}[A-Za-z]{0,3}"
-    r"(?:[ \u00a0][A-Z]{1,3})?[ \u00a0,]{0,3}\n?[ \u00a0]{0,3}$"
-)
-_CAPITAL_AFTER = re.compile(r"[ \u00a0]{1,3}[A-Z\u00c0-\u00de]")
 _YEAR_WORDS = frozenset({"AN", "AT", "BY", "DE", "EN", "HE", "IN", "IS", "IT", "NO", "OF",
                          "ON", "OP", "OR", "TE", "TO", "UW", "WE", "SA", "SD", "SS"})  # fmt: skip
 _MONTHS = (
@@ -223,8 +218,9 @@ _ANY_CASE, _CAPITAL, _GIVEN = 0, 1, 2  # _GIVEN: a capital, and a month word in 
 
 
 def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
-    """Every name and name word to look for, and what it needs: a whole name nothing, a
-    single word of a longer name a capital (the given name also: no date shape)."""
+    """Every name and name word to look for, and what it needs: a whole name and the
+    words after the given name together nothing; a single word of a longer name a capital
+    or name context (the given name a capital and no date shape)."""
     forms: dict[str, int] = {}
 
     def add(form: str, need: int) -> None:
@@ -238,6 +234,8 @@ def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
             words = [word.strip(".,'") for word in phrase.split()]
             if len(words) < 2:
                 continue
+            if len(words) > 2:
+                add(" ".join(words[1:]), _ANY_CASE)  # "de Vries", "van den Berg"
             for index, word in enumerate(words):
                 if word.casefold() not in _PARTICLES:
                     add(word, _GIVEN if index == 0 else _CAPITAL)
@@ -245,6 +243,40 @@ def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
         for name in known.sender_names:
             add(name, _ANY_CASE)
     return forms
+
+
+# A salutation or title (with initials and particles after it), or initials, right
+# before a lone surname word in lower case.
+_PARTICLE_RUN = r"(?:(?:van|de|der|den|ter|ten|te|het|in|op|la|le|du|von)[ \u00a0]{1,2}){0,3}"
+_TITLE_BEFORE = re.compile(
+    r"(?<![A-Za-z])(?:geachte|beste|lieve|hallo|hoi|heer|mevrouw|mevr|mw|dhr|mr|dr|drs"
+    r"|ir|ing|prof|fam|familie|t\.?[ \u00a0]?a\.?[ \u00a0]?v)\.?:?[ \u00a0]{1,3}"
+    r"(?:[A-Za-z]\.[ \u00a0]?){0,4}" + _PARTICLE_RUN + r"$"
+    r"|(?<![A-Za-z.])(?:[A-Za-z]\.[ \u00a0]?){1,4}[ \u00a0]?" + _PARTICLE_RUN + r"$",
+    re.IGNORECASE,
+)
+
+
+def _given_names(known: KnownEntities) -> frozenset[str]:
+    return frozenset(
+        _flat_needle(words[0])
+        for person in known.persons
+        for phrase in (person.display_name, *person.variants)
+        if len(words := phrase.split()) > 1
+    )
+
+
+def _named_before(text: str, start: int, givens: frozenset[str]) -> bool:
+    """A salutation, a title, initials or a known given name right before `start`."""
+    window = text[max(0, start - 48) : start]
+    if _TITLE_BEFORE.search(window):
+        return True
+    if not window[-1:].isspace():
+        return False
+    words = window.split()
+    while words and words[-1].casefold() in _PARTICLES:
+        words.pop()
+    return bool(words) and _flat_needle(words[-1]) in givens
 
 
 _MONTH_NAME = re.compile(rf"(?:{_MONTHS})", re.IGNORECASE)
@@ -280,12 +312,8 @@ def _postcodes(text: str) -> Iterator[tuple[int, int]]:
                 continue
             yield match.span()
             continue
-        before = text[max(0, match.start() - 60) : match.start()]
-        in_address = _POSTCODE_WORD.search(before) or _STREET_BEFORE.search(before)
-        town_after = letters.casefold() not in _NOT_POSTCODE and _CAPITAL_AFTER.match(
-            text, match.end()
-        )
-        if in_address or town_after:
+        before = text[max(0, match.start() - 12) : match.start()]
+        if _POSTCODE_WORD.search(before) or letters.casefold() not in _NOT_POSTCODE:
             yield match.span()
 
 
@@ -389,12 +417,17 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     flat = _flatten(prepare(text))
     found: dict[Category, list[tuple[int, int]]] = {category: [] for category in Category}
     if policy.masks(Category.NAMES):
+        givens = _given_names(known)
         for form, need in _name_forms(known, policy).items():
-            found[Category.NAMES] += [
-                (start, end)
-                for start, end in _flat_hits(flat, form, capital=need != _ANY_CASE)
-                if need != _GIVEN or not _a_date(text, start, end)
-            ]
+            for start, end in _flat_hits(flat, form):
+                if need == _GIVEN:
+                    named = text[start].isupper() and not _a_date(text, start, end)
+                elif need == _CAPITAL:
+                    named = text[start].isupper() or _named_before(text, start, givens)
+                else:
+                    named = True
+                if named:
+                    found[Category.NAMES].append((start, end))
     if policy.masks(Category.ADDRESSES):
         parts = [
             part.strip()

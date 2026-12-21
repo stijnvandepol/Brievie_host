@@ -5,10 +5,15 @@ variants members typed) through `apps.common.text.find_all_phrases`: accents and
 ignored, whole words only, a line break inside a name allowed. Two forms are derived
 from each name: the surname ("de Vries" of "Jan de Vries", also of each variant) and the
 given name ("Jan"). A derived surname or given name counts where the letter writes it with
-a capital, and so does every single word of a surname ("Groot", "GROOT"; "een groot
-bedrag" stays as written). A whole name and a one-word name the workspace typed count
-in any case. A month word beside a day or a year ("1 Jan 2027")
-is a date, never a name, and a derived form gives way to a date or an amount.
+a capital; a surname of more than one word ("de Vries") counts in any case. A single
+word of a surname counts with a capital ("Groot", "GROOT") or, in lower case, only right
+after name context: a salutation or title ("dhr.", "geachte", "t.a.v."), initials or a
+known given name ("dhr. groot", "j. bakker"); "een groot bedrag" stays as written. A
+whole name and a one-word name the workspace typed count in any case. This is what the
+guard stops: everything it would flag is masked, as a block costs the whole letter. A
+month word beside a day or a year ("1 Jan 2027") is a date, never a name, and a derived
+form gives way to a date or an amount. A name split by spaces, hyphens or a line break
+("Jan de Vr-\\nies") is found as well.
 Initials before a surname, with or without dots ("J.P. de Vries", "J de Vries",
 "DE HEER J DE VRIES"), are masked with it, and so is a comma with initials or the given
 name after it ("BAKKER, P.", "Bakker, Pieter"). A form that belongs to more than one
@@ -57,9 +62,9 @@ class Shape(IntEnum):
 
     FULL = 0  # more than one word: a whole-word match is enough
     SINGLE = 1  # one word the workspace typed: any case
-    SURNAME = 2  # derived: needs a capital (takes initials and "Bakker, P." with it)
+    SURNAME = 2  # derived: one word needs a capital or name context, more words any case
     GIVEN = 3  # derived: needs a capital, loses to a date or an amount
-    WORD = 4  # one word of a surname: needs a capital ("Bakker", not "bakker")
+    WORD = 4  # one word of a surname: a capital or name context ("dhr. bakker")
 
 
 @dataclass(frozen=True, slots=True)
@@ -201,8 +206,39 @@ def is_month_beside_digits(text: str, start: int, end: int) -> bool:
     return before or _YEAR_AFTER.match(text, end) is not None
 
 
+# Name context right before a lone surname word in lower case: a salutation or title
+# (with initials and particles after it), initials, or (checked apart) a given name.
+_NAME_PARTICLES = r"(?:(?:van|de|der|den|ter|ten|te|het|in|op|la|le|du|von)[ \u00a0]{1,2}){0,3}"
+_CONTEXT_BEFORE = re.compile(
+    r"(?<![A-Za-z])(?:geachte|beste|lieve|hallo|heer|mevrouw|mevr|mw|dhr|mr|dr|drs|ir|ing"
+    r"|prof|fam|familie|t\.?[ \u00a0]?a\.?[ \u00a0]?v)\.?:?[ \u00a0]{1,3}"
+    r"(?:[A-Za-z]\.[ \u00a0]?){0,4}" + _NAME_PARTICLES + r"$"
+    r"|(?<![A-Za-z.])(?:[A-Za-z]\.[ \u00a0]?){1,4}[ \u00a0]?" + _NAME_PARTICLES + r"$",
+    re.IGNORECASE,
+)
+_CONTEXT_REACH = 48
+
+
+def name_context(text: str, start: int, givens: frozenset[str]) -> bool:
+    """Whether a salutation, a title, initials or a known given name (folded) stands
+    right before `start`."""
+    window = text[max(0, start - _CONTEXT_REACH) : start]
+    if _CONTEXT_BEFORE.search(window):
+        return True
+    if not window[-1:].isspace():
+        return False
+    words = window.split()
+    while words and words[-1].casefold() in _PARTICLES:
+        words.pop()
+    return bool(words) and normalise(words[-1]) in givens
+
+
 def _accepted_span(
-    text: str, form: NameForm, span: tuple[int, int], given: str | None
+    text: str,
+    form: NameForm,
+    span: tuple[int, int],
+    given: str | None,
+    givens: frozenset[str] = frozenset(),
 ) -> Span | None:
     """The span to mask when this match of `form` counts (key and primary still empty),
     else None. `given`: the given name of the form's person, for a surname written first."""
@@ -215,17 +251,58 @@ def _accepted_span(
         return None
     if form.shape is Shape.SINGLE:
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
+    lone = " " not in normalise(form.phrase)
+    capital = _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME)
     if form.shape is Shape.WORD:
-        if not _capitalised(text, start, end, last_word=False):
+        if not (capital or name_context(text, start, givens)):
             return None  # "een groot bedrag": a word, not the surname
         return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
-    if not _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME):
+    if form.shape is Shape.SURNAME:
+        if lone and not (capital or name_context(text, start, givens)):
+            return None
+    elif not capital:
         return None
     if form.shape is Shape.GIVEN:
         return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
     begin = initials_start(text, start)
     after = surname_first_end(text, end, given)
     return Span(begin, end if after is None else after, TagKind.PERSON, "", Rank.KEYWORD)
+
+
+_BREAKS = frozenset(",;:()[]")
+
+
+def _letters_only(prepared: Prepared) -> tuple[str, tuple[int, ...]]:
+    """The normalised letter with only its letters and digits, and per character its
+    index in the original."""
+    chars: list[str] = []
+    origin: list[int] = []
+    for index, char in enumerate(prepared.normalised):
+        if char.isalnum():
+            chars.append(char)
+            origin.append(prepared.origin[index])
+    return "".join(chars), tuple(origin)
+
+
+def _split_spans(
+    original: str, letters: tuple[str, tuple[int, ...]], phrase: str
+) -> Iterator[tuple[int, int]]:
+    """Where `phrase` stands with spaces, hyphens, dots or line breaks anywhere inside it
+    ("Jan de Vr-\\nies", "D E V R I E S"), as a whole: no letter or digit right around
+    it. A comma, colon or semicolon inside ends a name ("Lotte, Hoekstra" is two)."""
+    flat, origin = letters
+    needle = "".join(char for char in normalise(phrase) if char.isalnum())
+    if len(needle) < MIN_FORM_LENGTH:
+        return
+    position = flat.find(needle)
+    while position != -1:
+        start, end = origin[position], origin[position + len(needle) - 1] + 1
+        whole = (start == 0 or not original[start - 1].isalnum()) and (
+            end == len(original) or not original[end].isalnum()
+        )
+        if whole and not _BREAKS.intersection(original[start:end]):
+            yield start, end
+        position = flat.find(needle, position + 1)
 
 
 def person_spans(
@@ -239,7 +316,14 @@ def person_spans(
     """
     display = {person.person_id: person.display_name for person in persons}
     givens = {person.person_id: given_name_of(person.display_name) for person in persons}
+    every_given = frozenset(
+        normalise(given)
+        for person in persons
+        for phrase in (person.display_name, *person.variants)
+        if (given := given_name_of(phrase)) is not None
+    )
     text = prepared.original
+    letters = _letters_only(prepared)
     for form in sorted(forms, key=lambda f: f.shape):
         single = len(form.person_ids) == 1
         if single:
@@ -248,8 +332,10 @@ def person_spans(
         else:
             key, primary = f"name:{normalise(form.phrase)}", ""
         given = givens[next(iter(form.person_ids))] if single else None
-        for span in find_all_phrases(prepared, form.phrase, whole_words=True):
-            accepted = _accepted_span(text, form, span, given)
+        found = set(find_all_phrases(prepared, form.phrase, whole_words=True))
+        found.update(_split_spans(text, letters, form.phrase))
+        for span in sorted(found):
+            accepted = _accepted_span(text, form, span, given, every_given)
             if accepted is not None:
                 yield replace(accepted, key=key, primary=primary)
 

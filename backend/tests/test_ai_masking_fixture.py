@@ -305,3 +305,135 @@ def test_the_categories_are_the_designs_four() -> None:
     assert {category.value for category in ALL_CATEGORIES} == {
         "names", "addresses", "contact", "numbers",
     }  # fmt: skip
+
+
+# --- One principle over every input: the guard never blocks what the masker sends -------
+# The guard is strict and fails closed; the masker masks everything the guard would flag
+# (over-masking costs little, a block costs the AI for the whole letter). Each input of
+# the reviews' probes, with the values in it that must not survive.
+
+PROBE_KNOWN = KnownEntities(
+    persons=tuple(
+        KnownPerson(uuid.UUID(int=index + 1), name, variants)
+        for index, (name, variants) in enumerate(
+            [
+                ("Jan de Vries", ()),
+                ("Anna Jansen", ("Anna Jansen-Bos",)),
+                ("Pieter Bakker", ()),
+                ("Jan de Groot", ()),
+                ("Kees Bos", ()),
+                ("Roos van Dijk", ()),
+                ("Piet de Jong", ()),
+                ("Kees de Boer", ()),
+                ("Sanne Visser", ()),
+                ("Tom van den Berg", ()),
+            ]
+        )
+    ),
+    ibans=("NL91ABNA0417164300",),
+    customer_numbers=("778899001",),
+    addresses=("Kerkstraat 12, 1234 AB Utrecht",),
+)
+PROBES: list[tuple[str, tuple[str, ...]]] = [
+    ("DE HEER J DE VRIES\nKERKSTRAAT 12", ("VRIES", "KERKSTRAAT 12")),
+    ("Dhr J de Vries", ("Vries",)),
+    ("T.a.v. dhr. J de Vries", ("Vries",)),
+    ("Geachte heer De Vries,", ("Vries",)),
+    ("Jan de Vr-\nies", ("Vr-",)),  # a name broken off at a line end
+    ("D E   V R I E S", ("V R I E S",)),
+    ("A. Jansen-Bos", ("Jansen",)),
+    ("IBAN: NL91 ABNA\n0417 1643 00", ("0417",)),
+    ("Rekeningnummer NL91ABNA\n0417164300", ("0417164300",)),
+    ("IBAN NL91 ABNA 0417 1643 01", ("0417",)),
+    ("iban nl91 abna 0417 1643 00", ("0417",)),
+    ("IBAN: NL91-ABNA-0417-1643-00", ("0417",)),
+    ("Tel: 06-12-34-56-78", ("06-12",)),
+    ("Tel: (06) 12345678", ("12345678",)),
+    ("Tel: (030) 123 45 67", ("123 45",)),
+    ("Tel: 06.12.34.56.78", ("06.12",)),
+    ("Tel: 06\u201312345678", ("12345678",)),
+    ("Tel: +31 (0)6 1234 5678", ("1234 5678",)),
+    ("Tel: 030-1234567,06-12345678", ("1234567", "12345678")),
+    ("bel 020 123 45 67 Meijer", ("123 45",)),
+    ("Tel 06\t12345678", ("12345678",)),
+    ("Tel 06\u202f12345678", ("12345678",)),
+    ("Tel 06-\n12345678", ("12345678",)),
+    ("Tel 06\n1234 5678", ("1234 5678",)),
+    ("Tel 06 -- 12345678", ()),
+    ("Tel 06 . 12 . 34 . 56 . 78", ()),
+    ("Tel 0612345678/0687654321", ("0612345678", "0687654321")),
+    ("06 12345678 3 mei 06 87654321", ("12345678", "87654321")),
+    ("Tel: 010.12.03.2026", ("010.12",)),
+    ("Bel \uff10\uff16\uff11\uff12\uff13\uff14\uff15\uff16\uff17\uff18", ()),
+    ("mail j.devries+post@mail.example.nl of jan.12-03-1980@gmail.com", ("devries", "1980")),
+    ("mail: jan.devries @ gmail.com", ("devries",)),
+    ("mail jan@ gmail.com", ("gmail",)),
+    ("mail jan @gmail.com", ("gmail",)),
+    ("mail jan(at)gmail.com", ()),
+    ("jan@gmail .com", ("jan@gmail",)),
+    ("Postcode 1234 ab Utrecht", ("1234 ab",)),
+    ("Postcode 1234  AB Utrecht", ("1234  AB",)),
+    ("Kerkstraat 12 III\n3511 AB Utrecht", ("3511 AB",)),
+    ("Kerkstraat 12-3hg\n1012 AB Amsterdam", ("1012 AB",)),
+    ("Lange Nieuwstraat 112bis\n3512 PN UTRECHT", ("112bis", "3512 PN")),
+    ("Mw. J. Jansen\nDorpsweg 4\n3512PN Utrecht", ("Jansen", "3512PN")),
+    ("Kerkstraat 12\n3511 ab", ("3511 ab",)),
+    ("Wij leveren aan de Kerkstraat 12 in Utrecht.", ("Kerkstraat 12",)),
+    ("Klantnummer 778 899 001", ("899",)),
+    ("Klantnr 778-899-001 en 7788 99001", ("899", "99001")),
+    ("Kenteken: 12-ABC-3, ook 1-ABC-23 en AB-123-C", ("12-ABC-3", "AB-123-C")),
+    ("KvK 12345678 btw NL123456789B01", ("12345678", "123456789")),
+    ("Betaal EUR 1.250,- voor 1 jan 2027 met kenmerk 1234 5678 9012 3456", ("9012",)),
+    ("J. Bakker", ("Bakker",)),
+    ("J Bakker", ("Bakker",)),
+    ("P BAKKER", ("BAKKER",)),
+    ("BAKKER, P.", ("BAKKER",)),
+    ("Bakker, Pieter", ("Bakker", "Pieter")),
+    ("Pieter\nBakker", ("Pieter", "Bakker")),
+    ("Beste Pieter,", ("Pieter",)),
+    ("Hallo  Pieter", ("Pieter",)),
+    ("De Vries\nKerkstraat 1", ("Vries",)),
+    ("dhr. J.P. de Vries", ("Vries",)),
+    ("Pieters fiets", ()),
+    ("JANSEN-\nBOS, A.", ()),
+    ("Een jong gezin met een boer als buurman, de visser en de berg op.", ()),
+    ("Er staat een groot bedrag open bij het waterschap voor de dijk.", ()),
+    ("Wandeling door het bos. Het waterschap onderhoudt de dijk.", ()),
+    ("Geachte heer bakker, t.a.v. j. de groot", ("bakker", "groot")),
+    ("Ordercode WEBSHOP123456789 is verzonden.", ("123456789",)),
+    ("Dosering 2500 mg per dag, perceel van 1000 ha.", ()),
+    ("Neem 1000 mg Paracetamol. In 2026 ma-vr open. Sinds 2024 je abonnement.", ()),
+    ("Tot 2026 bv, 1200 vs 1300, 3511 Ab Utrecht", ("3511 Ab",)),
+    ("Sinds 2020 NL-breed geregeld.", ()),
+    ("Artikel EAN 8712345678906, prijs € 12,50.", ("8712345678906",)),
+    ("Zaaknummer Z/26/123456 en registratie 2026-000123456", ("123456",)),
+    ("Periode 01-01-2026 t/m 31-12-2026 1.234.567 kWh", ()),
+    ("Bedrag: 1 250,00 EUR en 1.250.000 euro", ()),
+    ("1.\n2.\n3.\n4.\n5.\n6.\n7.\n8.\n9.\n10.", ()),
+    ("Geboren op 3 mei 2020. Betaal voor 1 juni 2026.", ("3 mei 2020",)),
+    ("Bel Jan 0612345678, betaal voor 1 Jan 2027.", ("0612345678",)),
+]
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT], ids=["masked", "strict"])
+def test_the_guard_never_blocks_what_the_masker_sends(policy: MaskPolicy) -> None:
+    inputs = [(letter.text, letter.known, ()) for letter in LETTERS] + [
+        (text, PROBE_KNOWN, planted) for text, planted in PROBES
+    ]
+    blocked, left = [], []
+    for text, known, planted in inputs:
+        result = mask_text(text, known, policy)
+        if guard_scan(result.text, known, policy).total:
+            blocked.append(text)
+        left += [(text, value) for value in planted if value in result.text]
+
+    assert blocked == []
+    assert left == []
+
+
+@pytest.mark.parametrize(("text", "planted"), PROBES, ids=range(len(PROBES)))
+def test_every_planted_probe_value_is_masked(text: str, planted: tuple[str, ...]) -> None:
+    for policy in (MASKED, STRICT):
+        masked_text = mask_text(text, PROBE_KNOWN, policy).text
+
+        assert [value for value in planted if value in masked_text] == []

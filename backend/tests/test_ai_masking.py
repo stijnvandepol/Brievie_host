@@ -132,10 +132,32 @@ def test_every_word_the_guard_would_stop_is_masked() -> None:
     result = mask_text(text, known, MASKED)
 
     assert result.text == (
-        "De [PERSOON_1] bakt, in de vries ligt ijs, [PERSOON_2]; [PERSOON_2] komt op 1 Jan 2027."
+        "De [PERSOON_1] bakt, in [PERSOON_2] ligt ijs, [PERSOON_2]; [PERSOON_2] komt op 1 Jan 2027."
     )
     assert guard_scan(result.text, known, MASKED).total == 0
-    assert guard_scan(text, known, MASKED).names == 3
+    assert guard_scan(text, known, MASKED).names == 4
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Geachte heer bakker,", "Geachte heer [PERSOON_1],"),  # a title before it
+        ("t.a.v. j. bakker", "t.a.v. j. [PERSOON_1]"),  # initials before it
+        ("dhr. de vries belt", "dhr. [PERSOON_2] belt"),  # more than one word: any case
+        ("jan bakker", "jan [PERSOON_1]"),  # a known given name before it
+        ("de bakker bakt", "de bakker bakt"),  # no name context: a word
+    ],
+)
+def test_a_lone_surname_word_in_lower_case_counts_after_name_context(
+    text: str, expected: str
+) -> None:
+    known = KnownEntities(persons=(KEES, JAN))
+    result = mask_text(text, known, MASKED)
+
+    assert result.text.replace("[PERSOON_2]", "[PERSOON_1]") == expected.replace(
+        "[PERSOON_2]", "[PERSOON_1]"
+    )
+    assert guard_scan(result.text, known, MASKED).total == 0
 
 
 def test_a_one_word_name_counts_in_any_case() -> None:

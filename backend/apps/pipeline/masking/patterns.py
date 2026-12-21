@@ -88,16 +88,29 @@ def iban_spans(text: str) -> Iterator[Span]:
 
 # --- E-mail -------------------------------------------------------------------------------
 
-_LOCAL_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789._%+-")
-_DOMAIN_CHARS = frozenset("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789.-")
+_LOCAL_MARKS = frozenset("._%+-")
+_DOMAIN_MARKS = frozenset("._-")
 _LOCAL_MAX, _DOMAIN_MAX = 64, 253
+
+
+def _word(char: str) -> bool:
+    return char.isalnum() or char == "_"
+
+
+def _local(char: str) -> bool:
+    return _word(char) or char in _LOCAL_MARKS
+
+
+def _domain(char: str) -> bool:
+    return _word(char) or char in _DOMAIN_MARKS
 
 
 def email_spans(text: str) -> Iterator[Span]:
     """Every e-mail address: from each `@`, the local part to the left (at most 64
     characters) and the domain to the right (at most 253, with a dot and a top-level
     domain of letters). One space on either side of the `@` is read through ("jan @
-    gmail.com", an OCR habit)."""
+    gmail.com", an OCR habit). Without a dotted domain ("jan@gmail .com", "x@y") the word
+    on each side is masked all the same: the guard stops every `@` between two words."""
     at = text.find("@")
     while at != -1:
         left = at - 1 if at > 1 and text[at - 1] in " \u00a0" else at
@@ -105,10 +118,10 @@ def email_spans(text: str) -> Iterator[Span]:
             at + 2 if text[at + 1 : at + 2] in (" ", "\u00a0") and at + 2 < len(text) else at + 1
         )
         start = left
-        while start > 0 and left - start < _LOCAL_MAX and text[start - 1] in _LOCAL_CHARS:
+        while start > 0 and left - start < _LOCAL_MAX and _local(text[start - 1]):
             start -= 1
         end = right
-        while end < len(text) and end - right < _DOMAIN_MAX and text[end] in _DOMAIN_CHARS:
+        while end < len(text) and end - right < _DOMAIN_MAX and _domain(text[end]):
             end += 1
         while start < left and text[start] in "._%+-":
             start += 1
@@ -116,7 +129,15 @@ def email_spans(text: str) -> Iterator[Span]:
             end -= 1
         domain = text[right:end]
         top = domain.rsplit(".", 1)[-1] if "." in domain else ""
-        if start < left and 2 <= len(top) <= 24 and top.isalpha() and ".." not in domain:
+        spaced = left != at or right != at + 1
+        dotted = 2 <= len(top) <= 24 and top.isalpha()
+        if (
+            start < left
+            and end > right
+            and _word(text[left - 1])
+            and _word(text[right])
+            and (dotted or not spaced)
+        ):
             address = text[start:end]
             yield Span(start, end, TagKind.EMAIL, f"email:{address.casefold()}", Rank.PATTERN)
         at = text.find("@", at + 1)
@@ -213,7 +234,11 @@ def postcode_spans(text: str) -> Iterator[Span]:
 
 
 def _line_start(text: str, position: int) -> int:
-    return max(text.rfind("\n", 0, position), text.rfind("\f", 0, position)) + 1
+    """Where the line of `position` starts, read back at most twice a street's length (a
+    long line is no address block; bounded, so many postcodes on one line stay linear)."""
+    reach = max(0, position - STREET_MAX * 2)
+    found = max(text.rfind("\n", reach, position), text.rfind("\f", reach, position))
+    return found + 1 if found != -1 else reach
 
 
 def _street_span(text: str, start: int, end: int) -> tuple[int, int] | None:
@@ -243,7 +268,7 @@ def street_spans(text: str, postcodes: list[Span]) -> Iterator[Span]:
     for postcode in postcodes:
         line_start = _line_start(text, postcode.start)
         found = _street_span(text, line_start, postcode.start)
-        if found is None and line_start > 0:
+        if found is None and line_start > 0 and text[line_start - 1] in "\n\f":
             above = _line_start(text, line_start - 1)
             if line_start - 1 - above <= STREET_MAX * 2:
                 found = _street_span(text, above, line_start - 1)

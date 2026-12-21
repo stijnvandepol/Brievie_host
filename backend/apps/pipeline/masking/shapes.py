@@ -13,9 +13,17 @@ _NEVER_LETTERS = frozenset({"SA", "SD", "SS"})
 _YEAR_WORDS = frozenset({"AN", "AT", "BY", "DE", "EN", "HE", "IN", "IS", "IT", "NO", "OF",
                          "ON", "OP", "OR", "TE", "TO", "UW", "WE"})  # fmt: skip
 _POSTCODE_WORD = re.compile(r"postcode[ \u00a0:]{0,3}$", re.IGNORECASE)
-_CAPITAL_AFTER = re.compile(r"[ \u00a0]{1,3}[A-Z\u00c0-\u00de]")
-# Units that follow a number in lower case: no postcode, also before a capital.
-_UNITS = frozenset({"mg", "ml", "cl", "dl", "kg", "km", "cm", "mm", "ha", "kw", "gb", "mb"})
+# Two letters after four digits that, not in capitals, are a unit or a word ("1000 mg",
+# "2024 je"). The guard keeps the same list in its own module.
+NOT_POSTCODE = frozenset({
+    "km", "kg", "cm", "mm", "ml", "cl", "dl", "mg", "ha", "kw", "mb", "gb", "kb", "pk",
+    "en", "in", "op", "of", "te", "om", "nu", "al", "er", "is", "de", "na", "uw", "ca",
+    "st", "eu", "af", "an", "at", "by", "he", "it", "no", "on", "or", "to", "we", "ja",
+    "ik", "zo", "je", "ze", "me", "ma", "di", "wo", "do", "vr", "za", "bv", "vs", "pp",
+    "nl", "ct", "nv", "ex", "ad", "ok", "ga", "ge", "as", "ei", "la", "mn", "oh", "os",
+    "pa", "re", "ta", "ti", "zn", "am", "be", "go", "if", "my", "so", "up", "us",
+    "sa", "sd", "ss",
+})  # fmt: skip
 
 # A street line: a name (letters, spaces, dots, apostrophes, hyphens) and a house number
 # with an optional addition ("12", "12a", "12 A", "12 III", "112bis", "9-11", "14/2",
@@ -29,33 +37,16 @@ STREET_MAX = 64
 
 def postcode_counts(text: str, match: re.Match[str]) -> bool:
     """Whether a `POSTCODE` match is a postcode. Capitals: unless the pair is never used
-    or the digits are a year before a capitalised word ("2026 EN"). Lower case ("3511
-    ab"): only with "postcode" or a street line before it (on its line or the line
-    above), or a capitalised word (the town) after it, so "1500 km" and "2026 af" stay."""
+    or the digits are a year before a capitalised word ("2026 EN"). Otherwise ("3511 ab",
+    "3511 Ab"): unless the pair is a unit or a short word (`NOT_POSTCODE`), except right
+    after "postcode". The guard flags the same set: what it would stop is masked."""
     digits, letters = match.group(1), match.group(2)
     if letters.upper() in _NEVER_LETTERS:
         return False
     if letters.isupper():
         return not (1900 <= int(digits) <= 2099 and letters in _YEAR_WORDS)
     before = text[max(0, match.start() - 12) : match.start()]
-    if _POSTCODE_WORD.search(before):
-        return True
-    if letters not in _UNITS and _CAPITAL_AFTER.match(text, match.end()):
-        return True
-    return _after_street_line(text, match.start())
-
-
-def _after_street_line(text: str, position: int) -> bool:
-    """Whether a street line stands right before `position`: on its line (after the
-    last comma) or, when the line starts there, as the whole line above."""
-    line_start = text.rfind("\n", 0, position) + 1
-    head = text[max(line_start, position - STREET_MAX * 2) : position]
-    if head.strip(" \t\u00a0,"):
-        return is_street_line(head.rstrip(" \t\u00a0,").rsplit(",", 1)[-1])
-    if line_start == 0:
-        return False
-    above = text[max(0, line_start - 1 - STREET_MAX * 2) : line_start - 1]
-    return is_street_line(above.rsplit("\n", 1)[-1])
+    return bool(_POSTCODE_WORD.search(before)) or letters.casefold() not in NOT_POSTCODE
 
 
 def is_street_line(line: str) -> bool:

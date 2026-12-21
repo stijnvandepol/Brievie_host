@@ -132,7 +132,7 @@ def test_the_guard_reads_the_outgoing_text_with_its_own_looser_rules(
         "Een perceel van 1000 ha, in 2026 ma-vr open, 1000 mg Paracetamol.",
         "1.\n2.\n3.\n4.\n5.\n6.\n7.\n8.\n9.\n10.",  # a list is no number
         "Klant 12345\n67890 regels",  # a line break joins only a phone number
-        "de bakker bakt in de vries, een groot bedrag.",  # name words in lower case
+        "de bakker bakt, een groot bedrag.",  # a lone name word in lower case
         "mail @ 5 euro",
     ],
 )
@@ -145,6 +145,10 @@ def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
     [
         "De Bakker bakt.",  # a surname word counts with a capital
         "IN DE VRIES",
+        "in de vries",  # the surname of more than one word in any case
+        "dhr. bakker",  # a lone word after a title, initials or a given name
+        "t.a.v. j. bakker",
+        "petra bakker",
         "jan de vries",  # a whole name in any case
         "Op 12-03-2026 Petra",  # a date never hides a known name
         "Jan, bel ons.",
@@ -161,13 +165,13 @@ def test_the_guard_reads_a_phone_number_that_is_no_date() -> None:
     assert guard_scan("Bel 31-12-2026 14:30", KNOWN, MASKED).total == 0
 
 
-def test_the_guard_stops_what_the_masker_missed() -> None:
-    # The masker does not join a name broken off at the end of a line; the guard does.
+def test_a_name_broken_off_at_a_line_end_is_read_by_both() -> None:
     text = "Aan Jan de Vr-\nies, Lindelaan 4a"
     result = mask_text(text, KNOWN, MASKED)
 
-    assert "Vr-\nies" in result.text
-    assert guard_scan(result.text, KNOWN, MASKED).names == 1
+    assert guard_scan(text, KNOWN, MASKED).names == 1
+    assert "Vr-\nies" not in result.text
+    assert guard_scan(result.text, KNOWN, MASKED).total == 0
 
 
 def test_a_known_sender_counts_only_under_strict() -> None:
@@ -249,3 +253,11 @@ def test_everything_that_leaves_passes_the_guard(policy: MaskPolicy) -> None:
     assert guard_scan(outgoing, KNOWN, policy).total == 0
     assert "Vries" not in outgoing
     assert "06-12345678" not in outgoing
+
+
+def test_the_masker_and_the_guard_skip_the_same_postcode_words() -> None:
+    # Two lists on purpose (no shared decision); the masker must mask every pair the guard
+    # would flag, so they may not drift apart.
+    from apps.pipeline.masking import guard, shapes
+
+    assert guard._NOT_POSTCODE == shapes.NOT_POSTCODE
