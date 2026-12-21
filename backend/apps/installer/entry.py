@@ -2369,6 +2369,9 @@ def _start(argv: Sequence[str], environ: Mapping[str, str], steps: Steps) -> int
         steps.say(EXTERNAL_DATABASE_REFUSAL, environ)
         state = f"refused:{EXTERNAL_DATABASE_REFUSAL}"
     else:
+        if command is None:
+            for line in setting_values.risky(environ):
+                print(line, file=sys.stderr, flush=True)
         if command is None or command.database != oneoff.DATABASE_NONE:
             progress.has_data = steps.brievie_data()
         try:

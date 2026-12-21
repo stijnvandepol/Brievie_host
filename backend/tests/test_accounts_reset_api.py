@@ -16,7 +16,7 @@ from django.db import connection
 from django.http import HttpResponse
 from django.test import Client, RequestFactory
 from django.test.utils import CaptureQueriesContext
-from django.utils import timezone
+from django.utils import timezone, translation
 from pytest_django import Settings
 
 from apps.accounts.models import AccountNotice, PasswordReset, User, UserSession
@@ -441,6 +441,23 @@ def test_reset_password_command_refuses_different_or_weak_passwords(
     assert fresh(admin).check_password(TEST_PASSWORD)
     with pytest.raises(CommandError):
         call_command("reset_password", "--email", "niemand@example.nl", stdout=io.StringIO())
+
+
+def test_reset_password_command_refuses_a_guessable_password_in_dutch(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    # Review of PR #179: the server's own path goes through the same rules.
+    admin = UserFactory.create(is_server_admin=True)
+    guess = "W@chtw00rd" + "2026"
+    answers = iter([guess, guess])
+    monkeypatch.setattr(
+        "apps.accounts.management.commands.reset_password.getpass",
+        lambda prompt="": next(answers),
+    )
+    with translation.override("nl"), pytest.raises(CommandError) as raised:
+        call_command("reset_password", "--email", admin.email, stdout=io.StringIO())
+    assert "Dit wachtwoord is te makkelijk te raden. Kies een ander." in str(raised.value)
+    assert fresh(admin).check_password(TEST_PASSWORD)
 
 
 def test_reset_password_command_without_input_says_so_and_changes_nothing(

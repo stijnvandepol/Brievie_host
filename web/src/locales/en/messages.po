@@ -867,8 +867,8 @@ msgid "Alleen een beheerder kan regels wijzigen."
 msgstr "Only an admin can change rules."
 
 #: src/routes/backup.tsx
-msgid "Alleen een instelling zoals BRIEVIE_BACKUP_DIR toevoegen is niet genoeg: zonder die regel bij volumes komt er geen back-up. De map moet op een andere schijf staan dan de gegevens. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map."
-msgstr "Adding only a setting such as BRIEVIE_BACKUP_DIR is not enough: without that line under volumes there is no backup. The folder must be on another disk than the data. Want a remote backup? Then set BRIEVIE_BACKUP_REPOSITORY instead of the folder."
+msgid "Alleen een instelling zoals BRIEVIE_BACKUP_DIR toevoegen is niet genoeg: zonder die regel bij volumes komt er geen back-up. De map moet op een andere schijf staan dan de gegevens. Een lege map maakt Brievie zelf van gebruiker 10001; staat er al iets in, dan moet de map van gebruiker 10001 zijn. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map."
+msgstr "Adding only a setting such as BRIEVIE_BACKUP_DIR is not enough: without that line under volumes there is no backup. The folder must be on another disk than the data. Brievie gives an empty folder to user 10001 itself; if it already holds something, the folder must belong to user 10001. Want a remote backup? Then set BRIEVIE_BACKUP_REPOSITORY instead of the folder."
 
 #: src/routes/setup-summary.tsx
 msgid "Alleen ik"

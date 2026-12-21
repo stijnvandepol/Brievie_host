@@ -12,16 +12,19 @@ Oplossingen na een browsertest van 0.9.8.
 ### Toegevoegd
 
 - **`BRIEVIE_TRUST_DOCKER_GATEWAY` staat in het compose-bestand, uit.** Op Docker Desktop (Mac,
-  Windows) ziet Brievie elke bezoeker als iemand van buiten. Zet hem daar op `"true"`; nooit met
-  een publieke naam of een open poort. De pagina "Niet bereikbaar" herkent dit geval nu en noemt
-  de instelling, en het log waarschuwt elk uur.
+  Windows) en rootless Docker ziet Brievie elke bezoeker als iemand van buiten. Zet hem daar op
+  `"true"`; nooit met een publieke naam of een open poort. De pagina "Alleen de app" herkent dit
+  geval nu en noemt de instelling. Op een Linux-server of NAS zegt ze eerst: open Brievie vanaf
+  een ander apparaat. Het log waarschuwt hooguit eens per uur (per werkproces). Staat de
+  schakelaar aan samen met een publieke naam, dan zegt elke start dat in het log.
 - **Brief toevoegen in de Inbox.** Je kunt een PDF of foto nu ook in de Inbox toevoegen, niet
   alleen in het Archief.
 
 ### Gewijzigd
 
 - **Makkelijk te raden wachtwoorden worden geweigerd**, ook woorden als `wachtwoord` of `welkom`
-  met alleen cijfers of tekens erachter. Een nieuw wachtwoord moet minstens 12 tekens hebben; het
+  met alleen cijfers of tekens erachter, met cijfers voor letters (`W@chtw00rd`) of twee keer
+  achter elkaar. Een nieuw wachtwoord moet minstens 12 tekens hebben; het
   formulier zegt dat al voor het versturen.
 - **De herinnering om tweestapsverificatie aan te zetten verdwijnt zodra die aan staat**, en staat
   maar één keer op de pagina. In het Engels staat de datum in het Engels.
@@ -39,10 +42,14 @@ Oplossingen na een browsertest van 0.9.8.
 
 ### Opgelost
 
-- **Een aanbod om automatisch te betalen** ("u kunt ook een machtiging afgeven") telt niet meer
-  als automatische incasso. Alleen een zin die zegt dat het bedrag wordt afgeschreven, telt.
+- **Een aanbod om automatisch te betalen** telt niet meer als automatische incasso: een zin met
+  "kunt", "wilt", "machtiging", "gemakkelijk" en dergelijke, een vraag ("Betaalt u al via
+  automatische incasso?") of een kopje ("Automatische incasso: ..."). Staat zo'n zin ergens in de
+  brief, dan blijft het betaalblok staan, ook als een andere zin zegt dat het bedrag wordt
+  afgeschreven. Bij twijfel blijft het betaalblok. Een punt in een bedrag (€ 1.250,00) breekt de
+  zin niet meer.
 - **Geen regel "betaalgegevens aangepast"** in de geschiedenis als er niets veranderde.
-- De pagina "Niet bereikbaar" werkt met de strenge CSP (geen inline stijl meer).
+- De pagina "Alleen de app" werkt met de strenge CSP (geen inline stijl meer).
 - Datum brief staat op de briefpagina ook als voorstel, en "Gevonden in de tekst" toont datums
   als "15 dec 2026".
 - Het periodefilter bij Zoeken past op een scherm van 1366 pixels; de tabel op Mensen scrolt op

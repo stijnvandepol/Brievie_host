@@ -11,8 +11,6 @@ English and checks the whole password, so "wachtwoord12" passed (browser test of
 B2).
 """
 
-import string
-
 from django.contrib.auth import password_validation
 from django.core.exceptions import ValidationError
 from django.utils.translation import gettext as _
@@ -103,30 +101,58 @@ DUTCH_COMMON = frozenset(
         "abcdefgh",
     }
 )
-# What people put around a word: digits, signs and spaces ("Wachtwoord2026!").
-_AROUND = string.digits + string.punctuation + " "
+# Letters people write as digits or signs ("W@chtw00rd"): two readings of 1 (i and l).
+_LEET_I = str.maketrans({"0": "o", "@": "a", "4": "a", "3": "e", "1": "i", "!": "i", "5": "s",
+                         "$": "s", "7": "t"})  # fmt: skip
+_LEET_L = str.maketrans({"0": "o", "@": "a", "4": "a", "3": "e", "1": "l", "!": "i", "5": "s",
+                         "$": "s", "7": "t"})  # fmt: skip
 
 
-def _repeats(text: str) -> bool:
-    """Whether `text` is one to four characters over and over ("aaaa", "abcabc")."""
-    return any(
-        len(text) > size and len(text) % size == 0 and text == text[:size] * (len(text) // size)
-        for size in range(1, 5)
-    )
+def _core(text: str) -> str:
+    """`text` without what people put around a word: anything but letters at both ends
+    (digits, signs, spaces, also "€" and other non-ASCII signs: "Wachtwoord2026!",
+    "wachtwoord€€")."""
+    start, end = 0, len(text)
+    while start < end and not text[start].isalpha():
+        start += 1
+    while end > start and not text[end - 1].isalpha():
+        end -= 1
+    return text[start:end]
+
+
+def _unit(text: str) -> str:
+    """The shortest part that `text` repeats ("abc" for "abcabc", "wachtwoord" for
+    "wachtwoordwachtwoord"); `text` itself when it repeats nothing. Linear (`str.find`)."""
+    period = (text + text).find(text, 1)
+    return text[:period] if 0 < period < len(text) else text
 
 
 class GuessablePasswordValidator:
     """A common word with only digits or signs around it ("wachtwoord12", "Welkom2026!"),
-    in Django's list or `DUTCH_COMMON`, or a few characters repeated. Only the ends are
-    stripped: a sentence that holds such a word ("paard wachtwoord nietje") is fine."""
+    in Django's list or `DUTCH_COMMON`, also written with digits for letters ("W@chtw00rd")
+    or said twice ("wachtwoordwachtwoord"), a few characters repeated, or no letters between
+    the signs at all ("1234!@#$5678"). Only the ends are stripped: a sentence that holds such
+    a word ("paard wachtwoord nietje") is fine."""
 
     def __init__(self) -> None:
         self._common = password_validation.CommonPasswordValidator().passwords
 
+    def _known(self, word: str) -> bool:
+        return word in DUTCH_COMMON or word in self._common
+
     def validate(self, password: str, user: object = None) -> None:
         lowered = password.lower().strip()
-        core = lowered.strip(_AROUND)
-        if core in DUTCH_COMMON or core in self._common or _repeats(lowered) or _repeats(core):
+        core = _core(lowered)
+        if not lowered.isdigit() and not core:
+            # Only digits and signs (only digits is NumericPasswordValidator's).
+            raise ValidationError(self.get_error_message(), code="password_too_guessable")
+        readings = {core, _core(core.translate(_LEET_I)), _core(core.translate(_LEET_L))}
+        for reading in readings:
+            unit = _unit(reading)
+            if self._known(reading) or self._known(unit) or (unit != reading and len(unit) <= 4):
+                raise ValidationError(self.get_error_message(), code="password_too_guessable")
+        unit = _unit(lowered)
+        if unit != lowered and len(unit) <= 4:
             raise ValidationError(self.get_error_message(), code="password_too_guessable")
 
     def get_error_message(self) -> str:

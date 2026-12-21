@@ -6742,13 +6742,30 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   that is neither global nor loopback gets a softer hint. The page's style is a file
   (`/_brievie/closed.css`, served by the gate) because Caddy's CSP has `style-src 'self'`.
   The cause on the tester's Docker Desktop is not proven; CI checks the page on Linux.
+- **Docker Desktop advice only on a Docker Desktop kernel** (review of PR #179): the page and
+  the log name Docker Desktop only when `uname -r` is that of its VM (`linuxkit`, WSL 2,
+  OrbStack); elsewhere the gateway means the userland proxy (a visit from the machine itself,
+  IPv6) or rootless Docker, and the advice is another device over IPv4 first. A fail-closed
+  gateway list says the networks could not be read; a Tailscale address is told about
+  `BRIEVIE_VPN_HOSTNAME`; neither of those two logs the gateway warning.
+- **Trusted gateway with a public name is said, not refused** (review of PR #179): every
+  start logs one English line. A refusal would stop Docker Desktop behind a tunnel (no
+  forwarded port, safe) and CI's one-stack, which runs that combination on purpose.
 - **Guessable passwords are refused without a new dependency**:
   `apps.accounts.passwords.GuessablePasswordValidator` strips digits, punctuation and spaces from
   both ends and checks the core against a short Dutch list and Django's own common-password list,
   and refuses short repeats. Rejected: zxcvbn (a dependency and a large word list for one check).
-- **A letter "collected by direct debit" needs a statement**: a sentence that offers or
-  conditions it (`kunt`, `wilt`, `machtiging afgeven`, `indien`, `niet` ...) does not count. The
-  check stays linear: split on sentence ends, then two word-bounded regexes per sentence.
+- **A letter "collected by direct debit" needs a statement and no offer anywhere**: a clause
+  must state it (`_DIRECT_DEBIT`) without an offer word, and no sentence of the letter may offer,
+  condition, deny or ask about it: a question about it, a heading ending in `:`, or a clause with
+  a word about direct debit (`incasso`, `machtig...`, `afgeschreven` ...) and an offer word
+  (`kunt`, `wilt`, `machtiging`, `afgeven`, `al`, `gemakkelijk`, `betaal`, `indien`, `wanneer`,
+  `niet`, `geen` ...). In doubt the payment block stays: a missing one can cost a reminder, a
+  superfluous one only a look (so "U betaalt via automatische incasso; wanneer ..." keeps it).
+  A sentence ends at `?`, `!`, an empty line, or a full stop before a space or the end (not the
+  dot in "€ 1.250,00"); a clause at `;`, `:` or a comma not before a digit. Linear: one split
+  each, then three bounded regexes per clause. Rejected: showing the block with a "check this"
+  line (a new field and card state for a rare case).
 - **A task made at review writes no "payment details changed" line**: the details are the
   task's first ones, not a change (reverses a minor of the PR #133 review).
 - **HTTP/3 is off** (`protocols h1 h2`): no compose file publishes a UDP port and Alt-Svc named

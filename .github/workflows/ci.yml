@@ -827,6 +827,9 @@ jobs:
           BRIEVIE_TRUST_DOCKER_GATEWAY=true .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           .github/scripts/routes-check.sh gateway home
+          # Trusted together with a public name: the start says so in the log (review of PR #179).
+          $COMPOSE logs --no-color > "$RUNNER_TEMP/trust.log" 2>&1
+          grep -qF 'BRIEVIE_TRUST_DOCKER_GATEWAY is true while BRIEVIE_PUBLIC_HOSTNAME is set' "$RUNNER_TEMP/trust.log"
       # Constraint 8 (review M1): the readiness probe asks as a role root is mapped to.
       - name: No peer authentication failure for root in the whole log
         run: |

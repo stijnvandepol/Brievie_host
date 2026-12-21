@@ -151,3 +151,28 @@ def test_a_short_setup_token_is_told_to_leave_the_value_empty() -> None:
 def test_a_server_name_loses_the_spaces_around_it() -> None:
     assert setting_values.server_name(" post.example.nl ") == "post.example.nl"
     assert setting_values.server_name("   ") == ""
+
+
+@pytest.mark.parametrize(
+    ("trust", "public", "said"),
+    [
+        ("true", "brievie.example.nl", True),
+        ("yes", " brievie.example.nl ", True),
+        ("false", "brievie.example.nl", False),
+        ("true", "", False),
+        ("true", "   ", False),
+        ("", "brievie.example.nl", False),
+    ],
+)
+def test_the_gateway_trusted_with_a_public_name_is_said_never_refused(
+    trust: str, public: str, said: bool
+) -> None:
+    # Review of PR #179, B3: the start says it in the log; it does not refuse (a tunnel
+    # forwards no port, and CI's one-stack runs this on purpose).
+    environ = {"BRIEVIE_TRUST_DOCKER_GATEWAY": trust, "BRIEVIE_PUBLIC_HOSTNAME": public}
+    assert setting_values.wrong(environ) == []
+    lines = setting_values.risky(environ)
+    assert bool(lines) is said
+    for line in lines:
+        assert "BRIEVIE_TRUST_DOCKER_GATEWAY" in line
+        assert "brievie.example.nl" not in line

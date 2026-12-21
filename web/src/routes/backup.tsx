@@ -38,7 +38,7 @@ function NotSetUp({ contradicting }: { contradicting: boolean }) {
       <pre className="code-block">
         {"    volumes:\n      - /volumeUSB1/usbshare/brievie:/backup"}
       </pre>
-      <p className="muted">{t`Alleen een instelling zoals BRIEVIE_BACKUP_DIR toevoegen is niet genoeg: zonder die regel bij volumes komt er geen back-up. De map moet op een andere schijf staan dan de gegevens. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map.`}</p>
+      <p className="muted">{t`Alleen een instelling zoals BRIEVIE_BACKUP_DIR toevoegen is niet genoeg: zonder die regel bij volumes komt er geen back-up. De map moet op een andere schijf staan dan de gegevens. Een lege map maakt Brievie zelf van gebruiker 10001; staat er al iets in, dan moet de map van gebruiker 10001 zijn. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map.`}</p>
     </section>
   );
 }

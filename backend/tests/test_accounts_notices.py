@@ -342,3 +342,28 @@ def test_no_two_step_sign_in_notice_takes_a_code_or_a_secret() -> None:
         assert not NOTICE_VALUE_KEYS[code] & {"code", "secret", "recovery_code", "codes"}
         assert "%(code)s" not in str(MESSAGES[code])
         assert "%(secret)s" not in str(MESSAGES[code])
+
+
+def test_settling_the_reminder_touches_only_this_users_open_reminders() -> None:
+    # Review of PR #179: another account's reminder, an older seen one and another code stay.
+    from apps.accounts.notices import settle_factor_reminder
+
+    anne = UserFactory.create()
+    bram = UserFactory.create()
+    earlier = datetime(2026, 5, 1, tzinfo=AMSTERDAM)
+    now = datetime(2026, 5, 3, tzinfo=AMSTERDAM)
+    open_reminder = notice_on(anne, "second_factor_required", earlier, until="2026-05-20")
+    seen_reminder = notice_on(anne, "second_factor_required", earlier, until="2026-05-20")
+    seen_reminder.seen_at = earlier
+    seen_reminder.save(update_fields=["seen_at"])
+    other_code = notice_on(anne, "sessions_ended", earlier)
+    bram_reminder = notice_on(bram, "second_factor_required", earlier, until="2026-05-20")
+
+    settle_factor_reminder(anne, now=now)
+
+    for notice in (open_reminder, seen_reminder, other_code, bram_reminder):
+        notice.refresh_from_db()
+    assert open_reminder.seen_at == now
+    assert seen_reminder.seen_at == earlier
+    assert other_code.seen_at is None
+    assert bram_reminder.seen_at is None

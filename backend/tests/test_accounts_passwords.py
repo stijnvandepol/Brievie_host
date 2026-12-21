@@ -42,6 +42,11 @@ def user() -> User:
         ("qwertyuiop12", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
         ("aaaaaaaaaaaa", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
         ("abcabcabcabc", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        # Review of PR #179: said twice, digits for letters, a sign outside ASCII, no letters.
+        ("wachtwoordwachtwoord", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("W@chtw00rd2026", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("wachtwoord€€", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("1234!@#$5678", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
     ],
 )
 def test_each_rule_answers_one_dutch_sentence(password: str, expected: str) -> None:

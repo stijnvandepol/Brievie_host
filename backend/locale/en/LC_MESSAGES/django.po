@@ -26,6 +26,26 @@ msgid "Zet dan in het compose-bestand, bij environment, BRIEVIE_TRUST_DOCKER_GAT
 msgstr "Then add BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" under environment in the compose file and restart Brievie. Do this only with Docker Desktop, only if no port on this computer is forwarded from the internet, and never together with a public name (BRIEVIE_PUBLIC_HOSTNAME)."
 
 #: apps/access/middleware.py
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Dat gebeurt als je Brievie op deze computer zelf opent, via IPv6, of bij rootless Docker."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. That happens when you open Brievie on this computer itself, over IPv6, or with rootless Docker."
+
+#: apps/access/middleware.py
+msgid "Open Brievie vanaf een ander apparaat in je netwerk, met het IPv4-adres of de naam van de server. Helpt dat niet en is geen enkele poort van deze computer vanaf internet doorgestuurd? Zet dan BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in het compose-bestand, nooit samen met een publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+msgstr "Open Brievie from another device on your network, with the IPv4 address or the name of the server. Does that not help, and is no port of this computer forwarded from the internet? Then set BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in the compose file, never together with a public name (BRIEVIE_PUBLIC_HOSTNAME)."
+
+#: apps/access/middleware.py
+msgid "Brievie kon de netwerkgegevens van de container niet lezen, of Docker verbergt het adres van je apparaat. Daarom telt elk apparaat als van buiten. Kijk in het log van de Brievie-container."
+msgstr "Brievie could not read the network details of the container, or Docker hides the address of your device. So every device counts as outside. Look in the log of the Brievie container."
+
+#: apps/access/middleware.py
+msgid "Is geen enkele poort van deze computer vanaf internet doorgestuurd? Dan kun je BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in het compose-bestand zetten, nooit samen met een publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+msgstr "Is no port of this computer forwarded from the internet? Then you can set BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in the compose file, never together with a public name (BRIEVIE_PUBLIC_HOSTNAME)."
+
+#: apps/access/middleware.py
+msgid "Gebruik je Tailscale of een andere VPN? Open Brievie dan met de naam van de server in je VPN, en zet die naam bij BRIEVIE_VPN_HOSTNAME in het compose-bestand."
+msgstr "Do you use Tailscale or another VPN? Then open Brievie with the name of the server in your VPN, and set that name as BRIEVIE_VPN_HOSTNAME in the compose file."
+
+#: apps/access/middleware.py
 msgid "Ben je thuis en gebruik je Docker Desktop op een Mac of Windows-computer? Dan ziet Brievie elk apparaat als van buiten. Zet dan BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in het compose-bestand. Doe dat nooit als een poort van deze computer vanaf internet is doorgestuurd."
 msgstr "Are you at home and using Docker Desktop on a Mac or Windows computer? Then Brievie sees every device as coming from outside. Add BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" to the compose file. Never do that if a port on this computer is forwarded from the internet."
 
