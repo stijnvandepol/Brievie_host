@@ -946,6 +946,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/ai/request-log": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Ai Request Log
+         * @description The AI send log: one row per letter read with AI on, sent to the service or kept from it and why, with counts of what was masked; never text or names. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`); `before` gives rows strictly older than this moment: pass the last row's `created_at` for the next page. Rows older than 180 days are removed.
+         */
+        get: operations["listAiRequestLog"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/ai/suppliers": {
         parameters: {
             query?: never;
@@ -1021,7 +1041,7 @@ export interface paths {
         put?: never;
         /**
          * Create Document
-         * @description Upload a scanned document as multipart/form-data: `metadata` is a JSON string (schema `UploadMetadataIn`), followed by one `page` file (image/jpeg) per page in page order. Repeating an upload with the same `client_id` and pages answers 200 with the existing document. 429 `too_many_uploads` with Retry-After when the member or the workspace uploaded too much in a short time (by default 60 per member per 10 minutes, 600 per workspace per hour). With `kind` `document` in the metadata it is an own document for the archive: `title` and `document_type` (an own document's type) are required, `person_ids` and `label_ids` organise it at once, `private` makes it private with the uploader as a reader; it skips the Inbox, gets no tasks and ends `done` after processing. A letter with any of these fields is 422 `validation_error`; a read-only member gets 403.
+         * @description Upload a scanned document as multipart/form-data: `metadata` is a JSON string (schema `UploadMetadataIn`), followed by one `page` file (image/jpeg) per page in page order. Repeating an upload with the same `client_id` and pages answers 200 with the existing document. 429 `too_many_uploads` with Retry-After when the member or the workspace uploaded too much in a short time (by default 60 per member per 10 minutes, 600 per workspace per hour). With `kind` `document` in the metadata it is an own document for the archive: `title` and `document_type` (an own document's type) are required, `person_ids` and `label_ids` organise it at once, `private` makes it private with the uploader as a reader; it skips the Inbox, gets no tasks and ends `done` after processing. A letter with any of these fields is 422 `validation_error`; a read-only member gets 403. `never_to_ai` (any kind) keeps the letter from every AI service: it is read as with AI off.
          */
         post: operations["createDocument"];
         delete?: never;
@@ -1259,7 +1279,7 @@ export interface paths {
         head?: never;
         /**
          * Update Document Details
-         * @description Change an own document's title, type, date (`document_date`), end date (`expires_on`, cleared with `clear_expires_on`) with its reminder lead (`remind_days`: 7, 30, 60 or 90; 0 leaves it) and "Bewaren tot" (`retain_until`, cleared with `clear_retain_until`); a letter takes only `retain_until`. Only what is sent changes; an empty text or a missing date leaves the field. Members (a read-only member gets 403; emergency access is read-only: 403 `emergency_read_only`). 404 `document_not_found` for a document the caller does not see or that is in the trash; 422 `validation_error` for a type of the other kind, a field a letter has not, or a date out of range. One history line per changed field (`details_changed`, `retention_changed`).
+         * @description Change an own document's title, type, date (`document_date`), end date (`expires_on`, cleared with `clear_expires_on`) with its reminder lead (`remind_days`: 7, 30, 60 or 90; 0 leaves it) and "Bewaren tot" (`retain_until`, cleared with `clear_retain_until`) and "niet naar AI" (`never_to_ai`: no AI service reads it again, a retry included; what an earlier reading proposed stays); a letter takes only `retain_until` and `never_to_ai`. Only what is sent changes; an empty text or a missing date leaves the field. Members (a read-only member gets 403; emergency access is read-only: 403 `emergency_read_only`). 404 `document_not_found` for a document the caller does not see or that is in the trash; 422 `validation_error` for a type of the other kind, a field a letter has not, or a date out of range. One history line per changed field (`details_changed`, `retention_changed`).
          */
         patch: operations["updateDocumentDetails"];
         trace?: never;
@@ -3094,6 +3114,44 @@ export interface components {
              */
             notice_outdated: boolean;
         };
+        /**
+         * AiRequestLogEntryOut
+         * @description One row of the AI send log: a letter read with AI on. Never its text or a name.
+         */
+        AiRequestLogEntryOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /**
+             * Document Id
+             * Format: uuid
+             */
+            document_id: string;
+            /** Host */
+            host: string;
+            /**
+             * Id
+             * Format: uuid
+             */
+            id: string;
+            /** Masked Counts */
+            masked_counts?: {
+                [key: string]: number;
+            };
+            /** Model */
+            model: string;
+            /**
+             * Notice Version
+             * @default 0
+             */
+            notice_version: number;
+            /** Outcome */
+            outcome: string;
+            /** Preset */
+            preset: string;
+        };
         /** AiSettingsIn */
         AiSettingsIn: {
             /** Api Key */
@@ -3593,9 +3651,9 @@ export interface components {
         /**
          * DocumentDetailsIn
          * @description `updateDocumentDetails` (archive spec S 10): only what is sent changes. An empty
-         *     text, a missing date, `remind_days` 0 and the false flags mean "unchanged"; a date is
-         *     cleared with its `clear_` flag. An own document takes every field; a letter only
-         *     `retain_until` and `clear_retain_until`.
+         *     text, a missing date, `remind_days` 0, the false flags and a missing `never_to_ai` mean
+         *     "unchanged"; a date is cleared with its `clear_` flag. An own document takes every
+         *     field; a letter only `retain_until`, `clear_retain_until` and `never_to_ai`.
          */
         DocumentDetailsIn: {
             /**
@@ -3623,6 +3681,8 @@ export interface components {
              * Format: date
              */
             expires_on?: string | null;
+            /** Never To Ai */
+            never_to_ai?: boolean | null;
             /**
              * Remind Days
              * @default 0
@@ -3769,6 +3829,11 @@ export interface components {
              * @default
              */
             letter_status: string;
+            /**
+             * Never To Ai
+             * @default false
+             */
+            never_to_ai: boolean;
             /** New Person Suggestions */
             new_person_suggestions?: components["schemas"]["NewPersonSuggestionOut"][];
             /**
@@ -4523,6 +4588,11 @@ export interface components {
              */
             label_ids: string[];
             /**
+             * Never To Ai
+             * @default null
+             */
+            never_to_ai: boolean | null;
+            /**
              * Person Ids
              * @default []
              */
@@ -4893,6 +4963,8 @@ export interface components {
             department_id?: string | null;
             /** Name */
             name: string;
+            /** Never To Ai */
+            never_to_ai?: boolean | null;
             /** Retention Years */
             retention_years?: number | null;
         };
@@ -4914,6 +4986,11 @@ export interface components {
             id: string;
             /** Name */
             name: string;
+            /**
+             * Never To Ai
+             * @default false
+             */
+            never_to_ai: boolean;
             /** Retention Years */
             retention_years?: number | null;
             /** System Key */
@@ -4935,6 +5012,8 @@ export interface components {
             department_id?: string | null;
             /** Name */
             name: string;
+            /** Never To Ai */
+            never_to_ai?: boolean | null;
             /** Retention Years */
             retention_years?: number | null;
         };
@@ -7259,6 +7338,11 @@ export interface components {
              * @default []
              */
             label_ids: string[];
+            /**
+             * Never To Ai
+             * @default null
+             */
+            never_to_ai: boolean | null;
             /** Pages */
             pages: components["schemas"]["PageMetaIn"][];
             /**
@@ -10748,6 +10832,67 @@ export interface operations {
             };
             /** @description Unsupported Media Type */
             415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    listAiRequestLog: {
+        parameters: {
+            query?: {
+                before?: string | null;
+                limit?: number;
+            };
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiRequestLogEntryOut"][];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
                 headers: {
                     [name: string]: unknown;
                 };
