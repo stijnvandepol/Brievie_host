@@ -9,10 +9,12 @@ Two layers recognise what to mask (design: goals 4 to 6 of the AI privacy design
 1. The dictionary: what the workspace knows (persons and their name forms, addresses,
    IBANs, customer numbers; known senders under `strict`). See `dictionary`.
 2. Patterns, with a checksum where one exists: IBAN (mod-97), postcode and street line,
-   Dutch phone numbers, e-mail, licence plates, VAT ids, and reference numbers after a
-   word that names them. See `patterns`; `strict` adds names after a title (`names`).
+   Dutch phone numbers, e-mail, licence plates, VAT ids, runs of nine digits or more,
+   reference numbers after a word that names them, and a date of birth. See `patterns`;
+   `strict` adds names after a title or salutation (`names`).
 
-Dates and amounts are never masked. The BSN is always masked, whatever the policy.
+Dates and amounts are never masked, except a date of birth. The BSN is always masked,
+whatever the policy. The guard (`guard`) checks what leaves with rules of its own.
 
 The flow of one request::
 
@@ -37,8 +39,9 @@ Preset         Here
 =============  =====================================================================
 """
 
+from apps.pipeline.masking.guard import guard_scan
 from apps.pipeline.masking.lists import mask_label_list, mask_people_list
-from apps.pipeline.masking.masker import guard_scan, mask_text
+from apps.pipeline.masking.masker import mask_text
 from apps.pipeline.masking.restore import JsonValue, RestoredPayload, restore, restore_payload
 from apps.pipeline.masking.tags import EMPTY_TAG_MAP, TagEntry, TagKind, TagMap
 from apps.pipeline.masking.values import (

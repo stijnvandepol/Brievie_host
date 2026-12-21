@@ -40,6 +40,7 @@ KIND_CATEGORY: dict[TagKind, Category | None] = {
     TagKind.IBAN: Category.NUMBERS,
     TagKind.NUMBER: Category.NUMBERS,
     TagKind.PLATE: Category.NUMBERS,
+    TagKind.BIRTHDATE: Category.NAMES,
     TagKind.LITERAL: None,
 }
 
@@ -59,6 +60,8 @@ class Span:
     key: str
     rank: Rank
     primary: str = ""
+    # A date of birth is itself a date: it may cover a protected span.
+    covers_protected: bool = False
 
     @property
     def category(self) -> Category | None:
@@ -74,23 +77,29 @@ _MONTHS = (
     "januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november"
     "|december|jan|feb|mrt|apr|jun|jul|aug|sept|sep|okt|nov|dec"
 )
-_DATES = (
-    re.compile(r"(?<!\d)\d{4}-\d{1,2}-\d{1,2}(?!\d)"),
-    re.compile(r"(?<!\d)\d{1,2}[-/.]\d{1,2}[-/.](?:\d{4}|\d{2})(?!\d)"),
-    re.compile(rf"(?<!\d)\d{{1,2}}[ \u00a0]{{1,3}}(?:{_MONTHS})\.?(?:[ \u00a0]{{1,3}}\d{{4}})?",
-               re.IGNORECASE),
+# Dates: nothing glued on either side that would make them part of a longer number or
+# word ("06-12-34-56-78" is a phone number, "12 Januaristraat" a street).
+DATES = (
+    re.compile(r"(?<![\d\-/.])\d{4}-\d{1,2}-\d{1,2}(?![\-/.]?\d)"),
+    re.compile(r"(?<![\d\-/.])\d{1,2}([-/.])\d{1,2}\1(?:\d{4}|\d{2})(?![\-/.]?\d)"),
+    re.compile(rf"(?<![\d\-/.])\d{{1,2}}[ \u00a0]{{1,3}}(?:{_MONTHS})(?![A-Za-z])\.?"
+               rf"(?:[ \u00a0]{{1,3}}\d{{4}}(?!\d))?", re.IGNORECASE),
 )  # fmt: skip
-# Money: a currency sign before a number, or cents after it (`12,50`, `12,-`, `1.234,56`).
+# Money: a currency sign before a number, a number before "euro", or cents after it
+# (`12,50`, `12,-`, `1.234,56`).
 _AMOUNTS = (
-    re.compile(r"(?:\u20ac|EUR)[ \u00a0]{0,3}\d[\d.]{0,14}(?:,(?:\d{1,2}|-))?", re.IGNORECASE),
-    re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3}){0,5},(?:\d{2}|-)(?![\d])"),
-    re.compile(r"(?<![\d.,])\d{1,9},(?:\d{2}|-)(?![\d])"),
+    re.compile(r"(?:\u20ac|EUR(?![A-Za-z]))[ \u00a0]{0,3}\d[\d.]{0,14}(?:,(?:\d{1,2}|-))?",
+               re.IGNORECASE),
+    re.compile(r"(?<![\d.,])\d[\d.]{0,14}(?:,(?:\d{1,2}|-))?[ \u00a0]{0,3}(?:euro|eur)(?![A-Za-z])",
+               re.IGNORECASE),
+    re.compile(r"(?<![\d.,])\d{1,3}(?:\.\d{3}){0,5},(?:\d{2}|-)(?![\d\-])"),
+    re.compile(r"(?<![\d.,])\d{1,9},(?:\d{2}|-)(?![\d\-])"),
 )  # fmt: skip
 
 
 def protected_spans(text: str) -> list[tuple[int, int]]:
     """Where `text` writes a date or an amount, sorted and merged."""
-    return _merge(m.span() for pattern in (*_DATES, *_AMOUNTS) for m in pattern.finditer(text))
+    return _merge(m.span() for pattern in (*DATES, *_AMOUNTS) for m in pattern.finditer(text))
 
 
 def _merge(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:
@@ -110,6 +119,17 @@ class Protected:
         self._spans = protected_spans(text)
         self._starts = [start for start, _ in self._spans]
 
+    def within(self, start: int, end: int) -> bool:
+        """Whether every protected span that `start:end` touches lies inside it."""
+        index = bisect.bisect_right(self._starts, start) - 1
+        index = max(index, 0)
+        while index < len(self._spans) and self._spans[index][0] < end:
+            s, e = self._spans[index]
+            if e > start and (s < start or e > end):
+                return False
+            index += 1
+        return True
+
     def touches(self, start: int, end: int) -> bool:
         index = bisect.bisect_right(self._starts, start) - 1
         for candidate in (index, index + 1):
@@ -123,19 +143,24 @@ class Protected:
 # --- Settling overlaps ------------------------------------------------------------------
 
 
+def _survives(span: Span, protected: Protected) -> bool:
+    if span.rank is Rank.DICTIONARY or span.covers_protected:
+        return True
+    if not protected.touches(span.start, span.end):
+        return True
+    return span.rank in (Rank.CHECKSUM, Rank.PATTERN) and protected.within(span.start, span.end)
+
+
 def resolve(spans: Sequence[Span], protected: Protected) -> list[Span]:
     """The spans to mask: without overlaps, in text order.
 
-    A pattern, keyword or heuristic span that touches a date or an amount
-    is dropped (a dictionary span is the workspace's own value and stays). Of overlapping
-    spans the best rank wins, then the longest, then the first. O(n log n) in the spans.
+    A span that touches a date or an amount is dropped, except a dictionary span (the
+    workspace's own value), a date of birth, and a checksum or pattern span that holds
+    the date or amount whole (`06-12-34-56-78` is a phone number, not a date with digits
+    around it). Of overlapping spans the best rank wins, then the longest, then the
+    first. O(n log n) in the spans.
     """
-    candidates = [
-        span
-        for span in spans
-        if span.end > span.start
-        and (span.rank is Rank.DICTIONARY or not protected.touches(span.start, span.end))
-    ]
+    candidates = [span for span in spans if span.end > span.start and _survives(span, protected)]
     candidates.sort(key=lambda s: (s.rank, s.start - s.end, s.start))
     starts: list[int] = []
     chosen: list[Span] = []

@@ -75,12 +75,54 @@ def test_the_guard_always_reads_the_bsn() -> None:
     assert guard_scan("BSN 111222333", KNOWN, MaskPolicy.bsn_only()).bsn == 1
 
 
-def test_the_guard_skips_the_heuristics_that_need_context() -> None:
-    # An unknown reference number after its word, a street line, a name after a title:
-    # the masker takes them, the guard cannot tell them from the tags' context.
-    text = "Klantnummer 9988776655, Lindelaan 4a\n[POSTCODE_1], mevrouw K. Smit"
+@pytest.mark.parametrize(
+    ("text", "category"),
+    [
+        ("Jan de Vr-\nies", "names"),  # a name split over two lines
+        ("D E   V R I E S", "names"),  # spaced out
+        ("JAN.DE.VRIES", "names"),
+        ("Petra", "names"),  # a known given name with a capital
+        ("IBAN NL91 ABNA\n0417 1643 00", "numbers"),
+        ("DE89 3704 0044 0532 0130 01", "numbers"),  # an IBAN shape whose check fails
+        ("Volgnummer 9988776655", "numbers"),  # nine digits or more
+        ("Ref. 2026 4471 893", "numbers"),
+        ("Auto GZ-123-B", "numbers"),
+        ("Bel 0 6 1 2 3 4 5 6 7 8", "contact"),
+        ("Bel (06) 12345678", "contact"),
+        ("mail x@y", "contact"),
+        ("post 3511ab Utrecht", "addresses"),
+        ("3511  AB", "addresses"),
+    ],
+)
+def test_the_guard_reads_the_outgoing_text_with_its_own_looser_rules(
+    text: str, category: str
+) -> None:
+    counts = guard_scan(text, KNOWN, MASKED).as_dict()
 
-    assert guard_scan(text, KNOWN, STRICT).total == 0
+    assert counts[category] == 1
+    assert sum(counts.values()) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Betaal € 1.250.000,00 voor 12-03-2026 of 1250 euro op 2026-03-12.",
+        "Het is 1500 km ver, petra en bakker in kleine letters, IN 2026 EN 2027.",
+        "Een kenmerk van acht cijfers: 12345678.",
+        "Bakkerij De Vriesland",
+    ],
+)
+def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).total == 0
+
+
+def test_the_guard_stops_what_the_masker_missed() -> None:
+    # The masker does not join a name broken off at the end of a line; the guard does.
+    text = "Aan Jan de Vr-\nies, Lindelaan 4a"
+    result = mask_text(text, KNOWN, MASKED)
+
+    assert "Vr-\nies" in result.text
+    assert guard_scan(result.text, KNOWN, MASKED).names == 1
 
 
 def test_a_known_sender_counts_only_under_strict() -> None:
@@ -121,8 +163,9 @@ def test_strict_sends_roles_and_no_names() -> None:
     )
 
 
-def test_with_names_not_masked_the_person_list_goes_as_it_is() -> None:
-    policy = MaskPolicy(Preset.MASKED, frozenset({Category.CONTACT}))
+@pytest.mark.parametrize("preset", [Preset.MASKED, Preset.STRICT])
+def test_with_names_not_masked_the_person_list_goes_as_it_is(preset: Preset) -> None:
+    policy = MaskPolicy(preset, frozenset({Category.CONTACT}))
     result = mask_text(LETTER, KNOWN, policy)
 
     assert mask_people_list(PERSONS, result, policy) == PERSONS
@@ -134,6 +177,18 @@ def test_strict_sends_no_labels() -> None:
 
 def test_masked_leaves_out_a_label_the_guard_would_stop() -> None:
     assert mask_label_list(LABELS, KNOWN, MASKED) == (LABELS[0], LABELS[3])
+
+
+def test_a_label_with_a_given_name_or_a_split_number_is_left_out() -> None:
+    labels = (
+        Choice("L1", uuid.uuid4(), "Post Petra"),
+        Choice("L2", uuid.uuid4(), "Zaken Bakker"),
+        Choice("L3", uuid.uuid4(), "Rekening NL91 ABNA 0417 1643 00"),
+        Choice("L4", uuid.uuid4(), "Klant 5501 234 987"),
+        Choice("L5", uuid.uuid4(), "Bakkerij"),
+    )
+
+    assert mask_label_list(labels, KNOWN, MASKED) == (labels[4],)
 
 
 @pytest.mark.parametrize("policy", [MASKED, STRICT])

@@ -31,8 +31,34 @@ IDS = [letter.id for letter in LETTERS]
 PACKAGE = Path(__file__).resolve().parent.parent / "apps" / "pipeline" / "masking"
 
 
-def _gone(value: str, masked: str) -> bool:
-    return value not in masked
+_TOKEN = re.compile(r"[0-9A-Za-z\u00c0-\u024f]+")
+# Words too common to tell anything when they survive alone.
+_PARTICLES = frozenset({"van", "de", "der", "den", "het", "ter", "ten", "te"})
+
+
+def _tokens(text: str) -> set[str]:
+    return {token.casefold() for token in _TOKEN.findall(text)}
+
+
+def _fragments_left(values: list[str], original: str, masked: str) -> list[tuple[str, str]]:
+    """Every piece of a planted value that survives masking: each letter-and-digit token
+    of two characters or more ("Jansen" of "A. Jansen-Bos", "0417" of a split IBAN) that
+    is in the masked text, unless the letter also prints that token outside the planted
+    values (the sender's "Stroomlijn" beside "service@stroomlijn.example.nl")."""
+    background = original
+    for value in sorted(values, key=len, reverse=True):
+        background = background.replace(value, " ")
+    elsewhere = _tokens(background)
+    present = _tokens(masked)
+    return [
+        (value, token)
+        for value in values
+        for token in _TOKEN.findall(value)
+        if len(token) >= 2
+        and token.casefold() not in _PARTICLES
+        and token.casefold() in present
+        and token.casefold() not in elsewhere
+    ]
 
 
 # --- The fixture itself --------------------------------------------------------------------
@@ -82,10 +108,13 @@ def test_every_planted_iban_that_looks_valid_is_valid() -> None:
 @pytest.mark.parametrize("policy", [MASKED, STRICT], ids=["masked", "strict"])
 def test_every_planted_value_is_masked(letter: Letter, policy: MaskPolicy) -> None:
     result = mask_text(letter.text, letter.known, policy)
+    planted = [value for values in letter.planted.values() for value in values]
+    if policy.strict:
+        planted += letter.strict_only
 
-    for category, values in letter.planted.items():
-        for value in values:
-            assert _gone(value, result.text), (category, value)
+    for value in planted:
+        assert value not in result.text, value
+    assert _fragments_left(planted, letter.text, result.text) == []
 
 
 @pytest.mark.parametrize("letter", LETTERS, ids=IDS)
@@ -94,9 +123,11 @@ def test_one_category_on_masks_that_category(letter: Letter, category: Category)
     policy = MaskPolicy(Preset.MASKED, frozenset({category}))
 
     result = mask_text(letter.text, letter.known, policy)
+    planted = letter.planted[category.value]
 
-    for value in letter.planted[category.value]:
-        assert _gone(value, result.text), value
+    for value in planted:
+        assert value not in result.text, value
+    assert _fragments_left(planted, letter.text, result.text) == []
 
 
 @pytest.mark.parametrize("letter", LETTERS, ids=IDS)
@@ -106,7 +137,8 @@ def test_strict_masks_more_than_masked(letter: Letter) -> None:
 
     for value in letter.strict_only:
         assert value in masked
-        assert _gone(value, strict)
+        assert value not in strict
+    assert _fragments_left(letter.strict_only, letter.text, strict) == []
 
 
 @pytest.mark.parametrize("letter", LETTERS, ids=IDS)
@@ -191,6 +223,15 @@ _UNITS = {
     "iban_starts": "NL91 ",
     "titles": "dhr. ",
     "keywords": "kenmerk ",
+    "birth_words": "geb. ",
+    "salutations": "Beste Jan ",
+    "capitals": "DHR. P. SMIT ",
+    "surname_first": "Bakker, ",
+    "split_ibans": "NL91 ABNA\n",
+    "phones": "(06) 1234 ",
+    "lower_postcodes": "1234 ab ",
+    "long_runs": "1 2 3 4 5 6 7 8 9 ",
+    "amounts": "1250 euro ",
     "account_words": "rekeningnummer ",
     "initials": "J.",
     "postcodes": "1234 AB\n",

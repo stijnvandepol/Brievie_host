@@ -48,7 +48,8 @@
         "numbers": [
           "NL97 ABNA 0178 1332 03",
           "5501234987",
-          "871685900012345678"
+          "871685900012345678",
+          "F-2026-118804"
         ],
         "bsn": []
       },
@@ -61,8 +62,7 @@
         "€ 1.284,60",
         "€ 1.150,00",
         "€ 134,60",
-        "2.840 kWh",
-        "F-2026-118804"
+        "2.840 kWh"
       ]
     },
     {
@@ -861,6 +861,172 @@
         "€ 876,62",
         "€ 152,95",
         "€ 2.882,43"
+      ]
+    },
+    {
+      "id": "review_name_forms",
+      "kind": "zorgverzekeraar",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "fffb8b94-3a07-5078-bbb0-e68c2a8137f0",
+            "display_name": "Pieter Bakker",
+            "variants": [],
+            "role": "recipient"
+          },
+          {
+            "id": "8d9dc252-6a4d-5d97-9e88-d1da322e25c9",
+            "display_name": "Anna Jansen",
+            "variants": [
+              "Anna Jansen-Bos"
+            ],
+            "role": null
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": [
+          "Zorgverzekeraar Voorbeeld"
+        ]
+      },
+      "text": "Zorgverzekeraar Voorbeeld\nPostbus 7000\n3500 AA Utrecht\n\nDE HEER P BAKKER\nKERKWEG 12 III\n3511 ab  Utrecht\n\nOns kenmerk: ZV-2026-55120\nUtrecht, 9 april 2026\n\nBetreft: declaratie van BAKKER, P. en A. Jansen-Bos\n\nGeachte heer Bakker,\n\nWij ontvingen de declaratie van Bakker, Pieter voor de behandeling op 2 april 2026.\nWij vergoeden € 412,50. Het bedrag van 1250 euro voor de bril vergoeden wij niet.\nU kunt ons bellen op (030) 123 45 67 of op (06) 12345678, ook via 06.12.34.56.78 of\n06–87654321. Mailen kan naar p.bakker+zorg@mail.example.nl.\n\nUw nieuwe adres: Dorpsstraat 112bis, 3512 PN UTRECHT.\nWij maken het bedrag over op uw rekening NL91 ABNA\n0417 1643 00.\n\nPieter, bel ons gerust als u vragen heeft.\n\nMet vriendelijke groet,\nZorgverzekeraar Voorbeeld\n",
+      "planted": {
+        "names": [
+          "P BAKKER",
+          "BAKKER, P.",
+          "A. Jansen-Bos",
+          "Bakker",
+          "Bakker, Pieter",
+          "Pieter"
+        ],
+        "addresses": [
+          "KERKWEG 12 III",
+          "3511 ab",
+          "Dorpsstraat 112bis",
+          "3512 PN",
+          "Postbus 7000",
+          "3500 AA"
+        ],
+        "contact": [
+          "(030) 123 45 67",
+          "(06) 12345678",
+          "06.12.34.56.78",
+          "06–87654321",
+          "p.bakker+zorg@mail.example.nl"
+        ],
+        "numbers": [
+          "ZV-2026-55120",
+          "NL91 ABNA\n0417 1643 00"
+        ],
+        "bsn": []
+      },
+      "strict_only": [
+        "Zorgverzekeraar Voorbeeld"
+      ],
+      "must_survive": [
+        "9 april 2026",
+        "2 april 2026",
+        "€ 412,50",
+        "1250 euro"
+      ]
+    },
+    {
+      "id": "review_dates_and_birth",
+      "kind": "gemeente paspoort",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "9c743e31-3d38-5fde-b103-ac87a4f587e2",
+            "display_name": "Jan de Vries",
+            "variants": [],
+            "role": "recipient"
+          },
+          {
+            "id": "110ac9c3-eafb-575b-988e-d39f8abd7b57",
+            "display_name": "Emma de Vries",
+            "variants": [],
+            "role": "child"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": [
+          "Gemeente Voorbeeldstad"
+        ]
+      },
+      "text": "Gemeente Voorbeeldstad\nAfdeling Burgerzaken\nPostbus 16200\n3500 CE Utrecht\n\nDhr J de Vries\nMolenstraat 4-2\n3512 AB Utrecht\n\nUtrecht, 14 januari 2026\nZaaknummer: 2026-001187\n\nGeachte heer De Vries,\n\nU vroeg een paspoort aan voor uw dochter Emma de Vries, geb. 4 mei 2015. Uw eigen\ngegevens: geboortedatum 23-07-1979. U betaalt € 75,40 vóór 1 februari 2026.\n\nBereikbaar: Tel: 06-12-34-56-78 of mail jan.12-03-1980@mail.example.nl.\n\nMet vriendelijke groet,\nGemeente Voorbeeldstad\n",
+      "planted": {
+        "names": [
+          "J de Vries",
+          "De Vries",
+          "Emma de Vries",
+          "4 mei 2015",
+          "23-07-1979"
+        ],
+        "addresses": [
+          "Molenstraat 4-2",
+          "3512 AB",
+          "Postbus 16200",
+          "3500 CE"
+        ],
+        "contact": [
+          "06-12-34-56-78",
+          "jan.12-03-1980@mail.example.nl"
+        ],
+        "numbers": [
+          "2026-001187"
+        ],
+        "bsn": []
+      },
+      "strict_only": [
+        "Gemeente Voorbeeldstad"
+      ],
+      "must_survive": [
+        "14 januari 2026",
+        "€ 75,40",
+        "1 februari 2026"
+      ]
+    },
+    {
+      "id": "review_strict_titles",
+      "kind": "advocaat",
+      "ocr_noise": false,
+      "known": {
+        "persons": [],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Advocatenkantoor Voorbeeld\nPostbus 120\n2500 AC Den Haag\n\nDHR. P. SMIT\nLaan Meerdervoort 1 A\n2517 aa  Den Haag\n\nKlantnummer:\nTotaal te betalen 1250 euro\n\nDen Haag, 3 maart 2026\nDossiernummer: 2026/00412\n\nGeachte heer Smit,\n\nNamens onze cliënt, de heer Jansen, verzoeken wij u 1250 euro te betalen vóór 31 maart 2026.\nNeem bij vragen contact op met mr. dr. K. Willems.\n\nMet vriendelijke groet,\nmr. dr. K. Willems\n",
+      "planted": {
+        "names": [],
+        "addresses": [
+          "Laan Meerdervoort 1 A",
+          "2517 aa",
+          "Postbus 120",
+          "2500 AC"
+        ],
+        "contact": [],
+        "numbers": [
+          "2026/00412"
+        ],
+        "bsn": []
+      },
+      "strict_only": [
+        "P. SMIT",
+        "Smit",
+        "Jansen",
+        "K. Willems"
+      ],
+      "must_survive": [
+        "1250 euro",
+        "3 maart 2026",
+        "31 maart 2026"
       ]
     }
   ]

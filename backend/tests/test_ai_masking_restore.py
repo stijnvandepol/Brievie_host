@@ -148,6 +148,9 @@ def test_keys_are_never_restored() -> None:
         "Voor [PERSOON_1",
         "Voor [ Iban_1].",
         "Voor [KENTEKEN_01].",
+        "Voor [iban].",
+        "Voor [PERSOON\u200b_1].",
+        "Voor [\u200bPERSOON_1].",
     ],
 )
 def test_an_unknown_or_malformed_tag_makes_the_string_invalid(value: str) -> None:
@@ -162,6 +165,7 @@ def test_an_unknown_or_malformed_tag_makes_the_string_invalid(value: str) -> Non
         "Het adres, de ontvanger, het kind, de partner en nummer 2 blijven gewone woorden.",
         "Een BSN staat er als [BSN] in.",
         "Zie [bijlage 2] en [A].",
+        "[Kinderbijslag] aanvragen en het [Adresboek] bijwerken.",
         "Stuur een e-mail naar de afzender.",
     ],
 )
@@ -176,24 +180,58 @@ def test_an_invalid_string_is_dropped_and_its_path_named() -> None:
     result = mask_text(LETTER, KNOWN, MaskPolicy())
     payload: JsonValue = {
         "samenvatting_b1": "Betaal [IBAN_1].",
+        "documenttype": "Brief van [PERSOON_9]",
         "acties": [{"omschrijving": "Bel [TEL_9]."}, {"omschrijving": "Klaar."}],
-        "nieuwe_personen": [{"naam": "PERSOON_3"}],
+        "nieuwe_personen": [{"naam": "PERSOON_3", "bron": "x"}],
+        "labels": ["[TEL_9]", "L1"],
     }
 
     restored = restore_payload(payload, result.tag_map)
 
-    assert restored.dropped == ("acties[0].omschrijving", "nieuwe_personen[0].naam")
+    assert restored.dropped == (
+        "documenttype",
+        "acties[0].omschrijving",
+        "nieuwe_personen[0].naam",
+        "labels[0]",
+    )
+    # A list item without its words goes; a scalar elsewhere becomes the schema's "".
     assert restored.value == {
         "samenvatting_b1": "Betaal NL91 ABNA 0417 1643 00.",
-        "acties": [{"omschrijving": None}, {"omschrijving": "Klaar."}],
-        "nieuwe_personen": [{"naam": None}],
+        "documenttype": "",
+        "acties": [{"omschrijving": "Klaar."}],
+        "nieuwe_personen": [],
+        "labels": ["L1"],
+    }
+
+
+def test_an_iban_that_cannot_be_restored_drops_the_whole_iban_proposal() -> None:
+    result = mask_text(LETTER, KNOWN, MaskPolicy())
+    payload: JsonValue = {
+        "factuur": {
+            "nummer": "F-1",
+            "iban": {"waarde": "[IBAN_7]", "bron": "Betaal naar [IBAN_1]."},
+            "begunstigde": {"waarde": "Stroomlijn", "bron": "t.n.v. Stroomlijn"},
+        }
+    }
+
+    restored = restore_payload(payload, result.tag_map)
+
+    assert restored.dropped == ("factuur.iban.waarde",)
+    # Both halves empty: validation proposes no IBAN. Empty never means direct debit:
+    # that is read from the letter itself.
+    assert restored.value == {
+        "factuur": {
+            "nummer": "F-1",
+            "iban": {"waarde": "", "bron": ""},
+            "begunstigde": {"waarde": "Stroomlijn", "bron": "t.n.v. Stroomlijn"},
+        }
     }
 
 
 def test_a_top_level_string_has_the_root_path() -> None:
     restored = restore_payload("[TEL_1]", EMPTY_TAG_MAP)
 
-    assert restored.value is None
+    assert restored.value == ""
     assert restored.dropped == ("$",)
 
 

@@ -6,8 +6,9 @@ without masking.
 
 Never guess. A tag that is not in this request's map, or something that tries to be a
 tag and is not well formed ("[PERSOON 1]", "PERSOON_1", "[IBAN_1"), makes the whole
-string invalid: `restore` returns None and `restore_payload` drops the string and names
-its path. The BSN mask `[BSN]` is no tag of ours and passes unchanged.
+string invalid: `restore` returns None, and `restore_payload` names its path and puts
+in its place what `RestoredPayload` says (`""`, or the whole list item goes). The BSN
+mask `[BSN]` is no tag of ours and passes unchanged.
 
 One tag can stand for several forms of one person ("J. de Vries", "dhr. De Vries").
 When a restored string is a quote, the forms are tried so that the result is a literal
@@ -95,10 +96,23 @@ def restore(value: str, tag_map: TagMap) -> str | None:
 
 @dataclass(frozen=True, slots=True)
 class RestoredPayload:
-    """The answer with its tags restored. A string that could not be restored is `None`
-    in `value` and its path is in `dropped` ("acties[0].omschrijving"): the caller
-    decides per field whether to drop it or the whole answer. Paths hold schema keys
-    and indexes only, never content."""
+    """The answer with its tags restored; `dropped` holds the path of every string that
+    could not be restored ("acties[0].omschrijving"). Paths hold schema keys and indexes
+    only, never content.
+
+    What a dropped string becomes, so the answer still fits the schema and nothing wrong
+    is proposed:
+
+    - in a list, the whole item goes (an action, a new person or a pick without its words
+      is no item at all);
+    - in an object with `waarde` and `bron` (a sourced value: `dagtekening`, `factuur.iban`,
+      `factuur.begunstigde`, `factuur.betalingskenmerk`), both become `""`: the schema's
+      own "not printed", which validation proposes nothing for. An empty IBAN never means
+      "collected by direct debit": validation reads that from the letter itself
+      (`payment.collected_by_direct_debit`), so a tag that cannot be restored only drops
+      the IBAN proposal;
+    - anywhere else, `""` (a summary, a document type, an invoice number).
+    """
 
     value: JsonValue
     dropped: tuple[str, ...]
@@ -112,19 +126,33 @@ def restore_payload(payload: JsonValue, tag_map: TagMap) -> RestoredPayload:
     return RestoredPayload(value, tuple(dropped))
 
 
+_SOURCED = ("waarde", "bron")
+
+
 def _walk(node: JsonValue, tag_map: TagMap, path: str, dropped: list[str]) -> JsonValue:
     if isinstance(node, str):
         restored = restore(node, tag_map)
         if restored is None:
             dropped.append(path or "$")
+            return ""
         return restored
     if isinstance(node, list):
-        return [
-            _walk(item, tag_map, f"{path}[{index}]", dropped) for index, item in enumerate(node)
-        ]
+        items: list[JsonValue] = []
+        for index, item in enumerate(node):
+            before = len(dropped)
+            value = _walk(item, tag_map, f"{path}[{index}]", dropped)
+            if len(dropped) == before:
+                items.append(value)
+        return items
     if isinstance(node, dict):
-        return {
+        before = len(dropped)
+        result = {
             key: _walk(item, tag_map, f"{path}.{key}" if path else key, dropped)
             for key, item in node.items()
         }
+        if len(dropped) > before and all(key in result for key in _SOURCED):
+            for key in _SOURCED:
+                if isinstance(result[key], str):
+                    result[key] = ""
+        return result
     return node

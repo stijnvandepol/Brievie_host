@@ -8,14 +8,15 @@ quote them anyway). With names not masked the list goes as it is. The aliases (`
 stay as `choices.aliased` gave them, so the answer maps back unchanged.
 
 Labels: `strict` sends none (the AI makes no label picks; rules still do). `masked`
-sends them, except a label whose name holds something the guard would stop (a person's
-name, an IBAN), so the guard does not block the letter on the list.
+sends them, except a label whose name holds something the guard (`guard.guard_scan`)
+would stop (a person's name, an IBAN), so the guard does not block the letter on the
+list.
 """
 
 from collections.abc import Sequence
 
 from apps.pipeline.choices import Choice
-from apps.pipeline.masking.masker import guard_scan
+from apps.pipeline.masking.guard import guard_scan
 from apps.pipeline.masking.values import Category, KnownEntities, MaskPolicy, MaskResult
 
 
@@ -23,7 +24,7 @@ def mask_people_list(
     persons: Sequence[Choice], result: MaskResult, policy: MaskPolicy
 ) -> tuple[Choice, ...]:
     """The person list to send with the letter `result` was made from."""
-    if not policy.masks(Category.NAMES) and not policy.strict:
+    if not policy.masks(Category.NAMES):
         return tuple(persons)
     return tuple(
         Choice(choice.alias, choice.target_id, result.person_tags[choice.target_id])

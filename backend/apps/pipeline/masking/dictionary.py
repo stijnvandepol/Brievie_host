@@ -3,15 +3,17 @@
 Persons are found by every form the workspace has for them (display name and the
 variants members typed) through `apps.common.text.find_all_phrases`: accents and case
 ignored, whole words only, a line break inside a name allowed. Two forms are derived
-from the display name and only count where the letter shows they are a name:
-
-- the surname ("de Vries" of "Jan de Vries") after a title ("dhr.", "mevrouw",
-  "de heer") or after initials ("J.P. de Vries"; the initials are masked with it);
-- the given name ("Jan") after a salutation or a relation word ("Beste", "zoon").
-
-A one-word form also needs a capital in the letter: "Bakker" is a name, "bakker" a
-trade. A form that belongs to more than one person (two members of one family share a
+from each name: the surname ("de Vries" of "Jan de Vries", also of each variant) and the
+given name ("Jan"). A derived form and a one-word form count where the letter writes them
+with a capital ("Bakker" is a name, "bakker" a trade), and a derived form is dropped
+where it touches a date or an amount ("1 Jan 2027"). Initials before a surname, with or
+without dots ("J.P. de Vries", "J de Vries", "DE HEER J DE VRIES"), are masked with it,
+and so is a comma with initials or the given name after it ("BAKKER, P.", "Bakker,
+Pieter"). A form that belongs to more than one person (two members of one family share a
 surname) gets a tag of its own, never the tag of one of them.
+
+The guard (`apps.pipeline.masking.guard`) looks for the same forms with its own, looser
+comparison; what it finds and this layer does not, blocks the letter.
 
 Known IBANs and customer numbers are compared without spaces, dots and hyphens, so
 "NL91 ABNA 0417 1643 00" and "NL91ABNA0417164300" are the same value.
@@ -19,40 +21,32 @@ Known IBANs and customer numbers are compared without spaces, dots and hyphens, 
 
 import re
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from enum import IntEnum
 from uuid import UUID
 
 from apps.common.text import Prepared, find_all_phrases, normalise
 from apps.pipeline.masking.spans import Rank, Span
 from apps.pipeline.masking.tags import TagKind
-from apps.pipeline.masking.values import KnownEntities, KnownPerson
+from apps.pipeline.masking.values import KnownPerson
 
 MIN_FORM_LENGTH = 3
-# How far before a surname or given name a title or salutation may stand (same line).
-_LEAD_REACH = 30
-_LINE_BREAKS = "\n\r\f"
 
 _PARTICLES = frozenset(
     {"van", "de", "der", "den", "ter", "ten", "te", "het", "'t", "in", "op", "la", "le",
      "du", "von", "vande", "vander", "d'"}
 )  # fmt: skip
-TITLES = (
-    "dhr.", "dhr", "de heer", "heer", "mevrouw", "mevr.", "mevr", "mw.", "mw", "mr.", "mr",
-    "mej.", "mej", "meneer", "fam.", "fam", "familie", "t.a.v.", "tav", "ter attentie van",
-)  # fmt: skip
-SALUTATIONS = (
-    "beste", "lieve", "hoi", "hallo", "dag", "geachte", "zoon", "dochter", "kind",
-    "leerling", "partner", "echtgenoot", "echtgenote",
-)  # fmt: skip
-_TITLES = tuple(normalise(word) for word in TITLES)
-_SALUTATIONS = tuple(normalise(word) for word in SALUTATIONS)
 
 # Between the characters of a printed number: at most two of these.
 _NUMBER_GAPS = frozenset(" .-/\u00a0\u2009\u202f")
 _MIN_NUMBER_LENGTH = 4
 _ADDRESS_PARTS = re.compile(r"[,;\n]")
-_POSTCODE_PART = re.compile(r"[1-9][0-9]{3}[ \u00a0]?[A-Za-z]{2}")
+_POSTCODE_PART = re.compile(r"[1-9][0-9]{3}[ \u00a0]{0,2}[A-Za-z]{2}")
+# A house-number addition the letter may print after a known street and number ("12 III",
+# "12-3hg", "12bis"): masked with it.
+_ADDITION = re.compile(
+    r"(?:[A-Za-z]{1,3}\b| (?:[A-Z]{1,3}|hs|bis|zw|rd)\b|[-/][0-9A-Za-z]{1,5})(?![0-9A-Za-z])"
+)
 
 
 class Shape(IntEnum):
@@ -60,8 +54,8 @@ class Shape(IntEnum):
 
     FULL = 0  # more than one word: a whole-word match is enough
     SINGLE = 1  # one word the workspace typed: needs a capital
-    SURNAME = 2  # needs a title or initials before it, and a capital
-    GIVEN = 3  # needs a salutation before it, and a capital
+    SURNAME = 2  # derived: needs a capital, loses to a date or an amount
+    GIVEN = 3  # derived: needs a capital, loses to a date or an amount
 
 
 @dataclass(frozen=True, slots=True)
@@ -111,37 +105,20 @@ def name_forms(persons: Sequence[KnownPerson]) -> list[NameForm]:
     for person in persons:
         for phrase in (person.display_name, *person.variants):
             add(phrase, Shape.FULL, person.person_id)
-        surname = surname_of(person.display_name)
-        if surname is not None:
-            add(surname, Shape.SURNAME, person.person_id)
+        for phrase in (person.display_name, *person.variants):
+            surname = surname_of(phrase)
+            if surname is not None:
+                add(surname, Shape.SURNAME, person.person_id)
         given = given_name_of(person.display_name)
         if given is not None:
             add(given, Shape.GIVEN, person.person_id)
     return [NameForm(phrase, shape, frozenset(ids)) for phrase, shape, ids in table.values()]
 
 
-def _lead(text: str, start: int) -> str:
-    """The normalised text before `start` on the same line, up to `_LEAD_REACH`."""
-    lead = text[max(0, start - _LEAD_REACH) : start]
-    for line_break in _LINE_BREAKS:
-        lead = lead.rsplit(line_break, 1)[-1]
-    return normalise(lead).rstrip(" ,:;")
-
-
-def preceded_by(text: str, start: int, words: Sequence[str]) -> bool:
-    """Whether one of `words` (normalised) ends the line just before `start`."""
-    lead = _lead(text, start)
-    for word in words:
-        if lead.endswith(word):
-            before = len(lead) - len(word)
-            if before == 0 or not lead[before - 1].isalnum():
-                return True
-    return False
-
-
 def initials_start(text: str, start: int) -> int:
-    """Where initials written just before `start` begin ("J.P. " or "J. P. "), or
-    `start` itself. Reads back at most four initials."""
+    """Where initials written just before `start` begin ("J.P. ", "J. P. ", "J.P.", or
+    without dots "J " and "J P "), or `start` itself. Reads back at most four initials;
+    one without a dot needs a space after it."""
     position = start
     for _ in range(4):
         cursor = position
@@ -149,16 +126,40 @@ def initials_start(text: str, start: int) -> int:
         while cursor > 0 and text[cursor - 1] == " " and spaces < 2:
             cursor -= 1
             spaces += 1
+        dotted = cursor >= 2 and text[cursor - 1] == "."
+        letter = cursor - 2 if dotted else cursor - 1
         is_initial = (
-            cursor >= 2
-            and text[cursor - 1] == "."
-            and text[cursor - 2].isupper()
-            and (cursor == 2 or not text[cursor - 3].isalpha())
+            letter >= 0
+            and (dotted or spaces > 0)
+            and text[letter].isupper()
+            and (letter == 0 or not text[letter - 1].isalpha())
         )
         if not is_initial:
             break
-        position = cursor - 2
+        position = letter
     return position
+
+
+# A comma and initials after a surname ("BAKKER, P.", "Bakker, P.J.", "Bakker, P").
+_INITIALS_AFTER = re.compile(r",[ \u00a0]{1,2}(?:[A-Z]\.[ ]?){1,4}|,[ \u00a0]{1,2}[A-Z](?![\w.])")
+_COMMA_GAP = re.compile(r",[ \u00a0]{1,2}")
+
+
+def surname_first_end(text: str, end: int, given: str | None) -> int | None:
+    """Where a surname written first ends with what follows it: a comma and initials,
+    or a comma and the person's given name; None when neither follows."""
+    initials = _INITIALS_AFTER.match(text, end)
+    if initials is not None:
+        return initials.end() - (1 if initials.group().endswith(" ") else 0)
+    gap = _COMMA_GAP.match(text, end)
+    if gap is None or given is None:
+        return None
+    after = gap.end() + len(given)
+    word = text[gap.end() : after]
+    glued = after < len(text) and text[after].isalpha()
+    if normalise(word) == normalise(given) and word[:1].isupper() and not glued:
+        return after
+    return None
 
 
 def _capitalised(text: str, start: int, end: int, *, last_word: bool) -> bool:
@@ -168,27 +169,23 @@ def _capitalised(text: str, start: int, end: int, *, last_word: bool) -> bool:
     return letter.isupper()
 
 
-def _accepted_span(text: str, form: NameForm, span: tuple[int, int], *, named: bool) -> int | None:
-    """Where the masked span starts when this match of `form` counts, else None.
-
-    `named`: the letter names this form's person in full elsewhere, so a capitalised
-    surname or given name refers to them without a title or salutation before it.
-    """
+def _accepted_span(
+    text: str, form: NameForm, span: tuple[int, int], given: str | None
+) -> Span | None:
+    """The span to mask when this match of `form` counts (key and primary still empty),
+    else None. `given`: the given name of the form's person, for a surname written first."""
     start, end = span
     if form.shape is Shape.FULL:
-        return start
-    if form.shape is Shape.SINGLE:
-        return start if _capitalised(text, start, end, last_word=False) else None
-    if form.shape is Shape.GIVEN:
-        if not _capitalised(text, start, end, last_word=False):
-            return None
-        return start if named or preceded_by(text, start, _SALUTATIONS) else None
-    if not _capitalised(text, start, end, last_word=True):
+        return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
+    if not _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME):
         return None
+    if form.shape is Shape.SINGLE:
+        return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
+    if form.shape is Shape.GIVEN:
+        return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
     begin = initials_start(text, start)
-    if named or begin < start or preceded_by(text, start, _TITLES):
-        return begin
-    return None
+    after = surname_first_end(text, end, given)
+    return Span(begin, end if after is None else after, TagKind.PERSON, "", Rank.KEYWORD)
 
 
 def person_spans(
@@ -197,12 +194,12 @@ def person_spans(
     """Every place a known person is named. One person: key `person:<id>`, restored to
     the display name by default. A form of several persons: key `name:<form>`.
 
-    The full forms are looked for first: a person named in full makes their surname and
-    given name count anywhere else in the letter (written with a capital).
+    A derived form (surname, given name) has the rank of a keyword: it loses to a date or
+    an amount it touches, which a form the workspace typed never does.
     """
     display = {person.person_id: person.display_name for person in persons}
+    givens = {person.person_id: given_name_of(person.display_name) for person in persons}
     text = prepared.original
-    named: set[UUID] = set()
     for form in sorted(forms, key=lambda f: f.shape):
         single = len(form.person_ids) == 1
         if single:
@@ -210,14 +207,11 @@ def person_spans(
             key, primary = f"person:{person_id}", display[person_id]
         else:
             key, primary = f"name:{normalise(form.phrase)}", ""
-        is_named = single and form.person_ids <= named
+        given = givens[next(iter(form.person_ids))] if single else None
         for span in find_all_phrases(prepared, form.phrase, whole_words=True):
-            begin = _accepted_span(text, form, span, named=is_named)
-            if begin is None:
-                continue
-            if single and form.shape <= Shape.SINGLE:
-                named |= form.person_ids
-            yield Span(begin, span[1], TagKind.PERSON, key, Rank.DICTIONARY, primary)
+            accepted = _accepted_span(text, form, span, given)
+            if accepted is not None:
+                yield replace(accepted, key=key, primary=primary)
 
 
 def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Span]:
@@ -243,6 +237,9 @@ def address_spans(prepared: Prepared, addresses: Sequence[str]) -> Iterator[Span
             else:
                 kind, key = TagKind.ADDRESS, f"address:{needle}"
             for start, end in find_all_phrases(prepared, part, whole_words=True):
+                addition = _ADDITION.match(prepared.original, end) if part[-1].isdigit() else None
+                if addition is not None:
+                    end = addition.end()
                 yield Span(start, end, kind, key, Rank.DICTIONARY)
 
 
@@ -307,10 +304,3 @@ def number_spans(
             if _printed_as_one(haystack.original, start, end):
                 yield Span(start, end, kind, f"{prefix}:{needle}", Rank.DICTIONARY)
             position = haystack.text.find(needle, position + 1)
-
-
-def known_spans(prepared: Prepared, haystack: Squeezed, known: KnownEntities) -> Iterator[Span]:
-    """The addresses, IBANs and customer numbers of the workspace found in the letter."""
-    yield from address_spans(prepared, known.addresses)
-    yield from number_spans(haystack, known.ibans, TagKind.IBAN, "iban")
-    yield from number_spans(haystack, known.customer_numbers, TagKind.NUMBER, "number")

@@ -35,6 +35,7 @@ class TagKind(StrEnum):
     IBAN = "IBAN"
     NUMBER = "NUMMER"
     PLATE = "KENTEKEN"
+    BIRTHDATE = "GEBOORTEDATUM"
     # Text in the letter that already looks like a tag: masked too, so a restore can never
     # mistake it for one of ours.
     LITERAL = "TEKST"
@@ -46,13 +47,16 @@ _KIND_WORDS = "|".join(sorted((kind.value for kind in TagKind), key=len, reverse
 
 # A well-formed tag: a kind word, optionally `_` and a number without a leading zero.
 # Bounded quantifiers, nothing nested.
-TAG_PATTERN = re.compile(r"\[(?P<kind>[A-Z]{3,9})(?:_(?P<number>[1-9][0-9]{0,3}))?\]")
-# Something that tries to be one of our tags but is not well formed: an opening bracket
-# before a kind word in any case ("[persoon 1]", "[IBAN_1"), or a kind word with `_` and
-# a digit outside brackets ("PERSOON_1"). Ordinary words ("het adres", "de ontvanger")
-# never match: they have neither the bracket nor the `_digit`.
+TAG_PATTERN = re.compile(r"\[(?P<kind>[A-Z]{3,14})(?:_(?P<number>[1-9][0-9]{0,3}))?\]")
+# Something that tries to be one of our tags but is not well formed: an opening bracket,
+# a kind word in any case and then a number or the closing bracket ("[persoon 1]",
+# "[IBAN_1", "[iban]"), or a kind word with `_` and a digit outside brackets
+# ("PERSOON_1"). Ordinary words ("het adres", "[Kinderbijslag] aanvragen") never match.
+# Spaces and invisible characters someone may put inside a tag.
+_GAP = r"[ \t\u200b\u200c\u200d\u2060\ufeff]"
 MALFORMED_TAG = re.compile(
-    rf"\[[ \t]{{0,3}}(?:{_KIND_WORDS})|(?<![A-Za-z])(?:{_KIND_WORDS})_[0-9]",
+    rf"\[{_GAP}{{0,3}}(?:{_KIND_WORDS}){_GAP}{{0,3}}_?{_GAP}{{0,3}}[0-9\]]"
+    rf"|(?<![A-Za-z])(?:{_KIND_WORDS}){_GAP}{{0,3}}_[0-9]",
     re.IGNORECASE,
 )
 

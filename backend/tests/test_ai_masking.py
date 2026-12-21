@@ -48,27 +48,70 @@ def test_initials_before_the_surname_are_masked_with_it() -> None:
 
 
 def test_only_whole_words_count() -> None:
-    known = KnownEntities(persons=(KnownPerson(KEES.person_id, "Jan Smit"),))
-    text = "Jan Smitse en Jansen kwamen langs."
+    known = KnownEntities(persons=(KnownPerson(KEES.person_id, "Piet Smit"),))
+    text = "Pietje Smitse en Smitsen kwamen langs."
 
     assert masked(text, known) == text
 
 
-def test_a_surname_that_is_also_a_word_needs_a_title_and_a_capital() -> None:
+def test_a_surname_that_is_also_a_word_counts_only_with_a_capital() -> None:
     known = KnownEntities(persons=(KEES,))
 
     assert masked("De bakker bakt. Dhr. Bakker belt.", known) == (
         "De bakker bakt. Dhr. [PERSOON_1] belt."
     )
-    assert masked("Bakker belt morgen.", known) == "Bakker belt morgen."
+    assert masked("Bakker belt morgen.", known) == "[PERSOON_1] belt morgen."
 
 
-def test_a_given_name_counts_after_a_salutation() -> None:
+def test_a_given_name_counts_with_a_capital() -> None:
     known = KnownEntities(persons=(LOTTE,))
 
     assert masked("Beste Lotte, morgen is er gym.", known) == "Beste [PERSOON_1], morgen is er gym."
-    assert masked("Uw dochter Lotte is ziek.", known) == "Uw dochter [PERSOON_1] is ziek."
-    assert masked("Lotte is ziek.", known) == "Lotte is ziek."
+    assert masked("Lotte is ziek.", known) == "[PERSOON_1] is ziek."
+    assert masked("Een lotte is geen naam.", known) == "Een lotte is geen naam."
+
+
+def test_a_derived_form_gives_way_to_a_date() -> None:
+    known = KnownEntities(persons=(JAN,))
+
+    assert masked("Betaal voor 1 Jan 2027, Jan.", known) == "Betaal voor 1 Jan 2027, [PERSOON_1]."
+
+
+ANNA = KnownPerson(KEES.person_id, "Anna Jansen", ("Anna Jansen-Bos",))
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("DE HEER J DE VRIES\nKERKSTRAAT 12", "DE HEER [PERSOON_1]\nKERKSTRAAT 12"),
+        ("Dhr J de Vries", "Dhr [PERSOON_1]"),
+        ("T.a.v. dhr. J de Vries", "T.a.v. dhr. [PERSOON_1]"),
+        ("Geachte heer De Vries,", "Geachte heer [PERSOON_1],"),
+        ("J.P.de Vries", "[PERSOON_1]"),
+        ("De Vries\nKerkstraat 1", "[PERSOON_1]\nKerkstraat 1"),
+    ],
+)
+def test_every_way_a_letter_writes_a_known_name_is_masked(text: str, expected: str) -> None:
+    assert masked(text, KnownEntities(persons=(JAN,))) == expected
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("BAKKER, K.", "[PERSOON_1]"),
+        ("Bakker, K.J. schrijft", "[PERSOON_1] schrijft"),
+        ("Bakker, Kees", "[PERSOON_1]"),
+        ("K BAKKER", "[PERSOON_1]"),
+        ("Kees\nBakker", "[PERSOON_1]"),
+        ("Kees, bel ons", "[PERSOON_1], bel ons"),
+    ],
+)
+def test_a_surname_written_first_or_in_capitals_is_masked(text: str, expected: str) -> None:
+    assert masked(text, KnownEntities(persons=(KEES,))) == expected
+
+
+def test_the_surname_of_a_variant_counts_too() -> None:
+    assert masked("A. Jansen-Bos belde", KnownEntities(persons=(ANNA,))) == "[PERSOON_1] belde"
 
 
 def test_a_person_named_in_full_makes_the_short_forms_count_everywhere() -> None:
@@ -116,14 +159,31 @@ def test_a_known_number_is_found_however_it_is_spaced() -> None:
         ("Tel. 030 - 271 00 00", "030 - 271 00 00", "[TEL_1]"),
         ("Gratis: 0800-0224.", "0800-0224", "[TEL_1]"),
         ("Bel 0900-1234567.", "0900-1234567", "[TEL_1]"),
+        ("Tel: (06) 12345678", "(06) 12345678", "[TEL_1]"),
+        ("Tel: (030) 123 45 67", "(030) 123 45 67", "[TEL_1]"),
+        ("Tel: 06.12.34.56.78", "06.12.34.56.78", "[TEL_1]"),
+        ("Tel: 06\u201312345678", "06\u201312345678", "[TEL_1]"),
+        ("Tel: 06-12-34-56-78", "06-12-34-56-78", "[TEL_1]"),
+        ("Tel: 030-1234567,06-12345678", "06-12345678", "[TEL_2]"),
+        ("Mail jan.12-03-1980@example.nl.", "jan.12-03-1980@example.nl", "[EMAIL_1]"),
         ("Mail jan.devries@example.nl.", "jan.devries@example.nl", "[EMAIL_1]"),
         ("Postcode 1234 AB Utrecht", "1234 AB", "[POSTCODE_1]"),
         ("Postcode 1234AB Utrecht", "1234AB", "[POSTCODE_1]"),
+        ("Postcode 3511 ab Utrecht", "3511 ab", "[POSTCODE_1]"),
+        ("Postcode 3511  AB Utrecht", "3511  AB", "[POSTCODE_1]"),
+        ("Woont in 3511 ab Utrecht", "3511 ab", "[POSTCODE_1]"),
         ("Kenteken GZ-123-B.", "GZ-123-B", "[KENTEKEN_1]"),
         ("Kenteken: 34-KLT-8", "34-KLT-8", "[KENTEKEN_1]"),
         ("Auto AB-12-34 staat fout.", "AB-12-34", "[KENTEKEN_1]"),
         ("IBAN NL91 ABNA 0417 1643 00.", "NL91 ABNA 0417 1643 00", "[IBAN_1]"),
         ("Zie NL91ABNA0417164300.", "NL91ABNA0417164300", "[IBAN_1]"),
+        ("IBAN: NL91 ABNA\n0417 1643 00", "0417 1643 00", "[IBAN_1]"),
+        ("Rekeningnummer NL91ABNA\n0417164300", "0417164300", "[IBAN_1]"),
+        ("Over te maken op NL91ABNA0417164301", "NL91ABNA0417164301", "[IBAN_1]"),
+        ("BE68 5390 0754 7034 graag", "BE68 5390 0754 7034", "[IBAN_1]"),
+        ("Btw-nummer NL8123.45.678.B01", "NL8123.45.678.B01", "[NUMMER_1]"),
+        ("Uw order 123456789 is verzonden.", "123456789", "[NUMMER_1]"),
+        ("Factuur F-2026-118804 volgt.", "2026-118804", "[NUMMER_1]"),
         ("Btw NL123456789B01.", "NL123456789B01", "[NUMMER_1]"),
         ("Klantnummer: 55012349", "55012349", "[NUMMER_1]"),
         ("Polisnummer ZV-88123471", "ZV-88123471", "[NUMMER_1]"),
@@ -145,17 +205,41 @@ def test_a_pattern_is_masked(text: str, value: str, tag: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "Volgnummer 0612345678901234 is lang.",  # no phone inside a longer number
-        "Bel 06-1234567 (te kort).",
         "Op 01-02-2026 om 10:15 uur.",
         "IN 2026 EN 2027 STIJGT DE PREMIE.",  # a year and a word in capitals
         "Er staat 1500 EUR op.",
         "Het is SA-12 of 4567 SA.",  # SA, SD and SS are no postcode letters
         "Bezwaar binnen 6 weken, polisnummer volgt.",
+        "Het is 1500 km ver en 2026 af te ronden.",  # no postcode in lower case here
+        "Klantnummer:\nTotaal te betalen 1250 euro",  # the value is an amount
+        "Ons kenmerk volgt. Betaal 1250 euro voor 1 maart.",  # not past the sentence
+        "Uw kenmerken en referenties: zie 12 Januaristraat.",
+        "Datum 12-03-1980 en klantnummer 12-03-1980.",  # a date only after a birth word
     ],
 )
 def test_no_pattern_where_there_is_none(text: str) -> None:
     assert masked(text) == text
+
+
+def test_no_phone_number_is_read_inside_a_longer_number() -> None:
+    assert masked("Volgnummer 0612345678901234 is lang.") == "Volgnummer [NUMMER_1] is lang."
+    # Nine digits are no phone number, but long enough to be masked as a number.
+    assert masked("Bel 06-1234567 (te kort).") == "Bel [NUMMER_1] (te kort)."
+
+
+def test_a_date_of_birth_is_masked_under_names() -> None:
+    text = "Geboortedatum: 12-03-1980, Emma geb. 4 mei 2015, geboren op 01.02.1990."
+
+    result = mask_text(text, NOBODY, MASKED)
+
+    assert result.text == (
+        "Geboortedatum: [GEBOORTEDATUM_1], Emma geb. [GEBOORTEDATUM_2], "
+        "geboren op [GEBOORTEDATUM_3]."
+    )
+    assert result.counts.names == 3
+    off = MaskPolicy(Preset.MASKED, frozenset({Category.NUMBERS}))
+    assert masked(text, policy=off) == text
+    assert restore("Geboren [GEBOORTEDATUM_2].", result.tag_map) == "Geboren 4 mei 2015."
 
 
 def test_dates_and_amounts_are_never_masked() -> None:
@@ -172,7 +256,9 @@ def test_dates_and_amounts_are_never_masked() -> None:
 
 def test_an_iban_close_after_its_word_is_masked_even_when_the_check_fails() -> None:
     assert masked("Rekeningnummer: NL91 ABNA 0417 1643 01") == "Rekeningnummer: [IBAN_1]"
-    assert "[IBAN_" not in masked("Zie NL91 ABNA 0417 1643 01")
+    # A Dutch IBAN shape is masked anywhere; another country's only with a valid check.
+    assert masked("Zie NL91 ABNA 0417 1643 01") == "Zie [IBAN_1]"
+    assert "[IBAN_" not in masked("Zie DE89 3704 0044 0532 0130 01")
 
 
 def test_a_header_row_names_the_values_on_the_line_below() -> None:
@@ -189,6 +275,30 @@ def test_the_street_line_next_to_a_postcode_is_masked() -> None:
     assert masked(text) == (
         "Mevrouw X\n[ADRES_1]\n[POSTCODE_1]  Utrecht\n\nBetreft: levering [ADRES_2], [POSTCODE_2]"
     )
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Kerkstraat 12 III\n3511 AB Utrecht", "[ADRES_1]\n[POSTCODE_1] Utrecht"),
+        ("Kerkstraat 12-3hg\n1012 AB Amsterdam", "[ADRES_1]\n[POSTCODE_1] Amsterdam"),
+        ("Lange Nieuwstraat 112bis\n3512 PN UTRECHT", "[ADRES_1]\n[POSTCODE_1] UTRECHT"),
+        ("J. Smit, Kerkstraat 12, 3511 AB Utrecht", "J. Smit, [ADRES_1], [POSTCODE_1] Utrecht"),
+        (
+            "Uw adres: Dorpsstraat 112bis, 3512 PN UTRECHT.",
+            "Uw adres: [ADRES_1], [POSTCODE_1] UTRECHT.",
+        ),
+    ],
+)
+def test_a_street_line_with_its_addition_is_masked(text: str, expected: str) -> None:
+    assert masked(text) == expected
+
+
+def test_a_known_address_takes_the_addition_the_letter_prints() -> None:
+    known = KnownEntities(addresses=("Kerkstraat 12, 1234 AB Utrecht",))
+
+    assert masked("Kerkstraat 12 III", known) == "[ADRES_1]"
+    assert masked("Kerkstraat 12-3hg", known) == "[ADRES_1]"
 
 
 def test_the_same_value_gets_the_same_tag_and_another_value_the_next() -> None:
@@ -313,6 +423,17 @@ def test_strict_masks_a_known_sender_and_masked_keeps_it() -> None:
         ("Dhr. Van der Berg komt", "Dhr. [PERSOON_1] komt"),
         ("Geachte heer, mevrouw,", "Geachte heer, mevrouw,"),
         ("de heer\nJansen", "de heer\nJansen"),
+        ("Geachte heer Jansen,", "Geachte heer [PERSOON_1],"),
+        ("Geachte mevrouw \u00d6zt\u00fcrk,", "Geachte mevrouw [PERSOON_1],"),
+        ("DHR. P. SMIT", "DHR. [PERSOON_1]"),
+        ("Dhr. dr. P. Smit", "Dhr. dr. [PERSOON_1]"),
+        ("Mr. P. Smit, advocaat", "Mr. [PERSOON_1], advocaat"),
+        ("Beste Fatima,", "Beste [PERSOON_1],"),
+        ("t.a.v. Ilse van den Berg-Ter Horst", "t.a.v. [PERSOON_1]"),
+        ("mevrouw El Idrissi", "mevrouw [PERSOON_1]"),
+        ("de heer O'Neill", "de heer [PERSOON_1]"),
+        ("Neem contact op met mr. dr. K. Willems.", "Neem contact op met mr. dr. [PERSOON_1]."),
+        ("Beste klant, Hierbij uw factuur.", "Beste klant, Hierbij uw factuur."),
     ],
 )
 def test_strict_masks_a_name_after_a_title(text: str, expected: str) -> None:

@@ -6833,11 +6833,24 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   and keeps every form the letter printed, so a quote the AI copied is restored to the exact words
   of the letter and `quote_in_text`, the IBAN checks and `quote_names` keep working. An unknown or
   malformed tag makes that string invalid; nothing is guessed.
-- **Dates and amounts are never masked**: a pattern span that touches one is dropped, so deadlines,
-  payments and reminders work as before.
-- **The guard re-reads only what needs no context** (dictionary and fixed-shape patterns, with our
-  tags blanked out) and blocks on any hit; the keyword and street-line heuristics stay out of it,
-  or it would block on the context its own tags replaced.
+- **Dates and amounts are never masked**: a span that touches one is dropped, unless it is a fixed
+  shape that holds it whole (`06-12-34-56-78` is a phone number) or a date of birth: a date right
+  after "geboortedatum", "geboren op" or "geb." becomes `[GEBOORTEDATUM_n]` (names category). No
+  other date is ever masked, so deadlines, payments and reminders work as before.
+- **A known person's surname and given name count wherever the letter capitalises them**
+  ("Bakker belt", "BAKKER, P.", "Dhr J de Vries"), with initials and a "surname, initials" order
+  masked with them; lower case ("bakker") is a trade. Proof such as a title is not asked: the guard
+  would stop the letter on the same word anyway.
+- **The guard shares no detector with the masker** (`guard.py`): a miss in one is not a miss in
+  the other. It reads the outgoing text with simpler, looser rules: every known name form, address
+  part and number compared with case, accents, spaces, line breaks and punctuation dropped (a
+  split IBAN or "Jan de Vr-\nies" is caught), any IBAN shape, any run of nine digits or more that
+  is no date or amount, any `@`, any postcode in a loose form. Any hit blocks the request. The
+  fixture asserts zero hits on every masked letter and a hit on every unmasked one; the label list
+  is filtered with the same guard.
+- **A string of the answer that cannot be restored** becomes `""` (the schema's "not printed"),
+  a list item holding one goes, and a `waarde`/`bron` pair is emptied whole. An empty IBAN never
+  means direct debit (validation reads that from the letter), so it only drops the IBAN proposal.
 - **Known limit, said plainly:** a third person's name that the workspace does not know is only
   masked under `strict`, and only after a title ("dhr.", "mevrouw", "t.a.v."). A NER model can be
   added behind the same `detect` seam later, with its own line here. Roles for `strict`
