@@ -7076,7 +7076,10 @@ Findings of the pre-release test of #182 to #189 (A1 to A6 and A10), fixed befor
   the scan folder (no scanner), from a scanner who left or who cannot see the earlier
   letters has its known sender masked as the notice promises. A sender known only from
   private letters (debt counselling, mental health care) is the most sensitive kind: it is
-  masked in every other letter too. Outside a workspace context the read raises (fail
+  masked in every other letter too, but never counted (`KnownEntities.uncounted_senders`),
+  so the send log an admin reads, who may not see the private letter, is the same with or
+  without it; the member's preview reads the member's own senders and does not change
+  either. Outside a workspace context the read raises (fail
   closed, as the persons). This reaches no member: it only masks more in what goes to the
   service, as a tag that names nothing, and the send log shows counts to admins only. Plain
   reading keeps the scanner's senders (its proposals are shown to members), and the preview
@@ -7126,9 +7129,10 @@ masker catches up, and both learn the missed forms, each with its own code.
   and is the first word of any name of two words or more (also "Jo"). A two-letter name
   written first counts before a comma and initials or a known given name ("Ng, E.", "Li,
   Mei"). Each half of a double given name is a given name ("Beste Marie,").
-- **One word of a double name needs more than a capital.** "Berg" or "Jansen" of
-  "van den Berg-Jansen" counts after name context or with a capital that does not open a
-  sentence; "Berg uw fiets op." stays. The guard on main did not read such halves at all.
+- **One word of a double name is masked wherever it stands with a capital**, also where
+  it opens a sentence: "Berg uw fiets op." becomes "[PERSOON_1] uw fiets op." That is the
+  accepted cost; a sentence-start exception (tried, and flagged by the security review)
+  let "Jansen heeft gebeld." through. No list of common words either. A test documents it.
 - **Dates of birth: one reading, written twice.** After the word that names it: colons,
   table bars, dashes, two line breaks and up to five words of any letters (also with an
   apostrophe or a slash: "'s-Hertogenbosch", "Alphen a/d Rijn"), none after a full stop;
@@ -7147,6 +7151,9 @@ masker catches up, and both learn the missed forms, each with its own code.
   words before it. The letters of a postcode whose digits are the year of a date ("12-08-2026
   Ng") are masked alone. "Gerechtshof 3 juni" stays "[ADRES_1] juni": the accepted cost of
   never sending a house number.
+- **Digit runs read alike.** The masker groups digits as the guard does, also across one
+  line break for a phone number ("06\n1234 5678"), and under contact masks every run the
+  guard reads as a phone number ("(030) 2026-2027", "010.12.03.2026").
 - **Numbers.** A letter prefix never crosses a line break ("Ng\n06 12 34 56 78" kept the
   phone number unmasked behind a name). An IBAN that OCR's reading turns into a phone
   number ("nl91abna0417164300") is masked under contact when numbers are off.
