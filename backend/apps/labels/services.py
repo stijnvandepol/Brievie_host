@@ -195,11 +195,13 @@ def create_label(
     color: str,
     department_id: UUID | None = None,
     retention_years: int | None = None,
+    never_to_ai: bool = False,
     audit_actor: AuditActor | None = None,
     actor: Membership | None,
 ) -> Label:
     """A label for everyone, or of a department (`department_id`; admins and its leads), with
-    a retention term of its own when an admin asks (`retention_years`)."""
+    a retention term of its own when an admin asks (`retention_years`), marked "nooit naar
+    AI" when `never_to_ai`."""
     with transaction.atomic():
         if department_id is not None:
             _may_manage(_department_of(workspace, department_id).id, actor)
@@ -214,6 +216,7 @@ def create_label(
             name=_valid_name(name),
             color=_valid_color(color),
             department_id=department_id,
+            never_to_ai=never_to_ai,
         )
         _set_retention(
             label, years=retention_years, clear=False, actor=actor, audit_actor=audit_actor
@@ -232,11 +235,13 @@ def update_label(
     department_id: UUID | None = None,
     retention_years: int | None = None,
     clear_retention_years: bool = False,
+    never_to_ai: bool | None = None,
     audit_actor: AuditActor | None = None,
     actor: Membership | None,
 ) -> Label:
     """An empty `color` keeps the label's colour; `retention_years` (admins only) sets the
-    label's own term, `clear_retention_years` takes it away, left out it stays; without
+    label's own term, `clear_retention_years` takes it away, left out it stays; `never_to_ai`
+    None keeps the label's "nooit naar AI", which applies to readings from then on; without
     `move` the label keeps its department (an older client never moves a label), with it the
     department becomes `department_id` (None: for everyone). A department's label, and moving
     a label to a department, need an admin or a lead of that department."""
@@ -250,6 +255,8 @@ def update_label(
         label.name = _valid_name(name)
         if color:
             label.color = _valid_color(color)
+        if never_to_ai is not None:
+            label.never_to_ai = never_to_ai
         _set_retention(
             label,
             years=retention_years,

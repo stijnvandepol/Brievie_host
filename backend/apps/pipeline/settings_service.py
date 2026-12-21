@@ -560,6 +560,11 @@ def preview(
     )
 
 
+# The version of `external_notice`; raise it when the notice says that more leaves the
+# server. The send log records it with every request to an external service.
+EXTERNAL_NOTICE_VERSION = 1
+
+
 def external_notice(workspace_name: str, target: Target) -> str:
     """What whoever decides must know before letters go to an external AI service.
 
@@ -621,6 +626,13 @@ def ai_mode(workspace_id: UUID) -> str:
     """The workspace's AI mode; `off` when it has no settings. Needs its RLS context."""
     mode = AISettings.objects.filter(workspace_id=workspace_id).values_list("mode", flat=True)
     return str(mode.first() or AISettings.Mode.OFF)
+
+
+def reads_outside(workspace_id: UUID) -> bool:
+    """Whether the workspace's letters would leave the own network to be read: anything but
+    `local` counts as outside, so an unknown state never lets a private letter out. Needs
+    the workspace's RLS context."""
+    return ai_mode(workspace_id) != AISettings.Mode.LOCAL
 
 
 def provider_for(workspace_id: UUID) -> LLMProvider | None:

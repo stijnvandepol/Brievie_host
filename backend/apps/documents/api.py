@@ -118,7 +118,8 @@ def create_folder(request: HttpRequest, workspace_id: UUID, payload: FolderIn) -
         "document's type) are required, `person_ids` and `label_ids` organise it at once, "
         "`private` makes it private with the uploader as a reader; it skips the Inbox, gets "
         "no tasks and ends `done` after processing. A letter with any of these fields is 422 "
-        "`validation_error`; a read-only member gets 403."
+        "`validation_error`; a read-only member gets 403. `never_to_ai` (any kind) keeps the "
+        "letter from every AI service: it is read as with AI off."
     ),
 )
 def create_document(
@@ -614,8 +615,10 @@ def handle_document(
         "Change an own document's title, type, date (`document_date`), end date "
         "(`expires_on`, cleared with `clear_expires_on`) with its reminder lead "
         '(`remind_days`: 7, 30, 60 or 90; 0 leaves it) and "Bewaren tot" (`retain_until`, '
-        "cleared with `clear_retain_until`); a letter takes only `retain_until`. Only what is "
-        "sent changes; an empty text or a missing date leaves the field. Members (a read-only "
+        'cleared with `clear_retain_until`) and "niet naar AI" (`never_to_ai`: no AI service '
+        "reads it again, a retry included; what an earlier reading proposed stays); a letter "
+        "takes only `retain_until` and `never_to_ai`. Only what is sent changes; an empty "
+        "text or a missing date leaves the field. Members (a read-only "
         "member gets 403; emergency access is read-only: 403 `emergency_read_only`). 404 "
         "`document_not_found` for a document the caller does not see or that is in the trash; "
         "422 `validation_error` for a type of the other kind, a field a letter has not, or a "

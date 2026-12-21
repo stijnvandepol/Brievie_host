@@ -84,3 +84,60 @@ class AIConsentEvent(WorkspaceModel):
 
     def __str__(self) -> str:
         return f"AI {self.event} ({self.mode}) for {self.workspace_id}"
+
+
+class AIRequestLog(WorkspaceModel):
+    """One letter's reading with AI on: sent to the AI service, or kept from it and why.
+
+    The send log an administrator reads (`listAiRequestLog`). Counts and codes only: never
+    the letter's text, the prompt, the key, a name or the full address. Append-only for
+    the application's role (migration 0006); rows older than `send_log.RETENTION_DAYS` go
+    only through the purge function of that migration. Written only by
+    `apps.pipeline.send_log.record`, never while a request to the service is open.
+    `created_at` is the moment of the reading.
+    """
+
+    class Outcome(models.TextChoices):
+        SENT = "sent"
+        # Kept from the service: a private letter and an external service.
+        EXCLUDED_PRIVATE = "excluded_private"
+        # Kept from the service: the letter is marked "niet naar AI".
+        EXCLUDED_FLAG = "excluded_flag"
+        # Kept from the service: the letter has a label marked "nooit naar AI".
+        EXCLUDED_LABEL = "excluded_label"
+        # Kept from the service: the last check found something that may not leave.
+        BLOCKED_BY_GUARD = "blocked_by_guard"
+        # The request was made but gave no usable answer: text may have left.
+        FAILED = "failed"
+
+    # No foreign key (as the audit log): a deleted workspace must not need DELETE here.
+    workspace = models.ForeignKey(
+        "workspaces.Workspace",
+        on_delete=models.DO_NOTHING,
+        db_constraint=False,
+        related_name="+",
+    )
+    # The letter's id, no foreign key: a letter purged from the trash keeps its log rows.
+    document_id = models.UUIDField()
+    # The service's host, or `local` for a service on the own network (as
+    # `Extraction.provider`): never the full address, whose path may hold a secret.
+    host = models.CharField(max_length=253)
+    model = models.CharField(max_length=100, blank=True, default="")
+    # The workspace's masking preset in force; `full` (the whole BSN-masked text) until
+    # presets exist.
+    preset = models.CharField(max_length=20, default="full")
+    outcome = models.CharField(max_length=20, choices=Outcome.choices)
+    # How many values of each category were masked in what was sent ({"bsn": 2}).
+    masked_counts = models.JSONField(default=dict, blank=True)
+    # The version of the external AI notice in force (0 for a service on the own network,
+    # which needs no consent).
+    notice_version = models.PositiveSmallIntegerField(default=0)
+
+    class Meta:
+        ordering: ClassVar[list[str]] = ["-created_at", "-id"]
+        indexes: ClassVar[list[models.Index]] = [
+            models.Index(fields=["workspace", "-created_at"], name="pipeline_airequest_latest"),
+        ]
+
+    def __str__(self) -> str:
+        return f"AI request {self.outcome} for {self.workspace_id}"

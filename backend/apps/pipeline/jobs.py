@@ -11,6 +11,7 @@ from procrastinate.contrib.django import app
 from procrastinate.contrib.django.models import ProcrastinateJob
 
 from apps.documents.models import LIVE, Document
+from apps.pipeline import send_log
 from apps.pipeline.errors import PermanentError, PostponedError, RetryableError
 from apps.pipeline.steps import mark_failed, run_pipeline
 from apps.workspaces.context import SYSTEM, workspace_context
@@ -147,3 +148,12 @@ async def prune_failed_jobs(context: JobContext, timestamp: int) -> None:
     await context.app.job_manager.delete_old_jobs(
         nb_hours=int(FAILED_JOB_RETENTION.total_seconds() // 3600), include_failed=True
     )
+
+
+@app.periodic(cron="27 3 * * *")
+# Only the worker of this queue defers it (apps.common.periodic); the queueing lock keeps at
+# most one waiting.
+@app.task(name="purge_ai_request_log", queue=QUEUE, queueing_lock="purge_ai_request_log")
+def purge_ai_request_log(timestamp: int) -> None:
+    """Remove the AI send log's rows older than `send_log.RETENTION_DAYS`."""
+    send_log.purge_expired()

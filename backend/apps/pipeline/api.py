@@ -1,7 +1,9 @@
+from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import UUID
 
 from django.http import HttpRequest
+from django.utils import timezone
 from django.utils.translation import gettext as _
 from ninja import Router
 
@@ -11,10 +13,12 @@ from apps.common.errors import ApiError
 from apps.common.net import valid_client_ip
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.common.throttling import CallerThrottle
-from apps.pipeline import settings_service
+from apps.pipeline import send_log, settings_service
+from apps.pipeline.models import AIRequestLog
 from apps.pipeline.schemas import (
     AiAutopilotIn,
     AiAutopilotOut,
+    AiRequestLogEntryOut,
     AiSettingsIn,
     AiSettingsPreviewIn,
     AiSettingsPreviewOut,
@@ -265,3 +269,42 @@ def _invalid(error: AiSettingsError) -> ApiError:
     message = messages.get(error.reason, _("Deze AI-instelling klopt niet."))
     code = "ai_address_not_public" if error.reason == "not_public" else "ai_settings_invalid"
     return ApiError(422, code, message)
+
+
+@router.get(
+    f"{_AI}/request-log",
+    response={
+        200: list[AiRequestLogEntryOut],
+        403: ErrorOut,
+        404: ErrorOut,
+        422: ErrorOut,
+        **AUTH_ERRORS,
+    },
+    auth=session_auth,
+    operation_id="listAiRequestLog",
+    description=(
+        "The AI send log: one row per letter read with AI on, sent to the service or kept "
+        "from it and why, with counts of what was masked; never text or names. Web session "
+        "only: a bearer token answers 401 not_authenticated. Administrators only (403 "
+        f"forbidden). Newest first, at most `limit` rows (1 to {send_log.MAX_LIMIT}, default "
+        f"{send_log.DEFAULT_LIMIT}; else 422 `validation_error`); `before` gives rows strictly "
+        "older than this moment: pass the last row's `created_at` for the next page. Rows "
+        f"older than {send_log.RETENTION_DAYS} days are removed."
+    ),
+)
+def list_ai_request_log(
+    request: HttpRequest,
+    workspace_id: UUID,
+    before: datetime | None = None,
+    limit: int = send_log.DEFAULT_LIMIT,
+) -> list[AIRequestLog]:
+    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    if not 1 <= limit <= send_log.MAX_LIMIT:
+        raise ApiError(
+            422,
+            "validation_error",
+            _("Vraag tussen 1 en %(max)d brieven tegelijk op.") % {"max": send_log.MAX_LIMIT},
+        )
+    if before is not None and timezone.is_naive(before):
+        before = before.replace(tzinfo=UTC)
+    return send_log.entries(workspace_id, before=before, limit=limit)

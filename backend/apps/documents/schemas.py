@@ -55,6 +55,9 @@ class UploadMetadataIn(InputSchema):
     # identity document, medical, a payslip and a tax return (Besluit B3), off otherwise; an
     # explicit false is honoured.
     private: bool | None = None
+    # "Niet naar AI": no AI service reads this letter, also not a local one; it is read as
+    # with AI off. Any kind (an own document is never read by AI anyway).
+    never_to_ai: bool = False
 
 
 class FileMetadataIn(InputSchema):
@@ -72,6 +75,7 @@ class FileMetadataIn(InputSchema):
     remind_days: int = 30
     retain_until: date | None = None
     private: bool | None = None
+    never_to_ai: bool = False
 
 
 class DocumentSummaryOut(Schema):
@@ -325,6 +329,8 @@ class DocumentOut(DocumentSummaryOut):
     # collected: show no payment block), "several_ibans" (more than one account: look
     # which one), or empty.
     payment_notice: str = ""
+    # "Niet naar AI": no AI service reads this letter (`updateDocumentDetails` changes it).
+    never_to_ai: bool = False
 
 
 class TaskIn(InputSchema):
@@ -375,9 +381,9 @@ class ConfirmIn(InputSchema):
 
 class DocumentDetailsIn(InputSchema):
     """`updateDocumentDetails` (archive spec S 10): only what is sent changes. An empty
-    text, a missing date, `remind_days` 0 and the false flags mean "unchanged"; a date is
-    cleared with its `clear_` flag. An own document takes every field; a letter only
-    `retain_until` and `clear_retain_until`."""
+    text, a missing date, `remind_days` 0, the false flags and a missing `never_to_ai` mean
+    "unchanged"; a date is cleared with its `clear_` flag. An own document takes every
+    field; a letter only `retain_until`, `clear_retain_until` and `never_to_ai`."""
 
     title: str = Field(default="", max_length=400)
     document_type: str = ""
@@ -389,6 +395,9 @@ class DocumentDetailsIn(InputSchema):
     remind_days: int = 0
     retain_until: date | None = None
     clear_retain_until: bool = False
+    # "Niet naar AI" on or off. On, no AI service reads the letter again (a retry included);
+    # what an earlier reading proposed stays.
+    never_to_ai: bool | None = None
 
 
 class AddresseesIn(InputSchema):

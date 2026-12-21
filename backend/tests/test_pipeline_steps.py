@@ -392,19 +392,20 @@ def test_ai_pick_of_deleted_label_is_skipped(ws_a: Workspace) -> None:
 
 def test_rerun_replaces_open_and_keeps_dismissed(ws_a: Workspace) -> None:
     jan = make_person(ws_a, "Jan de Vries", "J. de Vries")
-    belasting, zorg, auto, bank = (
-        preset_label(ws_a, key) for key in ("belastingdienst", "zorg", "auto", "bank")
+    # Not "Zorg": a letter with that label is kept from the AI (it is "nooit naar AI").
+    belasting, verzekering, auto, bank = (
+        preset_label(ws_a, key) for key in ("belastingdienst", "verzekering", "auto", "bank")
     )
     document = make_document(ws_a, text=LETTER)
-    run(ws_a, document, FakeProvider(picking(labels=["Belastingdienst", "Zorg", "Bank"])))
+    run(ws_a, document, FakeProvider(picking(labels=["Belastingdienst", "Verzekering", "Bank"])))
     with workspace_context(ws_a.id, actor=SYSTEM):
         suggestions.mark_dismissed(document, "add_label", belasting.id)
-        organise.add_label(document, zorg, actor=None, origin="suggestion")
-        suggestions.mark_accepted(document, "add_label", zorg.id)
-        accepted = DocumentSuggestion.objects.get(document=document, label_id=zorg.id)
+        organise.add_label(document, verzekering, actor=None, origin="suggestion")
+        suggestions.mark_accepted(document, "add_label", verzekering.id)
+        accepted = DocumentSuggestion.objects.get(document=document, label_id=verzekering.id)
         Document.objects.filter(id=document.id).update(status="processing")
 
-    run(ws_a, document, FakeProvider(picking(labels=["Belastingdienst", "Auto", "Zorg"])))
+    run(ws_a, document, FakeProvider(picking(labels=["Belastingdienst", "Auto", "Verzekering"])))
 
     assert {(r.label_id, r.person_id) for r in open_suggestions(ws_a, document)} == {
         (None, jan.id),

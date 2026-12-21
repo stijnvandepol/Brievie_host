@@ -166,6 +166,7 @@ def create_document_from_file(
                         original_sha256=checked.sha256,
                         original_size=checked.size,
                         original_name=safe_original_name(original_name),
+                        never_to_ai=metadata.never_to_ai,
                         **(own.document_fields(own_data) if own_data is not None else {}),
                     )
             except IntegrityError:

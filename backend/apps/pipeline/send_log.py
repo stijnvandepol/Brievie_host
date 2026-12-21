@@ -1,0 +1,84 @@
+"""The AI send log (`AIRequestLog`): its one writer, its read and its purge.
+
+A row says that a letter was read with AI on and what happened: sent, kept from the
+service (and why), or a request that failed. Counts and codes only, never content.
+"""
+
+import logging
+from datetime import datetime
+from uuid import UUID
+
+from django.db import connection, transaction
+
+from apps.common.privacy import MASK as BSN_MASK
+from apps.pipeline.models import AIRequestLog
+from apps.pipeline.providers import LLMProvider
+from apps.pipeline.settings_service import EXTERNAL_NOTICE_VERSION
+from apps.workspaces.context import SYSTEM, workspace_context
+from apps.workspaces.models import Workspace
+
+logger = logging.getLogger(__name__)
+
+Outcome = AIRequestLog.Outcome
+
+# Rows are kept this long. The purge function of migration 0006 holds the same number: it
+# decides, this one documents it.
+RETENTION_DAYS = 180
+
+DEFAULT_LIMIT = 50
+MAX_LIMIT = 200
+
+# The outcomes whose text went, or may have gone, to the service: only these have counts.
+_TEXT_LEFT = frozenset({Outcome.SENT, Outcome.FAILED})
+
+
+def record(
+    workspace_id: UUID,
+    document_id: UUID,
+    *,
+    provider: LLMProvider,
+    outside: bool,
+    outcome: Outcome,
+    text: str = "",
+) -> None:
+    """Add one row, in its own short transaction: call it with no transaction open, and
+    never while a request to the service runs. `outside`: the service is not on the own
+    network (its notice version is recorded). `text`: what was sent, only to count what
+    was masked in it; it is not stored."""
+    with workspace_context(workspace_id, actor=SYSTEM):
+        AIRequestLog.objects.create(
+            workspace_id=workspace_id,
+            document_id=document_id,
+            host=provider.name,
+            model=provider.model,
+            outcome=outcome,
+            masked_counts=_masked_counts(text) if outcome in _TEXT_LEFT else {},
+            notice_version=EXTERNAL_NOTICE_VERSION if outside else 0,
+        )
+
+
+def _masked_counts(text: str) -> dict[str, int]:
+    """Per category, how many values were masked in `text`: so far only the BSN."""
+    return {"bsn": text.count(BSN_MASK)}
+
+
+def entries(workspace_id: UUID, *, before: datetime | None, limit: int) -> list[AIRequestLog]:
+    """The workspace's newest rows, at most `limit`, strictly older than `before` when
+    given (the last row's `created_at` asks for the next page). Needs its RLS context."""
+    rows = AIRequestLog.objects.filter(workspace_id=workspace_id)
+    if before is not None:
+        rows = rows.filter(created_at__lt=before)
+    return list(rows.order_by("-created_at", "-id")[:limit])
+
+
+def purge_expired() -> int:
+    """Remove the rows older than `RETENTION_DAYS`, one workspace at a time, each through
+    the purge function in its own short transaction; how many went."""
+    removed = 0
+    for workspace_id in Workspace.objects.values_list("id", flat=True):
+        with transaction.atomic(), connection.cursor() as cursor:
+            cursor.execute("SELECT brievie_purge_ai_request_log(%s)", [workspace_id])
+            row = cursor.fetchone()
+        removed += int(row[0]) if row else 0
+    logger.info("Removed %d AI send log rows older than %d days", removed, RETENTION_DAYS)
+    return removed

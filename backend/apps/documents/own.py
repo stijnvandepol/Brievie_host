@@ -269,11 +269,13 @@ def update_details(
     document_id: UUID,
     data: DocumentDetailsIn,
 ) -> Document:
-    """Change an own document's details, or a letter's "Bewaren tot" (archive spec S 10).
+    """Change an own document's details, or a letter's "Bewaren tot" and "niet naar AI"
+    (archive spec S 10; AI privacy).
 
     One history line per changed field (`details_changed`: the field's name, and the new
     date for a date; never the title), `retention_changed` for "Bewaren tot". Nothing that
-    is sent unchanged writes a line."""
+    is sent unchanged writes a line. "Niet naar AI" only stops later readings: what an
+    earlier one proposed stays."""
     with transaction.atomic():
         only_clears_retention = data.clear_retain_until and data == DocumentDetailsIn(
             clear_retain_until=True
@@ -290,7 +292,7 @@ def update_details(
             or data.clear_expires_on
             or data.remind_days
         ):
-            raise _invalid(_("Bij een brief kun je alleen Bewaren tot aanpassen."))
+            raise _invalid(_("Bij een brief kun je alleen Bewaren tot en Niet naar AI aanpassen."))
         if data.expires_on is not None and data.clear_expires_on:
             raise _invalid(_("Kies een nieuwe datum of haal de datum weg, niet allebei."))
         if data.retain_until is not None and data.clear_retain_until:
@@ -315,6 +317,8 @@ def update_details(
             wanted["remind_days"] = data.remind_days
         if data.retain_until is not None or data.clear_retain_until:
             wanted["retain_until"] = data.retain_until
+        if data.never_to_ai is not None:
+            wanted["never_to_ai"] = data.never_to_ai
         # A letter's own date is the review's (up to a year ahead): only an own document's
         # dates are judged here.
         check_dates(

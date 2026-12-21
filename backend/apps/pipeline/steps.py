@@ -23,13 +23,15 @@ from apps.documents.schemas import ConfirmIn
 from apps.labels.models import Label
 from apps.people.matching import PRESELECT_FROM, PersonNames, match_addressees
 from apps.people.models import Person
-from apps.pipeline import plain_reading
+from apps.pipeline import plain_reading, send_log
 from apps.pipeline.autopilot import apply_open_proposals, decide_confirmation
 from apps.pipeline.choices import ExtractionRequest, aliased
 from apps.pipeline.errors import PermanentError
+from apps.pipeline.exclusions import exclusion
+from apps.pipeline.models import AIRequestLog
 from apps.pipeline.providers import LLMProvider
 from apps.pipeline.schema import ExtractionPayload
-from apps.pipeline.settings_service import autopilot_in_force, provider_for
+from apps.pipeline.settings_service import autopilot_in_force, provider_for, reads_outside
 from apps.pipeline.validation import (
     ValidatedChoice,
     ValidatedNewName,
@@ -64,7 +66,8 @@ def run_pipeline(
     """Process one document. Safe to run twice: only a `processing` document is touched.
 
     Every database step has its own short workspace context; no transaction stays
-    open while the AI call runs.
+    open while the AI call runs. A letter kept from the AI (`apps.pipeline.exclusions`)
+    is read as with AI off; every reading with AI on leaves one send log row.
     """
     started = time.monotonic()
     day = today()
@@ -81,38 +84,44 @@ def run_pipeline(
             return
         text = load_text(document)
         provider = provider_factory(workspace_id)
+        outside = provider is not None and reads_outside(workspace_id)
         persons = active_persons()
-        request = None
-        own_names: list[str] = []
+        # The request, or why the letter is kept from the AI service (decided under the
+        # row lock); nothing when AI is off.
+        request: ExtractionRequest | AIRequestLog.Outcome | None = None
         if provider is not None:
-            request = ExtractionRequest(
-                text,
-                *aliased(_as_choices(persons), _labels()),
-                summary_language=_summary_language(workspace_id),
-            )
-        else:
-            own_names = [name for person in persons for name in person.names]
-            own_names.append(_workspace_name(workspace_id))
+            request = exclusion(document, outside=outside)
+            if request is None:
+                request = ExtractionRequest(
+                    text,
+                    *aliased(_as_choices(persons), _labels()),
+                    summary_language=_summary_language(workspace_id),
+                )
+        own_names = [name for person in persons for name in person.names]
+        own_names.append(_workspace_name(workspace_id))
         scanner_id = document.scanned_by_id
 
-    known: list[str] = []
-    if provider is None and scanner_id is not None:
-        # As the member who scanned the letter: only senders of letters they may see, so
-        # an upload cannot ask whether a letter hidden from its uploader exists.
-        with workspace_context(workspace_id, actor=scanner_id):
-            known = known_senders(workspace_id, scanner_id, today=day)
+    payload: ExtractionPayload | None = None
+    if provider is not None and request is not None:
+        payload = _read_with_ai(workspace_id, document_id, provider, request, outside=outside)
+    # Who read the letter: the AI service, or nobody (plain reading), as with AI off.
+    reader = provider if payload is not None else None
 
     values: list[ValidatedValue] = []
     choices: list[ValidatedChoice] = []
     new_names: list[ValidatedNewName] = []
-    payload: ExtractionPayload | None = None
     dropped = 0
-    if provider is not None and request is not None:
-        payload = extract(provider, request)
+    if payload is not None and isinstance(request, ExtractionRequest):
         values = validate(payload, text, today=day)
         choices, dropped = validate_choices(payload, text, request)
         new_names = validate_new_names(payload, text)
-    elif provider is None:
+    else:
+        known: list[str] = []
+        if scanner_id is not None:
+            # As the member who scanned the letter: only senders of letters they may see,
+            # so an upload cannot ask whether a letter hidden from its uploader exists.
+            with workspace_context(workspace_id, actor=scanner_id):
+                known = known_senders(workspace_id, scanner_id, today=day)
         values = read_plainly(text, known, own_names, today=day)
 
     with workspace_context(workspace_id, actor=SYSTEM):
@@ -121,8 +130,8 @@ def run_pipeline(
             # Confirmed, failed or deleted while the AI was reading: leave it.
             logger.info("Document %s changed during processing; result dropped", document_id)
             return
-        if provider is not None:
-            store_proposals(document, values, provider.name, provider.model)
+        if reader is not None:
+            store_proposals(document, values, reader.name, reader.model)
         else:
             store_proposals(document, values, plain_reading.PROVIDER, "")
         # Before the autopilot: an open duplicate pair (or a check that failed) stops the
@@ -135,7 +144,7 @@ def run_pipeline(
             # When proposing failed, nothing automatic happens: whatever is open is not
             # this run's proposals, and nothing says the persons are right. A person looks.
             in_force = (
-                autopilot_in_force(workspace_id) if provider is not None and organised else None
+                autopilot_in_force(workspace_id) if reader is not None and organised else None
             )
             applied_ok = True
             if in_force is not None and in_force.organise:
@@ -315,6 +324,68 @@ def _open_suggestion_count(document: Document) -> int:
 def load_text(document: Document) -> str:
     """The document's text for the AI, masked once more: no BSN may leave the server."""
     return mask_bsns(document.ocr_text)
+
+
+def _read_with_ai(
+    workspace_id: UUID,
+    document_id: UUID,
+    provider: LLMProvider,
+    request: ExtractionRequest | AIRequestLog.Outcome,
+    *,
+    outside: bool,
+) -> ExtractionPayload | None:
+    """The AI service's answer about the letter, or None when it is kept from the service:
+    `request` is the reason found when the reading started, or one is found in a check just
+    before the request (who sees a letter, and its labels, can change meanwhile). A letter
+    no longer processing by then is not sent either; the caller drops its result. A kept
+    letter gets its send log row here, a sent one in `_ask`."""
+    if isinstance(request, ExtractionRequest):
+        with workspace_context(workspace_id, actor=SYSTEM):
+            current = _lock_processing(document_id)
+            if current is None:
+                return None
+            kept = exclusion(current, outside=outside)
+        if kept is None:
+            return _ask(workspace_id, document_id, provider, request, outside=outside)
+    else:
+        kept = request
+    send_log.record(workspace_id, document_id, provider=provider, outside=outside, outcome=kept)
+    logger.info("Document %s kept from the AI: %s", document_id, kept)
+    return None
+
+
+def _ask(
+    workspace_id: UUID,
+    document_id: UUID,
+    provider: LLMProvider,
+    request: ExtractionRequest,
+    *,
+    outside: bool,
+) -> ExtractionPayload:
+    """Ask the AI service about the letter, with no transaction open, then write its send
+    log row: `sent`, or `failed` when no usable answer came (the text may have left) and
+    the error is raised again for the job."""
+    try:
+        payload = extract(provider, request)
+    except Exception:
+        send_log.record(
+            workspace_id,
+            document_id,
+            provider=provider,
+            outside=outside,
+            outcome=send_log.Outcome.FAILED,
+            text=request.text,
+        )
+        raise
+    send_log.record(
+        workspace_id,
+        document_id,
+        provider=provider,
+        outside=outside,
+        outcome=send_log.Outcome.SENT,
+        text=request.text,
+    )
+    return payload
 
 
 def extract(provider: LLMProvider, request: ExtractionRequest) -> ExtractionPayload:
