@@ -38,7 +38,8 @@ def add_row(
     *,
     outcome: AIRequestLog.Outcome = AIRequestLog.Outcome.SENT,
     notice_version: int = 1,
-    text: str = "",
+    preset: str = "masked",
+    counts: dict[str, int] | None = None,
     age_days: int = 0,
 ) -> uuid.UUID:
     """A row through the one writer, aged as the owner (who may update) when asked."""
@@ -49,7 +50,8 @@ def add_row(
         provider=Provider(),
         notice_version=notice_version,
         outcome=outcome,
-        text=text,
+        preset=preset,
+        counts=counts,
     )
     if age_days:
         with workspace_context(workspace.id, actor=SYSTEM):
@@ -73,24 +75,38 @@ def row_of(workspace: Workspace, document_id: uuid.UUID) -> AIRequestLog:
 
 
 def test_a_sent_row_holds_host_model_counts_and_the_notice_version(ws_a: Workspace) -> None:
-    document_id = add_row(ws_a, text="BSN [BSN], nog een [BSN] en Jan de Vries")
+    counts = {"names": 1, "addresses": 0, "contact": 0, "numbers": 3, "bsn": 2}
+    document_id = add_row(ws_a, counts=counts)
 
     row = row_of(ws_a, document_id)
 
     assert (row.host, row.model, row.preset, row.outcome) == (
         "api.mistral.ai",
         "mistral-small-latest",
-        "full",
+        "masked",
         "sent",
     )
-    assert row.masked_counts == {"bsn": 2}
+    assert row.masked_counts == counts
     assert row.notice_version == 1
 
 
 def test_a_kept_letter_has_no_counts(ws_a: Workspace) -> None:
-    document_id = add_row(ws_a, outcome=AIRequestLog.Outcome.EXCLUDED_FLAG, text="[BSN]")
+    document_id = add_row(ws_a, outcome=AIRequestLog.Outcome.EXCLUDED_FLAG, counts={"bsn": 1})
 
     assert row_of(ws_a, document_id).masked_counts == {}
+
+
+def test_a_guard_block_holds_what_the_guard_found(ws_a: Workspace) -> None:
+    found = {"names": 1, "addresses": 0, "contact": 0, "numbers": 0, "bsn": 0}
+    document_id = add_row(ws_a, outcome=AIRequestLog.Outcome.BLOCKED_BY_GUARD, counts=found)
+
+    assert row_of(ws_a, document_id).masked_counts == found
+
+
+@pytest.mark.parametrize("value", ["Jan de Vries", 1.5, True])
+def test_a_count_that_is_no_number_is_refused(ws_a: Workspace, value: object) -> None:
+    with pytest.raises(ValueError, match="counts only"):
+        add_row(ws_a, counts={"names": value})  # type: ignore[dict-item]
 
 
 def test_a_row_holds_the_notice_version_it_is_given(ws_a: Workspace) -> None:
@@ -102,7 +118,8 @@ def test_a_row_holds_the_notice_version_it_is_given(ws_a: Workspace) -> None:
 
 
 def test_a_row_holds_no_text_of_the_letter(ws_a: Workspace) -> None:
-    document_id = add_row(ws_a, text="Geachte Jan de Vries, uw polis 4471-PX is verlengd.")
+    """The writer takes no text at all: only the counts the masker made."""
+    document_id = add_row(ws_a, counts={"names": 1, "numbers": 1, "bsn": 0})
 
     row = row_of(ws_a, document_id)
     stored = " ".join(str(getattr(row, f.attname)) for f in AIRequestLog._meta.concrete_fields)

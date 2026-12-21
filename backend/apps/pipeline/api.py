@@ -2,7 +2,7 @@ from datetime import UTC, datetime
 from urllib.parse import urlsplit
 from uuid import UUID
 
-from django.http import HttpRequest
+from django.http import HttpRequest, HttpResponse
 from django.utils import timezone
 from django.utils.translation import gettext as _
 from ninja import Router
@@ -13,12 +13,18 @@ from apps.common.errors import ApiError
 from apps.common.net import valid_client_ip
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.common.throttling import CallerThrottle
-from apps.pipeline import send_log, settings_service
+from apps.pipeline import preview, send_log, settings_service
 from apps.pipeline.models import AIRequestLog
+from apps.pipeline.preview import RequestPreview
 from apps.pipeline.schemas import (
     AiAutopilotIn,
     AiAutopilotOut,
+    AiPrivacyIn,
+    AiPrivacyOut,
+    AiPrivacySampleIn,
+    AiRequestChoiceOut,
     AiRequestLogEntryOut,
+    AiRequestPreviewOut,
     AiSettingsIn,
     AiSettingsPreviewIn,
     AiSettingsPreviewOut,
@@ -30,6 +36,7 @@ from apps.pipeline.settings_service import (
     AiSettingsError,
     AutopilotError,
     ConsentRequiredError,
+    PrivacyError,
 )
 from apps.workspaces.deps import workspace_member
 from apps.workspaces.models import Membership
@@ -311,3 +318,169 @@ def list_ai_request_log(
     if before is not None and timezone.is_naive(before):
         before = before.replace(tzinfo=UTC)
     return send_log.entries(workspace_id, before=before, before_id=before_id, limit=limit)
+
+
+def _privacy_out(workspace_id: UUID) -> AiPrivacyOut:
+    found = settings_service.privacy(workspace_id)
+    return AiPrivacyOut(
+        preset=found.preset,
+        categories=list(found.categories),
+        in_force=found.in_force,
+        applies=found.applies,
+        notice_outdated=found.notice_outdated,
+        notice=settings_service.presets_notice(),
+        notice_version=settings_service.EXTERNAL_NOTICE_VERSION,
+    )
+
+
+@router.get(
+    f"{_AI}/privacy",
+    response={200: AiPrivacyOut, 404: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    operation_id="getAiPrivacy",
+    description=(
+        "How much of a letter goes to an external AI service: the privacy `preset` "
+        "(`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask "
+        "(`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` "
+        "and whether it `applies` (only to an external service). `notice` says what each "
+        "preset sends. Any member (everybody whose post is read may know this), web "
+        "session only: a bearer token answers 401 not_authenticated."
+    ),
+)
+def get_ai_privacy(request: HttpRequest, workspace_id: UUID) -> AiPrivacyOut:
+    workspace_member(request, workspace_id)
+    return _privacy_out(workspace_id)
+
+
+@router.put(
+    f"{_AI}/privacy",
+    response={
+        200: AiPrivacyOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=CallerThrottle("ai_privacy", "10/10m"),
+    operation_id="updateAiPrivacy",
+    description=(
+        "Set the privacy preset and its categories. Web session only: a bearer token "
+        "answers 401 not_authenticated. Administrators only. `full` (the whole text with "
+        "only the BSN masked) needs `acknowledged` of `notice` (409 "
+        "`ai_privacy_ack_required`), also to keep `full` when `notice_outdated`. An "
+        "unknown preset or category answers 422 `ai_privacy_invalid`. Every change is in "
+        "the audit log (`ai_privacy_changed`). Stored also while AI is off or local; it "
+        "applies to an external service only."
+    ),
+)
+def update_ai_privacy(
+    request: HttpRequest, workspace_id: UUID, payload: AiPrivacyIn
+) -> AiPrivacyOut:
+    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    try:
+        settings_service.configure_privacy(
+            workspace_id=workspace_id,
+            preset=payload.preset,
+            categories=payload.categories,
+            acknowledged=payload.acknowledged,
+            actor=Actor(
+                user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
+            ),
+        )
+    except PrivacyError as exc:
+        raise _privacy_invalid(exc) from exc
+    return _privacy_out(workspace_id)
+
+
+def _privacy_invalid(error: PrivacyError) -> ApiError:
+    if error.reason == "ack_required":
+        return ApiError(
+            409,
+            "ai_privacy_ack_required",
+            _("Lees eerst wat er bij Volledig naar de AI-dienst gaat en geef akkoord."),
+        )
+    return ApiError(422, "ai_privacy_invalid", _("Deze privacy-instelling bestaat niet."))
+
+
+def _preview_out(found: RequestPreview) -> AiRequestPreviewOut:
+    outgoing, mode, preset, kept = found.outgoing, found.mode, found.preset, found.kept
+    if outgoing is None:
+        return AiRequestPreviewOut(mode=mode, preset=preset, sends=False, kept=kept)
+    return AiRequestPreviewOut(
+        mode=mode,
+        preset=preset,
+        sends=not kept,
+        kept=kept,
+        text=outgoing.letter_text,
+        persons=[
+            AiRequestChoiceOut(alias=c.alias, name=c.name, also=list(c.also))
+            for c in outgoing.request.persons
+        ],
+        labels=[AiRequestChoiceOut(alias=c.alias, name=c.name) for c in outgoing.request.labels],
+        masked_counts=outgoing.masked_counts(),
+        found_counts=outgoing.found_counts(),
+    )
+
+
+@router.post(
+    f"{_AI}/privacy/sample",
+    response={
+        200: AiRequestPreviewOut,
+        404: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=CallerThrottle("ai_privacy_sample", "60/10m"),
+    operation_id="previewAiPrivacySample",
+    description=(
+        "What an external AI service would get for a made-up sample letter under a privacy "
+        "`preset` and `categories`, before they are saved: the text as sent, the person "
+        "and label lists, the counts and whether the last guard would stop it. The sample "
+        "is addressed to the workspace's first person and carries the workspace's own "
+        "person and label lists; nothing else of the workspace. Web session only (401 for "
+        "a bearer token), administrators only. Computed now, never stored; Cache-Control: "
+        "no-store. 422 `ai_privacy_invalid` for an unknown preset or category."
+    ),
+)
+def preview_ai_privacy_sample(
+    request: HttpRequest, response: HttpResponse, workspace_id: UUID, payload: AiPrivacySampleIn
+) -> AiRequestPreviewOut:
+    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    response["Cache-Control"] = "no-store"
+    try:
+        found = preview.sample_preview(
+            workspace_id, preset=payload.preset, categories=payload.categories
+        )
+    except PrivacyError as exc:
+        raise _privacy_invalid(exc) from exc
+    return _preview_out(found)
+
+
+@router.get(
+    "/workspaces/{workspace_id}/documents/{document_id}/ai-preview",
+    response={200: AiRequestPreviewOut, 404: ErrorOut, 429: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    throttle=CallerThrottle("ai_request_preview", "60/10m"),
+    operation_id="previewAiRequest",
+    description=(
+        '"Wat ziet de AI?": what the workspace\'s AI service would get for this letter now, '
+        "under the privacy preset in force: the letter's text exactly as sent (masked, cut "
+        "to size), the person and label lists as sent, the counts per category and whether "
+        "the last guard would stop it. `sends` false with `kept` says why nothing would go; "
+        "a letter kept back for another reason than the guard shows no text. Any member "
+        "who may read the letter (404 `document_not_found` otherwise, as for a letter that "
+        "does not exist). Web session only (401 for a bearer token). Computed now, never "
+        "stored or logged; Cache-Control: no-store."
+    ),
+)
+def preview_ai_request(
+    request: HttpRequest, response: HttpResponse, workspace_id: UUID, document_id: UUID
+) -> AiRequestPreviewOut:
+    membership = workspace_member(request, workspace_id)
+    response["Cache-Control"] = "no-store"
+    found = preview.letter_preview(membership, document_id, today=timezone.localdate())
+    return _preview_out(found)

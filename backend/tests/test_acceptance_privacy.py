@@ -16,10 +16,13 @@ from apps.pipeline.schema import json_schema
 from apps.pipeline.steps import run_pipeline
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
+from tests.ai_privacy_support import send_whole_text
 from tests.documents_support import admin_of, jpeg, upload
 
 BSN = "111222333"
-LETTER = f"CAK\nUw BSN {BSN}\nU moet betalen vóór 1 december 2026."
+# Not a care letter (CAK, huisarts): Zorg is "nooit naar AI", so such a letter is kept
+# from the AI before it is read (AI privacy, first reading).
+LETTER = f"Belastingdienst\nUw BSN {BSN}\nU moet betalen vóór 1 december 2026."
 
 
 class QuotingProvider:
@@ -37,7 +40,11 @@ class QuotingProvider:
         line = next(line for line in text.splitlines() if "BSN" in line)
         return json.dumps(
             {
-                "afzender": {"naam": "CAK", "bron": "CAK", "zekerheid": 0.9},
+                "afzender": {
+                    "naam": "Belastingdienst",
+                    "bron": "Belastingdienst",
+                    "zekerheid": 0.9,
+                },
                 "documenttype": "rekening",
                 "dagtekening": {"waarde": None, "bron": None, "zekerheid": 0},
                 "samenvatting_b1": f"Je moet betalen. {line}",
@@ -104,9 +111,9 @@ def test_bsn_nowhere_in_storage(
         rows = list(DocumentSuggestion.objects.all())
         stored += [row.quote for row in rows] + [row.rule_name for row in rows]
     assert proposals
-    # The preset rule "Label Zorg" recognised "CAK" and stored its quote.
+    # The preset rule "Label Belastingdienst" recognised the word and stored its quote.
     assert [(row.origin, row.rule_name, row.quote) for row in rows] == [
-        ("rule", "Label Zorg", "CAK")
+        ("rule", "Label Belastingdienst", "Belastingdienst")
     ]
     assert all(BSN not in text for text in stored)
     assert BSN not in body.decode()
@@ -157,7 +164,9 @@ def suggested_name(row: DocumentSuggestion) -> str:
 
 
 def test_request_carries_names_but_no_ids(client: Client, ws_a: Workspace) -> None:
-    # Design 10.3: names of labels and persons go along; never their ids.
+    # Design 10.3: names of labels and persons go along; never their ids. Under `full`
+    # only: the default preset `masked` sends a tag for a person.
+    send_whole_text(ws_a)
     add_person(ws_a)
     client.force_login(admin_of(ws_a))
     document_id = upload(client, ws_a.id, [jpeg()], texts=[NAMED_LETTER]).json()["id"]

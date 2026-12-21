@@ -6940,3 +6940,62 @@ the independent review of PR #182 (switch-off rights, the second attempt, the no
   added behind the same `detect` seam later, with its own line here. Roles for `strict`
   (`[ONTVANGER]`, `[PARTNER_1]`, `[KIND_1]`) are the caller's input: `Person.kind` knows only person
   and department today.
+
+## 2026-12-21: AI privacy, PR B2: presets in the pipeline, the first reading, previews, notice v2
+
+Design: AI privacy, goals 3, 5, 6, 8 and 9 and the first-reading gap of goal 2. Builds on the
+merged exclusions and send log (#182) and the pure masker (#183). No new dependency.
+
+- **`masked` is the default, also for every existing workspace** (migration, database defaults
+  too). `strict` and `full` are chosen per workspace; `masked` and `strict` each mask four
+  categories (names, addresses, contact, numbers) that can be switched off one by one. The BSN
+  is always masked. Both fields are written only by `settings_service.configure_privacy`
+  (admin, session-only `updateAiPrivacy`, one `ai_privacy_changed` audit row per change; the
+  preset, a category on/off, the notice version). A local service ignores the preset (the
+  whole BSN-masked text, as before) but keeps the stored value. A state nobody expects (no
+  settings row, a stored `local` with another provider) sends `masked`: fail closed.
+- **`full` needs the current notice (version 2) agreed to**, as the autopilot's `notice_outdated`:
+  `full` agreed to under version 1 runs as `masked` until agreed again (409
+  `ai_privacy_ack_required` without `acknowledged`). Version 1 consent stays valid for `masked`
+  and `strict`: they send less than version 1 described. `configure_privacy` writes
+  `external_notice_version` too, when `full` is agreed to with consent in force.
+- **One builder for what leaves** (`apps.pipeline.outgoing`, pure): masks the text and both
+  lists, then runs `guard_scan` on exactly `providers.user_message` (letter, cut, and lists).
+  The pipeline and both previews call it, so a preview shows what would really leave. A guard
+  hit sends nothing; the letter takes the route without a provider, logged `blocked_by_guard`
+  with the guard's counts per category (never text). A failure inside masking is treated as a
+  block (fail closed).
+- **Known entities are names only.** `Person` stores no address, IBAN or customer number, so the
+  dictionary holds the persons' names and, under `strict`, senders of letters confirmed before
+  (as the scanner may see them; never a private letter's sender). The patterns find the rest. A
+  person the letter names with a name match of `PRESELECT_FROM` or more is the recipient
+  (`[ONTVANGER]` under `strict`); partner and child roles need a household role Brievie does not
+  store yet. Under names masking only persons the letter names are offered, as their tag.
+- **Restore before validation.** `outgoing.parse_answer` restores tags (`restore_payload`) before
+  the schema check, so `quote_in_text`, IBAN/`pays_to`, `quote_names`, new-person names and the
+  summary see the letter's own words. An unknown or malformed tag empties that string or drops
+  that list item (logged as a count). The prompt tells the model to copy codes as they are.
+- **The first reading, before the AI call** (`apps.pipeline.first_reading`, `judge` pure): the
+  workspace's active rules run on the letter's text and settled facts (confirmed sender and
+  type only, labels, addressees, dismissed proposals) to a fixpoint, together with
+  `holds_on_settled`. A rule that would add a never-to-AI label keeps the letter from every
+  service; one that would make it private (an automatic `make_private`, or Zorg where
+  `care_is_private`) keeps it from an external one. A proposal counts (fail closed); a label
+  dismissed on the letter does not. Private wins (`excluded_private`). A rule on the AI's own
+  document type cannot be foreseen; the next reading catches it.
+- **The second attempt stopped after the first left is logged `failed`**, with the first
+  request's counts: text did leave, so "kept" would be untrue. One row per reading, as before.
+- **Previews never store or log.** `previewAiRequest` (any member who may read the letter,
+  through `visible_documents`; a hidden letter answers like a missing one) and
+  `previewAiPrivacySample` (admin; a made-up letter with the caller's workspace person and
+  label lists only) are session-only and answered `Cache-Control: no-store`. They run as the
+  member, the pipeline as the system and the scanner: where those see other rules, persons or
+  senders the two can differ, never by more than the member may read. A letter kept for
+  another reason than the guard shows no text.
+- **Notice version 2** says "gemaskeerd", never "anoniem"; the service is a processor; what each
+  preset sends and which is chosen; where each known service processes (Mistral in the EU;
+  OpenAI and Claude in the US or elsewhere, Claude without an EU-only option); about 30 days of
+  retention unless zero data retention, which Brievie cannot enforce; no training per the
+  terms, read on 2026-12-21 (`TERMS_CHECKED_ON`); the owner's role; switching off does not
+  delete what was sent; another address asks again. Another model at the same address keeps
+  the consent (as before, and as the autopilot rule in CLAUDE.md needs); the notice says so.

@@ -1,0 +1,405 @@
+"""The privacy preset over the API and the command line, and the two previews of what the
+AI service would get (AI privacy, PR B2): `getAiPrivacy`, `updateAiPrivacy`,
+`previewAiPrivacySample`, `previewAiRequest` and `configure_ai --privacy`."""
+
+import uuid
+from io import StringIO
+from typing import TYPE_CHECKING
+
+import pytest
+from django.core.management import call_command
+from django.core.management.base import CommandError
+from django.db import connection
+from django.test import Client
+
+from apps.audit.models import WorkspaceAuditEvent
+from apps.documents.models import Document
+from apps.people.models import Person
+from apps.pipeline import settings_service
+from apps.pipeline.models import AIRequestLog, AISettings
+from apps.workspaces.context import SYSTEM, workspace_context
+from apps.workspaces.models import Membership, Workspace
+from tests.ai_privacy_support import choose_privacy, external_with_consent
+from tests.documents_support import admin_of, bearer_for
+from tests.factories import UserFactory
+from tests.helpers import post_json
+from tests.test_pipeline_privacy_presets import BSN, LETTER
+
+if TYPE_CHECKING:
+    from apps.accounts.models import User
+    from tests.helpers import Response
+
+pytestmark = pytest.mark.usefixtures("without_preset_rules")
+
+
+def _url(workspace: Workspace) -> str:
+    return f"/api/v1/workspaces/{workspace.id}/ai/privacy"
+
+
+def _client(user: "User") -> Client:
+    client = Client()
+    client.force_login(user)
+    return client
+
+
+def _member(workspace: Workspace) -> "User":
+    user = UserFactory.create()
+    Membership.objects.create(user=user, workspace=workspace, role=Membership.Role.MEMBER)
+    return user
+
+
+def _put(client: Client, workspace: Workspace, body: dict[str, object]) -> "Response":
+    return client.put(_url(workspace), body, content_type="application/json")
+
+
+def _sample(client: Client, workspace: Workspace, body: dict[str, object]) -> "Response":
+    return post_json(client, f"/workspaces/{workspace.id}/ai/privacy/sample", body)
+
+
+def _audit(workspace: Workspace) -> list[dict[str, object]]:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return [
+            dict(row.values)
+            for row in WorkspaceAuditEvent.objects.filter(code="ai_privacy_changed").order_by(
+                "created_at", "id"
+            )
+        ]
+
+
+def _settings(workspace: Workspace) -> AISettings:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return AISettings.objects.get()
+
+
+# --- the stored preset --------------------------------------------------------------------
+
+
+def test_the_default_is_masked_with_every_category(ws_a: Workspace) -> None:
+    response = _client(_member(ws_a)).get(_url(ws_a))
+
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert (body["preset"], body["categories"], body["in_force"]) == (
+        "masked",
+        ["addresses", "contact", "names", "numbers"],
+        "masked",
+    )
+    # AI is off: the preset applies to an external service only.
+    assert body["applies"] is False
+    assert body["notice_outdated"] is False
+    assert "gemaskeerd" in body["notice"].lower()
+    assert "anoniem" not in body["notice"].lower().replace("niet anoniem", "")
+    assert body["notice_version"] == settings_service.EXTERNAL_NOTICE_VERSION
+
+
+def test_the_migration_gives_every_row_masked_and_every_category() -> None:
+    """The columns' database defaults: what the migration gave the rows that existed."""
+    with connection.cursor() as cursor:
+        cursor.execute(
+            "SELECT column_name, column_default FROM information_schema.columns "
+            "WHERE table_name = 'pipeline_aisettings' "
+            "AND column_name IN ('privacy_preset', 'privacy_categories')"
+        )
+        defaults = dict(cursor.fetchall())
+
+    assert "'masked'" in defaults["privacy_preset"]
+    assert '["addresses", "contact", "names", "numbers"]' in defaults["privacy_categories"]
+
+
+def test_an_admin_chooses_strict_and_every_change_is_audited(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+
+    response = _put(client, ws_a, {"preset": "strict", "categories": ["names", "numbers"]})
+
+    assert response.status_code == 200, response.json()
+    body = response.json()
+    assert (body["preset"], body["in_force"], body["applies"]) == ("strict", "strict", True)
+    assert body["categories"] == ["names", "numbers"]
+    rows = _audit(ws_a)
+    assert len(rows) == 3
+    assert {"preset": "strict"} in rows
+    assert sorted((str(r.get("category")), r.get("on")) for r in rows if "category" in r) == [
+        ("addresses", False),
+        ("contact", False),
+    ]
+
+    # The same again changes nothing and writes no row.
+    _put(client, ws_a, {"preset": "strict", "categories": ["numbers", "names"]})
+    assert len(_audit(ws_a)) == 3
+
+
+def test_full_needs_the_notice_agreed_to(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+
+    refused = _put(client, ws_a, {"preset": "full"})
+
+    assert refused.status_code == 409
+    assert refused.json()["code"] == "ai_privacy_ack_required"
+    assert _settings(ws_a).privacy_preset == "masked"
+    assert _audit(ws_a) == []
+
+    agreed = _put(client, ws_a, {"preset": "full", "acknowledged": True})
+
+    assert agreed.status_code == 200, agreed.json()
+    assert agreed.json()["in_force"] == "full"
+
+
+def test_full_agreed_to_under_notice_1_is_outdated_until_agreed_again(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "full")
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(external_notice_version=1)
+    client = _client(admin_of(ws_a))
+
+    body = client.get(_url(ws_a)).json()
+    assert (body["preset"], body["in_force"], body["notice_outdated"]) == (
+        "full",
+        "masked",
+        True,
+    )
+    # Keeping `full` asks for the new notice too.
+    assert _put(client, ws_a, {"preset": "full"}).status_code == 409
+
+    agreed = _put(client, ws_a, {"preset": "full", "acknowledged": True}).json()
+
+    assert (agreed["in_force"], agreed["notice_outdated"]) == ("full", False)
+    assert _settings(ws_a).external_notice_version == settings_service.EXTERNAL_NOTICE_VERSION
+    assert _audit(ws_a)[-1] == {
+        "preset": "full",
+        "notice_version": settings_service.EXTERNAL_NOTICE_VERSION,
+    }
+
+
+def test_masked_and_strict_stay_valid_under_notice_1(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(external_notice_version=1)
+
+    body = _put(_client(admin_of(ws_a)), ws_a, {"preset": "strict"}).json()
+
+    assert (body["in_force"], body["notice_outdated"]) == ("strict", False)
+
+
+@pytest.mark.parametrize(
+    "body", [{"preset": "anoniem"}, {"preset": "masked", "categories": ["names", "health"]}]
+)
+def test_an_unknown_preset_or_category_is_422(ws_a: Workspace, body: dict[str, object]) -> None:
+    response = _put(_client(admin_of(ws_a)), ws_a, body)
+
+    assert response.status_code == 422
+    assert response.json()["code"] in ("ai_privacy_invalid", "validation_error")
+
+
+def test_a_member_who_is_no_admin_may_read_but_not_change(ws_a: Workspace) -> None:
+    client = _client(_member(ws_a))
+
+    response = _put(client, ws_a, {"preset": "strict"})
+
+    assert response.status_code == 403
+    assert response.json()["code"] == "forbidden"
+    assert client.get(_url(ws_a)).status_code == 200
+
+
+def test_a_device_token_gets_401_also_for_an_admin(ws_a: Workspace) -> None:
+    token = bearer_for(admin_of(ws_a))
+
+    response = Client().put(
+        _url(ws_a), {"preset": "strict"}, content_type="application/json", headers=token
+    )
+    sample = Client().post(
+        f"{_url(ws_a)}/sample",
+        {"preset": "strict"},
+        content_type="application/json",
+        headers=token,
+    )
+
+    read = Client().get(_url(ws_a), headers=token)
+
+    assert (response.status_code, sample.status_code, read.status_code) == (401, 401, 401)
+
+
+def test_local_ignores_the_preset_but_keeps_it(ws_a: Workspace) -> None:
+    choose_privacy(ws_a, "strict")
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        settings_service.configure(
+            workspace_id=ws_a.id,
+            mode="local",
+            base_url="http://ollama:11434/v1",
+            model="qwen",
+            api_key=None,
+        )
+
+    body = _client(admin_of(ws_a)).get(_url(ws_a)).json()
+
+    assert (body["preset"], body["applies"]) == ("strict", False)
+
+
+# --- the command line ---------------------------------------------------------------------
+
+
+def _command(*args: str) -> str:
+    out = StringIO()
+    call_command("configure_ai", *args, stdout=out)
+    return out.getvalue()
+
+
+def test_the_command_sets_the_preset(ws_a: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv("BRIEVIE_AI_API_KEY", "nep-sleutel-voor-tests")
+
+    output = _command(
+        "--workspace", str(ws_a.id), "--mode", "external", "--privacy", "strict",
+        "--accept-external-ai",
+    )  # fmt: skip
+
+    assert _settings(ws_a).privacy_preset == "strict"
+    assert "privacy strict" in output
+    assert "Streng" in output  # the notice names the chosen preset
+    assert _audit(ws_a) == [{"preset": "strict"}]
+
+
+def test_the_command_asks_agreement_for_full(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BRIEVIE_AI_API_KEY", "nep-sleutel-voor-tests")
+    _command("--workspace", str(ws_a.id), "--mode", "external", "--accept-external-ai")
+    # No keyboard here (CI): without the flag, `full` is refused before anything changes.
+    with pytest.raises(CommandError, match="--accept-external-ai"):
+        _command("--workspace", str(ws_a.id), "--mode", "external", "--privacy", "full")
+    assert _settings(ws_a).privacy_preset == "masked"
+
+    _command(
+        "--workspace", str(ws_a.id), "--mode", "external", "--privacy", "full",
+        "--accept-external-ai",
+    )  # fmt: skip
+    assert _settings(ws_a).privacy_preset == "full"
+
+
+# --- "Wat ziet de AI?" for a letter -------------------------------------------------------
+# A letter the member may not read: `test_leak_document_operations.py` (`previewAiRequest`).
+
+
+def _preview_url(workspace: Workspace, document_id: uuid.UUID) -> str:
+    return f"/api/v1/workspaces/{workspace.id}/documents/{document_id}/ai-preview"
+
+
+def _letter(workspace: Workspace) -> Document:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        Person.objects.create(
+            workspace=workspace, display_name="Sanne Verbeek", name_variants=["S. Verbeek"]
+        )
+        return Document.objects.create(
+            workspace=workspace,
+            client_id=uuid.uuid4(),
+            page_count=1,
+            ocr_text=LETTER,
+            status="needs_review",
+        )
+
+
+def test_a_member_sees_what_the_ai_would_get_and_nothing_is_stored(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    document = _letter(ws_a)
+
+    response = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id))
+
+    assert response.status_code == 200, response.json()
+    assert response["Cache-Control"] == "no-store"
+    body = response.json()
+    assert (body["mode"], body["preset"], body["sends"], body["kept"]) == (
+        "external",
+        "masked",
+        True,
+        "",
+    )
+    assert "Verbeek" not in body["text"]
+    assert BSN not in body["text"]
+    assert "[PERSOON_1]" in body["text"]
+    assert [p["name"] for p in body["persons"]] == ["[PERSOON_1]"]
+    assert body["masked_counts"]["bsn"] == 1
+    assert sum(body["found_counts"].values()) == 0
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert not AIRequestLog.objects.exists()
+
+
+def test_a_letter_kept_back_shows_why_and_no_text(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    document = _letter(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Document.objects.filter(id=document.id).update(never_to_ai=True)
+
+    body = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id)).json()
+
+    assert (body["sends"], body["kept"], body["text"], body["persons"]) == (
+        False,
+        "excluded_flag",
+        "",
+        [],
+    )
+
+
+def test_with_ai_off_nothing_would_go(ws_a: Workspace) -> None:
+    document = _letter(ws_a)
+
+    body = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id)).json()
+
+    assert (body["mode"], body["sends"], body["kept"], body["text"]) == (
+        "off",
+        False,
+        "ai_off",
+        "",
+    )
+
+
+def test_the_letter_preview_refuses_a_device_token(ws_a: Workspace) -> None:
+    document = _letter(ws_a)
+
+    response = Client().get(_preview_url(ws_a, document.id), headers=bearer_for(admin_of(ws_a)))
+
+    assert response.status_code == 401
+
+
+# --- the sample letter --------------------------------------------------------------------
+
+
+def test_the_sample_shows_each_preset_before_it_is_saved(ws_a: Workspace) -> None:
+    client = _client(admin_of(ws_a))
+
+    masked = _sample(client, ws_a, {"preset": "masked"})
+    strict = _sample(client, ws_a, {"preset": "strict"}).json()
+    full = _sample(client, ws_a, {"preset": "full"}).json()
+
+    assert masked.status_code == 200, masked.json()
+    assert masked["Cache-Control"] == "no-store"
+    body = masked.json()
+    assert body["sends"] is True
+    for value in ("de Vries", "NL91 ABNA 0417 1643 00", "020-1234567", "111222333", "1234 AB"):
+        assert value not in body["text"], value
+    assert "€ 312,40" in body["text"]
+    assert "[AFZENDER]" in strict["text"]
+    assert strict["labels"] == []
+    assert "Jan de Vries" in full["text"]
+    assert "111222333" not in full["text"]
+    # Nothing was saved.
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert not AISettings.objects.exists()
+
+
+def test_the_sample_is_addressed_to_a_person_of_the_workspace(ws_a: Workspace) -> None:
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Person.objects.create(workspace=ws_a, display_name="Sanne Verbeek")
+
+    full = _sample(_client(admin_of(ws_a)), ws_a, {"preset": "full"}).json()
+
+    assert "Sanne Verbeek" in full["text"]
+    assert "Jan de Vries" not in full["text"]
+
+
+def test_the_sample_is_for_admins_and_refuses_an_unknown_preset(ws_a: Workspace) -> None:
+    assert _sample(_client(_member(ws_a)), ws_a, {"preset": "masked"}).status_code == 403
+
+    response = _sample(_client(admin_of(ws_a)), ws_a, {"preset": "anoniem"})
+
+    assert response.status_code == 422
+    assert response.json()["code"] == "ai_privacy_invalid"

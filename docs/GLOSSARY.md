@@ -210,6 +210,13 @@ the request that creates the workspace and keep that name.
 | Niet naar AI (brief) | Not sent to AI | `Document.never_to_ai`: no AI service reads the letter, also not a local one. |
 | Nooit naar AI (label) | Never sent to AI | `Label.never_to_ai`: a letter with the label is not sent to an AI service. |
 | Verzendlogboek AI | AI send log | `AIRequestLog`: what went to the AI service, or was kept from it. Counts only. |
+| Privacy-instelling (AI) | Privacy setting (AI) | `AISettings.privacy_preset`: how much of a letter goes to an external AI service. |
+| Gemaskeerd | Masked | Preset `masked` (default): names, addresses, contact details and numbers become codes. Never "anoniem"/"anonymous". |
+| Streng | Strict | Preset `strict`: as Masked, also a known sender (`[AFZENDER]`), roles (`[ONTVANGER]`) and no label names. |
+| Volledig | Full | Preset `full`: the whole text, only the BSN masked; needs its own agreement. |
+| Code (in de tekst) | Code | A tag such as `[PERSOON_1]` that stands for what was masked. |
+| Wat ziet de AI? | What does the AI see? | `previewAiRequest` / `previewAiPrivacySample`: the exact request, computed now, never stored. |
+| Laatste controle | Last check | The guard (`guard_scan`): finds it still something, nothing is sent (`blocked_by_guard`). |
 | Koppeling / Koppelingen | Connection / Connections | Settings page and audit log. "Webhook" stays "webhook". |
 | Versturen naar | Send to | The rule action; history "Rule X sent this letter to Tickets". |
 | Geheim (webhook) | Secret | "You see this secret only once." |

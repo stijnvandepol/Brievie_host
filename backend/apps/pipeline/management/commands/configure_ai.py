@@ -24,7 +24,9 @@ class Command(BaseCommand):
         "--supplier mistral (default), openai or claude; --base-url and --model "
         "override it, e.g. for another OpenAI-compatible service) or local (a service on "
         "the own network). Switching to an external service shows what leaves the server "
-        f"and asks to type '{ACCEPT_WORD}'; a script passes {ACCEPT_FLAG}. The API key is "
+        f"and asks to type '{ACCEPT_WORD}'; a script passes {ACCEPT_FLAG}. --privacy sets "
+        "how much of a letter an external service gets (masked, strict or full; full asks "
+        "for agreement too). The API key is "
         f"read from {KEY_VARIABLE} or asked for; it is never a command-line argument."
     )
 
@@ -40,14 +42,26 @@ class Command(BaseCommand):
         parser.add_argument("--base-url", default="")
         parser.add_argument("--model", default="")
         parser.add_argument(
+            "--privacy",
+            choices=AISettings.Privacy.values,
+            default=None,
+            help=(
+                "How much of a letter an external service gets: masked (names, addresses, "
+                "contact details and numbers become tags; the default), strict (also a "
+                "known sender and roles, no label names) or full (the whole text, only the "
+                "BSN masked). Left out: the stored preset stays."
+            ),
+        )
+        parser.add_argument(
             ACCEPT_FLAG,
             action="store_true",
             dest="accept_external_ai",
             help=(
                 "For scripts, instead of typing the word. You state that you agree, for "
-                "everyone whose post is in the workspace, that the BSN-masked text of every "
-                "letter and the names of the workspace's labels and persons go to the "
-                "external AI service, under that service's own terms."
+                "everyone whose post is in the workspace, to the notice: the text of every "
+                "letter goes to the external AI service as the privacy preset says (masked "
+                "by default; with --privacy full the whole BSN-masked text and the names of "
+                "the workspace's labels and persons), under that service's own terms."
             ),
         )
 
@@ -60,6 +74,7 @@ class Command(BaseCommand):
         base_url: str,
         model: str,
         accept_external_ai: bool,
+        privacy: str | None = None,
         **options: object,
     ) -> None:
         found = Workspace.objects.filter(id=workspace).first()
@@ -73,8 +88,15 @@ class Command(BaseCommand):
                 asks = target.mode == AISettings.Mode.EXTERNAL and not (
                     settings_service.consent_in_force(workspace, target.base_url)
                 )
+                stored = settings_service.privacy(workspace)
+            preset = privacy or stored.preset
+            full = privacy == AISettings.Privacy.FULL
             if asks:
-                self.stdout.write(settings_service.external_notice(found.name, target))
+                self.stdout.write(settings_service.external_notice(found.name, target, preset))
+                self._confirm(accepted=accept_external_ai)
+            elif full and (stored.preset != preset or stored.notice_outdated):
+                # Choosing `full` asks for agreement to what it sends, as the web does.
+                self.stdout.write(settings_service.presets_notice())
                 self._confirm(accepted=accept_external_ai)
             elif target.mode == AISettings.Mode.LOCAL:
                 self.stdout.write(
@@ -98,11 +120,20 @@ class Command(BaseCommand):
                     api_key=api_key,
                     consent=asks,
                 )
+                if privacy is not None:
+                    settings_service.configure_privacy(
+                        workspace_id=workspace,
+                        preset=privacy,
+                        categories=stored.categories,
+                        acknowledged=full,
+                        actor=settings_service.Actor(),
+                    )
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
         summary = f"AI for workspace {workspace}: {settings.mode}"
         if settings.mode != AISettings.Mode.OFF:
             summary += f" ({settings.base_url}, model {settings.model})"
+        summary += f", privacy {preset}"
         self.stdout.write(summary)
 
     def _ask_key(self) -> str:
