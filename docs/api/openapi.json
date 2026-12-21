@@ -1475,6 +1475,11 @@
             "title": "Can Read",
             "type": "boolean"
           },
+          "can_switch_off_never_to_ai": {
+            "default": false,
+            "title": "Can Switch Off Never To Ai",
+            "type": "boolean"
+          },
           "client_id": {
             "format": "uuid",
             "title": "Client Id",

@@ -85,7 +85,9 @@ def merge_duplicate(
         keep_id=payload.keep_document_id,
         complete_twin_tasks=payload.complete_twin_tasks,
     )
-    return services.document_out_as(membership, document)
+    return services.document_out_as(
+        membership, document, from_web=getattr(request, "device", None) is None
+    )
 
 
 @router.post(

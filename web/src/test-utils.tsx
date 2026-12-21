@@ -273,6 +273,7 @@ export const documentDetail: components["schemas"]["DocumentOut"] = {
   retain_until_source: "",
   payment_notice: "",
   never_to_ai: false,
+  can_switch_off_never_to_ai: false,
   tasks: [
     {
       id: "0f0e0d0c-0b0a-4908-8706-050403020101",

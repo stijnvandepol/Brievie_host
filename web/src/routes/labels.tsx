@@ -23,7 +23,7 @@ import { ExternalAiNotice } from "../components/external-ai-notice";
 import { Icon } from "../components/icons";
 import { colorName, LABEL_COLORS, LabelChip } from "../components/label-chip";
 import { ErrorAlert, focusPageHeading, PageHeader, Shell, usePageTitle } from "../components/page";
-import { Loading, MessageBar } from "../components/ui";
+import { Badge, CheckRow, Loading, MessageBar } from "../components/ui";
 import { workspaceRoute } from "./workspace";
 
 type LabelOut = components["schemas"]["LabelOut"];
@@ -75,6 +75,9 @@ function LabelDialog({
   const [color, setColor] = useState(label?.color ?? "grey");
   const [owner, setOwner] = useState(label?.department_id ?? "");
   const [years, setYears] = useState(label?.retention_years ? String(label.retention_years) : "");
+  const [neverToAi, setNeverToAi] = useState(label?.never_to_ai ?? false);
+  // Anyone who edits a label switches "Nooit naar AI" on; only an admin switches it off.
+  const lockedOn = label?.never_to_ai === true && !isAdmin;
   const yearsNumber = Number(years);
   const yearsValid =
     years === "" || (Number.isInteger(yearsNumber) && yearsNumber >= 1 && yearsNumber <= 30);
@@ -91,6 +94,7 @@ function LabelDialog({
         if (years === "" && before !== null) body.clear_retention_years = true;
         if (years !== "" && yearsNumber !== before) body.retention_years = yearsNumber;
       }
+      if (neverToAi !== (label?.never_to_ai ?? false)) body.never_to_ai = neverToAi;
       const path = { workspace_id: workspaceId };
       const { error } = label
         ? await api.PUT("/api/v1/workspaces/{workspace_id}/labels/{label_id}", {
@@ -156,6 +160,18 @@ function LabelDialog({
             ))}
           </div>
         </RadioGroup>
+        <CheckRow
+          checked={neverToAi}
+          onChange={setNeverToAi}
+          disabled={lockedOn}
+          hint={
+            lockedOn
+              ? t`Alleen een beheerder kan dit weer uitzetten.`
+              : t`Heeft een brief dit label, dan stuurt Brievie hem niet meer naar een AI. Je vult dan zelf in wat erin staat.`
+          }
+        >
+          {t`Nooit naar AI`}
+        </CheckRow>
         {isAdmin ? (
           <div className="field form-narrow">
             <label htmlFor="label-retention">{t`Bewaartermijn in jaren (leeg: die van de werkruimte)`}</label>
@@ -387,7 +403,10 @@ function LabelRow({
   return (
     <tr>
       <th scope="row" className="cell-strong">
-        <LabelChip label={label} />
+        <span className="cell-badges">
+          <LabelChip label={label} />
+          {label.never_to_ai ? <Badge icon="shield">{t`Nooit naar AI`}</Badge> : null}
+        </span>
       </th>
       {owner !== null ? <td>{owner}</td> : null}
       <td className="num">{label.document_count}</td>

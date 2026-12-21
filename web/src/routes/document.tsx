@@ -33,6 +33,7 @@ import { handOverSentence, losesLetter, ownSight } from "../components/hand-over
 import { HandleDialog } from "../components/handle-dialog";
 import { Icon } from "../components/icons";
 import { LabelPicker, useSetLabels } from "../components/label-picker";
+import { AiExclusionBadge, NeverToAiSwitch } from "../components/never-to-ai";
 import { ErrorAlert, focusPageHeading, PageHeader, Shell, usePageTitle } from "../components/page";
 import { PersonPicker, useSetAddressees } from "../components/person-picker";
 import { PrivateLock } from "../components/private-lock";
@@ -377,6 +378,7 @@ function DocumentView({
                     <RowStatus document={document} departments={departmentsOn} letterStatus="all" />
                   )}
                   <AutomaticBadge document={document} />
+                  <AiExclusionBadge workspaceId={workspaceId} document={document} />
                 </span>
               </dd>
             </div>
@@ -512,6 +514,7 @@ function DocumentView({
             <DocumentDetails workspaceId={workspaceId} document={document} canEdit={canEdit} />
           </section>
         )}
+        <NeverToAiSwitch workspaceId={workspaceId} document={document} canEdit={canEdit} />
         {card ? (
           <ActionCard
             workspaceId={workspaceId}

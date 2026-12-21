@@ -36,6 +36,7 @@ from apps.documents.models import (
 from apps.documents.schemas import DocumentDetailsIn, FileMetadataIn, UploadMetadataIn
 from apps.labels.models import Label
 from apps.people.models import Person
+from apps.workspaces.context import current_actor
 from apps.workspaces.locks import lock_own_role
 from apps.workspaces.models import Membership, Workspace
 
@@ -253,12 +254,19 @@ def _locked_for_edit(
     )
     if in_trash and not overrides:
         raise ApiError(404, "document_not_found", _("We kunnen dit document niet vinden."))
+    _require_may_edit(document, role, overrides=overrides)
+    return document
+
+
+def _require_may_edit(document: Document, role: str, *, overrides: bool = False) -> None:
+    """The walls of a details change after the letter is found: 403 for a read-only member
+    (unless `overrides`), for emergency access or a `see` grant (`require_editable`), and
+    for a letter seen only through someone's grant. As the current user."""
     if role == Membership.Role.VIEWER and not overrides:
         raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
     visibility.require_editable(document)
     # "Bewaren tot" and an own document's details are the person's (spec 2026-12-09 S 4.3).
     visibility.require_not_through_grant(document)
-    return document
 
 
 def update_details(
@@ -340,7 +348,7 @@ def update_details(
         if "never_to_ai" in changed and not document.never_to_ai:
             document.never_to_ai_by = user.id
         elif "never_to_ai" in changed:
-            _may_switch_ai_back_on(document, membership, user, from_web=from_web)
+            _may_switch_ai_back_on(document, membership.role, user.id, from_web=from_web)
             document.never_to_ai_by = None
         for name in changed:
             setattr(document, name, wanted[name])
@@ -375,9 +383,7 @@ def update_details(
     return document
 
 
-def _may_switch_ai_back_on(
-    document: Document, membership: Membership, user: User, *, from_web: bool
-) -> None:
+def _may_switch_ai_back_on(document: Document, role: str, user_id: UUID, *, from_web: bool) -> None:
     """Switching "niet naar AI" off lets the letter go to the AI again: only from a web
     session, by whoever switched it on or an admin."""
     if not from_web:
@@ -386,12 +392,31 @@ def _may_switch_ai_back_on(
             "web_session_required",
             _("Niet naar AI zet je uit in de webinterface."),
         )
-    if membership.role != Membership.Role.ADMIN and document.never_to_ai_by != user.id:
+    if role != Membership.Role.ADMIN and document.never_to_ai_by != user_id:
         raise ApiError(
             403,
             "forbidden",
             _("Alleen wie Niet naar AI aanzette of een beheerder zet het weer uit."),
         )
+
+
+def may_switch_ai_back_on(document: Document, *, from_web: bool) -> bool:
+    """Whether the current user may switch the letter's "niet naar AI" off now: exactly the
+    walls `update_details` puts up for it (`_require_may_edit`, then
+    `_may_switch_ai_back_on`), asked without raising. False while it is off, for the
+    system, and for a device token (`from_web` false). The letter was found as the user."""
+    actor = current_actor()
+    if not document.never_to_ai or not isinstance(actor, UUID):
+        return False
+    member = Membership.objects.filter(workspace_id=document.workspace_id, user_id=actor).first()
+    if member is None:
+        return False
+    try:
+        _require_may_edit(document, member.role)
+        _may_switch_ai_back_on(document, member.role, actor, from_web=from_web)
+    except ApiError:
+        return False
+    return True
 
 
 def _new(wanted: dict[str, object], name: str, current: date | None) -> date | None:

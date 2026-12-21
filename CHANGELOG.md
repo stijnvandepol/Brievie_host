@@ -25,13 +25,24 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   versie van de melding waarmee toestemming is gegeven.
   Nooit de tekst of namen. Beheerders lezen het via `listAiRequestLog` (alleen in de
   webinterface). Regels ouder dan 180 dagen verdwijnen vanzelf.
+- **Niet naar AI in de webinterface.** Bij Brief toevoegen kies je "Niet naar AI" voor de
+  brieven die je toevoegt. Op de pagina van een brief zet je het aan of uit; wie het niet mag
+  uitzetten, ziet waarom. Een privébrief krijgt het kenmerk "Privé: niet naar externe AI"
+  zolang de werkruimte een AI-dienst op internet gebruikt. Bij Labels staat "Nooit naar AI" in
+  het venster van een label en als kenmerk in de lijst. Het veld `can_switch_off_never_to_ai`
+  bij de brief (standaard `false`) zegt of jij het weer mag uitzetten.
+- **Verzendlogboek AI en gevoelige labels op de pagina AI.** Een beheerder ziet het
+  verzendlogboek per brief: tijdstip, dienst, model, instelling, wat er gebeurde en hoeveel er
+  gemaskeerd was. Gebruikt de werkruimte een AI-dienst op internet, dan stelt Brievie voor om
+  labels over zorg, schulden of justitie op "Nooit naar AI" te zetten, met één klik per label.
 - **Privacy-instelling voor AI.** Een beheerder kiest hoeveel van een brief naar een externe
   AI-dienst gaat. **Gemaskeerd** (standaard, ook voor bestaande werkruimtes): namen van je
   personen, adressen, postcodes, telefoonnummers, e-mailadressen en nummers zoals een IBAN worden
   een code, zoals `[PERSOON_1]`. Datums, bedragen en de afzender blijven staan. **Streng**: ook
   een bekende afzender en wie de brief krijgt worden een code, en de namen van labels gaan niet
   mee. **Volledig**: de hele tekst, alleen het BSN gemaskeerd, zoals tot nu toe; daarvoor geef je
-  apart akkoord. Gemaskeerd is niet anoniem: een naam die Brievie niet kent, kan blijven staan.
+  apart akkoord. Gemaskeerd is niet anoniem: een naam die Brievie niet kent, kan blijven staan. Namen gaan
+  bij Gemaskeerd en Streng nooit mee; labels die op "Nooit naar AI" staan ook niet.
   Elke wijziging staat in het logboek. API: `getAiPrivacy`, `updateAiPrivacy`; op de server
   `configure_ai --privacy`. Een AI op je eigen netwerk leest de hele tekst, zoals eerder.
 - **Laatste controle.** Vindt Brievie na het maskeren nog iets wat weg moest, dan gaat de brief
