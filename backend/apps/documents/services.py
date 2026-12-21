@@ -59,7 +59,7 @@ from apps.tasks.facts import member_facts
 from apps.tasks.letter_state import LetterStatus, status_of
 from apps.tasks.models import Task, amount_text
 from apps.tasks.services import delete_tasks
-from apps.workspaces.context import current_actor, system_actor
+from apps.workspaces.context import current_actor
 from apps.workspaces.keys import workspace_key
 from apps.workspaces.locks import lock_own_membership
 from apps.workspaces.models import Membership, Workspace
@@ -855,10 +855,9 @@ def _may_switch_off_never_to_ai(document: Document, actor: object) -> bool:
         return False
     if document.never_to_ai_by == actor:
         return True
-    with system_actor():
-        return Membership.objects.filter(
-            workspace_id=document.workspace_id, user_id=actor, role=Membership.Role.ADMIN
-        ).exists()
+    return Membership.objects.filter(
+        workspace_id=document.workspace_id, user_id=actor, role=Membership.Role.ADMIN
+    ).exists()
 
 
 def document_out(
