@@ -265,9 +265,9 @@ def _invalid(error: AiSettingsError) -> ApiError:
         "model_required": _("Vul de naam van het model in."),
         "model_invalid": _("De naam van het model is te lang."),
         "key_required": _("Vul de sleutel van de AI-dienst in."),
-        "not_https": _("Het adres van een externe AI-dienst moet met https:// beginnen."),
+        "not_https": _("Het adres van een AI-dienst op internet moet met https:// beginnen."),
         "not_public": _(
-            "Een externe AI-dienst moet een openbaar adres hebben, "
+            "Een AI-dienst op internet moet een openbaar adres hebben, "
             "geen intern IP-adres. Kies de optie voor je eigen netwerk."
         ),
         "not_local": _("Dit adres ligt niet op je eigen netwerk."),

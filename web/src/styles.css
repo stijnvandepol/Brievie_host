@@ -1700,6 +1700,14 @@ input[type="checkbox"]:checked:disabled {
   position: relative;
 }
 
+/* In a padded panel (a column with `align-items: flex-start`) the box would shrink to the
+   table's min-width and widen the page instead of scrolling: on a phone the AI page grew to
+   756 px with a send log (usability test of 0.10.0, B12). It takes the panel's width. */
+.panel-pad > .table-scroll {
+  align-self: stretch;
+  max-width: 100%;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -3147,6 +3155,19 @@ section[tabindex="-1"]:focus-visible {
   display: flex;
   align-items: flex-start;
   gap: var(--s-s);
+}
+
+/* CheckRow: the box, then its label with the hint under it, never beside it (B8). */
+.check-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--s-s);
+  row-gap: var(--s-xxs);
+  align-items: start;
+}
+
+.check-row > :not(input) {
+  grid-column: 2;
 }
 
 .check input {

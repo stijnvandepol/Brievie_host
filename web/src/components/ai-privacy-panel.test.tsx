@@ -165,7 +165,7 @@ describe("AI privacy presets", () => {
     expect(within(legend).getByText("Adres of postcode")).toBeVisible();
     expect(
       screen.getByText(
-        "De laatste controle vond geen gegevens meer die een code moesten worden. Zo zou de brief naar de AI-dienst gaan.",
+        "De laatste controle vond niets meer dat Brievie herkent en een code moest worden. Een naam die Brievie niet kent, kan blijven staan. Zo zou de brief naar de AI-dienst gaan.",
       ),
     ).toBeVisible();
     expect(
@@ -251,9 +251,7 @@ describe("AI privacy presets", () => {
         "Bij Volledig gaat de hele tekst naar de AI-dienst, met alle namen. Alleen een BSN dat Brievie herkent, is vervangen door een code.",
       ),
     ).toBeVisible();
-    expect(
-      screen.queryByText(/De laatste controle vond geen gegevens meer/),
-    ).not.toBeInTheDocument();
+    expect(screen.queryByText(/De laatste controle vond niets meer/)).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });

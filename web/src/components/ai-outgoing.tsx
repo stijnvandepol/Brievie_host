@@ -130,11 +130,18 @@ export function presetName(preset: string): string {
   }
 }
 
-/** Why nothing would go to the AI, in plain words; an unknown reason still says nothing goes. */
-function keptText(kept: string): string {
+/**
+ * Why nothing would go to the AI, in plain words; an unknown reason still says nothing goes.
+ * `isPrivate`: whether the letter is private now, where the caller knows. `excluded_private`
+ * also holds a letter that a rule would make private (a proposed Zorg label, for one): it
+ * must not read as private when everyone who sees the workspace's post can read it.
+ */
+function keptText(kept: string, isPrivate: boolean | undefined): string {
   switch (kept) {
     case "excluded_private":
-      return t`Deze brief is privé. Brievie stuurt hem niet naar een AI-dienst op internet. Er gaat niets weg.`;
+      return isPrivate === false
+        ? t`Deze brief is nu niet privé. Een regel maakt hem waarschijnlijk privé, bijvoorbeeld omdat hij het label Zorg krijgt. Daarom stuurt Brievie hem niet naar een AI-dienst op internet. Er gaat niets weg.`
+        : t`Deze brief is privé. Brievie stuurt hem niet naar een AI-dienst op internet. Er gaat niets weg.`;
     case "excluded_flag":
       return t`Deze brief staat op Niet naar AI. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg.`;
     case "excluded_label":
@@ -186,7 +193,16 @@ function ChoiceList({ items, empty }: { items: Choice[]; empty: string }) {
  * reason than the last check shows only why. Nothing of it is kept beyond this view.
  * `level`: the level of the view's own headings.
  */
-export function OutgoingView({ preview, level }: { preview: RequestPreview; level: 3 | 4 }) {
+export function OutgoingView({
+  preview,
+  level,
+  isPrivate,
+}: {
+  preview: RequestPreview;
+  level: 3 | 4;
+  /** Whether the letter is private now; left out for the made-up sample. */
+  isPrivate?: boolean;
+}) {
   const Heading = level === 3 ? "h3" : "h4";
   const blocked = preview.kept === "blocked_by_guard";
   const shows = preview.sends || blocked;
@@ -206,17 +222,18 @@ export function OutgoingView({ preview, level }: { preview: RequestPreview; leve
 
   // Under Volledig the last check looks for a BSN only: no green "nothing found" there.
   const whole = preview.sends && !local && preview.preset === "full";
-  let verdict = keptText(preview.kept);
+  let verdict = keptText(preview.kept, isPrivate);
   if (preview.sends) {
     if (local) {
       verdict = t`De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code.`;
     } else if (whole) {
       verdict = t`Bij Volledig gaat de hele tekst naar de AI-dienst, met alle namen. Alleen een BSN dat Brievie herkent, is vervangen door een code.`;
     } else {
-      verdict = t`De laatste controle vond geen gegevens meer die een code moesten worden. Zo zou de brief naar de AI-dienst gaan.`;
+      verdict = t`De laatste controle vond niets meer dat Brievie herkent en een code moest worden. Een naam die Brievie niet kent, kan blijven staan. Zo zou de brief naar de AI-dienst gaan.`;
     }
   }
-  let intent: "warning" | "success" | "info" = preview.sends ? "success" : "info";
+  // Green only for the own network: on the internet a name Brievie does not know can stay.
+  let intent: "warning" | "success" | "info" = local && preview.sends ? "success" : "info";
   if (blocked || whole) intent = "warning";
   return (
     <div className="ai-outgoing">

@@ -3540,12 +3540,12 @@ msgid "Vul de sleutel van de AI-dienst in."
 msgstr "Enter the key of the AI service."
 
 #: apps/pipeline/api.py
-msgid "Het adres van een externe AI-dienst moet met https:// beginnen."
-msgstr "The address of an external AI service must start with https://."
+msgid "Het adres van een AI-dienst op internet moet met https:// beginnen."
+msgstr "The address of an AI service on the internet must start with https://."
 
 #: apps/pipeline/api.py
-msgid "Een externe AI-dienst moet een openbaar adres hebben, geen intern IP-adres. Kies de optie voor je eigen netwerk."
-msgstr "An external AI service must have a public address, not an internal IP address. Choose the option for your own network."
+msgid "Een AI-dienst op internet moet een openbaar adres hebben, geen intern IP-adres. Kies de optie voor je eigen netwerk."
+msgstr "An AI service on the internet must have a public address, not an internal IP address. Choose the option for your own network."
 
 #: apps/pipeline/api.py
 msgid "Dit adres ligt niet op je eigen netwerk."

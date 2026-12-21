@@ -2126,8 +2126,8 @@ msgid "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
 msgstr "The connection has stopped: whoever made it is no longer an administrator."
 
 #: src/components/ai-outgoing.tsx
-msgid "De laatste controle vond geen gegevens meer die een code moesten worden. Zo zou de brief naar de AI-dienst gaan."
-msgstr "The last check found nothing left that should have been a code. This is how the letter would go to the AI service."
+msgid "De laatste controle vond niets meer dat Brievie herkent en een code moest worden. Een naam die Brievie niet kent, kan blijven staan. Zo zou de brief naar de AI-dienst gaan."
+msgstr "The last check found nothing left that Brievie recognizes and should have been a code. A name Brievie does not know can stay. This is how the letter would go to the AI service."
 
 #: src/components/ai-outgoing.tsx
 msgid "De laatste controle vond nog gegevens die niet weg mogen. Daarom stuurt Brievie deze brief niet naar de AI-dienst: hij wordt gelezen zonder AI."
@@ -2286,6 +2286,10 @@ msgstr "Keep this letter"
 #: src/routes/duplicate.tsx
 msgid "Deze brief houden: brief {position}"
 msgstr "Keep this letter: letter {position}"
+
+#: src/components/ai-outgoing.tsx
+msgid "Deze brief is nu niet privé. Een regel maakt hem waarschijnlijk privé, bijvoorbeeld omdat hij het label Zorg krijgt. Daarom stuurt Brievie hem niet naar een AI-dienst op internet. Er gaat niets weg."
+msgstr "This letter is not private now. A rule will probably make it private, for example because it gets the label Zorg. That is why Brievie does not send it to an AI service on the internet. Nothing is sent."
 
 #: src/components/ai-outgoing.tsx
 msgid "Deze brief is privé. Brievie stuurt hem niet naar een AI-dienst op internet. Er gaat niets weg."
@@ -4732,10 +4736,6 @@ msgstr "Stop waiting: {description}"
 msgid "Niet naar AI"
 msgstr "Not sent to AI"
 
-#: src/components/never-to-ai.tsx
-msgid "Niet naar AI (label)"
-msgstr "Not sent to AI (label)"
-
 #: src/routes/scan-folder.tsx
 msgid "Niet te verwerken"
 msgstr "Cannot be processed"
@@ -4948,6 +4948,10 @@ msgstr "Never signed in"
 #: src/routes/labels.tsx
 msgid "Nooit naar AI"
 msgstr "Never sent to AI"
+
+#: src/components/never-to-ai.tsx
+msgid "Nooit naar AI (label)"
+msgstr "Never sent to AI (label)"
 
 #: src/components/audit-codes.ts
 msgid "Nooit naar AI van een label gewijzigd"
@@ -5472,8 +5476,8 @@ msgid "Privé voor {names}"
 msgstr "Private for {names}"
 
 #: src/components/never-to-ai.tsx
-msgid "Privé: niet naar externe AI"
-msgstr "Private: not sent to external AI"
+msgid "Privé: niet naar AI op internet"
+msgstr "Private: not to an AI on the internet"
 
 #: src/components/person-actions.tsx
 msgid "Privébrieven laten lezen?"
