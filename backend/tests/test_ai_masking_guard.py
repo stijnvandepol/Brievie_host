@@ -306,24 +306,25 @@ DAY_AFTER_A_STREET_WORD = (
 
 
 @pytest.mark.parametrize("text", DAY_AFTER_A_STREET_WORD)
-def test_a_street_word_before_a_date_is_masked_and_the_date_stays(text: str) -> None:
-    """The guard reads a street and a number; the date may not be cut, so the masker takes
-    the street name alone and the day and month go as written."""
+def test_a_street_word_with_a_day_is_masked_as_an_address(text: str) -> None:
+    """The guard reads a street and a number; a house number may not leave, so the masker
+    masks the street with the number and only the month stays (over-masking a date beats
+    a blocked letter, and a leaked address even more)."""
     assert guard_scan(text, KNOWN, MASKED).addresses >= 1
     masked = mask_text(text, KNOWN, MASKED).text
 
-    assert "[ADRES_1]" in masked
-    day_and_month = re.search(r"[0-9]{1,2} [a-z]{3,9}", text)
+    day_and_month = re.search(r"([0-9]{1,2}) ([a-z]{3,9})", text)
     assert day_and_month is not None
-    assert day_and_month.group() in masked
+    assert f"[ADRES_1] {day_and_month.group(2)}" in masked
     assert guard_scan(masked, KNOWN, MASKED).total == 0
 
 
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        # A real address before a month name: never passes as written.
-        ("Dorpsstraat 14 december verhuisd", "[ADRES_1] 14 december verhuisd"),
+        # A real address before a month name: the house number never leaves.
+        ("Dorpsstraat 14 december verhuisd", "[ADRES_1] december verhuisd"),
+        ("Kerkstraat 14 Jan de Vries", "[ADRES_1] [PERSOON_1]"),
         ("Kerkstraat 14\n3511 AB", "[ADRES_1]\n[POSTCODE_1]"),
         ("Kerkstraat 14a december", "[ADRES_1] december"),
         ("op Kerkstraat 14, december", "op [ADRES_1], december"),
@@ -335,6 +336,15 @@ def test_a_street_with_a_house_number_still_counts(text: str, expected: str) -> 
 
     assert masked == expected
     assert guard_scan(masked, KNOWN, MASKED).total == 0
+
+
+def test_a_numeric_date_after_a_street_word_is_not_cut_and_the_letter_stops() -> None:
+    text = "Betaal via de betaalweg 12-08-2026 uiterlijk."
+
+    masked = mask_text(text, KNOWN, MASKED).text
+
+    assert "12-08-2026" in masked
+    assert guard_scan(masked, KNOWN, MASKED).total >= 1
 
 
 SEPARATED_NUMBERS = (

@@ -324,13 +324,18 @@ def prose_street_spans(text: str) -> Iterator[Span]:
             continue
         street = match.group()
         key = "address:" + " ".join(street.casefold().split())
-        yield Span(match.start(), match.end(), TagKind.ADDRESS, key, Rank.PATTERN)
-        # Where the number is the day of a date ("Kerstmarkt 14 december", "Dorpsstraat 14
-        # december"), the whole span gives way to the date; the street name is masked on
-        # its own then, so the guard finds no street with a number and the date stays.
-        name = street[: match.start("number") - match.start()].rstrip(" \u00a0")
-        key = "address:" + " ".join(name.casefold().split())
-        yield Span(match.start(), match.start() + len(name), TagKind.ADDRESS, key, Rank.PATTERN)
+        # Also where a bare number could be the day of a date ("Kerstmarkt 14 december",
+        # "Dorpsstraat 14 december"): the guard reads a street with a number there, and a
+        # house number may not leave, so the address wins and the day goes with it. With
+        # an addition ("betaalweg 12-08-2026") the date wins and the guard stops the letter.
+        yield Span(
+            match.start(),
+            match.end(),
+            TagKind.ADDRESS,
+            key,
+            Rank.PATTERN,
+            covers_protected=match["addition"] is None,
+        )
 
 
 # --- Licence plate and VAT id ---------------------------------------------------------

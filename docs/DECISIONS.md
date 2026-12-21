@@ -7097,9 +7097,10 @@ Findings of the pre-release test of #182 to #189 (A1 to A6 and A10), fixed befor
   the same shape (it had none).
 - **No guard exceptions for over-blocking (A5, A6, after the security review of this PR).**
   The guard stays as strict as it was; the masker masks what it flags. A word ending in a
-  street word before a day and month ("Kerstmarkt 14 december", also a real "Dorpsstraat 14
-  december") is masked as the street name alone ("[ADRES_1] 14 december"): the date may not
-  be cut, and without the name the guard finds no street. The masker reads digit groups
+  street word with a bare number before a month ("Kerstmarkt 14 december", also a real
+  "Dorpsstraat 14 december") is masked as an address with its number ("[ADRES_1] december"):
+  the day of such a date is lost, but a house number never leaves. With an addition
+  ("betaalweg 12-08-2026") the date wins and the guard stops the letter. The masker reads digit groups
   with the guard's separators (tab, brackets, en dash, thin spaces), so "(030) 123 45 67"
   with contact off, "Nr. 12345 (6789)" and "Seizoen 2026-2027 (12 lessen)" are masked as a
   number rather than stopping the letter. An exception for two years in a row was tried and
