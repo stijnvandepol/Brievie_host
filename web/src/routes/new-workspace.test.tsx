@@ -26,7 +26,7 @@ const created = {
 
 async function openAccountMenu() {
   const u = userEvent.setup();
-  await u.click(await screen.findByRole("button", { name: "Account" }));
+  await u.click(await screen.findByRole("button", { name: /^Account/ }));
   return screen.findByRole("dialog", { name: "Account" });
 }
 

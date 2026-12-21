@@ -159,7 +159,7 @@ describe("my sessions", () => {
     );
     const u = userEvent.setup();
     renderApp("/koppel-app");
-    await u.click(await screen.findByRole("button", { name: "Account" }));
+    await u.click(await screen.findByRole("button", { name: /^Account/ }));
     const menu = await screen.findByRole("dialog", { name: "Account" });
     // Devices live in the navigation only.
     expect(within(menu).queryByRole("link", { name: "Apparaten" })).not.toBeInTheDocument();

@@ -247,15 +247,15 @@ function NavItem({
   extra?: number;
 }) {
   return (
-    <Link
-      to={to}
-      params={params}
-      activeOptions={{ exact }}
-      className={NAV_LINK}
-      aria-label={ariaLabel}
-    >
+    <Link to={to} params={params} activeOptions={{ exact }} className={NAV_LINK}>
       <Icon name={icon} className="nav-icon" />
-      <span className="nav-label">{label}</span>
+      {/* The name is the label with its numbers in words ("Inbox, 3 brieven"). As text, not
+          as aria-label: a name that starts with what is seen, and a speech command that
+          says the label still finds the link (WCAG 2.5.3). */}
+      <span className="nav-label" aria-hidden={ariaLabel ? true : undefined}>
+        {label}
+      </span>
+      {ariaLabel ? <span className="visually-hidden">{ariaLabel}</span> : null}
       {count ? (
         <span className={warn ? "nav-count nav-count-warning" : "nav-count"} aria-hidden="true">
           {count}
@@ -268,6 +268,11 @@ function NavItem({
       ) : null}
     </Link>
   );
+}
+
+/** "Account: Anna", the account button's name. */
+function accountName(name: string): string {
+  return t`Account: ${name}`;
 }
 
 /** The workspace a page belongs to, as far as the navigation needs it. */
@@ -441,11 +446,20 @@ function AccountMenu({
 }) {
   return (
     <DialogTrigger>
-      <Button className="topbar-button account-button" aria-label={t`Account`}>
+      {/* Named by its text, "Account: Anna", not an aria-label: the name holds what is seen
+          (WCAG 2.5.3), as the Inbox link. */}
+      <Button className="topbar-button account-button" aria-label={me ? undefined : t`Account`}>
         <span className="avatar" aria-hidden="true">
           {me ? initials(me.name) : ""}
         </span>
-        {me ? <span className="account-name">{me.name}</span> : null}
+        {me ? (
+          <>
+            <span className="visually-hidden">{accountName(me.name)}</span>
+            <span className="account-name" aria-hidden="true">
+              {me.name}
+            </span>
+          </>
+        ) : null}
         <Icon name="chevronDown" className="account-chevron" />
       </Button>
       <Popover className="popover account-popover" placement="bottom end" offset={4}>

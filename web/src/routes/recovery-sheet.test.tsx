@@ -35,7 +35,7 @@ describe("the recovery sheet page", () => {
     asServerAdmin();
     const u = userEvent.setup();
     renderApp("/koppel-app");
-    await u.click(await screen.findByRole("button", { name: "Account" }));
+    await u.click(await screen.findByRole("button", { name: /^Account/ }));
     const menu = await screen.findByRole("dialog", { name: "Account" });
     expect(within(menu).getByRole("link", { name: "Herstelblad" })).toHaveAttribute(
       "href",
@@ -47,7 +47,7 @@ describe("the recovery sheet page", () => {
     server.use(...loggedInHandlers());
     const u = userEvent.setup();
     renderApp("/koppel-app");
-    await u.click(await screen.findByRole("button", { name: "Account" }));
+    await u.click(await screen.findByRole("button", { name: /^Account/ }));
     const menu = await screen.findByRole("dialog", { name: "Account" });
     expect(within(menu).queryByRole("link", { name: "Herstelblad" })).not.toBeInTheDocument();
   });
@@ -55,7 +55,7 @@ describe("the recovery sheet page", () => {
   it("sends a member who is no server admin home", async () => {
     server.use(...loggedInHandlers());
     renderApp("/server/herstelblad");
-    await screen.findByRole("button", { name: "Account" });
+    await screen.findByRole("button", { name: /^Account/ });
     expect(
       screen.queryByRole("heading", { level: 1, name: "Herstelblad" }),
     ).not.toBeInTheDocument();

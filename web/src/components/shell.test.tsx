@@ -166,8 +166,19 @@ describe("the menu in the owner's order", () => {
     const inbox = await within(nav).findByRole("link", {
       name: "Inbox, 3 brieven, 2 blijven liggen",
     });
+    // The name is text that starts with the visible label, not an aria-label (WCAG 2.5.3).
+    expect(inbox).not.toHaveAttribute("aria-label");
+    expect(within(inbox).getByText("Inbox")).toBeVisible();
     expect(within(inbox).getByText("2")).toHaveClass("nav-count-warning");
     expect(within(inbox).getByText("3")).not.toHaveClass("nav-count-warning");
+  });
+
+  it("names the account button with the name it shows", async () => {
+    await menuOf("member");
+    // WCAG 2.5.3: the accessible name holds the visible text.
+    const button = screen.getByRole("button", { name: "Account: Anna" });
+    expect(button).not.toHaveAttribute("aria-label");
+    expect(button).toHaveTextContent("Anna");
   });
 
   it("Mijn post counts unread letters", async () => {
