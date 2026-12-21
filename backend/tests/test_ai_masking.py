@@ -1,5 +1,7 @@
 """`apps.pipeline.masking.mask_text`: what is masked, what is kept, and which tag it gets."""
 
+import uuid
+
 import pytest
 
 from apps.pipeline.masking import (
@@ -55,12 +57,37 @@ def test_only_whole_words_count() -> None:
     assert masked(text, known) == text
 
 
-def test_a_surname_word_counts_in_any_case() -> None:
+def test_a_surname_word_counts_with_a_capital() -> None:
     known = KnownEntities(persons=(KEES,))
 
     assert masked("Dhr. Bakker belt.", known) == "Dhr. [PERSOON_1] belt."
     assert masked("Bakker belt morgen.", known) == "[PERSOON_1] belt morgen."
-    assert masked("De bakker bakt.", known) == "De [PERSOON_1] bakt."  # any case, see below
+    assert masked("DE BAKKER BAKT.", known) == "DE [PERSOON_1] BAKT."
+    assert masked("De bakker bakt.", known) == "De bakker bakt."  # a trade word
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Er staat een groot bedrag open voor de dijk.",
+        "Een jong gezin met een bakker als buurman, de visser en de berg op.",
+    ],
+)
+def test_a_surname_that_is_an_ordinary_word_stays_in_lower_case(text: str) -> None:
+    known = KnownEntities(
+        persons=tuple(
+            KnownPerson(uuid.uuid4(), name)
+            for name in ("Jan de Groot", "Anna van Dijk", "Piet de Jong", "Kees Bakker",
+                         "Els Visser", "Tom van den Berg")
+        )
+    )  # fmt: skip
+    result = mask_text(text, known, MASKED)
+
+    assert result.text == text
+    assert guard_scan(text, known, MASKED).total == 0
+    assert masked("Dhr. De Groot en mevr. GROOT, jan de groot.", known) == (
+        "Dhr. [PERSOON_1] en mevr. [PERSOON_1], [PERSOON_1]."
+    )
 
 
 def test_a_given_name_counts_with_a_capital() -> None:
@@ -99,14 +126,13 @@ def test_only_a_real_date_shape_hides_a_given_name(text: str, expected: str) -> 
 
 
 def test_every_word_the_guard_would_stop_is_masked() -> None:
-    # Over-masking a trade word is harmless; a letter the guard blocks gets no AI at all.
     known = KnownEntities(persons=(JAN, KEES))
-    text = "De bakker bakt, in de vries ligt ijs; Jan komt op 1 Jan 2027."
+    text = "De Bakker bakt, in de vries ligt ijs, DE VRIES; Jan komt op 1 Jan 2027."
 
     result = mask_text(text, known, MASKED)
 
     assert result.text == (
-        "De [PERSOON_1] bakt, in de [PERSOON_2] ligt ijs; [PERSOON_2] komt op 1 Jan 2027."
+        "De [PERSOON_1] bakt, in de vries ligt ijs, [PERSOON_2]; [PERSOON_2] komt op 1 Jan 2027."
     )
     assert guard_scan(result.text, known, MASKED).total == 0
     assert guard_scan(text, known, MASKED).names == 3
@@ -208,6 +234,16 @@ def test_a_known_number_is_found_however_it_is_spaced() -> None:
         ("Tel: 030-1234567,06-12345678", "06-12345678", "[TEL_2]"),
         ("Mail jan.12-03-1980@example.nl.", "jan.12-03-1980@example.nl", "[EMAIL_1]"),
         ("Mail jan.devries@example.nl.", "jan.devries@example.nl", "[EMAIL_1]"),
+        ("Mail jan.devries @ example.nl", "jan.devries @ example.nl", "[EMAIL_1]"),  # OCR
+        ("Mail jan@ example.nl", "jan@ example.nl", "[EMAIL_1]"),
+        ("Tel 06\t12345678", "06\t12345678", "[TEL_1]"),
+        ("Tel 06\u202f12345678", "06\u202f12345678", "[TEL_1]"),
+        ("Tel 06\u2009123 456 78", "06\u2009123 456 78", "[TEL_1]"),
+        ("Tel 06-\n12345678", "06-\n12345678", "[TEL_1]"),
+        ("Tel 06\n1234 5678", "06\n1234 5678", "[TEL_1]"),
+        ("Kerkstraat 12\n3511 ab\n", "3511 ab", "[POSTCODE_1]"),  # after a street line
+        ("Kerkstraat 12, 3511 ab", "3511 ab", "[POSTCODE_1]"),
+        ("Ordercode WEBSHOP123456789", "WEBSHOP123456789", "[NUMMER_1]"),
         ("Postcode 1234 AB Utrecht", "1234 AB", "[POSTCODE_1]"),
         ("Postcode 1234AB Utrecht", "1234AB", "[POSTCODE_1]"),
         ("Postcode 3511 ab Utrecht", "3511 ab", "[POSTCODE_1]"),
@@ -252,6 +288,8 @@ def test_a_pattern_is_masked(text: str, value: str, tag: str) -> None:
         "Het is SA-12 of 4567 SA.",  # SA, SD and SS are no postcode letters
         "Bezwaar binnen 6 weken, polisnummer volgt.",
         "Het is 1500 km ver en 2026 af te ronden.",  # no postcode in lower case here
+        "Neem 1000 mg Paracetamol.",  # a unit, also before a capital
+        "Sinds 2024 je abonnement, 1200 vs 1300, perceel van 1000 ha.",
         "Klantnummer:\nTotaal te betalen 1250 euro",  # the value is an amount
         "Ons kenmerk volgt. Betaal 1250 euro voor 1 maart.",  # not past the sentence
         "Uw kenmerken en referenties: zie 12 Januaristraat.",

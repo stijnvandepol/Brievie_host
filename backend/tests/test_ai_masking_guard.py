@@ -98,6 +98,15 @@ def test_the_guard_always_reads_the_bsn() -> None:
         ("mail x@y", "contact"),
         ("post 3511ab Utrecht", "addresses"),
         ("3511  AB", "addresses"),
+        ("postcode 3511 nl", "addresses"),  # lower case after "postcode"
+        ("Kerkstraat 12\n3511 ab", "addresses"),  # or after a street line
+        ("Tel 06\t12345678", "contact"),
+        ("Tel 06\u202f12345678", "contact"),
+        ("Tel 06-\n12345678", "contact"),  # one line break, ten digits from 0
+        ("Tel 06\n1234 5678", "contact"),
+        ("mail p.smit @ gmail.com", "contact"),
+        ("mail jan@ gmail.com", "contact"),
+        ("Ordercode WEBSHOP123456789", "numbers"),
     ],
 )
 def test_the_guard_reads_the_outgoing_text_with_its_own_looser_rules(
@@ -118,6 +127,13 @@ def test_the_guard_reads_the_outgoing_text_with_its_own_looser_rules(
         "Het is SA-12 of 4567 SA.",
         "Bakkerij De Vriesland, petra in kleine letters.",
         "Betaal voor 1 Jan 2027 of uiterlijk Jan 2027.",  # a month in a date shape
+        "Neem 1000 mg paracetamol.",  # four digits and a lower-case word or unit
+        "Sinds 2024 je abonnement, tot 2026 bv, 1200 vs 1300.",
+        "Een perceel van 1000 ha, in 2026 ma-vr open, 1000 mg Paracetamol.",
+        "1.\n2.\n3.\n4.\n5.\n6.\n7.\n8.\n9.\n10.",  # a list is no number
+        "Klant 12345\n67890 regels",  # a line break joins only a phone number
+        "de bakker bakt in de vries, een groot bedrag.",  # name words in lower case
+        "mail @ 5 euro",
     ],
 )
 def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
@@ -127,8 +143,9 @@ def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
 @pytest.mark.parametrize(
     "text",
     [
-        "De bakker bakt.",  # a surname word counts in any case
-        "in de vries",
+        "De Bakker bakt.",  # a surname word counts with a capital
+        "IN DE VRIES",
+        "jan de vries",  # a whole name in any case
         "Op 12-03-2026 Petra",  # a date never hides a known name
         "Jan, bel ons.",
         "Jan 0612",  # no year: a name

@@ -96,22 +96,27 @@ _LOCAL_MAX, _DOMAIN_MAX = 64, 253
 def email_spans(text: str) -> Iterator[Span]:
     """Every e-mail address: from each `@`, the local part to the left (at most 64
     characters) and the domain to the right (at most 253, with a dot and a top-level
-    domain of letters)."""
+    domain of letters). One space on either side of the `@` is read through ("jan @
+    gmail.com", an OCR habit)."""
     at = text.find("@")
     while at != -1:
-        start = at
-        while start > 0 and at - start < _LOCAL_MAX and text[start - 1] in _LOCAL_CHARS:
+        left = at - 1 if at > 1 and text[at - 1] in " \u00a0" else at
+        right = (
+            at + 2 if text[at + 1 : at + 2] in (" ", "\u00a0") and at + 2 < len(text) else at + 1
+        )
+        start = left
+        while start > 0 and left - start < _LOCAL_MAX and text[start - 1] in _LOCAL_CHARS:
             start -= 1
-        end = at + 1
-        while end < len(text) and end - at <= _DOMAIN_MAX and text[end] in _DOMAIN_CHARS:
+        end = right
+        while end < len(text) and end - right < _DOMAIN_MAX and text[end] in _DOMAIN_CHARS:
             end += 1
-        while start < at and text[start] in "._%+-":
+        while start < left and text[start] in "._%+-":
             start += 1
-        while end > at + 1 and text[end - 1] in ".-":
+        while end > right and text[end - 1] in ".-":
             end -= 1
-        domain = text[at + 1 : end]
+        domain = text[right:end]
         top = domain.rsplit(".", 1)[-1] if "." in domain else ""
-        if start < at and 2 <= len(top) <= 24 and top.isalpha() and ".." not in domain:
+        if start < left and 2 <= len(top) <= 24 and top.isalpha() and ".." not in domain:
             address = text[start:end]
             yield Span(start, end, TagKind.EMAIL, f"email:{address.casefold()}", Rank.PATTERN)
         at = text.find("@", at + 1)
@@ -120,7 +125,7 @@ def email_spans(text: str) -> Iterator[Span]:
 # --- Phone --------------------------------------------------------------------------------
 
 _PHONE_START = re.compile(r"(?<![\w+(])(?:\+31|0031|\(0|0)")
-_PHONE_GAPS = frozenset(" \u00a0-.\u2013/")
+_PHONE_GAPS = frozenset(" \t\u00a0\u2009\u202f-.\u2013/")
 _PHONE_GAP_MAX = 3
 _NATIONAL_LENGTH = 10
 # Service numbers: 0800, 0900, 0906 and 0909 with four or seven digits after them.
@@ -132,8 +137,9 @@ def _phone_digits(text: str, start: int) -> tuple[str, list[int]] | None:
     """The national digits of a number starting at `start` and the end of each digit.
 
     "+31" and "0031" become "0" and "(0)" after them is skipped; "(030)" closes its
-    bracket after the area code. At most three separators between digits, at most twelve
-    national digits.
+    bracket after the area code. At most three separators between digits (one line
+    break among them in the whole number: "06-\\n12345678"), at most twelve national
+    digits.
     """
     prefix = _PHONE_START.match(text, start)
     if prefix is None:
@@ -144,7 +150,7 @@ def _phone_digits(text: str, start: int) -> tuple[str, list[int]] | None:
         skipped = text[position : position + 6].lstrip(" \u00a0")
         if skipped.startswith("(0)"):
             position = text.index("(0)", position) + 3
-    gap = 0
+    gap, line_break = 0, False
     while position < len(text) and len(digits) < 12:
         char = text[position]
         if char.isdigit() and char.isascii():
@@ -155,6 +161,9 @@ def _phone_digits(text: str, start: int) -> tuple[str, list[int]] | None:
             open_bracket = False
             gap += 1
         elif char in _PHONE_GAPS and gap < _PHONE_GAP_MAX:
+            gap += 1
+        elif char == "\n" and not line_break and len(digits) > 1 and gap < _PHONE_GAP_MAX:
+            line_break = True
             gap += 1
         else:
             break
@@ -285,7 +294,9 @@ def vat_spans(text: str) -> Iterator[Span]:
 _DIGIT_GROUP = re.compile(r"[0-9]{1,30}")
 _GROUP_GAPS = frozenset(" .-/\u00a0")
 _LONG_NUMBER_DIGITS = 9
-_PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{1,4}-?$")
+# Letters glued before the digits ("F-2026-118804", "WEBSHOP123456789") go with them.
+_PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{1,16}-?$")
+_PREFIX_REACH = 17
 
 
 def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
@@ -297,7 +308,7 @@ def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
     def flush() -> Iterator[Span]:
         if sum(end - start for start, end in groups) >= _LONG_NUMBER_DIGITS:
             start, end = groups[0][0], groups[-1][1]
-            prefix = _PREFIX.search(text, max(0, start - 5), start)
+            prefix = _PREFIX.search(text, max(0, start - _PREFIX_REACH), start)
             if prefix is not None:
                 start = prefix.start()
             yield Span(start, end, TagKind.NUMBER, "number:" + squeeze(text[start:end]),
@@ -313,10 +324,6 @@ def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
             between = text[groups[-1][1] : start]
             if not (len(between) <= 2 and all(c in _GROUP_GAPS for c in between)):
                 yield from flush()
-        if start > 0 and text[start - 1].isalpha() and not groups:
-            prefix_ok = _PREFIX.search(text, max(0, start - 5), start) is not None
-            if not prefix_ok:
-                continue
         groups.append((start, end))
     yield from flush()
 

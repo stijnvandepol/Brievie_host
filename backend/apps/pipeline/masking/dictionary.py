@@ -5,9 +5,9 @@ variants members typed) through `apps.common.text.find_all_phrases`: accents and
 ignored, whole words only, a line break inside a name allowed. Two forms are derived
 from each name: the surname ("de Vries" of "Jan de Vries", also of each variant) and the
 given name ("Jan"). A derived surname or given name counts where the letter writes it with
-a capital; every word of a surname and a one-word name the workspace typed count in
-any case ("bakker" is masked too: over-masking a trade word is harmless, a letter the
-guard blocks gets no AI at all). A month word beside a day or a year ("1 Jan 2027")
+a capital, and so does every single word of a surname ("Groot", "GROOT"; "een groot
+bedrag" stays as written). A whole name and a one-word name the workspace typed count
+in any case. A month word beside a day or a year ("1 Jan 2027")
 is a date, never a name, and a derived form gives way to a date or an amount.
 Initials before a surname, with or without dots ("J.P. de Vries", "J de Vries",
 "DE HEER J DE VRIES"), are masked with it, and so is a comma with initials or the given
@@ -59,7 +59,7 @@ class Shape(IntEnum):
     SINGLE = 1  # one word the workspace typed: any case
     SURNAME = 2  # derived: needs a capital (takes initials and "Bakker, P." with it)
     GIVEN = 3  # derived: needs a capital, loses to a date or an amount
-    WORD = 4  # one word of a surname: any case ("bakker"), loses to a date or an amount
+    WORD = 4  # one word of a surname: needs a capital ("Bakker", not "bakker")
 
 
 @dataclass(frozen=True, slots=True)
@@ -216,6 +216,8 @@ def _accepted_span(
     if form.shape is Shape.SINGLE:
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
     if form.shape is Shape.WORD:
+        if not _capitalised(text, start, end, last_word=False):
+            return None  # "een groot bedrag": a word, not the surname
         return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
     if not _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME):
         return None

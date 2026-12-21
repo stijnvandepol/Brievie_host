@@ -10,21 +10,24 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
 - names: every word of every name the workspace knows (display name, variants; under
   `strict` also the senders), and each name whole, compared after folding case and
   accents and dropping every space, line break and punctuation mark, so "Jan de Vr-\\nies"
-  and "DEVRIES" are caught. A surname word counts in any case ("bakker", "de vries"); a
-  given name (the first word) only with a capital, so "jan" the month abbreviation in
-  lower case passes, and a given name that is a month word with a day right before it or
-  a year right after it ("1 Jan 2027") is a date.
-  Otherwise a date or an amount around a name never hides it;
+  and "DEVRIES" are caught. A whole name counts in any case ("de vries" for a person
+  named "De Vries", "jan de vries"); a single word of a longer name only with a capital
+  ("Groot", "GROOT"; "een groot bedrag" passes), and a given name (the first word) that
+  is a month word with a day right before it or a year right after it ("1 Jan 2027") is
+  a date. Otherwise a date or an amount around a name never hides it;
 - addresses: every known address part with a digit, compared the same way, and every
-  four digits and two letters ("1234 AB", "1234ab", "1234  ab"), except a two-letter word
-  or unit in lower case ("1500 km", "2026 af") and a year before a word in capitals
-  ("IN 2026 EN");
-- contact: every `@` between two word characters (with the token around it);
+  four digits and two capitals ("1234 AB", "1234AB") except a year before a word in
+  capitals ("IN 2026 EN"); in lower case ("1234 ab") only after "postcode" or a street
+  line (a word and a house number, on the line or the line above), or before a
+  capitalised word that is no unit or short word ("1000 mg Paracetamol" passes);
+- contact: every `@` between two word characters, also with a space on either side of
+  it before a dotted domain ("jan @ gmail.com");
 - numbers: every known IBAN and customer number (spaces, dots, line breaks ignored),
   every IBAN shape (two letters, two digits, then letters and digits in groups, also over
   two lines), licence plates, and every run of nine or more digits in groups ("1234 5678
-  9", "06-12345678") that is no plausible date or amount; a run that looks like a phone
-  number counts under contact when numbers are not masked;
+  9", "06-12345678", "06\t12345678") that is no plausible date or amount; a run may
+  cross one line break only when it is ten digits starting with 0 ("06-\n12345678"); a
+  run that looks like a phone number counts under contact when numbers are not masked;
 - the BSN, whatever the policy.
 
 Each rule runs only for a category the policy masks. Linear: one pass per rule.
@@ -48,8 +51,12 @@ _MIN_LENGTH = 3
 _PARTICLES = frozenset({"van", "de", "der", "den", "ter", "ten", "te", "het", "in", "op",
                         "la", "le", "du", "von", "da", "di", "el", "al"})  # fmt: skip
 _AT = re.compile(r"[\w.%+\-]{1,64}@[\w\-][\w.\-]{0,253}")
+# OCR sometimes sets a space beside the `@`: then a dotted domain must follow.
+_AT_SPACED = re.compile(
+    r"[\w.%+\-]{1,64}(?:[ \u00a0]@[ \u00a0]?|@[ \u00a0])[\w\-]{1,63}(?:\.[\w\-]{1,63}){1,8}"
+)
 _DIGITS = re.compile(r"[0-9]{1,40}")
-_DIGIT_GAPS = frozenset(" .-/()\u00a0\u2013")
+_DIGIT_GAPS = frozenset(" \t.-/()\u00a0\u2009\u202f\u2013")
 _LONG_RUN = 9
 # Six letters and digits in three hyphenated groups, both kinds present: a licence plate.
 _PLATE = re.compile(r"(?<![\w-])[A-Z0-9]{1,3}-[A-Z0-9]{1,3}-[A-Z0-9]{1,3}(?![\w-])")
@@ -63,11 +70,20 @@ _IBAN_GROUPS = re.compile(
 _POSTCODE = re.compile(r"(?<![0-9A-Za-z])([1-9][0-9]{3})[ \u00a0]{0,2}([A-Za-z]{2})(?![0-9A-Za-z])")
 # Two letters after four digits that, in lower case, are a unit or a word.
 _NOT_POSTCODE = frozenset({
-    "km", "kg", "cm", "mm", "ml", "cl", "dl", "kw", "mb", "gb", "kb", "pk", "en", "in",
-    "op", "of", "te", "om", "nu", "al", "er", "is", "de", "na", "uw", "ca", "st", "eu",
-    "af", "an", "at", "by", "he", "it", "no", "on", "or", "to", "we", "ja", "ik", "zo",
-    "sa", "sd", "ss",
+    "km", "kg", "cm", "mm", "ml", "cl", "dl", "mg", "ha", "kw", "mb", "gb", "kb", "pk",
+    "en", "in", "op", "of", "te", "om", "nu", "al", "er", "is", "de", "na", "uw", "ca",
+    "st", "eu", "af", "an", "at", "by", "he", "it", "no", "on", "or", "to", "we", "ja",
+    "ik", "zo", "je", "ze", "me", "ma", "di", "wo", "do", "vr", "za", "bv", "vs", "pp",
+    "nl", "ct", "nv", "ex", "ad", "ok", "sa", "sd", "ss",
 })  # fmt: skip
+_POSTCODE_WORD = re.compile(r"postcode[ \u00a0:]{0,3}$", re.IGNORECASE)
+# A street line right before: a capitalised word and a house number (with an addition), on the same
+# line (perhaps after a comma) or ending the line above.
+_STREET_BEFORE = re.compile(
+    r"(?<![A-Za-z])[A-Z][A-Za-z.'\-]{2,40}[ \u00a0]{1,2}[1-9][0-9]{0,4}[A-Za-z]{0,3}"
+    r"(?:[ \u00a0][A-Z]{1,3})?[ \u00a0,]{0,3}\n?[ \u00a0]{0,3}$"
+)
+_CAPITAL_AFTER = re.compile(r"[ \u00a0]{1,3}[A-Z\u00c0-\u00de]")
 _YEAR_WORDS = frozenset({"AN", "AT", "BY", "DE", "EN", "HE", "IN", "IS", "IT", "NO", "OF",
                          "ON", "OP", "OR", "TE", "TO", "UW", "WE", "SA", "SD", "SS"})  # fmt: skip
 _MONTHS = (
@@ -202,26 +218,32 @@ def _flat_hits(flat: _Flat, value: str, *, capital: bool = False) -> Iterator[tu
         position = flat.text.find(needle, position + 1)
 
 
-def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, bool]:
-    """Every name and name word to look for, and whether it needs a capital: only a given
-    name (the first word of a name of more than one) does."""
-    forms: dict[str, bool] = {}
+# How much a name form needs in the letter; a form found twice keeps the lower.
+_ANY_CASE, _CAPITAL, _GIVEN = 0, 1, 2  # _GIVEN: a capital, and a month word in a date passes
 
-    def add(form: str, capital: bool) -> None:
+
+def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
+    """Every name and name word to look for, and what it needs: a whole name nothing, a
+    single word of a longer name a capital (the given name also: no date shape)."""
+    forms: dict[str, int] = {}
+
+    def add(form: str, need: int) -> None:
         needle = _flat_needle(form)
         if len(needle) >= _MIN_LENGTH:
-            forms[form] = forms.get(form, True) and capital
+            forms[form] = min(forms.get(form, need), need)
 
     for person in known.persons:
         for phrase in (person.display_name, *person.variants):
-            add(phrase, capital=False)
+            add(phrase, _ANY_CASE)
             words = [word.strip(".,'") for word in phrase.split()]
+            if len(words) < 2:
+                continue
             for index, word in enumerate(words):
                 if word.casefold() not in _PARTICLES:
-                    add(word, capital=index == 0 and len(words) > 1)
+                    add(word, _GIVEN if index == 0 else _CAPITAL)
     if policy.strict:
         for name in known.sender_names:
-            add(name, capital=False)
+            add(name, _ANY_CASE)
     return forms
 
 
@@ -256,9 +278,15 @@ def _postcodes(text: str) -> Iterator[tuple[int, int]]:
         if letters.isupper():
             if 1900 <= digits <= 2099 and letters in _YEAR_WORDS:
                 continue
-        elif letters.casefold() in _NOT_POSTCODE:
+            yield match.span()
             continue
-        yield match.span()
+        before = text[max(0, match.start() - 60) : match.start()]
+        in_address = _POSTCODE_WORD.search(before) or _STREET_BEFORE.search(before)
+        town_after = letters.casefold() not in _NOT_POSTCODE and _CAPITAL_AFTER.match(
+            text, match.end()
+        )
+        if in_address or town_after:
+            yield match.span()
 
 
 def _ibans(text: str) -> Iterator[tuple[int, int]]:
@@ -270,16 +298,37 @@ def _ibans(text: str) -> Iterator[tuple[int, int]]:
             yield match.span()
 
 
+def _a_gap(between: str) -> bool:
+    """Separators between two digit groups: up to two on one line, or one line break
+    with up to two separators around it."""
+    if between.count("\n") == 1:
+        return len(between) <= 3 and all(c in _DIGIT_GAPS or c == "\n" for c in between)
+    return len(between) <= 2 and all(char in _DIGIT_GAPS for char in between)
+
+
 def _digit_runs(text: str, kept: _Kept) -> Iterator[tuple[int, int, str]]:
-    """Every run of nine or more digits, in groups with up to two separators between
-    them on one line, as (start, end, digits). A date or an amount ends the run; only
-    the digits inside it are skipped, so "3 mei 0612345678" still has its phone number."""
+    """Every run of nine or more digits, in groups with separators between them, as
+    (start, end, digits). A run crosses a line break only as a phone number (ten digits
+    starting with 0); otherwise each line's part is judged alone. A date or an amount
+    ends the run; only the digits inside it are skipped, so "3 mei 0612345678" still has
+    its phone number."""
     run: list[tuple[int, int, str]] = []
+
+    def judge(part: list[tuple[int, int, str]]) -> Iterator[tuple[int, int, str]]:
+        digits = "".join(group for _, _, group in part)
+        if len(digits) >= _LONG_RUN:
+            yield part[0][0], part[-1][1], digits
 
     def flush() -> Iterator[tuple[int, int, str]]:
         digits = "".join(group for _, _, group in run)
-        if len(digits) >= _LONG_RUN:
-            yield run[0][0], run[-1][1], digits
+        lines = [0] + [
+            index for index in range(1, len(run)) if "\n" in text[run[index - 1][1] : run[index][0]]
+        ]
+        if len(lines) == 1 or (len(digits) == 10 and digits.startswith("0")):
+            yield from judge(run)
+        else:
+            for first, last in zip(lines, [*lines[1:], len(run)], strict=True):
+                yield from judge(run[first:last])
         run.clear()
 
     for match in _DIGITS.finditer(text):
@@ -287,10 +336,8 @@ def _digit_runs(text: str, kept: _Kept) -> Iterator[tuple[int, int, str]]:
         for start, end in kept.outside(group_start, group_end):
             if start > group_start:
                 yield from flush()  # a date or amount stood before this part
-            if run:
-                between = text[run[-1][1] : start]
-                if not (len(between) <= 2 and all(char in _DIGIT_GAPS for char in between)):
-                    yield from flush()
+            if run and not _a_gap(text[run[-1][1] : start]):
+                yield from flush()
             run.append((start, end, text[start:end]))
             if end < group_end:
                 yield from flush()  # a date or amount follows this part
@@ -342,11 +389,11 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     flat = _flatten(prepare(text))
     found: dict[Category, list[tuple[int, int]]] = {category: [] for category in Category}
     if policy.masks(Category.NAMES):
-        for form, capital in _name_forms(known, policy).items():
+        for form, need in _name_forms(known, policy).items():
             found[Category.NAMES] += [
                 (start, end)
-                for start, end in _flat_hits(flat, form, capital=capital)
-                if not capital or not _a_date(text, start, end)
+                for start, end in _flat_hits(flat, form, capital=need != _ANY_CASE)
+                if need != _GIVEN or not _a_date(text, start, end)
             ]
     if policy.masks(Category.ADDRESSES):
         parts = [
@@ -358,6 +405,7 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
         found[Category.ADDRESSES] += _known_hits(flat, parts)
         found[Category.ADDRESSES] += _postcodes(text)
     emails = [match.span() for match in _AT.finditer(text)]
+    emails += [match.span() for match in _AT_SPACED.finditer(text)]
     if policy.masks(Category.CONTACT):
         found[Category.CONTACT] += emails
     ibans = list(_ibans(text))

@@ -6839,16 +6839,18 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   other date is ever masked, so deadlines, payments and reminders work as before.
 - **A known person's surname and given name count wherever the letter capitalises them**
   ("Bakker belt", "BAKKER, P.", "Dhr J de Vries"), with initials and a "surname, initials" order
-  masked with them; lower case ("bakker") is a trade. Proof such as a title is not asked: the guard
-  would stop the letter on the same word anyway.
+  masked with them; a single word in lower case ("een groot bedrag", "de bakker") is an ordinary
+  word, in the masker and the guard alike. A whole name counts in any case ("jan de vries").
 - **The guard shares no decision with the masker** (`guard.py` imports none of its detector,
   shape or span modules; only the tag format, text folding and the BSN rule): a miss in one is
-  not a miss in the other. Its rules are looser: every word of a known name, a surname word in any
-  case and never hidden by a date around it, every name and number compared with case, accents,
+  not a miss in the other. Its rules are looser: every word of a known name with a capital, a
+  whole name in any case, never hidden by a date around it, every name and number compared with case, accents,
   spaces, line breaks and punctuation dropped (a split IBAN or "Jan de Vr-\nies"), any IBAN shape,
-  any run of nine digits or more that is no plausible date or amount (its own reading), any `@`,
-  every four digits and two letters except a stoplist of units and words. Any hit blocks the
-  request; the price is that a letter with "de bakker" and a known Bakker goes nowhere. The fixture
+  any run of nine digits or more that is no plausible date or amount (its own reading; across a
+  line break only as a ten-digit number from 0), any `@` (also with a space beside it), every
+  four digits and two capitals; two lower-case letters only after "postcode" or a street line,
+  or before a capitalised word unless a stoplist of units and words names them ("1000 mg"). Any
+  hit blocks the request. The fixture
   asserts zero hits on every masked letter and a hit on every unmasked one; the label list is
   filtered with the same guard. A date protects a span only when its day and month exist.
 - **A string of the answer that cannot be restored** becomes `""` (the schema's "not printed"),
