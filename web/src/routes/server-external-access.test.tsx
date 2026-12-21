@@ -255,7 +255,7 @@ describe("the external access page", () => {
     server.use(...loggedInHandlers());
     const u = userEvent.setup();
     renderApp("/koppel-app");
-    await u.click(await screen.findByRole("button", { name: "Account" }));
+    await u.click(await screen.findByRole("button", { name: /^Account/ }));
     const menu = await screen.findByRole("dialog", { name: "Account" });
     expect(
       within(menu).queryByRole("link", { name: "Van buiten bereikbaar" }),
@@ -266,7 +266,7 @@ describe("the external access page", () => {
     asServerAdmin(ownTunnel);
     const u = userEvent.setup();
     renderApp("/koppel-app");
-    await u.click(await screen.findByRole("button", { name: "Account" }));
+    await u.click(await screen.findByRole("button", { name: /^Account/ }));
     const menu = await screen.findByRole("dialog", { name: "Account" });
     expect(within(menu).getByRole("link", { name: "Van buiten bereikbaar" })).toBeInTheDocument();
   });

@@ -30,7 +30,7 @@ describe("the server log", () => {
     );
     const u = userEvent.setup();
     renderApp("/koppel-app");
-    await u.click(await screen.findByRole("button", { name: "Account" }));
+    await u.click(await screen.findByRole("button", { name: /^Account/ }));
     const menu = await screen.findByRole("dialog", { name: "Account" });
     expect(within(menu).getByRole("link", { name: "Serverlogboek" })).toHaveAttribute(
       "href",
@@ -42,7 +42,7 @@ describe("the server log", () => {
     server.use(...loggedInHandlers());
     const u = userEvent.setup();
     renderApp("/koppel-app");
-    await u.click(await screen.findByRole("button", { name: "Account" }));
+    await u.click(await screen.findByRole("button", { name: /^Account/ }));
     const menu = await screen.findByRole("dialog", { name: "Account" });
     expect(within(menu).queryByRole("link", { name: "Serverlogboek" })).not.toBeInTheDocument();
   });

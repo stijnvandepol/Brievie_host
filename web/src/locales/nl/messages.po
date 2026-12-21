@@ -620,6 +620,7 @@ msgstr "Account van {name}"
 msgid "Account van {name} uitschakelen?"
 msgstr "Account van {name} uitschakelen?"
 
+#: src/components/page.tsx
 #: src/components/person-actions.tsx
 msgid "Account: {name}"
 msgstr "Account: {name}"
@@ -2375,10 +2376,9 @@ msgstr "Deze uitnodiging is voor één e-mailadres. Vul dat adres in."
 msgid "deze voorwaarden kloppen"
 msgstr "deze voorwaarden kloppen"
 
-#. placeholder {0}: status.host ?? ""
 #: src/routes/ai.tsx
-msgid "Deze werkruimte gebruikt nu een eigen adres ({0}). Vul dat adres opnieuw in onder Geavanceerd als je het wilt houden."
-msgstr "Deze werkruimte gebruikt nu een eigen adres ({0}). Vul dat adres opnieuw in onder Geavanceerd als je het wilt houden."
+msgid "Deze werkruimte gebruikt nu een eigen adres ({host}). Brievie laat het volledige adres niet zien: vul het opnieuw in om het te houden, of kies een andere dienst."
+msgstr "Deze werkruimte gebruikt nu een eigen adres ({host}). Brievie laat het volledige adres niet zien: vul het opnieuw in om het te houden, of kies een andere dienst."
 
 #: src/components/ai-send-log.tsx
 msgid "Dienst"
@@ -3267,6 +3267,10 @@ msgstr "het soort post {type} is"
 #: src/components/rule-sentence.ts
 msgid "het soort post niet {type} is"
 msgstr "het soort post niet {type} is"
+
+#: src/routes/ai.tsx
+msgid "Het volledige adres van de dienst op {host}, zoals https://{host}/v1. Brievie laat het opgeslagen adres niet zien."
+msgstr "Het volledige adres van de dienst op {host}, zoals https://{host}/v1. Brievie laat het opgeslagen adres niet zien."
 
 #: src/routes/member-devices.tsx
 msgid "Het wachtwoord van {who} werkt ook niet meer. Maak bij Mensen een herstellink, zodat {who} een nieuw wachtwoord kiest."

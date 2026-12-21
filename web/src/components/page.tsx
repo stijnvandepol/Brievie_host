@@ -247,15 +247,15 @@ function NavItem({
   extra?: number;
 }) {
   return (
-    <Link
-      to={to}
-      params={params}
-      activeOptions={{ exact }}
-      className={NAV_LINK}
-      aria-label={ariaLabel}
-    >
+    <Link to={to} params={params} activeOptions={{ exact }} className={NAV_LINK}>
       <Icon name={icon} className="nav-icon" />
-      <span className="nav-label">{label}</span>
+      {/* The name is the label with its numbers in words ("Inbox, 3 brieven"). As text, not
+          as aria-label: a name that starts with what is seen, and a speech command that
+          says the label still finds the link (WCAG 2.5.3). */}
+      <span className="nav-label" aria-hidden={ariaLabel ? true : undefined}>
+        {label}
+      </span>
+      {ariaLabel ? <span className="visually-hidden">{ariaLabel}</span> : null}
       {count ? (
         <span className={warn ? "nav-count nav-count-warning" : "nav-count"} aria-hidden="true">
           {count}
@@ -268,6 +268,11 @@ function NavItem({
       ) : null}
     </Link>
   );
+}
+
+/** "Account: Anna": the account button's name, with the name it shows. */
+function accountLabel(name: string): string {
+  return t`Account: ${name}`;
 }
 
 /** The workspace a page belongs to, as far as the navigation needs it. */
@@ -441,7 +446,11 @@ function AccountMenu({
 }) {
   return (
     <DialogTrigger>
-      <Button className="topbar-button account-button" aria-label={t`Account`}>
+      {/* The name holds the visible name too (WCAG 2.5.3). */}
+      <Button
+        className="topbar-button account-button"
+        aria-label={me ? accountLabel(me.name) : t`Account`}
+      >
         <span className="avatar" aria-hidden="true">
           {me ? initials(me.name) : ""}
         </span>

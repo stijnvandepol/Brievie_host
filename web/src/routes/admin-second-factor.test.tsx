@@ -40,7 +40,7 @@ describe("a server admin without two-step verification", () => {
   it("sees no banner once it is on", async () => {
     asMe({ ...adminWithoutFactor, has_second_factor: true, second_factor_due: null });
     renderApp("/koppel-app");
-    await screen.findByRole("button", { name: "Account" });
+    await screen.findByRole("button", { name: /^Account/ });
     expect(
       screen.queryByRole("link", { name: "Tweestapsverificatie aanzetten" }),
     ).not.toBeInTheDocument();

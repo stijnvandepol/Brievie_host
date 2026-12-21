@@ -174,7 +174,7 @@ describe("forgetting the term", () => {
     const { router } = renderApp(`/w/${workspace.id}/archief`);
     const u = await searchFor("belasting");
     await screen.findByRole("link", { name: "Belastingdienst" });
-    await u.click(screen.getByRole("button", { name: "Account" }));
+    await u.click(screen.getByRole("button", { name: /^Account/ }));
     await u.click(await screen.findByRole("button", { name: /uitloggen/i }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
 

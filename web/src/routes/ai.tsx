@@ -36,6 +36,9 @@ type Preview = components["schemas"]["AiSettingsPreviewOut"];
 type Settings = components["schemas"]["AiSettingsIn"];
 
 const MODES = ["off", "local", "external"] as const;
+
+/** "Welke dienst?" while the workspace uses an own address: that address, kept. */
+const OWN = "custom";
 type Mode = (typeof MODES)[number];
 
 function isMode(value: string): value is Mode {
@@ -103,8 +106,12 @@ function AiForm({
   const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode>(isMode(status.mode) ? status.mode : "off");
   const known = suppliers.some((option) => option.key === status.supplier);
+  const ownNow = status.mode === "external" && status.supplier === OWN;
+  const fallback = suppliers[0]?.key ?? "mistral";
+  // The service in use stays chosen until the admin picks another, an own address too:
+  // saving never moves the workspace to a preset on its own.
   const [supplier, setSupplier] = useState(
-    known && status.supplier ? status.supplier : (suppliers[0]?.key ?? "mistral"),
+    ownNow ? OWN : known && status.supplier ? status.supplier : fallback,
   );
   const [apiKey, setApiKey] = useState("");
   // The server gives the model back but never the address: an own address is typed again.
@@ -112,7 +119,6 @@ function AiForm({
   const [address, setAddress] = useState("");
   const [localAddress, setLocalAddress] = useState("");
   const [localModel, setLocalModel] = useState(status.mode === "local" ? (status.model ?? "") : "");
-  const ownNow = status.mode === "external" && status.supplier === "custom";
   const [asked, setAsked] = useState<Preview | null>(null);
   const [saved, setSaved] = useState(false);
 
@@ -122,13 +128,21 @@ function AiForm({
   function settings(): Settings {
     if (mode === "external") {
       // An own address speaks the OpenAI protocol, whatever service is ticked above.
-      const own = address.trim();
-      return { mode, supplier: own ? "openai" : supplier, base_url: own, model: model.trim() };
+      const typed = address.trim();
+      const viaOwn = supplier === OWN || typed !== "";
+      return {
+        mode,
+        supplier: viaOwn ? "openai" : supplier,
+        base_url: typed,
+        model: model.trim(),
+      };
     }
+    // Without an external service the supplier means nothing; "custom" is no preset.
+    const preset = supplier === OWN ? fallback : supplier;
     if (mode === "local") {
-      return { mode, supplier, base_url: localAddress.trim(), model: localModel.trim() };
+      return { mode, supplier: preset, base_url: localAddress.trim(), model: localModel.trim() };
     }
-    return { mode, supplier, base_url: "", model: "" };
+    return { mode, supplier: preset, base_url: "", model: "" };
   }
 
   const save = useMutation({
@@ -166,7 +180,9 @@ function AiForm({
     },
   });
 
-  const own = address.trim() !== "";
+  const keepOwn = supplier === OWN;
+  const own = keepOwn || address.trim() !== "";
+  const host = status.host ?? "";
   // The server keeps a key only at the address it is already used for.
   const keepsKey =
     status.mode === "external" &&
@@ -242,13 +258,15 @@ function AiForm({
           <>
             {ownNow ? (
               <MessageBar intent="info">
-                {t`Deze werkruimte gebruikt nu een eigen adres (${status.host ?? ""}). Vul dat adres opnieuw in onder Geavanceerd als je het wilt houden.`}
+                {t`Deze werkruimte gebruikt nu een eigen adres (${host}). Brievie laat het volledige adres niet zien: vul het opnieuw in om het te houden, of kies een andere dienst.`}
               </MessageBar>
             ) : null}
             <RadioGroup
               className="choice"
               value={supplier}
               onChange={(value) => {
+                // An own address typed for "Eigen adres" does not go along to a preset.
+                if (supplier === OWN && value !== OWN) setAddress("");
                 setSupplier(value);
                 // A model of one service means nothing at another.
                 setModel(value === status.supplier ? (status.model ?? "") : "");
@@ -265,6 +283,15 @@ function AiForm({
                     <span>{option.country}</span>
                   </Radio>
                 ))}
+                {ownNow || supplier === OWN ? (
+                  <Radio value={OWN} className="card">
+                    <span className="card-top" aria-hidden="true">
+                      <span className="radio-indicator" />
+                    </span>
+                    <strong>{t`Eigen adres`}</strong>
+                    <span>{host}</span>
+                  </Radio>
+                ) : null}
               </div>
             </RadioGroup>
             <TextField
@@ -285,19 +312,46 @@ function AiForm({
               <Input />
               <FieldError />
             </TextField>
-            {modelRequired && !own ? modelField : null}
-            <details className="advanced" open={ownNow || undefined}>
-              <summary className="advanced-summary">{t`Geavanceerd`}</summary>
-              {modelRequired && !own ? null : modelField}
-              <TextField className="field" value={address} onChange={setAddress} maxLength={300}>
-                <Label>{t`Eigen adres`}</Label>
-                <Text slot="description">
-                  {t`Alleen voor een andere dienst die werkt zoals OpenAI. Begint met https://. Vul je dit in, dan geldt de dienst die je hierboven koos niet meer en is een model verplicht.`}
-                </Text>
-                <Input type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
-                <FieldError />
-              </TextField>
-            </details>
+            {keepOwn ? (
+              <>
+                <TextField
+                  className="field"
+                  value={address}
+                  onChange={setAddress}
+                  maxLength={300}
+                  isRequired
+                >
+                  <Label>{t`Eigen adres`}</Label>
+                  <Text slot="description">
+                    {t`Het volledige adres van de dienst op ${host}, zoals https://${host}/v1. Brievie laat het opgeslagen adres niet zien.`}
+                  </Text>
+                  <Input type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+                  <FieldError />
+                </TextField>
+                {modelField}
+              </>
+            ) : (
+              <>
+                {modelRequired && !own ? modelField : null}
+                <details className="advanced">
+                  <summary className="advanced-summary">{t`Geavanceerd`}</summary>
+                  {modelRequired && !own ? null : modelField}
+                  <TextField
+                    className="field"
+                    value={address}
+                    onChange={setAddress}
+                    maxLength={300}
+                  >
+                    <Label>{t`Eigen adres`}</Label>
+                    <Text slot="description">
+                      {t`Alleen voor een andere dienst die werkt zoals OpenAI. Begint met https://. Vul je dit in, dan geldt de dienst die je hierboven koos niet meer en is een model verplicht.`}
+                    </Text>
+                    <Input type="url" autoCapitalize="none" autoCorrect="off" spellCheck={false} />
+                    <FieldError />
+                  </TextField>
+                </details>
+              </>
+            )}
           </>
         ) : null}
 

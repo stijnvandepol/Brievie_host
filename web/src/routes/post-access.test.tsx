@@ -73,7 +73,7 @@ describe("Wie kan mijn post zien?", () => {
     );
     const u = userEvent.setup();
     renderApp(`/w/${workspace.id}/inbox`);
-    await u.click(await screen.findByRole("button", { name: "Account" }));
+    await u.click(await screen.findByRole("button", { name: /^Account/ }));
     await u.click(await screen.findByRole("link", { name: "Wie kan mijn post zien?" }));
     expect(
       await screen.findByRole("heading", { level: 1, name: "Wie kan mijn post zien?" }),

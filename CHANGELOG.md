@@ -63,6 +63,13 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ### Gewijzigd
 
+- **Een eigen AI-adres blijft gekozen.** Gebruikt een werkruimte een eigen adres, dan staat
+  "Eigen adres" nu gekozen bij "Welke dienst?" en vraagt het scherm dat adres opnieuw. Opslaan
+  zet de werkruimte niet meer stil over naar Mistral; dat gebeurt alleen als je zelf een andere
+  dienst kiest.
+- **Schermlezers en spraakbediening.** De naam van "Inbox" in het menu en van de accountknop
+  begint nu met de tekst die je ziet, zodat "klik Inbox" ook met de aantallen erbij werkt.
+
 - **Een privébrief gaat niet meer naar een externe AI-dienst.** Tot nu toe ging hij mee zoals
   elke brief. Een AI op je eigen netwerk mag hem nog wel lezen.
 - **Nieuwe brieven worden eerst zonder AI bekeken.** Zou een regel de brief een label "nooit

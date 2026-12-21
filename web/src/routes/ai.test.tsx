@@ -246,13 +246,59 @@ describe("AI settings", () => {
     ]);
   });
 
-  it("says that an own address must be typed again", async () => {
-    aiServer({ ...on, supplier: "custom", host: "llm.example.com", model: "m" });
+  it("keeps an own address chosen and asks for it again, never switching to a preset", async () => {
+    const own = { ...on, supplier: "custom", host: "llm.example.com", model: "m" };
+    const state = aiServer(own);
+    const user = userEvent.setup();
     renderApp(path);
     expect(
       await screen.findByText(/gebruikt nu een eigen adres \(llm.example.com\)/),
     ).toBeVisible();
-    expect(screen.getByRole("textbox", { name: /Eigen adres/ })).toBeVisible();
+    // The own address is the service that is chosen, not the first preset.
+    expect(screen.getByRole("radio", { name: /Eigen adres.*llm\.example\.com/ })).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Mistral/ })).not.toBeChecked();
+    const address = screen.getByRole("textbox", { name: /Eigen adres/ });
+    expect(address).toBeRequired();
+    expect(screen.getByRole("textbox", { name: /Model/ })).toHaveValue("m");
+
+    // Saving without the address sends nothing: it does not fall back to Mistral.
+    await user.click(screen.getByRole("button", { name: "Opslaan" }));
+    expect(address).toBeInvalid();
+    expect(state.previews).toEqual([]);
+    expect(state.puts).toEqual([]);
+
+    await user.type(address, "https://llm.example.com/v1");
+    await user.click(screen.getByRole("button", { name: "Opslaan" }));
+    expect(await screen.findByText("Opgeslagen.")).toBeVisible();
+    expect(state.puts).toEqual([
+      {
+        mode: "external",
+        supplier: "openai",
+        base_url: "https://llm.example.com/v1",
+        model: "m",
+        consent_address: null,
+      },
+    ]);
+  });
+
+  it("moves an own address to a preset only when the administrator picks one", async () => {
+    const state = aiServer({ ...on, supplier: "custom", host: "llm.example.com", model: "m" });
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("radio", { name: /Mistral/ }));
+    await user.type(screen.getByLabelText(/Sleutel van de dienst/), KEY);
+    await user.click(screen.getByRole("button", { name: "Opslaan" }));
+    expect(await screen.findByText("Opgeslagen.")).toBeVisible();
+    expect(state.puts).toEqual([
+      {
+        mode: "external",
+        supplier: "mistral",
+        base_url: "",
+        model: "",
+        api_key: KEY,
+        consent_address: null,
+      },
+    ]);
   });
 
   it("shows the server's reason when the settings do not pass", async () => {
