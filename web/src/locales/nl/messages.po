@@ -2112,8 +2112,8 @@ msgid "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
 msgstr "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
 
 #: src/components/ai-outgoing.tsx
-msgid "De laatste controle vond niets meer dat niet weg mag. Dit zou zo naar de AI-dienst gaan."
-msgstr "De laatste controle vond niets meer dat niet weg mag. Dit zou zo naar de AI-dienst gaan."
+msgid "De laatste controle vond niets meer dat Brievie herkent. Dit zou zo naar de AI-dienst gaan."
+msgstr "De laatste controle vond niets meer dat Brievie herkent. Dit zou zo naar de AI-dienst gaan."
 
 #: src/components/ai-outgoing.tsx
 msgid "De laatste controle vond nog gegevens die niet weg mogen. Daarom stuurt Brievie deze brief niet naar de AI-dienst: hij wordt gelezen zonder AI."
@@ -2536,8 +2536,8 @@ msgid "Een brief uit de map van een persoon of afdeling komt direct bij die pers
 msgstr "Een brief uit de map van een persoon of afdeling komt direct bij die persoon of afdeling. Wie hem verder ziet, volgt 'Wie ziet wat' van deze werkruimte."
 
 #: src/components/ai-privacy-panel.tsx
-msgid "Een BSN gaat nooit mee. Dat kun je niet uitzetten."
-msgstr "Een BSN gaat nooit mee. Dat kun je niet uitzetten."
+msgid "Een BSN dat Brievie herkent, wordt altijd een code. Dat kun je niet uitzetten."
+msgstr "Een BSN dat Brievie herkent, wordt altijd een code. Dat kun je niet uitzetten."
 
 #: src/routes/server-external-access.tsx
 msgid "Een database sorteert tekst met een andere versie van de sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op tekst kan onbetrouwbaar zijn. Een latere versie van Brievie laat je dat herstellen met manage reindex_text."
@@ -5156,6 +5156,10 @@ msgstr "Opgeborgen"
 #: src/routes/settings.tsx
 msgid "Opgeslagen"
 msgstr "Opgeslagen"
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst."
+msgstr "Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst."
 
 #: src/routes/ai.tsx
 #: src/routes/scan-folder.tsx

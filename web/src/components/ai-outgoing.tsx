@@ -208,7 +208,7 @@ export function OutgoingView({ preview, level }: { preview: RequestPreview; leve
   if (preview.sends) {
     verdict = local
       ? t`De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN is vervangen door een code.`
-      : t`De laatste controle vond niets meer dat niet weg mag. Dit zou zo naar de AI-dienst gaan.`;
+      : t`De laatste controle vond niets meer dat Brievie herkent. Dit zou zo naar de AI-dienst gaan.`;
   }
   return (
     <div className="ai-outgoing">

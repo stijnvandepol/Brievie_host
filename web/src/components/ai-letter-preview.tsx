@@ -15,7 +15,9 @@ import { Loading } from "./ui";
  */
 function LetterRequest({ workspaceId, documentId }: { workspaceId: string; documentId: string }) {
   const preview = useQuery({
-    queryKey: ["workspaces", workspaceId, "documents", documentId, "ai-preview"],
+    // Its own key, outside the workspace's: a change elsewhere on the page must not ask the
+    // server again (the preview is throttled). Each opening asks anew (`gcTime: 0`).
+    queryKey: ["ai-request-preview", workspaceId, documentId],
     queryFn: async () => {
       const { data, error } = await api.GET(
         "/api/v1/workspaces/{workspace_id}/documents/{document_id}/ai-preview",
@@ -25,6 +27,7 @@ function LetterRequest({ workspaceId, documentId }: { workspaceId: string; docum
       return data;
     },
     gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
     retry: false,
     refetchOnWindowFocus: false,
   });

@@ -105,7 +105,9 @@ function SamplePreview({
   const headingId = useId();
   const choice = useSettled(`${preset}:${categories.join(",")}`, SAMPLE_DELAY_MS);
   const sample = useQuery({
-    queryKey: ["workspaces", workspaceId, "ai", "privacy", "sample", choice],
+    // Its own key, outside the workspace's: invalidating the workspace must not ask the
+    // server again (the sample is throttled).
+    queryKey: ["ai-privacy-sample", workspaceId, choice],
     queryFn: async () => {
       const [shownPreset = "masked", shownCategories = ""] = choice.split(":");
       const { data, error } = await api.POST(
@@ -198,16 +200,30 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
   const [categories, setCategories] = useState<string[]>(storedCategories);
   // "choose": Volledig is chosen now; "again": agree to the newer notice, Volledig stays.
   const [asking, setAsking] = useState<"choose" | "again" | null>(null);
-  const [saved, setSaved] = useState(false);
+  // "done": saved and in force; "waiting": saved, but Volledig waits for an agreement.
+  const [saved, setSaved] = useState<"done" | "waiting" | null>(null);
+  // The admin changed something since the form last took the server's state.
+  const [touched, setTouched] = useState(false);
+  const titleIds = { masked: useId(), strict: useId(), full: useId() };
+  const hintIds = { masked: useId(), strict: useId(), full: useId() };
+
+  // Another admin, or a refetch, changed the setting: an untouched form follows it.
+  const serverState = `${stored}|${privacy.categories.join(",")}`;
+  // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when the server's state changes
+  useEffect(() => {
+    if (touched) return;
+    setPreset(stored);
+    setCategories(withNames(privacy.categories));
+  }, [serverState]);
 
   const save = useMutation({
     mutationFn: async (change: { preset: Preset; acknowledged: boolean }) => {
       const { data, error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai/privacy", {
         params: { path: { workspace_id: workspaceId } },
-        // Under Volledig the switches are hidden: what they hold stays as it is stored.
+        // Under Volledig the switches are hidden: the categories stay exactly as stored.
         body: {
           preset: change.preset,
-          categories: change.preset === "full" ? storedCategories : categories,
+          categories: change.preset === "full" ? privacy.categories : categories,
           acknowledged: change.acknowledged,
         },
       });
@@ -217,7 +233,8 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
     onSuccess: (data) => {
       queryClient.setQueryData(aiPrivacyQuery(workspaceId).queryKey, data);
       setAsking(null);
-      setSaved(true);
+      setTouched(false);
+      setSaved(data.notice_outdated || data.in_force !== data.preset ? "waiting" : "done");
     },
   });
 
@@ -228,7 +245,8 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
   function choose(value: string) {
     if (!isPreset(value)) return;
     setPreset(value);
-    setSaved(false);
+    setTouched(true);
+    setSaved(null);
     save.reset();
   }
 
@@ -236,7 +254,8 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
     setCategories((current) =>
       withNames(on ? [...current, name] : current.filter((other) => other !== name)),
     );
-    setSaved(false);
+    setTouched(true);
+    setSaved(null);
     save.reset();
   }
 
@@ -257,6 +276,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
               isDisabled={save.isPending}
               onPress={() => {
                 save.reset();
+                setSaved(null);
                 setPreset("full");
                 setAsking("again");
               }}
@@ -268,28 +288,49 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
         <RadioGroup className="choice" value={preset} onChange={choose}>
           <Label className="choice-label">{t`Hoeveel van een brief gaat naar de AI-dienst?`}</Label>
           <div className="cards cards-stack">
-            <Radio value="masked" className="card">
+            <Radio
+              value="masked"
+              className="card"
+              aria-labelledby={titleIds.masked}
+              aria-describedby={hintIds.masked}
+            >
               <span className="card-top" aria-hidden="true">
                 <span className="radio-indicator" />
               </span>
-              <strong className="card-title">
+              <strong id={titleIds.masked} className="card-title">
                 {t`Gemaskeerd`} <Badge intent="brand">{t`Aanbevolen`}</Badge>
               </strong>
-              <span>{t`De tekst gaat mee, maar namen, adressen, telefoonnummers, e-mailadressen en nummers die Brievie herkent, worden een code. Afzender, datums en bedragen blijven staan.`}</span>
+              <span
+                id={hintIds.masked}
+              >{t`De tekst gaat mee, maar namen, adressen, telefoonnummers, e-mailadressen en nummers die Brievie herkent, worden een code. Afzender, datums en bedragen blijven staan.`}</span>
             </Radio>
-            <Radio value="strict" className="card">
+            <Radio
+              value="strict"
+              className="card"
+              aria-labelledby={titleIds.strict}
+              aria-describedby={hintIds.strict}
+            >
               <span className="card-top" aria-hidden="true">
                 <span className="radio-indicator" />
               </span>
-              <strong>{t`Streng`}</strong>
-              <span>{t`Zoals Gemaskeerd, maar ook een afzender die Brievie kent, wordt een code. De namen van labels gaan niet mee.`}</span>
+              <strong id={titleIds.strict}>{t`Streng`}</strong>
+              <span
+                id={hintIds.strict}
+              >{t`Zoals Gemaskeerd, maar ook een afzender die Brievie kent, wordt een code. De namen van labels gaan niet mee.`}</span>
             </Radio>
-            <Radio value="full" className="card">
+            <Radio
+              value="full"
+              className="card"
+              aria-labelledby={titleIds.full}
+              aria-describedby={hintIds.full}
+            >
               <span className="card-top" aria-hidden="true">
                 <span className="radio-indicator" />
               </span>
-              <strong>{t`Volledig`}</strong>
-              <span>{t`De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN wordt vervangen.`}</span>
+              <strong id={titleIds.full}>{t`Volledig`}</strong>
+              <span
+                id={hintIds.full}
+              >{t`De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN wordt vervangen.`}</span>
             </Radio>
           </div>
         </RadioGroup>
@@ -325,7 +366,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
             />
             <CategorySwitch
               label={t`BSN`}
-              hint={t`Een BSN gaat nooit mee. Dat kun je niet uitzetten.`}
+              hint={t`Een BSN dat Brievie herkent, wordt altijd een code. Dat kun je niet uitzetten.`}
               isSelected
               isDisabled
             />
@@ -333,9 +374,14 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
         )}
 
         <ErrorAlert error={asking === null ? save.error : null} />
-        {saved ? (
+        {saved === "done" ? (
           <MessageBar intent="success" role="status">
             {t`Privacy-instelling opgeslagen.`}
+          </MessageBar>
+        ) : null}
+        {saved === "waiting" ? (
+          <MessageBar intent="warning" role="status">
+            {t`Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst.`}
           </MessageBar>
         ) : null}
         <div className="form-actions">
@@ -356,6 +402,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
         isOpen={asking !== null}
         onOpenChange={(open) => {
           if (!open) {
+            if (asking === "choose") setPreset(stored);
             setAsking(null);
             save.reset();
           }
@@ -371,6 +418,8 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
               error={save.error}
               onAgree={() => save.mutate({ preset: "full", acknowledged: true })}
               onClose={() => {
+                // Not chosen after all: the choice goes back to what is stored.
+                if (asking === "choose") setPreset(stored);
                 setAsking(null);
                 save.reset();
               }}

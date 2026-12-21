@@ -1997,7 +1997,7 @@ msgstr "The sender"
 
 #: src/components/ai-privacy-panel.tsx
 msgid "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN wordt vervangen."
-msgstr "The AI runs on the own network. Nothing goes to the internet: that AI reads the whole text, only a BSN is replaced."
+msgstr "The AI runs on your own network. Nothing goes to the internet: that AI reads the whole text, only a BSN is replaced."
 
 #: src/components/ai-outgoing.tsx
 msgid "De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN is vervangen door een code."
@@ -2112,8 +2112,8 @@ msgid "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
 msgstr "The connection has stopped: whoever made it is no longer an administrator."
 
 #: src/components/ai-outgoing.tsx
-msgid "De laatste controle vond niets meer dat niet weg mag. Dit zou zo naar de AI-dienst gaan."
-msgstr "The last check found nothing more that may not leave. This is how it would go to the AI service."
+msgid "De laatste controle vond niets meer dat Brievie herkent. Dit zou zo naar de AI-dienst gaan."
+msgstr "The last check found nothing more that Brievie recognizes. This is how it would go to the AI service."
 
 #: src/components/ai-outgoing.tsx
 msgid "De laatste controle vond nog gegevens die niet weg mogen. Daarom stuurt Brievie deze brief niet naar de AI-dienst: hij wordt gelezen zonder AI."
@@ -2536,8 +2536,8 @@ msgid "Een brief uit de map van een persoon of afdeling komt direct bij die pers
 msgstr "A letter from a person's or department's folder goes straight to that person or department. Who else sees it follows 'Who sees what' of this workspace."
 
 #: src/components/ai-privacy-panel.tsx
-msgid "Een BSN gaat nooit mee. Dat kun je niet uitzetten."
-msgstr "A BSN is never sent. You cannot switch that off."
+msgid "Een BSN dat Brievie herkent, wordt altijd een code. Dat kun je niet uitzetten."
+msgstr "A BSN that Brievie recognizes always becomes a code. You cannot switch that off."
 
 #: src/routes/server-external-access.tsx
 msgid "Een database sorteert tekst met een andere versie van de sorteerregels dan dit image. De gegevens zijn leesbaar, maar een index op tekst kan onbetrouwbaar zijn. Een latere versie van Brievie laat je dat herstellen met manage reindex_text."
@@ -5156,6 +5156,10 @@ msgstr "Archived"
 #: src/routes/settings.tsx
 msgid "Opgeslagen"
 msgstr "Saved"
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst."
+msgstr "Saved, but Full applies only after agreeing for the AI service. Until then, every letter goes to the AI service Masked."
 
 #: src/routes/ai.tsx
 #: src/routes/scan-folder.tsx

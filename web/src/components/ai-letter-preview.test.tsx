@@ -68,7 +68,7 @@ describe("Wat ziet de AI? on a letter", () => {
     const { user, dialog } = await openPreview();
     expect(
       await within(dialog).findByText(
-        "De laatste controle vond niets meer dat niet weg mag. Dit zou zo naar de AI-dienst gaan.",
+        "De laatste controle vond niets meer dat Brievie herkent. Dit zou zo naar de AI-dienst gaan.",
       ),
     ).toBeVisible();
     expect(within(dialog).getByText("Privacy-instelling: Gemaskeerd.")).toBeVisible();
