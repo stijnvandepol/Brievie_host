@@ -270,6 +270,11 @@ function NavItem({
   );
 }
 
+/** "Account: Anna", the account button's name. */
+function accountName(name: string): string {
+  return t`Account: ${name}`;
+}
+
 /** The workspace a page belongs to, as far as the navigation needs it. */
 type NavWorkspace = { id: string; name: string; kind?: string; role?: string };
 
@@ -442,15 +447,17 @@ function AccountMenu({
   return (
     <DialogTrigger>
       {/* Named by its text, "Account: Anna", not an aria-label: the name holds what is seen
-          (WCAG 2.5.3). On a narrow screen the name is out of sight but still read. */}
+          (WCAG 2.5.3), as the Inbox link. */}
       <Button className="topbar-button account-button" aria-label={me ? undefined : t`Account`}>
         <span className="avatar" aria-hidden="true">
           {me ? initials(me.name) : ""}
         </span>
         {me ? (
           <>
-            <span className="visually-hidden">{t`Account`}: </span>
-            <span className="account-name">{me.name}</span>
+            <span className="visually-hidden">{accountName(me.name)}</span>
+            <span className="account-name" aria-hidden="true">
+              {me.name}
+            </span>
           </>
         ) : null}
         <Icon name="chevronDown" className="account-chevron" />
