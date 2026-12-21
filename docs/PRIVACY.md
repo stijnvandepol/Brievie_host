@@ -86,8 +86,10 @@ workspace's log (`ai_privacy_changed`). The BSN is always masked.
 | `strict` ("Streng") | As `masked`; also a sender of a letter confirmed before becomes `[AFZENDER]`, the addressee `[ONTVANGER]`, and a name after a title ("dhr.", "mevrouw", "t.a.v.") a code. No label names |
 | `full` ("Volledig") | The whole text with only the BSN masked, and the names and name variants of all labels and persons: what every external service got before presets existed. Needs a separate agreement to the current notice (version 2); `full` agreed to under an older notice runs as `masked` until agreed again |
 
-`masked` and `strict` each have four categories an administrator can switch off one by one:
-names, addresses, contact details (phone, e-mail) and numbers.
+`masked` and `strict` always mask names; addresses, contact details (phone, e-mail) and
+numbers an administrator can switch off one by one. Who wants names to go along chooses
+`full`, with its own agreement. Every person of the workspace is masked, also an archived one,
+and a label marked "nooit naar AI" is never in the label list, under any preset.
 
 **Masked is not anonymous.** Brievie masks what it recognises: a name the workspace does
 not know (a third person, a doctor) stays under `masked`, and the rest of a letter can still
@@ -119,7 +121,8 @@ Some letters are never sent, whatever the setting; they are read as with `off`:
   AI: before the AI call the server runs the workspace's rules on the letter's text and
   its settled facts (`first_reading`). A rule that would add a "nooit naar AI" label (also
   as a proposal) keeps it from every service; one that would make it private (an automatic
-  rule, or Zorg where care is private) keeps it from an external one. Private wins: such a
+  rule, or Zorg where care is private) keeps it from an external one. A person the letter
+  names clearly (as name matching would propose them) counts as its addressee here. Private wins: such a
   letter is logged `excluded_private`. A rule that needs the AI's own reading (the type of
   letter) cannot be foreseen; it holds back the next reading.
 
@@ -162,7 +165,8 @@ the web interface, or with `manage.py configure_ai`. Both go through the same ru
   train on it per their terms (read on 21 December 2026); that the administrator decides for
   everyone whose post is in the workspace; that switching off does not take back what was
   sent; and that another address asks again. A consent under version 1 stays valid for
-  `masked` and `strict`; `full` needs version 2. It goes on
+  `masked` and `strict`; `full` needs version 2. Agreeing to it is a row of its own in the
+  consent history (`notice_agreed`, with the notice version and the preset). It goes on
   only after the word `akkoord` is typed, or with `--accept-external-ai` in a script,
   which states the same. Without either, nothing changes. The web interface shows the
   same text, written by the server, in a dialog with a tick box "Ik heb dit gelezen en

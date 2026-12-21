@@ -16,7 +16,7 @@ from django.db.models import Max
 from django.utils import timezone
 
 from apps.common.errors import ApiError
-from apps.common.privacy import holds_bsn, mask_bsns
+from apps.common.privacy import mask_bsns
 from apps.documents import duplicates, new_persons, review, suggestions, visibility
 from apps.documents.models import LIVE, Document, DocumentSuggestion, Extraction
 from apps.documents.schemas import ConfirmIn
@@ -30,6 +30,7 @@ from apps.pipeline.errors import PermanentError
 from apps.pipeline.exclusions import exclusion
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, parse_answer, prepare
+from apps.pipeline.persons import active_persons, every_person
 from apps.pipeline.providers import LLMProvider
 from apps.pipeline.schema import ExtractionPayload
 from apps.pipeline.settings_service import (
@@ -103,7 +104,7 @@ def run_pipeline(
             if kept is None:
                 request = ExtractionRequest(
                     text,
-                    *aliased(_as_choices(persons), _labels()),
+                    *aliased(_as_choices(persons), ai_labels()),
                     summary_language=_summary_language(workspace_id),
                 )
         own_names = [name for person in persons for name in person.names]
@@ -123,7 +124,7 @@ def run_pipeline(
         if kept is not None:
             _record_kept(workspace_id, document_id, provider, sending, kept)
         elif request is not None:
-            letter = Letter(request, known_entities(text, persons, known))
+            letter = Letter(request, known_entities(text, every_person(), known))
             answer = _ask(workspace_id, document_id, provider, letter)
     # Who read the letter: the AI service, or nobody (plain reading), as with AI off.
     reader = provider if answer is not None else None
@@ -295,20 +296,6 @@ def organise_processed(
     triggers.on_processed(document)
 
 
-def active_persons() -> list[PersonNames]:
-    """The workspace's non-archived persons with every way their name is written; its
-    departments only while departments are on (S 4.5: off, nobody reads through them).
-
-    A variant masked before a BSN was refused there is left out: it says nothing.
-    """
-    return [
-        PersonNames(person_id, (name, *(v for v in variants if not holds_bsn(v))))
-        for person_id, name, variants in Person.objects.filter(archived_at__isnull=True)
-        .exclude(kind=Person.Kind.DEPARTMENT, workspace__departments_enabled=False)
-        .values_list("id", "display_name", "name_variants")
-    ]
-
-
 def _as_choices(persons: Sequence[PersonNames]) -> list[tuple[UUID, str, Sequence[str]]]:
     return [(person.person_id, person.names[0], person.names[1:]) for person in persons]
 
@@ -321,8 +308,10 @@ def _workspace_name(workspace_id: UUID) -> str:
     return str(Workspace.objects.values_list("name", flat=True).get(id=workspace_id))
 
 
-def _labels() -> list[tuple[UUID, str]]:
-    return list(Label.objects.values_list("id", "name"))
+def ai_labels() -> list[tuple[UUID, str]]:
+    """The labels the AI may choose from: never one marked "nooit naar AI" (its name is
+    not sent either, as the external notice promises)."""
+    return list(Label.objects.filter(never_to_ai=False).values_list("id", "name"))
 
 
 def _has_open_addressee_proposal(document: Document) -> bool:

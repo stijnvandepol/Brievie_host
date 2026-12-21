@@ -95,6 +95,9 @@ class AIConsentEvent(WorkspaceModel):
         # or a service on the own network.
         CHANGED = "changed"
         SWITCHED_OFF = "switched_off"
+        # The administrator agreed to a newer external notice for the service in force,
+        # choosing the privacy preset `full` (AI privacy, PR B2).
+        NOTICE_AGREED = "notice_agreed"
 
     event = models.CharField(max_length=20, choices=Event.choices)
     mode = models.CharField(max_length=10, choices=AISettings.Mode.choices)
@@ -103,6 +106,11 @@ class AIConsentEvent(WorkspaceModel):
     # Host of the service's address only: no path, query or port.
     host = models.CharField(max_length=253, blank=True, default="")
     model = models.CharField(max_length=100, blank=True, default="")
+    # The external notice agreed to (`settings_service.EXTERNAL_NOTICE_VERSION` at that
+    # moment) and the privacy preset chosen then, for `granted` and `notice_agreed`; 0 and
+    # "" otherwise, and for every row from before presets existed.
+    notice_version = models.PositiveSmallIntegerField(default=0)
+    preset = models.CharField(max_length=10, blank=True, default="")
     # Null for the command line.
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"

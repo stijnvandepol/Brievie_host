@@ -16,7 +16,7 @@ from apps.audit.models import WorkspaceAuditEvent
 from apps.documents.models import Document
 from apps.people.models import Person
 from apps.pipeline import settings_service
-from apps.pipeline.models import AIRequestLog, AISettings
+from apps.pipeline.models import AIConsentEvent, AIRequestLog, AISettings
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 from tests.ai_privacy_support import choose_privacy, external_with_consent
@@ -150,6 +150,55 @@ def test_full_needs_the_notice_agreed_to(ws_a: Workspace) -> None:
 
     assert agreed.status_code == 200, agreed.json()
     assert agreed.json()["in_force"] == "full"
+
+
+def test_agreeing_to_full_under_a_newer_notice_is_in_the_consent_history(
+    ws_a: Workspace,
+) -> None:
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(external_notice_version=1)
+        before = AIConsentEvent.objects.count()
+    admin = admin_of(ws_a)
+
+    _put(_client(admin), ws_a, {"preset": "full", "acknowledged": True})
+
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        rows = list(AIConsentEvent.objects.order_by("created_at"))
+    assert len(rows) == before + 1
+    event = rows[-1]
+    assert (event.event, event.notice_version, event.preset, event.host, event.actor_id) == (
+        "notice_agreed",
+        settings_service.EXTERNAL_NOTICE_VERSION,
+        "full",
+        "api.mistral.ai",
+        admin.id,
+    )
+
+
+def test_a_grant_records_its_notice_version_and_preset(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        granted = AIConsentEvent.objects.get(event="granted")
+    assert (granted.notice_version, granted.preset) == (
+        settings_service.EXTERNAL_NOTICE_VERSION,
+        "masked",
+    )
+
+
+@pytest.mark.parametrize("preset", ["masked", "strict"])
+def test_names_cannot_be_switched_off_under_masked_or_strict(ws_a: Workspace, preset: str) -> None:
+    """Without names it would send what `full` sends, without its agreement."""
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+
+    for categories in ([], ["addresses", "contact", "numbers"]):
+        response = _put(client, ws_a, {"preset": preset, "categories": categories})
+        assert response.status_code == 422, categories
+        assert response.json()["code"] == "ai_privacy_names_required"
+    assert _settings(ws_a).privacy_preset == "masked"
+    assert _sample(client, ws_a, {"preset": preset, "categories": []}).status_code == 422
 
 
 def test_full_agreed_to_under_notice_1_is_outdated_until_agreed_again(ws_a: Workspace) -> None:
@@ -434,3 +483,43 @@ def test_the_sample_is_for_admins_and_refuses_an_unknown_preset(ws_a: Workspace)
 
     assert response.status_code == 422
     assert response.json()["code"] == "ai_privacy_invalid"
+
+
+def test_the_preview_is_exactly_what_the_pipeline_sends(ws_a: Workspace) -> None:
+    """One builder for both: the text and the lists the member is shown are the request
+    the service gets for the same letter under the same preset."""
+    from apps.pipeline.providers import cut
+    from tests.test_pipeline_steps import FakeProvider, run
+
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "strict")
+    admin = admin_of(ws_a)
+    document = _letter(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Document.objects.filter(id=document.id).update(
+            status=Document.Status.PROCESSING, scanned_by=admin
+        )
+    shown = _client(admin).get(_preview_url(ws_a, document.id)).json()
+    provider = FakeProvider(
+        '{"afzender": {"naam": "", "bron": "", "zekerheid": 0}, "documenttype": "", '
+        '"dagtekening": {"waarde": null, "bron": null, "zekerheid": 0}, '
+        '"samenvatting_b1": "", "acties": [], "factuur": null}'
+    )
+
+    run(ws_a, document, provider)
+
+    [request] = provider.requests
+    assert shown["text"] == cut(request.text)
+    assert [(p["alias"], p["name"], p["also"]) for p in shown["persons"]] == [
+        (c.alias, c.name, list(c.also)) for c in request.persons
+    ]
+    assert [(p["alias"], p["name"]) for p in shown["labels"]] == [
+        (c.alias, c.name) for c in request.labels
+    ]
+    [row] = _log_rows(ws_a)
+    assert (row.preset, row.masked_counts) == (shown["preset"], shown["masked_counts"])
+
+
+def _log_rows(workspace: Workspace) -> list[AIRequestLog]:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return list(AIRequestLog.objects.all())

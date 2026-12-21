@@ -32,6 +32,8 @@ from uuid import UUID
 from apps.documents.models import Document, DocumentAddressee, DocumentLabel, DocumentSuggestion
 from apps.documents.organise import ZORG
 from apps.labels.models import Label
+from apps.people.matching import PRESELECT_FROM, match_addressees
+from apps.pipeline.persons import active_persons
 from apps.rules.engine import MAKE_PRIVATE, DocumentFacts, RuleSpec, evaluate, holds_on_settled
 from apps.rules.facts import active_specs
 from apps.rules.models import Rule
@@ -115,9 +117,12 @@ def settle(document: Document) -> Settled:
         label_ids=frozenset(
             DocumentLabel.objects.filter(document=document).values_list("label_id", flat=True)
         ),
+        # The persons name matching will find without AI count as addressees already: the
+        # autopilot may apply them, and as proposals the rules hope for them (fail closed).
         addressee_ids=frozenset(
             DocumentAddressee.objects.filter(document=document).values_list("person_id", flat=True)
-        ),
+        )
+        | _named(document.ocr_text),
         dismissed_label_ids=frozenset(
             DocumentSuggestion.objects.filter(
                 document=document,
@@ -128,6 +133,15 @@ def settle(document: Document) -> Settled:
         restricted=document.visibility == Document.Visibility.RESTRICTED,
     )
     return judge(facts, specs, never_to_ai=never_to_ai, makes_private=makes_private)
+
+
+def _named(text: str) -> frozenset[UUID]:
+    """The persons the letter names strongly enough for name matching to preselect them."""
+    return frozenset(
+        match.person_id
+        for match in match_addressees(text, active_persons())
+        if match.confidence >= PRESELECT_FROM
+    )
 
 
 def _makes_private(specs: Sequence[RuleSpec]) -> bool:

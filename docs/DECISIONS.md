@@ -7001,3 +7001,24 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
   terms, read on 2026-12-21 (`TERMS_CHECKED_ON`); the owner's role; switching off does not
   delete what was sent; another address asks again. Another model at the same address keeps
   the consent (as before, and as the autopilot rule in CLAUDE.md needs); the notice says so.
+- **Review of #185, decided:**
+  - *Names are always masked under `masked` and `strict`* (422 `ai_privacy_names_required`; the
+    policy adds `names` for a stored row too). Without names the letter goes as `full` sends
+    it, and `full` needs its own agreement; one rule ("choose Full to send names") is clearer
+    than "full needs v2 once the effective policy equals full". The other three categories
+    stay switchable.
+  - *The masker and the guard know every person,* archived ones and departments included
+    (`persons.every_person`); the choice list stays the active persons. Knowing more only masks
+    more.
+  - *A label marked "nooit naar AI" is never offered,* under every preset (`steps.ai_labels`,
+    also in both previews): its name stays home, as the notice says, and the AI cannot pick it.
+  - *The first reading counts the persons name matching will preselect* (`PRESELECT_FROM`) as
+    addressees: the autopilot may apply them and the rules hope for them, so an addressee rule
+    is foreseen (fail closed).
+  - *Agreeing to `full` under a newer notice is a consent row* (`AIConsentEvent` `notice_agreed`,
+    with `notice_version` and `preset`), in the append-only history beside the purgeable audit
+    row; a grant stores its notice version and preset too. Rows from before hold 0 and "".
+  - Known, not changed here: under `strict` the known senders are those the scanner may see
+    (none for an intake without a scanner); the workspace's own name is not in the dictionary;
+    the retention and training lines use one check date for the three known services.
+

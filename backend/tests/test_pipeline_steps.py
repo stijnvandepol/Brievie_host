@@ -16,6 +16,7 @@ from apps.people.models import Person
 from apps.pipeline import jobs, steps
 from apps.pipeline.choices import ExtractionRequest
 from apps.pipeline.errors import PermanentError
+from apps.pipeline.persons import active_persons
 from apps.pipeline.providers import LLMProvider, ProviderUnavailable
 from apps.pipeline.steps import run_pipeline
 from apps.workspaces.context import SYSTEM, workspace_context
@@ -373,11 +374,11 @@ def test_ai_pick_of_deleted_label_is_skipped(ws_a: Workspace) -> None:
     send_whole_text(ws_a)  # Emma is not named in the letter: masked, she is not offered.
     # Review Focus 1
     belasting = preset_label(ws_a, "belastingdienst")
-    zorg = preset_label(ws_a, "zorg")
+    verzekering = preset_label(ws_a, "verzekering")  # not Zorg: never to AI
     emma = make_person(ws_a, "Emma")
     document = make_document(ws_a, text=LETTER)
     provider = FakeProvider(
-        picking(persons={"Emma": "Belastingdienst"}, labels=["Belastingdienst", "Zorg"])
+        picking(persons={"Emma": "Belastingdienst"}, labels=["Belastingdienst", "Verzekering"])
     )
 
     def delete_meanwhile() -> None:
@@ -390,7 +391,7 @@ def test_ai_pick_of_deleted_label_is_skipped(ws_a: Workspace) -> None:
     run(ws_a, document, provider)
 
     assert [(r.label_id, r.person_id) for r in open_suggestions(ws_a, document)] == [
-        (zorg.id, None)
+        (verzekering.id, None)
     ]
 
 
@@ -513,7 +514,7 @@ def test_a_masked_variant_from_before_is_neither_proposed_nor_sent_to_the_ai(
     document = make_document(ws_a, text="Burgerservicenummer: [BSN]\nT.a.v. de heer K. Bakker")
 
     with workspace_context(ws_a.id, actor=SYSTEM):
-        names = {p.person_id: p.names for p in steps.active_persons()}
+        names = {p.person_id: p.names for p in active_persons()}
         assert names[bsn_test.id] == ("BSN-test",)
     run(ws_a, document, None)
 

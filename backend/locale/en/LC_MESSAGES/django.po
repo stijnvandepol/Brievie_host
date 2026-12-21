@@ -3569,6 +3569,10 @@ msgid "Lees eerst wat er bij Volledig naar de AI-dienst gaat en geef akkoord."
 msgstr "First read what goes to the AI service under Full, and agree."
 
 #: apps/pipeline/api.py
+msgid "Bij Gemaskeerd en Streng worden namen altijd vervangen door een code. Wil je namen meesturen? Kies dan Volledig."
+msgstr "Under Masked and Strict, names are always replaced by a code. Do you want to send names? Then choose Full."
+
+#: apps/pipeline/api.py
 msgid "Deze privacy-instelling bestaat niet."
 msgstr "This privacy setting does not exist."
 

@@ -179,7 +179,9 @@ def test_request_carries_names_but_no_ids(client: Client, ws_a: Workspace) -> No
     with workspace_context(ws_a.id, actor=SYSTEM):
         ids = [str(i) for i in Label.objects.values_list("id", flat=True)]
         ids += [str(i) for i in Person.objects.values_list("id", flat=True)]
-        label_names = list(Label.objects.values_list("name", flat=True))
+        # A label marked "nooit naar AI" (Zorg here) is not offered: its name stays home.
+        label_names = list(Label.objects.filter(never_to_ai=False).values_list("name", flat=True))
+        never = list(Label.objects.filter(never_to_ai=True).values_list("name", flat=True))
         stored = sorted(
             (row.origin, suggested_name(row))
             for row in DocumentSuggestion.objects.filter(state="open").select_related(
@@ -191,6 +193,8 @@ def test_request_carries_names_but_no_ids(client: Client, ws_a: Workspace) -> No
     assert "Jan de Vries" in sent
     assert "J. de Vries" in sent
     assert all(name in sent for name in label_names)
+    assert never
+    assert all(name not in sent for name in never)
     # The aliases came back and were turned into the workspace's own ids (the AI's pick
     # of Jan joins the stronger name match); the preset rule proposes "Belastingdienst".
     assert stored == [

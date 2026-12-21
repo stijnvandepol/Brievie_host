@@ -20,7 +20,6 @@ from uuid import UUID
 
 from apps.documents.models import Document
 from apps.documents.services import get_document
-from apps.labels.models import Label
 from apps.people.matching import PersonNames
 from apps.pipeline import settings_service
 from apps.pipeline.choices import ExtractionRequest, aliased
@@ -28,8 +27,9 @@ from apps.pipeline.exclusions import exclusion
 from apps.pipeline.masking import MaskPolicy
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, prepare
+from apps.pipeline.persons import active_persons, every_person
 from apps.pipeline.settings_service import PrivacyError, mask_policy
-from apps.pipeline.steps import active_persons, known_senders, load_text
+from apps.pipeline.steps import ai_labels, known_senders, load_text
 from apps.workspaces.models import Membership, Workspace
 
 # Why a letter would not go to the AI service, besides the reasons of the send log.
@@ -59,7 +59,7 @@ class RequestPreview:
 
 def _request(text: str, persons: Sequence[PersonNames], workspace_id: UUID) -> ExtractionRequest:
     """The request before masking, as the pipeline builds it (`steps.run_pipeline`)."""
-    labels = list(Label.objects.values_list("id", "name"))
+    labels = ai_labels()
     language = Workspace.objects.values_list("summary_language", flat=True).get(id=workspace_id)
     return ExtractionRequest(
         text,
@@ -78,7 +78,9 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     row = AISettings.objects.filter(workspace_id=workspace_id).first()
     mode = row.mode if row is not None else AISettings.Mode.OFF
     if mode == AISettings.Mode.LOCAL:
-        # The own network reads the whole BSN-masked text, whatever preset is stored.
+        # The own network reads the whole BSN-masked text, whatever preset is stored. (The
+        # pipeline also asks that its provider is named `local`, as `provider_for` makes it
+        # for this mode; a mismatch there masks more, so this never shows less.)
         preset, policy = str(AISettings.Privacy.FULL), MaskPolicy.bsn_only()
     else:
         found = settings_service.privacy(workspace_id)
@@ -95,7 +97,8 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     text = load_text(document)
     persons = active_persons()
     senders = known_senders(workspace_id, membership.user_id, today=today)
-    letter = Letter(_request(text, persons, workspace_id), known_entities(text, persons, senders))
+    known = known_entities(text, every_person(), senders)
+    letter = Letter(_request(text, persons, workspace_id), known)
     outgoing = prepare(letter, preset, policy)
     return RequestPreview(mode=mode, preset=preset, kept=_blocked(outgoing), outgoing=outgoing)
 
@@ -144,13 +147,15 @@ def sample_preview(workspace_id: UUID, *, preset: str, categories: Iterable[str]
     chosen = list(categories)
     if not set(chosen) <= set(PRIVACY_CATEGORIES):
         raise PrivacyError("unknown_category")
+    if preset != AISettings.Privacy.FULL and "names" not in chosen:
+        raise PrivacyError("names_required")
     persons = active_persons()
     addressee = min(persons, key=lambda p: (p.names[0].casefold(), str(p.person_id)), default=None)
     if addressee is None:
         addressee = SAMPLE_PERSON
         persons = [SAMPLE_PERSON]
     text = SAMPLE_LETTER.replace("{naam}", addressee.names[0])
-    known = known_entities(text, persons, (SAMPLE_SENDER,))
+    known = known_entities(text, [*persons, *every_person()], (SAMPLE_SENDER,))
     letter = Letter(_request(text, persons, workspace_id), known)
     outgoing = prepare(letter, preset, mask_policy(preset, chosen))
     return RequestPreview(

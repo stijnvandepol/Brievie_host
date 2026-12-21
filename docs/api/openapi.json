@@ -12198,7 +12198,7 @@
         ]
       },
       "put": {
-        "description": "Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. `full` (the whole text with only the BSN masked) needs `acknowledged` of `notice` (409 `ai_privacy_ack_required`), also to keep `full` when `notice_outdated`. An unknown preset or category answers 422 `ai_privacy_invalid`. Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local; it applies to an external service only.",
+        "description": "Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. `full` (the whole text with only the BSN masked) needs `acknowledged` of `notice` (409 `ai_privacy_ack_required`), also to keep `full` when `notice_outdated`. An unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` without `names` 422 `ai_privacy_names_required` (names are always masked there). Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local; it applies to an external service only.",
         "operationId": "updateAiPrivacy",
         "parameters": [
           {

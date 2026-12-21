@@ -95,7 +95,9 @@ class PrivacyError(ValueError):
     """The privacy preset cannot be saved; `reason` says why in a word.
 
     `unknown_preset`, `unknown_category`: not one of ours. `ack_required`: `full` without
-    the administrator agreeing to the notice that says what it sends.
+    the administrator agreeing to the notice that says what it sends. `names_required`:
+    `masked` or `strict` without the category `names` (that is what `full` sends; choose
+    `full`, which asks for the notice).
     """
 
     def __init__(self, reason: str) -> None:
@@ -347,6 +349,12 @@ def configure(
                 supplier=target.supplier,
                 host=target.host,
                 model=target.model,
+                notice_version=(
+                    EXTERNAL_NOTICE_VERSION if event == AIConsentEvent.Event.GRANTED else 0
+                ),
+                preset=(
+                    _privacy_of(settings).preset if event == AIConsentEvent.Event.GRANTED else ""
+                ),
                 actor_id=actor.user_id,
                 actor_label=actor.label,
             )
@@ -544,7 +552,11 @@ def mask_policy(preset: str, categories: Iterable[str]) -> MaskPolicy:
     preset counts as `masked` (fail closed)."""
     if preset == AISettings.Privacy.FULL:
         return MaskPolicy.bsn_only()
-    chosen = frozenset(Category(name) for name in categories if name in PRIVACY_CATEGORIES)
+    # Names are always masked under `masked` and `strict`: without them the letter goes as
+    # `full` would send it, which needs its own agreement (`configure_privacy` refuses it).
+    chosen = frozenset(
+        Category(name) for name in (*categories, "names") if name in PRIVACY_CATEGORIES
+    )
     kind = MaskPreset.STRICT if preset == AISettings.Privacy.STRICT else MaskPreset.MASKED
     return MaskPolicy(kind, chosen)
 
@@ -615,6 +627,8 @@ def configure_privacy(
     chosen = set(categories)
     if not chosen <= set(PRIVACY_CATEGORIES):
         raise PrivacyError("unknown_category")
+    if preset != AISettings.Privacy.FULL and "names" not in chosen:
+        raise PrivacyError("names_required")
     new_categories = [name for name in PRIVACY_CATEGORIES if name in chosen]
     with transaction.atomic():
         row = AISettings.objects.select_for_update().filter(workspace_id=workspace_id).first()
@@ -638,6 +652,21 @@ def configure_privacy(
             row.external_notice_version = EXTERNAL_NOTICE_VERSION
             fields.append("external_notice_version")
         row.save(update_fields=fields)
+        if agreed:
+            # The consent's own history: what was agreed to, beside the purgeable audit row.
+            service = _stored_target(row)
+            AIConsentEvent.objects.create(
+                workspace_id=workspace_id,
+                event=AIConsentEvent.Event.NOTICE_AGREED,
+                mode=row.mode,
+                supplier=service.supplier,
+                host=service.host,
+                model=row.model,
+                notice_version=EXTERNAL_NOTICE_VERSION,
+                preset=preset,
+                actor_id=actor.user_id,
+                actor_label=actor.label,
+            )
         target = AuditTarget(TargetKind.WORKSPACE, workspace_id)
         if preset != before.preset or agreed:
             values: dict[str, str | int | bool] = {"preset": preset}
@@ -779,20 +808,23 @@ def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
         or row.consented_base_url != row.base_url
     ):
         return presets_notice()
-    host = _host(row.base_url)
+    return external_notice(workspace_name, _stored_target(row), AISettings.Privacy.FULL)
+
+
+def _stored_target(row: AISettings) -> Target:
+    """The stored external service as a `Target` (supplier by its exact address)."""
     supplier = next(
         (key for key, preset in SUPPLIERS.items() if preset.base_url == row.base_url),
         CUSTOM_SUPPLIER,
     )
-    target = Target(
+    return Target(
         mode=row.mode,
         api=row.api,
         supplier=supplier,
         base_url=row.base_url,
         model=row.model,
-        host=host,
+        host=_host(row.base_url),
     )
-    return external_notice(workspace_name, target, AISettings.Privacy.FULL)
 
 
 def presets_notice() -> str:

@@ -22,6 +22,7 @@ from apps.pipeline.masking import MaskPolicy, mask_text
 from apps.pipeline.models import AIRequestLog, AISettings
 from apps.pipeline.providers import user_message
 from apps.rules import presets as rule_presets
+from apps.rules.engine import Condition
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 from tests.ai_privacy_support import choose_privacy, external_with_consent
@@ -151,7 +152,7 @@ def test_masked_sends_no_name_iban_phone_email_postcode_or_bsn(ws_a: Workspace) 
 
 def test_a_category_switched_off_goes_along(ws_a: Workspace) -> None:
     external_with_consent(ws_a)
-    choose_privacy(ws_a, "masked", ["addresses", "contact", "numbers"])
+    choose_privacy(ws_a, "masked", ["names", "contact", "numbers"])
     _sanne(ws_a)
     document = _letter(ws_a)
     provider = FakeProvider(_quiet)
@@ -159,13 +160,11 @@ def test_a_category_switched_off_goes_along(ws_a: Workspace) -> None:
     run(ws_a, document, provider)
 
     sent = _sent(provider)
-    assert "S. Verbeek" in sent
-    [request] = provider.requests
-    assert "Sanne Verbeek" in [choice.name for choice in request.persons]
-    assert "030-2345678" not in sent
+    assert "3571 KB" in sent
+    assert "Verbeek" not in sent
     assert BSN not in sent
     [row] = _log(ws_a)
-    assert "names" not in row.masked_counts
+    assert "addresses" not in row.masked_counts
 
 
 def test_strict_sends_roles_no_sender_and_no_label_names(ws_a: Workspace) -> None:
@@ -431,3 +430,113 @@ def test_care_that_is_private_keeps_a_care_letter_back(ws_a: Workspace) -> None:
 
     assert provider.requests == []
     assert [row.outcome for row in _log(ws_a)] == ["excluded_private"]
+
+
+# --- what the review asked for ------------------------------------------------------------
+
+
+def test_an_archived_person_is_still_masked(ws_a: Workspace) -> None:
+    """An ex-partner or a deceased parent is archived, but still on letters."""
+    external_with_consent(ws_a)
+    sanne = _sanne(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Person.objects.filter(id=sanne.id).update(archived_at=timezone.now())
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    sent = _sent(provider)
+    assert "Verbeek" not in sent
+    assert "Sanne" not in sent
+    [request] = provider.requests
+    assert request.persons == ()  # archived: not to be chosen
+
+
+@pytest.mark.parametrize("preset", ["masked", "full"])
+def test_a_never_to_ai_label_is_not_in_the_list(ws_a: Workspace, preset: str) -> None:
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, preset)
+    _never_to_ai(ws_a, "Schuldhulpverlening")
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    [request] = provider.requests
+    assert request.labels
+    assert "Schuldhulpverlening" not in _sent(provider)
+
+
+def test_a_label_named_after_a_known_person_is_left_out(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    _sanne(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Label.objects.create(workspace=ws_a, name="Post Verbeek")
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    [request] = provider.requests
+    assert "Post Verbeek" not in [choice.name for choice in request.labels]
+    assert "Verbeek" not in _sent(provider)
+
+
+def test_the_second_attempt_is_masked_too(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    _sanne(ws_a)
+    provider = FakeProvider("geen JSON", _quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    assert len(provider.requests) == 2
+    for request in provider.requests:
+        assert "Verbeek" not in user_message(request)
+    assert [row.outcome for row in _log(ws_a)] == ["sent"]
+
+
+def test_a_preset_changed_between_attempts_masks_again(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "full")
+    _sanne(ws_a)
+    provider = FakeProvider("geen JSON", _quiet)
+    provider.during_call = lambda: choose_privacy(ws_a, "strict")
+
+    run(ws_a, _letter(ws_a), provider)
+
+    first, second = provider.requests
+    assert "S. Verbeek" in user_message(first)
+    assert "Verbeek" not in user_message(second)
+    assert second.labels == ()
+    [row] = _log(ws_a)
+    assert (row.outcome, row.preset) == ("sent", "strict")
+
+
+def test_the_guard_also_reads_the_lists(ws_a: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A person list sent unmasked (a broken list masker) is stopped like the text."""
+    monkeypatch.setattr(outgoing, "mask_people_list", lambda persons, result, policy: persons)
+    external_with_consent(ws_a)
+    _sanne(ws_a)
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    assert provider.requests == []
+    [row] = _log(ws_a)
+    assert row.outcome == "blocked_by_guard"
+    assert row.masked_counts["names"] >= 1
+
+
+def test_a_rule_on_an_addressee_that_name_matching_finds_keeps_the_letter_back(
+    ws_a: Workspace,
+) -> None:
+    """Name matching (no AI) will propose Sanne; a rule "addressee is Sanne -> a never to
+    AI label" holds then, so the first reading already keeps the letter back."""
+    external_with_consent(ws_a)
+    sanne = _sanne(ws_a)
+    secret = _never_to_ai(ws_a, "Jeugdzorg")
+    make_rule(ws_a, Condition("addressee", "is", str(sanne.id)), actions=[add_label(secret)])
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    assert provider.requests == []
+    assert [row.outcome for row in _log(ws_a)] == ["excluded_label"]

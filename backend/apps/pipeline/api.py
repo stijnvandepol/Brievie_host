@@ -384,9 +384,10 @@ def get_ai_privacy(request: HttpRequest, workspace_id: UUID) -> AiPrivacyOut:
         "answers 401 not_authenticated. Administrators only. `full` (the whole text with "
         "only the BSN masked) needs `acknowledged` of `notice` (409 "
         "`ai_privacy_ack_required`), also to keep `full` when `notice_outdated`. An "
-        "unknown preset or category answers 422 `ai_privacy_invalid`. Every change is in "
-        "the audit log (`ai_privacy_changed`). Stored also while AI is off or local; it "
-        "applies to an external service only."
+        "unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` "
+        "without `names` 422 `ai_privacy_names_required` (names are always masked there). "
+        "Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is "
+        "off or local; it applies to an external service only."
     ),
 )
 def update_ai_privacy(
@@ -414,6 +415,15 @@ def _privacy_invalid(error: PrivacyError) -> ApiError:
             409,
             "ai_privacy_ack_required",
             _("Lees eerst wat er bij Volledig naar de AI-dienst gaat en geef akkoord."),
+        )
+    if error.reason == "names_required":
+        return ApiError(
+            422,
+            "ai_privacy_names_required",
+            _(
+                "Bij Gemaskeerd en Streng worden namen altijd vervangen door een code. "
+                "Wil je namen meesturen? Kies dan Volledig."
+            ),
         )
     return ApiError(422, "ai_privacy_invalid", _("Deze privacy-instelling bestaat niet."))
 
