@@ -3774,6 +3774,11 @@ export interface components {
              */
             can_read: boolean;
             /**
+             * Can Switch Off Never To Ai
+             * @default false
+             */
+            can_switch_off_never_to_ai: boolean;
+            /**
              * Client Id
              * Format: uuid
              */

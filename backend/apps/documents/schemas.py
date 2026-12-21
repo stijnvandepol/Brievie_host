@@ -331,6 +331,11 @@ class DocumentOut(DocumentSummaryOut):
     payment_notice: str = ""
     # "Niet naar AI": no AI service reads this letter (`updateDocumentDetails` changes it).
     never_to_ai: bool = False
+    # Whether the caller may switch `never_to_ai` off now, by the same checks as
+    # `updateDocumentDetails`: who may change the letter (not read-only, not only through
+    # emergency access or someone's grant) and switched it on, or an admin; from a web
+    # session (always false for a device token). False while it is off.
+    can_switch_off_never_to_ai: bool = False
 
 
 class TaskIn(InputSchema):
