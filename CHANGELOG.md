@@ -7,6 +7,11 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+## [0.10.0] - 2026-12-21
+
+Privacy bij AI: minder van je brief gaat naar een AI-dienst op internet. Werk de regel `image:`
+bij; je eigen compose-bestand blijft werken.
+
 ### Toegevoegd
 
 - **Niet naar AI.** Een brief kun je bij het uploaden of later op "niet naar AI" zetten: geen
@@ -63,25 +68,60 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ### Gewijzigd
 
-- **Een eigen AI-adres blijft gekozen.** Gebruikt een werkruimte een eigen adres, dan staat
-  "Eigen adres" nu gekozen bij "Welke dienst?" en vraagt het scherm dat adres opnieuw. Opslaan
-  zet de werkruimte niet meer stil over naar Mistral; dat gebeurt alleen als je zelf een andere
-  dienst kiest.
-- **Schermlezers en spraakbediening.** De naam van "Inbox" in het menu en van de accountknop
-  begint nu met de tekst die je ziet, zodat "klik Inbox" ook met de aantallen erbij werkt.
-
 - **Een privébrief gaat niet meer naar een externe AI-dienst.** Tot nu toe ging hij mee zoals
   elke brief. Een AI op je eigen netwerk mag hem nog wel lezen.
 - **Nieuwe brieven worden eerst zonder AI bekeken.** Zou een regel de brief een label "nooit
   naar AI" geven of privé maken (ook Zorg in een thuiswerkruimte), dan gaat hij niet naar de
   AI-dienst. Tot nu toe gebeurde dat pas bij een volgende keer lezen.
-- **Nieuwe melding bij AI aanzetten (versie 2).** Ze zegt welke privacy-instelling geldt, dat de
-  dienst verwerker is, waar hij de tekst verwerkt (Claude: niet alleen in de EU), hoe lang hij
-  die meestal bewaart en dat hij er volgens zijn voorwaarden niet mee traint. Je eerdere akkoord
-  blijft gelden voor Gemaskeerd en Streng; voor Volledig vraagt Brievie opnieuw.
+- **Nieuwe melding bij AI aanzetten (versie 2).** Ze zegt welke privacy-instelling geldt, en dat
+  gemaskeerd niet anoniem is. Ze zegt dat de dienst verwerker is en waar hij de tekst verwerkt:
+  Claude in de Verenigde Staten of elders in de wereld, niet alleen in de EU. De dienst bewaart
+  de tekst meestal ongeveer 30 dagen, en traint er volgens zijn voorwaarden niet mee. Je eerdere
+  akkoord blijft gelden voor Gemaskeerd en Streng; voor Volledig vraagt Brievie opnieuw.
 - **Verzendlogboek.** Het telt nu per soort wat gemaskeerd is en noemt de privacy-instelling.
   Stopt een tweede poging nadat de eerste al verstuurd was, dan staat er `failed`: de tekst
   ging wel weg.
+- **Schermlezers en spraakbediening.** De naam van "Inbox" in het menu en van de accountknop
+  begint nu met de tekst die je ziet, zodat "klik Inbox" ook met de aantallen erbij werkt.
+
+### Opgelost
+
+- **Een adres dat de brief vaker noemt, wordt overal een code.** Een straat met huisnummer werd
+  in het adresblok gemaskeerd, maar kon verderop in de brief gewoon blijven staan. Nu krijgt
+  elke waarde die Brievie vindt overal in de brief dezelfde code. Een straat met huisnummer in
+  een gewone zin ("Merelstraat 4-bis") wordt ook een code.
+- **Meer vormen worden herkend.** Een voornaam met een kleine letter na "Beste" of "Lieve", ook
+  verderop in die regel; een naam met een "s" erachter; een postcode in kleine letters; een
+  kenteken in kleine letters; een e-mailadres met `[at]` of `(at)`; onder Streng een afzender die
+  anders geschreven is ("BV" voor "B.V.").
+- **Fouten van het tekstherkennen.** Een l, I, O of o naast een cijfer telt als dat cijfer
+  ("l7", "O6-..."). Letters met spaties ertussen ("3 5 7 1  K B") worden samen gelezen. Een
+  geboortedatum in een tabel of na "geboren" wordt ook gevonden. De laatste controle leest op
+  dezelfde manier.
+- **Een eigen AI-adres blijft gekozen.** Gebruikt een werkruimte een eigen adres, dan staat
+  "Eigen adres" nu gekozen bij "Welke dienst?" en vraagt het scherm dat adres opnieuw. Opslaan
+  zet de werkruimte niet meer stil over naar Mistral; dat gebeurt alleen als je zelf een andere
+  dienst kiest.
+
+### Voor je bijwerkt
+
+- **Gebruikt een werkruimte een AI-dienst op internet, dan staat hij na het bijwerken op
+  Gemaskeerd.** Dat gebeurt vanzelf. De AI krijgt dan codes in plaats van namen, adressen en
+  nummers. Wil je de hele tekst sturen zoals tot nu toe, kies dan Volledig op de pagina AI en
+  geef akkoord op de nieuwe melding (versie 2). Je oude akkoord geldt niet voor Volledig.
+- **Gemaskeerd is niet anoniem.** Een naam die Brievie niet kent, blijft in de tekst staan. Bij
+  Streng wordt zo'n naam alleen een code als er "heer", "mevrouw" of iets dergelijks voor staat.
+  Wil je zeker zijn, zet een brief of label op "Niet naar AI", of gebruik een AI op je eigen
+  netwerk.
+- **Bestaande labels veranderen niet.** Alleen in een nieuwe werkruimte staat Zorg vanzelf op
+  "Nooit naar AI". Zet zelf de labels die gevoelig zijn op "Nooit naar AI"; de pagina AI stelt
+  er een paar voor.
+- **Een brief die nooit naar AI gaat, wordt gelezen alsof AI uit staat.** Er komen dan minder
+  voorstellen bij die brief. Dat geldt ook voor een privébrief zolang je een AI-dienst op
+  internet gebruikt.
+- **Je compose-bestand hoef je niet te vervangen.** De revisie blijft 3. Sinds 0.9.9 veranderde
+  er niets aan het bestand behalve de versie in de regel `image:`.
+- Werk je bij vanaf een versie ouder dan 0.6.0, ga dan eerst naar 0.6.0.
 
 ## [0.9.9] - 2026-12-21
 
