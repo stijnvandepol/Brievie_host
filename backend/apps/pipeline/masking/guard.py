@@ -18,8 +18,10 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   with one ("Lieve Sanne en daan,"). Each also with an "s" after it
   ("Verbeeks"). A given name that is a month word with a day right before it or a year
   right after it ("1 Jan 2027") is a date. Otherwise a date or an amount around a name
-  never hides it. Each half of a double surname counts as such a word; a name word of two
-  letters ("Jo", "Ng") only as written, with a capital, after name context. A date right
+  never hides it. Each half of a double name counts too (a surname half only after name
+  context or with a capital that does not open a sentence); a name word of two letters
+  ("Jo", "Ng") only as written, with a capital, after name context or before a comma and
+  initials or a known given name ("Ng, E."). A date right
   after a word that names a date of birth ("Geboortedatum:\\n12-08-1984", "Geboren te
   Utrecht op ...") counts too;
 - addresses: every known address part with a digit, compared the same way, and every
@@ -258,6 +260,9 @@ def _flat_hits(
 _ANY_CASE, _CAPITAL, _GIVEN = 0, 1, 2  # _GIVEN: a capital, and a month word in a date passes
 # A name word of two letters ("Jo", "Ng"): as written, with a capital, after name context.
 _SHORT = 3
+# One word of a double name ("Berg", "Jansen" of "Berg-Jansen"): name context, or a capital
+# that does not open a sentence ("Berg uw fiets op." is no name).
+_HALF = 4
 
 
 def _short_word(word: str) -> bool:
@@ -303,18 +308,21 @@ def _phrase_forms(phrase: str) -> Iterator[tuple[str, int]]:
         if " " in half.strip():
             yield half.strip(), _ANY_CASE
     for index, word in enumerate(words):
-        for part in dict.fromkeys([word, *word.split("-")] if index else [word]):
+        if word.casefold() not in _PARTICLES:
+            yield word, _GIVEN if index == 0 else _CAPITAL
+        for part in word.split("-") if "-" in word else []:
             if part.casefold() not in _PARTICLES:
-                yield part, _GIVEN if index == 0 else _CAPITAL
+                # Each half of a double given name is a given name ("Marie").
+                yield part, _GIVEN if index == 0 else _HALF
 
 
 # A salutation or title (with initials and particles after it), or initials, right
 # before a lone surname word in lower case.
 _PARTICLE_RUN = r"(?:(?:van|de|der|den|ter|ten|te|het|in|op|la|le|du|von)[ \u00a0]{1,2}){0,3}"
 _TITLE_BEFORE = re.compile(
-    r"(?<![A-Za-z])(?:geachte|beste|lieve|hallo|hoi|heer|mevrouw|mevr|mw|dhr|mr|dr|drs"
-    r"|ir|ing|prof|fam|familie|t\.?[ \u00a0]?a\.?[ \u00a0]?v)\.?:?[ \u00a0]{1,3}"
-    r"(?:[A-Za-z]\.[ \u00a0]?){0,4}" + _PARTICLE_RUN + r"$"
+    r"(?<![A-Za-z])(?:(?:geachte|beste|lieve|hallo|hoi|heer|mevrouw|mevr|mw|dhr|mr|dr|drs"
+    r"|ir|ing|prof|fam|familie|t\.?[ \u00a0]?a\.?[ \u00a0]?v)\.?:?|aan:)[ \u00a0]{1,3}"
+    r"(?:[A-Za-z]\.[ \u00a0]?|[A-Z][ \u00a0]){0,4}" + _PARTICLE_RUN + r"$"
     r"|(?<![A-Za-z.])(?:[A-Za-z]\.[ \u00a0]?){1,4}[ \u00a0]?" + _PARTICLE_RUN + r"$",
     re.IGNORECASE,
 )
@@ -359,7 +367,8 @@ def _a_date(text: str, start: int, end: int) -> bool:
 
 
 # A date of birth: its own reading. Right after a word that names one, past colons, table
-# bars, one line break and at most three words (none after a full stop), may stand no date.
+# bars, dashes, two line breaks and at most five words (none after a full stop; a word may
+# hold an apostrophe or a slash: "'s-Hertogenbosch", "a/d"), may stand no date.
 _BIRTH = re.compile(
     r"(?<![A-Za-z])(?:geboortedatum|geboorte[ \u00a0-]datum"
     r"|datum[ \u00a0]{1,2}van[ \u00a0]{1,2}geboorte|d\.[ \u00a0]?d\.[ \u00a0]?geboorte"
@@ -367,25 +376,31 @@ _BIRTH = re.compile(
     re.IGNORECASE,
 )
 _BIRTH_SKIP = frozenset(" \u00a0\t:|.-")
-_BIRTH_WORDS = 3
+_BIRTH_MARKS = frozenset("'\u2019/")
+_BIRTH_WORDS = 5
+_BIRTH_LINES = 2
 _BIRTH_REACH = 120
 _EIGHT_DIGITS = re.compile(r"(\d\d)(\d\d)(?:19|20)\d\d(?!\d)")
+_SPACED_DATE = re.compile(
+    r"(?<![\d\-/.])(\d{1,2}) {0,2}[-/.] {0,2}(\d{1,2}) {0,2}[-/.] {0,2}(?:\d{4}|\d{2})"
+    r"(?![\-/.]?\d)"
+)
 
 
 def _birth_dates(text: str) -> Iterator[tuple[int, int]]:
     """The date right after each word that names a date of birth, as the guard reads it."""
     for word in _BIRTH.finditer(text):
-        position, words, breaks, stopped = word.end(), 0, 0, False
+        position, words, lines, stopped = word.end(), 0, 0, False
         until = min(len(text), position + _BIRTH_REACH)
         while position < until:
             char = text[position]
-            if char in _BIRTH_SKIP or (char == "\n" and breaks == 0):
-                breaks += char == "\n"
+            if char in _BIRTH_SKIP or (char == "\n" and lines < _BIRTH_LINES):
+                lines += char == "\n"
                 stopped = stopped or char == "."
                 position += 1
-            elif char.isalpha() and words < _BIRTH_WORDS and not stopped:
+            elif (char.isalpha() or char in _BIRTH_MARKS) and words < _BIRTH_WORDS and not stopped:
                 end = position
-                while end < until and text[end].isalpha():
+                while end < until and (text[end].isalpha() or text[end] in _BIRTH_MARKS):
                     end += 1
                 if end < len(text) and text[end].isdigit():
                     break
@@ -398,7 +413,10 @@ def _birth_dates(text: str) -> Iterator[tuple[int, int]]:
 
 
 def _date_at(text: str, position: int) -> int | None:
-    """The end of a plausible date written at `position`, or None."""
+    """The end of a plausible date written at `position` (also "12 - 08 - 1984"), or None."""
+    spaced = _SPACED_DATE.match(text, position)
+    if spaced is not None and 1 <= int(spaced.group(1)) <= 31 and 1 <= int(spaced.group(2)) <= 12:
+        return spaced.end()
     numeric = _NUMERIC_DATE.match(text, position)
     if numeric is not None and _plausible(numeric):
         return numeric.end()
@@ -611,10 +629,33 @@ def _joined(text: str) -> tuple[str, tuple[int, ...]] | None:
 
 # A salutation opening the line, with no punctuation between it and the name.
 _GREETING_LINE = re.compile(
-    r"(?:^|\n)[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen|goedemiddag"
-    r"|goedenavond|hi|hey)(?![A-Za-z])[^\n,.;:!?]{0,80}$",
+    r"(?:^|\n|[.!?][ \t]{1,3})[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen"
+    r"|goedemiddag|goedenavond|hi|hey)(?![A-Za-z])[^\n.;:!?]{0,80}$",
     re.IGNORECASE,
 )
+
+
+_AFTER_COMMA = re.compile(
+    r",[ \u00a0]{1,2}(?:(?P<initial>[A-Z])(?![^\W\d_])|(?P<word>[^\W\d_]{2,40}))"
+)
+
+
+def _named_after(text: str, end: int, givens: frozenset[str]) -> bool:
+    """A comma and an initial ("Ng, E.", "Li, M") or a known given name ("Li, Mei") right
+    after `end`: a surname written first."""
+    match = _AFTER_COMMA.match(text, end)
+    if match is None:
+        return False
+    word = match.group("word")
+    return word is None or (word[:1].isupper() and _flat_needle(word) in givens)
+
+
+def _opens_sentence(text: str, start: int) -> bool:
+    """Whether `start` opens a line or a sentence."""
+    position = start
+    while position > 0 and text[position - 1] in " \t\u00a0\"'(":
+        position -= 1
+    return position == 0 or text[position - 1] in ".!?\n\f:"
 
 
 def _short_hits(
@@ -627,6 +668,7 @@ def _short_hits(
             continue
         if (
             _named_before(text, start, givens)
+            or _named_after(text, end, givens)
             or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
         ):
             yield start, end
@@ -656,6 +698,12 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
                     ) and not _a_date(text, start, end)
                 elif need == _CAPITAL:
                     named = text[start].isupper() or _named_before(text, start, givens)
+                elif need == _HALF:
+                    named = (
+                        (text[start].isupper() and not _opens_sentence(text, start))
+                        or _named_before(text, start, givens)
+                        or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
+                    )
                 else:
                     named = True
                 if named:

@@ -667,7 +667,6 @@ def test_a_short_name_and_half_a_double_surname_are_masked(
         "Ad hoc vergadering op dinsdag.",
         "Ma 12 januari is de winkel dicht.",
         "Jo is een naam.",
-        "Beste klant, Ad en Jo zijn er.",
         "Li-ion batterij vervangen.",
         "U kunt ons bellen op ma t/m vr.",
         "Beste jo,",
@@ -719,3 +718,108 @@ def test_every_form_of_a_date_of_birth_is_masked_and_the_guard_reads_it(
 def test_a_date_that_is_no_date_of_birth_stays(text: str) -> None:
     assert masked(text) == text
     assert guard_scan(text, NOBODY, MASKED).total == 0
+
+
+# --- Review of PR 192: the masker reads as far as the guard (F1), names both missed (F2) --
+
+SANNE = KnownPerson(uuid.UUID(int=106), "Sanne Bakker")
+FAMILY = KnownEntities(persons=(JO, MEI, ED, SANNE, *ANNE_MARIE.persons))
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # F1: what the guard read and the masker did not.
+        ("Ok. Hoi Jo,", "Ok. Hoi [PERSOON_1],"),
+        ("Tekst, hoi Jo", "Tekst, hoi [PERSOON_1]"),
+        (
+            "Gemeente Utrecht Lieve Mei en Jo, Li",
+            "Gemeente Utrecht Lieve [PERSOON_1] en Jo, [PERSOON_1]",
+        ),
+        # F2: what both missed.
+        ("Beste Sanne, Ed en Jo,", "Beste [PERSOON_1], [PERSOON_2] en [PERSOON_3],"),
+        ("Dank. Beste Mei en Jo,", "Dank. Beste [PERSOON_1] en [PERSOON_2],"),
+        ("Beste klant, Ad en Jo zijn er.", "Beste klant, Ad en [PERSOON_1] zijn er."),
+        ("Aan: Jo", "Aan: [PERSOON_1]"),
+        ("Ng, E.", "[PERSOON_1]"),
+        ("Li, M.", "[PERSOON_1]"),
+        ("Li, Mei", "[PERSOON_1]"),
+        ("De heer E Ng", "De heer [PERSOON_1]"),
+        ("Beste Marie,", "Beste [PERSOON_1],"),
+        ("Beste Anne,", "Beste [PERSOON_1],"),
+    ],
+)
+def test_a_name_the_guard_reads_is_masked(text: str, expected: str, policy: MaskPolicy) -> None:
+    assert guard_scan(text, FAMILY, policy).names >= 1
+    result = mask_text(text, FAMILY, policy)
+
+    assert result.text == expected
+    assert guard_scan(result.text, FAMILY, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # F1: a line break anywhere, a long word, letters beyond Latin.
+        ("geb\n12-08-1984", "geb\n[GEBOORTEDATUM_1]"),
+        ("Geboren te Utrecht\nop 12-08-1984", "Geboren te Utrecht\nop [GEBOORTEDATUM_1]"),
+        ("Geboren\nte Utrecht op 12-08-1984", "Geboren\nte Utrecht op [GEBOORTEDATUM_1]"),
+        ("geboren\nop 3 mei 1980", "geboren\nop [GEBOORTEDATUM_1]"),
+        (
+            "geboren te Kinderziekenhuisafdelingenzorg 12-08-1984",
+            "geboren te Kinderziekenhuisafdelingenzorg [GEBOORTEDATUM_1]",
+        ),
+        ("Geboren te \u1f08\u03b8\u03ae\u03bd\u03b1 op 12-08-1984", None),
+        # F2: four or five words, an apostrophe or a slash, spaced separators, a blank line.
+        ("Geboren te Den Haag op 12-08-1984", "Geboren te Den Haag op [GEBOORTEDATUM_1]"),
+        (
+            "Geboren te 's-Hertogenbosch op 12-08-1984",
+            "Geboren te 's-Hertogenbosch op [GEBOORTEDATUM_1]",
+        ),
+        (
+            "Geboren te Alphen a/d Rijn op 12-08-1984",
+            "Geboren te Alphen a/d Rijn op [GEBOORTEDATUM_1]",
+        ),
+        ("geboortedatum 12 - 08 - 1984", "geboortedatum [GEBOORTEDATUM_1]"),
+        ("Geboortedatum:\n\n12-08-1984", "Geboortedatum:\n\n[GEBOORTEDATUM_1]"),
+    ],
+)
+def test_a_date_of_birth_the_guard_reads_is_masked(text: str, expected: str | None) -> None:
+    assert guard_scan(text, NOBODY, MASKED).names == 1
+    result = mask_text(text, NOBODY, MASKED)
+
+    assert "12-08-1984" not in result.text
+    assert "3 mei 1980" not in result.text
+    assert expected is None or result.text == expected
+    assert guard_scan(result.text, NOBODY, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # F5: a word that equals one half of a double surname, opening a sentence.
+        "Berg uw fiets op.",
+        "Berg en Dal",
+        "Fijn. Berg het op.",
+    ],
+)
+def test_half_a_double_surname_opening_a_sentence_is_a_word(text: str) -> None:
+    assert masked(text, ANNE_MARIE) == text
+    assert guard_scan(text, ANNE_MARIE, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Wij spraken Berg gisteren.", "Wij spraken [PERSOON_1] gisteren."),
+        ("mevrouw Berg", "mevrouw [PERSOON_1]"),
+        ("Beste Jansen,", "Beste [PERSOON_1],"),
+    ],
+)
+def test_half_a_double_surname_with_name_context_or_inside_a_sentence_is_masked(
+    text: str, expected: str
+) -> None:
+    assert guard_scan(text, ANNE_MARIE, MASKED).names >= 1
+    assert masked(text, ANNE_MARIE) == expected
+    assert guard_scan(expected, ANNE_MARIE, MASKED).total == 0
