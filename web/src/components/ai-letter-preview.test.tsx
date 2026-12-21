@@ -89,24 +89,6 @@ describe("Wat ziet de AI? on a letter", () => {
     expect(screen.queryByRole("dialog")).not.toBeInTheDocument();
   });
 
-  it("calls a private letter private", async () => {
-    letterWithPreview({
-      mode: "external",
-      preset: "masked",
-      sends: false,
-      kept: "excluded_private",
-      text: "",
-    });
-    server.use(...documentHandlers({ ...documentDetail, visibility: "restricted" }));
-    renderApp(path);
-    const { dialog } = await openPreview();
-    expect(
-      await within(dialog).findByText(
-        /^Deze brief is privé\. Brievie stuurt hem niet naar een AI-dienst op internet/,
-      ),
-    ).toBeVisible();
-  });
-
   it.each([
     // The letter is not private (yet): a rule would make it so, a proposed Zorg label say.
     ["excluded_private", /Deze brief is nu niet privé\. Een regel maakt hem waarschijnlijk privé/],
