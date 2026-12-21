@@ -4,10 +4,15 @@ The masker collects spans from every detector of the enabled categories over the
 BSN-masked letter, settles overlaps once (`spans.resolve`) and replaces in one pass, so a
 tag is never scanned again and a replacement never shifts another span.
 
+Every value found is then masked wherever else the letter writes it (`repeated_spans`): an
+address that the address block gives away ("Lijsterbeslaan 17" above a postcode) is
+masked in a sentence further on as well, with the same tag.
+
 The last check before sending is `guard.guard_scan`: it does not run these detectors, so
 a miss here is not a miss there.
 """
 
+import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
 from types import MappingProxyType
@@ -51,6 +56,7 @@ def _address_spans(text: str, known: KnownEntities) -> list[Span]:
     postcodes = list(patterns.postcode_spans(text))
     found += postcodes
     found += patterns.street_spans(text, postcodes)
+    found += patterns.prose_street_spans(text)
     return found
 
 
@@ -76,10 +82,96 @@ def detect(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Span]:
         found += _address_spans(text, known)
     if policy.masks(Category.CONTACT):
         found += patterns.email_spans(text)
+        found += patterns.obscured_email_spans(text)
         found += patterns.phone_spans(text)
     if policy.masks(Category.NUMBERS):
         found += _number_spans(text, known, protected)
-    return resolve(found, protected)
+    settled = resolve(found, protected)
+    return resolve([*settled, *repeated_spans(text, settled)], protected)
+
+
+# A word of the letter: what stands between spaces. Punctuation is cut off only at the
+# outer edges of a value ("op Lijsterbeslaan 17." holds "Lijsterbeslaan 17"); inside it,
+# it must be the same ("Lotte, Hoekstra" is not "Lotte Hoekstra").
+_WORD = re.compile(r"\S+")
+_EDGES = "\"'.,;:!?()[]{}<>\u201c\u201d\u2018\u2019"
+_MIN_REPEAT = 4
+
+
+def _words(text: str, start: int = 0, end: int | None = None) -> list[tuple[int, int, int, int]]:
+    """The words of `text[start:end]`: (start, end) as written and without the
+    punctuation around them."""
+    words: list[tuple[int, int, int, int]] = []
+    for match in _WORD.finditer(text, start, len(text) if end is None else end):
+        low, high = raw_low, raw_high = match.span()
+        while low < high and text[low] in _EDGES:
+            low += 1
+        while high > low and text[high - 1] in _EDGES:
+            high -= 1
+        if low < high:
+            words.append((raw_low, raw_high, low, high))
+    return words
+
+
+def _surface(text: str, words: list[tuple[int, int, int, int]]) -> tuple[str, ...]:
+    """The words of a value: the first without what precedes it, the last without what
+    follows it, the ones between as written."""
+    last = len(words) - 1
+    return tuple(
+        text[(low if index == 0 else raw_low) : (high if index == last else raw_high)]
+        for index, (raw_low, raw_high, low, high) in enumerate(words)
+    )
+
+
+def repeated_spans(text: str, spans: list[Span]) -> list[Span]:
+    """Every other place the letter writes a value already found, as a span with the
+    same key (so the same tag). Compared word by word: spaces and line breaks between the
+    words do not matter, and case only for names ("Bos" is a person, "het bos" not).
+
+    One pass over the letter's words: per word, only the word counts of the values found
+    are tried, so it stays linear in the letter."""
+    wanted: dict[tuple[str, ...], Span] = {}
+    lengths: set[int] = set()
+    for span in spans:
+        if span.kind is TagKind.LITERAL:
+            continue
+        surface = _surface(text, _words(text, span.start, span.end))
+        if not surface or sum(len(word) for word in surface) < _MIN_REPEAT:
+            continue
+        names = span.category is Category.NAMES
+        key = surface if names else tuple(word.casefold() for word in surface)
+        wanted.setdefault(("N" if names else "V", *key), span)
+        lengths.add(len(surface))
+    if not wanted:
+        return []
+    words = _words(text)
+    found: list[Span] = []
+    for index in range(len(words)):
+        for length in lengths:
+            if index + length > len(words):
+                continue
+            surface = _surface(text, words[index : index + length])
+            folded = tuple(word.casefold() for word in surface)
+            for mark, key in (("N", surface), ("V", folded)):
+                original = wanted.get((mark, *key))
+                if original is None:
+                    continue
+                start, end = words[index][2], words[index + length - 1][3]
+                if mark == "N" and dictionary.is_month_beside_digits(text, start, end):
+                    continue  # "1 Jan 2027": a date, also where Jan is a name
+                if start != original.start:
+                    found.append(
+                        Span(
+                            start,
+                            end,
+                            original.kind,
+                            original.key,
+                            original.rank,
+                            original.primary,
+                            original.covers_protected,
+                        )
+                    )
+    return found
 
 
 def _counts(spans: Iterable[Span], bsn: int) -> MaskCounts:

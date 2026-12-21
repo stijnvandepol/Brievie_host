@@ -52,7 +52,8 @@ def test_the_guard_counts_a_planted_miss_per_category() -> None:
 
     counts = guard_scan(leaked, KNOWN, MASKED)
 
-    assert counts.as_dict() == {"names": 1, "addresses": 1, "contact": 1, "numbers": 2, "bsn": 1}
+    # "Kerkplein 2" (a street in running text) and "3511 LB".
+    assert counts.as_dict() == {"names": 1, "addresses": 2, "contact": 1, "numbers": 2, "bsn": 1}
 
 
 def test_the_guard_ignores_the_tags() -> None:
@@ -99,7 +100,7 @@ def test_the_guard_always_reads_the_bsn() -> None:
         ("post 3511ab Utrecht", "addresses"),
         ("3511  AB", "addresses"),
         ("postcode 3511 nl", "addresses"),  # lower case after "postcode"
-        ("Kerkstraat 12\n3511 ab", "addresses"),  # or after a street line
+        ("Postbus 12\n3511 ab", "addresses"),  # four digits and two letters
         ("Tel 06\t12345678", "contact"),
         ("Tel 06\u202f12345678", "contact"),
         ("Tel 06-\n12345678", "contact"),  # one line break, ten digits from 0

@@ -327,13 +327,25 @@ PROBE_KNOWN = KnownEntities(
                 ("Kees de Boer", ()),
                 ("Sanne Visser", ()),
                 ("Tom van den Berg", ()),
+                ("Sanne Verbeek", ("S. Verbeek",)),
+                ("Daan Verbeek", ()),
             ]
         )
     ),
     ibans=("NL91ABNA0417164300",),
     customer_numbers=("778899001",),
     addresses=("Kerkstraat 12, 1234 AB Utrecht",),
+    sender_names=("Stroomlijn Energie B.V.",),
 )
+
+
+def production_known(known: KnownEntities) -> KnownEntities:
+    """What `apps.pipeline.outgoing.known_entities` gives the masker: persons (with their
+    role) and senders only. Brievie stores no address, IBAN or customer number, so the
+    masker must find those in the letter itself."""
+    return KnownEntities(persons=known.persons, sender_names=known.sender_names)
+
+
 PROBES: list[tuple[str, tuple[str, ...]]] = [
     ("DE HEER J DE VRIES\nKERKSTRAAT 12", ("VRIES", "KERKSTRAAT 12")),
     ("Dhr J de Vries", ("Vries",)),
@@ -412,13 +424,34 @@ PROBES: list[tuple[str, tuple[str, ...]]] = [
     ("1.\n2.\n3.\n4.\n5.\n6.\n7.\n8.\n9.\n10.", ()),
     ("Geboren op 3 mei 2020. Betaal voor 1 juni 2026.", ("3 mei 2020",)),
     ("Bel Jan 0612345678, betaal voor 1 Jan 2027.", ("0612345678",)),
+    # The container test of 21-12 (main f4b8c9c): what went out there.
+    (
+        "Lijsterbeslaan 17\n3571 KB Utrecht\n\nWij sluiten de aansluiting op Lijsterbeslaan 17.",
+        ("Lijsterbeslaan",),
+    ),
+    ("Uw nieuwe adres is Merelstraat 4-bis.", ("Merelstraat", "4-bis")),
+    ("Lange Nieuwstraat 112bis, lijsterbeslaan 17a en Dorpsweg 112-2.", ("Nieuwstraat", "lijster")),
+    ("Beste daan,", ("daan",)),
+    ("Verbeeks auto staat fout.", ("Verbeek",)),
+    ("Klant: VerbeekS (account).", ("VerbeekS",)),
+    ("naar 3571kb utrecht", ("3571kb",)),
+    ("kenteken 34-klt-8 is van u.", ("34-klt-8",)),
+    ("Mail sanne&#64;example.nl", ("sanne", "example")),
+    ("mail sanne [at] example.nl of sanne(at)example.nl", ("sanne", "example")),
+    ("Stroomlijn Energie BV stuurt u dit.", ()),  # the sender: masked under strict
+    ("Kijk op www.stroomlijnenergiebv.nl voor meer.", ()),
+    ("Op de arbeidsmarkt 2026 en de vordering 12 is open.", ()),
 ]
 
 
+@pytest.mark.parametrize("production", [False, True], ids=["known", "production"])
 @pytest.mark.parametrize("policy", [MASKED, STRICT], ids=["masked", "strict"])
-def test_the_guard_never_blocks_what_the_masker_sends(policy: MaskPolicy) -> None:
-    inputs = [(letter.text, letter.known, ()) for letter in LETTERS] + [
-        (text, PROBE_KNOWN, planted) for text, planted in PROBES
+def test_the_guard_never_blocks_what_the_masker_sends(policy: MaskPolicy, production: bool) -> None:
+    def shaped(known: KnownEntities) -> KnownEntities:
+        return production_known(known) if production else known
+
+    inputs = [(letter.text, shaped(letter.known), ()) for letter in LETTERS] + [
+        (text, shaped(PROBE_KNOWN), planted) for text, planted in PROBES
     ]
     blocked, left = [], []
     for text, known, planted in inputs:
@@ -434,6 +467,29 @@ def test_the_guard_never_blocks_what_the_masker_sends(policy: MaskPolicy) -> Non
 @pytest.mark.parametrize(("text", "planted"), PROBES, ids=range(len(PROBES)))
 def test_every_planted_probe_value_is_masked(text: str, planted: tuple[str, ...]) -> None:
     for policy in (MASKED, STRICT):
-        masked_text = mask_text(text, PROBE_KNOWN, policy).text
+        for known in (PROBE_KNOWN, production_known(PROBE_KNOWN)):
+            masked_text = mask_text(text, known, policy).text
 
-        assert [value for value in planted if value in masked_text] == []
+            assert [value for value in planted if value in masked_text] == []
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT], ids=["masked", "strict"])
+def test_production_knows_no_address_and_still_masks_every_planted_value(
+    policy: MaskPolicy,
+) -> None:
+    # The fixture's known addresses, IBANs and customer numbers never reach the masker in
+    # production: every planted value must be found in the letter itself, at every place
+    # the letter writes it ("Lijsterbeslaan 17" in the address block and in a sentence).
+    left = []
+    for letter in LETTERS:
+        known = production_known(letter.known)
+        result = mask_text(letter.text, known, policy)
+        left += [
+            (letter.id, value)
+            for values in letter.planted.values()
+            for value in values
+            if value in result.text
+        ]
+        assert guard_scan(result.text, known, policy).total == 0, letter.id
+
+    assert left == []

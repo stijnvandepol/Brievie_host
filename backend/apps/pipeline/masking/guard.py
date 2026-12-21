@@ -13,21 +13,27 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   and "DEVRIES" are caught. A whole name and everything after the given name ("de vries",
   "van den berg") count in any case; a single word of a longer name with a capital
   ("Groot", "GROOT") or, in lower case, right after a salutation, a title, initials or a
-  known given name ("dhr. groot", "j. bakker"; "een groot bedrag" passes). A given name
-  that is a month word with a day right before it or a year right after it ("1 Jan
-  2027") is a date. Otherwise a date or an amount around a name never hides it;
+  known given name ("dhr. groot", "j. bakker"; "een groot bedrag" passes); a given name
+  with a capital or after a salutation ("Beste daan,"). Each also with an "s" after it
+  ("Verbeeks"). A given name that is a month word with a day right before it or a year
+  right after it ("1 Jan 2027") is a date. Otherwise a date or an amount around a name
+  never hides it;
 - addresses: every known address part with a digit, compared the same way, and every
   four digits and two letters ("1234 AB", "1234ab", "1234  Ab") except a year before a
   word in capitals ("IN 2026 EN") and, not in capitals, a unit or short word of a stoplist
-  ("1000 mg", "2024 je") unless "postcode" stands before it;
+  ("1000 mg", "2024 je") unless "postcode" stands before it; and every word ending in a
+  street word ("straat", "laan", "weg", "plein", "gracht", ...) with a house number after
+  it, in any case ("Lijsterbeslaan 17", "merelstraat 4-bis"; a bare year is no number);
 - contact: every `@` between two word characters, also with a space on either side of
-  it before a dotted domain ("jan @ gmail.com");
+  it before a dotted domain ("jan @ gmail.com"), and an `@` written as "&#64;" or "[at]"
+  before a dotted domain;
 - numbers: every known IBAN and customer number (spaces, dots, line breaks ignored),
   every IBAN shape (two letters, two digits, then letters and digits in groups, also over
-  two lines), licence plates, and every run of nine or more digits in groups ("1234 5678
-  9", "06-12345678", "06\t12345678") that is no plausible date or amount; a run may
-  cross one line break only when it is ten digits starting with 0 ("06-\n12345678"); a
-  run that looks like a phone number counts under contact when numbers are not masked;
+  two lines), licence plates in any case ("34-klt-8"), and every run of nine or more
+  digits in groups ("1234 5678 9", "06-12345678", "06\t12345678") that is no plausible
+  date or amount; a run may cross one line break only when it is ten digits starting
+  with 0 ("06-\n12345678"); a run that looks like a phone number counts under contact
+  when numbers are not masked;
 - the BSN, whatever the policy.
 
 Each rule runs only for a category the policy masks. Linear: one pass per rule.
@@ -59,7 +65,24 @@ _DIGITS = re.compile(r"[0-9]{1,40}")
 _DIGIT_GAPS = frozenset(" \t.-/()\u00a0\u2009\u202f\u2013")
 _LONG_RUN = 9
 # Six letters and digits in three hyphenated groups, both kinds present: a licence plate.
-_PLATE = re.compile(r"(?<![\w-])[A-Z0-9]{1,3}-[A-Z0-9]{1,3}-[A-Z0-9]{1,3}(?![\w-])")
+_PLATE = re.compile(r"(?<![\w-])[A-Za-z0-9]{1,3}-[A-Za-z0-9]{1,3}-[A-Za-z0-9]{1,3}(?![\w-])")
+# An `@` written otherwise ("sanne&#64;example.nl", "sanne [at] example.nl").
+_AT_OTHERWISE = re.compile(
+    r"[\w.%+\-]{1,64}[ \u00a0]{0,2}(?:&#0{0,3}64;|&#x0{0,3}40;|&commat;|\[at\]|\(at\)|\{at\})"
+    r"[ \u00a0]{0,2}[\w\-]{1,63}(?:\.[\w\-]{1,63}){1,8}",
+    re.IGNORECASE,
+)
+# A street and house number anywhere, in any case: a word ending in a street word, and a
+# number ("Lijsterbeslaan 17", "merelstraat 4-bis"). A bare year is no house number.
+_STREET_WORDS = (
+    "straat|straatweg|laan|weg|plein|gracht|kade|singel|dijk|hof|pad|steeg|dreef|park"
+    "|plantsoen|erf|baan|markt|wal|haven|veld|boulevard|kanaal|oord|hoeve|gaarde|akker"
+)
+_STREET = re.compile(
+    r"(?<![\w'\-])[\w'\-]{3,40}?(?:" + _STREET_WORDS + r")[ \u00a0]{1,2}"
+    r"(?P<number>[1-9]\d{0,4})(?P<addition>[A-Za-z]|-|/)?(?![0-9%]|[.,:]\d)",
+    re.IGNORECASE,
+)
 _ADDRESS_PARTS = re.compile(r"[,;\n]")
 # An IBAN: contiguous (any case), or in groups of four with one gap or one line break.
 _IBAN_WHOLE = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{2}[0-9]{2}[0-9A-Za-z]{11,30}(?![0-9A-Za-z])")
@@ -70,7 +93,7 @@ _IBAN_GROUPS = re.compile(
 _POSTCODE = re.compile(r"(?<![0-9A-Za-z])([1-9][0-9]{3})[ \u00a0]{0,2}([A-Za-z]{2})(?![0-9A-Za-z])")
 # Two letters after four digits that, not in capitals, are a unit or a word.
 _NOT_POSTCODE = frozenset({
-    "km", "kg", "cm", "mm", "ml", "cl", "dl", "mg", "ha", "kw", "mb", "gb", "kb", "pk",
+    "km", "kg", "cm", "mm", "ml", "cl", "dl", "mg", "ha", "kw", "mb", "gb", "pk",
     "en", "in", "op", "of", "te", "om", "nu", "al", "er", "is", "de", "na", "uw", "ca",
     "st", "eu", "af", "an", "at", "by", "he", "it", "no", "on", "or", "to", "we", "ja",
     "ik", "zo", "je", "ze", "me", "ma", "di", "wo", "do", "vr", "za", "bv", "vs", "pp",
@@ -193,10 +216,12 @@ def _flat_needle(value: str) -> str:
     return "".join(char for char in normalise(value) if char.isalnum())
 
 
-def _flat_hits(flat: _Flat, value: str, *, capital: bool = False) -> Iterator[tuple[int, int]]:
+def _flat_hits(
+    flat: _Flat, value: str, *, capital: bool = False, plural: bool = False
+) -> Iterator[tuple[int, int]]:
     """Where `value` stands in the letter however it is spaced, split or accented, as a
     whole: no letter or digit right before or after it. With `capital` its first letter
-    must be a capital in the letter."""
+    must be a capital in the letter; with `plural` an "s" may follow ("Verbeeks")."""
     needle = _flat_needle(value)
     if len(needle) < _MIN_LENGTH:
         return
@@ -205,6 +230,8 @@ def _flat_hits(flat: _Flat, value: str, *, capital: bool = False) -> Iterator[tu
     while position != -1:
         start = flat.origin[position]
         end = flat.origin[position + len(needle) - 1] + 1
+        if plural and original[end : end + 1] in ("s", "S"):
+            end += 1
         whole = (start == 0 or not original[start - 1].isalnum()) and (
             end == len(original) or not original[end].isalnum()
         )
@@ -382,6 +409,13 @@ def _looks_like_phone(digits: str) -> bool:
     )
 
 
+def _streets(text: str) -> Iterator[tuple[int, int]]:
+    for match in _STREET.finditer(text):
+        if match["addition"] is None and 1900 <= int(match["number"]) <= 2099:
+            continue
+        yield match.span()
+
+
 def _plates(text: str) -> Iterator[tuple[int, int]]:
     for match in _PLATE.finditer(text):
         value = match.group().replace("-", "")
@@ -419,9 +453,11 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     if policy.masks(Category.NAMES):
         givens = _given_names(known)
         for form, need in _name_forms(known, policy).items():
-            for start, end in _flat_hits(flat, form):
+            for start, end in _flat_hits(flat, form, plural=True):
                 if need == _GIVEN:
-                    named = text[start].isupper() and not _a_date(text, start, end)
+                    named = (
+                        text[start].isupper() or _named_before(text, start, frozenset())
+                    ) and not _a_date(text, start, end)
                 elif need == _CAPITAL:
                     named = text[start].isupper() or _named_before(text, start, givens)
                 else:
@@ -437,8 +473,10 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
         ]
         found[Category.ADDRESSES] += _known_hits(flat, parts)
         found[Category.ADDRESSES] += _postcodes(text)
+        found[Category.ADDRESSES] += _streets(text)
     emails = [match.span() for match in _AT.finditer(text)]
     emails += [match.span() for match in _AT_SPACED.finditer(text)]
+    emails += [match.span() for match in _AT_OTHERWISE.finditer(text)]
     if policy.masks(Category.CONTACT):
         found[Category.CONTACT] += emails
     ibans = list(_ibans(text))
