@@ -52,12 +52,17 @@ class Letter:
 
 
 def known_entities(
-    text: str, persons: Sequence[PersonNames], sender_names: Sequence[str] = ()
+    text: str,
+    persons: Sequence[PersonNames],
+    sender_names: Sequence[str] = (),
+    *,
+    uncounted_senders: Sequence[str] = (),
 ) -> KnownEntities:
     """What the workspace knows that a letter may print: its persons with every way their
     name is written, and the senders of letters confirmed before (masked under `strict`
     only). A person the letter names in its address block or after a salutation (a name
     match of `PRESELECT_FROM` or more) is the recipient: `strict` calls them `[ONTVANGER]`.
+    `uncounted_senders` are masked under `strict` but never counted (private letters).
     Brievie stores no address, IBAN or customer number of a person, so the dictionary holds
     names only; the patterns find the rest."""
     recipients = {
@@ -77,6 +82,7 @@ def known_entities(
             if person.names
         ),
         sender_names=tuple(sender_names),
+        uncounted_senders=tuple(uncounted_senders),
     )
 
 

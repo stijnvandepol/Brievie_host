@@ -670,7 +670,7 @@ def test_the_senders_to_mask_are_not_read_outside_a_workspace_context(ws_a: Work
     with pytest.raises(RuntimeError):
         steps.senders_to_mask(today=timezone.localdate())
     with workspace_context(ws_a.id, actor=SYSTEM):
-        assert steps.senders_to_mask(today=timezone.localdate()) == [SENDER]
+        assert steps.senders_to_mask(today=timezone.localdate()) == ([SENDER], [])
 
 
 def test_a_masker_that_fails_sends_nothing_and_logs_no_text(

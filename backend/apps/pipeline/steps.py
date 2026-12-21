@@ -9,14 +9,16 @@ import time
 from collections.abc import Callable, Mapping, Sequence
 from dataclasses import dataclass, field
 from datetime import date, datetime, timedelta
+from typing import NamedTuple
 from uuid import UUID
 
 from django.db import transaction
-from django.db.models import Max
+from django.db.models import Max, QuerySet
 from django.utils import timezone
 
 from apps.common.errors import ApiError
 from apps.common.privacy import mask_bsns
+from apps.common.text import normalise
 from apps.documents import duplicates, new_persons, review, suggestions, visibility
 from apps.documents.models import LIVE, Document, DocumentSuggestion, Extraction
 from apps.documents.schemas import ConfirmIn
@@ -129,7 +131,15 @@ def run_pipeline(
         if kept is not None:
             _record_kept(workspace_id, document_id, provider, sending, kept)
         elif request is not None:
-            letter = Letter(request, known_entities(text, masked_persons, masked_senders))
+            letter = Letter(
+                request,
+                known_entities(
+                    text,
+                    masked_persons,
+                    masked_senders.shared,
+                    uncounted_senders=masked_senders.private_only,
+                ),
+            )
             answer = _ask(workspace_id, document_id, provider, letter)
     # Who read the letter: the AI service, or nobody (plain reading), as with AI off.
     reader = provider if answer is not None else None
@@ -545,33 +555,49 @@ def known_senders(workspace_id: UUID, user_id: UUID, *, today: date) -> list[str
     return [str(row["sender"]) for row in rows]
 
 
-def senders_to_mask(*, today: date) -> list[str]:
+class SendersToMask(NamedTuple):
+    """The senders `strict` masks: `shared` of letters every member may know of, and
+    `private_only` known only from private letters (masked, never counted)."""
+
+    shared: list[str]
+    private_only: list[str]
+
+
+def senders_to_mask(*, today: date) -> SendersToMask:
     """The senders `strict` masks in a letter: those of every confirmed letter of the
     workspace, private ones too, confirmed in the last `KNOWN_SENDERS_YEARS` years, the most
-    recent first (at most `KNOWN_SENDERS_MAX`).
+    recent first (at most `KNOWN_SENDERS_MAX` of each kind).
 
     Read as the system, not as the scanner: a letter from the scan folder has no scanner,
     and a scanner may not see every letter, so the scanner's senders would leave a known
     sender unmasked. A sender known only from private letters (a debt counsellor, a mental
-    health service) is the most sensitive kind, so it is masked in every other letter too.
-    Nothing of this list reaches a member: it only masks more in what goes to the AI
-    service, as a tag that names nothing (the preview reads as the member, and so never
-    shows more than the member may read). Needs the workspace's RLS context, as the
-    system; outside one RLS shows no letter and every sender would leave, so it fails
-    before anything is sent."""
+    health service) is the most sensitive kind, so it is masked in every other letter too,
+    but apart (`private_only`): its masks are not counted, so neither the send log (which
+    admins read, who may not see the private letter) nor anything else tells that such a
+    letter exists. The member's preview reads the member's own senders and so does not
+    change either. Needs the workspace's RLS context, as the system; outside one RLS shows
+    no letter and every sender would leave, so it fails before anything is sent."""
     if current_workspace_id() is None:
         raise RuntimeError("Reading the senders to mask needs a workspace context.")
     since = timezone.make_aware(
         datetime.combine(today - timedelta(days=365 * KNOWN_SENDERS_YEARS), datetime.min.time())
     )
-    rows = (
-        Document.objects.filter(LIVE, kind=Document.Kind.LETTER, confirmed_at__gte=since)
-        .exclude(sender="")
-        .values("sender")
-        .annotate(last=Max("confirmed_at"))
-        .order_by("-last", "sender")[:KNOWN_SENDERS_MAX]
-    )
-    return [str(row["sender"]) for row in rows]
+    confirmed = Document.objects.filter(
+        LIVE, kind=Document.Kind.LETTER, confirmed_at__gte=since
+    ).exclude(sender="")
+
+    def senders(letters: QuerySet[Document]) -> list[str]:
+        rows = (
+            letters.values("sender")
+            .annotate(last=Max("confirmed_at"))
+            .order_by("-last", "sender")[:KNOWN_SENDERS_MAX]
+        )
+        return [str(row["sender"]) for row in rows]
+
+    shared = senders(confirmed.filter(visibility=Document.Visibility.WORKSPACE))
+    private = senders(confirmed.filter(visibility=Document.Visibility.RESTRICTED))
+    known = {normalise(sender) for sender in shared}
+    return SendersToMask(shared, [sender for sender in private if normalise(sender) not in known])
 
 
 def read_plainly(
