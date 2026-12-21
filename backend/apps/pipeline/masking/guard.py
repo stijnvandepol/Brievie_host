@@ -12,7 +12,8 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   accents and dropping every space, line break and punctuation mark, so "Jan de Vr-\\nies"
   and "DEVRIES" are caught. A surname word counts in any case ("bakker", "de vries"); a
   given name (the first word) only with a capital, so "jan" the month abbreviation in
-  lower case passes, and a month word beside a day or a year ("1 Jan 2027") is a date.
+  lower case passes, and a given name that is a month word with a day right before it or
+  a year right after it ("1 Jan 2027") is a date.
   Otherwise a date or an amount around a name never hides it;
 - addresses: every known address part with a digit, compared the same way, and every
   four digits and two letters ("1234 AB", "1234ab", "1234  ab"), except a two-letter word
@@ -225,13 +226,13 @@ def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, bool]:
 
 
 _MONTH_NAME = re.compile(rf"(?:{_MONTHS})", re.IGNORECASE)
-_DAY_BEFORE = re.compile(r"\d[ \u00a0.]{1,2}$")
-_YEAR_AFTER = re.compile(r"\.?[ \u00a0]{1,2}\d")
+_DAY_BEFORE = re.compile(r"(?<!\d)(?:[1-9]|0[1-9]|[12]\d|3[01])[ \u00a0]{1,2}$")
+_YEAR_AFTER = re.compile(r"[ \u00a0]{1,2}(?:19|20)\d\d(?!\d)")
 
 
 def _a_date(text: str, start: int, end: int) -> bool:
-    """A month word with a day before it or a year after it ("1 Jan 2027", "Mei 2026"):
-    a date, even when a known person is called so."""
+    """A month word in a strict date shape: a day (1 to 31) right before it or a year
+    (1900 to 2099) right after it ("1 Jan 2027", "Mei 2026"). In doubt it is a name."""
     if _MONTH_NAME.fullmatch(text, start, end) is None:
         return False
     return (
@@ -345,7 +346,7 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
             found[Category.NAMES] += [
                 (start, end)
                 for start, end in _flat_hits(flat, form, capital=capital)
-                if " " in form or not _a_date(text, start, end)
+                if not capital or not _a_date(text, start, end)
             ]
     if policy.masks(Category.ADDRESSES):
         parts = [

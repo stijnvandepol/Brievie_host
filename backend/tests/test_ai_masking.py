@@ -78,6 +78,26 @@ def test_a_derived_form_gives_way_to_a_date() -> None:
     assert masked("Uiterlijk Jan 2027.", known) == "Uiterlijk Jan 2027."
 
 
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Bel Jan 0612345678", "Bel [PERSOON_1] [TEL_1]"),  # no year: a name and a phone
+        ("Mei 3 komt langs.", "[PERSOON_2] 3 komt langs."),
+        ("Op 1 Jan 2027 en 3 Mei.", "Op 1 Jan 2027 en 3 Mei."),
+        ("Jan de Vries, 1 Jan 2027", "[PERSOON_1], 1 Jan 2027"),
+    ],
+)
+def test_only_a_real_date_shape_hides_a_given_name(text: str, expected: str) -> None:
+    mei = KnownPerson(PETRA_ID, "Mei Jansen")
+    known = KnownEntities(persons=(JAN, mei))
+    result = mask_text(text, known, MASKED)
+
+    assert result.text.replace("[PERSOON_2]", "[PERSOON_1]") == expected.replace(
+        "[PERSOON_2]", "[PERSOON_1]"
+    )
+    assert guard_scan(result.text, known, MASKED).total == 0
+
+
 def test_every_word_the_guard_would_stop_is_masked() -> None:
     # Over-masking a trade word is harmless; a letter the guard blocks gets no AI at all.
     known = KnownEntities(persons=(JAN, KEES))

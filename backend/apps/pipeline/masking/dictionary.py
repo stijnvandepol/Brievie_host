@@ -186,16 +186,19 @@ _MONTH_WORDS = frozenset({
     "oktober", "november", "december", "jan", "feb", "mrt", "apr", "jun", "jul", "aug", "sep",
     "sept", "okt", "nov", "dec",
 })  # fmt: skip
-_DIGIT_BEFORE = re.compile(r"[0-9][ \u00a0.]{1,2}$")
-_DIGIT_AFTER = re.compile(r"\.?[ \u00a0]{1,2}[0-9]")
+# A day (1 to 31, a whole number) right before the month word, or a year right after it.
+_DAY_BEFORE = re.compile(r"(?<![0-9])(?:[1-9]|0[1-9]|[12][0-9]|3[01])[ \u00a0]{1,2}$")
+_YEAR_AFTER = re.compile(r"[ \u00a0]{1,2}(?:19|20)[0-9]{2}(?![0-9])")
 
 
 def is_month_beside_digits(text: str, start: int, end: int) -> bool:
-    """Whether `text[start:end]` is a month word with a day before it or a year after it."""
+    """Whether `text[start:end]` is a month word in a date shape: a day (1 to 31) right
+    before it or a year (1900 to 2099) right after it. "Jan 0612345678" and "Mei 3" are
+    no date."""
     if text[start:end].casefold() not in _MONTH_WORDS:
         return False
-    before = _DIGIT_BEFORE.search(text, max(0, start - 3), start) is not None
-    return before or _DIGIT_AFTER.match(text, end) is not None
+    before = _DAY_BEFORE.search(text, max(0, start - 5), start) is not None
+    return before or _YEAR_AFTER.match(text, end) is not None
 
 
 def _accepted_span(
@@ -206,8 +209,10 @@ def _accepted_span(
     start, end = span
     if form.shape is Shape.FULL:
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
-    if " " not in form.phrase and is_month_beside_digits(text, start, end):
-        return None  # "1 Jan 2027", "Mei 2026": a date, also when someone is called so
+    if form.shape is Shape.GIVEN and is_month_beside_digits(text, start, end):
+        # "1 Jan 2027", "Mei 2026": a date. Only the bare given name gives way; a full
+        # name or a form the workspace typed never does.
+        return None
     if form.shape is Shape.SINGLE:
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
     if form.shape is Shape.WORD:
