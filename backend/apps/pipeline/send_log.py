@@ -9,7 +9,7 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import connection, transaction
-from django.db.models import Q
+from django.db.models import DateTimeField, Func, Q
 
 from apps.common.privacy import MASK as BSN_MASK
 from apps.pipeline.models import AIRequestLog
@@ -62,19 +62,29 @@ def _masked_counts(text: str) -> dict[str, int]:
     return {"bsn": text.count(BSN_MASK)}
 
 
+class _Millis(Func):
+    """A moment cut to whole milliseconds: what the API answers as `created_at` (Django's
+    JSON encoder drops the last three digits), so a page cursor compares as it was shown."""
+
+    template = "date_trunc('milliseconds', %(expressions)s)"
+    output_field = DateTimeField()
+
+
 def entries(
     workspace_id: UUID, *, before: datetime | None, before_id: UUID | None = None, limit: int
 ) -> list[AIRequestLog]:
     """The workspace's newest rows, at most `limit`, after the row (`before`, `before_id`)
     in the order newest first (the last row's `created_at` and `id` ask for the next page;
-    rows of the same moment are ordered by id, so none is skipped). `before` alone: rows
-    strictly older. Needs its RLS context."""
-    rows = AIRequestLog.objects.filter(workspace_id=workspace_id)
+    rows of the same millisecond are ordered by id, so none is skipped). `before` alone:
+    rows strictly older. Needs its RLS context."""
+    rows = AIRequestLog.objects.filter(workspace_id=workspace_id).annotate(
+        shown_at=_Millis("created_at")
+    )
     if before is not None and before_id is not None:
-        rows = rows.filter(Q(created_at__lt=before) | Q(created_at=before, id__lt=before_id))
+        rows = rows.filter(Q(shown_at__lt=before) | Q(shown_at=before, id__lt=before_id))
     elif before is not None:
-        rows = rows.filter(created_at__lt=before)
-    return list(rows.order_by("-created_at", "-id")[:limit])
+        rows = rows.filter(shown_at__lt=before)
+    return list(rows.order_by("-shown_at", "-id")[:limit])
 
 
 def purge_expired() -> int:

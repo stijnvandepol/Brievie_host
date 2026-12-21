@@ -6880,4 +6880,5 @@ the independent review of PR #182 (switch-off rights, the second attempt, the no
   job `purge_ai_request_log` (queue `pipeline`, 03:27) calls it per workspace.
 - **`listAiRequestLog`**: admins, web session only, newest first, `limit` 1 to 200 (default
   50); the next page by keyset `before` + `before_id` (the last row's `created_at` and `id`), so
-  rows of the same moment are never skipped.
+  rows of the same moment are never skipped. The keyset compares whole milliseconds, as the API
+  shows `created_at` (Django's JSON encoder drops the last three digits).
