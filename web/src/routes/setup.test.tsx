@@ -118,10 +118,11 @@ describe("setup", () => {
     renderApp("/setup");
     await u.click(await screen.findByRole("radio", { name: /thuis/i }));
     await fillIn(u);
-    const password = screen.getByLabelText(/^wachtwoord/i);
-    expect(password).toHaveAttribute("minlength", "12");
-    await u.clear(password);
-    await u.type(password, "kort123");
+    const field = screen.getByLabelText(/^wachtwoord/i);
+    expect(field).toHaveAttribute("minlength", "12");
+    await u.clear(field);
+    // Seven characters: one too few by far.
+    await u.type(field, "k".repeat(7));
     await u.click(screen.getByRole("button", { name: /^start/i }));
     expect(
       await screen.findByText("Dit wachtwoord is te kort. Gebruik minstens 12 tekens."),
