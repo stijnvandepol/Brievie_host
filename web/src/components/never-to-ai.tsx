@@ -3,6 +3,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiFailure, api } from "../api/client";
 import { aiStatusQuery, labelsQuery } from "../api/queries";
 import type { components } from "../api/schema";
+import { AiLetterPreview } from "./ai-letter-preview";
 import { ErrorAlert } from "./page";
 import { Badge, CheckRow } from "./ui";
 
@@ -51,7 +52,8 @@ export function AiExclusionBadge({
 /**
  * "Niet naar AI" of a letter, saved at once. Anyone who may change the letter switches it
  * on; off only who switched it on or an admin (`can_switch_off_never_to_ai`), so for anyone
- * else the box is locked and says why. The server decides either way.
+ * else the box is locked and says why. The server decides either way. Below it, while AI is
+ * on, "Wat ziet de AI?" shows what would go to the AI for this letter now.
  */
 export function NeverToAiSwitch({
   workspaceId,
@@ -101,6 +103,7 @@ export function NeverToAiSwitch({
         {t`Niet naar AI`}
       </CheckRow>
       <ErrorAlert error={save.error} />
+      <AiLetterPreview workspaceId={workspaceId} documentId={document.id} />
     </section>
   );
 }

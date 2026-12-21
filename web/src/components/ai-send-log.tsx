@@ -52,7 +52,7 @@ export function presetLabel(preset: string): string {
 }
 
 /** A category of masked values; a later one shows as it comes. */
-function categoryLabel(category: string): string {
+export function categoryLabel(category: string): string {
   switch (category) {
     case "bsn":
       return t`BSN`;

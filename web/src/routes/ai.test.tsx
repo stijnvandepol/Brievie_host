@@ -102,8 +102,11 @@ describe("AI settings", () => {
     await user.click(screen.getByRole("button", { name: "Opslaan" }));
 
     const dialog = await screen.findByRole("alertdialog", { name: "AI aanzetten?" });
-    // The server's own text, line by line.
-    expect(within(dialog).getByText(/Lees dit eerst/).textContent).toBe(NOTICE);
+    // The server's own text, as a paragraph and a list.
+    expect(
+      within(dialog).getByText("Je zet AI aan voor werkruimte Thuis. Lees dit eerst."),
+    ).toBeVisible();
+    expect(within(dialog).getByRole("listitem")).toHaveTextContent("De tekst van elke brief.");
     expect(state.puts).toEqual([]);
     const agree = within(dialog).getByRole("button", { name: "AI aanzetten" });
     expect(agree).toBeDisabled();

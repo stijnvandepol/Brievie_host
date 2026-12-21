@@ -51,6 +51,15 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 - **Wat ziet de AI?** Bij een brief zie je precies wat de AI-dienst zou krijgen
   (`previewAiRequest`), en een beheerder kan elke instelling proberen op een verzonnen
   voorbeeldbrief (`previewAiPrivacySample`). Niets daarvan wordt bewaard.
+- **Privacy op de pagina AI.** Een beheerder kiest Gemaskeerd (aanbevolen), Streng of Volledig
+  op kaarten met één zin per keuze, en zet adressen, contactgegevens en nummers aan of uit;
+  namen en het BSN staan altijd aan. Naast de keuze staat "Wat ziet de AI?": de voorbeeldbrief
+  zoals hij weg zou gaan, met elke code gekleurd per soort, de lijsten van personen en labels,
+  de tellingen en wat de laatste controle zegt. Volledig vraagt eerst de hele melding en een
+  vinkje; is je akkoord ouder dan de melding, dan zie je dat en geef je opnieuw akkoord. Een lid
+  leest welke instelling geldt en wat elke instelling meestuurt. Bij een brief opent "Wat ziet
+  de AI?" hetzelfde overzicht, of zegt waarom er niets weggaat (privé, niet naar AI, label).
+  De melding bij AI aanzetten staat nu met kopjes en opsommingen.
 
 ### Gewijzigd
 
