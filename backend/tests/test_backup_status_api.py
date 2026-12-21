@@ -41,6 +41,7 @@ def test_the_status_of_a_server_without_a_destination() -> None:
         "last_check_at": None,
         "running": False,
         "late": False,
+        "destination_ready": True,
     }
 
 

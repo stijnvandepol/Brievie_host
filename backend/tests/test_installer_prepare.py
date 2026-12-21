@@ -719,9 +719,9 @@ def test_a_back_up_folder_brievie_did_not_prepare_says_which_and_what_to_do(
     for part in (
         "/backup",
         "brievie-backup.json",
-        "manage backup_init",
+        "niet aangesloten",
+        "docker compose run --rm brievie manage backup_init --new-disk",
         "--allow-same-disk",
-        "BRIEVIE_BACKUP_AUTO_INIT",
     ):
         assert part in sentence, part
     assert "migrate" not in fakes.calls

@@ -73,6 +73,12 @@ function Check({ status }: { status: ScanFolder }) {
     case "ok":
       return <MessageBar intent="success">{t`De scanmap werkt.`}</MessageBar>;
     case "not_writable":
+      return (
+        <MessageBar intent="error">
+          <p>{t`Brievie kan niet schrijven in de scanmap. Geef de groep 'users' lees- en schrijfrechten op deze map.`}</p>
+          <p className="muted">{t`De map is van gebruiker ${uid} en groep ${gid}.`}</p>
+        </MessageBar>
+      );
     case "not_readable":
       return (
         <MessageBar intent="error">

@@ -307,6 +307,15 @@ def set_flag(name: str, on: bool, flags: Path = FLAGS, *, text: bytes = b"") -> 
         os.close(directory)
 
 
+def flag_set_at(flag: Path) -> float | None:
+    """When the published flag was made (its mtime), or None when it is not there."""
+    try:
+        info = os.lstat(flag)
+    except OSError:
+        return None
+    return info.st_mtime if stat.S_ISREG(info.st_mode) else None
+
+
 def flag_is_set(flag: Path = FLAG) -> bool:
     """What the api reads: the published flag is there as a regular file."""
     try:

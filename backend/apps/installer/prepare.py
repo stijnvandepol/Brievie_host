@@ -106,16 +106,17 @@ def _backup_failed(result: BackupResult) -> str:
     from apps.backup.errors import REASONS  # Django's lazy text only
 
     if result.reason == "destination_not_ready":
+        # Brievie is not running after a stopped update: `exec` cannot reach it, so this one
+        # says the one-off form.
         return _(
-            "De back-up vóór het bijwerken is mislukt: in de back-upmap /backup staat niet het "
-            "kenmerk van Brievie (brievie-backup.json). De map is leeg, nog niet klaargezet, "
-            "of het is een andere map dan eerst. Brievie schrijft niets in een map die het "
-            "niet zelf heeft klaargezet. Er is niets veranderd. Is het de goede map? Stop "
-            "Brievie en typ docker compose run --rm brievie manage backup_init (met "
-            "--allow-same-disk als de map op dezelfde schijf staat als de gegevens). "
-            'BRIEVIE_BACKUP_AUTO_INIT: "true" zet alleen de eerste back-upmap vanzelf klaar, '
-            "als die leeg is en op een andere schijf staat. Is het de verkeerde map? Koppel "
-            "de goede map aan /backup en start opnieuw (docs/SELFHOST.md, sectie 24)."
+            "De back-up vóór het bijwerken is mislukt: de back-upmap /backup is niet klaar (het "
+            "kenmerk brievie-backup.json ontbreekt). Er is niets veranderd. Misschien is de "
+            "back-upschijf niet aangesloten: sluit die aan en start Brievie opnieuw, dan gaat "
+            "het bijwerken verder. Is het de verkeerde map? Koppel de goede map aan /backup. "
+            "Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: stop Brievie en "
+            "typ docker compose run --rm brievie manage backup_init --new-disk (met "
+            "--allow-same-disk als de map op dezelfde schijf staat als de gegevens; "
+            "docs/SELFHOST.md, sectie 24)."
         )
     if result.reason in REASONS:
         return _("De back-up vóór het bijwerken is mislukt: %(reason)s Er is niets veranderd.") % {

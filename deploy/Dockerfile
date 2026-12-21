@@ -103,7 +103,6 @@ RUN useradd --system --create-home --uid 10001 brievie \
     && chown brievie:brievie /data/documents /data/backup-config /data/authority /backup
 USER brievie
 
-EXPOSE 8000
 # Serves as the app role. Migrations run in the separate one-shot "migrate" service.
 # Threaded workers: a slow upload (Caddy streams the body) holds one thread, not a whole
 # worker, and is not killed by the worker timeout.

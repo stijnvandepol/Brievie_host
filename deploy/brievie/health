@@ -200,8 +200,8 @@ LOG_HINT = "the reason and what to do are in the log: docker compose logs brievi
 STEP_HINTS = {
     "refused:setting": "a setting in the compose file has a value that cannot work",
     "failed:backup": (
-        "the back-up before the update failed, nothing was changed (often a /backup folder "
-        "that Brievie did not prepare)"
+        "the back-up before the update failed, nothing was changed (a back-up disk at /backup "
+        "that is not connected, a folder Brievie did not prepare, or the back-up program failed)"
     ),
 }
 

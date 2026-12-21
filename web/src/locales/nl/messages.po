@@ -1551,8 +1551,8 @@ msgid "Brieven lezen is op deze server niet beschikbaar."
 msgstr "Brieven lezen is op deze server niet beschikbaar."
 
 #: src/routes/server-external-access.tsx
-msgid "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen. Gebruik op zo'n server het compose-bestand met de aparte parsercontainer. Lees in de handleiding hoe dat gaat."
-msgstr "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen. Gebruik op zo'n server het compose-bestand met de aparte parsercontainer. Lees in de handleiding hoe dat gaat."
+msgid "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Een PDF neemt Brievie hier niet aan; scans uit de app worden bewaard, maar niet gelezen. Gebruik op zo'n server het compose-bestand met de aparte parsercontainer. Lees in de handleiding hoe dat gaat."
+msgstr "Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Een PDF neemt Brievie hier niet aan; scans uit de app worden bewaard, maar niet gelezen. Gebruik op zo'n server het compose-bestand met de aparte parsercontainer. Lees in de handleiding hoe dat gaat."
 
 #. placeholder {0}: person.document_count
 #: src/routes/people-detail.tsx
@@ -1615,9 +1615,13 @@ msgstr "Brievie instellen"
 msgid "Brievie kan de scanmap niet lezen. Geef de groep 'users' lees- en schrijfrechten op deze map."
 msgstr "Brievie kan de scanmap niet lezen. Geef de groep 'users' lees- en schrijfrechten op deze map."
 
+#: src/routes/scan-folder.tsx
+msgid "Brievie kan niet schrijven in de scanmap. Geef de groep 'users' lees- en schrijfrechten op deze map."
+msgstr "Brievie kan niet schrijven in de scanmap. Geef de groep 'users' lees- en schrijfrechten op deze map."
+
 #: src/routes/server-external-access.tsx
-msgid "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
-msgstr "Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
+msgid "Brievie kan nu geen post lezen. Een PDF neemt Brievie hier niet aan; scans uit de app worden bewaard, maar niet gelezen. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
+msgstr "Brievie kan nu geen post lezen. Een PDF neemt Brievie hier niet aan; scans uit de app worden bewaard, maar niet gelezen. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets."
 
 #: src/routes/server-external-access.tsx
 msgid "Brievie kon bij het starten de eigen netwerkadressen niet lezen. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet en de webinterface werkt alleen als die van buiten aan staat. Dit blijft zo tot Docker Brievie die adressen laat lezen. Lees in de handleiding wat je kunt doen."
@@ -1875,6 +1879,10 @@ msgstr "de afzender"
 #: src/components/rule-sentence.ts
 msgid "De afzender"
 msgstr "De afzender"
+
+#: src/routes/backup.tsx
+msgid "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
+msgstr "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
 
 #: src/routes/server-external-access.tsx
 msgid "De back-upmap is niet meer gekoppeld; back-ups gaan nu naar de schijf van Brievie zelf. Zet de regel voor /backup terug in het compose-bestand als dat niet de bedoeling is."

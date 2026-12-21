@@ -62,7 +62,7 @@ def test_an_empty_folder_after_an_earlier_one_is_refused(
     calls_before = len(fake_restic.calls)
     with translation.override("en"):
         note = runtime._auto_init()
-    assert "was prepared here before" in note
+    assert "was mounted here before" in note
     assert "backup_init" in note
     assert len(fake_restic.calls) == calls_before
     assert list(mount.iterdir()) == []
@@ -78,7 +78,7 @@ def test_a_succeeded_back_up_of_an_older_version_counts_as_prepared(
         destination_kind="folder",
     )
     assert services.ever_prepared()
-    assert "was prepared here before" in _english(runtime._auto_init)
+    assert "was mounted here before" in _english(runtime._auto_init)
     assert fake_restic.calls == []
     assert list(mount.iterdir()) == []
 

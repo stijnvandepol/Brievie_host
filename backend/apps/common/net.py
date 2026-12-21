@@ -17,7 +17,7 @@ _not_caddy_logged_at = -60.0
 # looked up again at once when a peer is not among them, so a lookup made before Caddy
 # existed, or a recreated Caddy with a new address, is never believed stale. An empty
 # answer is never kept. Only containers of the stack reach the api, so the extra lookups
-# are few (the api's own healthcheck, every 5 seconds).
+# are few (the api's own healthcheck, every 15 seconds).
 _CADDY_TTL = 30.0
 _caddy: tuple[float, frozenset[str]] = (-_CADDY_TTL, frozenset())
 

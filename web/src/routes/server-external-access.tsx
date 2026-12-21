@@ -67,7 +67,7 @@ function checkText(code: string, value: string): string {
     case "docker_gateway_only":
       return t`Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of een apparaat thuis is of van buiten. Daarom telt elk apparaat als van buiten: thuis koppelen lukt niet. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd.`;
     case "parser_unavailable":
-      return t`Brievie kan nu geen post lezen. Nieuwe post wordt wel bewaard. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets.`;
+      return t`Brievie kan nu geen post lezen. Een PDF neemt Brievie hier niet aan; scans uit de app worden bewaard, maar niet gelezen. Deze server kan het lezen niet afschermen van het netwerk, en daarom leest Brievie niets.`;
     case "parser_unfiltered":
       return t`Brievie leest post zonder afscherming van het netwerk, omdat deze server dat niet kan. Het lezen gebeurt nog wel apart, zonder toegang tot je sleutels.`;
     case "own_addresses_unknown":
@@ -85,7 +85,7 @@ function checkText(code: string, value: string): string {
     case "secrets_postgres_may_exist":
       return t`Het oude volume secrets-postgres uit versie 0.6 kan nog bestaan. Brievie gebruikt het niet meer; het bevat alleen een oud wachtwoord dat nergens meer opent. Je kunt het verwijderen.`;
     case "reading_unavailable":
-      return t`Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Nieuwe post wordt wel bewaard, maar niet gelezen. Gebruik op zo'n server het compose-bestand met de aparte parsercontainer. Lees in de handleiding hoe dat gaat.`;
+      return t`Brieven lezen is op deze server niet beschikbaar. Deze server laat de afscherming van het lezen niet toe (de kernel mist het filter, zoals op een Synology). Een PDF neemt Brievie hier niet aan; scans uit de app worden bewaard, maar niet gelezen. Gebruik op zo'n server het compose-bestand met de aparte parsercontainer. Lees in de handleiding hoe dat gaat.`;
     case "reading_external":
       return t`Brieven worden gelezen in de aparte parsercontainer, die geen netwerk heeft. Deze server kan het lezen in Brievie zelf niet afschermen (zoals op een Synology).`;
     default:

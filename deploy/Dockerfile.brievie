@@ -203,8 +203,14 @@ RUN set -eu \
 # so "unhealthy" comes seconds after a refusal, not ten minutes. It also waits out a hitch of
 # 30 s, so three failed answers are about as long as the twenty of before. The timeout is above
 # the longest wait (health: GOING_LIMIT_SECONDS).
-HEALTHCHECK --interval=5s --timeout=10m --retries=3 \
+# 0.9.9 (Synology test of 0.9.8, B7): every 15 s instead of 5 s, twice: a probe starts a
+# Python process, which on a small NAS costs CPU all day. A refusal is still "unhealthy"
+# within about 30 s, a hitch is still waited out (30 s inside each answer).
+HEALTHCHECK --interval=15s --timeout=10m --retries=2 \
     CMD ["/app/deploy/brievie/health", "--wait"]
+
+# Caddy's HTTPS port inside the container (the compose file publishes it).
+EXPOSE 8443
 
 ENTRYPOINT ["/app/deploy/brievie/entry"]
 CMD []

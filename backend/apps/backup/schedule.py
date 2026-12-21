@@ -6,7 +6,8 @@ interface. Nothing here returns a path, a key, a credential or a repository addr
 """
 
 from dataclasses import dataclass
-from datetime import datetime, timedelta
+from datetime import UTC, datetime, timedelta
+from pathlib import Path
 
 from django.db.models import QuerySet
 from django.utils import timezone
@@ -15,6 +16,10 @@ from apps.backup import services
 from apps.backup.destination import UPDATE_FALLBACK_KIND, destination_kind
 from apps.backup.errors import BackupError
 from apps.backup.models import OPEN_STATUSES, BackupRun
+from apps.installer import admin_flags, legacy_keys
+
+# Where `entry` publishes its flags (tests point it elsewhere).
+FLAGS_DIR = legacy_keys.FLAGS
 
 # One back-up in 20 hours is enough for the nightly one, whoever made the last.
 NIGHTLY_MIN_AGE = timedelta(hours=20)
@@ -76,6 +81,23 @@ class WebStatus:
     last_check_at: datetime | None
     running: bool
     late: bool
+    # 0.9.9: False while the start saw `/backup` without its marker and no back-up
+    # succeeded since (an unplugged disk): the status says so before the night.
+    destination_ready: bool = True
+
+
+def destination_ready(word: str) -> bool:
+    """The flag of the start (`admin_flags.BACKUP_NOT_READY`), unless a back-up succeeded
+    after it was set (a `backup_init` since: the flag stays until the next start)."""
+    if word != "folder":
+        return True
+    since = legacy_keys.flag_set_at(Path(FLAGS_DIR) / admin_flags.BACKUP_NOT_READY)
+    if since is None:
+        return True
+    moment = datetime.fromtimestamp(since, tz=UTC)
+    return (
+        _real_backups().filter(status=BackupRun.Status.SUCCEEDED, finished_at__gt=moment).exists()
+    )
 
 
 def _destination_word() -> str:
@@ -111,4 +133,5 @@ def status(*, now: datetime | None = None) -> WebStatus:
         last_check_at=check.finished_at if check else None,
         running=backups.filter(status__in=OPEN_STATUSES).exists(),
         late=late,
+        destination_ready=destination_ready(word),
     )

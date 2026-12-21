@@ -13,6 +13,7 @@ from django.test import Client
 from django.urls import resolve
 from pytest_django import Settings
 
+from apps import parser
 from apps.documents import reading
 from apps.documents.models import Document
 from apps.intake import sandbox
@@ -321,6 +322,63 @@ def test_a_parser_that_is_away_answers_503_not_unreadable(
     }
     assert _count(ws_a) == 0
     assert _files() == []
+
+
+def test_a_server_that_cannot_read_at_all_says_so_and_names_the_parser_file(
+    ws_a: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """Synology test of 0.9.8 (B2): the one container on a kernel without a filter and no
+    parser container. "Try again later" never passes; the answer says what to do. The real
+    check: the built-in parser's own refusal word, and no parser container."""
+    from tests.parser_state_support import ParserFiles
+
+    def away(data: bytes, *, timeout: float) -> int:
+        raise sandbox.ParserUnavailableError
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", away)
+    ParserFiles(tmp_path, monkeypatch).builtin(parser.UNAVAILABLE)
+
+    r = _send(_client(admin_of(ws_a)), ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 503  # type: ignore[attr-defined]
+    body = r.json()  # type: ignore[attr-defined]
+    assert body["code"] == "reading_unavailable"
+    assert "brievie-compose-parser.yml" in body["message"]
+    assert "niet bewaard" in body["message"]
+    assert "later" not in body["message"]
+    assert _count(ws_a) == 0
+
+
+@pytest.mark.parametrize("cause", ["container_starting", "container_stopped", "builtin_hangs"])
+def test_a_parser_that_will_be_back_says_try_again_later(
+    ws_a: Workspace, tmp_path: Path, monkeypatch: pytest.MonkeyPatch, cause: str
+) -> None:
+    """Review of PR #180, B-2: not the kernel's sentence while the parser container starts or
+    stopped, or the built-in parser hangs."""
+    from apps.common import mountpoint
+    from tests.parser_state_support import ParserFiles
+
+    def away(data: bytes, *, timeout: float) -> int:
+        raise sandbox.ParserUnavailableError
+
+    monkeypatch.setattr(sandbox, "count_pdf_pages", away)
+    files = ParserFiles(tmp_path, monkeypatch)
+    if cause == "builtin_hangs":
+        files.builtin(parser.READY, age=parser.STALE + 60)
+    else:
+        files.builtin(parser.UNAVAILABLE)
+        files.external.mkdir()
+        monkeypatch.setattr(mountpoint, "is_mount_point", lambda path: path == str(files.external))
+        if cause == "container_stopped":
+            files.container(parser.UNAVAILABLE)
+
+    r = _send(_client(admin_of(ws_a)), ws_a.id, make_pdf(["Een brief"]))
+
+    assert r.status_code == 503  # type: ignore[attr-defined]
+    assert r.json() == {  # type: ignore[attr-defined]
+        "code": "parser_unavailable",
+        "message": "Brievie kan nu geen bestanden lezen. Probeer het later opnieuw.",
+    }
 
 
 # --- no request transaction while the file is checked (audit, architecture #2) ---
