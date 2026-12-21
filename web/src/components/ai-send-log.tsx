@@ -79,6 +79,11 @@ export function maskedText(counts: Record<string, number> | undefined): string {
   return parts.length > 0 ? parts.join(", ") : t`Geen`;
 }
 
+/** Whether any category has a count above zero. */
+function anyCount(counts: Record<string, number> | undefined): boolean {
+  return Object.values(counts ?? {}).some((count) => count > 0);
+}
+
 function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
   const time = dateTime.format(new Date(entry.created_at));
   const found = maskedText(entry.masked_counts);
@@ -104,7 +109,7 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
       <td>{outcomeLabel(entry.outcome)}</td>
       {/* A row the last check stopped holds what it found, not codes that went along. */}
       <td>
-        {entry.outcome === "blocked_by_guard"
+        {entry.outcome === "blocked_by_guard" && anyCount(entry.masked_counts)
           ? t`Gevonden: ${found}`
           : maskedText(entry.masked_counts)}
       </td>

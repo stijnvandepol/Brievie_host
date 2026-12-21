@@ -917,8 +917,7 @@ def external_notice(
             "sporen. Korter of helemaal niet kan alleen met een aparte afspraak met de dienst "
             "(zero data retention). Brievie kan dat niet regelen of controleren.\n"
             "- Of de dienst de tekst gebruikt om zijn AI te trainen, staat in de voorwaarden "
-            "van de dienst. Dat kan per abonnement verschillen, bijvoorbeeld bij een gratis "
-            "sleutel. Kijk het daar na.\n"
+            "van de dienst. Kijk het daar na.\n"
             "- Brievie las de voorwaarden van de dienst op %(checked)s. Ze kunnen veranderen; "
             "Brievie heeft daar geen invloed op.\n"
         ) % {"checked": formats.date_format(TERMS_CHECKED_ON, "j F Y")}
@@ -930,7 +929,7 @@ def external_notice(
     return gettext(
         "%(opening)s\n"
         "\n"
-        "Een AI-dienst leest dan je brieven voor Brievie. %(role)s\n"
+        "Een AI-dienst leest je brieven voor Brievie. %(role)s\n"
         "\n"
         "%(presets)s"
         "Nu gekozen: %(preset)s. Een beheerder kan dit later veranderen. Wie later "

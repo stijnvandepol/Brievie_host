@@ -163,10 +163,9 @@ the web interface, or with `manage.py configure_ai`. Both go through the same ru
   United States or elsewhere, Claude without an EU-only option; another address: unknown,
   look it up yourself); that the known services keep the text up to about 30 days unless a
   zero-data-retention agreement exists, which Brievie cannot arrange or check, and that
-  whether they train on it is in their terms, which can differ per plan (read on 21 December
-  2026); that the administrator decides for
-  everyone whose post is in the workspace; that switching off does not take back what was
-  sent; and that another address asks again. A consent under version 1 stays valid for
+  whether they train on it is in their terms, to check there (read on 21 December 2026); that
+  the administrator decides for everyone whose post is in the workspace; that switching off
+  does not take back what was sent; and that another address asks again. A consent under version 1 stays valid for
   `masked` and `strict`; `full` needs version 2. Agreeing to it is a row of its own in the
   consent history (`notice_agreed`, with the notice version and the preset). It goes on
   only after the word `akkoord` is typed, or with `--accept-external-ai` in a script,

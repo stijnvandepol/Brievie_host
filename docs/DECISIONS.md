@@ -7072,9 +7072,10 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
   screens say so, as PRIVACY does.
 - **Processor and training.** For a known service the notice says it is a processor "volgens
   de voorwaarden van de dienst"; for another address it says Brievie does not know. The
-  training line no longer states that a named service does not train: it points to the
-  service's terms, which can differ per plan (a free key, for example). This supersedes "no
-  training per the terms" in the B2 entry above. `TERMS_CHECKED_ON` still dates the reading.
+  training line no longer states that a named service does not train, nor anything else
+  about it: it points to the service's terms (Brievie did not verify each plan, a free key
+  for example). This supersedes "no training per the terms" in the B2 entry above.
+  `TERMS_CHECKED_ON` still dates the reading.
 - **Version.** These changes send nothing more and v2 was not released: `EXTERNAL_NOTICE_VERSION`
   stays 2. Dropped: raising it to 3 (every agreement under the unreleased v2 text would ask
   again for nothing).
