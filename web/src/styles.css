@@ -864,8 +864,13 @@ button.ws-switcher[data-hovered] {
     max-height: 100%;
   }
 
+  /* Out of sight, still the button's name (as .visually-hidden). */
   .account-name {
-    display: none;
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
   }
 
   .content {

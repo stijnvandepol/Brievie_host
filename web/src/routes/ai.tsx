@@ -160,6 +160,8 @@ function AiForm({
       setAsked(null);
       setApiKey("");
       setSaved(true);
+      // Saved with an own address: that is the service in use now, not the preset ticked.
+      if (mode === "external" && address.trim() !== "") setSupplier(OWN);
       await queryClient.invalidateQueries({ queryKey: aiStatusQuery(workspaceId).queryKey });
     },
   });
@@ -256,7 +258,7 @@ function AiForm({
 
         {mode === "external" ? (
           <>
-            {ownNow ? (
+            {ownNow && address.trim() === "" ? (
               <MessageBar intent="info">
                 {t`Deze werkruimte gebruikt nu een eigen adres (${host}). Brievie laat het volledige adres niet zien: vul het opnieuw in om het te houden, of kies een andere dienst.`}
               </MessageBar>

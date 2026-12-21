@@ -176,7 +176,9 @@ describe("the menu in the owner's order", () => {
   it("names the account button with the name it shows", async () => {
     await menuOf("member");
     // WCAG 2.5.3: the accessible name holds the visible text.
-    expect(screen.getByRole("button", { name: "Account: Anna" })).toHaveTextContent("Anna");
+    const button = screen.getByRole("button", { name: "Account: Anna" });
+    expect(button).not.toHaveAttribute("aria-label");
+    expect(button).toHaveTextContent("Anna");
   });
 
   it("Mijn post counts unread letters", async () => {

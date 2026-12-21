@@ -620,7 +620,6 @@ msgstr "Account of {name}"
 msgid "Account van {name} uitschakelen?"
 msgstr "Switch off the account of {name}?"
 
-#: src/components/page.tsx
 #: src/components/person-actions.tsx
 msgid "Account: {name}"
 msgstr "Account: {name}"

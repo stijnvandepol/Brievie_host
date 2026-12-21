@@ -281,6 +281,35 @@ describe("AI settings", () => {
     ]);
   });
 
+  it("shows an own address as the service in use once it is saved", async () => {
+    const state = aiServer(on);
+    server.use(
+      http.put(`${base}/ai`, async ({ request }) => {
+        state.puts.push((await request.json()) as Body);
+        state.current = { ...on, supplier: "custom", host: "llm.example.com", model: "m" };
+        return HttpResponse.json(state.current);
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByText("Geavanceerd"));
+    await user.type(
+      screen.getByRole("textbox", { name: /Eigen adres/ }),
+      "https://llm.example.com/v1",
+    );
+    await user.type(screen.getByRole("textbox", { name: /Model/ }), "m");
+    await user.type(screen.getByLabelText(/Sleutel van de dienst/), KEY);
+    await user.click(screen.getByRole("button", { name: "Opslaan" }));
+    expect(await screen.findByText("Opgeslagen.")).toBeVisible();
+    expect(
+      await screen.findByRole("radio", { name: /Eigen adres.*llm\.example\.com/ }),
+    ).toBeChecked();
+    expect(screen.getByRole("radio", { name: /Mistral/ })).not.toBeChecked();
+    expect(screen.getByRole("textbox", { name: /Eigen adres/ })).toHaveValue(
+      "https://llm.example.com/v1",
+    );
+  });
+
   it("moves an own address to a preset only when the administrator picks one", async () => {
     const state = aiServer({ ...on, supplier: "custom", host: "llm.example.com", model: "m" });
     const user = userEvent.setup();
