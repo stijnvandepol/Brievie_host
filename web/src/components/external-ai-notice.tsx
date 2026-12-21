@@ -1,15 +1,36 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { aiStatusQuery } from "../api/queries";
+import { aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import { MessageBar } from "./ui";
 
-/** Says that the names on the page go to the AI service, when that service is external. */
-export function ExternalAiNotice({ workspaceId }: { workspaceId: string }) {
-  const { data } = useQuery(aiStatusQuery(workspaceId));
-  if (data?.mode !== "external") return null;
-  return (
-    <MessageBar intent="info">
-      {t`Je gebruikt een externe AI-dienst. De namen op deze pagina gaan mee met elke brief die de AI leest.`}
-    </MessageBar>
-  );
+/** What goes along of the names on Personen or Labels, under the privacy setting in force. */
+function noticeText(page: "persons" | "labels", preset: string): string {
+  if (preset === "full") {
+    return t`Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest.`;
+  }
+  if (page === "persons") {
+    return t`Je gebruikt een AI-dienst op internet. Namen van personen gaan als code mee, zoals [PERSOON_1], als Brievie ze herkent.`;
+  }
+  if (preset === "strict") {
+    return t`Je gebruikt een AI-dienst op internet. Bij de privacy-instelling Streng gaan de namen van labels niet mee.`;
+  }
+  return t`Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.`;
+}
+
+/**
+ * Says what of the names on the page goes to the AI service, when that service is on the
+ * internet: everything under Volledig, persons as a code and labels by the preset otherwise.
+ */
+export function ExternalAiNotice({
+  workspaceId,
+  page,
+}: {
+  workspaceId: string;
+  page: "persons" | "labels";
+}) {
+  const status = useQuery(aiStatusQuery(workspaceId));
+  const external = status.data?.mode === "external";
+  const privacy = useQuery({ ...aiPrivacyQuery(workspaceId), enabled: external });
+  if (!external || !privacy.data) return null;
+  return <MessageBar intent="info">{noticeText(page, privacy.data.in_force)}</MessageBar>;
 }

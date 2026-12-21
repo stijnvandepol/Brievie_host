@@ -25,7 +25,7 @@ const ALL = ["names", "addresses", "contact", "numbers"];
 
 /** The whole external notice, as an admin with consent in force gets it (shortened). */
 const FULL_NOTICE =
-  "Je zet AI aan voor werkruimte Thuis. Lees dit eerst.\n" +
+  "Je kiest Volledig voor werkruimte Thuis. Lees dit eerst.\n" +
   "\n" +
   "Dit gaat er nooit naartoe:\n" +
   "- De foto's of scans van de pagina's.\n" +
@@ -38,7 +38,7 @@ const PRESETS_NOTICE =
   "Wat er bij elke brief naar de AI-dienst gaat, hangt af van de privacy-instelling:\n" +
   "- Gemaskeerd (standaard): de tekst van de brief, met codes zoals [PERSOON_1].\n" +
   "- Volledig: de hele tekst van de brief.\n" +
-  "Een BSN gaat nooit mee.\n";
+  "Een BSN dat Brievie herkent, gaat nooit mee.\n";
 
 const MASKED_TEXT =
   "Gemeente Voorbeeldstad\n[PERSOON_1]\n[ADRES_1]\n[POSTCODE_1] Voorbeeldstad\n" +
@@ -149,7 +149,7 @@ describe("AI privacy presets", () => {
     expect(masked).toBeChecked();
     // The card's title names the radio; its sentence describes it.
     expect(masked).toHaveAccessibleName("Gemaskeerd Aanbevolen");
-    expect(masked).toHaveAccessibleDescription(/^De tekst gaat mee, maar namen/);
+    expect(masked).toHaveAccessibleDescription(/^De tekst gaat mee\. De namen van je personen/);
     expect(screen.getByRole("radio", { name: /^Streng/ })).not.toBeChecked();
     expect(screen.getByRole("radio", { name: /^Volledig/ })).not.toBeChecked();
     expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
@@ -165,7 +165,7 @@ describe("AI privacy presets", () => {
     expect(within(legend).getByText("Adres of postcode")).toBeVisible();
     expect(
       screen.getByText(
-        "De laatste controle vond niets meer dat Brievie herkent. Dit zou zo naar de AI-dienst gaan.",
+        "De laatste controle vond geen gegevens meer die een code moesten worden. Zo zou de brief naar de AI-dienst gaan.",
       ),
     ).toBeVisible();
     expect(
@@ -245,9 +245,21 @@ describe("AI privacy presets", () => {
     await waitFor(() => expect(state.samples.at(-1)).toMatchObject({ preset: "full" }));
     expect((await screen.findAllByText(/Jan de Vries/)).length).toBeGreaterThan(0);
     expect(screen.queryByText("[PERSOON_1]", { selector: "mark" })).not.toBeInTheDocument();
+    // Under Volledig the last check looks for a BSN only: a warning, no "nothing found".
+    expect(
+      await screen.findByText(
+        "Bij Volledig gaat de hele tekst naar de AI-dienst, met alle namen. Alleen een BSN dat Brievie herkent, is vervangen door een code.",
+      ),
+    ).toBeVisible();
+    expect(
+      screen.queryByText(/De laatste controle vond geen gegevens meer/),
+    ).not.toBeInTheDocument();
 
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });
+    expect(
+      within(dialog).getByText("Je kiest Volledig voor werkruimte Thuis. Lees dit eerst."),
+    ).toBeVisible();
     // The server's notice, readable: its headings and its lists.
     expect(
       within(dialog).getByRole("heading", { name: "Dit gaat er nooit naartoe" }),

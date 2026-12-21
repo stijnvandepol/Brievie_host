@@ -75,8 +75,10 @@ describe("the words of the send log", () => {
   });
 
   it("names the settings and the masked counts", () => {
-    expect(presetLabel("full")).toBe("Volledige tekst");
+    expect(presetLabel("full")).toBe("Volledig");
     expect(presetLabel("masked")).toBe("Gemaskeerd");
+    expect(presetLabel("strict")).toBe("Streng");
+    expect(presetLabel("full", "local")).toBe("Hele tekst (eigen netwerk)");
     expect(presetLabel("new_preset")).toBe("new_preset");
     expect(maskedText({ bsn: 2, names: 0, phones: 1 })).toBe("BSN 2, phones 1");
     expect(maskedText({ bsn: 0 })).toBe("Geen");
@@ -91,28 +93,33 @@ describe("Verzendlogboek AI", () => {
         entry(1, { masked_counts: { bsn: 2 } }),
         entry(2, { outcome: "excluded_private", masked_counts: {} }),
         entry(3, { host: "local", model: "llama3", outcome: "excluded_label", notice_version: 0 }),
+        entry(4, { preset: "masked", outcome: "blocked_by_guard", masked_counts: { names: 1 } }),
       ],
     ]);
     renderApp(path);
     const log = await screen.findByRole("region", { name: "Verzendlogboek AI" });
     const rows = within(log).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(3);
-    const [sent, kept, local] = rows.map((row) => within(row).getAllByRole("cell"));
+    expect(rows).toHaveLength(4);
+    const [sent, kept, local, blocked] = rows.map((row) => within(row).getAllByRole("cell"));
     const links = within(log).getAllByRole("link");
     const names = links.map((link) => link.getAttribute("aria-label"));
-    expect(new Set(names).size).toBe(3);
+    expect(new Set(names).size).toBe(4);
+    expect(within(log).getByRole("columnheader", { name: "Codes" })).toBeInTheDocument();
     expect(sent?.map((cell) => cell.textContent)).toEqual([
       "Brief bekijken",
       "api.mistral.ai",
       "mistral-small-latest",
-      "Volledige tekst",
+      "Volledig",
       "Verstuurd",
       "BSN 2",
     ]);
     expect(kept?.[4]).toHaveTextContent("Niet verstuurd: privébrief");
     expect(kept?.[5]).toHaveTextContent("Geen");
     expect(local?.[1]).toHaveTextContent("Eigen netwerk");
+    expect(local?.[3]).toHaveTextContent("Hele tekst (eigen netwerk)");
     expect(local?.[4]).toHaveTextContent("Niet verstuurd: label Nooit naar AI");
+    expect(blocked?.[3]).toHaveTextContent("Gemaskeerd");
+    expect(blocked?.[5]).toHaveTextContent("Gevonden: namen 1");
     const top = rows[0] as HTMLElement;
     const named = /^Brief bekijken \(gelezen op .*2026.*\)$/;
     const link = within(top).getByRole("link", { name: named });

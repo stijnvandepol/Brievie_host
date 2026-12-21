@@ -35,17 +35,19 @@ export function outcomeLabel(outcome: string): string {
   }
 }
 
-/** How much of the letter the setting sends; a later code shows as it comes. */
-export function presetLabel(preset: string): string {
+/**
+ * How much of the letter the setting sends, by the names of the AI page; a later code shows
+ * as it comes. The own network (`host` "local") reads the whole text whatever is chosen.
+ */
+export function presetLabel(preset: string, host = ""): string {
+  if (host === "local") return t`Hele tekst (eigen netwerk)`;
   switch (preset) {
     case "full":
-      return t`Volledige tekst`;
+      return t`Volledig`;
     case "masked":
       return t`Gemaskeerd`;
     case "strict":
-      return t`Streng gemaskeerd`;
-    case "local_only":
-      return t`Alleen eigen netwerk`;
+      return t`Streng`;
     default:
       return preset;
   }
@@ -79,6 +81,7 @@ export function maskedText(counts: Record<string, number> | undefined): string {
 
 function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
   const time = dateTime.format(new Date(entry.created_at));
+  const found = maskedText(entry.masked_counts);
   return (
     <tr>
       <th scope="row" className="num">
@@ -97,9 +100,14 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
       </td>
       <td>{entry.host === "local" ? t`Eigen netwerk` : entry.host}</td>
       <td>{entry.model}</td>
-      <td>{presetLabel(entry.preset)}</td>
+      <td>{presetLabel(entry.preset, entry.host)}</td>
       <td>{outcomeLabel(entry.outcome)}</td>
-      <td>{maskedText(entry.masked_counts)}</td>
+      {/* A row the last check stopped holds what it found, not codes that went along. */}
+      <td>
+        {entry.outcome === "blocked_by_guard"
+          ? t`Gevonden: ${found}`
+          : maskedText(entry.masked_counts)}
+      </td>
     </tr>
   );
 }
@@ -153,7 +161,7 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
                 <th scope="col">{t`Model`}</th>
                 <th scope="col">{t`Instelling`}</th>
                 <th scope="col">{t`Uitkomst`}</th>
-                <th scope="col">{t`Gemaskeerd`}</th>
+                <th scope="col">{t`Codes`}</th>
               </tr>
             </thead>
             <tbody>

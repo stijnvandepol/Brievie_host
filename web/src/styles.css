@@ -1755,6 +1755,13 @@ input[type="checkbox"]:checked:disabled {
   font-weight: var(--weight-semibold);
 }
 
+/* What an audit row changed to, under its event (`auditDetail`). */
+.audit-detail {
+  display: block;
+  font-weight: var(--weight-regular);
+  color: var(--neutral-fg2);
+}
+
 .table tbody th a {
   color: var(--neutral-fg1);
 }
@@ -3762,11 +3769,37 @@ tr.unread th,
   width: 100%;
 }
 
+/* In the page's order: the choice, "Wat ziet de AI?", then the save button, so a phone or
+   tablet shows what leaves before saving. Wide, the sample stands beside both. */
 @media (min-width: 1024px) {
   .privacy-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
     align-items: start;
+    row-gap: var(--s-l);
   }
+
+  .privacy-layout > .privacy-choice {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .privacy-layout > .privacy-save {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .privacy-layout > .ai-sample {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.privacy-save {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-l);
+  min-width: 0;
 }
 
 .privacy-choice {

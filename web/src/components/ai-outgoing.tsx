@@ -204,18 +204,24 @@ export function OutgoingView({ preview, level }: { preview: RequestPreview; leve
   const found = maskedText(preview.found_counts);
   const local = preview.mode === "local";
 
+  // Under Volledig the last check looks for a BSN only: no green "nothing found" there.
+  const whole = preview.sends && !local && preview.preset === "full";
   let verdict = keptText(preview.kept);
   if (preview.sends) {
-    verdict = local
-      ? t`De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN is vervangen door een code.`
-      : t`De laatste controle vond niets meer dat Brievie herkent. Dit zou zo naar de AI-dienst gaan.`;
+    if (local) {
+      verdict = t`De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code.`;
+    } else if (whole) {
+      verdict = t`Bij Volledig gaat de hele tekst naar de AI-dienst, met alle namen. Alleen een BSN dat Brievie herkent, is vervangen door een code.`;
+    } else {
+      verdict = t`De laatste controle vond geen gegevens meer die een code moesten worden. Zo zou de brief naar de AI-dienst gaan.`;
+    }
   }
+  let intent: "warning" | "success" | "info" = preview.sends ? "success" : "info";
+  if (blocked || whole) intent = "warning";
   return (
     <div className="ai-outgoing">
       <div className="ai-outgoing-summary" aria-live="polite">
-        <MessageBar intent={blocked ? "warning" : preview.sends ? "success" : "info"}>
-          {verdict}
-        </MessageBar>
+        <MessageBar intent={intent}>{verdict}</MessageBar>
         {shows ? (
           <p className="ai-outgoing-counts">
             {local ? null : <span>{t`Privacy-instelling: ${preset}.`} </span>}
