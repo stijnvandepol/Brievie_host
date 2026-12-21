@@ -34,7 +34,7 @@ def test_every_form_of_one_person_shares_one_tag() -> None:
     result = mask_text(text, KnownEntities(persons=(JAN,)), MASKED)
 
     assert result.text == (
-        "Dhr. [PERSOON_1]\nKerkstraat 1\n\nGeachte heer [PERSOON_1],\nmet groet aan [PERSOON_1]."
+        "Dhr. [PERSOON_1]\n[ADRES_1]\n\nGeachte heer [PERSOON_1],\nmet groet aan [PERSOON_1]."
     )
     assert result.person_tags == {JAN_ID: "[PERSOON_1]"}
 
@@ -172,12 +172,12 @@ ANNA = KnownPerson(KEES.person_id, "Anna Jansen", ("Anna Jansen-Bos",))
 @pytest.mark.parametrize(
     ("text", "expected"),
     [
-        ("DE HEER J DE VRIES\nKERKSTRAAT 12", "DE HEER [PERSOON_1]\nKERKSTRAAT 12"),
+        ("DE HEER J DE VRIES\nKERKSTRAAT 12", "DE HEER [PERSOON_1]\n[ADRES_1]"),
         ("Dhr J de Vries", "Dhr [PERSOON_1]"),
         ("T.a.v. dhr. J de Vries", "T.a.v. dhr. [PERSOON_1]"),
         ("Geachte heer De Vries,", "Geachte heer [PERSOON_1],"),
         ("J.P.de Vries", "[PERSOON_1]"),
-        ("De Vries\nKerkstraat 1", "[PERSOON_1]\nKerkstraat 1"),
+        ("De Vries\nKerkstraat 1", "[PERSOON_1]\n[ADRES_1]"),
     ],
 )
 def test_every_way_a_letter_writes_a_known_name_is_masked(text: str, expected: str) -> None:

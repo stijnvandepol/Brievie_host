@@ -16,7 +16,7 @@ _POSTCODE_WORD = re.compile(r"postcode[ \u00a0:]{0,3}$", re.IGNORECASE)
 # Two letters after four digits that, not in capitals, are a unit or a word ("1000 mg",
 # "2024 je"). The guard keeps the same list in its own module.
 NOT_POSTCODE = frozenset({
-    "km", "kg", "cm", "mm", "ml", "cl", "dl", "mg", "ha", "kw", "mb", "gb", "kb", "pk",
+    "km", "kg", "cm", "mm", "ml", "cl", "dl", "mg", "ha", "kw", "mb", "gb", "pk",
     "en", "in", "op", "of", "te", "om", "nu", "al", "er", "is", "de", "na", "uw", "ca",
     "st", "eu", "af", "an", "at", "by", "he", "it", "no", "on", "or", "to", "we", "ja",
     "ik", "zo", "je", "ze", "me", "ma", "di", "wo", "do", "vr", "za", "bv", "vs", "pp",

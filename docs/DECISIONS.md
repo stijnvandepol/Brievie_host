@@ -6921,6 +6921,22 @@ the independent review of PR #182 (switch-off rights, the second attempt, the no
   two words, and a phone number over a tab, thin space or one line break. A test runs the
   fixture and every review probe through both presets: the guard never blocks the masker's
   output and every planted value is gone.
+- **Every value found is masked wherever the letter repeats it (since the container test of
+  21-12).** In production `known_entities()` gives the masker persons and senders only: Brievie
+  stores no address, IBAN or customer number. "Lijsterbeslaan 17" above a postcode was masked,
+  the same street in a sentence further on went out. So after detection a second pass masks
+  every other place the letter writes a value found (word by word, spaces and line breaks
+  ignored, case ignored except for names, punctuation only cut at the outer edges), with the
+  same tag. A street with a house number is also read on its own in running text: a word
+  ending in a Dutch street word (straat, laan, weg, plein, gracht, kade, singel, dijk, hof, pad,
+  steeg, dreef, park, plantsoen, erf, baan, markt, wal, haven, veld and a few more; not "ring",
+  "dam" or "plaats", which end too many other words) and a number with its addition; a bare
+  year is no house number. The guard reads the same shape with its own rule. A fixture test
+  feeds the masker exactly what production gives it and asserts every planted value is gone.
+  Also from that test: a given name in lower case after a salutation ("Beste daan,"), a name
+  with an "s" after it ("Verbeeks"), "3571kb" ("kb" is off the stoplist), a plate in lower
+  case, an `@` written "&#64;" or "[at]", and a sender written otherwise ("BV" for "B.V.") are
+  masked, and the guard reads each of them.
 - **The guard shares no decision with the masker** (`guard.py` imports none of its detector,
   shape or span modules; only the tag format, text folding and the BSN rule): a miss in one is
   not a miss in the other. Its rules: every word of a known name with a capital or after name

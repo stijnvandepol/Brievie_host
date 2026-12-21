@@ -260,8 +260,8 @@ def _accepted_span(
     if form.shape is Shape.SURNAME:
         if lone and not (capital or name_context(text, start, givens)):
             return None
-    elif not capital:
-        return None
+    elif not (capital or name_context(text, start, frozenset())):
+        return None  # a given name in lower case only after a salutation ("Beste daan,")
     if form.shape is Shape.GIVEN:
         return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
     begin = initials_start(text, start)
@@ -332,8 +332,10 @@ def person_spans(
         else:
             key, primary = f"name:{normalise(form.phrase)}", ""
         given = givens[next(iter(form.person_ids))] if single else None
-        found = set(find_all_phrases(prepared, form.phrase, whole_words=True))
-        found.update(_split_spans(text, letters, form.phrase))
+        found: set[tuple[int, int]] = set()
+        for phrase in (form.phrase, form.phrase + "s"):  # "Verbeeks", "VerbeekS"
+            found.update(find_all_phrases(prepared, phrase, whole_words=True))
+            found.update(_split_spans(text, letters, phrase))
         for span in sorted(found):
             accepted = _accepted_span(text, form, span, given, every_given)
             if accepted is not None:
@@ -342,11 +344,15 @@ def person_spans(
 
 def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Span]:
     """Every place a known sender is named (`strict` only)."""
+    letters = _letters_only(prepared)
     for name in sender_names:
         needle = normalise(name)
         if len(needle) < MIN_FORM_LENGTH:
             continue
-        for start, end in find_all_phrases(prepared, name, whole_words=True):
+        found = set(find_all_phrases(prepared, name, whole_words=True))
+        # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": what the guard reads.
+        found.update(_split_spans(prepared.original, letters, name))
+        for start, end in sorted(found):
             yield Span(start, end, TagKind.SENDER, f"sender:{needle}", Rank.DICTIONARY)
 
 

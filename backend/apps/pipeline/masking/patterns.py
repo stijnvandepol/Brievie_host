@@ -143,6 +143,22 @@ def email_spans(text: str) -> Iterator[Span]:
         at = text.find("@", at + 1)
 
 
+# An `@` written otherwise ("sanne&#64;example.nl", "sanne [at] example.nl", "(at)").
+_OTHER_AT = re.compile(
+    r"(?<![\w.%+\-])[\w.%+\-]{1,64}[ \u00a0]{0,2}"
+    r"(?:&#0{0,3}64;|&#x0{0,3}40;|&commat;|\[at\]|\(at\)|\{at\})"
+    r"[ \u00a0]{0,2}[\w\-]{1,63}(?:\.[\w\-]{1,63}){1,8}",
+    re.IGNORECASE,
+)
+
+
+def obscured_email_spans(text: str) -> Iterator[Span]:
+    """An e-mail address with its `@` written as an HTML entity or as "[at]"."""
+    for match in _OTHER_AT.finditer(text):
+        key = "email:" + " ".join(match.group().casefold().split())
+        yield Span(match.start(), match.end(), TagKind.EMAIL, key, Rank.PATTERN)
+
+
 # --- Phone --------------------------------------------------------------------------------
 
 _PHONE_START = re.compile(r"(?<![\w+(])(?:\+31|0031|\(0|0)")
@@ -278,6 +294,37 @@ def street_spans(text: str, postcodes: list[Span]) -> Iterator[Span]:
             yield Span(found[0], found[1], TagKind.ADDRESS, key, Rank.HEURISTIC)
 
 
+# --- A street and house number anywhere ("op Lijsterbeslaan 17", "Merelstraat 4-bis") ---
+
+# The last part of a Dutch street name. Not "ring" ("vordering 12"), "dam" ("Amsterdam
+# 2026") or "plaats" ("woonplaats"): words that end so are too often no street.
+_STREET_ENDS = (
+    "straat|straatweg|laan|weg|plein|gracht|kade|singel|dijk|hof|pad|steeg|dreef|park"
+    "|plantsoen|erf|baan|markt|wal|haven|veld|boulevard|kanaal|oord|hoeve|gaarde|akker"
+)
+_PROSE_STREET = re.compile(
+    r"(?<![\w'\-])(?:[A-Z][A-Za-z\u00c0-\u024f'\-]{1,20}[ \u00a0]){0,2}"
+    r"[A-Za-z\u00c0-\u024f'\-]{3,40}?(?i:" + _STREET_ENDS + r")"
+    r"[ \u00a0]{1,2}(?P<number>[1-9][0-9]{0,4})"
+    r"(?P<addition>[A-Za-z]{1,3}(?![A-Za-z])|-?bis(?![A-Za-z])"
+    r"|[ \u00a0](?:I{1,3}|IV|hs|bis|[A-Z])(?![A-Za-z])|[-/][0-9A-Za-z]{1,5}(?![0-9A-Za-z]))?"
+    r"(?![0-9%]|[.,:][0-9])"
+)
+
+
+def prose_street_spans(text: str) -> Iterator[Span]:
+    """A street and house number wherever the letter writes it, in any case: a word
+    ending in a Dutch street word, up to two capitalised words before it, and a number
+    with its addition ("17a", "4-bis", "12 III", "112-2"). A bare year ("Arbeidsmarkt
+    2026") is no house number. The guard reads the same shape."""
+    for match in _PROSE_STREET.finditer(text):
+        if match["addition"] is None and 1900 <= int(match["number"]) <= 2099:
+            continue
+        street = match.group()
+        key = "address:" + " ".join(street.casefold().split())
+        yield Span(match.start(), match.end(), TagKind.ADDRESS, key, Rank.PATTERN)
+
+
 # --- Licence plate and VAT id ---------------------------------------------------------
 
 # The Dutch side codes (L letter, D digit): LL-DD-DD, DD-DD-LL, DD-LL-DD, LL-DD-LL,
@@ -299,10 +346,20 @@ _VAT = re.compile(
 )
 
 
+# Any three hyphenated groups of six letters and digits in all, both present, in any case
+# ("34-klt-8"): what the guard reads as a plate, so the masker takes it too.
+_PLATE_SHAPE = re.compile(r"(?<![\w-])[A-Za-z0-9]{1,3}-[A-Za-z0-9]{1,3}-[A-Za-z0-9]{1,3}(?![\w-])")
+
+
 def plate_spans(text: str) -> Iterator[Span]:
     for match in _PLATE.finditer(text):
         key = "plate:" + match.group().replace("-", "")
         yield Span(match.start(), match.end(), TagKind.PLATE, key, Rank.PATTERN)
+    for match in _PLATE_SHAPE.finditer(text):
+        value = match.group().replace("-", "")
+        if len(value) == 6 and not value.isdigit() and not value.isalpha():
+            key = "plate:" + value.upper()
+            yield Span(match.start(), match.end(), TagKind.PLATE, key, Rank.PATTERN)
 
 
 def vat_spans(text: str) -> Iterator[Span]:

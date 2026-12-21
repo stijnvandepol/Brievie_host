@@ -40,10 +40,12 @@ LETTER: Final = f"{_ENERGY['text']}Uw BSN: {BSN}.\n"
 SENDER: Final = "Stroomlijn Energie"
 
 # What `masked` must never send: the known name, the IBAN, the phone number, the e-mail
-# address, the postcodes and the BSN (also written without spaces).
+# address, the postcodes, the street (in the address block and again in a sentence: the
+# workspace stores no address) and the BSN (also written without spaces).
 NEVER_UNDER_MASKED: Final = (
     "Verbeek",
     "Sanne",
+    "Lijsterbeslaan",
     "NL97 ABNA 0178 1332 03",
     "NL97ABNA0178133203",
     "030-2345678",
