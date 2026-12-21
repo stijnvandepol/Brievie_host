@@ -150,6 +150,10 @@ def test_trusted_proxies_only_from_the_variable_on_443() -> None:
     on_443 = block("servers :{$BRIEVIE_CADDY_HTTPS:443} {")
     assert "trusted_proxies static {$BRIEVIE_TRUSTED_PROXIES:127.0.0.1/32}" in on_443
     assert "trusted_proxies_strict" in on_443
+    # No HTTP/3 (browser test of 0.9.8, K17): Alt-Svc leaked the inner port and no UDP port
+    # is published.
+    assert "protocols h1 h2" in on_443
+    assert "/udp" not in COMPOSE
     # Nobody passes X-Forwarded-For on by hand: Caddy writes it from its trust rules.
     assert not re.search(r"header_up\s+[+-]?X-Forwarded-For", CADDYFILE, re.IGNORECASE)
 

@@ -49,7 +49,9 @@ describe("the back-up panel", () => {
     asServerAdmin({ ...quiet, destination: "none", last_success_at: null });
     renderApp("/server/back-up");
     expect(await screen.findByText(/Er is nog geen back-up ingesteld/)).toBeInTheDocument();
-    expect(screen.getByText(/BRIEVIE_BACKUP_DIR=/)).toBeInTheDocument();
+    // The line in volumes must be switched on, not only a setting (browser test of 0.9.8, B6).
+    expect(screen.getByText(/Haal het # weg/)).toBeInTheDocument();
+    expect(screen.getByText(/:\/backup/)).toBeInTheDocument();
     expect(screen.queryByRole("button", { name: "Nu back-uppen" })).not.toBeInTheDocument();
   });
 

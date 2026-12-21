@@ -7,6 +7,54 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+Oplossingen na een browsertest van 0.9.8.
+
+### Toegevoegd
+
+- **`BRIEVIE_TRUST_DOCKER_GATEWAY` staat in het compose-bestand, uit.** Op Docker Desktop (Mac,
+  Windows) en rootless Docker ziet Brievie elke bezoeker als iemand van buiten. Zet hem daar op
+  `"true"`; nooit met een publieke naam of een open poort. De pagina "Alleen de app" herkent dit
+  geval nu en noemt de instelling. Op een Linux-server of NAS zegt ze eerst: open Brievie vanaf
+  een ander apparaat. Het log waarschuwt hooguit eens per uur (per werkproces). Staat de
+  schakelaar aan samen met een publieke naam, dan zegt elke start dat in het log.
+- **Brief toevoegen in de Inbox.** Je kunt een PDF of foto nu ook in de Inbox toevoegen, niet
+  alleen in het Archief.
+
+### Gewijzigd
+
+- **Makkelijk te raden wachtwoorden worden geweigerd**, ook woorden als `wachtwoord` of `welkom`
+  met alleen cijfers of tekens erachter, met cijfers voor letters (`W@chtw00rd`) of twee keer
+  achter elkaar. Een nieuw wachtwoord moet minstens 12 tekens hebben; het
+  formulier zegt dat al voor het versturen.
+- **De herinnering om tweestapsverificatie aan te zetten verdwijnt zodra die aan staat**, en staat
+  maar één keer op de pagina. In het Engels staat de datum in het Engels.
+- **De eendagsregel wordt uitgelegd.** Herstelblad en app koppelen kunnen als serverbeheerder
+  meteen na de installatie, of pas een dag nadat je tweestapsverificatie aanzette. De installatie,
+  de koppelpagina, het herstelblad en de lijst "Dit moet nog" zeggen dat nu, met de reden.
+- **Een foute installatiecode** zegt dat je je eigen `BRIEVIE_SETUP_TOKEN` moet gebruiken als je die
+  zelf hebt gezet.
+- **De back-uppagina** zegt dat je bij `volumes` het `#` voor de back-upregel weghaalt.
+- **Teksten over instellingen** noemen het compose-bestand (of Portainer of Synology), niet `.env`.
+- **Een brief uit de Inbox** heeft "Inbox" als kruimelpad, en na verwijderen ga je terug naar de
+  Inbox. Zoekresultaten gebruiken dezelfde statuswoorden als het Archief ("Afgehandeld").
+- **HTTP/3 staat uit.** De header `alt-svc` noemde de poort binnen de container; er staat ook geen
+  UDP-poort open.
+
+### Opgelost
+
+- **Een aanbod om automatisch te betalen** telt niet meer als automatische incasso: een zin met
+  "kunt", "wilt", "machtiging", "gemakkelijk" en dergelijke, een vraag ("Betaalt u al via
+  automatische incasso?") of een kopje ("Automatische incasso: ..."). Staat zo'n zin ergens in de
+  brief, dan blijft het betaalblok staan, ook als een andere zin zegt dat het bedrag wordt
+  afgeschreven. Bij twijfel blijft het betaalblok. Een punt in een bedrag (€ 1.250,00) breekt de
+  zin niet meer.
+- **Geen regel "betaalgegevens aangepast"** in de geschiedenis als er niets veranderde.
+- De pagina "Alleen de app" werkt met de strenge CSP (geen inline stijl meer).
+- Datum brief staat op de briefpagina ook als voorstel, en "Gevonden in de tekst" toont datums
+  als "15 dec 2026".
+- Het periodefilter bij Zoeken past op een scherm van 1366 pixels; de tabel op Mensen scrolt op
+  een telefoon binnen zijn kader; een link in een melding is onderstreept.
+
 ### Toegevoegd
 
 - **Het back-upscherm zegt meteen dat de back-upmap niet klaar is.** Ontbreekt bij de start het
@@ -29,7 +77,8 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   dan blijft het "probeer het later opnieuw". De uitleg op het statusscherm belooft niet meer
   dat nieuwe post bewaard wordt.
 - **De gezondheidscheck draait elke 15 seconden in plaats van elke 5.** Dat scheelt rekenwerk op
-  een kleine NAS. Het image noemt poort 8443.
+  een kleine NAS. Een start die mislukt, staat nu binnen ongeveer 30 seconden op "unhealthy"
+  (was ongeveer 20). Het image noemt poort 8443.
 
 ### Opgelost
 

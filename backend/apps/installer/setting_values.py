@@ -137,3 +137,22 @@ def server_name(value: str) -> str:
     """A server name as every reader takes it (settings, entry, Caddy's match, the block):
     without the spaces around it, so a name of only spaces is not set (0.9.8, review K2)."""
     return value.strip()
+
+
+# Said at every start (review of PR #179): Docker's gateway trusted while a public name is
+# set. Not refused (yet): CI's one-stack runs exactly this on a runner with no forwarded port
+# and no tunnel. The danger is a forwarded port or a tunnel on this machine, which nothing
+# inside the container can see.
+GATEWAY_WITH_PUBLIC_NAME = (
+    "brievie entry: BRIEVIE_TRUST_DOCKER_GATEWAY is true while BRIEVIE_PUBLIC_HOSTNAME is set:"
+    " every visitor that reaches this machine through a forwarded port or a tunnel on this"
+    " machine now counts as home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=false, or remove"
+    " BRIEVIE_PUBLIC_HOSTNAME."
+)
+
+
+def risky(environ: Mapping[str, str]) -> list[str]:
+    """The English lines for the log about settings that work but are risky together."""
+    trust = environ.get("BRIEVIE_TRUST_DOCKER_GATEWAY", "").strip().lower() in YES
+    public = server_name(environ.get("BRIEVIE_PUBLIC_HOSTNAME", ""))
+    return [GATEWAY_WITH_PUBLIC_NAME] if trust and public else []

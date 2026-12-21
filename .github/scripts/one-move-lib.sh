@@ -7,7 +7,7 @@ new_file() {
   sed -e "s|^    image: .*|    image: $1|" \
     -e 's|:-verander-mij.local}|:-localhost}|' \
     -e 's|BRIEVIE_PORT:-8443}|BRIEVIE_PORT:-443}|' \
-    -e 's|^      BRIEVIE_COMPOSE_REVISION: "3"$|&\n      BRIEVIE_TRUST_DOCKER_GATEWAY: "true"|' \
+    -e 's|^      BRIEVIE_TRUST_DOCKER_GATEWAY: .*|      BRIEVIE_TRUST_DOCKER_GATEWAY: "true"|' \
     deploy/brievie/docker-compose.yml > "$RUNNER_TEMP/new/docker-compose.yml"
   grep -qF "image: $1" "$RUNNER_TEMP/new/docker-compose.yml"
   grep -qF '"${BRIEVIE_PORT:-443}:8443"' "$RUNNER_TEMP/new/docker-compose.yml"

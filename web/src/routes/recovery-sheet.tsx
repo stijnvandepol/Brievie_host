@@ -5,6 +5,7 @@ import { type FormEvent, useState } from "react";
 import { Button, Form, Input, Label, Text, TextField } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
 import { meQuery } from "../api/queries";
+import { FactorDayNote } from "../components/factor-day-note";
 import { Icon } from "../components/icons";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { CodeField } from "../components/second-factor-setup";
@@ -83,6 +84,7 @@ function RecoverySheetPage() {
         title={t`Herstelblad`}
         description={t`Op het herstelblad staat de hoofdsleutel van deze server. Zonder die sleutel kun je je documenten niet terugzetten als de server kapotgaat.`}
       />
+      <FactorDayNote />
       <section className="panel panel-pad" aria-labelledby="sheet-care">
         <h2 id="sheet-care">{t`Zo ga je ermee om`}</h2>
         <ul className="sentence-list">

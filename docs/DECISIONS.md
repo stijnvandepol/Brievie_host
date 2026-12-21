@@ -6730,6 +6730,49 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
   parser container is not needed here); the parser container only where the filter fails.
 
 
+## 2026-12-21: browser test of 0.9.8 (web, accounts, closed page)
+
+- **`BRIEVIE_TRUST_DOCKER_GATEWAY` is in the compose file's fill-in block, `false`**, with a
+  one-line comment (Docker Desktop only, never with a public name or open port). This reverses
+  "never in the file": a tester on Docker Desktop could not find the switch, and the closed page
+  named a setting that was nowhere to be seen. The default stays off, so nothing changes for an
+  install that does not touch it; both compose files, the spec block and SELFHOST stay equal.
+- **The closed page trusts Caddy's word**: `Via: outside` with a private peer means a hidden
+  visitor (a Docker gateway), also when the api's own gateway list misses that address. A peer
+  that is neither global nor loopback gets a softer hint. The page's style is a file
+  (`/_brievie/closed.css`, served by the gate) because Caddy's CSP has `style-src 'self'`.
+  The cause on the tester's Docker Desktop is not proven; CI checks the page on Linux.
+- **Docker Desktop advice only on a Docker Desktop kernel** (review of PR #179): the page and
+  the log name Docker Desktop only when `uname -r` is that of its VM (`linuxkit`, WSL 2,
+  OrbStack); elsewhere the gateway means the userland proxy (a visit from the machine itself,
+  IPv6) or rootless Docker, and the advice is another device over IPv4 first. A fail-closed
+  gateway list says the networks could not be read; a Tailscale address is told about
+  `BRIEVIE_VPN_HOSTNAME`; neither of those two logs the gateway warning.
+- **Trusted gateway with a public name is said, not refused (yet)** (review of PR #179):
+  every start logs one English line. The review asked for a refusal; CI's one-stack runs this
+  combination on purpose (home over the runner's gateway and the public-name route in one
+  stack, `routes-check.sh caddy`), so a refusal first needs that job split. Open.
+- **Guessable passwords are refused without a new dependency**:
+  `apps.accounts.passwords.GuessablePasswordValidator` strips digits, punctuation and spaces from
+  both ends and checks the core against a short Dutch list and Django's own common-password list,
+  and refuses short repeats. Rejected: zxcvbn (a dependency and a large word list for one check).
+- **A letter "collected by direct debit" needs a statement and no offer anywhere**: a clause
+  must state it (`_DIRECT_DEBIT`) without an offer word, and no sentence of the letter may offer,
+  condition, deny or ask about it: a question about it, a heading ending in `:`, or a clause with
+  a word about direct debit (`incasso`, `machtig...`, `afgeschreven` ...) and an offer word
+  (`kunt`, `wilt`, `machtiging`, `afgeven`, `al`, `gemakkelijk`, `betaal`, `indien`, `wanneer`,
+  `niet`, `geen` ...). In doubt the payment block stays: a missing one can cost a reminder, a
+  superfluous one only a look (so "U betaalt via automatische incasso; wanneer ..." keeps it).
+  A sentence ends at `?`, `!`, an empty line, or a full stop before a space or the end (not the
+  dot in "€ 1.250,00"); a clause at `;`, `:` or a comma not before a digit. Linear: one split
+  each, then three bounded regexes per clause. Rejected: showing the block with a "check this"
+  line (a new field and card state for a rare case).
+- **A task made at review writes no "payment details changed" line**: the details are the
+  task's first ones, not a change (reverses a minor of the PR #133 review).
+- **HTTP/3 is off** (`protocols h1 h2`): no compose file publishes a UDP port and Alt-Svc named
+  the inner port. Rejected for now: a catch-all site for visits by IP address (K16): the
+  Caddyfile keeps one site, and a second one changes which certificate answers.
+
 ## 2026-12-21: a missing back-up disk, and a server that cannot read (0.9.9, Synology test of 0.9.8)
 
 - **An older settings copy counts as "prepared before" (K1).** 0.9.7 auto-initialised a folder and

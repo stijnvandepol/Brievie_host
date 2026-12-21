@@ -34,6 +34,7 @@ import { PrivateLock } from "../components/private-lock";
 import { ReadingNotice } from "../components/reading-notice";
 import { SuggestionMark } from "../components/suggestion-list";
 import { Badge, EmptyState, Loading, MessageBar } from "../components/ui";
+import { UploadDocuments } from "../components/upload-documents";
 import { clearDismissed, isDismissedPending } from "../duplicate-notice";
 import { takeLetterGone } from "../lost-letter";
 import { departmentsTitle } from "./departments";
@@ -327,7 +328,9 @@ function TodoList({
             icon="success"
             hint={
               <>
-                {t`Scan een nieuwe brief met de Brievie-app. Eerdere brieven vind je bij`}{" "}
+                {canEdit
+                  ? t`Scan een nieuwe brief met de Brievie-app, of voeg een PDF of foto toe met Brief toevoegen. Eerdere brieven vind je bij`
+                  : t`Scan een nieuwe brief met de Brievie-app. Eerdere brieven vind je bij`}{" "}
                 <Link to="/w/$workspaceId/archief" params={{ workspaceId }}>
                   {t`Archief`}
                 </Link>
@@ -577,6 +580,8 @@ function InboxPage() {
       />
       <ReadingNotice />
       <AiStatusLine workspaceId={workspace.id} />
+      {/* Upload in the browser, where new post arrives (browser test of 0.9.8, B3). */}
+      <UploadDocuments workspaceId={workspace.id} role={workspace.role} />
       <ErrorAlert error={error} />
       {dismissed ? (
         <MessageBar intent="success" role="status">

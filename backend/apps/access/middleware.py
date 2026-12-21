@@ -20,8 +20,10 @@ when it passed the second step, and a password sign-in there needs one
 (`apps.accounts.signin`).
 """
 
+import functools
 import ipaddress
 import logging
+import os
 import time
 from collections.abc import Callable, Iterable
 from urllib.parse import urlsplit
@@ -37,7 +39,14 @@ from ninja.constants import NOT_SET
 from ninja.operation import Operation, PathView
 
 from apps.access import observed
-from apps.access.route import is_docker_gateway, is_public_route, peer_ip, via
+from apps.access.gateways import desktop_kernel, unreadable
+from apps.access.route import (
+    from_home_network,
+    is_docker_gateway,
+    is_public_route,
+    peer_ip,
+    via,
+)
 from apps.common.errors import error_response
 from apps.common.net import client_ip
 from apps.devices.auth import DeviceTokenAuth
@@ -152,41 +161,185 @@ def _page_sentence() -> str:
 
 
 def _public_web_sentence() -> str:
-    # How to open the web interface here too (0.9.5): the switch, and what stays at home.
+    # How to open the web interface here too (0.9.5): the switch, and what stays at home
+    # whatever it says (the first setup too: browser test of 0.9.8, B1).
     return _(
         "Wil je de webinterface ook op dit adres? Zet BRIEVIE_PUBLIC_WEB=true in het "
-        "compose-bestand. Inloggen kan dan alleen met tweestapsverificatie. Instellen, een "
-        "uitnodiging aannemen en een nieuw wachtwoord kiezen kan alleen thuis of via VPN."
+        "compose-bestand. Inloggen kan dan alleen met tweestapsverificatie. Brievie instellen, "
+        "een uitnodiging aannemen en een nieuw wachtwoord kiezen kan ook dan alleen thuis of "
+        "via VPN."
     )
 
 
-def _gateway_sentence() -> str:
+def _gateway_sentences() -> list[str]:
+    # Docker's own address on Docker Desktop (browser test of 0.9.8, B1): the visitor is very
+    # likely at home, so the switch for the web interface outside is no help; the gateway
+    # switch is.
+    return [
+        _(
+            "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat "
+            "thuis is. Dat gebeurt bij Docker Desktop op een Mac of Windows-computer."
+        ),
+        _(
+            'Zet dan in het compose-bestand, bij environment, BRIEVIE_TRUST_DOCKER_GATEWAY: "true" '
+            "en start Brievie opnieuw. Doe dit alleen bij Docker Desktop, alleen als geen enkele "
+            "poort van deze computer vanaf internet is doorgestuurd, en nooit samen met een "
+            "publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+        ),
+    ]
+
+
+def _docker_sentences() -> list[str]:
+    # Docker's own address on a Linux server or NAS (review of PR #179): the userland proxy
+    # for a visit from this machine itself or over IPv6, or rootless Docker. Another device
+    # over IPv4 usually shows its own address, so that comes before the switch.
+    return [
+        _(
+            "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat "
+            "thuis is. Dat gebeurt als je Brievie op deze computer zelf opent, via IPv6, of bij "
+            "rootless Docker."
+        ),
+        _(
+            "Open Brievie vanaf een ander apparaat in je netwerk, met het IPv4-adres of de naam "
+            "van de server. Helpt dat niet en is geen enkele poort van deze computer vanaf "
+            'internet doorgestuurd? Zet dan BRIEVIE_TRUST_DOCKER_GATEWAY: "true" in het '
+            "compose-bestand, nooit samen met een publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+        ),
+    ]
+
+
+def _unreadable_sentences() -> list[str]:
+    # The route tables could not be read (fail closed): every visitor is outside.
+    return [
+        _(
+            "Brievie kon de netwerkgegevens van de container niet lezen, of Docker verbergt het "
+            "adres van je apparaat. Daarom telt elk apparaat als van buiten. Kijk in het log van "
+            "de Brievie-container."
+        ),
+        _(
+            "Is geen enkele poort van deze computer vanaf internet doorgestuurd? Dan kun je "
+            'BRIEVIE_TRUST_DOCKER_GATEWAY: "true" in het compose-bestand zetten, nooit samen met '
+            "een publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+        ),
+    ]
+
+
+def _vpn_sentence() -> str:
+    # Tailscale's range (100.64.0.0/10) is home only for the server's own VPN name.
     return _(
-        "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat "
-        "thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen "
-        "als geen enkele poort van deze computer vanaf internet is doorgestuurd."
+        "Gebruik je Tailscale of een andere VPN? Open Brievie dan met de naam van de server in "
+        "je VPN, en zet die naam bij BRIEVIE_VPN_HOSTNAME in het compose-bestand."
     )
 
 
-def _from_gateway(request: HttpRequest) -> bool:
-    """Whether Caddy says the request came from Docker's gateway (not home: see
-    `apps.access.gateways`). The page then says why, since it cannot be told apart."""
-    return via(request) == "outside" and is_docker_gateway(peer_ip(request))
+def _unclear_sentence() -> str:
+    # An address that is neither home nor on the internet: perhaps Docker hides the visitor.
+    return _(
+        "Ben je thuis en gebruik je Docker Desktop op een Mac of Windows-computer? Dan ziet "
+        'Brievie elk apparaat als van buiten. Zet dan BRIEVIE_TRUST_DOCKER_GATEWAY: "true" in '
+        "het compose-bestand. Doe dat nooit als een poort van deze computer vanaf internet is "
+        "doorgestuurd."
+    )
 
 
-def _page(*, gateway: bool = False) -> HttpResponse:
+GATEWAY = "gateway"  # Docker's own address on Docker Desktop
+DOCKER = "docker"  # Docker's own address on a Linux server or NAS
+UNREADABLE = "unreadable"  # the route tables could not be read: every visitor is outside
+VPN = "vpn"  # Tailscale's range without the server's VPN name
+UNCLEAR = "unclear"  # neither home nor internet, on Docker Desktop
+_DOCKER_KINDS = (GATEWAY, DOCKER, UNREADABLE)
+_TAILSCALE = ipaddress.ip_network("100.64.0.0/10")
+
+
+@functools.cache
+def _on_docker_desktop() -> bool:
+    # The kernel is the VM's (LinuxKit, WSL 2, OrbStack): read once per process.
+    return desktop_kernel(os.uname().release)
+
+
+def _plain(peer: str) -> ipaddress.IPv4Address | ipaddress.IPv6Address | None:
+    try:
+        address = ipaddress.ip_address(peer)
+    except ValueError:
+        return None
+    if isinstance(address, ipaddress.IPv6Address) and address.ipv4_mapped is not None:
+        return address.ipv4_mapped
+    return address
+
+
+def _docker_kind(peer: str) -> str:
+    """Which way Docker hides a visitor with this (home) address, or empty: a gateway that
+    `entry` read is `GATEWAY` on Docker Desktop and `DOCKER` elsewhere; a home address
+    while the gateways could not be read is `UNREADABLE` (Caddy calls every source outside
+    then); any other home address that Caddy calls outside is on Caddy's own gateway list,
+    so its word counts as a gateway."""
+    if is_docker_gateway(peer) or from_home_network(peer):
+        if not is_docker_gateway(peer) and unreadable(settings.BRIEVIE_DOCKER_GATEWAYS):
+            return UNREADABLE
+        return GATEWAY if _on_docker_desktop() else DOCKER
+    return ""
+
+
+def _hidden_visitor(request: HttpRequest) -> str:
+    """Why a request Caddy calls `outside` may come from home: one of `_DOCKER_KINDS`
+    (`_docker_kind`); `VPN` for Tailscale's range; `UNCLEAR` for another address that is
+    neither home nor on the internet, on Docker Desktop only; else empty (an internet
+    address, or nothing to say). An IPv4-mapped address counts as its IPv4 address."""
+    if via(request) != "outside":
+        return ""
+    address = _plain(peer_ip(request))
+    if address is None:
+        return ""
+    kind = _docker_kind(str(address))
+    if kind:
+        return kind
+    if address in _TAILSCALE:
+        return VPN
+    if address.is_global or address.is_loopback or address.is_unspecified:
+        return ""
+    return UNCLEAR if _on_docker_desktop() else ""
+
+
+# The page's own style sheet: the CSP allows no inline style (browser test of 0.9.8, B1),
+# and the gate closes every other path here, so the gate answers this one itself.
+PAGE_STYLE_PATH = "/_brievie/closed.css"
+PAGE_STYLE = (
+    "body{font-family:system-ui,sans-serif;line-height:1.5;margin:3rem auto;max-width:34rem;"
+    "padding:0 1rem;color:#1d2433;background:#fff}h1{font-size:1.5rem}"
+    "code{font-family:ui-monospace,monospace;background:#eef1f5;padding:0 .2em;"
+    "border-radius:3px;overflow-wrap:anywhere}"
+)
+
+
+def _style() -> HttpResponse:
+    response = HttpResponse(PAGE_STYLE, content_type="text/css; charset=utf-8")
+    response["Cache-Control"] = "no-store"
+    return response
+
+
+def _page(*, hidden: str = "") -> HttpResponse:
     language = translation.get_language()
     title = escape(_("Alleen de app"))
-    sentences = [_page_sentence(), _public_web_sentence()]
-    if gateway:
-        sentences.append(_gateway_sentence())
+    sentences = [_page_sentence()]
+    if hidden == GATEWAY:
+        sentences += _gateway_sentences()
+    elif hidden == DOCKER:
+        sentences += _docker_sentences()
+    elif hidden == UNREADABLE:
+        sentences += _unreadable_sentences()
+    else:
+        sentences.append(_public_web_sentence())
+        if hidden == VPN:
+            sentences.append(_vpn_sentence())
+        elif hidden == UNCLEAR:
+            sentences.append(_unclear_sentence())
     body = "</p><p>".join(escape(sentence) for sentence in sentences)
     html = (
         f'<!doctype html><html lang="{escape(language)}"><head><meta charset="utf-8">'
         '<meta name="viewport" content="width=device-width, initial-scale=1">'
+        f'<link rel="stylesheet" href="{PAGE_STYLE_PATH}">'
         f"<title>Brievie · {title}</title></head>"
-        f'<body style="font-family: system-ui, sans-serif; margin: 3rem auto; max-width: 32rem; '
-        f'padding: 0 1rem"><h1>Brievie</h1><p>{body}</p></body></html>'
+        f"<body><h1>Brievie</h1><p>{body}</p></body></html>"
     )
     return HttpResponse(html, status=403, content_type="text/html; charset=utf-8")
 
@@ -207,6 +360,8 @@ class PublicRouteGate:
             return self.get_response(request)
         if operation is not None and open_on_public_route(operation, _api()):
             return self.get_response(request)
+        if path == PAGE_STYLE_PATH and request.method in ("GET", "HEAD"):
+            return _style()
         language = translation.get_language_from_request(request)
         response: HttpResponse
         with translation.override(language):
@@ -219,7 +374,10 @@ class PublicRouteGate:
             elif is_api:
                 response = error_response(403, CODE, _sentence())
             else:
-                response = _page(gateway=_from_gateway(request))
+                hidden = _hidden_visitor(request)
+                if hidden in _DOCKER_KINDS and not settings.BRIEVIE_TRUST_DOCKER_GATEWAY:
+                    warn_gateway_only(hidden)
+                response = _page(hidden=hidden)
         response["Cache-Control"] = "no-store"
         return response
 
@@ -228,21 +386,34 @@ GATEWAY_WARNING_EVERY = 3600.0  # seconds
 _gateway_warned_at: float | None = None
 
 
-def warn_gateway_only() -> None:
-    """One log line at WARNING, at most once an hour per process, while requests come from
-    Docker's gateway and the owner has not trusted it. The web is closed in exactly that case,
-    so the status page cannot be opened: the log is where the owner can still read it. No
-    address and no user data."""
+_GATEWAY_WARNINGS = {
+    GATEWAY: "Brievie sees only Docker's own address for visitors, as on Docker Desktop for "
+    "Mac or Windows, so it cannot tell home from outside: devices at home count as outside "
+    "and the web interface stays closed to them.",
+    DOCKER: "Brievie sees only Docker's own address for visitors (a visit from this machine "
+    "itself or over IPv6 through Docker's proxy, or rootless Docker), so it cannot tell home "
+    "from outside. Open Brievie from another device over IPv4 first.",
+    UNREADABLE: "Brievie could not read the container's networks (see the line about the "
+    "container's gateways at the start), so every visitor counts as outside and the web "
+    "interface stays closed to devices at home.",
+}
+_GATEWAY_ADVICE = (
+    " Set BRIEVIE_TRUST_DOCKER_GATEWAY=true only if no port on this machine is forwarded from "
+    "the internet, and never together with BRIEVIE_PUBLIC_HOSTNAME."
+)
+
+
+def warn_gateway_only(kind: str = GATEWAY) -> None:
+    """One log line at WARNING, at most once an hour per worker process (each gunicorn worker
+    keeps its own hour), while requests come from Docker's gateway and the owner has not
+    trusted it. The web is closed in exactly that case, so the status page cannot be opened:
+    the log is where the owner can still read it. No address and no user data."""
     global _gateway_warned_at
     now = time.monotonic()
     if _gateway_warned_at is not None and now - _gateway_warned_at < GATEWAY_WARNING_EVERY:
         return
     _gateway_warned_at = now
-    logger.warning(
-        "Brievie sees only Docker's own address for visitors, so it cannot tell home from "
-        "outside: devices at home count as outside. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true "
-        "only if no port on this machine is forwarded from the internet."
-    )
+    logger.warning(_GATEWAY_WARNINGS.get(kind, _GATEWAY_WARNINGS[GATEWAY]) + _GATEWAY_ADVICE)
 
 
 def _is_real_peer(address: str) -> bool:
@@ -269,9 +440,11 @@ def observe(request: HttpRequest) -> None:
         source = peer_ip(request)
         if settings.BRIEVIE_TRUST_DOCKER_GATEWAY:
             pass  # nothing is hidden by decision: the warning has nothing to say
-        elif is_docker_gateway(source):
+        elif is_docker_gateway(source) or (way == "outside" and from_home_network(source)):
+            # A home address that Caddy calls outside is on Caddy's gateway list, or the list
+            # could not be read (browser test of 0.9.8, B1; review of PR #179).
             observed.note("docker_gateway_peer")
-            warn_gateway_only()
+            warn_gateway_only(_docker_kind(source) or GATEWAY)
         elif _is_real_peer(source):
             observed.note("other_peer")
     public_name = settings.BRIEVIE_PUBLIC_HOSTNAME.lower().rstrip(".")

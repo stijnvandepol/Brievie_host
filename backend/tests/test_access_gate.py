@@ -532,7 +532,26 @@ GATEWAY = {
     "X-Brievie-Peer-IP": "172.18.0.1",
 }
 OTHER = {**GATEWAY, "X-Brievie-Peer-IP": "203.0.113.9"}
-HINT = "BRIEVIE_TRUST_DOCKER_GATEWAY=true"
+# An address on the internet (Python counts the documentation ranges as not global).
+INTERNET = {**GATEWAY, "X-Brievie-Peer-IP": "145.100.190.243"}
+# As it goes into the compose file (escaped in the page's HTML).
+HINT = "BRIEVIE_TRUST_DOCKER_GATEWAY: &quot;true&quot;"
+
+
+@pytest.fixture(autouse=True)
+def _on_docker_desktop(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The kernel of a Docker Desktop VM, unless a test says otherwise (`on_linux`)."""
+    from apps.access import middleware
+
+    monkeypatch.setattr(middleware, "_on_docker_desktop", lambda: True)
+
+
+@pytest.fixture
+def on_linux(monkeypatch: pytest.MonkeyPatch) -> None:
+    """A Linux server or NAS: its own kernel, no Docker Desktop VM."""
+    from apps.access import middleware
+
+    monkeypatch.setattr(middleware, "_on_docker_desktop", lambda: False)
 
 
 @pytest.fixture
@@ -547,9 +566,14 @@ def test_the_closed_page_names_the_switch_for_the_gateway_only() -> None:
     page = Client().get("/instellingen", headers=GATEWAY).content.decode()
     assert PAGE in page
     assert HINT in page
-    other = Client().get("/instellingen", headers=OTHER).content.decode()
+    assert "Docker Desktop" in page
+    assert "nooit samen met een publieke naam" in page
+    # The visitor is at home: the switch for the web interface outside is no help there.
+    assert "BRIEVIE_PUBLIC_WEB" not in page
+    other = Client().get("/instellingen", headers=INTERNET).content.decode()
     assert PAGE in other
-    assert HINT not in other
+    assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in other
+    assert "BRIEVIE_PUBLIC_WEB=true" in other
 
 
 @pytest.mark.usefixtures("gateway_known")
@@ -559,8 +583,84 @@ def test_the_closed_page_says_it_in_english_too() -> None:
     assert HINT in page
 
 
-def test_the_page_is_unchanged_while_no_gateway_is_listed() -> None:
-    assert HINT not in Client().get("/instellingen", headers=GATEWAY).content.decode()
+def test_a_home_address_caddy_calls_outside_is_the_gateway_by_caddys_word() -> None:
+    # Browser test of 0.9.8, B1: the hint did not show although the visitor was Docker's
+    # gateway. Caddy calls a home address outside only when it is on its gateway list, so
+    # its word counts even when the api's own list does not name the address.
+    page = Client().get("/instellingen", headers=GATEWAY).content.decode()
+    assert HINT in page
+
+
+def test_an_address_neither_home_nor_internet_gets_the_hint_as_a_question() -> None:
+    page = Client().get("/", headers={**GATEWAY, "X-Brievie-Peer-IP": "198.18.0.5"})
+    text = page.content.decode()
+    assert "Ben je thuis en gebruik je Docker Desktop" in text
+    assert HINT in text
+    assert "BRIEVIE_PUBLIC_WEB=true" in text
+
+
+@pytest.mark.usefixtures("on_linux")
+def test_a_linux_server_never_gets_the_docker_desktop_question() -> None:
+    page = Client().get("/", headers={**GATEWAY, "X-Brievie-Peer-IP": "198.18.0.5"})
+    text = page.content.decode()
+    assert "Docker Desktop" not in text
+    assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in text
+
+
+@pytest.mark.usefixtures("gateway_known", "on_linux")
+def test_the_gateway_on_a_linux_server_gets_the_advice_for_docker_not_docker_desktop() -> None:
+    # Review of PR #179: a NAS must not read "Dat gebeurt bij Docker Desktop".
+    text = Client().get("/", headers=GATEWAY).content.decode()
+    assert "Docker Desktop" not in text
+    assert "vanaf een ander apparaat in je netwerk" in text
+    assert HINT in text
+    assert "nooit samen met een publieke naam" in text
+
+
+def test_a_tailscale_address_is_told_about_the_vpn_name_not_the_gateway() -> None:
+    # Review of PR #179, K1: 100.64.0.0/10 is home only for BRIEVIE_VPN_HOSTNAME.
+    text = Client().get("/", headers={**GATEWAY, "X-Brievie-Peer-IP": "100.70.1.2"})
+    page = text.content.decode()
+    assert "BRIEVIE_VPN_HOSTNAME" in page
+    assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in page
+
+
+def test_an_ipv4_mapped_address_counts_as_its_ipv4_address(settings: Settings) -> None:
+    # Review of PR #179, K2: an internet visitor written as ::ffff:a.b.c.d is no question.
+    internet = {**GATEWAY, "X-Brievie-Peer-IP": "::ffff:145.100.190.243"}
+    page = Client().get("/", headers=internet).content.decode()
+    assert "BRIEVIE_TRUST_DOCKER_GATEWAY" not in page
+    from apps.access.gateways import parse_ranges
+
+    settings.BRIEVIE_DOCKER_GATEWAYS = parse_ranges("172.18.0.1/32")
+    mapped = {**GATEWAY, "X-Brievie-Peer-IP": "::ffff:172.18.0.1"}
+    assert HINT in Client().get("/", headers=mapped).content.decode()
+
+
+def test_unreadable_route_tables_say_so_not_docker_desktop(settings: Settings) -> None:
+    # Review of PR #179, B2: with the fail-closed list Caddy calls every source outside.
+    from apps.access.gateways import EVERY_ADDRESS, parse_ranges
+
+    settings.BRIEVIE_DOCKER_GATEWAYS = parse_ranges(" ".join(EVERY_ADDRESS))
+    page = Client().get("/", headers={**GATEWAY, "X-Brievie-Peer-IP": "192.168.1.5"})
+    text = page.content.decode()
+    assert "netwerkgegevens van de container niet lezen" in text
+    assert "Docker Desktop" not in text
+    assert HINT in text
+
+
+def test_the_closed_page_has_its_own_style_sheet_and_no_inline_style() -> None:
+    # The CSP allows no inline style (browser test of 0.9.8, B1).
+    page = Client().get("/", headers=PUBLIC).content.decode()
+    assert "style=" not in page
+    assert '<link rel="stylesheet" href="/_brievie/closed.css">' in page
+    sheet = Client().get("/_brievie/closed.css", headers=PUBLIC)
+    assert sheet.status_code == 200
+    assert sheet["Content-Type"].startswith("text/css")
+    assert b"font-family" in sheet.content
+    # Only that one path, only to read.
+    assert Client().post("/_brievie/closed.css", headers=PUBLIC).status_code == 403
+    assert Client().get("/_brievie/other.css", headers=PUBLIC).status_code == 403
 
 
 @pytest.mark.usefixtures("gateway_known")
@@ -642,8 +742,55 @@ def test_no_warning_for_another_address_or_when_the_gateway_is_trusted(
 
     caplog.set_level(logging.WARNING, logger="apps.access.middleware")
     Client().get("/api/v1/health", headers=OTHER)
+    Client().get("/", headers=INTERNET)
     settings.BRIEVIE_TRUST_DOCKER_GATEWAY = True
     Client().get("/api/v1/health", headers=GATEWAY)
+    Client().get("/", headers=GATEWAY)
+    assert not [r for r in caplog.records if "BRIEVIE_TRUST" in r.getMessage()]
+
+
+@pytest.mark.usefixtures("fresh_notes")
+def test_the_warning_comes_by_caddys_word_too(
+    caplog: pytest.LogCaptureFixture, log_clock: list[float]
+) -> None:
+    # No gateway list in the api (browser test of 0.9.8, B1: no warning in the log), but
+    # Caddy calls a home address outside: it is on Caddy's gateway list.
+    import logging
+
+    from apps.access import observed
+
+    caplog.set_level(logging.WARNING, logger="apps.access.middleware")
+    Client().get("/", headers=GATEWAY)
+    lines = [r for r in caplog.records if "BRIEVIE_TRUST_DOCKER_GATEWAY" in r.getMessage()]
+    assert len(lines) == 1
+    assert "Docker Desktop" in lines[0].getMessage()
+    assert observed.last_seen("docker_gateway_peer") is not None
+
+
+@pytest.mark.usefixtures("gateway_known", "fresh_notes", "on_linux")
+def test_the_warning_on_a_linux_server_names_docker_not_docker_desktop(
+    caplog: pytest.LogCaptureFixture, log_clock: list[float]
+) -> None:
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="apps.access.middleware")
+    Client().get("/", headers=GATEWAY)
+    lines = [r for r in caplog.records if "BRIEVIE_TRUST_DOCKER_GATEWAY" in r.getMessage()]
+    assert len(lines) == 1
+    assert "Docker Desktop" not in lines[0].getMessage()
+    assert "never together with BRIEVIE_PUBLIC_HOSTNAME" in lines[0].getMessage()
+
+
+@pytest.mark.usefixtures("fresh_notes")
+@pytest.mark.parametrize("peer", ["100.70.1.2", "198.18.0.5", "::ffff:145.100.190.243"])
+def test_no_warning_for_a_vpn_an_unclear_or_a_mapped_internet_address(
+    caplog: pytest.LogCaptureFixture, log_clock: list[float], peer: str
+) -> None:
+    # Review of PR #179, K1: the log does not say "Docker's own address" where it is not.
+    import logging
+
+    caplog.set_level(logging.WARNING, logger="apps.access.middleware")
+    Client().get("/", headers={**GATEWAY, "X-Brievie-Peer-IP": peer})
     assert not [r for r in caplog.records if "BRIEVIE_TRUST" in r.getMessage()]
 
 

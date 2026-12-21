@@ -818,10 +818,18 @@ jobs:
           .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           .github/scripts/routes-check.sh gateway public
+          # Without the web interface outside the browser gets the closed page, which must name
+          # the switch (browser test of 0.9.8, B1).
+          BRIEVIE_PUBLIC_WEB=false .github/scripts/compose-up.sh
+          .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
+          BRIEVIE_PUBLIC_WEB=false .github/scripts/routes-check.sh gateway public
           # The positive control: the same request, the same runner, with the switch on is home.
           BRIEVIE_TRUST_DOCKER_GATEWAY=true .github/scripts/compose-up.sh
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           .github/scripts/routes-check.sh gateway home
+          # Trusted together with a public name: the start says so in the log (review of PR #179).
+          $COMPOSE logs --no-color brievie 2>&1 | grep -Ev 'Setup code:|Installatiecode' > "$RUNNER_TEMP/trust.log"
+          grep -qF 'BRIEVIE_TRUST_DOCKER_GATEWAY is true while BRIEVIE_PUBLIC_HOSTNAME is set' "$RUNNER_TEMP/trust.log"
       # Constraint 8 (review M1): the readiness probe asks as a role root is mapped to.
       - name: No peer authentication failure for root in the whole log
         run: |

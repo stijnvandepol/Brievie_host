@@ -249,7 +249,7 @@ describe("archive", () => {
     expect(await screen.findByText("Nog niets in je archief.")).toBeVisible();
     expect(
       screen.getByText(
-        "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser.",
+        "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document voeg je toe met Document toevoegen.",
       ),
     ).toBeVisible();
   });

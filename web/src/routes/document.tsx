@@ -25,6 +25,7 @@ import {
   ArchiveBadges,
   AutomaticBadge,
   formatLetterDate,
+  LetterDateText,
   RowStatus,
   typeLabel,
 } from "../components/document-table";
@@ -83,6 +84,14 @@ function proposalLabel(field: string): string {
   }
 }
 
+const ISO_DAY = /^\d{4}-\d{2}-\d{2}$/;
+
+/** A proposal as a person reads it: a date as "15 dec 2026", never `2026-12-15` (browser test
+ * of 0.9.8, K6). */
+function proposalValue(proposal: Proposal): string {
+  return ISO_DAY.test(proposal.value) ? formatLetterDate(proposal.value) : proposal.value;
+}
+
 // Proposals of plain reading (AI off): Brievie read them from the text itself, no AI.
 const PLAIN_PROVIDER = "plain";
 
@@ -99,7 +108,7 @@ function Proposals({ proposals }: { proposals: Proposal[] }) {
           <div key={`${proposal.group}-${proposal.field}-${proposal.value}`}>
             <dt>{proposalLabel(proposal.field)}</dt>
             <dd>
-              {proposal.value}
+              {proposalValue(proposal)}
               {proposal.quote ? <q className="muted small block">{proposal.quote}</q> : null}
             </dd>
           </div>
@@ -202,18 +211,30 @@ function useReopen(workspaceId: string, documentId: string) {
   });
 }
 
+const INBOX_STATES = ["new", "review", "unassigned"];
+
+/** A letter the Inbox lists (being read, to check, or without a name) belongs there; a sorted
+ * one and an own document in Archief (browser test of 0.9.8, K5: the crumb and the trash
+ * always said Archief). */
+function inInbox(document: Pick<Document, "inbox_state">): boolean {
+  return INBOX_STATES.includes(document.inbox_state);
+}
+
 /**
- * Moves the letter to the trash, then goes to "Archief" with the undo bar. The letter's own
- * cache entry goes: it answers `document_in_trash` from now on.
+ * Moves the letter to the trash, then goes back where it was (Inbox or Archief) with the undo
+ * bar. The letter's own cache entry goes: it answers `document_in_trash` from now on.
  */
-function useTrash(workspaceId: string, documentId: string) {
+function useTrash(workspaceId: string, document: Pick<Document, "id" | "inbox_state">) {
   const queryClient = useQueryClient();
   const navigate = useNavigate();
+  const documentId = document.id;
+  const fromInbox = inInbox(document);
   return useMutation({
     mutationFn: () => trashDocument(workspaceId, documentId),
     onSuccess: async () => {
       showUndo(workspaceId, documentId);
-      await navigate({ to: "/w/$workspaceId/archief", params: { workspaceId } });
+      if (fromInbox) await navigate({ to: "/w/$workspaceId/inbox", params: { workspaceId } });
+      else await navigate({ to: "/w/$workspaceId/archief", params: { workspaceId } });
       queryClient.removeQueries({ queryKey: ["workspaces", workspaceId, "documents", documentId] });
       await refreshAfterTrash(queryClient, workspaceId);
     },
@@ -285,7 +306,7 @@ function DocumentView({
   }
   const setLabels = useSetLabels(workspaceId, document.id);
   const reopen = useReopen(workspaceId, document.id);
-  const trash = useTrash(workspaceId, document.id);
+  const trash = useTrash(workspaceId, document);
   const autoLabels = (labels.data ?? [])
     .filter((label) => (document.auto_label_ids ?? []).includes(label.id))
     .map((label) => label.name);
@@ -340,7 +361,9 @@ function DocumentView({
                 </div>
                 <div>
                   <dt>{t`Datum brief`}</dt>
-                  <dd>{document.letter_date ? formatLetterDate(document.letter_date) : ""}</dd>
+                  <dd>
+                    <LetterDateText document={document} />
+                  </dd>
                 </div>
               </>
             )}
@@ -613,11 +636,19 @@ function DocumentPage() {
       {/* Always there, so the focus after a route change has a heading to land on. */}
       <PageHeader
         title={title}
-        breadcrumb={{
-          to: "/w/$workspaceId/archief",
-          params: { workspaceId: workspace.id },
-          label: t`Archief`,
-        }}
+        breadcrumb={
+          data && inInbox(data)
+            ? {
+                to: "/w/$workspaceId/inbox",
+                params: { workspaceId: workspace.id },
+                label: t`Inbox`,
+              }
+            : {
+                to: "/w/$workspaceId/archief",
+                params: { workspaceId: workspace.id },
+                label: t`Archief`,
+              }
+        }
         commands={
           data && data.kind !== "document" ? (
             <Button

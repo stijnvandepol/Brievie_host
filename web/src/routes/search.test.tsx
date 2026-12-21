@@ -144,6 +144,21 @@ describe("search field", () => {
   });
 });
 
+describe("search results", () => {
+  it("names a handled letter Afgehandeld, as Archief does, not Klaar", async () => {
+    // Browser test of 0.9.8, K7.
+    const { handler } = searchHandler(() =>
+      answer({ items: [hit({ status: "done", inbox_state: "", letter_status: "handled" })] }),
+    );
+    server.use(...loggedInHandlers(), ...documentHandlers(), handler);
+    renderApp(`/w/${workspace.id}/archief`);
+    await searchFor("belasting");
+    const row = (await screen.findByRole("link", { name: "Belastingdienst" })).closest("tr");
+    expect(within(row as HTMLElement).getByText("Afgehandeld")).toBeInTheDocument();
+    expect(within(row as HTMLElement).queryByText("Klaar")).not.toBeInTheDocument();
+  });
+});
+
 describe("forgetting the term", () => {
   it("forgets the term and the results after signing out", async () => {
     const { bodies, handler } = searchHandler(() => answer());

@@ -34,6 +34,19 @@ def user() -> User:
         ("Anna de Vries!", "Dit wachtwoord lijkt te veel op je naam of e-mailadres."),
         ("password1234", "Dit wachtwoord is te algemeen. Kies een ander."),
         ("123456789012345", "Dit wachtwoord bevat alleen cijfers. Gebruik ook letters."),
+        # A common word with digits or signs around it (browser test of 0.9.8, B2).
+        ("wachtwoord12", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("Wachtwoord2026!", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("welkom123456", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("!!Password2026", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("qwertyuiop12", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("aaaaaaaaaaaa", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("abcabcabcabc", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        # Review of PR #179: said twice, digits for letters, a sign outside ASCII, no letters.
+        ("wachtwoordwachtwoord", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("W@chtw00rd2026", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("wachtwoord€€", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
+        ("1234!@#$5678", "Dit wachtwoord is te makkelijk te raden. Kies een ander."),
     ],
 )
 def test_each_rule_answers_one_dutch_sentence(password: str, expected: str) -> None:
@@ -42,9 +55,23 @@ def test_each_rule_answers_one_dutch_sentence(password: str, expected: str) -> N
     assert expected in excinfo.value.messages
 
 
+@pytest.mark.parametrize(
+    "password",
+    [
+        "paard batterij nietje",
+        "Zonnebloem-Fiets-74",
+        "wachtwoord is een slecht idee",
+        "mijn kat heet Bram 2026",
+        "x7#Qm2!vRt9p",
+    ],
+)
+def test_a_good_password_passes(password: str) -> None:
+    validate_password(password, user())
+
+
 def test_every_configured_validator_is_ours_and_speaks_dutch() -> None:
     validators = get_default_password_validators()
-    assert len(validators) == len(settings.AUTH_PASSWORD_VALIDATORS) == 4
+    assert len(validators) == len(settings.AUTH_PASSWORD_VALIDATORS) == 5
     with translation.override("nl"):
         for validator in validators:
             assert type(validator).__module__ == "apps.accounts.passwords", validator

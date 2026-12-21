@@ -4,7 +4,7 @@ import { createRoute, Link } from "@tanstack/react-router";
 import { type FormEvent, useState } from "react";
 import { Button, Form, Input, Label, TextField } from "react-aria-components";
 import { ApiFailure, api } from "../api/client";
-import { meQuery, mySecondFactorQuery, mySessionsQuery } from "../api/queries";
+import { meQuery, mySecondFactorQuery, mySessionsQuery, noticesQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import {
@@ -218,13 +218,15 @@ function SecurityPage() {
       queryClient.invalidateQueries({ queryKey: mySecondFactorQuery.queryKey }),
       queryClient.invalidateQueries({ queryKey: meQuery.queryKey }),
       queryClient.invalidateQueries({ queryKey: mySessionsQuery.queryKey }),
+      // The server settles the reminder to turn it on (browser test of 0.9.8, B7).
+      queryClient.invalidateQueries({ queryKey: noticesQuery.queryKey }),
     ]);
   }
 
   const data = status.data;
   const requirement = data ? requirementSentence(data) : "";
   return (
-    <Shell>
+    <Shell factorPage>
       <PageHeader
         title={t`Beveiliging`}
         description={t`Met tweestapsverificatie vraagt Brievie na je wachtwoord een code van je telefoon. Zo kan niemand met alleen je wachtwoord bij je post.`}

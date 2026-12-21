@@ -153,3 +153,20 @@ def contains(networks: Iterable[Network], address: str) -> bool:
     if isinstance(parsed, ipaddress.IPv6Address) and parsed.ipv4_mapped is not None:
         parsed = parsed.ipv4_mapped
     return any(parsed.version == network.version and parsed in network for network in networks)
+
+
+# What the kernel of a Docker Desktop VM calls itself (`uname -r` inside a container): the
+# LinuxKit VM on a Mac or Windows, WSL 2 on Windows, OrbStack on a Mac. A Linux server or
+# NAS runs its own kernel and is none of them.
+DESKTOP_KERNELS = ("linuxkit", "microsoft-standard-wsl2", "orbstack")
+
+
+def desktop_kernel(release: str) -> bool:
+    """Whether the kernel release (`os.uname().release`) is that of a Docker Desktop VM."""
+    lowered = release.lower()
+    return any(name in lowered for name in DESKTOP_KERNELS)
+
+
+def unreadable(networks: Iterable[Network]) -> bool:
+    """Whether `networks` is the fail-closed list: the route tables could not be read."""
+    return any(network.prefixlen == 0 for network in networks)

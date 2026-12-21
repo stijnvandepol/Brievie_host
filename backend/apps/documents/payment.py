@@ -57,14 +57,47 @@ _DIGITS_WITH_GAPS = re.compile(r"[0-9][0-9 .\-]{0,40}")
 _WHITESPACE = re.compile(r"\s+")
 
 # "Dit bedrag wordt automatisch afgeschreven", "via automatische incasso": the letter says
-# the money is collected, so there is nothing to transfer.
+# the money is collected, so there is nothing to transfer. Judged per clause, together with
+# `_DIRECT_DEBIT_OFFER` (`collected_by_direct_debit`).
 _DIRECT_DEBIT = re.compile(
     r"automatische?\s{1,3}(?:incasso|afschrijving)"
     r"|automatisch\s{1,3}(?:afgeschreven|ge[iï]ncasseerd|van\s{1,3}uw\s{1,3}rekening)"
     r"|wordt\s{1,3}ge[iï]ncasseerd|via\s{1,3}(?:sepa[\s\-]{0,2})?incasso\b"
-    r"|sepa[\s\-]{0,2}incasso\b",
+    r"|sepa[\s\-]{0,2}incasso\b"
+    r"|van\s{1,3}uw\s{1,3}rekening\s{1,3}afgeschreven"
+    r"|\bu\s{1,3}heeft\s{1,3}ons\s{1,3}gemachtigd"
+    r"|\bschrijven\s{1,3}(?:wij\s{1,3})?het\s{1,3}bedrag\b[^.!?\n]{0,60}\baf\b",
     re.IGNORECASE,
 )
+# Any word about a direct debit or a mandate: a clause with one of these and an offer word is
+# an offer or a condition, also when it states nothing itself ("Heeft u geen machtiging
+# afgegeven, ...").
+_DIRECT_DEBIT_MENTION = re.compile(
+    r"incasso\b|machtig|afschrijving|afgeschreven|ge[iï]ncasseerd|\baf\s{1,3}te\s{1,3}schrijven\b"
+    r"|\bschrijven\s{1,3}(?:wij\s{1,3})?het\s{1,3}bedrag\b",
+    re.IGNORECASE,
+)
+# The words that make a clause about a direct debit an offer, a condition or a denial, not a
+# statement that the amount is collected (browser test of 0.9.8, B8): "U kunt ook kiezen voor
+# automatische incasso", "Machtig ons", "Een machtiging afgeven", "Betaal gemakkelijk via ...",
+# "Betaalt u al via ...", "Als u ...", "niet".
+_DIRECT_DEBIT_OFFER = re.compile(
+    r"\b(?:kunt|kun|kunnen|kan|wilt|wil|kies|kiest|kiezen|liever|mogelijk|mogelijkheid"
+    r"|machtig|machtigt|machtigen|machtiging|machtigingsformulier|afgeven|afgeeft|aanvragen"
+    r"|aanmelden|meld|afsluiten|overweeg|overweegt|indien|wanneer|als|niet|geen|al"
+    r"|gemakkelijk|makkelijk|eenvoudig|betaal)\b",
+    re.IGNORECASE,
+)
+# A label before a colon ("Automatische incasso: ga naar ...") is a heading of an offer.
+_DIRECT_DEBIT_HEADING = re.compile(r"(?:incasso|machtiging)\s{0,3}:", re.IGNORECASE)
+# The end of a sentence: a question or exclamation mark, a full stop before a space or the
+# end (not the dot in "€ 1.250,00" or "mijn.gemeente.nl"), or an empty line. The mark is
+# kept: a question is never a statement. A single line break is not an end: scanned text
+# breaks lines inside sentences.
+_SENTENCE_END = re.compile(r"([!?])|\.(?=\s|$)|\n[ \t\r\f\v]{0,20}\n")
+# The end of a clause inside a sentence: a semicolon, a colon or a comma not followed by a
+# digit (not the comma in "87,60").
+_CLAUSE_END = re.compile(r"[;:]|,(?![0-9])")
 # The words next to an IBAN that say: pay to this account.
 _PAY_INSTRUCTION = re.compile(
     r"\bmaak\b[^.\n]{0,40}\bover\b|\bover\s{0,3}maken\b|\bovermaken\b|\bbetalen\b|\bbetaal\b|\bbetaling\b"
@@ -155,8 +188,33 @@ def pays_to(quote: str, iban: str) -> bool:
 
 def collected_by_direct_debit(text: str) -> bool:
     """Whether the letter says the amount is collected ("automatisch afgeschreven",
-    "automatische incasso"): the card then shows no payment block (S 8.1)."""
-    return bool(_DIRECT_DEBIT.search(unicodedata.normalize("NFC", text)))
+    "via automatische incasso"): the card then shows no payment block (S 8.1).
+
+    A clause must state it (`_DIRECT_DEBIT`) without an offer word, and nothing else in the
+    letter may offer it, make it a condition, deny it or ask about it: a question, a heading
+    with a colon, or a clause with a word about direct debit and an offer word
+    (`_DIRECT_DEBIT_OFFER`). In doubt the payment block stays: a missing one can cost a
+    reminder, a superfluous one only a look. Linear: one split into sentences, one into
+    clauses, and each clause is searched once by each pattern."""
+    normal = unicodedata.normalize("NFC", text)
+    parts = _SENTENCE_END.split(normal)
+    stated = False
+    # `split` with one group alternates text and the mark that ended it ("?", "!" or None).
+    for index in range(0, len(parts), 2):
+        sentence = parts[index] or ""
+        if not _DIRECT_DEBIT_MENTION.search(sentence):
+            continue
+        mark = parts[index + 1] if index + 1 < len(parts) else None
+        if mark == "?" or _DIRECT_DEBIT_HEADING.search(sentence):
+            return False
+        for clause in _CLAUSE_END.split(sentence):
+            if not _DIRECT_DEBIT_MENTION.search(clause):
+                continue
+            if _DIRECT_DEBIT_OFFER.search(clause):
+                return False
+            if _DIRECT_DEBIT.search(clause):
+                stated = True
+    return stated
 
 
 def normalise_reference(text: str) -> str:

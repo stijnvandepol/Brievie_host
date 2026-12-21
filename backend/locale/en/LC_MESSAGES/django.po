@@ -14,12 +14,40 @@ msgid "Beheer en inloggen werken alleen via je lokale adres, thuis of via VPN. D
 msgstr "Managing and signing in work only through your local address, at home or through VPN. This address is for the Brievie app."
 
 #: apps/access/middleware.py
-msgid "Wil je de webinterface ook op dit adres? Zet BRIEVIE_PUBLIC_WEB=true in het compose-bestand. Inloggen kan dan alleen met tweestapsverificatie. Instellen, een uitnodiging aannemen en een nieuw wachtwoord kiezen kan alleen thuis of via VPN."
-msgstr "Want the web interface on this address too? Set BRIEVIE_PUBLIC_WEB=true in the compose file. Signing in then works only with two-step verification. Setting up, accepting an invitation and choosing a new password work only at home or through VPN."
+msgid "Wil je de webinterface ook op dit adres? Zet BRIEVIE_PUBLIC_WEB=true in het compose-bestand. Inloggen kan dan alleen met tweestapsverificatie. Brievie instellen, een uitnodiging aannemen en een nieuw wachtwoord kiezen kan ook dan alleen thuis of via VPN."
+msgstr "Want the web interface on this address too? Set BRIEVIE_PUBLIC_WEB=true in the compose file. Signing in then works only with two-step verification. Setting up Brievie, accepting an invitation and choosing a new password still work only at home or through VPN."
 
 #: apps/access/middleware.py
-msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Zet BRIEVIE_TRUST_DOCKER_GATEWAY=true in het compose-bestand, maar alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd."
-msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. Set BRIEVIE_TRUST_DOCKER_GATEWAY=true in the compose file, but only if no port on this machine is forwarded from the internet."
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Dat gebeurt bij Docker Desktop op een Mac of Windows-computer."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. This happens with Docker Desktop on a Mac or Windows computer."
+
+#: apps/access/middleware.py
+msgid "Zet dan in het compose-bestand, bij environment, BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" en start Brievie opnieuw. Doe dit alleen bij Docker Desktop, alleen als geen enkele poort van deze computer vanaf internet is doorgestuurd, en nooit samen met een publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+msgstr "Then add BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" under environment in the compose file and restart Brievie. Do this only with Docker Desktop, only if no port on this computer is forwarded from the internet, and never together with a public name (BRIEVIE_PUBLIC_HOSTNAME)."
+
+#: apps/access/middleware.py
+msgid "Brievie ziet alleen het adres van Docker zelf en kan dus niet zien of dit apparaat thuis is. Dat gebeurt als je Brievie op deze computer zelf opent, via IPv6, of bij rootless Docker."
+msgstr "Brievie sees only the address of Docker itself, so it cannot tell whether this device is at home. That happens when you open Brievie on this computer itself, over IPv6, or with rootless Docker."
+
+#: apps/access/middleware.py
+msgid "Open Brievie vanaf een ander apparaat in je netwerk, met het IPv4-adres of de naam van de server. Helpt dat niet en is geen enkele poort van deze computer vanaf internet doorgestuurd? Zet dan BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in het compose-bestand, nooit samen met een publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+msgstr "Open Brievie from another device on your network, with the IPv4 address or the name of the server. Does that not help, and is no port of this computer forwarded from the internet? Then set BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in the compose file, never together with a public name (BRIEVIE_PUBLIC_HOSTNAME)."
+
+#: apps/access/middleware.py
+msgid "Brievie kon de netwerkgegevens van de container niet lezen, of Docker verbergt het adres van je apparaat. Daarom telt elk apparaat als van buiten. Kijk in het log van de Brievie-container."
+msgstr "Brievie could not read the network details of the container, or Docker hides the address of your device. So every device counts as outside. Look in the log of the Brievie container."
+
+#: apps/access/middleware.py
+msgid "Is geen enkele poort van deze computer vanaf internet doorgestuurd? Dan kun je BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in het compose-bestand zetten, nooit samen met een publieke naam (BRIEVIE_PUBLIC_HOSTNAME)."
+msgstr "Is no port of this computer forwarded from the internet? Then you can set BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in the compose file, never together with a public name (BRIEVIE_PUBLIC_HOSTNAME)."
+
+#: apps/access/middleware.py
+msgid "Gebruik je Tailscale of een andere VPN? Open Brievie dan met de naam van de server in je VPN, en zet die naam bij BRIEVIE_VPN_HOSTNAME in het compose-bestand."
+msgstr "Do you use Tailscale or another VPN? Then open Brievie with the name of the server in your VPN, and set that name as BRIEVIE_VPN_HOSTNAME in the compose file."
+
+#: apps/access/middleware.py
+msgid "Ben je thuis en gebruik je Docker Desktop op een Mac of Windows-computer? Dan ziet Brievie elk apparaat als van buiten. Zet dan BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" in het compose-bestand. Doe dat nooit als een poort van deze computer vanaf internet is doorgestuurd."
+msgstr "Are you at home and using Docker Desktop on a Mac or Windows computer? Then Brievie sees every device as coming from outside. Add BRIEVIE_TRUST_DOCKER_GATEWAY: \"true\" to the compose file. Never do that if a port on this computer is forwarded from the internet."
 
 #: apps/access/middleware.py
 msgid "Alleen de app"
@@ -586,6 +614,14 @@ msgstr "This password has only digits. Use letters too."
 msgid "Gebruik niet alleen cijfers."
 msgstr "Don't use only digits."
 
+#: apps/accounts/passwords.py
+msgid "Dit wachtwoord is te makkelijk te raden. Kies een ander."
+msgstr "This password is too easy to guess. Choose another one."
+
+#: apps/accounts/passwords.py
+msgid "Kies geen bekend woord met alleen cijfers of tekens ervoor of erachter."
+msgstr "Do not choose a well-known word with only digits or signs before or after it."
+
 #: apps/accounts/resets.py
 msgid "Dit account staat uit. Zet het eerst weer aan."
 msgstr "This account is switched off. Switch it on again first."
@@ -650,8 +686,8 @@ msgstr "Enter your password again first."
 
 #: apps/accounts/second_factor_policy.py
 #, python-format
-msgid "Je tweestapsverificatie is nog geen dag oud. Je kunt dit doen vanaf %(when)s, na opnieuw inloggen met je code."
-msgstr "Your two-step verification is less than a day old. You can do this from %(when)s, after signing in again with your code."
+msgid "Je tweestapsverificatie is nog geen dag oud. Dat is een veiligheidsregel: zo is er tijd om het te merken als iemand anders hem heeft ingesteld. Je kunt dit doen vanaf %(when)s. Log dan eerst opnieuw in met je code."
+msgstr "Your two-step verification is less than a day old. This is a safety rule: it leaves time to notice if someone else set it up. You can do this from %(when)s. Sign in again with your code first."
 
 #: apps/accounts/second_factor_policy.py apps/accounts/user_actions.py apps/devices/services.py apps/workspaces/services.py
 msgid "Log opnieuw in met je code om dit te doen."
@@ -666,12 +702,16 @@ msgid "Vul je naam in."
 msgstr "Enter your name."
 
 #: apps/accounts/services.py
-msgid "Brievie is al ingesteld."
-msgstr "Brievie is already set up."
+msgid "De installatiecode klopt niet. Gebruik je eigen code: de waarde van BRIEVIE_SETUP_TOKEN in het compose-bestand."
+msgstr "The setup code is not correct. Use your own code: the value of BRIEVIE_SETUP_TOKEN in the compose file."
 
 #: apps/accounts/services.py
 msgid "De installatiecode klopt niet. Je vindt hem in het log van de server, achter \"Setup code:\"."
 msgstr "The setup code is not correct. You can find it in the server log, after \"Setup code:\"."
+
+#: apps/accounts/services.py
+msgid "Brievie is al ingesteld."
+msgstr "Brievie is already set up."
 
 #: apps/accounts/services.py apps/workspaces/management/commands/create_workspace.py apps/workspaces/services.py
 msgid "Geef de werkruimte een naam."

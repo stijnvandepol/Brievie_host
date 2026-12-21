@@ -139,6 +139,34 @@ describe("Beveiliging", () => {
     expect(screen.queryByRole("button", { name: "Uitzetten" })).not.toBeInTheDocument();
   });
 
+  it("says by when once: the reminder notice is not shown beside the page's own line", async () => {
+    // Browser test of 0.9.8, B7: the same reminder stood on the page two and three times.
+    const reminder = {
+      id: "f2222222-2222-4222-8222-222222222222",
+      code: "second_factor_required",
+      message: "Zet tweestapsverificatie aan vóór 4 december.",
+      created_at: "2026-11-20T10:00:00Z",
+      can_dismiss: true,
+    };
+    server.use(
+      http.get(`*${API}/me/notices`, () => HttpResponse.json([reminder])),
+      ...loggedInHandlers(),
+      status({
+        ...off,
+        required: true,
+        required_by: "server",
+        grace_until: "2026-12-04T10:00:00Z",
+      }),
+    );
+    renderApp("/account/beveiliging");
+    expect(
+      await screen.findByText(/Zet tweestapsverificatie aan vóór 4 december\. Daarna/),
+    ).toBeVisible();
+    expect(
+      screen.queryByText("Zet tweestapsverificatie aan vóór 4 december."),
+    ).not.toBeInTheDocument();
+  });
+
   it("makes new recovery codes with a code and shows them once", async () => {
     server.use(
       ...loggedInHandlers(),

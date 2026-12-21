@@ -66,6 +66,8 @@ describe("the setup checklist on the summary page", () => {
       expect(list.getByRole("link", { name })).toHaveAttribute("href", href);
       expect(within(item as HTMLElement).getByText("Nog te doen")).toBeInTheDocument();
     }
+    // Browser test of 0.9.8, B5: the one-day rule is said before it bites.
+    expect(list.getByText(/pas een dag nadat je tweestapsverificatie/)).toBeInTheDocument();
   });
 
   it("shows a line as done when the server says so", async () => {
@@ -84,6 +86,7 @@ describe("the setup checklist on the summary page", () => {
     }
     const letter = list.getByRole("link", { name: "Eerste brief binnen" }).closest("li");
     expect(within(letter as HTMLElement).getByText("Nog te doen")).toBeInTheDocument();
+    expect(list.queryByText(/pas een dag nadat/)).not.toBeInTheDocument();
     // Others are there: nothing to tick.
     expect(list.queryByRole("checkbox", { name: "Alleen ik" })).not.toBeInTheDocument();
   });

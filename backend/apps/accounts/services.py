@@ -176,6 +176,20 @@ def _begin_sign_in(request: HttpRequest, user: User, *, via: str) -> "SignInResu
     return begin_sign_in(request, user, via=via)
 
 
+def _setup_token_hint() -> str:
+    """Where the right code is: the owner's own `BRIEVIE_SETUP_TOKEN` (then the log prints
+    no code, browser test of 0.9.8, K2), else the log's own words."""
+    if settings.BRIEVIE_SETUP_TOKEN:
+        return _(
+            "De installatiecode klopt niet. Gebruik je eigen code: de waarde van "
+            "BRIEVIE_SETUP_TOKEN in het compose-bestand."
+        )
+    return _(
+        "De installatiecode klopt niet. Je vindt hem in het log van de server, "
+        'achter "Setup code:".'
+    )
+
+
 def setup_server(
     request: HttpRequest,
     *,
@@ -203,14 +217,7 @@ def setup_server(
         if User.objects.exists():
             raise ApiError(409, "already_set_up", _("Brievie is al ingesteld."))
         if not _setup_token_is_valid(setup_token):
-            raise ApiError(
-                403,
-                "setup_token_invalid",
-                _(
-                    "De installatiecode klopt niet. Je vindt hem in het log van de server, "
-                    'achter "Setup code:".'
-                ),
-            )
+            raise ApiError(403, "setup_token_invalid", _setup_token_hint())
         user = build_user(email=email, name=name, password=password, is_server_admin=True)
         # The moment of the grant (the first admin sets its factor up during the setup).
         user.server_admin_since = timezone.now()

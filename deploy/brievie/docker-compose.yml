@@ -28,6 +28,8 @@ services:
       BRIEVIE_SETUP_TOKEN: "${BRIEVIE_SETUP_TOKEN:-}"
       BRIEVIE_PUBLIC_HOSTNAME: "${BRIEVIE_PUBLIC_HOSTNAME:-}"
       BRIEVIE_PUBLIC_WEB: "${BRIEVIE_PUBLIC_WEB:-false}"
+      # "true" only on Docker Desktop or rootless Docker, never with a public name or open port.
+      BRIEVIE_TRUST_DOCKER_GATEWAY: "${BRIEVIE_TRUST_DOCKER_GATEWAY:-false}"
       BRIEVIE_BACKUP_AUTO_INIT: "true"
       BRIEVIE_COMPOSE_REVISION: "3"
     volumes:

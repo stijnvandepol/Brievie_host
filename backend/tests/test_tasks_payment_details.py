@@ -529,18 +529,20 @@ def test_the_iban_check_folds_the_case_of_the_sender_only(client: Client) -> Non
 # Minors of the second review of PR #133.
 
 
-def test_a_task_made_at_review_with_payment_data_writes_the_history_line(
+def test_a_task_made_at_review_with_payment_data_writes_no_change_line(
     client_a: Client, ws_a: Workspace
 ) -> None:
+    # The details come with the confirm that makes the task: nobody changed anything, so
+    # the history says only who confirmed the letter (browser test of 0.9.8, B8).
     document_id = _in_review(client_a, ws_a)
     r = confirm(client_a, ws_a.id, document_id, review_body(tasks=[_paying()]))
     assert r.status_code == 200, r.json()
-    (event,) = _events(ws_a)
-    assert str(event.document_id) == document_id
-    assert event.actor_id == admin_of(ws_a).id
-    assert event.note == "payee_name,iban,payment_reference"
-    for value in (IBAN, "0417", REFERENCE, "Belastingdienst"):
-        assert value not in event.note
+    assert _events(ws_a) == []
+    (stored,) = _tasks(ws_a)
+    assert stored.payee_name == "Belastingdienst"
+    assert stored.iban_digest
+    kinds = client_a.get(f"/api/v1/workspaces/{ws_a.id}/documents/{document_id}/events").json()
+    assert "confirmed" in [row["kind"] for row in kinds]
 
 
 def test_a_task_made_at_review_without_payment_data_writes_no_such_line(

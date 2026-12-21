@@ -5,6 +5,7 @@ import { QRCodeSVG } from "qrcode.react";
 import { type FormEvent, useRef, useState } from "react";
 import {
   Button,
+  FieldError,
   Form,
   Input,
   Label,
@@ -23,6 +24,7 @@ import { Icon } from "../components/icons";
 import { ErrorAlert, Split, usePageTitle } from "../components/page";
 import { SignInCode } from "../components/sign-in-code";
 import { Loading, MessageBar, useMediaQuery } from "../components/ui";
+import { newPasswordRule, PASSWORD_MIN } from "../password-rule";
 import { rootRoute } from "./root";
 
 type Info = components["schemas"]["InvitationInfoOut"];
@@ -258,10 +260,13 @@ function AcceptForm({ token, info }: { token: string; info: Info }) {
           value={password}
           onChange={setPassword}
           isRequired
+          minLength={account === "new" ? PASSWORD_MIN : undefined}
+          validate={account === "new" ? newPasswordRule : undefined}
         >
           <Label>{t`Wachtwoord`}</Label>
           {account === "new" ? <Text slot="description">{t`Kies minstens 12 tekens.`}</Text> : null}
           <Input autoComplete={account === "new" ? "new-password" : "current-password"} />
+          <FieldError />
         </TextField>
         <ErrorAlert error={accept.error} />
         <Button type="submit" className="button" isPending={accept.isPending}>

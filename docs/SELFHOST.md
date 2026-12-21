@@ -1047,6 +1047,8 @@ services:
       BRIEVIE_SETUP_TOKEN: "${BRIEVIE_SETUP_TOKEN:-}"
       BRIEVIE_PUBLIC_HOSTNAME: "${BRIEVIE_PUBLIC_HOSTNAME:-}"
       BRIEVIE_PUBLIC_WEB: "${BRIEVIE_PUBLIC_WEB:-false}"
+      # "true" only on Docker Desktop or rootless Docker, never with a public name or open port.
+      BRIEVIE_TRUST_DOCKER_GATEWAY: "${BRIEVIE_TRUST_DOCKER_GATEWAY:-false}"
       BRIEVIE_BACKUP_AUTO_INIT: "true"
       BRIEVIE_COMPOSE_REVISION: "3"
     volumes:
@@ -1149,6 +1151,7 @@ the name in a `.env` next to the file. An empty value is not set.
 | `BRIEVIE_SETUP_TOKEN` | empty (a code in the log) | Your own installation code, 16 characters or more; make one with `openssl rand -hex 12` (24 characters). An example value (`verander-mij...`, `changeme`, too few different characters) is not used: the code is then in the log and the log says why. After the setup the code does nothing. | When you want to choose the code before the first start instead of reading it from the log. |
 | `BRIEVIE_PUBLIC_HOSTNAME` | empty (home network only) | The public name of your own tunnel or reverse proxy, only the name, no `https://` (section 25). | When you want to use the app away from home without a VPN. |
 | `BRIEVIE_PUBLIC_WEB` | `false` (the app only) | `"true"`: the web interface on the public name too, sign-in with two-step verification only. | Only with a public name, when you want the web interface from outside. |
+| `BRIEVIE_TRUST_DOCKER_GATEWAY` | `false` | `"true"`: Docker's own gateway address counts as home. Docker Desktop (Mac, Windows) and rootless Docker hide every visitor behind that address, so without it the web interface answers "Alleen de app" even at home. | Only on Docker Desktop or rootless Docker, when no port of the computer is forwarded from the internet; **never** together with `BRIEVIE_PUBLIC_HOSTNAME` (every visitor would count as home). |
 | `BRIEVIE_BACKUP_AUTO_INIT` | `true` | The start prepares an empty back-up folder once, when it is on another disk than the data and no back-up destination was ever prepared here (0.9.8: an empty folder after an earlier one, such as an unplugged disk, is refused); never a folder that holds anything. Without a folder at `/backup` it does nothing. | `"false"` when you prepare the folder yourself (`brievie-manage backup_init`). |
 | `BRIEVIE_BACKUP_DIR` | empty (the line has a `#`; `/volumeUSB1/usbshare/brievie` in it) | The back-up folder on another disk, mounted at `/backup` once you remove the `#` of the prepared line in `volumes`. | Advised, once you have a folder on another disk (a USB disk, another volume); see below. |
 
@@ -1167,13 +1170,13 @@ is relative to the compose file for `docker compose`; Portainer resolves it insi
 folder (**Niet getest**), so give a full path.
 
 The settings most people never need are the table "Optional settings" below, grouped: away
-from home (`BRIEVIE_TRUSTED_PROXIES`, `BRIEVIE_VPN_HOSTNAME`, `BRIEVIE_TRUST_DOCKER_GATEWAY`;
-section 25), the upload limit, back-ups (`BRIEVIE_BACKUP_HOUR`, `BRIEVIE_BACKUP_REPOSITORY`),
+from home (`BRIEVIE_TRUSTED_PROXIES`, `BRIEVIE_VPN_HOSTNAME`; section 25), the upload limit, back-ups (`BRIEVIE_BACKUP_HOUR`, `BRIEVIE_BACKUP_REPOSITORY`),
 two-step sign-in, the AI autopilot, the audit log and the scan folder's group. Add the line
 under `environment:` to use it (up to 0.9.4 they were lines with a `#` in the file itself).
 **Never put Docker's own gateway address in `BRIEVIE_TRUSTED_PROXIES`** (section 25, "Own
 reverse proxy"); a tunnel on the same machine may leave it out. `BRIEVIE_TRUST_DOCKER_GATEWAY`
-is never in the file: with a public name it would count every visitor as home.
+is in the file, off (0.9.9): with a public name it would count every visitor as home, so it is
+for Docker Desktop alone.
 
 - **A scan folder** (optional, section 11b): remove the `#` of the prepared line
   `- /volume1/brievie-scan:/scan` in the `volumes` list. The group that may use it is `100`
@@ -1204,7 +1207,6 @@ what it may be (never the value). Nothing has changed then; fix or remove the li
 |---|---|---|
 | `BRIEVIE_TRUSTED_PROXIES` | none | The address(es) your reverse proxy or tunnel connects from, CIDRs separated by spaces, for example `"192.168.1.5/32"`. **Never Docker's own address** (often 172.x.0.1). A tunnel on this same machine may leave it out. |
 | `BRIEVIE_VPN_HOSTNAME` | none | The server's own VPN name, when the VPN runs on this server (Tailscale on a NAS), for example `"nas.tail1234.ts.net"`. |
-| `BRIEVIE_TRUST_DOCKER_GATEWAY` | `false` | `"true"`: Docker Desktop or rootless Docker with no port forwarded from the internet; Docker's gateway then counts as home. |
 | `BRIEVIE_MAX_UPLOAD_BYTES` | `33554432` (32 MB) | The largest scan upload in bytes; behind Cloudflare at most 100 MB (`"100000000"`). |
 | `BRIEVIE_BACKUP_HOUR` | `2` | The hour of the nightly back-up, for example `"3"`. |
 | `BRIEVIE_BACKUP_REPOSITORY` | none (the folder `/backup`) | A restic REST server or S3 instead of a folder, for example `"rest:https://backup.example.nl/brievie"`; its user name and password: section 4 and the table of section 25. |
@@ -1253,7 +1255,12 @@ Portainer: **Niet getest**.
    `docker compose up -d`).
 2. Wait a minute. The first start makes the keys and the database.
 3. Open `https://<your name>:8443`. The certificate warning is expected (README, "The private
-   certificate"). The installation code is in the log: `docker compose logs brievie` (in your
+   certificate"). **Docker Desktop on a Mac or Windows**: the page "Alleen de app" (only the
+   app) means Brievie sees only Docker's own address and counts you as outside. Set
+   `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` in its line and start again, only when no port of the
+   computer is forwarded from the internet and never with a public name; the page and the log
+   say the same. `BRIEVIE_PUBLIC_WEB` does not help there: the setup works only at home or
+   through a VPN. The installation code is in the log: `docker compose logs brievie` (in your
    Docker tool: the log of the container `brievie`; in Synology Container Manager **Container**,
    `brievie`, **Log**, **Niet getest**), the line `Setup code: ...` (`docker compose logs brievie
    | grep 'Setup code'`). The setup page and the start block in the log say the same; the start
@@ -1819,6 +1826,7 @@ services:
       BRIEVIE_SETUP_TOKEN: ""
       BRIEVIE_PUBLIC_HOSTNAME: ""
       BRIEVIE_PUBLIC_WEB: "false"
+      BRIEVIE_TRUST_DOCKER_GATEWAY: "false"
       BRIEVIE_BACKUP_AUTO_INIT: "true"
       BRIEVIE_COMPOSE_REVISION: "3"
     volumes:
@@ -1917,13 +1925,22 @@ loopback (`127.0.0.1`, `::1`) is not home either. Two consequences:
   device looks like the gateway, so pairing at home fails and the page "Van buiten bereikbaar"
   warns that Brievie sees only the address of Docker itself. If **no port of this machine is
   forwarded from the internet** (no router port-forward, no tunnel that connects to this
-  machine's own ports), add `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` under `environment` of your
-  compose file; the gateway then counts as home, as it did in 0.7.0. The same list leaves out
+  machine's own ports), set `BRIEVIE_TRUST_DOCKER_GATEWAY: "true"` (its line is in the compose
+  file of 0.9.9; in an older file add it under `environment`); the gateway then counts as home,
+  as it did in 0.7.0. The same list leaves out
   the default networks of Docker Desktop (`192.168.65.0/24`) and rootless Docker
   (`10.0.2.0/24`). The switch is not a guarantee: a hidden visitor that shows another address
   stays home. A browser on the server itself reaches Brievie through Docker's userland proxy and
   arrives as the gateway too. Because the web is closed in this case, Brievie also logs a
-  warning (at most once an hour); read it with `docker compose logs brievie`. Never do that while a
+  warning (at most once an hour per worker process, so a few lines an hour) and the page
+  "Alleen de app" names the switch; read the log with `docker compose logs brievie`. Since
+  0.9.9 both also go by Caddy's own word: a home address that Caddy calls outside is on its
+  gateway list. The page names Docker Desktop only where the kernel is that of a Docker
+  Desktop VM (LinuxKit, WSL 2, OrbStack); on a Linux server it says to open Brievie from
+  another device over IPv4 first. When the route tables could not be read, it says that. A
+  Tailscale address (`100.64.0.0/10`) is told to use `BRIEVIE_VPN_HOSTNAME`. With
+  `BRIEVIE_PUBLIC_HOSTNAME` set as well, every start warns in the log: a tunnel on this
+  machine (cloudflared) also arrives as the gateway. Never do that while a
   port is forwarded: every visitor from the internet would be home.
 
 Whatever you use forwards to Caddy's normal **https port** (`BRIEVIE_HTTPS_PORT`). There is no

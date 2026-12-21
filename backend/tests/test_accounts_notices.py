@@ -4,6 +4,7 @@ from zoneinfo import ZoneInfo
 
 import pytest
 from django.test import Client
+from django.utils import translation
 
 from apps.accounts.models import AccountNotice, User, UserSession
 from apps.accounts.notices import WORKSPACE_CODES, can_dismiss, notice_message, notify
@@ -286,6 +287,13 @@ def test_notices_of_a_workspace_left_are_not_listed() -> None:
         ),
         (
             "second_factor_required",
+            {"until": "2026-05-10"},
+            "Zet tweestapsverificatie aan vóór 10 mei. Daarna kun je pas inloggen als je het "
+            "hebt aangezet.",
+        ),
+        # A notice of before 0.9.9 kept the Dutch day itself.
+        (
+            "second_factor_required",
             {"until": "10 mei"},
             "Zet tweestapsverificatie aan vóór 10 mei. Daarna kun je pas inloggen als je het "
             "hebt aangezet.",
@@ -313,6 +321,20 @@ def test_two_step_sign_in_notices_read_like_the_design(
     assert notice_message(notice) == text
 
 
+def test_the_reminder_names_its_day_in_the_readers_language() -> None:
+    # Browser test of 0.9.8, K10: "before 3 januari" in English.
+    notice = notice_on(
+        UserFactory.create(),
+        "second_factor_required",
+        datetime(2026, 12, 20, 12, tzinfo=AMSTERDAM),
+        until="2027-01-03",
+    )
+    with translation.override("en"):
+        message = notice_message(notice)
+    assert "3 January" in message
+    assert "januari" not in message
+
+
 def test_no_two_step_sign_in_notice_takes_a_code_or_a_secret() -> None:
     from apps.accounts.notices import MESSAGES, NOTICE_VALUE_KEYS
 
@@ -320,3 +342,28 @@ def test_no_two_step_sign_in_notice_takes_a_code_or_a_secret() -> None:
         assert not NOTICE_VALUE_KEYS[code] & {"code", "secret", "recovery_code", "codes"}
         assert "%(code)s" not in str(MESSAGES[code])
         assert "%(secret)s" not in str(MESSAGES[code])
+
+
+def test_settling_the_reminder_touches_only_this_users_open_reminders() -> None:
+    # Review of PR #179: another account's reminder, an older seen one and another code stay.
+    from apps.accounts.notices import settle_factor_reminder
+
+    anne = UserFactory.create()
+    bram = UserFactory.create()
+    earlier = datetime(2026, 5, 1, tzinfo=AMSTERDAM)
+    now = datetime(2026, 5, 3, tzinfo=AMSTERDAM)
+    open_reminder = notice_on(anne, "second_factor_required", earlier, until="2026-05-20")
+    seen_reminder = notice_on(anne, "second_factor_required", earlier, until="2026-05-20")
+    seen_reminder.seen_at = earlier
+    seen_reminder.save(update_fields=["seen_at"])
+    other_code = notice_on(anne, "sessions_ended", earlier)
+    bram_reminder = notice_on(bram, "second_factor_required", earlier, until="2026-05-20")
+
+    settle_factor_reminder(anne, now=now)
+
+    for notice in (open_reminder, seen_reminder, other_code, bram_reminder):
+        notice.refresh_from_db()
+    assert open_reminder.seen_at == now
+    assert seen_reminder.seen_at == earlier
+    assert other_code.seen_at is None
+    assert bram_reminder.seen_at is None

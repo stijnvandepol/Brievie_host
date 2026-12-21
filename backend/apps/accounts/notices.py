@@ -237,7 +237,8 @@ NOTICE_VALUE_KEYS: Final[dict[str, frozenset[str]]] = {
     Code.SECOND_FACTOR_CLEARED: frozenset(),
     Code.SECOND_FACTOR_CLEARED_BY_COMMAND: frozenset(),
     Code.SECOND_FACTOR_LOCKED: frozenset(),
-    # until: the last day of the grace period, as "4 december".
+    # until: the last day of the grace period as an ISO date, shown as "4 december" (an
+    # older notice holds the Dutch day itself).
     Code.SECOND_FACTOR_REQUIRED: frozenset({"until"}),
     # count: the recovery codes left; never a code.
     Code.SECOND_FACTOR_RECOVERY_USED: frozenset({"count"}),
@@ -341,6 +342,10 @@ def notice_message(notice: AccountNotice) -> str:
             _grant_variant(notice.code, values), MESSAGES[notice.code]
         )
         values["until"] = _grant_day(values["until"])
+    elif notice.code == Code.SECOND_FACTOR_REQUIRED:
+        # An ISO date since 0.9.9; an older notice keeps its Dutch day as it was written.
+        message = MESSAGES[notice.code]
+        values["until"] = _grant_day(values["until"])
     else:
         message = CATEGORY_MESSAGES.get(notice.code, {}).get(
             values["category"], MESSAGES[notice.code]
@@ -410,6 +415,16 @@ def unseen_notices(request: HttpRequest) -> list[NoticeView]:
         )
         for notice in notices
     ]
+
+
+def settle_factor_reminder(user: User, *, now: datetime) -> None:
+    """The account's factor is confirmed: an open reminder to turn it on
+    (`second_factor_required`) is out of date, so it counts as seen (browser test of 0.9.8,
+    B7: it stayed beside the notice that the factor was set up)."""
+    with transaction.atomic():
+        AccountNotice.objects.filter(
+            user=user, code=Code.SECOND_FACTOR_REQUIRED, seen_at__isnull=True
+        ).update(seen_at=now)
 
 
 def mark_seen(request: HttpRequest, notice_ids: Sequence[UUID]) -> None:

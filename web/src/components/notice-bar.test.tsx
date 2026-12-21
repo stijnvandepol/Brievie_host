@@ -23,6 +23,17 @@ const notice = {
 };
 
 describe("notices", () => {
+  it("shows the reminder to turn two-step verification on outside Beveiliging", async () => {
+    const reminder = { ...notice, code: "second_factor_required", message: "Zet het aan." };
+    server.use(
+      http.get(`*${API}/me/notices`, () => HttpResponse.json([reminder])),
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+    );
+    renderApp(`/w/${workspace.id}/archief`);
+    expect(await screen.findByText("Zet het aan.")).toBeVisible();
+  });
+
   it("shows until it is marked seen", async () => {
     let list = [notice];
     let body: unknown = null;

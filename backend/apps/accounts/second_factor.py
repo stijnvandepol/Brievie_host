@@ -33,12 +33,12 @@ from uuid import UUID
 
 from django.db import transaction
 from django.http import HttpRequest
-from django.utils import formats, timezone
+from django.utils import timezone
 from django.utils.translation import gettext as _
 
 from apps.accounts import recovery_codes, totp
 from apps.accounts.models import AccountNotice, RecoveryCode, SecondFactor, User, UserSession
-from apps.accounts.notices import NOTICE_ZONE, notify
+from apps.accounts.notices import NOTICE_ZONE, notify, settle_factor_reminder
 from apps.accounts.second_factor_policy import (
     admin_rule_applies,
     admin_second_factor_due,
@@ -278,6 +278,8 @@ def confirm_setup(
                 target=_target(user),
             )
             tell_admins_of_a_new_factor(user, first_server_setup=first_server_setup)
+            # The factor is on: the reminder to turn it on has nothing left to say.
+            settle_factor_reminder(user, now=now)
     # Raised once the count is kept (the error answer does not roll back the request).
     if failure is not None:
         raise failure
@@ -837,5 +839,7 @@ def tell_admins_of_a_new_factor(user: User, *, first_server_setup: bool = False)
 
 
 def grace_day(moment: datetime) -> str:
-    """A day as a notice names it ("4 december")."""
-    return formats.date_format(timezone.localtime(moment, NOTICE_ZONE), "j F")
+    """The last day of a grace period as a notice keeps it: an ISO date, shown as
+    "4 december" in the reader's language (`notices.notice_message`; browser test of 0.9.8,
+    K10: a day stored as Dutch text reached English readers as "3 januari")."""
+    return timezone.localtime(moment, NOTICE_ZONE).date().isoformat()

@@ -866,6 +866,10 @@ msgstr "Alleen dit adres kan de uitnodiging gebruiken."
 msgid "Alleen een beheerder kan regels wijzigen."
 msgstr "Alleen een beheerder kan regels wijzigen."
 
+#: src/routes/backup.tsx
+msgid "Alleen een instelling zoals BRIEVIE_BACKUP_DIR toevoegen is niet genoeg: zonder die regel bij volumes komt er geen back-up. De map moet op een andere schijf staan dan de gegevens. Een lege map maakt Brievie zelf van gebruiker 10001; staat er al iets in, dan moet de map van gebruiker 10001 zijn. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map."
+msgstr "Alleen een instelling zoals BRIEVIE_BACKUP_DIR toevoegen is niet genoeg: zonder die regel bij volumes komt er geen back-up. De map moet op een andere schijf staan dan de gegevens. Een lege map maakt Brievie zelf van gebruiker 10001; staat er al iets in, dan moet de map van gebruiker 10001 zijn. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map."
+
 #: src/routes/setup-summary.tsx
 msgid "Alleen ik"
 msgstr "Alleen ik"
@@ -962,6 +966,10 @@ msgstr "Als je wilt"
 #: src/components/second-factor-due.tsx
 msgid "Als serverbeheerder heb je tweestapsverificatie nodig. Zet het aan vóór {until}."
 msgstr "Als serverbeheerder heb je tweestapsverificatie nodig. Zet het aan vóór {until}."
+
+#: src/components/factor-day-note.tsx
+msgid "Als serverbeheerder kan dit meteen na de installatie, in dezelfde sessie. Anders kan het pas een dag nadat je tweestapsverificatie hebt aangezet of naar een nieuwe telefoon hebt gezet. Dat is een veiligheidsregel: zo is er tijd om het te merken als iemand anders je tweestapsverificatie heeft ingesteld."
+msgstr "Als serverbeheerder kan dit meteen na de installatie, in dezelfde sessie. Anders kan het pas een dag nadat je tweestapsverificatie hebt aangezet of naar een nieuwe telefoon hebt gezet. Dat is een veiligheidsregel: zo is er tijd om het te merken als iemand anders je tweestapsverificatie heeft ingesteld."
 
 #: src/routes/server-external-access.tsx
 msgid "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
@@ -1543,8 +1551,12 @@ msgid "Brieven in de prullenbak worden na {days} dagen voorgoed gewist. Tot die 
 msgstr "Brieven in de prullenbak worden na {days} dagen voorgoed gewist. Tot die tijd kun je ze terugzetten."
 
 #: src/routes/archive.tsx
-msgid "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser."
-msgstr "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document toevoegen kan niet in de browser."
+msgid "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document voeg je toe met Document toevoegen."
+msgstr "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document voeg je toe met Document toevoegen."
+
+#: src/routes/archive.tsx
+msgid "Brieven komen hier zodra ze zijn gecontroleerd."
+msgstr "Brieven komen hier zodra ze zijn gecontroleerd."
 
 #: src/components/reading-notice.tsx
 msgid "Brieven lezen is op deze server niet beschikbaar."
@@ -1997,10 +2009,6 @@ msgstr "De link werkt daarna niet meer. Wie hem al heeft, kan er niet meer mee b
 msgid "De map is van gebruiker {uid} en groep {gid}."
 msgstr "De map is van gebruiker {uid} en groep {gid}."
 
-#: src/routes/backup.tsx
-msgid "De map moet op een andere schijf staan dan de gegevens en eigendom zijn van gebruiker 10001. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map."
-msgstr "De map moet op een andere schijf staan dan de gegevens en eigendom zijn van gebruiker 10001. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map."
-
 #: src/components/invite-dialog.tsx
 msgid "De oude link werkt niet meer."
 msgstr "De oude link werkt niet meer."
@@ -2249,6 +2257,10 @@ msgstr "Dit moet nog"
 msgid "Dit voorbeeld bestaat niet (meer)."
 msgstr "Dit voorbeeld bestaat niet (meer)."
 
+#: src/password-rule.ts
+msgid "Dit wachtwoord is te kort. Gebruik minstens {PASSWORD_MIN} tekens."
+msgstr "Dit wachtwoord is te kort. Gebruik minstens {PASSWORD_MIN} tekens."
+
 #: src/components/audit-codes.ts
 msgid "Document"
 msgstr "Document"
@@ -2273,6 +2285,10 @@ msgstr "Documenten"
 #: src/routes/archive.tsx
 msgid "Documenten ({documents})"
 msgstr "Documenten ({documents})"
+
+#: src/components/sign-in-code.tsx
+msgid "Doe het nu, in één keer: dan kun je meteen daarna je iPhone koppelen en het herstelblad downloaden. Zet je het later aan, dan kan dat pas een dag later. Dat is een veiligheidsregel."
+msgstr "Doe het nu, in één keer: dan kun je meteen daarna je iPhone koppelen en het herstelblad downloaden. Zet je het later aan, dan kan dat pas een dag later. Dat is een veiligheidsregel."
 
 #: src/components/task-actions.tsx
 msgid "Doet: {takenBy}"
@@ -2874,6 +2890,10 @@ msgstr "Had je deze toegang gestopt nadat de back-up gemaakt was? Kies dan Annul
 msgid "Heb je al een account?"
 msgstr "Heb je al een account?"
 
+#: src/routes/setup.tsx
+msgid "Heb je zelf BRIEVIE_SETUP_TOKEN in het compose-bestand gezet? Gebruik dan die eigen code; het logboek toont er dan geen. Anders vind je de code in het logboek van de Brievie-container, achter \"Setup code:\". Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie | grep \"Setup code\"."
+msgstr "Heb je zelf BRIEVIE_SETUP_TOKEN in het compose-bestand gezet? Gebruik dan die eigen code; het logboek toont er dan geen. Anders vind je de code in het logboek van de Brievie-container, achter \"Setup code:\". Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie | grep \"Setup code\"."
+
 #: src/components/rule-sentence.ts
 msgid "heeft"
 msgstr "heeft"
@@ -2927,6 +2947,10 @@ msgstr "Herstelblad downloaden"
 #: src/routes/setup-summary.tsx
 msgid "Herstelblad downloaden en bewaren"
 msgstr "Herstelblad downloaden en bewaren"
+
+#: src/routes/setup-summary.tsx
+msgid "Herstelblad en app koppelen: als serverbeheerder kan dat meteen na de installatie, in dezelfde sessie. Anders pas een dag nadat je tweestapsverificatie hebt aangezet. Dat is een veiligheidsregel."
+msgstr "Herstelblad en app koppelen: als serverbeheerder kan dat meteen na de installatie, in dezelfde sessie. Anders pas een dag nadat je tweestapsverificatie hebt aangezet. Dat is een veiligheidsregel."
 
 #: src/components/sign-in-code.tsx
 #: src/routes/security.tsx
@@ -3067,8 +3091,8 @@ msgid "Hoe het staat met de back-up van deze server. Elke nacht maakt Brievie va
 msgstr "Hoe het staat met de back-up van deze server. Elke nacht maakt Brievie vanzelf een back-up zodra er een bestemming is ingesteld."
 
 #: src/routes/server-external-access.tsx
-msgid "Hoe telefoons en browsers deze server buiten je thuisnetwerk bereiken. Je stelt dit in met deploy/.env of de instellingen van je compose-bestand; deze pagina laat zien wat er nu is ingesteld."
-msgstr "Hoe telefoons en browsers deze server buiten je thuisnetwerk bereiken. Je stelt dit in met deploy/.env of de instellingen van je compose-bestand; deze pagina laat zien wat er nu is ingesteld."
+msgid "Hoe telefoons en browsers deze server buiten je thuisnetwerk bereiken. Je stelt dit in in je compose-bestand (of in Portainer of Synology Container Manager); deze pagina laat zien wat er nu is ingesteld."
+msgstr "Hoe telefoons en browsers deze server buiten je thuisnetwerk bereiken. Je stelt dit in in je compose-bestand (of in Portainer of Synology Container Manager); deze pagina laat zien wat er nu is ingesteld."
 
 #: src/routes/rule-editor.tsx
 msgid "Hoeveel voorwaarden moeten kloppen"
@@ -3189,6 +3213,10 @@ msgstr "In deze link zit geen herstelcode. Open de link uit je bericht opnieuw."
 msgid "In deze link zit geen uitnodiging. Open de link uit je bericht opnieuw."
 msgstr "In deze link zit geen uitnodiging. Open de link uit je bericht opnieuw."
 
+#: src/routes/backup.tsx
+msgid "In het compose-bestand (of de stack in Portainer of Synology) staat bij volumes al een regel voor de back-upmap, met een # ervoor. Haal het # weg, zet links de map op een andere schijf en start Brievie opnieuw. Brievie maakt de lege map dan zelf klaar:"
+msgstr "In het compose-bestand (of de stack in Portainer of Synology) staat bij volumes al een regel voor de back-upmap, met een # ervoor. Haal het # weg, zet links de map op een andere schijf en start Brievie opnieuw. Brievie maakt de lege map dan zelf klaar:"
+
 #: src/routes/server-external-access.tsx
 msgid "In orde"
 msgstr "In orde"
@@ -3202,6 +3230,7 @@ msgid "In Paperless onder Mijn profiel. Brievie laat de sleutel nooit meer zien.
 msgstr "In Paperless onder Mijn profiel. Brievie laat de sleutel nooit meer zien."
 
 #: src/components/page.tsx
+#: src/routes/document.tsx
 #: src/routes/duplicate.tsx
 #: src/routes/inbox.tsx
 msgid "Inbox"
@@ -3569,12 +3598,8 @@ msgid "Je reverse proxy stuurt de oorspronkelijke naam niet door. Zet in de prox
 msgstr "Je reverse proxy stuurt de oorspronkelijke naam niet door. Zet in de proxy dat hij de Host-header doorgeeft; anders lukt inloggen niet."
 
 #: src/routes/pair-app.tsx
-msgid "Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereiken. Stel in het bestand .env de naam of het IP-adres van je server in (BRIEVIE_HOSTNAME)."
-msgstr "Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereiken. Stel in het bestand .env de naam of het IP-adres van je server in (BRIEVIE_HOSTNAME)."
-
-#: src/routes/setup.tsx
-msgid "Je vindt de installatiecode in het logboek van de Brievie-container, achter \"Setup code:\". Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie | grep \"Setup code\". Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw."
-msgstr "Je vindt de installatiecode in het logboek van de Brievie-container, achter \"Setup code:\". Synology Container Manager: Container, brievie, Log. Gewoon Docker: docker compose logs brievie | grep \"Setup code\". Liever een eigen code? Zet BRIEVIE_SETUP_TOKEN (16 tekens of meer) in het compose-bestand en start opnieuw."
+msgid "Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereiken. Zet de naam of het IP-adres van je server bij BRIEVIE_HOSTNAME in je compose-bestand (of in Portainer of Synology Container Manager) en start Brievie opnieuw."
+msgstr "Je server staat ingesteld op 'localhost'. Je telefoon kan die niet bereiken. Zet de naam of het IP-adres van je server bij BRIEVIE_HOSTNAME in je compose-bestand (of in Portainer of Synology Container Manager) en start Brievie opnieuw."
 
 #: src/routes/ai.tsx
 msgid "Je vult zelf in wat er in een brief staat. Er gaat niets naar een AI."
@@ -3726,9 +3751,12 @@ msgstr "Kies maximaal 50 bestanden tegelijk."
 #: src/routes/invitation.tsx
 #: src/routes/password-reset.tsx
 #: src/routes/password.tsx
-#: src/routes/setup.tsx
 msgid "Kies minstens 12 tekens."
 msgstr "Kies minstens 12 tekens."
+
+#: src/routes/setup.tsx
+msgid "Kies minstens 12 tekens. Geen bekend woord met alleen cijfers erachter, zoals 'wachtwoord12'."
+msgstr "Kies minstens 12 tekens. Geen bekend woord met alleen cijfers erachter, zoals 'wachtwoord12'."
 
 #: src/components/document-table.tsx
 #: src/components/invite-dialog.tsx
@@ -4717,8 +4745,8 @@ msgid "Op deze server is tweestapsverificatie verplicht."
 msgstr "Op deze server is tweestapsverificatie verplicht."
 
 #: src/components/sign-in-code.tsx
-msgid "Op deze server is tweestapsverificatie verplicht. Zet het nu aan; daarna ben je ingelogd."
-msgstr "Op deze server is tweestapsverificatie verplicht. Zet het nu aan; daarna ben je ingelogd."
+msgid "Op deze server is tweestapsverificatie verplicht. Zet het nu aan; daarna ben je ingelogd. Stop je nu, dan vraagt Brievie het opnieuw na het inloggen, en tot het aan staat kun je alleen je beveiliging instellen."
+msgstr "Op deze server is tweestapsverificatie verplicht. Zet het nu aan; daarna ben je ingelogd. Stop je nu, dan vraagt Brievie het opnieuw na het inloggen, en tot het aan staat kun je alleen je beveiliging instellen."
 
 #: src/components/waiting-dialog.tsx
 msgid "Op die dag komt de taak terug in Mijn taken. Iedereen die deze brief ziet, ziet dat je wacht."
@@ -5240,6 +5268,10 @@ msgstr "Scan deze code met de Brievie-app"
 #: src/components/second-factor-setup.tsx
 msgid "Scan deze code."
 msgstr "Scan deze code."
+
+#: src/routes/inbox.tsx
+msgid "Scan een nieuwe brief met de Brievie-app, of voeg een PDF of foto toe met Brief toevoegen. Eerdere brieven vind je bij"
+msgstr "Scan een nieuwe brief met de Brievie-app, of voeg een PDF of foto toe met Brief toevoegen. Eerdere brieven vind je bij"
 
 #: src/routes/inbox.tsx
 msgid "Scan een nieuwe brief met de Brievie-app. Eerdere brieven vind je bij"
@@ -6630,10 +6662,6 @@ msgstr "Zet Alleen ongelezen uit om al je post te zien."
 #: src/routes/security.tsx
 msgid "Zet de nieuwe telefoon klaar"
 msgstr "Zet de nieuwe telefoon klaar"
-
-#: src/routes/backup.tsx
-msgid "Zet deze regels bij de instellingen van Brievie (in het compose-bestand, Portainer of Synology) en start Brievie opnieuw:"
-msgstr "Zet deze regels bij de instellingen van Brievie (in het compose-bestand, Portainer of Synology) en start Brievie opnieuw:"
 
 #: src/components/export-panel.tsx
 msgid "Zet het aan bij Instellingen."

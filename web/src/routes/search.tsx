@@ -340,6 +340,8 @@ function SearchPage() {
             labels={labels.data ?? []}
             empty={t`Niets gevonden`}
             caption={t`Zoekresultaten`}
+            // The same status words as Archief and the letter (browser test of 0.9.8, K7).
+            letterStatus="all"
             fragment={(document) => <SearchFragment parts={document.snippet ?? []} />}
           />
           {more ? (
