@@ -45,7 +45,7 @@ def history(document: Document) -> list[tuple[str, str]]:
             (event.kind, event.note)
             for event in DocumentEvent.objects.filter(
                 document=document, kind=DocumentEvent.Kind.DETAILS_CHANGED
-            )
+            ).order_by("created_at")
         ]
 
 
