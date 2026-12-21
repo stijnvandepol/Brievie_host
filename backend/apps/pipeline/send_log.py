@@ -5,13 +5,13 @@ service (and why), or a request that failed. Counts and codes only, never conten
 """
 
 import logging
+from collections.abc import Mapping
 from datetime import datetime
 from uuid import UUID
 
 from django.db import connection, transaction
 from django.db.models import DateTimeField, Func, Q
 
-from apps.common.privacy import MASK as BSN_MASK
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.providers import LLMProvider
 from apps.workspaces.context import SYSTEM, workspace_context
@@ -28,8 +28,9 @@ RETENTION_DAYS = 180
 DEFAULT_LIMIT = 50
 MAX_LIMIT = 200
 
-# The outcomes whose text went, or may have gone, to the service: only these have counts.
-_TEXT_LEFT = frozenset({Outcome.SENT, Outcome.FAILED})
+# The outcomes with counts: what was masked in text that went, or may have gone, to the
+# service, and what the last guard found in a request it stopped.
+_COUNTED = frozenset({Outcome.SENT, Outcome.FAILED, Outcome.BLOCKED_BY_GUARD})
 
 
 def record(
@@ -39,27 +40,30 @@ def record(
     provider: LLMProvider,
     notice_version: int,
     outcome: Outcome,
-    text: str = "",
+    preset: str,
+    counts: Mapping[str, int] | None = None,
 ) -> None:
     """Add one row, in its own short transaction: call it with no transaction open, and
     never while a request to the service runs. `notice_version`: the external notice the
-    admin agreed to (`AISettings.external_notice_version`; 0 for a local service). `text`:
-    what was sent, only to count what was masked in it; it is not stored."""
+    admin agreed to (`AISettings.external_notice_version`; 0 for a local service).
+    `preset`: the privacy preset in force. `counts`: per category, how many values were
+    masked in what was sent (`sent`, `failed`) or what the last guard found
+    (`blocked_by_guard`); a letter kept back for another reason has none. Numbers only:
+    anything else is refused."""
+    stored = dict(counts or {}) if outcome in _COUNTED else {}
+    if not all(isinstance(key, str) and type(value) is int for key, value in stored.items()):
+        raise ValueError("The send log holds counts only.")
     with workspace_context(workspace_id, actor=SYSTEM):
         AIRequestLog.objects.create(
             workspace_id=workspace_id,
             document_id=document_id,
             host=provider.name,
             model=provider.model,
+            preset=preset,
             outcome=outcome,
-            masked_counts=_masked_counts(text) if outcome in _TEXT_LEFT else {},
+            masked_counts=stored,
             notice_version=notice_version,
         )
-
-
-def _masked_counts(text: str) -> dict[str, int]:
-    """Per category, how many values were masked in `text`: so far only the BSN."""
-    return {"bsn": text.count(BSN_MASK)}
 
 
 class _Millis(Func):

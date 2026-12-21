@@ -121,6 +121,12 @@ def system_actor() -> Iterator[None]:
             _set_actor(previous)
 
 
+def current_workspace_id() -> UUID | None:
+    """The workspace the policies are scoped to now; None outside a workspace context."""
+    workspace, _actor = _current_settings()
+    return UUID(workspace) if workspace else None
+
+
 def current_actor() -> UUID | Literal["system"] | None:
     """The actor the policies see now; None for an empty actor."""
     _workspace, actor = _current_settings()

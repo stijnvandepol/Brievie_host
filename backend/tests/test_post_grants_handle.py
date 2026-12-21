@@ -58,6 +58,8 @@ READS: Final = (
     "markDocumentUnread",
     # A reader sees where the letter went, but no button to send it (`targets` is empty).
     "listDocumentDeliveries",
+    # "Wat ziet de AI?": what the AI service would get, for whoever may read the letter.
+    "previewAiRequest",
 )
 ALLOWED: Final = (
     "confirmDocument",

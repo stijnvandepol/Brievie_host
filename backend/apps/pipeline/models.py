@@ -6,6 +6,15 @@ from django.utils.translation import gettext_lazy as _
 
 from apps.common.models import WorkspaceModel
 
+# The categories of the `masked` and `strict` presets (`apps.pipeline.masking.Category`),
+# sorted. The BSN is no category: it is always masked.
+PRIVACY_CATEGORIES: tuple[str, ...] = ("addresses", "contact", "names", "numbers")
+
+
+def all_privacy_categories() -> list[str]:
+    """The default of `AISettings.privacy_categories`: every category on."""
+    return list(PRIVACY_CATEGORIES)
+
 
 class AISettings(WorkspaceModel):
     """How a workspace has its documents read: not at all, or by an AI service."""
@@ -14,6 +23,16 @@ class AISettings(WorkspaceModel):
         OFF = "off", _("Uit")
         EXTERNAL = "external", _("Externe dienst")
         LOCAL = "local", _("Op het eigen netwerk")
+
+    class Privacy(models.TextChoices):
+        """How much of a letter goes to an external AI service (AI privacy, PR B2)."""
+
+        # Recognised names, addresses, contact details and numbers become tags.
+        MASKED = "masked", _("Gemaskeerd")
+        # Masked, a known sender becomes [AFZENDER], persons get roles, no label names.
+        STRICT = "strict", _("Streng")
+        # The whole text with only the BSN masked: what was sent before presets existed.
+        FULL = "full", _("Volledig")
 
     class Api(models.TextChoices):
         OPENAI = "openai", _("OpenAI-compatibel")
@@ -39,8 +58,17 @@ class AISettings(WorkspaceModel):
     autopilot_notice_version = models.PositiveSmallIntegerField(default=0)
     # The version of the external service's notice the consent in force was given under
     # (`settings_service.EXTERNAL_NOTICE_VERSION` at that moment); 0 without one. Written
-    # only by `settings_service.configure`; the send log records it.
+    # only by `settings_service`: `configure` when consent is granted, and
+    # `configure_privacy` when an administrator agrees to the notice again to choose `full`.
+    # The send log records it.
     external_notice_version = models.PositiveSmallIntegerField(default=0)
+    # The privacy preset for an external service, and the categories `masked` and `strict`
+    # mask. A service on the own network reads the whole (BSN-masked) text whatever is
+    # stored here. Written only by `settings_service.configure_privacy`, audited.
+    privacy_preset = models.CharField(
+        max_length=10, choices=Privacy.choices, default=Privacy.MASKED
+    )
+    privacy_categories = models.JSONField(default=all_privacy_categories)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -67,6 +95,9 @@ class AIConsentEvent(WorkspaceModel):
         # or a service on the own network.
         CHANGED = "changed"
         SWITCHED_OFF = "switched_off"
+        # The administrator agreed to a newer external notice for the service in force,
+        # choosing the privacy preset `full` (AI privacy, PR B2).
+        NOTICE_AGREED = "notice_agreed"
 
     event = models.CharField(max_length=20, choices=Event.choices)
     mode = models.CharField(max_length=10, choices=AISettings.Mode.choices)
@@ -75,6 +106,11 @@ class AIConsentEvent(WorkspaceModel):
     # Host of the service's address only: no path, query or port.
     host = models.CharField(max_length=253, blank=True, default="")
     model = models.CharField(max_length=100, blank=True, default="")
+    # The external notice agreed to (`settings_service.EXTERNAL_NOTICE_VERSION` at that
+    # moment) and the privacy preset chosen then, for `granted` and `notice_agreed`; 0 and
+    # "" otherwise, and for every row from before presets existed.
+    notice_version = models.PositiveSmallIntegerField(default=0)
+    preset = models.CharField(max_length=10, blank=True, default="")
     # Null for the command line.
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -127,11 +163,14 @@ class AIRequestLog(WorkspaceModel):
     # `Extraction.provider`): never the full address, whose path may hold a secret.
     host = models.CharField(max_length=253)
     model = models.CharField(max_length=100, blank=True, default="")
-    # The workspace's masking preset in force; `full` (the whole BSN-masked text) until
-    # presets exist.
+    # The privacy preset in force for this reading (`AISettings.Privacy`): `masked`,
+    # `strict` or `full`; `full` for a service on the own network, which reads the whole
+    # BSN-masked text. Rows of before presets existed hold `full`.
     preset = models.CharField(max_length=20, default="full")
     outcome = models.CharField(max_length=20, choices=Outcome.choices)
-    # How many values of each category were masked in what was sent ({"bsn": 2}).
+    # `sent` and `failed`: how many values of each category the preset masks were masked in
+    # what was sent ({"names": 2, "bsn": 1}; `full` counts only the BSN). `blocked_by_guard`:
+    # how many the last check found per category. Empty for a letter kept back.
     masked_counts = models.JSONField(default=dict, blank=True)
     # The version of the external AI notice in force (0 for a service on the own network,
     # which needs no consent).

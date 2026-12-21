@@ -115,6 +115,8 @@ DOCUMENT_OPERATION_CASES: Final[dict[str, Case]] = {
         c, _url(ids, d, "/send"), {"integration_id": str(uuid.UUID(int=5))}
     ),
     "listDocumentDeliveries": lambda c, ids, d: c.get(_url(ids, d, "/deliveries")),
+    # "Wat ziet de AI?" (AI privacy, PR B2): never tells of a letter the member cannot read.
+    "previewAiRequest": lambda c, ids, d: c.get(_url(ids, d, "/ai-preview")),
 }
 
 

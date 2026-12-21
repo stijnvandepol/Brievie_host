@@ -264,6 +264,8 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "document_sent",
         # A label's "nooit naar AI" (AI privacy): the label by id, on or off only.
         "label_ai_exclusion_changed",
+        # The AI privacy preset (PR B2): the preset, a category on or off, the notice version.
+        "ai_privacy_changed",
     }
 
 

@@ -153,7 +153,7 @@ class OpenAICompatibleProvider:
             "temperature": 0,
             "messages": [
                 {"role": "system", "content": system_prompt(request.summary_language)},
-                {"role": "user", "content": _user_message(request)},
+                {"role": "user", "content": user_message(request)},
             ],
             "response_format": {
                 "type": "json_schema",
@@ -235,7 +235,7 @@ class AnthropicProvider:
                 model=self.model,
                 max_tokens=_MAX_OUTPUT_TOKENS,
                 system=system_prompt(request.summary_language),
-                messages=[{"role": "user", "content": _user_message(request)}],
+                messages=[{"role": "user", "content": user_message(request)}],
                 output_config={"format": {"type": "json_schema", "schema": json_schema(request)}},
             )
         except (anthropic.AuthenticationError, anthropic.PermissionDeniedError):
@@ -268,14 +268,16 @@ def system_prompt(summary_language: str = "nl") -> str:
     return prompt
 
 
-def _user_message(request: ExtractionRequest) -> str:
-    """The letter, cut to size, and under it the lists to choose from (never cut)."""
+def user_message(request: ExtractionRequest) -> str:
+    """The letter, cut to size, and under it the lists to choose from (never cut): what
+    goes to the service besides the fixed instructions. The last guard reads exactly this
+    (`apps.pipeline.outgoing`)."""
     block = choices_block(request)
-    letter = _cut(request.text)
+    letter = cut(request.text)
     return f"{letter}\n\n{block}" if block else letter
 
 
-def _cut(text: str) -> str:
+def cut(text: str) -> str:
     """At most MAX_TEXT_CHARS: whole pages while they fit, else a hard cut."""
     if len(text) <= MAX_TEXT_CHARS:
         return text

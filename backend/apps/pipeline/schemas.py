@@ -6,6 +6,7 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.common.schemas import InputSchema
+from apps.pipeline.models import PRIVACY_CATEGORIES
 
 if TYPE_CHECKING:
     from apps.pipeline.settings_service import AiStatus, Autopilot
@@ -127,14 +128,91 @@ class AiRequestLogEntryOut(Schema):
     # The service's host, or `local` for a service on the own network.
     host: str
     model: str
-    # The masking preset in force; `full` (the whole BSN-masked text) for now.
+    # The privacy preset in force: `masked`, `strict` or `full` (also every row of before
+    # presets existed, and a service on the own network).
     preset: str
     # `sent`, `failed` (the request was made but gave no usable answer: text may have
     # left), or why the letter was kept from the service: `excluded_private`,
     # `excluded_flag`, `excluded_label`, `blocked_by_guard`.
     outcome: str
-    # Per category, how many values were masked in what was sent (`bsn`); empty when
-    # nothing was sent.
+    # Per category the preset masks, how many values were masked in what was sent, and
+    # `bsn`; for `blocked_by_guard` what the last check found. Empty when the letter was
+    # kept back for another reason.
     masked_counts: dict[str, int] = Field(default_factory=dict)
     # The version of the external AI notice in force; 0 for a service on the own network.
     notice_version: int = 0
+
+
+def _all_categories() -> list[str]:
+    return list(PRIVACY_CATEGORIES)
+
+
+class AiPrivacyOut(Schema):
+    """How much of a letter goes to an external AI service."""
+
+    # The stored preset: `masked` (the default), `strict` or `full`.
+    preset: str
+    # What `masked` and `strict` mask: `names`, `addresses`, `contact`, `numbers`. The BSN
+    # is always masked.
+    categories: list[str]
+    # The preset the AI service gets now: the stored one, except `full` agreed to under an
+    # older notice (`notice_outdated`), which runs as `masked` until agreed to again.
+    in_force: str
+    # Whether the preset applies now: only an external service gets a masked letter; a
+    # service on the own network reads the whole (BSN-masked) text.
+    applies: bool
+    # `full` is stored but was agreed to under an older notice: show `notice` and send the
+    # same preset with `acknowledged`.
+    notice_outdated: bool = False
+    # What to agree to before choosing `full` (B1 Dutch): with an external service whose
+    # consent is in force the whole external notice for it, else what each preset sends.
+    notice: str = ""
+    # The version of the external notice; `full` needs consent under this one.
+    notice_version: int = 0
+
+
+class AiPrivacyIn(InputSchema):
+    preset: str = Field(max_length=10)
+    # Default: every category on.
+    categories: list[str] = Field(default_factory=_all_categories, max_length=4)
+    # Whether the administrator read `notice`; needed to choose `full`.
+    acknowledged: bool = False
+
+
+class AiPrivacySampleIn(InputSchema):
+    preset: str = Field(max_length=10)
+    categories: list[str] = Field(default_factory=_all_categories, max_length=4)
+
+
+class AiRequestChoiceOut(Schema):
+    """One entry of a list under the letter, as it is sent: an alias and a name (or, when
+    names are masked, the person's tag)."""
+
+    alias: str
+    name: str
+    # Other ways the person's name is written; empty when names are masked.
+    also: list[str] = Field(default_factory=list)
+
+
+class AiRequestPreviewOut(Schema):
+    """What the AI service gets for a letter, computed now and never stored."""
+
+    # `off`, `external` or `local`.
+    mode: str
+    # The privacy preset that applies: `masked`, `strict` or `full` (a service on the own
+    # network always reads `full`).
+    preset: str
+    # Whether the letter would go to the AI service now.
+    sends: bool
+    # Why not ("" when it would): `ai_off`, `no_consent`, `own_document`,
+    # `excluded_private`, `excluded_flag`, `excluded_label` or `blocked_by_guard`.
+    kept: str = ""
+    # The letter's text exactly as it is sent (masked, cut to size). Empty when the letter
+    # is kept back for another reason than the last guard.
+    text: str = ""
+    persons: list[AiRequestChoiceOut] = Field(default_factory=list)
+    labels: list[AiRequestChoiceOut] = Field(default_factory=list)
+    # Per category, how many values were masked (`bsn` always; `full` only `bsn`).
+    masked_counts: dict[str, int] = Field(default_factory=dict)
+    # What the last guard still found, per category: anything there stops the letter.
+    found_counts: dict[str, int] = Field(default_factory=dict)

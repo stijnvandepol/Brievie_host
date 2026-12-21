@@ -35,11 +35,37 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
   verzendlogboek per brief: tijdstip, dienst, model, instelling, wat er gebeurde en hoeveel er
   gemaskeerd was. Gebruikt de werkruimte een AI-dienst op internet, dan stelt Brievie voor om
   labels over zorg, schulden of justitie op "Nooit naar AI" te zetten, met één klik per label.
+- **Privacy-instelling voor AI.** Een beheerder kiest hoeveel van een brief naar een externe
+  AI-dienst gaat. **Gemaskeerd** (standaard, ook voor bestaande werkruimtes): namen van je
+  personen, adressen, postcodes, telefoonnummers, e-mailadressen en nummers zoals een IBAN worden
+  een code, zoals `[PERSOON_1]`. Datums, bedragen en de afzender blijven staan. **Streng**: ook
+  een bekende afzender en wie de brief krijgt worden een code, en de namen van labels gaan niet
+  mee. **Volledig**: de hele tekst, alleen het BSN gemaskeerd, zoals tot nu toe; daarvoor geef je
+  apart akkoord. Gemaskeerd is niet anoniem: een naam die Brievie niet kent, kan blijven staan. Namen gaan
+  bij Gemaskeerd en Streng nooit mee; labels die op "Nooit naar AI" staan ook niet.
+  Elke wijziging staat in het logboek. API: `getAiPrivacy`, `updateAiPrivacy`; op de server
+  `configure_ai --privacy`. Een AI op je eigen netwerk leest de hele tekst, zoals eerder.
+- **Laatste controle.** Vindt Brievie na het maskeren nog iets wat weg moest, dan gaat de brief
+  niet naar de AI-dienst. Hij wordt gelezen alsof AI uit staat; het verzendlogboek zegt
+  `blocked_by_guard`.
+- **Wat ziet de AI?** Bij een brief zie je precies wat de AI-dienst zou krijgen
+  (`previewAiRequest`), en een beheerder kan elke instelling proberen op een verzonnen
+  voorbeeldbrief (`previewAiPrivacySample`). Niets daarvan wordt bewaard.
 
 ### Gewijzigd
 
 - **Een privébrief gaat niet meer naar een externe AI-dienst.** Tot nu toe ging hij mee zoals
   elke brief. Een AI op je eigen netwerk mag hem nog wel lezen.
+- **Nieuwe brieven worden eerst zonder AI bekeken.** Zou een regel de brief een label "nooit
+  naar AI" geven of privé maken (ook Zorg in een thuiswerkruimte), dan gaat hij niet naar de
+  AI-dienst. Tot nu toe gebeurde dat pas bij een volgende keer lezen.
+- **Nieuwe melding bij AI aanzetten (versie 2).** Ze zegt welke privacy-instelling geldt, dat de
+  dienst verwerker is, waar hij de tekst verwerkt (Claude: niet alleen in de EU), hoe lang hij
+  die meestal bewaart en dat hij er volgens zijn voorwaarden niet mee traint. Je eerdere akkoord
+  blijft gelden voor Gemaskeerd en Streng; voor Volledig vraagt Brievie opnieuw.
+- **Verzendlogboek.** Het telt nu per soort wat gemaskeerd is en noemt de privacy-instelling.
+  Stopt een tweede poging nadat de eerste al verstuurd was, dan staat er `failed`: de tekst
+  ging wel weg.
 
 ## [0.9.9] - 2026-12-21
 

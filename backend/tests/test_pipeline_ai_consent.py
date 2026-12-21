@@ -294,10 +294,16 @@ def test_command_says_what_leaves_the_server_before_it_asks(
     output = run("--workspace", str(ws_a.id), "--mode", "external", ACCEPT)
 
     for part in (
-        "tekst van elke brief",
+        "tekst van de brief",
         "[BSN]",
+        "Gemaskeerd",
+        "niet anoniem",
+        "verwerker",
         "namen van de labels",
-        "namen van de personen",
+        "van de personen",
+        "Nu gekozen: Gemaskeerd",
+        "30 dagen",
+        "in de Europese Unie",
         "nooit",
         "pagina",
         "Mistral",
@@ -308,6 +314,8 @@ def test_command_says_what_leaves_the_server_before_it_asks(
         "Thuis",
     ):
         assert part in output, part
+    # Masked is never called anonymous.
+    assert output.count("anoniem") == output.count("niet anoniem")
     assert API_KEY not in output
 
 
@@ -319,6 +327,8 @@ def test_command_names_the_united_states_for_claude(
     output = run("--workspace", str(ws_a.id), "--mode", "external", "--supplier", "claude", ACCEPT)
 
     assert "Verenigde Staten" in output
+    # Claude has no EU-only processing: the notice says so.
+    assert "niet kiezen voor alleen de Europese Unie" in output
 
 
 def test_command_does_not_guess_the_country_of_another_service(

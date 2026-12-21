@@ -38,7 +38,8 @@ def add_rows(workspace: Workspace, count: int) -> list[uuid.UUID]:
             provider=Provider(),
             notice_version=1,
             outcome=AIRequestLog.Outcome.SENT,
-            text="[BSN]",
+            preset="masked",
+            counts={"bsn": 1},
         )
         with workspace_context(workspace.id, actor=SYSTEM):
             AIRequestLog.objects.filter(document_id=document_id).update(

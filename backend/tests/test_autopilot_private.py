@@ -10,6 +10,7 @@ from apps.accounts.models import User
 from apps.audit.services import AuditActor
 from apps.documents import visibility
 from apps.documents.models import Document, DocumentAddressee, DocumentSuggestion
+from apps.labels.models import Label
 from apps.people.models import Person
 from apps.pipeline import settings_service
 from apps.workspaces.context import SYSTEM, workspace_context
@@ -107,6 +108,9 @@ def test_a_zorg_label_the_autopilot_applies_counts_before_the_addressee(
     ws_a: Workspace,
 ) -> None:
     switch_on(ws_a)
+    # Zorg goes to the AI only when it is not "nooit naar AI" (it is in a new home workspace).
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Label.objects.filter(system_key="zorg").update(never_to_ai=False)
     jan = _jan(ws_a)
     document = _processing(ws_a, _scanner(ws_a))
     run(ws_a, document, Picking(labels={"Zorg": 0.95}))

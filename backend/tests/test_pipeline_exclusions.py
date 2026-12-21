@@ -300,10 +300,11 @@ def test_a_sent_letter_is_logged_with_host_model_counts_and_notice(ws_a: Workspa
         document.id,
         "fake",
         "fake-1",
-        "full",
+        "masked",
         "sent",
     )
-    assert row.masked_counts == {"bsn": 2}
+    # The default preset `masked`: every category, and the BSN always.
+    assert row.masked_counts == {"names": 0, "addresses": 0, "contact": 0, "numbers": 0, "bsn": 2}
     assert row.notice_version == settings_service.EXTERNAL_NOTICE_VERSION
 
 
@@ -336,7 +337,8 @@ def test_consent_stores_the_notice_version_and_local_has_none(ws_a: Workspace) -
 )
 def test_the_second_attempt_is_checked_again(ws_a: Workspace, change: str, outcome: str) -> None:
     """The first answer is no use; meanwhile the letter was made private or marked: the
-    text is not sent a second time."""
+    text is not sent a second time. The log says the text went out once (`failed`, with
+    its counts), not that it was kept (`outcome`): it was not."""
     external(ws_a)
     document = make_document(ws_a)
     provider = FakeProvider("geen JSON", answer())
@@ -355,7 +357,9 @@ def test_the_second_attempt_is_checked_again(ws_a: Workspace, change: str, outco
 
     assert len(provider.requests) == 1
     assert read_by(ws_a, document) == {plain_reading.PROVIDER}
-    assert outcomes(ws_a) == [outcome]
+    assert outcomes(ws_a) == ["failed"] != [outcome]
+    [row] = log(ws_a)
+    assert row.masked_counts["bsn"] == 0
 
 
 def test_two_answers_of_no_use_are_logged_as_failed(ws_a: Workspace) -> None:
@@ -418,7 +422,11 @@ def test_a_failed_request_is_logged_as_failed_and_raised_again(ws_a: Workspace) 
         run(ws_a, document, FakeProvider(RetryableError("ai_unavailable")))
 
     [row] = log(ws_a)
-    assert (row.outcome, row.masked_counts) == ("failed", {"bsn": 0})
+    # The text left under the default preset `masked`: its counts, every category.
+    assert (row.outcome, row.masked_counts) == (
+        "failed",
+        {"names": 0, "addresses": 0, "contact": 0, "numbers": 0, "bsn": 0},
+    )
 
 
 def test_ai_off_writes_no_log_row(ws_a: Workspace) -> None:

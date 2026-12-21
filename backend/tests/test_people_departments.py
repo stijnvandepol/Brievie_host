@@ -11,7 +11,7 @@ from apps.documents import visibility
 from apps.documents.models import Document, DocumentEvent
 from apps.people.matching import match_addressees
 from apps.people.models import DepartmentMember, Person
-from apps.pipeline import steps
+from apps.pipeline.persons import active_persons
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Workspace
 from tests.visibility_support import (
@@ -249,7 +249,7 @@ def test_name_matching_and_rules_work_for_a_department() -> None:
     o = office()
     with as_actor(o.workspace, SYSTEM):
         Person.objects.filter(id=o.persons["Finance"].id).update(name_variants=["Afd. Finance"])
-        persons = steps.active_persons()
+        persons = active_persons()
     matches = match_addressees("T.a.v. Afd. Finance\nFactuur 12", persons)
     assert o.persons["Finance"].id in {m.person_id for m in matches}
 
@@ -258,7 +258,7 @@ def test_matcher_ignores_departments_while_they_are_off() -> None:
     o = office()
     o.state(e=False, d=False, a=False)
     with as_actor(o.workspace, SYSTEM):
-        ids = {p.person_id for p in steps.active_persons()}
+        ids = {p.person_id for p in active_persons()}
     assert o.persons["Finance"].id not in ids
     assert o.persons["Piet"].id in ids
 
@@ -348,7 +348,7 @@ def test_archived_department_is_not_proposed_and_not_assignable(client: Client) 
     )
     assert r.status_code == 200, r.json()
     with as_actor(o.workspace, SYSTEM):
-        assert finance.id not in {p.person_id for p in steps.active_persons()}
+        assert finance.id not in {p.person_id for p in active_persons()}
     doc = o.letters["unassigned"]
     client.force_login(o.sorter)
     r = client.put(

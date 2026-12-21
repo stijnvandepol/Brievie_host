@@ -22,6 +22,7 @@ from apps.labels.models import Label
 from apps.pipeline import autopilot, jobs, settings_service
 from apps.pipeline.choices import ExtractionRequest
 from apps.pipeline.errors import PermanentError
+from apps.pipeline.models import PRIVACY_CATEGORIES
 from apps.pipeline.steps import run_pipeline
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
@@ -99,6 +100,15 @@ def switch_on(workspace: Workspace, *, organise_on: bool = True) -> None:
             model="",
             api_key="nep-sleutel-voor-tests",
             consent=True,
+        )
+        # The whole text, so the fake picks persons by name; masking has its own tests
+        # (`test_pipeline_privacy_presets.py`).
+        settings_service.configure_privacy(
+            workspace_id=workspace.id,
+            preset="full",
+            categories=PRIVACY_CATEGORIES,
+            acknowledged=True,
+            actor=settings_service.Actor(),
         )
         if organise_on:
             settings_service.configure_autopilot(

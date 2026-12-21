@@ -108,6 +108,8 @@ class AuditCode(models.TextChoices):
         "label_ai_exclusion_changed",
         _("Nooit naar AI van een label gewijzigd"),
     )
+    # The AI privacy preset or one of its categories changed (AI privacy, PR B2).
+    AI_PRIVACY_CHANGED = "ai_privacy_changed", _("Privacy van AI gewijzigd")
 
 
 class ActorKind(models.TextChoices):
@@ -258,4 +260,8 @@ ALLOWED_VALUES: dict[AuditCode, frozenset[str]] = {
     AuditCode.DOCUMENT_SENT: frozenset({"integration_kind"}),
     # on: whether the label is now kept from the AI.
     AuditCode.LABEL_AI_EXCLUSION_CHANGED: frozenset({"on"}),
+    # One row per change: `preset` (masked, strict or full) with `notice_version` when an
+    # administrator agreed to the notice for `full`; or `category` (names, addresses,
+    # contact, numbers) with `on`.
+    AuditCode.AI_PRIVACY_CHANGED: frozenset({"preset", "notice_version", "category", "on"}),
 }

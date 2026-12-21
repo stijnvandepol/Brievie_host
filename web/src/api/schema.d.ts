@@ -946,6 +946,50 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/ai/privacy": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Privacy
+         * @description How much of a letter goes to an external AI service: the privacy `preset` (`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask (`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` and whether it `applies` (only to an external service). `notice` is what to agree to before choosing `full`: for an administrator with an external service whose consent is in force the whole external notice (version `notice_version`) for that service, else what each preset sends (never the model or full address to a member who is no administrator). Any member (everybody whose post is read may know this), web session only: a bearer token answers 401 not_authenticated.
+         */
+        get: operations["getAiPrivacy"];
+        /**
+         * Update Ai Privacy
+         * @description Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. `full` (the whole text with only the BSN masked) needs `acknowledged` of `notice` (409 `ai_privacy_ack_required`), also to keep `full` when `notice_outdated`. An unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` without `names` 422 `ai_privacy_names_required` (names are always masked there). Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local; it applies to an external service only.
+         */
+        put: operations["updateAiPrivacy"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/ai/privacy/sample": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Ai Privacy Sample
+         * @description What an external AI service would get for a made-up sample letter under a privacy `preset` and `categories`, before they are saved: the text as sent, the person and label lists, the counts and whether the last guard would stop it. The sample is addressed to the workspace's first person and carries the workspace's own person and label lists; nothing else of the workspace. Web session only (401 for a bearer token), administrators only. Computed now, never stored; Cache-Control: no-store. 422 `ai_privacy_invalid` for an unknown preset or category.
+         */
+        post: operations["previewAiPrivacySample"];
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/ai/request-log": {
         parameters: {
             query?: never;
@@ -1217,6 +1261,26 @@ export interface paths {
         get?: never;
         /** Set Document Addressees */
         put: operations["setDocumentAddressees"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/ai-preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Preview Ai Request
+         * @description "Wat ziet de AI?": what the workspace's AI service would get for this letter now, under the privacy preset in force: the letter's text exactly as sent (masked, cut to size), the person and label lists as sent, the counts per category and whether the last guard would stop it. `sends` false with `kept` says why nothing would go; a letter kept back for another reason than the guard shows no text. Any member who may read the letter (404 `document_not_found` otherwise, as for a letter that does not exist). Web session only (401 for a bearer token). Computed now, never stored or logged; Cache-Control: no-store.
+         */
+        get: operations["previewAiRequest"];
+        put?: never;
         post?: never;
         delete?: never;
         options?: never;
@@ -3114,6 +3178,67 @@ export interface components {
              */
             notice_outdated: boolean;
         };
+        /** AiPrivacyIn */
+        AiPrivacyIn: {
+            /**
+             * Acknowledged
+             * @default false
+             */
+            acknowledged: boolean;
+            /** Categories */
+            categories?: string[];
+            /** Preset */
+            preset: string;
+        };
+        /**
+         * AiPrivacyOut
+         * @description How much of a letter goes to an external AI service.
+         */
+        AiPrivacyOut: {
+            /** Applies */
+            applies: boolean;
+            /** Categories */
+            categories: string[];
+            /** In Force */
+            in_force: string;
+            /**
+             * Notice
+             * @default
+             */
+            notice: string;
+            /**
+             * Notice Outdated
+             * @default false
+             */
+            notice_outdated: boolean;
+            /**
+             * Notice Version
+             * @default 0
+             */
+            notice_version: number;
+            /** Preset */
+            preset: string;
+        };
+        /** AiPrivacySampleIn */
+        AiPrivacySampleIn: {
+            /** Categories */
+            categories?: string[];
+            /** Preset */
+            preset: string;
+        };
+        /**
+         * AiRequestChoiceOut
+         * @description One entry of a list under the letter, as it is sent: an alias and a name (or, when
+         *     names are masked, the person's tag).
+         */
+        AiRequestChoiceOut: {
+            /** Alias */
+            alias: string;
+            /** Also */
+            also?: string[];
+            /** Name */
+            name: string;
+        };
         /**
          * AiRequestLogEntryOut
          * @description One row of the AI send log: a letter read with AI on. Never its text or a name.
@@ -3151,6 +3276,40 @@ export interface components {
             outcome: string;
             /** Preset */
             preset: string;
+        };
+        /**
+         * AiRequestPreviewOut
+         * @description What the AI service gets for a letter, computed now and never stored.
+         */
+        AiRequestPreviewOut: {
+            /** Found Counts */
+            found_counts?: {
+                [key: string]: number;
+            };
+            /**
+             * Kept
+             * @default
+             */
+            kept: string;
+            /** Labels */
+            labels?: components["schemas"]["AiRequestChoiceOut"][];
+            /** Masked Counts */
+            masked_counts?: {
+                [key: string]: number;
+            };
+            /** Mode */
+            mode: string;
+            /** Persons */
+            persons?: components["schemas"]["AiRequestChoiceOut"][];
+            /** Preset */
+            preset: string;
+            /** Sends */
+            sends: boolean;
+            /**
+             * Text
+             * @default
+             */
+            text: string;
         };
         /** AiSettingsIn */
         AiSettingsIn: {
@@ -10855,6 +11014,251 @@ export interface operations {
             };
         };
     };
+    getAiPrivacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiPrivacyOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    updateAiPrivacy: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiPrivacyIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiPrivacyOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    previewAiPrivacySample: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiPrivacySampleIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiRequestPreviewOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
     listAiRequestLog: {
         parameters: {
             query?: {
@@ -11961,6 +12365,56 @@ export interface operations {
             };
             /** @description Unprocessable Content */
             422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    previewAiRequest: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiRequestPreviewOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
                 headers: {
                     [name: string]: unknown;
                 };
