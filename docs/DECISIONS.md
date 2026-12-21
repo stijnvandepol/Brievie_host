@@ -7055,6 +7055,56 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
     dictionary. A stored row without `names` under `masked`/`strict` reads with `names`, as it
     is applied.
   - Known, not changed here: under `strict` the known senders are those the scanner may see
-    (none for an intake without a scanner); the workspace's own name is not in the dictionary;
+    (none for an intake without a scanner; changed in the pre-release review below); the
+    workspace's own name is not in the dictionary;
     the retention and training lines use one check date for the three known services.
 
+## 2026-12-21: AI privacy, pre-release review (before 0.10.0)
+
+Findings of the pre-release test of #182 to #189 (A1 to A6 and A10), fixed before the tag.
+
+- **An answer that lost a value is never confirmed automatically (A1).** Restoring the
+  answer drops a string or list item that holds a code that was never sent (`outgoing.Answer.dropped`).
+  A dropped action could be the one without a date that `decide_confirmation`'s term rail
+  needs, and a letter can ask the model to write such a code. So the pipeline does not
+  confirm when anything was left out (`steps._whole_payload`), under every preset and for a
+  local service too; the letter stays a proposal. Applying the other picks is unchanged:
+  each is judged on its own. `decide_confirmation` stays pure.
+- **`strict` masks every settled sender of the workspace (A2).** The senders the masker and
+  the guard know are read as the system (`steps.senders_to_mask`: confirmed letters, not
+  private ones, the last two years, at most 2000), so a letter from the scan folder (no
+  scanner), from a scanner who left or who cannot see the earlier letters has its known
+  sender masked as the notice promises. Outside a workspace context the read raises (fail
+  closed, as the persons). This reaches no member: it only masks more in what goes to the
+  service, and the send log shows counts to admins only. Plain reading keeps the scanner's
+  senders (its proposals are shown to members), and the preview keeps the member's: a
+  preview can show a sender the pipeline masks, never the other way round. Senders of
+  private letters stay out, as for plain reading (not changed here).
+- **Two-letter names and halves of a double surname (A4).** Both layers know a name word of
+  two letters ("Jo", "Ad", "Li", "Ng"), but only as written, with a capital, right after a
+  salutation, title, initials or a known given name, or in a salutation line ("Beste Jo,",
+  "Geachte heer Ng,", "dhr. E. Ng"); never split, never with an "s" after it, so "Ad hoc"
+  and "Ma 12 januari" stay. Each half of a hyphenated surname counts as a surname ("mevrouw
+  Jansen", "A.M. van den Berg" for "van den Berg-Jansen"). Under `strict` a known name word
+  inside a titled name widens to the whole titled name, so "Dhr. Van der Berg" never goes
+  as "Dhr. Van der [PERSOON_1]".
+- **Dates of birth (A3).** After "geboortedatum", "datum van geboorte", "d.d. geboorte",
+  "geb. datum", "geboren" or "geb.", past colons, table bars, one line break and up to three
+  words (none after a full stop), the first date is masked, also as eight digits
+  ("Geboortedatum:\n12-08-1984", "Geboortedatum kind:", "Geboren te Utrecht op",
+  "12081984"). "Geboorte" alone or in a compound ("na de geboorte", "geboortezorg") names no
+  date of birth: its dates are deadlines and appointments. The guard has its own rule for
+  the same shape (it had none).
+- **No guard exceptions for over-blocking (A5, A6, after the security review of this PR).**
+  The guard stays as strict as it was; the masker masks what it flags. A word ending in a
+  street word before a day and month ("Kerstmarkt 14 december", also a real "Dorpsstraat 14
+  december") is masked as the street name alone ("[ADRES_1] 14 december"): the date may not
+  be cut, and without the name the guard finds no street. The masker reads digit groups
+  with the guard's separators (tab, brackets, en dash, thin spaces), so "(030) 123 45 67"
+  with contact off, "Nr. 12345 (6789)" and "Seizoen 2026-2027 (12 lessen)" are masked as a
+  number rather than stopping the letter. An exception for two years in a row was tried and
+  dropped: digits beside it could hide a long number.
+- **The send log tells what each request was (A10).** One row per reading, except when both
+  tries left under another privacy (the preset changed in between): then the first request
+  gets its own `failed` row with its own preset and counts, so the log never says a letter
+  went more masked than it did.
