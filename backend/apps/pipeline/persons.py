@@ -6,9 +6,14 @@ from django.db.models import QuerySet
 from apps.common.privacy import holds_bsn
 from apps.people.matching import PersonNames
 from apps.people.models import Person
+from apps.workspaces.context import current_workspace_id
 
 
 def _names(rows: "QuerySet[Person]") -> list[PersonNames]:
+    # Outside a workspace context RLS shows no person at all: the masker would know nobody
+    # and send every name. A read without context is a bug, so it fails before anything leaves.
+    if current_workspace_id() is None:
+        raise RuntimeError("Reading persons needs a workspace context.")
     # A variant masked before a BSN was refused there is left out: it says nothing.
     return [
         PersonNames(person_id, (name, *(v for v in variants if not holds_bsn(v))))

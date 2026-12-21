@@ -16,9 +16,9 @@ from django.utils import timezone
 from apps.documents.models import Document, DocumentAddressee, DocumentSuggestion, Extraction
 from apps.labels.models import Label
 from apps.people.models import Person
-from apps.pipeline import outgoing, settings_service
+from apps.pipeline import outgoing, persons, settings_service, steps
 from apps.pipeline.choices import ExtractionRequest
-from apps.pipeline.masking import MaskPolicy, mask_text
+from apps.pipeline.masking import Category, MaskPolicy, mask_text
 from apps.pipeline.models import AIRequestLog, AISettings
 from apps.pipeline.providers import user_message
 from apps.rules import presets as rule_presets
@@ -363,6 +363,43 @@ def test_what_the_guard_still_finds_is_never_sent(
     assert "Verbeek" not in json.dumps(row.masked_counts)
     with workspace_context(ws_a.id, actor=SYSTEM):
         assert Document.objects.get(id=document.id).status == "needs_review"
+
+
+def test_an_empty_dictionary_fails_closed(ws_a: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
+    """A dictionary read wrong (empty: e.g. outside the workspace context) while the
+    person list names someone: the guard stops the letter, nothing is sent."""
+    monkeypatch.setattr(steps, "every_person", lambda: [])
+    external_with_consent(ws_a)
+    _sanne(ws_a)
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    assert provider.requests == []
+    [row] = _log(ws_a)
+    assert (row.outcome, row.preset) == ("blocked_by_guard", "masked")
+
+
+def test_reading_persons_outside_a_workspace_context_raises(ws_a: Workspace) -> None:
+    _sanne(ws_a)
+    with pytest.raises(RuntimeError):
+        persons.every_person()
+    with pytest.raises(RuntimeError):
+        persons.active_persons()
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert persons.every_person()
+
+
+def test_a_row_stored_without_names_reads_with_names_under_masked(ws_a: Workspace) -> None:
+    """A row saved before names were required: what is shown is what is masked."""
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.filter(workspace=ws_a).update(
+            privacy_preset="masked", privacy_categories=["numbers"]
+        )
+        found = settings_service.privacy(ws_a.id)
+    assert found.categories == ("names", "numbers")
+    assert Category.NAMES in found.policy().categories
 
 
 # --- the first reading --------------------------------------------------------------------

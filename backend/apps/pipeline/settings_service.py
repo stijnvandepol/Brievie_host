@@ -572,9 +572,12 @@ def _privacy_of(row: AISettings | None) -> Privacy:
     stored = row.privacy_preset
     if stored not in AISettings.Privacy.values:
         stored = AISettings.Privacy.MASKED
-    categories = tuple(
-        name for name in PRIVACY_CATEGORIES if name in _category_list(row.privacy_categories)
-    )
+    stored_categories = set(_category_list(row.privacy_categories))
+    if stored != AISettings.Privacy.FULL:
+        # As `mask_policy` applies it: names are always masked under `masked` and `strict`,
+        # also for a row stored before that rule, so the screen never shows them as sent.
+        stored_categories.add("names")
+    categories = tuple(name for name in PRIVACY_CATEGORIES if name in stored_categories)
     external = row.mode == AISettings.Mode.EXTERNAL
     outdated = (
         stored == AISettings.Privacy.FULL

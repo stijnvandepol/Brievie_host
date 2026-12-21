@@ -136,11 +136,19 @@ def prepare(letter: Letter, preset: str, policy: MaskPolicy) -> Outgoing:
         persons=mask_people_list(letter.request.persons, result, policy),
         labels=mask_label_list(letter.request.labels, letter.known, policy),
     )
+    found = guard_scan(user_message(request), letter.known, policy)
+    if Category.NAMES in policy.categories:
+        # Fail closed: a person in the choice list the masker does not know (an empty or
+        # incomplete dictionary) means names may go out unmasked, so the guard stops it.
+        known_ids = {person.person_id for person in letter.known.persons}
+        unknown = sum(1 for c in letter.request.persons if c.target_id not in known_ids)
+        if unknown:
+            found = replace(found, names=found.names + unknown)
     return Outgoing(
         preset=preset,
         policy=policy,
         masked=result.counts,
-        found=guard_scan(user_message(request), letter.known, policy),
+        found=found,
         request=request,
         tag_map=result.tag_map,
     )

@@ -7018,6 +7018,11 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
   - *Agreeing to `full` under a newer notice is a consent row* (`AIConsentEvent` `notice_agreed`,
     with `notice_version` and `preset`), in the append-only history beside the purgeable audit
     row; a grant stores its notice version and preset too. Rows from before hold 0 and "".
+  - *The masker's dictionary fails closed.* Reading persons outside a workspace context raises
+    (RLS would show nobody, and every name would leave); `outgoing.prepare` blocks the request
+    (`blocked_by_guard`) when names are masked and a person in the choice list is not in the
+    dictionary. A stored row without `names` under `masked`/`strict` reads with `names`, as it
+    is applied.
   - Known, not changed here: under `strict` the known senders are those the scanner may see
     (none for an intake without a scanner); the workspace's own name is not in the dictionary;
     the retention and training lines use one check date for the three known services.

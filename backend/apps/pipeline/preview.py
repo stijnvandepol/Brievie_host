@@ -155,7 +155,10 @@ def sample_preview(workspace_id: UUID, *, preset: str, categories: Iterable[str]
         addressee = SAMPLE_PERSON
         persons = [SAMPLE_PERSON]
     text = SAMPLE_LETTER.replace("{naam}", addressee.names[0])
-    known = known_entities(text, [*persons, *every_person()], (SAMPLE_SENDER,))
+    dictionary = every_person()
+    if addressee is SAMPLE_PERSON:
+        dictionary = [SAMPLE_PERSON, *dictionary]
+    known = known_entities(text, dictionary, (SAMPLE_SENDER,))
     letter = Letter(_request(text, persons, workspace_id), known)
     outgoing = prepare(letter, preset, mask_policy(preset, chosen))
     return RequestPreview(
