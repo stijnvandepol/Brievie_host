@@ -198,6 +198,22 @@ def test_an_unknown_preset_or_category_is_422(ws_a: Workspace, body: dict[str, o
     assert response.json()["code"] in ("ai_privacy_invalid", "validation_error")
 
 
+def test_a_member_who_is_no_admin_gets_no_model_or_address(ws_a: Workspace) -> None:
+    """The whole notice names the model and the full address: an administrator's (as in
+    `getAiSettings`). A member reads what each preset sends."""
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        model, address = AISettings.objects.values_list("model", "base_url").get()
+
+    notice = _client(_member(ws_a)).get(_url(ws_a)).json()["notice"]
+
+    assert notice == settings_service.presets_notice()
+    assert model not in notice
+    assert address not in notice
+    assert "api.mistral.ai" not in notice
+    assert model in _client(admin_of(ws_a)).get(_url(ws_a)).json()["notice"]
+
+
 def test_a_member_who_is_no_admin_may_read_but_not_change(ws_a: Workspace) -> None:
     client = _client(_member(ws_a))
 

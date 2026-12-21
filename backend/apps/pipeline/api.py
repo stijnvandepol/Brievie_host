@@ -320,18 +320,26 @@ def list_ai_request_log(
     return send_log.entries(workspace_id, before=before, before_id=before_id, limit=limit)
 
 
-def _privacy_out(workspace_id: UUID) -> AiPrivacyOut:
+def _privacy_out(workspace_id: UUID, *, admin: bool) -> AiPrivacyOut:
+    """`notice`: the whole external notice (service, model, address) for an administrator,
+    who may choose `full`; what each preset sends for anybody else (the model and the full
+    address are an administrator's, as in `getAiSettings`)."""
     found = settings_service.privacy(workspace_id)
+    notice = (
+        settings_service.privacy_notice(
+            workspace_id,
+            str(Workspace.objects.values_list("name", flat=True).get(id=workspace_id)),
+        )
+        if admin
+        else settings_service.presets_notice()
+    )
     return AiPrivacyOut(
         preset=found.preset,
         categories=list(found.categories),
         in_force=found.in_force,
         applies=found.applies,
         notice_outdated=found.notice_outdated,
-        notice=settings_service.privacy_notice(
-            workspace_id,
-            str(Workspace.objects.values_list("name", flat=True).get(id=workspace_id)),
-        ),
+        notice=notice,
         notice_version=settings_service.EXTERNAL_NOTICE_VERSION,
     )
 
@@ -346,15 +354,16 @@ def _privacy_out(workspace_id: UUID) -> AiPrivacyOut:
         "(`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask "
         "(`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` "
         "and whether it `applies` (only to an external service). `notice` is what to "
-        "agree to before choosing `full`: with an external service whose consent is in force "
-        "the whole external notice (version `notice_version`) for that service, else what "
-        "each preset sends. Any member (everybody whose post is read may know this), web "
+        "agree to before choosing `full`: for an administrator with an external service whose "
+        "consent is in force the whole external notice (version `notice_version`) for that "
+        "service, else what each preset sends (never the model or full address to a member "
+        "who is no administrator). Any member (everybody whose post is read may know this), web "
         "session only: a bearer token answers 401 not_authenticated."
     ),
 )
 def get_ai_privacy(request: HttpRequest, workspace_id: UUID) -> AiPrivacyOut:
-    workspace_member(request, workspace_id)
-    return _privacy_out(workspace_id)
+    membership = workspace_member(request, workspace_id)
+    return _privacy_out(workspace_id, admin=membership.role == Membership.Role.ADMIN)
 
 
 @router.put(
@@ -396,7 +405,7 @@ def update_ai_privacy(
         )
     except PrivacyError as exc:
         raise _privacy_invalid(exc) from exc
-    return _privacy_out(workspace_id)
+    return _privacy_out(workspace_id, admin=True)
 
 
 def _privacy_invalid(error: PrivacyError) -> ApiError:
