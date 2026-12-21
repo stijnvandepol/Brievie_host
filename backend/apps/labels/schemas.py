@@ -20,6 +20,9 @@ class LabelOut(Schema):
     # The label's own retention term in years (1 to 30); null: none. A letter with the label is
     # kept at least that long (spec S 9.1).
     retention_years: int | None = None
+    # "Nooit naar AI": a letter with this label when its reading starts is not sent to an AI
+    # service; it is read as with AI off.
+    never_to_ai: bool = False
 
 
 class LabelIn(InputSchema):
@@ -30,6 +33,8 @@ class LabelIn(InputSchema):
     department_id: UUID | None = None
     # Admins only (403 `forbidden`); 1 to 30 (422 `retention_years_invalid`).
     retention_years: int | None = None
+    # "Nooit naar AI" (see `LabelOut`). Absent: off.
+    never_to_ai: bool | None = None
 
 
 class LabelUpdateIn(InputSchema):
@@ -43,3 +48,5 @@ class LabelUpdateIn(InputSchema):
     # `retention_years_invalid`). Left out: unchanged; `clear_retention_years`: none.
     retention_years: int | None = None
     clear_retention_years: bool | None = None
+    # "Nooit naar AI" (see `LabelOut`). Left out: unchanged.
+    never_to_ai: bool | None = None

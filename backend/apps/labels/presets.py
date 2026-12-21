@@ -35,6 +35,10 @@ class PresetLabel:
     # The label's own retention term in years (spec S 9.1, Besluit B2), for a label that
     # stands for a long duty to keep ("Woning": 10 years); none for the rest.
     retention_years: int | None = None
+    # "Nooit naar AI" (AI privacy): on for a label that stands for sensitive post ("Zorg"),
+    # so such a letter is not sent to an AI service once it has the label. Only for a label
+    # this preset creates: an existing label is never changed.
+    never_to_ai: bool = False
 
 
 def _words(*words: str) -> tuple[Recognise, ...]:
@@ -70,6 +74,7 @@ _HOME = (
             "apotheek",
             "tandarts",
         ),
+        never_to_ai=True,
     ),
     PresetLabel(
         "verzekering",
@@ -202,8 +207,9 @@ def apply_preset(workspace: Workspace) -> list[Label]:
 
     A preset label counts as present when a label has its `system_key`, or else its
     name (ignoring case); an existing label is never changed. Idempotent. A new workspace
-    gets "Woning" / "Onroerend goed" with its 10 years; an existing workspace gets it only
-    when an admin applies the preset again (it never appears by itself). Needs the
+    gets "Woning" / "Onroerend goed" with its 10 years and "Zorg" marked "nooit naar AI";
+    an existing workspace gets such a label only when an admin applies the preset again
+    and the label is missing (it never appears or changes by itself). Needs the
     workspace's RLS context.
     """
     # rules.presets reads PRESETS from this module, so it is imported here.
@@ -225,6 +231,7 @@ def apply_preset(workspace: Workspace) -> list[Label]:
                 color=preset.color,
                 system_key=preset.key,
                 retention_years=preset.retention_years,
+                never_to_ai=preset.never_to_ai,
             )
         ensure_preset_rules(workspace)
         return list_labels(workspace)

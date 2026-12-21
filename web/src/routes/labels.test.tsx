@@ -39,6 +39,7 @@ const fullPreset = presetKeys.map((key, index) => ({
   color: "grey",
   system_key: key,
   document_count: 0,
+  never_to_ai: false,
 }));
 
 function asViewer() {

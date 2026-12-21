@@ -606,8 +606,9 @@ def record_document_added(document: Document, *, actor: User) -> None:
 def record_details_changed(
     document: Document, *, actor: User, field: str, on_date: date | None = None
 ) -> None:
-    """One detail of an own document changed: the field's name in `note`, a new date in
-    `on_date`; never its title or text (letter content stays out of the history's words)."""
+    """One detail of an own document, or a letter's "niet naar AI", changed: the field's
+    name in `note`, a new date in `on_date`; never its title or text (letter content stays
+    out of the history's words)."""
     visibility.new_event(
         document,
         kind=DocumentEvent.Kind.DETAILS_CHANGED,

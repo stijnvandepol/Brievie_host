@@ -262,6 +262,8 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "integration_consent_given",
         # A member's own "Naar Paperless" (slice 5): the letter by id, the kind only.
         "document_sent",
+        # A label's "nooit naar AI" (AI privacy): the label by id, on or off only.
+        "label_ai_exclusion_changed",
     }
 
 

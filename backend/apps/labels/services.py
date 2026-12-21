@@ -188,6 +188,40 @@ def _set_retention(
         )
 
 
+def _set_never_to_ai(
+    label: Label,
+    wanted: bool,
+    *,
+    actor: Membership | None,
+    from_web: bool,
+    audit_actor: AuditActor | None,
+) -> None:
+    """The label's "nooit naar AI". On by whoever may edit the label (it only narrows what
+    is sent); off only by an admin (403 `forbidden`; the system, `actor` None, may too)
+    from a web session (401 `web_session_required`). A change is audited as
+    `label_ai_exclusion_changed` (on; the label by id)."""
+    if label.never_to_ai == wanted:
+        return
+    if not wanted:
+        if not from_web:
+            raise ApiError(
+                401,
+                "web_session_required",
+                _("Nooit naar AI van een label zet je uit in de webinterface."),
+            )
+        if actor is not None and actor.role != Membership.Role.ADMIN:
+            raise ApiError(403, "forbidden", _("Je mag dit niet doen in deze werkruimte."))
+    label.never_to_ai = wanted
+    if audit_actor is not None:
+        record(
+            AuditCode.LABEL_AI_EXCLUSION_CHANGED,
+            actor=audit_actor,
+            target=AuditTarget(TargetKind.LABEL, label.id),
+            workspace_id=label.workspace_id,
+            values={"on": wanted},
+        )
+
+
 def create_label(
     *,
     workspace: Workspace,
@@ -195,11 +229,13 @@ def create_label(
     color: str,
     department_id: UUID | None = None,
     retention_years: int | None = None,
+    never_to_ai: bool = False,
     audit_actor: AuditActor | None = None,
     actor: Membership | None,
 ) -> Label:
     """A label for everyone, or of a department (`department_id`; admins and its leads), with
-    a retention term of its own when an admin asks (`retention_years`)."""
+    a retention term of its own when an admin asks (`retention_years`), marked "nooit naar
+    AI" when `never_to_ai` (audited)."""
     with transaction.atomic():
         if department_id is not None:
             _may_manage(_department_of(workspace, department_id).id, actor)
@@ -218,6 +254,8 @@ def create_label(
         _set_retention(
             label, years=retention_years, clear=False, actor=actor, audit_actor=audit_actor
         )
+        if never_to_ai:
+            _set_never_to_ai(label, True, actor=actor, from_web=True, audit_actor=audit_actor)
         _save(label)
         return _labels(workspace).get(id=label.id)
 
@@ -232,11 +270,14 @@ def update_label(
     department_id: UUID | None = None,
     retention_years: int | None = None,
     clear_retention_years: bool = False,
+    never_to_ai: bool | None = None,
+    from_web: bool = True,
     audit_actor: AuditActor | None = None,
     actor: Membership | None,
 ) -> Label:
     """An empty `color` keeps the label's colour; `retention_years` (admins only) sets the
-    label's own term, `clear_retention_years` takes it away, left out it stays; without
+    label's own term, `clear_retention_years` takes it away, left out it stays; `never_to_ai`
+    None keeps the label's "nooit naar AI", which applies to readings from then on; without
     `move` the label keeps its department (an older client never moves a label), with it the
     department becomes `department_id` (None: for everyone). A department's label, and moving
     a label to a department, need an admin or a lead of that department."""
@@ -250,6 +291,10 @@ def update_label(
         label.name = _valid_name(name)
         if color:
             label.color = _valid_color(color)
+        if never_to_ai is not None:
+            _set_never_to_ai(
+                label, never_to_ai, actor=actor, from_web=from_web, audit_actor=audit_actor
+            )
         _set_retention(
             label,
             years=retention_years,

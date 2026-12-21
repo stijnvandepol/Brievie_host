@@ -46,8 +46,10 @@ def test_list_labels_by_name_with_counts(client_a: Client, ws_a: Workspace) -> N
         "document_count",
         "department_id",
         "retention_years",
+        "never_to_ai",
     }
     assert (zorg["color"], zorg["system_key"], zorg["document_count"]) == ("red", "zorg", 0)
+    assert zorg["never_to_ai"] is True
 
 
 def test_create_update_and_delete_a_label(client_a: Client, ws_a: Workspace) -> None:

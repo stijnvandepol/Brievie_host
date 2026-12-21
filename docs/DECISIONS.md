@@ -6812,3 +6812,73 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
 - **Health check every 15 s, two failures (B7)**: a probe starts a Python process, which costs a
   small NAS CPU all day. A refusal still reads "unhealthy" within about 30 s; each answer still
   waits out a hitch of 30 s.
+
+## 2026-12-21: AI privacy, part A: letters kept from the AI and the send log
+
+Design: AI privacy (exclusions, masking presets, preview and send log), goals 1, 2 and 7. Parts
+B (presets, masking, the last guard) and C (preview, notice, web screens) follow. Revised after
+the independent review of PR #182 (switch-off rights, the second attempt, the notice version).
+
+- **A private letter never goes to an external service; a local one may read it.** Inside the
+  own network only when both the provider (`provider_for` names it `local`) and the stored mode
+  say `local` (`settings_service.send_state`): the two are read by separate statements, so a
+  mode changed in between, or a state nobody expects (no settings row, a test's fake provider),
+  keeps a private letter in (fail closed). Precedence of the reasons: private, the letter's
+  flag, a label; a private letter kept back for any reason is logged `excluded_private`, also
+  locally, so the log (read by admins who may not see the letter) never tells its flag or label.
+- **Decided when the reading starts, under the row lock, and again before every attempt**
+  (`steps._may_send`, also before the second try after an unusable answer): a short
+  transaction locks the letter again, reads the AI settings again (AI off now, consent gone:
+  nothing is sent and nothing logged; another mode: judged as it is now) and asks the same
+  question, since who sees a letter, its flag and labels can change meanwhile. A letter no
+  longer `processing` by then is not sent either. A letter made private while a request runs
+  has gone with it; that window cannot be closed without a transaction open during the call
+  (refused: CLAUDE.md).
+- **A kept letter is read as with AI off**: plain reading with the scanner's known senders, the
+  proposals are `plain_reading`'s and the autopilot is not asked (it keys on who read the
+  letter). Name matching and the rules run as always.
+- **"Niet naar AI" on a letter (`Document.never_to_ai`) and "nooit naar AI" on a label
+  (`Label.never_to_ai`) keep it from every service, also a local one**: the person said "not to
+  AI", not "not outside". Switching either **on** is open to whoever may change the letter or
+  edit the label, the app included: it only narrows what is sent. Switching it **off** lets
+  text go out again: a letter's only by whoever switched it on (`Document.never_to_ai_by`, a
+  user id without a foreign key; the uploader when set at upload) or an admin, a label's only by
+  an admin, both only from a web session (401 `web_session_required`, 403 `forbidden`). The
+  letter's change is a history line (`details_changed`, note `never_to_ai_on`/`never_to_ai_off`,
+  its own sentence in the web); the label's is an audit row `label_ai_exclusion_changed`
+  (`{"on": bool}`, the label by id), on and off. Switching on never removes what an earlier
+  reading proposed; it stops later readings (a retry).
+- **A label counts only when it is on the letter as the reading starts.** A new letter has no
+  labels yet (rules and the AI propose them after the reading), so a label stops a retry or a
+  later reading, not the first. The same holds for a letter a rule or `care_is_private` makes
+  private during its first reading. Evaluating the rules before the AI call is the follow-up:
+  it changes the order of the organise step.
+- **Only "Zorg" is a sensitive preset.** The presets have no debt or justice label; none was
+  invented. A new home workspace gets "Zorg" marked; no migration touches an existing label, and
+  applying the preset again changes no existing label (a missing "Zorg" comes back marked). A
+  suggestion for existing workspaces is the follow-up.
+- **The send log (`AIRequestLog`)** is a workspace table under forced RLS, append-only for
+  `brievie_app` (REVOKE in its migration, as the audit log), with no foreign key (a purged
+  letter or deleted workspace would need DELETE through a cascade): the letter is a plain id.
+  It holds the host (as `Extraction.provider`: `local` for the own network, never the full
+  address), model, preset (`full` until part B), outcome, counts per masked category (only
+  `bsn` so far, counted as `[BSN]` in what was sent) and the version of the external notice the
+  consent in force was given under. Never text, prompt, key or names. One row per reading, not
+  per attempt: `failed` means a request was made and gave no usable answer (the text may have
+  left); a letter kept back before the second try is logged with that reason. A job's retry is
+  a new reading with its own row. Rows are written only by `send_log.record`, each in its own
+  short transaction, never during the call; AI off writes none.
+- **The notice version is stored with the consent** (`AISettings.external_notice_version`,
+  written only by `settings_service.configure`: `EXTERNAL_NOTICE_VERSION` when consent is
+  granted, kept while it stays at the same address, 0 without an external service). There was
+  no version of that notice before: `EXTERNAL_NOTICE_VERSION = 1`, and pipeline 0007 fills 1
+  for every consent in force. Raising the notice later leaves older rows and consents saying
+  what was agreed to.
+- **Purged after 180 days by `brievie_purge_ai_request_log(workspace)`**, a `SECURITY DEFINER`
+  function like the audit purge (enters the workspace's context, `pg_temp` last), with the 180
+  days inside it by the database's clock: no caller can ask for a younger cut-off. The nightly
+  job `purge_ai_request_log` (queue `pipeline`, 03:27) calls it per workspace.
+- **`listAiRequestLog`**: admins, web session only, newest first, `limit` 1 to 200 (default
+  50); the next page by keyset `before` + `before_id` (the last row's `created_at` and `id`), so
+  rows of the same moment are never skipped. The keyset compares whole milliseconds, as the API
+  shows `created_at` (Django's JSON encoder drops the last three digits).

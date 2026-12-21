@@ -7,6 +7,30 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+### Toegevoegd
+
+- **Niet naar AI.** Een brief kun je bij het uploaden of later op "niet naar AI" zetten: geen
+  AI-dienst leest hem dan, ook niet een op je eigen netwerk. Hij wordt gelezen alsof AI uit
+  staat. Wat de AI eerder voorstelde, blijft staan. Aanzetten mag iedereen die de brief mag
+  wijzigen; uitzetten alleen wie het aanzette of een beheerder, in de webinterface. De
+  geschiedenis zegt of het aan- of uitging. De API heeft daarvoor het veld `never_to_ai`
+  (standaard `false`) bij uploaden, in `updateDocumentDetails` en bij de brief.
+- **Labels die nooit naar AI gaan.** Een label kan op "nooit naar AI" staan: een brief met dat
+  label gaat bij een volgende keer lezen niet naar een AI-dienst. In een nieuwe werkruimte
+  (Thuis) staat het label Zorg zo. Bestaande labels veranderen niet. Aanzetten mag wie het
+  label mag wijzigen; uitzetten alleen een beheerder in de webinterface. Elke wijziging staat
+  in het logboek.
+- **Verzendlogboek AI.** Per gelezen brief houdt Brievie bij of de tekst naar de AI-dienst
+  ging of niet, en waarom niet; met de dienst, het model, hoeveel BSN's gemaskeerd waren en de
+  versie van de melding waarmee toestemming is gegeven.
+  Nooit de tekst of namen. Beheerders lezen het via `listAiRequestLog` (alleen in de
+  webinterface). Regels ouder dan 180 dagen verdwijnen vanzelf.
+
+### Gewijzigd
+
+- **Een privébrief gaat niet meer naar een externe AI-dienst.** Tot nu toe ging hij mee zoals
+  elke brief. Een AI op je eigen netwerk mag hem nog wel lezen.
+
 ## [0.9.9] - 2026-12-21
 
 Oplossingen na een browsertest van 0.9.8, en een sterkere back-upmap en -melding. Werk de regel

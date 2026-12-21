@@ -207,6 +207,9 @@ the request that creates the workspace and keep that name.
 | Herinner me … vooraf | Remind me … ahead | 7, 30, 60 or 90 days. |
 | Bewaren tot | Keep until | `retain_until`. "Bewaren tot 1 jan 2031. Weet je het zeker?": "Keep until Jan 1, 2031. Are you sure?" |
 | Alleen voor deze persoon | Only for this person | |
+| Niet naar AI (brief) | Not sent to AI | `Document.never_to_ai`: no AI service reads the letter, also not a local one. |
+| Nooit naar AI (label) | Never sent to AI | `Label.never_to_ai`: a letter with the label is not sent to an AI service. |
+| Verzendlogboek AI | AI send log | `AIRequestLog`: what went to the AI service, or was kept from it. Counts only. |
 | Koppeling / Koppelingen | Connection / Connections | Settings page and audit log. "Webhook" stays "webhook". |
 | Versturen naar | Send to | The rule action; history "Rule X sent this letter to Tickets". |
 | Geheim (webhook) | Secret | "You see this secret only once." |

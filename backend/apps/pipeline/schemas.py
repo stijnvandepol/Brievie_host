@@ -1,5 +1,6 @@
 from datetime import datetime
 from typing import TYPE_CHECKING
+from uuid import UUID
 
 from ninja import Schema
 from pydantic import Field
@@ -113,3 +114,27 @@ class AiAutopilotIn(InputSchema):
     auto_confirm: bool
     # Whether the administrator read `notice`; needed when a switch goes from off to on.
     acknowledged: bool = False
+
+
+class AiRequestLogEntryOut(Schema):
+    """One row of the AI send log: a letter read with AI on. Never its text or a name."""
+
+    id: UUID
+    # When the letter was read.
+    created_at: datetime
+    # The letter; it may be in the trash or purged since.
+    document_id: UUID
+    # The service's host, or `local` for a service on the own network.
+    host: str
+    model: str
+    # The masking preset in force; `full` (the whole BSN-masked text) for now.
+    preset: str
+    # `sent`, `failed` (the request was made but gave no usable answer: text may have
+    # left), or why the letter was kept from the service: `excluded_private`,
+    # `excluded_flag`, `excluded_label`, `blocked_by_guard`.
+    outcome: str
+    # Per category, how many values were masked in what was sent (`bsn`); empty when
+    # nothing was sent.
+    masked_counts: dict[str, int] = Field(default_factory=dict)
+    # The version of the external AI notice in force; 0 for a service on the own network.
+    notice_version: int = 0

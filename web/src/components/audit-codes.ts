@@ -76,6 +76,7 @@ export const WORKSPACE_CODES = [
   "integration_deleted",
   "integration_consent_given",
   "document_sent",
+  "label_ai_exclusion_changed",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -218,6 +219,8 @@ function knownLabel(code: AuditCodeName): string {
       return t`Toestemming voor koppeling gegeven`;
     case "document_sent":
       return t`Brief verstuurd naar een koppeling`;
+    case "label_ai_exclusion_changed":
+      return t`Nooit naar AI van een label gewijzigd`;
   }
 }
 
