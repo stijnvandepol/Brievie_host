@@ -5,11 +5,13 @@ readings and keeps what an earlier one proposed."""
 
 import json
 import uuid
+from datetime import timedelta
 from decimal import Decimal
 from typing import TYPE_CHECKING
 
 from django.core.files.uploadedfile import SimpleUploadedFile
 from django.test import Client
+from django.utils import timezone
 
 from apps.documents.models import Document, DocumentEvent, Extraction
 from apps.workspaces.context import SYSTEM
@@ -18,7 +20,8 @@ from tests.documents_support import admin_of, bearer_for, jpeg, metadata_for, up
 from tests.factories import UserFactory
 from tests.intake_fixtures import make_pdf
 from tests.my_tasks_support import household
-from tests.visibility_support import as_actor, letter
+from tests.post_grants_support import piet_gives_hans
+from tests.visibility_support import as_actor, letter, office
 
 if TYPE_CHECKING:
     from tests.helpers import Response
@@ -256,10 +259,21 @@ def test_the_app_cannot_switch_it_off() -> None:
 # --- who may switch it off, as the letter says ------------------------------------------
 
 
-def may_switch_off(client: Client, document: Document) -> object:
-    response = client.get(f"/api/v1/workspaces/{document.workspace_id}/documents/{document.id}")
+def may_switch_off(
+    client: Client, document: Document, headers: dict[str, str] | None = None
+) -> object:
+    response = client.get(
+        f"/api/v1/workspaces/{document.workspace_id}/documents/{document.id}",
+        headers=headers or {},
+    )
     assert response.status_code == 200, response.json()
     return response.json()["can_switch_off_never_to_ai"]
+
+
+def flag_as(document: Document, by: uuid.UUID | None) -> None:
+    """Switch "niet naar AI" on as if `by` did (None: at intake, by nobody), as the system."""
+    with as_actor(document.workspace, SYSTEM):
+        Document.objects.filter(id=document.id).update(never_to_ai=True, never_to_ai_by=by)
 
 
 def test_the_letter_says_who_may_switch_it_off() -> None:
@@ -280,3 +294,54 @@ def test_nobody_switches_off_what_is_off() -> None:
 
     assert may_switch_off(signed_in(h.piet), post) is False
     assert may_switch_off(signed_in(h.anne), post) is False
+
+
+def test_the_answer_after_switching_it_on_says_so_too() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+
+    response = patch(signed_in(h.piet), post, {"never_to_ai": True})
+
+    assert response.json()["can_switch_off_never_to_ai"] is True
+
+
+def test_a_member_made_read_only_since_may_not_switch_it_off() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+    patch(signed_in(h.piet), post, {"never_to_ai": True})
+    Membership.objects.filter(workspace=h.workspace, user=h.piet).update(
+        role=Membership.Role.VIEWER
+    )
+
+    assert may_switch_off(signed_in(h.piet), post) is False
+    assert patch(signed_in(h.piet), post, {"never_to_ai": False}).status_code == 403
+
+
+def test_set_at_intake_by_nobody_only_an_admin_may_switch_it_off() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+    flag_as(post, None)
+
+    assert may_switch_off(signed_in(h.piet), post) is False
+    assert may_switch_off(signed_in(h.anne), post) is True
+
+
+def test_an_app_may_never_switch_it_off() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Anne"]])
+    patch(signed_in(h.anne), post, {"never_to_ai": True})
+
+    assert may_switch_off(Client(), post, headers=bearer_for(h.anne)) is False
+
+
+def test_a_reader_through_a_grant_may_not_switch_it_off() -> None:
+    o = office()
+    piet_gives_hans(o, ends_at=timezone.now() + timedelta(days=30))
+    post = o.letters["own_piet"]
+    # Even had Hans switched it on himself: what a grant opens is never changed through it.
+    flag_as(post, o.hr.id)
+
+    assert may_switch_off(signed_in(o.hr), post) is False
+    response = patch(signed_in(o.hr), post, {"never_to_ai": False})
+    assert response.status_code == 403
+    assert may_switch_off(signed_in(o.plain), post) is False

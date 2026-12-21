@@ -4,7 +4,7 @@ import { type DragEvent, useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { api, errorMessage } from "../api/client";
 import { DOCUMENT_TYPES, typeLabel } from "./document-table";
-import { CheckRow } from "./ui";
+import { Badge, CheckRow } from "./ui";
 
 /** Intake spec S 2: at most 50 files chosen at once, three requests at a time. */
 export const MAX_FILES = 50;
@@ -152,6 +152,14 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
       onDragLeave={() => setDragging(false)}
       onDrop={onDrop}
     >
+      {/* Before the button: it counts for each letter at the moment it is added. */}
+      <CheckRow
+        checked={neverToAi}
+        onChange={setNeverToAi}
+        hint={t`Als dit aan staat, stuurt Brievie de brieven die je daarna toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat.`}
+      >
+        {t`Niet naar AI`}
+      </CheckRow>
       <div className="upload-commands">
         <Button className="button" onPress={() => letters.current?.click()}>
           {t`Brief toevoegen`}
@@ -176,13 +184,6 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
         {t`Sleep PDF's of foto's hierheen.`}{" "}
         {t`Eén bestand wordt één brief. Zitten er meer brieven in één bestand? Scan of bewaar ze dan los.`}
       </p>
-      <CheckRow
-        checked={neverToAi}
-        onChange={setNeverToAi}
-        hint={t`Brievie stuurt de brieven die je nu toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat.`}
-      >
-        {t`Niet naar AI`}
-      </CheckRow>
       {ownOpen ? (
         <OwnDocumentForm
           onSubmit={(file, own) => {
@@ -201,6 +202,7 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
           {items.map((item) => (
             <li key={item.key}>
               <span className="upload-name">{item.file.name}</span>{" "}
+              {item.neverToAi ? <Badge icon="shield">{t`Niet naar AI`}</Badge> : null}{" "}
               <span role={item.state === "failed" ? "alert" : "status"}>{item.message}</span>
               {item.state === "failed" ? (
                 <Button className="button-text" onPress={() => retry(item)}>

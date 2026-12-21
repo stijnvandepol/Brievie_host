@@ -15,6 +15,7 @@ type Label = components["schemas"]["LabelOut"];
  * The beginnings of words that mark a label as sensitive post: care and health, debt and
  * collection, justice and fines. Short on purpose, so the suggestion stays explainable;
  * matched at the start of any word of the name, any case ("Zorgverzekering", "Schulden").
+ * A few names match by accident ("Zorgvuldig"); it is only a suggestion, with Verbergen.
  */
 const SENSITIVE_STEMS = [
   "zorg",
@@ -67,10 +68,13 @@ export function AiLabelSuggestion({ workspaceId }: { workspaceId: string }) {
   const [aside, setAside] = useState(() => readAside(workspaceId));
   const mark = useMutation({
     mutationFn: async (label: Label) => {
+      // The name is required: read it fresh, so a rename by someone else meanwhile stays.
+      const fresh = await queryClient.fetchQuery({ ...labelsQuery(workspaceId), staleTime: 0 });
+      const name = fresh.find((known) => known.id === label.id)?.name ?? label.name;
       const { error } = await api.PUT("/api/v1/workspaces/{workspace_id}/labels/{label_id}", {
         params: { path: { workspace_id: workspaceId, label_id: label.id } },
         // An empty colour keeps the label's own.
-        body: { name: label.name, color: "", never_to_ai: true },
+        body: { name, color: "", never_to_ai: true },
       });
       if (error !== undefined) throw new ApiFailure(error);
     },

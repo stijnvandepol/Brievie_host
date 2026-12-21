@@ -984,6 +984,14 @@ msgstr "Alles wat is ingesteld, werkt zoals bedoeld."
 msgid "Als"
 msgstr "Als"
 
+#: src/components/upload-documents.tsx
+msgid "Als dit aan staat, stuurt Brievie de brieven die je daarna toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat."
+msgstr "Als dit aan staat, stuurt Brievie de brieven die je daarna toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat."
+
+#: src/components/never-to-ai.tsx
+msgid "Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan."
+msgstr "Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan."
+
 #: src/components/document-history.tsx
 msgid "Als dubbele brief naar de prullenbak verplaatst door {by}"
 msgstr "Als dubbele brief naar de prullenbak verplaatst door {by}"
@@ -1518,6 +1526,10 @@ msgstr "Brief afhandelen?"
 msgid "Brief bekijken"
 msgstr "Brief bekijken"
 
+#: src/components/ai-send-log.tsx
+msgid "Brief bekijken (gelezen op {time})"
+msgstr "Brief bekijken (gelezen op {time})"
+
 #: src/components/task-row.tsx
 #: src/routes/tasks.tsx
 msgid "Brief bekijken: {description}"
@@ -1713,14 +1725,6 @@ msgstr "Brievie start zelf geen tunnel. Je zet zelf een tunnel (zoals Cloudflare
 #: src/routes/visibility.tsx
 msgid "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
 msgstr "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
-
-#: src/components/upload-documents.tsx
-msgid "Brievie stuurt de brieven die je nu toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat."
-msgstr "Brievie stuurt de brieven die je nu toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat."
-
-#: src/components/never-to-ai.tsx
-msgid "Brievie stuurt deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan."
-msgstr "Brievie stuurt deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan."
 
 #: src/routes/integrations.tsx
 msgid "Brievie stuurt een test. Kijk zo meteen hier of hij lukte."
@@ -4538,6 +4542,10 @@ msgstr "Niet meer wachten: {description}"
 msgid "Niet naar AI"
 msgstr "Niet naar AI"
 
+#: src/components/never-to-ai.tsx
+msgid "Niet naar AI (label)"
+msgstr "Niet naar AI (label)"
+
 #: src/routes/scan-folder.tsx
 msgid "Niet te verwerken"
 msgstr "Niet te verwerken"
@@ -5124,8 +5132,8 @@ msgid "Pas de filters aan om andere gebeurtenissen te zien."
 msgstr "Pas de filters aan om andere gebeurtenissen te zien."
 
 #: src/components/ai-send-log.tsx
-msgid "Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Na 180 dagen verdwijnt een regel."
-msgstr "Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Na 180 dagen verdwijnt een regel."
+msgid "Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen."
+msgstr "Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen."
 
 #: src/routes/search.tsx
 msgid "Periode"
@@ -5333,10 +5341,6 @@ msgstr "Regel: {ruleName}"
 #: src/routes/automations.tsx
 msgid "Regels"
 msgstr "Regels"
-
-#: src/components/ai-send-log.tsx
-msgid "Regels van het logboek"
-msgstr "Regels van het logboek"
 
 #: src/components/document-table.tsx
 msgid "Rekening"

@@ -78,16 +78,19 @@ export function maskedText(counts: Record<string, number> | undefined): string {
 }
 
 function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
+  const time = dateTime.format(new Date(entry.created_at));
   return (
     <tr>
       <th scope="row" className="num">
-        <time dateTime={entry.created_at}>{dateTime.format(new Date(entry.created_at))}</time>
+        <time dateTime={entry.created_at}>{time}</time>
       </th>
       <td>
-        {/* A letter the admin may not see, or one that is gone, says so on its own page. */}
+        {/* A letter the admin may not see, or one that is gone, says so on its own page.
+            The name holds the time: a list of links must not be fifty equal names. */}
         <Link
           to="/w/$workspaceId/post/$documentId"
           params={{ workspaceId, documentId: entry.document_id }}
+          aria-label={t`Brief bekijken (gelezen op ${time})`}
         >
           {t`Brief bekijken`}
         </Link>
@@ -130,9 +133,9 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
   });
   const entries = log.data?.pages.flat() ?? [];
   return (
-    <section className="panel panel-pad" aria-labelledby="send-log-heading">
-      <h2 id="send-log-heading">{t`Verzendlogboek AI`}</h2>
-      <p className="muted">{t`Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Na 180 dagen verdwijnt een regel.`}</p>
+    <section className="panel panel-pad">
+      <h2>{t`Verzendlogboek AI`}</h2>
+      <p className="muted">{t`Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen.`}</p>
       {log.isPending ? <Loading /> : null}
       <ErrorAlert error={log.error} />
       {log.data && entries.length === 0 ? (
@@ -140,7 +143,7 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
       ) : null}
       {entries.length > 0 ? (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box must be reachable by keyboard (WCAG 2.1.1).
-        <section className="table-scroll" aria-label={t`Regels van het logboek`} tabIndex={0}>
+        <section className="table-scroll" aria-label={t`Verzendlogboek AI`} tabIndex={0}>
           <table className="table table-wide">
             <thead>
               <tr>

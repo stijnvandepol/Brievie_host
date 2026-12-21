@@ -71,6 +71,11 @@ _MY_EXPORT = "/workspaces/{workspace_id}/my-export"
 WEB_SESSION_ONLY = "Web session only: a bearer token answers 401 not_authenticated."
 
 
+def _from_web(request: HttpRequest) -> bool:
+    """A web session, not an app's device token."""
+    return getattr(request, "device", None) is None
+
+
 @router.get(
     "/workspaces/{workspace_id}/folders",
     response={200: list[FolderOut], 404: ErrorOut, **AUTH_ERRORS},
@@ -145,7 +150,8 @@ def create_document(
         pages=[file.read() for file in page],
         actor=actor_from_request(request),
     )
-    return Status(201 if created else 200, services.document_out(document))
+    answer = services.document_out(document, from_web=_from_web(request))
+    return Status(201 if created else 200, answer)
 
 
 @router.get(
@@ -422,7 +428,7 @@ def list_lingering_letters(request: HttpRequest, workspace_id: UUID) -> Lingerin
 def get_document(request: HttpRequest, workspace_id: UUID, document_id: UUID) -> DocumentOut:
     membership = workspace_member(request, workspace_id)
     document = services.get_document(membership=membership, document_id=document_id)
-    return services.document_out_as(membership, document)
+    return services.document_out_as(membership, document, from_web=_from_web(request))
 
 
 @router.post(
@@ -513,7 +519,7 @@ def retry_document_processing(
 ) -> Status[DocumentOut]:
     membership = workspace_member(request, workspace_id, min_role=Membership.Role.MEMBER)
     document = services.retry_processing(workspace=membership.workspace, document_id=document_id)
-    return Status(202, services.document_out(document))
+    return Status(202, services.document_out(document, from_web=_from_web(request)))
 
 
 @router.post(
@@ -549,7 +555,7 @@ def confirm_document(
         document_id=document_id,
         data=payload,
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.post(
@@ -565,7 +571,7 @@ def reopen_document(request: HttpRequest, workspace_id: UUID, document_id: UUID)
     document = services.reopen_document(
         workspace=membership.workspace, user=current_user(request), document_id=document_id
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.post(
@@ -599,7 +605,7 @@ def handle_document(
         task_ids=payload.task_ids,
         payments_confirmed=payload.payments_confirmed,
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.patch(
@@ -641,9 +647,9 @@ def update_document_details(
         actor=actor_from_request(request),
         document_id=document_id,
         data=payload,
-        from_web=getattr(request, "device", None) is None,
+        from_web=_from_web(request),
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.put(
@@ -667,7 +673,7 @@ def set_document_addressees(
         document_id=document_id,
         person_ids=payload.person_ids,
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.put(
@@ -691,7 +697,7 @@ def set_document_labels(
         document_id=document_id,
         label_ids=payload.label_ids,
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.post(
@@ -716,7 +722,7 @@ def accept_suggestion(
         document_id=document_id,
         suggestion_id=suggestion_id,
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.post(
@@ -735,7 +741,7 @@ def dismiss_suggestion(
     document = services.dismiss_suggestion(
         workspace=membership.workspace, document_id=document_id, suggestion_id=suggestion_id
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.post(
@@ -765,7 +771,7 @@ def accept_new_person_suggestion(
         document_id=document_id,
         suggestion_id=suggestion_id,
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.post(
@@ -784,7 +790,7 @@ def dismiss_new_person_suggestion(
     document = services.dismiss_new_person_suggestion(
         workspace=membership.workspace, document_id=document_id, suggestion_id=suggestion_id
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.put(
@@ -854,7 +860,7 @@ def undo_document_event(
         document_id=document_id,
         event_id=event_id,
     )
-    return services.document_out_for(document)
+    return services.document_out_for(document, from_web=_from_web(request))
 
 
 @router.post(
@@ -903,7 +909,7 @@ def restore_document(request: HttpRequest, workspace_id: UUID, document_id: UUID
         actor=actor_from_request(request),
         document_id=document_id,
     )
-    return services.document_out(document)
+    return services.document_out(document, from_web=_from_web(request))
 
 
 @router.get(

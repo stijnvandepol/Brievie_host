@@ -94,10 +94,13 @@ describe("Verzendlogboek AI", () => {
       ],
     ]);
     renderApp(path);
-    const log = await screen.findByRole("region", { name: "Regels van het logboek" });
+    const log = await screen.findByRole("region", { name: "Verzendlogboek AI" });
     const rows = within(log).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
     const [sent, kept, local] = rows.map((row) => within(row).getAllByRole("cell"));
+    const links = within(log).getAllByRole("link");
+    const names = links.map((link) => link.getAttribute("aria-label"));
+    expect(new Set(names).size).toBe(3);
     expect(sent?.map((cell) => cell.textContent)).toEqual([
       "Brief bekijken",
       "api.mistral.ai",
@@ -111,7 +114,8 @@ describe("Verzendlogboek AI", () => {
     expect(local?.[1]).toHaveTextContent("Eigen netwerk");
     expect(local?.[4]).toHaveTextContent("Niet verstuurd: label Nooit naar AI");
     const top = rows[0] as HTMLElement;
-    const link = within(top).getByRole("link", { name: "Brief bekijken" });
+    const named = /^Brief bekijken \(gelezen op .*2026.*\)$/;
+    const link = within(top).getByRole("link", { name: named });
     expect(link).toHaveAttribute("href", `/w/${workspace.id}/post/${letterId}`);
     expect(within(top).getByRole("rowheader")).toHaveTextContent(/2026/);
   });

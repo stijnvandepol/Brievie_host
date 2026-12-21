@@ -7,12 +7,14 @@ import {
   API,
   aiHandlers,
   asRole,
+  belasting,
   documentDetail,
   documentHandlers,
   documentSummary,
   errorBody,
   HttpResponse,
   http,
+  labelHandlers,
   loggedInHandlers,
   renderApp,
   server,
@@ -57,7 +59,7 @@ describe("Niet naar AI on a letter", () => {
     renderApp(path);
     const box = await screen.findByRole("checkbox", { name: "Niet naar AI" });
     expect(box).not.toBeChecked();
-    expect(box).toHaveAccessibleDescription(/stuurt deze brief niet naar een AI/);
+    expect(box).toHaveAccessibleDescription(/^Als dit aan staat, stuurt Brievie deze brief niet/);
     await user.click(box);
     await waitFor(() => expect(sent).toHaveLength(1));
     expect(sent[0]).toMatchObject({ never_to_ai: true, title: "", remind_days: 0 });
@@ -163,5 +165,27 @@ describe("the badge", () => {
     await screen.findByRole("checkbox", { name: "Niet naar AI" });
     await waitFor(() => expect(screen.getAllByText("Niet naar AI")).toHaveLength(2));
     expect(screen.queryByText("Privé: niet naar externe AI")).not.toBeInTheDocument();
+  });
+
+  it("says a letter with a label that never goes to the AI is kept from it", async () => {
+    server.use(
+      ...aiHandlers("external"),
+      ...labelHandlers([{ ...belasting, never_to_ai: true }]),
+      ...loggedInHandlers(),
+      ...documentHandlers({ ...documentDetail, label_ids: [belasting.id] }),
+    );
+    renderApp(path);
+    expect(await screen.findByText("Niet naar AI (label)")).toBeVisible();
+    expect(screen.getByRole("checkbox", { name: "Niet naar AI" })).not.toBeChecked();
+  });
+
+  it("says nothing of labels while none of the letter's labels is marked", async () => {
+    server.use(
+      ...loggedInHandlers(),
+      ...documentHandlers({ ...documentDetail, label_ids: [belasting.id] }),
+    );
+    renderApp(path);
+    await screen.findByRole("checkbox", { name: "Niet naar AI" });
+    expect(screen.queryByText("Niet naar AI (label)")).not.toBeInTheDocument();
   });
 });

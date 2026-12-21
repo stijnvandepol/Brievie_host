@@ -984,6 +984,14 @@ msgstr "Everything that is set up works as intended."
 msgid "Als"
 msgstr "If"
 
+#: src/components/upload-documents.tsx
+msgid "Als dit aan staat, stuurt Brievie de brieven die je daarna toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat."
+msgstr "When this is on, Brievie does not send the letters you add after that to an AI, not even to an AI on your own network. You then fill in yourself what they say."
+
+#: src/components/never-to-ai.tsx
+msgid "Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan."
+msgstr "When this is on, Brievie does not send this letter to an AI, not even to an AI on your own network. What the AI already proposed stays."
+
 #: src/components/document-history.tsx
 msgid "Als dubbele brief naar de prullenbak verplaatst door {by}"
 msgstr "Moved to the trash as a duplicate letter by {by}"
@@ -1518,6 +1526,10 @@ msgstr "Mark this letter as handled?"
 msgid "Brief bekijken"
 msgstr "View letter"
 
+#: src/components/ai-send-log.tsx
+msgid "Brief bekijken (gelezen op {time})"
+msgstr "View letter (read on {time})"
+
 #: src/components/task-row.tsx
 #: src/routes/tasks.tsx
 msgid "Brief bekijken: {description}"
@@ -1713,14 +1725,6 @@ msgstr "Brievie does not start a tunnel itself. You set up a tunnel (such as Clo
 #: src/routes/visibility.tsx
 msgid "Brievie stelt deze instellingen voor. Zet een vinkje uit om iets te houden zoals het is."
 msgstr "Brievie suggests these settings. Clear a box to keep something as it is."
-
-#: src/components/upload-documents.tsx
-msgid "Brievie stuurt de brieven die je nu toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat."
-msgstr "Brievie does not send the letters you add now to an AI, not even to an AI on your own network. You then fill in yourself what they say."
-
-#: src/components/never-to-ai.tsx
-msgid "Brievie stuurt deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan."
-msgstr "Brievie does not send this letter to an AI, not even to an AI on your own network. What the AI already proposed stays."
 
 #: src/routes/integrations.tsx
 msgid "Brievie stuurt een test. Kijk zo meteen hier of hij lukte."
@@ -4538,6 +4542,10 @@ msgstr "Stop waiting: {description}"
 msgid "Niet naar AI"
 msgstr "Not sent to AI"
 
+#: src/components/never-to-ai.tsx
+msgid "Niet naar AI (label)"
+msgstr "Not sent to AI (label)"
+
 #: src/routes/scan-folder.tsx
 msgid "Niet te verwerken"
 msgstr "Cannot be processed"
@@ -5124,8 +5132,8 @@ msgid "Pas de filters aan om andere gebeurtenissen te zien."
 msgstr "Change the filters to see other events."
 
 #: src/components/ai-send-log.tsx
-msgid "Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Na 180 dagen verdwijnt een regel."
-msgstr "For each letter Brievie read with AI on: when, to which service, and whether the text left. The text itself is never here. A line disappears after 180 days."
+msgid "Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen."
+msgstr "For each letter Brievie read with AI on: when, to which service, and whether the text left. The text itself is never here. Brievie keeps this log for 180 days."
 
 #: src/routes/search.tsx
 msgid "Periode"
@@ -5333,10 +5341,6 @@ msgstr "Rule: {ruleName}"
 #: src/routes/automations.tsx
 msgid "Regels"
 msgstr "Rules"
-
-#: src/components/ai-send-log.tsx
-msgid "Regels van het logboek"
-msgstr "Lines of the log"
 
 #: src/components/document-table.tsx
 msgid "Rekening"

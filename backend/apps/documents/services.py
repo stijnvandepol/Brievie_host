@@ -38,6 +38,7 @@ from apps.documents.models import (
     Extraction,
     Folder,
 )
+from apps.documents.own import may_switch_ai_back_on
 from apps.documents.schemas import (
     DocumentOut,
     DocumentSummaryOut,
@@ -746,7 +747,9 @@ def document_summaries_out(
     ]
 
 
-def document_out_as(membership: Membership, document: Document) -> DocumentOut:
+def document_out_as(
+    membership: Membership, document: Document, *, from_web: bool = False
+) -> DocumentOut:
     """`document_out` for the member, with the open duplicate pairs they see in full."""
     counts = duplicates.pair_counts(membership, [document.id])
     tasks = list(document.tasks.all())
@@ -754,6 +757,7 @@ def document_out_as(membership: Membership, document: Document) -> DocumentOut:
         document,
         open_duplicate_count=counts.get(document.id, 0),
         iban_checks=payment_check.iban_checks(membership, document, tasks),
+        from_web=from_web,
     )
 
 
@@ -818,12 +822,12 @@ def _summary_out(
     )
 
 
-def document_out_for(document: Document) -> DocumentOut:
+def document_out_for(document: Document, *, from_web: bool = False) -> DocumentOut:
     """The answer of an organising endpoint: the full document while the caller still
     sees it, else only its id and status with `can_read` false (S 4.9.3: `can_read` is
     computed last, as the caller; nothing of the letter is read as the caller after)."""
     if visibility.can_read(document.id):
-        return document_out(document)
+        return document_out(document, from_web=from_web)
     return DocumentOut(
         id=document.id,
         client_id=document.client_id,
@@ -847,28 +851,17 @@ def document_out_for(document: Document) -> DocumentOut:
     )
 
 
-def _may_switch_off_never_to_ai(document: Document, actor: object) -> bool:
-    """Whether the caller may switch the letter's "niet naar AI" off again (the rule of
-    `own._may_switch_ai_back_on`): whoever switched it on, or an admin. Only from a web
-    session, which the client knows; the server still decides on the change."""
-    if not document.never_to_ai or not isinstance(actor, UUID):
-        return False
-    if document.never_to_ai_by == actor:
-        return True
-    return Membership.objects.filter(
-        workspace_id=document.workspace_id, user_id=actor, role=Membership.Role.ADMIN
-    ).exists()
-
-
 def document_out(
     document: Document,
     *,
     open_duplicate_count: int = 0,
     iban_checks: dict[UUID, str] | None = None,
+    from_web: bool = False,
 ) -> DocumentOut:
     """The document with its pages, proposals and tasks, as the API shows it. The IBAN
     check of its payments (`iban_checks`) only where the caller's membership is known
-    (`document_out_as`)."""
+    (`document_out_as`). `from_web`: the caller has a web session, not a device token (only
+    then may "niet naar AI" be switched off; left out, the answer says it may not)."""
     models.prefetch_related_objects([document], SUGGESTIONS)
     open_suggestions = _open_suggestions(document)
     names = visibility.reader_names([document]).get(document.id, [])
@@ -920,7 +913,7 @@ def document_out(
         summary=document.summary,
         summary_by_ai=document.summary_by_ai,
         never_to_ai=document.never_to_ai,
-        can_switch_off_never_to_ai=_may_switch_off_never_to_ai(document, actor),
+        can_switch_off_never_to_ai=may_switch_ai_back_on(document, from_web=from_web),
         pages=[
             PageOut(index=page.index, ocr_text=page.ocr_text)
             for page in document.pages.order_by("index")

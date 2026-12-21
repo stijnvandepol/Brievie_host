@@ -22,7 +22,7 @@ logger = logging.getLogger(__name__)
 Outcome = AIRequestLog.Outcome
 
 # Rows are kept this long. The purge function of migration 0006 holds the same number: it
-# decides, this one documents it.
+# decides, this one documents it. The web's AI page names it too ("180 dagen").
 RETENTION_DAYS = 180
 
 DEFAULT_LIMIT = 50

@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { ApiFailure, api } from "../api/client";
-import { aiStatusQuery } from "../api/queries";
+import { aiStatusQuery, labelsQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { ErrorAlert } from "./page";
 import { Badge, CheckRow } from "./ui";
@@ -23,20 +23,25 @@ function neverToAiBody(on: boolean): DetailsIn {
 
 /**
  * Why a letter does not go to the AI, as a badge on the letter: "Niet naar AI" when it is
- * marked so, or "Privé: niet naar externe AI" for a private letter while the workspace uses
- * an AI service on the internet (a local AI may read it). Nothing for an own document: no AI
- * reads those.
+ * marked so, "Niet naar AI (label)" when one of its labels is "Nooit naar AI", or "Privé:
+ * niet naar externe AI" for a private letter while the workspace uses an AI service on the
+ * internet (a local AI may read it). Nothing for an own document: no AI reads those.
  */
 export function AiExclusionBadge({
   workspaceId,
   document,
 }: {
   workspaceId: string;
-  document: Pick<Document, "kind" | "never_to_ai" | "visibility">;
+  document: Pick<Document, "kind" | "never_to_ai" | "visibility" | "label_ids">;
 }) {
   const status = useQuery(aiStatusQuery(workspaceId));
+  const labels = useQuery(labelsQuery(workspaceId));
   if (document.kind === "document") return null;
   if (document.never_to_ai) return <Badge icon="shield">{t`Niet naar AI`}</Badge>;
+  const ids = document.label_ids ?? [];
+  if ((labels.data ?? []).some((label) => label.never_to_ai && ids.includes(label.id))) {
+    return <Badge icon="shield">{t`Niet naar AI (label)`}</Badge>;
+  }
   if (document.visibility === "restricted" && status.data?.mode === "external") {
     return <Badge icon="lock">{t`Privé: niet naar externe AI`}</Badge>;
   }
@@ -79,7 +84,7 @@ export function NeverToAiSwitch({
   if (document.kind === "document") return null;
   const on = document.never_to_ai;
   const locked = on && !document.can_switch_off_never_to_ai;
-  let hint = t`Brievie stuurt deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan.`;
+  let hint = t`Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan.`;
   if (!canEdit) {
     hint = t`Je kunt dit niet veranderen.`;
   } else if (locked) {
