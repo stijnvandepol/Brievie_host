@@ -2597,9 +2597,12 @@
             "type": "array"
           },
           "never_to_ai": {
-            "default": false,
+            "default": null,
             "title": "Never To Ai",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "person_ids": {
             "default": [],
@@ -3269,9 +3272,11 @@
             "type": "string"
           },
           "never_to_ai": {
-            "default": false,
             "title": "Never To Ai",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "retention_years": {
             "title": "Retention Years",
@@ -7175,9 +7180,12 @@
             "type": "array"
           },
           "never_to_ai": {
-            "default": false,
+            "default": null,
             "title": "Never To Ai",
-            "type": "boolean"
+            "type": [
+              "boolean",
+              "null"
+            ]
           },
           "pages": {
             "items": {

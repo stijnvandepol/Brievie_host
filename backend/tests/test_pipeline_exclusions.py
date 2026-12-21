@@ -4,11 +4,15 @@ marked "nooit naar AI" goes to none. Such a letter is read as with AI off: plain
 no AI proposals, nothing of the autopilot. Every reading with AI on leaves one send log row.
 """
 
-from collections.abc import Callable
-
 import pytest
 
-from apps.documents.models import Document, DocumentLabel, Extraction
+from apps.documents.models import (
+    Document,
+    DocumentAddressee,
+    DocumentLabel,
+    DocumentSuggestion,
+    Extraction,
+)
 from apps.labels.models import Label
 from apps.pipeline import exclusions, plain_reading, settings_service
 from apps.pipeline.errors import RetryableError
@@ -16,7 +20,14 @@ from apps.pipeline.models import AIRequestLog
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 from tests.documents_support import admin_of
-from tests.test_pipeline_steps import FakeProvider, answer, make_document, run, state
+from tests.test_pipeline_steps import (
+    FakeProvider,
+    answer,
+    make_document,
+    make_person,
+    run,
+    state,
+)
 from tests.visibility_support import restrict_raw
 
 pytestmark = pytest.mark.usefixtures("without_preset_rules")
@@ -42,6 +53,22 @@ def local(workspace: Workspace) -> None:
         settings_service.configure(
             workspace_id=workspace.id, mode="local", base_url=LOCAL, model="qwen", api_key=None
         )
+
+
+def local_provider() -> FakeProvider:
+    """A provider as `provider_for` gives it for the own network: named `local`."""
+    provider = FakeProvider(answer())
+    provider.name = "local"
+    return provider
+
+
+def ai_on(workspace: Workspace, mode: str) -> FakeProvider:
+    """AI on in `mode` (`external` or `local`), with the provider `provider_for` would give."""
+    if mode == "local":
+        local(workspace)
+        return local_provider()
+    external(workspace)
+    return FakeProvider(answer())
 
 
 def private(document: Document) -> None:
@@ -92,18 +119,20 @@ def test_a_private_letter_is_read_by_a_local_service(ws_a: Workspace) -> None:
     local(ws_a)
     document = make_document(ws_a)
     private(document)
-    provider = FakeProvider(answer())
+    provider = local_provider()
 
     run(ws_a, document, provider)
 
     assert len(provider.requests) == 1
-    assert read_by(ws_a, document) == {"fake"}
+    assert read_by(ws_a, document) == {"local"}
     [row] = log(ws_a)
-    assert (row.outcome, row.notice_version) == ("sent", 0)
+    assert (row.host, row.outcome, row.notice_version) == ("local", "sent", 0)
 
 
-def test_without_a_known_mode_a_private_letter_counts_as_going_outside(ws_a: Workspace) -> None:
-    """Fail closed: a provider without settings that say `local` is treated as external."""
+def test_local_needs_both_the_mode_and_the_provider(ws_a: Workspace) -> None:
+    """The mode says `local`, the provider was made for another address (the mode changed
+    in between): the private letter stays in."""
+    local(ws_a)
     document = make_document(ws_a)
     private(document)
     provider = FakeProvider(answer())
@@ -114,13 +143,22 @@ def test_without_a_known_mode_a_private_letter_counts_as_going_outside(ws_a: Wor
     assert outcomes(ws_a) == ["excluded_private"]
 
 
-@pytest.mark.parametrize("configure", [external, local])
-def test_a_letter_marked_niet_naar_ai_goes_to_no_service(
-    ws_a: Workspace, configure: Callable[[Workspace], None]
-) -> None:
-    configure(ws_a)
+def test_without_a_known_mode_a_private_letter_counts_as_going_outside(ws_a: Workspace) -> None:
+    """Fail closed: a provider named `local` without settings that say so is outside."""
+    document = make_document(ws_a)
+    private(document)
+    provider = local_provider()
+
+    run(ws_a, document, provider)
+
+    assert provider.requests == []
+    assert outcomes(ws_a) == ["excluded_private"]
+
+
+@pytest.mark.parametrize("mode", ["external", "local"])
+def test_a_letter_marked_niet_naar_ai_goes_to_no_service(ws_a: Workspace, mode: str) -> None:
+    provider = ai_on(ws_a, mode)
     document = make_document(ws_a, never_to_ai=True)
-    provider = FakeProvider(answer())
 
     run(ws_a, document, provider)
 
@@ -129,14 +167,11 @@ def test_a_letter_marked_niet_naar_ai_goes_to_no_service(
     assert outcomes(ws_a) == ["excluded_flag"]
 
 
-@pytest.mark.parametrize("configure", [external, local])
-def test_a_letter_with_a_never_to_ai_label_goes_to_no_service(
-    ws_a: Workspace, configure: Callable[[Workspace], None]
-) -> None:
-    configure(ws_a)
+@pytest.mark.parametrize("mode", ["external", "local"])
+def test_a_letter_with_a_never_to_ai_label_goes_to_no_service(ws_a: Workspace, mode: str) -> None:
+    provider = ai_on(ws_a, mode)
     document = make_document(ws_a)
     labelled(document, never_to_ai=True)
-    provider = FakeProvider(answer())
 
     run(ws_a, document, provider)
 
@@ -228,7 +263,14 @@ def test_nothing_automatic_happens_to_a_kept_letter(ws_a: Workspace) -> None:
             acknowledged=True,
             actor=settings_service.Actor(user_id=None, label="api"),
         )
-    document = make_document(ws_a, never_to_ai=True)
+    # The letter names Jan de Vries in full: with the autopilot asked, the name match
+    # would be applied; on a kept letter it stays a proposal.
+    jan = make_person(ws_a, "Jan de Vries")
+    document = make_document(
+        ws_a,
+        text="T.a.v. Jan de Vries\nBelastingdienst\nU moet betalen vóór 1 december 2026.",
+        never_to_ai=True,
+    )
     provider = FakeProvider(answer())
 
     run(ws_a, document, provider)
@@ -236,11 +278,15 @@ def test_nothing_automatic_happens_to_a_kept_letter(ws_a: Workspace) -> None:
     assert provider.requests == []
     with workspace_context(ws_a.id, actor=SYSTEM):
         stored = Document.objects.get(id=document.id)
+        linked = DocumentAddressee.objects.filter(document=document, person=jan).exists()
+        (suggestion,) = DocumentSuggestion.objects.filter(document=document, person=jan)
     assert (stored.status, stored.confirmed_by_ai, stored.has_automatic_link) == (
         "needs_review",
         False,
         False,
     )
+    assert not linked
+    assert (suggestion.origin, suggestion.state) == ("name_match", "open")
 
 
 def test_a_sent_letter_is_logged_with_host_model_counts_and_notice(ws_a: Workspace) -> None:

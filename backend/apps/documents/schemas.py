@@ -56,8 +56,8 @@ class UploadMetadataIn(InputSchema):
     # explicit false is honoured.
     private: bool | None = None
     # "Niet naar AI": no AI service reads this letter, also not a local one; it is read as
-    # with AI off. Any kind (an own document is never read by AI anyway).
-    never_to_ai: bool = False
+    # with AI off. Any kind (an own document is never read by AI anyway). Absent: off.
+    never_to_ai: bool | None = None
 
 
 class FileMetadataIn(InputSchema):
@@ -75,7 +75,7 @@ class FileMetadataIn(InputSchema):
     remind_days: int = 30
     retain_until: date | None = None
     private: bool | None = None
-    never_to_ai: bool = False
+    never_to_ai: bool | None = None
 
 
 class DocumentSummaryOut(Schema):

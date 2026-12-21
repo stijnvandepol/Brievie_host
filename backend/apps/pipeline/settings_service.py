@@ -628,11 +628,12 @@ def ai_mode(workspace_id: UUID) -> str:
     return str(mode.first() or AISettings.Mode.OFF)
 
 
-def reads_outside(workspace_id: UUID) -> bool:
-    """Whether the workspace's letters would leave the own network to be read: anything but
-    `local` counts as outside, so an unknown state never lets a private letter out. Needs
-    the workspace's RLS context."""
-    return ai_mode(workspace_id) != AISettings.Mode.LOCAL
+def reads_outside(workspace_id: UUID, provider: LLMProvider) -> bool:
+    """Whether `provider` (the workspace's, from `provider_for`) reads letters outside the
+    own network. Inside only when both the provider and the stored mode say `local`: the
+    two are read apart, and a mode changed in between, or any state nobody expects, must
+    never let a private letter out. Needs the workspace's RLS context."""
+    return provider.name != LOCAL_PROVIDER_NAME or ai_mode(workspace_id) != AISettings.Mode.LOCAL
 
 
 def provider_for(workspace_id: UUID) -> LLMProvider | None:

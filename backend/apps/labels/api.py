@@ -58,7 +58,7 @@ def create_label(request: HttpRequest, workspace_id: UUID, payload: LabelIn) -> 
         color=payload.color,
         department_id=payload.department_id,
         retention_years=payload.retention_years,
-        never_to_ai=payload.never_to_ai,
+        never_to_ai=bool(payload.never_to_ai),
         audit_actor=actor_from_request(request),
         actor=membership,
     )

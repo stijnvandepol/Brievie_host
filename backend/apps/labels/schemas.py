@@ -33,8 +33,8 @@ class LabelIn(InputSchema):
     department_id: UUID | None = None
     # Admins only (403 `forbidden`); 1 to 30 (422 `retention_years_invalid`).
     retention_years: int | None = None
-    # "Nooit naar AI" (see `LabelOut`).
-    never_to_ai: bool = False
+    # "Nooit naar AI" (see `LabelOut`). Absent: off.
+    never_to_ai: bool | None = None
 
 
 class LabelUpdateIn(InputSchema):

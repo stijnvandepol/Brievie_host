@@ -11,6 +11,7 @@ from apps.audit.services import AuditActor
 from apps.documents import visibility
 from apps.documents.models import Document, DocumentAddressee, DocumentSuggestion
 from apps.people.models import Person
+from apps.pipeline import settings_service
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 from tests.factories import UserFactory
@@ -67,8 +68,28 @@ def test_a_rule_makes_it_private_and_the_name_match_stays_a_proposal(ws_a: Works
     _jan_stays_a_proposal(ws_a, document, jan)
 
 
+def _switch_on_locally(workspace: Workspace) -> None:
+    """AI on the own network with the autopilot: an external service never reads a private
+    letter (AI privacy), a local one does, so the autopilot's rail is still asked."""
+    with workspace_context(workspace.id, actor=SYSTEM):
+        settings_service.configure(
+            workspace_id=workspace.id,
+            mode="local",
+            base_url="http://ollama:11434/v1",
+            model="qwen",
+            api_key=None,
+        )
+        settings_service.configure_autopilot(
+            workspace_id=workspace.id,
+            organise=True,
+            confirm=False,
+            acknowledged=True,
+            actor=settings_service.Actor(user_id=None, label="api"),
+        )
+
+
 def test_processing_a_private_letter_again_adds_no_reader(ws_a: Workspace) -> None:
-    switch_on(ws_a)
+    _switch_on_locally(ws_a)
     jan = _jan(ws_a)
     document = _processing(ws_a, _scanner(ws_a))
     with workspace_context(ws_a.id, actor=SYSTEM):
@@ -76,7 +97,9 @@ def test_processing_a_private_letter_again_adds_no_reader(ws_a: Workspace) -> No
             visibility.make_private(document, actor=AuditActor.system(), origin="user")
             == "made_private"
         )
-    run(ws_a, document, Picking())
+    reader = Picking()
+    reader.name = "local"
+    run(ws_a, document, reader)
     _jan_stays_a_proposal(ws_a, document, jan)
 
 

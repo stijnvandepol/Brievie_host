@@ -89,7 +89,7 @@ def create_document_from_upload(
                         ocr_text=PAGE_SEPARATOR.join(
                             mask_bsns(page.text) for page in metadata.pages
                         ),
-                        never_to_ai=metadata.never_to_ai,
+                        never_to_ai=bool(metadata.never_to_ai),
                         **(own.document_fields(own_data) if own_data is not None else {}),
                     )
             except IntegrityError:

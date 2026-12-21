@@ -6818,11 +6818,12 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
 Design: AI privacy (exclusions, masking presets, preview and send log), goals 1, 2 and 7. Parts
 B (presets, masking, the last guard) and C (preview, notice, web screens) follow.
 
-- **A private letter never goes to an external service; a local one may read it.** "External"
-  is decided by the workspace's mode (`settings_service.reads_outside`): anything but `local`
-  counts as outside, so a state nobody expects (no settings row, a test's fake provider) keeps
-  a private letter in (fail closed). The provider's own name (`local`) was rejected as the
-  marker: it is a display value. Precedence of the reasons: private, the letter's flag, a label.
+- **A private letter never goes to an external service; a local one may read it.** Inside the
+  own network only when both the provider (`provider_for` names it `local`) and the stored mode
+  say `local` (`settings_service.reads_outside`): the two are read by separate statements, so a
+  mode changed in between, or a state nobody expects (no settings row, a test's fake provider),
+  keeps a private letter in (fail closed). Precedence of the reasons: private, the letter's
+  flag, a label.
 - **Decided when the reading starts, under the row lock, and once more just before the
   request** (`steps._read_with_ai`): a short transaction locks the letter again and asks the
   same question, since who sees a letter and its labels can change after the first lock is

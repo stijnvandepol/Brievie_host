@@ -84,7 +84,7 @@ def run_pipeline(
             return
         text = load_text(document)
         provider = provider_factory(workspace_id)
-        outside = provider is not None and reads_outside(workspace_id)
+        outside = provider is not None and reads_outside(workspace_id, provider)
         persons = active_persons()
         # The request, or why the letter is kept from the AI service (decided under the
         # row lock); nothing when AI is off.
