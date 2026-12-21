@@ -94,7 +94,7 @@ describe("Verzendlogboek AI", () => {
       ],
     ]);
     renderApp(path);
-    const log = await screen.findByRole("region", { name: "Brieven in het verzendlogboek" });
+    const log = await screen.findByRole("region", { name: "Regels van het logboek" });
     const rows = within(log).getAllByRole("row").slice(1);
     expect(rows).toHaveLength(3);
     const [sent, kept, local] = rows.map((row) => within(row).getAllByRole("cell"));

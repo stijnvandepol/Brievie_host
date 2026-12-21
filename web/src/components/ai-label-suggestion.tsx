@@ -89,7 +89,7 @@ export function AiLabelSuggestion({ workspaceId }: { workspaceId: string }) {
         {open.map((label) => {
           const name = label.name;
           return (
-            <li key={label.id}>
+            <li key={label.id} className="suggested-label">
               <LabelChip label={label} />
               <Button
                 className="button secondary"

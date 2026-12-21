@@ -1581,10 +1581,6 @@ msgstr "Brieven die passen"
 msgid "Brieven in de prullenbak worden na {days} dagen voorgoed gewist. Tot die tijd kun je ze terugzetten."
 msgstr "Brieven in de prullenbak worden na {days} dagen voorgoed gewist. Tot die tijd kun je ze terugzetten."
 
-#: src/components/ai-send-log.tsx
-msgid "Brieven in het verzendlogboek"
-msgstr "Brieven in het verzendlogboek"
-
 #: src/routes/archive.tsx
 msgid "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document voeg je toe met Document toevoegen."
 msgstr "Brieven komen hier zodra je ze hebt gecontroleerd. Een eigen document voeg je toe met Document toevoegen."
@@ -5337,6 +5333,10 @@ msgstr "Regel: {ruleName}"
 #: src/routes/automations.tsx
 msgid "Regels"
 msgstr "Regels"
+
+#: src/components/ai-send-log.tsx
+msgid "Regels van het logboek"
+msgstr "Regels van het logboek"
 
 #: src/components/document-table.tsx
 msgid "Rekening"

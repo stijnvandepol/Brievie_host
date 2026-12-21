@@ -140,11 +140,7 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
       ) : null}
       {entries.length > 0 ? (
         // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box must be reachable by keyboard (WCAG 2.1.1).
-        <section
-          className="table-scroll"
-          aria-label={t`Brieven in het verzendlogboek`}
-          tabIndex={0}
-        >
+        <section className="table-scroll" aria-label={t`Regels van het logboek`} tabIndex={0}>
           <table className="table table-wide">
             <thead>
               <tr>
