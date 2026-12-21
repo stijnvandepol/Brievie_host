@@ -7070,16 +7070,18 @@ Findings of the pre-release test of #182 to #189 (A1 to A6 and A10), fixed befor
   confirm when anything was left out (`steps._whole_payload`), under every preset and for a
   local service too; the letter stays a proposal. Applying the other picks is unchanged:
   each is judged on its own. `decide_confirmation` stays pure.
-- **`strict` masks every settled sender of the workspace (A2).** The senders the masker and
-  the guard know are read as the system (`steps.senders_to_mask`: confirmed letters, not
-  private ones, the last two years, at most 2000), so a letter from the scan folder (no
-  scanner), from a scanner who left or who cannot see the earlier letters has its known
-  sender masked as the notice promises. Outside a workspace context the read raises (fail
+- **`strict` masks every settled sender of the workspace (A2, F3 of the review).** The
+  senders the masker and the guard know are read as the system (`steps.senders_to_mask`:
+  confirmed letters, private ones too, the last two years, at most 2000), so a letter from
+  the scan folder (no scanner), from a scanner who left or who cannot see the earlier
+  letters has its known sender masked as the notice promises. A sender known only from
+  private letters (debt counselling, mental health care) is the most sensitive kind: it is
+  masked in every other letter too. Outside a workspace context the read raises (fail
   closed, as the persons). This reaches no member: it only masks more in what goes to the
-  service, and the send log shows counts to admins only. Plain reading keeps the scanner's
-  senders (its proposals are shown to members), and the preview keeps the member's: a
-  preview can show a sender the pipeline masks, never the other way round. Senders of
-  private letters stay out, as for plain reading (not changed here).
+  service, as a tag that names nothing, and the send log shows counts to admins only. Plain
+  reading keeps the scanner's senders (its proposals are shown to members), and the preview
+  keeps the member's: a preview can show a sender the pipeline masks, never the other way
+  round.
 - **Two-letter names and halves of a double surname (A4).** Both layers know a name word of
   two letters ("Jo", "Ad", "Li", "Ng"), but only as written, with a capital, right after a
   salutation, title, initials or a known given name, or in a salutation line ("Beste Jo,",
@@ -7109,3 +7111,46 @@ Findings of the pre-release test of #182 to #189 (A1 to A6 and A10), fixed befor
   tries left under another privacy (the preset changed in between): then the first request
   gets its own `failed` row with its own preset and counts, so the log never says a letter
   went more masked than it did.
+
+## 2026-12-22: AI privacy, review of PR 192: the masker reads as far as the guard
+
+The independent review of the pre-release fixes found letters the guard stopped forever
+because the masker read less than the guard (F1), names and dates of birth both layers
+missed (F2), and ordinary letters still stopped (F4). The guard is nowhere looser; the
+masker catches up, and both learn the missed forms, each with its own code.
+
+- **Name context, the same in both layers.** "hoi" and "Aan:" are name context; a title
+  may be followed by initials without dots ("De heer E Ng"); a salutation opens a line or a
+  sentence ("Dank. Beste Mei en Jo,") and runs on past commas ("Beste Sanne, Ed en Jo,")
+  until a full stop or the like; a known given name counts with its comma ("Mei en Jo, Li")
+  and is the first word of any name of two words or more (also "Jo"). A two-letter name
+  written first counts before a comma and initials or a known given name ("Ng, E.", "Li,
+  Mei"). Each half of a double given name is a given name ("Beste Marie,").
+- **One word of a double name needs more than a capital.** "Berg" or "Jansen" of
+  "van den Berg-Jansen" counts after name context or with a capital that does not open a
+  sentence; "Berg uw fiets op." stays. The guard on main did not read such halves at all.
+- **Dates of birth: one reading, written twice.** After the word that names it: colons,
+  table bars, dashes, two line breaks and up to five words of any letters (also with an
+  apostrophe or a slash: "'s-Hertogenbosch", "Alphen a/d Rijn"), none after a full stop;
+  then a date, also with spaces around its separators ("12 - 08 - 1984"). A sixth word or a
+  word glued to digits ends the reading in both layers. A deadline right after "geboren en
+  ..." can now be masked as a date of birth (over-masking, never a block).
+- **The masker reads its own result again** (`masker.detect`, up to three times): each span
+  found as one blank character, as the guard reads tags. What lost to an overlapping span
+  ("F-2026-118804 3511 AB", the address wins) or what a masked "M." or cut date no longer
+  hides is then masked too; a name read across a masked span is masked piece by piece. A
+  number that reads as a BSN once the tags are one character is masked as one. Both cost
+  some over-masking in rare letters; a blocked letter costs the reading.
+- **Street words and dates.** A street word before a whole numeric date ("Gerechtshof
+  12-03-2026") is masked alone and the date stays; no house number has a year. A street
+  after a part of a known address ("3511 AB Utrecht Kerkweg 12") is masked without the
+  words before it. The letters of a postcode whose digits are the year of a date ("12-08-2026
+  Ng") are masked alone. "Gerechtshof 3 juni" stays "[ADRES_1] juni": the accepted cost of
+  never sending a house number.
+- **Numbers.** A letter prefix never crosses a line break ("Ng\n06 12 34 56 78" kept the
+  phone number unmasked behind a name). An IBAN that OCR's reading turns into a phone
+  number ("nl91abna0417164300") is masked under contact when numbers are off.
+- **The send log's first row** carries its own notice version as well as its preset.
+- `tests/test_ai_masking_property.py` generates 9000 letters from these shapes over every
+  preset and choice of categories: none may stop at the guard, and each planted value is
+  gone under every choice that masks it.
