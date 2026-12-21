@@ -11,12 +11,14 @@
   (same line, also after a comma, or the line above).
 - Licence plate: the fourteen Dutch side codes, with their hyphens.
 - VAT id (`NL123456789B01`, `NL8123.45.678.B01`, also `NL[BSN]B01`).
-- Long numbers: nine digits or more, in groups or not ("F-2026-118804").
+- Long numbers: nine digits or more, in groups or not ("F-2026-118804"), with the
+  separators the guard reads.
 - Reference numbers close after a word that names one ("klantnummer", "kenmerk",
   "polisnummer", "KvK"): the first token with enough digits, on the same or the next line
   (a header row "Ons kenmerk  Datum" with the values below it), never past the end of
   the sentence.
-- A date of birth after "geboortedatum", "geboren op" or "geb." (names category).
+- A date of birth after "geboortedatum", "datum van geboorte", "geboren (te ... op)" or
+  "geb." (names category).
 
 Dates and amounts are never taken: `spans.resolve` drops a span that touches one, unless
 the span is a fixed shape that contains it whole (a phone number is not a date). Every
@@ -24,6 +26,7 @@ regex has bounded quantifiers and nothing nested; the walks read a bounded windo
 each start. The whole layer is linear in the text.
 """
 
+import bisect
 import re
 from collections.abc import Iterator
 
@@ -374,18 +377,40 @@ def vat_spans(text: str) -> Iterator[Span]:
 # --- Long numbers -------------------------------------------------------------------------
 
 _DIGIT_GROUP = re.compile(r"[0-9]{1,30}")
-_GROUP_GAPS = frozenset(" .-/\u00a0")
+# The separators the guard reads between digit groups (`guard._DIGIT_GAPS`): a tab, brackets
+# and an en dash too, so "(030) 123 45 67" with contact off and "Nr. 12345 (6789)" are one
+# number for both.
+_GROUP_GAPS = frozenset(" \t.-/()\u00a0\u2009\u202f\u2013")
 _LONG_NUMBER_DIGITS = 9
 # Letters glued before the digits ("F-2026-118804", "WEBSHOP123456789") go with them.
 _PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{1,16}-?$")
 _PREFIX_REACH = 17
+# Two years in a row, a school year or a season ("2026-2027", "2025\u20132026"): no number.
+_YEAR_RANGE = re.compile(
+    r"(?<![0-9\-/.\u2013])((?:19|20)[0-9]{2})[\-\u2013/]((?:19|20)[0-9]{2})(?![0-9]|[\-/.\u2013][0-9])"
+)
+
+
+def year_ranges(text: str) -> list[tuple[int, int]]:
+    """Where `text` writes a span of two consecutive years ("Seizoen 2026-2027")."""
+    return [
+        match.span()
+        for match in _YEAR_RANGE.finditer(text)
+        if int(match.group(2)) == int(match.group(1)) + 1
+    ]
 
 
 def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
     """Nine digits or more, in groups with up to two separators between them ("1234 5678
     9", "2026.00.481.553", "F-2026-118804" with its letter prefix). A group that is part
-    of a date or an amount ends the number."""
+    of a date, an amount or a span of two years ("2026-2027") ends the number."""
     groups: list[tuple[int, int]] = []
+    years = year_ranges(text)
+    year_starts = [start for start, _ in years]
+
+    def in_years(start: int, end: int) -> bool:
+        index = bisect.bisect_right(year_starts, start) - 1
+        return index >= 0 and years[index][0] <= start and end <= years[index][1]
 
     def flush() -> Iterator[Span]:
         if sum(end - start for start, end in groups) >= _LONG_NUMBER_DIGITS:
@@ -399,7 +424,7 @@ def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
 
     for match in _DIGIT_GROUP.finditer(text):
         start, end = match.span()
-        if protected.touches(start, end):
+        if protected.touches(start, end) or in_years(start, end):
             yield from flush()
             continue
         if groups:
@@ -536,20 +561,42 @@ def keyword_spans(text: str, protected: Protected) -> Iterator[Span]:
 
 # --- Date of birth ------------------------------------------------------------------------
 
-# "Geboortedatum   : 12-08-1984", "| Geb. datum | 12-08-1984 |", "geboren op 3 mei 1980".
+# The words that name a date of birth: "geboortedatum", "datum van geboorte", "d.d. geboorte",
+# "geb. datum", "geboren", "geb.". Not "geboorte" alone ("na de geboorte") or a compound
+# ("geboortezorg"): those name no date of birth, and their dates are appointments.
+_BIRTH_KEY = (
+    r"(?<![A-Za-z])(?:geboorte[ \u00a0\-]?datum|datum[ \u00a0]{1,2}van[ \u00a0]{1,2}geboorte"
+    r"|d\.[ \u00a0]?d\.[ \u00a0]?geboorte|geb\.?[ \u00a0]?datum|geboren|geb\.|geb(?=[ \u00a0\t:|]))"
+    r"(?![A-Za-z])"
+)
+# Between the word and the date: up to three words ("kind", "te Utrecht op"), colons and
+# table bars, and one line break (a label above its value). A full stop ends the words: a
+# date in the next sentence is no date of birth ("Uw kind is geboren. Betaal vóór ...").
+_BIRTH_GAP = r"[ \u00a0\t:|.\-]"
+_BIRTH_WORD_GAP = r"[ \u00a0\t:|\-]"
 _BIRTH_WORD = re.compile(
-    r"(?<![A-Za-z])(?:geboorte[ \u00a0\-]?datum|geb\.?[ \u00a0]?datum|geboren(?:[ \u00a0]{1,3}op)?"
-    r"|geb\.)[ \u00a0\t:|.\-]{0,12}",
+    _BIRTH_KEY
+    + r"(?:"
+    + _BIRTH_WORD_GAP
+    + r"{1,12}[A-Za-z\u00c0-\u024f]{1,20}(?![0-9A-Za-z\u00c0-\u024f])){0,3}"
+    + _BIRTH_GAP
+    + r"{0,12}(?:\n"
+    + _BIRTH_GAP
+    + r"{0,12})?",
     re.IGNORECASE,
 )
+# A date of birth written as eight digits, day, month and year ("12081984").
+_EIGHT_DIGITS = re.compile(r"(?P<day>[0-9]{2})(?P<month>[0-9]{2})(?:19|20)[0-9]{2}(?![0-9])")
 
 
 def birthdate_spans(text: str) -> Iterator[Span]:
-    """A date written straight after "geboortedatum", "geboren (op)", "geb. datum" or
-    "geb.", also across a colon or a table bar: the one date that is masked (names
-    category). No other date ever is."""
+    """The date written straight after a word that names a date of birth ("geboortedatum",
+    "datum van geboorte", "geboren (op)", "geb. datum", "geb."), also across a colon, a
+    table bar, one line break or up to three words ("Geboortedatum kind:", "Geboren te
+    Utrecht op"), and also as eight digits ("12081984"): the one date that is masked
+    (names category). No other date ever is."""
     for word in _BIRTH_WORD.finditer(text):
-        for pattern in DATES:
+        for pattern in (*DATES, _EIGHT_DIGITS):
             date = pattern.match(text, word.end())
             if date is not None and plausible_date(date):
                 key = "birthdate:" + squeeze(date.group())

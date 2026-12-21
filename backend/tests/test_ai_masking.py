@@ -620,3 +620,102 @@ def test_a_retest_leak_is_masked(text: str, gone: str) -> None:
 )
 def test_no_retest_rule_where_it_does_not_apply(text: str, expected: str) -> None:
     assert masked(text, KnownEntities(persons=(SANNE, DAAN))) == expected
+
+
+# --- Pre-release review of 21-12: short names, double surnames, dates of birth ------------
+
+JO = KnownPerson(uuid.UUID(int=101), "Jo Jansen")
+MEI = KnownPerson(uuid.UUID(int=102), "Mei Li")
+AD = KnownPerson(uuid.UUID(int=103), "Ad Bos")
+ED = KnownPerson(uuid.UUID(int=104), "Ed Ng")
+SHORT_NAMES = KnownEntities(persons=(JO, MEI, AD, ED))
+ANNE_MARIE = KnownEntities(
+    persons=(KnownPerson(uuid.UUID(int=105), "Anne-Marie van den Berg-Jansen"),)
+)
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("known", "text", "expected"),
+    [
+        # A name of two letters after a salutation, a title or initials.
+        (SHORT_NAMES, "Beste Jo,", "Beste [PERSOON_1],"),
+        (SHORT_NAMES, "Beste Ad,", "Beste [PERSOON_1],"),
+        (SHORT_NAMES, "Geachte mevrouw Li,", "Geachte mevrouw [PERSOON_1],"),
+        (SHORT_NAMES, "Geachte heer Ng,", "Geachte heer [PERSOON_1],"),
+        (SHORT_NAMES, "dhr. E. Ng", "dhr. [PERSOON_1]"),
+        (SHORT_NAMES, "Beste Jo en Ad,", "Beste [PERSOON_1] en [PERSOON_2],"),
+        # Each half of a double surname.
+        (ANNE_MARIE, "mevrouw A.M. van den Berg", "mevrouw [PERSOON_1]"),
+        (ANNE_MARIE, "mevrouw Jansen", "mevrouw [PERSOON_1]"),
+        (ANNE_MARIE, "Geachte mevrouw Van den Berg-Jansen,", "Geachte mevrouw [PERSOON_1],"),
+    ],
+)
+def test_a_short_name_and_half_a_double_surname_are_masked(
+    known: KnownEntities, text: str, expected: str, policy: MaskPolicy
+) -> None:
+    assert guard_scan(text, known, policy).names >= 1
+    result = mask_text(text, known, policy)
+
+    assert result.text == expected
+    assert guard_scan(result.text, known, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ad hoc vergadering op dinsdag.",
+        "Ma 12 januari is de winkel dicht.",
+        "Jo is een naam.",
+        "Beste klant, Ad en Jo zijn er.",
+        "Li-ion batterij vervangen.",
+        "U kunt ons bellen op ma t/m vr.",
+        "Beste jo,",
+        "Beste Jos,",
+    ],
+)
+def test_two_letters_without_a_capital_after_name_context_stay(text: str) -> None:
+    assert masked(text, SHORT_NAMES) == text
+    assert guard_scan(text, SHORT_NAMES, MASKED).total == 0
+
+
+def test_strict_masks_a_titled_name_whole_around_a_known_surname_word() -> None:
+    """ "Berg" is a known surname word; the titled name around it goes whole, never as
+    "Van der [PERSOON_1]"."""
+    assert masked("Dhr. Van der Berg komt", ANNE_MARIE, STRICT) == "Dhr. [PERSOON_1] komt"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Geboortedatum:\n12-08-1984", "Geboortedatum:\n[GEBOORTEDATUM_1]"),
+        ("Geboortedatum kind: 12-08-2015", "Geboortedatum kind: [GEBOORTEDATUM_1]"),
+        ("Geboren te Utrecht op 12-08-1984", "Geboren te Utrecht op [GEBOORTEDATUM_1]"),
+        ("Datum van geboorte: 12-08-1984", "Datum van geboorte: [GEBOORTEDATUM_1]"),
+        ("d.d. geboorte 12-08-1984", "d.d. geboorte [GEBOORTEDATUM_1]"),
+        ("geboortedatum 12081984", "geboortedatum [GEBOORTEDATUM_1]"),
+    ],
+)
+def test_every_form_of_a_date_of_birth_is_masked_and_the_guard_reads_it(
+    text: str, expected: str
+) -> None:
+    assert guard_scan(text, NOBODY, MASKED).names == 1  # the guard's own rule
+    result = mask_text(text, NOBODY, MASKED)
+
+    assert result.text == expected
+    assert guard_scan(result.text, NOBODY, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A deadline in the next sentence, after a comma, or after "geboorte" alone.
+        "Uw kind is geboren. Betaal vóór 12-08-2026.",
+        "Na de geboorte moet u binnen 3 dagen aangifte doen, uiterlijk 12-08-2026.",
+        "Geboortezorg: uw afspraak is op 12 maart 2026 om 10 uur.",
+        "Gefeliciteerd met de geboorte van uw dochter op 3 mei 2026.",
+    ],
+)
+def test_a_date_that_is_no_date_of_birth_stays(text: str) -> None:
+    assert masked(text) == text
+    assert guard_scan(text, NOBODY, MASKED).total == 0

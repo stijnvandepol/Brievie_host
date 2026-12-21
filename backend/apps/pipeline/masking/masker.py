@@ -12,6 +12,7 @@ The last check before sending is `guard.guard_scan`: it does not run these detec
 a miss here is not a miss there.
 """
 
+import bisect
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -48,8 +49,29 @@ def _name_spans(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Spa
     found += patterns.birthdate_spans(patterns.ocr_digits(text))
     if policy.strict:
         found += dictionary.sender_spans(prepared, known.sender_names)
-        found += names.titled_name_spans(text)
+        titled = list(names.titled_name_spans(text))
+        found += _widened(found, titled)
+        found += titled
     return found
+
+
+def _widened(found: list[Span], titled: list[Span]) -> list[Span]:
+    """A known name inside a name after a title, widened to the whole titled name: "Dhr.
+    Van der Berg" where "Berg" is a known surname word is masked whole, never as "Van der
+    [PERSOON_1]" (the known form outranks the titled one and would win alone)."""
+    inner = sorted(
+        (span for span in found if span.kind is TagKind.PERSON), key=lambda span: span.start
+    )
+    starts = [span.start for span in inner]
+    widened: list[Span] = []
+    for title in titled:
+        index = bisect.bisect_left(starts, title.start)
+        while index < len(inner) and inner[index].start < title.end:
+            span = inner[index]
+            if span.end <= title.end and (span.start, span.end) != (title.start, title.end):
+                widened.append(replace(span, start=title.start, end=title.end))
+            index += 1
+    return widened
 
 
 def _address_spans(text: str, known: KnownEntities) -> list[Span]:

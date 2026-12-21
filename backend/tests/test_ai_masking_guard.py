@@ -1,6 +1,7 @@
 """`guard_scan` (the last check before a request leaves) and the person and label lists
 each preset sends."""
 
+import itertools
 import uuid
 
 import pytest
@@ -285,3 +286,93 @@ def test_a_lower_case_name_list_without_a_greeting_stops_the_letter() -> None:
     text = "Betreft: verhuizing van sanne, verbeek naar een nieuw adres."
 
     assert guard_scan(mask_text(text, known, MASKED).text, known, MASKED).names == 1
+
+
+# --- Pre-release review of 21-12: ordinary letters the guard stopped -----------------------
+
+DAY_AFTER_A_STREET_WORD = (
+    "Kerstmarkt 14 december op het plein",
+    "De jaarmarkt 14 september gaat door.",
+    "Bloemenmarkt 3 mei 2027 van 10 tot 16 uur",
+    "Kom naar de Vrijmarkt 27 april!",
+    "Het arrest van het gerechtshof 12 maart 2026",
+    "Uitspraak Gerechtshof 3 juni",
+    "Het sportveld 3 juni open",
+    "Op het fietspad 3 maart viel u",
+    "Ijsbaan 1 december open",
+    "Vondelpark 21 juni concert",
+)
+
+
+@pytest.mark.parametrize("text", DAY_AFTER_A_STREET_WORD)
+def test_a_day_and_month_after_a_street_word_is_a_date(text: str) -> None:
+    """The number is the day of a month written out: no house number. The masker keeps the
+    date whole, so the guard must let it pass."""
+    assert guard_scan(text, KNOWN, MASKED).total == 0
+    assert mask_text(text, KNOWN, MASKED).text == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Kerkstraat 14\n3511 AB",  # a line break: no date
+        "Kerkstraat 14a december",  # an addition: a house number
+        "op Kerkstraat 14, december",
+    ],
+)
+def test_a_street_with_a_house_number_still_counts(text: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).addresses >= 1
+    assert guard_scan(mask_text(text, KNOWN, MASKED).text, KNOWN, MASKED).total == 0
+
+
+SEPARATED_NUMBERS = (
+    "Seizoen 2026-2027 (12 lessen)",
+    "Periode 2025\N{EN DASH}2026 (1234)",
+    "Nr. 12345 (6789)",
+    "Ref 2026-01 (123456)",
+    "Termijn 2025\N{EN DASH}2026 (12 maanden), totaal 123",
+    "Tel. (030) 123 45 67",
+)
+_SUBSETS = [
+    frozenset(categories)
+    for size in range(1, len(Category) + 1)
+    for categories in itertools.combinations(Category, size)
+]
+
+
+@pytest.mark.parametrize("preset", [Preset.MASKED, Preset.STRICT])
+@pytest.mark.parametrize("categories", _SUBSETS, ids=lambda s: "+".join(sorted(c.value for c in s)))
+@pytest.mark.parametrize("text", SEPARATED_NUMBERS)
+def test_the_masker_reads_digit_groups_as_the_guard_does(
+    text: str, categories: frozenset[Category], preset: Preset
+) -> None:
+    policy = MaskPolicy(preset, categories)
+
+    assert guard_scan(mask_text(text, KNOWN, policy).text, KNOWN, policy).total == 0
+
+
+def test_a_phone_number_in_brackets_is_a_number_when_contact_is_off() -> None:
+    policy = MaskPolicy(Preset.MASKED, frozenset({Category.NAMES, Category.NUMBERS}))
+
+    masked = mask_text("Tel. (030) 123 45 67", KNOWN, policy).text
+
+    assert "123 45 67" not in masked
+    assert guard_scan(masked, KNOWN, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Seizoen 2026-2027 (12 lessen)", "Termijn 2025\N{EN DASH}2026 (12 maanden), totaal 123"],
+)
+def test_two_years_in_a_row_are_no_number(text: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).total == 0
+    assert mask_text(text, KNOWN, MASKED).text == text
+
+
+@pytest.mark.parametrize(
+    "text",
+    ["Schooljaar 2026-2027 123456789", "Kenmerk 2026-2027-123456", "Nummer 2026-2028 12345"],
+)
+def test_a_long_number_beside_two_years_still_counts(text: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).numbers >= 1
+    assert guard_scan(mask_text(text, KNOWN, MASKED).text, KNOWN, MASKED).total == 0

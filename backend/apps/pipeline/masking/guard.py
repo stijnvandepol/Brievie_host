@@ -18,13 +18,17 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   with one ("Lieve Sanne en daan,"). Each also with an "s" after it
   ("Verbeeks"). A given name that is a month word with a day right before it or a year
   right after it ("1 Jan 2027") is a date. Otherwise a date or an amount around a name
-  never hides it;
+  never hides it. Each half of a double surname counts as such a word; a name word of two
+  letters ("Jo", "Ng") only as written, with a capital, after name context. A date right
+  after a word that names a date of birth ("Geboortedatum:\\n12-08-1984", "Geboren te
+  Utrecht op ...") counts too;
 - addresses: every known address part with a digit, compared the same way, and every
   four digits and two letters ("1234 AB", "1234ab", "1234  Ab") except a year before a
   word in capitals ("IN 2026 EN") and, not in capitals, a unit or short word of a stoplist
   ("1000 mg", "2024 je") unless "postcode" stands before it; and every word ending in a
   street word ("straat", "laan", "weg", "plein", "gracht", ...) with a house number after
-  it, in any case ("Lijsterbeslaan 17", "merelstraat 4-bis"; a bare year is no number);
+  it, in any case ("Lijsterbeslaan 17", "merelstraat 4-bis"; a bare year is no number, nor
+  the day of a month written out after it: "Kerstmarkt 14 december");
 - contact: every `@` between two word characters, also with a space on either side of
   it before a dotted domain ("jan @ gmail.com"), and an `@` written as "&#64;" or "[at]"
   before a dotted domain;
@@ -32,7 +36,8 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   every IBAN shape (two letters, two digits, then letters and digits in groups, also over
   two lines), licence plates in any case ("34-klt-8"), and every run of nine or more
   digits in groups ("1234 5678 9", "06-12345678", "06\t12345678") that is no plausible
-  date or amount; a run may cross one line break only when it is ten digits starting
+  date, amount or span of two years in a row ("2026-2027"); a run may cross one line
+  break only when it is ten digits starting
   with 0 ("06-\n12345678"); a run that looks like a phone number counts under contact
   when numbers are not masked;
 - the BSN, whatever the policy.
@@ -59,6 +64,7 @@ from apps.pipeline.masking.values import Category, KnownEntities, MaskCounts, Ma
 BLANK = "\uffff"
 
 _MIN_LENGTH = 3
+_SHORT_LENGTH = 2
 _PARTICLES = frozenset({"van", "de", "der", "den", "ter", "ten", "te", "het", "in", "op",
                         "la", "le", "du", "von", "da", "di", "el", "al"})  # fmt: skip
 _AT = re.compile(r"[\w.%+\-]{1,64}@[\w\-][\w.\-]{0,253}")
@@ -144,6 +150,17 @@ def blank_tags(text: str) -> str:
 # --- Dates and amounts: the guard's own reading -------------------------------------------
 
 
+# A school year or a season: two consecutive years ("2026-2027", "2025\u20132026"). Its digits
+# are no part of a long number.
+_YEAR_SPAN = re.compile(
+    r"(?<![\d\-/.\u2013])((?:19|20)\d\d)[\-\u2013/]((?:19|20)\d\d)(?!\d|[\-/.\u2013]\d)"
+)
+
+
+def _consecutive(match: re.Match[str]) -> bool:
+    return int(match.group(2)) == int(match.group(1)) + 1
+
+
 def _plausible(match: re.Match[str]) -> bool:
     if match.group(1) is not None:
         day, month = int(match.group(1)), int(match.group(2))
@@ -153,12 +170,14 @@ def _plausible(match: re.Match[str]) -> bool:
 
 
 class _Kept:
-    """Where the text writes a plausible date or an amount, to skip digits there."""
+    """Where the text writes a plausible date, an amount or a span of two years, to skip
+    digits there."""
 
     def __init__(self, text: str) -> None:
         spans = [m.span() for m in _NUMERIC_DATE.finditer(text) if _plausible(m)]
         spans += [m.span() for m in _NAMED_DATE.finditer(text)]
         spans += [m.span() for m in _AMOUNT.finditer(text)]
+        spans += [m.span() for m in _YEAR_SPAN.finditer(text) if _consecutive(m)]
         merged: list[tuple[int, int]] = []
         for start, end in sorted(spans):
             if merged and start <= merged[-1][1]:
@@ -222,13 +241,18 @@ def _flat_needle(value: str) -> str:
 
 
 def _flat_hits(
-    flat: _Flat, value: str, *, capital: bool = False, plural: bool = False
+    flat: _Flat,
+    value: str,
+    *,
+    capital: bool = False,
+    plural: bool = False,
+    min_length: int = _MIN_LENGTH,
 ) -> Iterator[tuple[int, int]]:
     """Where `value` stands in the letter however it is spaced, split or accented, as a
     whole: no letter or digit right before or after it. With `capital` its first letter
     must be a capital in the letter; with `plural` an "s" may follow ("Verbeeks")."""
     needle = _flat_needle(value)
-    if len(needle) < _MIN_LENGTH:
+    if len(needle) < min_length:
         return
     original = flat.original
     position = flat.text.find(needle)
@@ -247,6 +271,12 @@ def _flat_hits(
 
 # How much a name form needs in the letter; a form found twice keeps the lower.
 _ANY_CASE, _CAPITAL, _GIVEN = 0, 1, 2  # _GIVEN: a capital, and a month word in a date passes
+# A name word of two letters ("Jo", "Ng"): as written, with a capital, after name context.
+_SHORT = 3
+
+
+def _short_word(word: str) -> bool:
+    return len(word) == _SHORT_LENGTH and word.isalpha() and word.casefold() not in _PARTICLES
 
 
 def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
@@ -257,24 +287,40 @@ def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
 
     def add(form: str, need: int) -> None:
         needle = _flat_needle(form)
-        if len(needle) >= _MIN_LENGTH:
+        if len(needle) >= _MIN_LENGTH or (need == _SHORT and len(needle) == _SHORT_LENGTH):
             forms[form] = min(forms.get(form, need), need)
 
     for person in known.persons:
         for phrase in (person.display_name, *person.variants):
             add(phrase, _ANY_CASE)
-            words = [word.strip(".,'") for word in phrase.split()]
-            if len(words) < 2:
-                continue
-            if len(words) > 2:
-                add(" ".join(words[1:]), _ANY_CASE)  # "de Vries", "van den Berg"
-            for index, word in enumerate(words):
-                if word.casefold() not in _PARTICLES:
-                    add(word, _GIVEN if index == 0 else _CAPITAL)
+            for form, need in _phrase_forms(phrase):
+                add(form, need)
     if policy.strict:
         for name in known.sender_names:
             add(name, _ANY_CASE)
     return forms
+
+
+def _phrase_forms(phrase: str) -> Iterator[tuple[str, int]]:
+    """The parts of one name to look for besides the whole: the words after the given name
+    together, each half of a double surname ("van den Berg" of "van den Berg-Jansen"), every
+    word that is no particle (each part around a hyphen after the first word too), and every
+    word of two letters."""
+    words = [word.strip(".,'") for word in phrase.split()]
+    for part in (part for word in words for part in word.split("-")):
+        if _short_word(part):
+            yield part, _SHORT
+    if len(words) < 2:
+        return
+    if len(words) > 2:
+        yield " ".join(words[1:]), _ANY_CASE  # "de Vries", "van den Berg"
+    for half in " ".join(words[1:]).split("-"):
+        if " " in half.strip():
+            yield half.strip(), _ANY_CASE
+    for index, word in enumerate(words):
+        for part in dict.fromkeys([word, *word.split("-")] if index else [word]):
+            if part.casefold() not in _PARTICLES:
+                yield part, _GIVEN if index == 0 else _CAPITAL
 
 
 # A salutation or title (with initials and particles after it), or initials, right
@@ -325,6 +371,59 @@ def _a_date(text: str, start: int, end: int) -> bool:
         _DAY_BEFORE.search(text, max(0, start - 3), start) is not None
         or _YEAR_AFTER.match(text, end) is not None
     )
+
+
+# A date of birth: its own reading. Right after a word that names one, past colons, table
+# bars, one line break and at most three words (none after a full stop), may stand no date.
+_BIRTH = re.compile(
+    r"(?<![A-Za-z])(?:geboortedatum|geboorte[ \u00a0-]datum"
+    r"|datum[ \u00a0]{1,2}van[ \u00a0]{1,2}geboorte|d\.[ \u00a0]?d\.[ \u00a0]?geboorte"
+    r"|geb\.?[ \u00a0]?datum|geboren|geb\.?)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+_BIRTH_SKIP = frozenset(" \u00a0\t:|.-")
+_BIRTH_WORDS = 3
+_BIRTH_REACH = 120
+_EIGHT_DIGITS = re.compile(r"(\d\d)(\d\d)(?:19|20)\d\d(?!\d)")
+
+
+def _birth_dates(text: str) -> Iterator[tuple[int, int]]:
+    """The date right after each word that names a date of birth, as the guard reads it."""
+    for word in _BIRTH.finditer(text):
+        position, words, breaks, stopped = word.end(), 0, 0, False
+        until = min(len(text), position + _BIRTH_REACH)
+        while position < until:
+            char = text[position]
+            if char in _BIRTH_SKIP or (char == "\n" and breaks == 0):
+                breaks += char == "\n"
+                stopped = stopped or char == "."
+                position += 1
+            elif char.isalpha() and words < _BIRTH_WORDS and not stopped:
+                end = position
+                while end < until and text[end].isalpha():
+                    end += 1
+                if end < len(text) and text[end].isdigit():
+                    break
+                words, position = words + 1, end
+            else:
+                break
+        found = _date_at(text, position)
+        if found is not None:
+            yield position, found
+
+
+def _date_at(text: str, position: int) -> int | None:
+    """The end of a plausible date written at `position`, or None."""
+    numeric = _NUMERIC_DATE.match(text, position)
+    if numeric is not None and _plausible(numeric):
+        return numeric.end()
+    named = _NAMED_DATE.match(text, position)
+    if named is not None:
+        return named.end()
+    eight = _EIGHT_DIGITS.match(text, position)
+    if eight is not None and 1 <= int(eight.group(1)) <= 31 and 1 <= int(eight.group(2)) <= 12:
+        return eight.end()
+    return None
 
 
 def _known_hits(flat: _Flat, values: Sequence[str]) -> list[tuple[int, int]]:
@@ -414,9 +513,19 @@ def _looks_like_phone(digits: str) -> bool:
     )
 
 
+# A month written out in lower case right after the number: "Kerstmarkt 14 december",
+# "het gerechtshof 12 maart 2026". The number is a day, no house number.
+_DAY_OF_MONTH = re.compile(
+    r"[ \u00a0]{1,3}(?:januari|februari|maart|april|mei|juni|juli|augustus|september"
+    r"|oktober|november|december)(?![A-Za-z])"
+)
+
+
 def _streets(text: str) -> Iterator[tuple[int, int]]:
     for match in _STREET.finditer(text):
         if match["addition"] is None and 1900 <= int(match["number"]) <= 2099:
+            continue
+        if match["addition"] is None and _DAY_OF_MONTH.match(text, match.end()) is not None:
             continue
         yield match.span()
 
@@ -533,6 +642,21 @@ _GREETING_LINE = re.compile(
 )
 
 
+def _short_hits(
+    text: str, flat: _Flat, form: str, givens: frozenset[str]
+) -> Iterator[tuple[int, int]]:
+    """A name word of two letters, written whole with a capital, right after a salutation,
+    a title, initials or a known given name, or in a line that opens with a salutation."""
+    for start, end in _flat_hits(flat, form, min_length=_SHORT_LENGTH):
+        if end - start != _SHORT_LENGTH or not text[start].isupper():
+            continue
+        if (
+            _named_before(text, start, givens)
+            or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
+        ):
+            yield start, end
+
+
 def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> MaskCounts:
     """What is still recognisable in the text about to be sent, per category: the number
     of places. Our tags are ignored. Any count above zero (`.total`) means: do not send.
@@ -545,6 +669,9 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     if policy.masks(Category.NAMES):
         givens = _given_names(known)
         for form, need in _name_forms(known, policy).items():
+            if need == _SHORT:
+                found[Category.NAMES] += _short_hits(text, flat, form, givens)
+                continue
             for start, end in _flat_hits(flat, form, plural=True):
                 if need == _GIVEN:
                     named = (
@@ -558,6 +685,7 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
                     named = True
                 if named:
                     found[Category.NAMES].append((start, end))
+        found[Category.NAMES] += _birth_dates(text)
     if policy.masks(Category.ADDRESSES):
         parts = [
             part.strip()
