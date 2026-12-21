@@ -765,6 +765,36 @@ def preset_name(preset: str) -> str:
     return gettext("Gemaskeerd")
 
 
+def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
+    """What an administrator agrees to when choosing `full` (`configure_privacy` with
+    `acknowledged`). With an external service whose consent is in force: the whole external
+    notice (version `EXTERNAL_NOTICE_VERSION`) for that service with `full` chosen, since
+    agreeing stores that version with the consent. Otherwise what each preset sends: the
+    external notice itself is shown when consent is asked. Needs the workspace's RLS
+    context."""
+    row = AISettings.objects.filter(workspace_id=workspace_id).first()
+    if (
+        row is None
+        or row.mode != AISettings.Mode.EXTERNAL
+        or row.consented_base_url != row.base_url
+    ):
+        return presets_notice()
+    host = _host(row.base_url)
+    supplier = next(
+        (key for key, preset in SUPPLIERS.items() if preset.base_url == row.base_url),
+        CUSTOM_SUPPLIER,
+    )
+    target = Target(
+        mode=row.mode,
+        api=row.api,
+        supplier=supplier,
+        base_url=row.base_url,
+        model=row.model,
+        host=host,
+    )
+    return external_notice(workspace_name, target, AISettings.Privacy.FULL)
+
+
 def presets_notice() -> str:
     """What each privacy preset sends along with every letter (B1 Dutch): part of the
     external notice, and what an administrator agrees to before choosing `full`."""

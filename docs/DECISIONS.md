@@ -6956,7 +6956,9 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
   settings row, a stored `local` with another provider) sends `masked`: fail closed.
 - **`full` needs the current notice (version 2) agreed to**, as the autopilot's `notice_outdated`:
   `full` agreed to under version 1 runs as `masked` until agreed again (409
-  `ai_privacy_ack_required` without `acknowledged`). Version 1 consent stays valid for `masked`
+  `ai_privacy_ack_required` without `acknowledged`). What is agreed to is the whole external
+  notice v2 for the service in force with `full` chosen (`privacy_notice`; `getAiPrivacy.notice`
+  and the command show it), so the stored version is a notice the admin saw. Version 1 consent stays valid for `masked`
   and `strict`: they send less than version 1 described. `configure_privacy` writes
   `external_notice_version` too, when `full` is agreed to with consent in force.
 - **One builder for what leaves** (`apps.pipeline.outgoing`, pure): masks the text and both

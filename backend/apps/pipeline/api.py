@@ -39,7 +39,7 @@ from apps.pipeline.settings_service import (
     PrivacyError,
 )
 from apps.workspaces.deps import workspace_member
-from apps.workspaces.models import Membership
+from apps.workspaces.models import Membership, Workspace
 
 router = Router(tags=["ai"])
 
@@ -328,7 +328,10 @@ def _privacy_out(workspace_id: UUID) -> AiPrivacyOut:
         in_force=found.in_force,
         applies=found.applies,
         notice_outdated=found.notice_outdated,
-        notice=settings_service.presets_notice(),
+        notice=settings_service.privacy_notice(
+            workspace_id,
+            str(Workspace.objects.values_list("name", flat=True).get(id=workspace_id)),
+        ),
         notice_version=settings_service.EXTERNAL_NOTICE_VERSION,
     )
 
@@ -342,8 +345,10 @@ def _privacy_out(workspace_id: UUID) -> AiPrivacyOut:
         "How much of a letter goes to an external AI service: the privacy `preset` "
         "(`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask "
         "(`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` "
-        "and whether it `applies` (only to an external service). `notice` says what each "
-        "preset sends. Any member (everybody whose post is read may know this), web "
+        "and whether it `applies` (only to an external service). `notice` is what to "
+        "agree to before choosing `full`: with an external service whose consent is in force "
+        "the whole external notice (version `notice_version`) for that service, else what "
+        "each preset sends. Any member (everybody whose post is read may know this), web "
         "session only: a bearer token answers 401 not_authenticated."
     ),
 )

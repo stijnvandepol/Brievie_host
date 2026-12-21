@@ -133,6 +133,12 @@ def test_full_needs_the_notice_agreed_to(ws_a: Workspace) -> None:
     external_with_consent(ws_a)
     client = _client(admin_of(ws_a))
 
+    # What `full` asks agreement to: the whole external notice (version 2) for the service in
+    # force, with Volledig chosen, since agreeing stores that version with the consent.
+    notice = client.get(_url(ws_a)).json()["notice"]
+    for part in ("verwerker", "Nu gekozen: Volledig", "30 dagen", "api.mistral.ai"):
+        assert part in notice, part
+
     refused = _put(client, ws_a, {"preset": "full"})
 
     assert refused.status_code == 409

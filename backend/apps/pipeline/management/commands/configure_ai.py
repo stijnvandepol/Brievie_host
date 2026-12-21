@@ -89,6 +89,7 @@ class Command(BaseCommand):
                     settings_service.consent_in_force(workspace, target.base_url)
                 )
                 stored = settings_service.privacy(workspace)
+                full_notice = settings_service.privacy_notice(workspace, found.name)
             preset = privacy or stored.preset
             full = privacy == AISettings.Privacy.FULL
             if asks:
@@ -96,8 +97,8 @@ class Command(BaseCommand):
                 self._confirm(accepted=accept_external_ai)
             elif full and (stored.preset != preset or stored.notice_outdated):
                 # Choosing `full` asks for agreement to what it sends, as the web does.
-                self.stdout.write(settings_service.presets_notice())
-                self._confirm(accepted=accept_external_ai)
+                self.stdout.write(full_notice)
+                self._confirm(accepted=accept_external_ai, about_privacy=True)
             elif target.mode == AISettings.Mode.LOCAL:
                 self.stdout.write(
                     _(
@@ -150,8 +151,9 @@ class Command(BaseCommand):
                 % {"variable": KEY_VARIABLE}
             ) from None
 
-    def _confirm(self, *, accepted: bool) -> None:
-        """Stop unless the administrator agrees: with the flag, or by typing the word."""
+    def _confirm(self, *, accepted: bool, about_privacy: bool = False) -> None:
+        """Stop unless the administrator agrees: with the flag, or by typing the word.
+        `about_privacy`: only the preset `full` is asked about (AI may already be on)."""
         if accepted:
             self.stdout.write(
                 _("Je hebt %(flag)s meegegeven: daarmee ga je hiermee akkoord.")
@@ -159,6 +161,14 @@ class Command(BaseCommand):
             )
             return
         if not sys.stdin.isatty():
+            if about_privacy:
+                raise CommandError(
+                    _(
+                        "Er is niets veranderd. Er is geen toetsenbord om akkoord te geven "
+                        "voor Volledig. Geef in een script %(flag)s mee als je akkoord gaat."
+                    )
+                    % {"flag": ACCEPT_FLAG}
+                )
             raise CommandError(
                 _(
                     "AI is niet aangezet. Er is geen toetsenbord om akkoord te geven. "
@@ -171,4 +181,6 @@ class Command(BaseCommand):
         )
         self.stdout.flush()
         if sys.stdin.readline().strip().lower() != ACCEPT_WORD:
+            if about_privacy:
+                raise CommandError(_("Er is niets veranderd. Je hebt geen akkoord gegeven."))
             raise CommandError(_("AI is niet aangezet. Je hebt geen akkoord gegeven."))

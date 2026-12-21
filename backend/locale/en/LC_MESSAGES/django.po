@@ -3588,6 +3588,11 @@ msgstr "You passed %(flag)s: with it you agree to this."
 
 #: apps/pipeline/management/commands/configure_ai.py
 #, python-format
+msgid "Er is niets veranderd. Er is geen toetsenbord om akkoord te geven voor Volledig. Geef in een script %(flag)s mee als je akkoord gaat."
+msgstr "Nothing has changed. There is no keyboard to agree to Full. In a script, pass %(flag)s if you agree."
+
+#: apps/pipeline/management/commands/configure_ai.py
+#, python-format
 msgid "AI is niet aangezet. Er is geen toetsenbord om akkoord te geven. Geef in een script %(flag)s mee als je akkoord gaat."
 msgstr "AI has not been switched on. There is no keyboard to give consent. In a script, pass %(flag)s if you agree."
 
@@ -3595,6 +3600,10 @@ msgstr "AI has not been switched on. There is no keyboard to give consent. In a 
 #, python-format
 msgid "Typ \"%(word)s\" om AI aan te zetten: "
 msgstr "Type \"%(word)s\" to switch on AI: "
+
+#: apps/pipeline/management/commands/configure_ai.py
+msgid "Er is niets veranderd. Je hebt geen akkoord gegeven."
+msgstr "Nothing has changed. You did not agree."
 
 #: apps/pipeline/management/commands/configure_ai.py
 msgid "AI is niet aangezet. Je hebt geen akkoord gegeven."

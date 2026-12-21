@@ -164,7 +164,8 @@ class AiPrivacyOut(Schema):
     # `full` is stored but was agreed to under an older notice: show `notice` and send the
     # same preset with `acknowledged`.
     notice_outdated: bool = False
-    # What each preset sends (B1 Dutch): agree to it before choosing `full`.
+    # What to agree to before choosing `full` (B1 Dutch): with an external service whose
+    # consent is in force the whole external notice for it, else what each preset sends.
     notice: str = ""
     # The version of the external notice; `full` needs consent under this one.
     notice_version: int = 0
