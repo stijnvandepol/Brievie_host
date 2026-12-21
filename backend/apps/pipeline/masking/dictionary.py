@@ -4,13 +4,16 @@ Persons are found by every form the workspace has for them (display name and the
 variants members typed) through `apps.common.text.find_all_phrases`: accents and case
 ignored, whole words only, a line break inside a name allowed. Two forms are derived
 from each name: the surname ("de Vries" of "Jan de Vries", also of each variant) and the
-given name ("Jan"). A derived form and a one-word form count where the letter writes them
-with a capital ("Bakker" is a name, "bakker" a trade), and a derived form is dropped
-where it touches a date or an amount ("1 Jan 2027"). Initials before a surname, with or
-without dots ("J.P. de Vries", "J de Vries", "DE HEER J DE VRIES"), are masked with it,
-and so is a comma with initials or the given name after it ("BAKKER, P.", "Bakker,
-Pieter"). A form that belongs to more than one person (two members of one family share a
-surname) gets a tag of its own, never the tag of one of them.
+given name ("Jan"). A derived surname or given name counts where the letter writes it with
+a capital; every word of a surname and a one-word name the workspace typed count in
+any case ("bakker" is masked too: over-masking a trade word is harmless, a letter the
+guard blocks gets no AI at all). A month word beside a day or a year ("1 Jan 2027")
+is a date, never a name, and a derived form gives way to a date or an amount.
+Initials before a surname, with or without dots ("J.P. de Vries", "J de Vries",
+"DE HEER J DE VRIES"), are masked with it, and so is a comma with initials or the given
+name after it ("BAKKER, P.", "Bakker, Pieter"). A form that belongs to more than one
+person (two members of one family share a surname) gets a tag of its own, never the tag
+of one of them.
 
 The guard (`apps.pipeline.masking.guard`) looks for the same forms with its own, looser
 comparison; what it finds and this layer does not, blocks the letter.
@@ -53,9 +56,10 @@ class Shape(IntEnum):
     """How much proof a form needs in the letter; lower is more lenient."""
 
     FULL = 0  # more than one word: a whole-word match is enough
-    SINGLE = 1  # one word the workspace typed: needs a capital
-    SURNAME = 2  # derived: needs a capital, loses to a date or an amount
+    SINGLE = 1  # one word the workspace typed: any case
+    SURNAME = 2  # derived: needs a capital (takes initials and "Bakker, P." with it)
     GIVEN = 3  # derived: needs a capital, loses to a date or an amount
+    WORD = 4  # one word of a surname: any case ("bakker"), loses to a date or an amount
 
 
 @dataclass(frozen=True, slots=True)
@@ -87,7 +91,7 @@ def given_name_of(display_name: str) -> str | None:
 
 def name_forms(persons: Sequence[KnownPerson]) -> list[NameForm]:
     """Every form to look for, once per normalised form, with the persons it may mean."""
-    table: dict[str, tuple[str, Shape, set[UUID]]] = {}
+    table: dict[tuple[str, bool], tuple[str, Shape, set[UUID]]] = {}
 
     def add(phrase: str, shape: Shape, person_id: UUID) -> None:
         needle = normalise(phrase)
@@ -95,12 +99,15 @@ def name_forms(persons: Sequence[KnownPerson]) -> list[NameForm]:
             return
         if " " not in needle and shape is Shape.FULL:
             shape = Shape.SINGLE
-        known = table.get(needle)
+        # A surname word is looked for apart: it must not take the place of the surname
+        # form that masks the initials with it.
+        slot = (needle, shape is Shape.WORD)
+        known = table.get(slot)
         if known is None:
-            table[needle] = (phrase, shape, {person_id})
+            table[slot] = (phrase, shape, {person_id})
         else:
             known[2].add(person_id)
-            table[needle] = (known[0], min(known[1], shape), known[2])
+            table[slot] = (known[0], min(known[1], shape), known[2])
 
     for person in persons:
         for phrase in (person.display_name, *person.variants):
@@ -109,9 +116,14 @@ def name_forms(persons: Sequence[KnownPerson]) -> list[NameForm]:
             surname = surname_of(phrase)
             if surname is not None:
                 add(surname, Shape.SURNAME, person.person_id)
-        given = given_name_of(person.display_name)
-        if given is not None:
-            add(given, Shape.GIVEN, person.person_id)
+        for phrase in (person.display_name, *person.variants):
+            given = given_name_of(phrase)
+            if given is not None:
+                add(given, Shape.GIVEN, person.person_id)
+            words = [word.strip(".,'") for word in phrase.split()]
+            for word in words[1:] if len(words) > 1 else []:
+                if word.casefold() not in _PARTICLES:
+                    add(word, Shape.WORD, person.person_id)
     return [NameForm(phrase, shape, frozenset(ids)) for phrase, shape, ids in table.values()]
 
 
@@ -169,6 +181,23 @@ def _capitalised(text: str, start: int, end: int, *, last_word: bool) -> bool:
     return letter.isupper()
 
 
+_MONTH_WORDS = frozenset({
+    "januari", "februari", "maart", "april", "mei", "juni", "juli", "augustus", "september",
+    "oktober", "november", "december", "jan", "feb", "mrt", "apr", "jun", "jul", "aug", "sep",
+    "sept", "okt", "nov", "dec",
+})  # fmt: skip
+_DIGIT_BEFORE = re.compile(r"[0-9][ \u00a0.]{1,2}$")
+_DIGIT_AFTER = re.compile(r"\.?[ \u00a0]{1,2}[0-9]")
+
+
+def is_month_beside_digits(text: str, start: int, end: int) -> bool:
+    """Whether `text[start:end]` is a month word with a day before it or a year after it."""
+    if text[start:end].casefold() not in _MONTH_WORDS:
+        return False
+    before = _DIGIT_BEFORE.search(text, max(0, start - 3), start) is not None
+    return before or _DIGIT_AFTER.match(text, end) is not None
+
+
 def _accepted_span(
     text: str, form: NameForm, span: tuple[int, int], given: str | None
 ) -> Span | None:
@@ -177,10 +206,14 @@ def _accepted_span(
     start, end = span
     if form.shape is Shape.FULL:
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
-    if not _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME):
-        return None
+    if " " not in form.phrase and is_month_beside_digits(text, start, end):
+        return None  # "1 Jan 2027", "Mei 2026": a date, also when someone is called so
     if form.shape is Shape.SINGLE:
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
+    if form.shape is Shape.WORD:
+        return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
+    if not _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME):
+        return None
     if form.shape is Shape.GIVEN:
         return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
     begin = initials_start(text, start)

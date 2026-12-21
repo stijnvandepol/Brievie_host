@@ -9,6 +9,7 @@ from apps.pipeline.masking import (
     MaskPolicy,
     PersonRole,
     Preset,
+    guard_scan,
     mask_text,
     restore,
 )
@@ -54,13 +55,12 @@ def test_only_whole_words_count() -> None:
     assert masked(text, known) == text
 
 
-def test_a_surname_that_is_also_a_word_counts_only_with_a_capital() -> None:
+def test_a_surname_word_counts_in_any_case() -> None:
     known = KnownEntities(persons=(KEES,))
 
-    assert masked("De bakker bakt. Dhr. Bakker belt.", known) == (
-        "De bakker bakt. Dhr. [PERSOON_1] belt."
-    )
+    assert masked("Dhr. Bakker belt.", known) == "Dhr. [PERSOON_1] belt."
     assert masked("Bakker belt morgen.", known) == "[PERSOON_1] belt morgen."
+    assert masked("De bakker bakt.", known) == "De [PERSOON_1] bakt."  # any case, see below
 
 
 def test_a_given_name_counts_with_a_capital() -> None:
@@ -75,6 +75,27 @@ def test_a_derived_form_gives_way_to_a_date() -> None:
     known = KnownEntities(persons=(JAN,))
 
     assert masked("Betaal voor 1 Jan 2027, Jan.", known) == "Betaal voor 1 Jan 2027, [PERSOON_1]."
+    assert masked("Uiterlijk Jan 2027.", known) == "Uiterlijk Jan 2027."
+
+
+def test_every_word_the_guard_would_stop_is_masked() -> None:
+    # Over-masking a trade word is harmless; a letter the guard blocks gets no AI at all.
+    known = KnownEntities(persons=(JAN, KEES))
+    text = "De bakker bakt, in de vries ligt ijs; Jan komt op 1 Jan 2027."
+
+    result = mask_text(text, known, MASKED)
+
+    assert result.text == (
+        "De [PERSOON_1] bakt, in de [PERSOON_2] ligt ijs; [PERSOON_2] komt op 1 Jan 2027."
+    )
+    assert guard_scan(result.text, known, MASKED).total == 0
+    assert guard_scan(text, known, MASKED).names == 3
+
+
+def test_a_one_word_name_counts_in_any_case() -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, "Rik"),))
+
+    assert masked("rik en RIK", known) == "[PERSOON_1] en [PERSOON_1]"
 
 
 ANNA = KnownPerson(KEES.person_id, "Anna Jansen", ("Anna Jansen-Bos",))

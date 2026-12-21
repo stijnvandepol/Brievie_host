@@ -109,7 +109,9 @@ def test_the_guard_reads_the_outgoing_text_with_its_own_looser_rules(
         "Betaal € 1.250.000,00 voor 12-03-2026 of 1250 euro op 2026-03-12.",
         "Het is 1500 km ver, IN 2026 EN 2027, en 2026 af te ronden.",
         "Een kenmerk van acht cijfers: 12345678.",
+        "Het is SA-12 of 4567 SA.",
         "Bakkerij De Vriesland, petra in kleine letters.",
+        "Betaal voor 1 Jan 2027 of uiterlijk Jan. 2027.",  # a month beside its date
     ],
 )
 def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
@@ -121,8 +123,8 @@ def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
     [
         "De bakker bakt.",  # a surname word counts in any case
         "in de vries",
-        "Betaal voor 1 Jan 2027.",  # a date never hides a known name
-        "Op 12-03-2026 Petra",
+        "Op 12-03-2026 Petra",  # a date never hides a known name
+        "Jan, bel ons.",
     ],
 )
 def test_the_guard_is_looser_than_the_masker_on_names(text: str) -> None:
