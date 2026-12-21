@@ -6812,3 +6812,34 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
 - **Health check every 15 s, two failures (B7)**: a probe starts a Python process, which costs a
   small NAS CPU all day. A refusal still reads "unhealthy" within about 30 s; each answer still
   waits out a hitch of 30 s.
+
+## 2026-12-21: our own pure masker before an external AI, not Presidio or GLiNER (AI privacy, PR B1)
+
+- **A small Dutch masker in `apps/pipeline/masking`, no new dependency.** Presidio has the
+  framework but no Dutch recognisers at all (no BSN, postcode, kenteken, Dutch phone numbers) and
+  needs a spaCy model per language (Dutch NER F1 about 75 on news text, lower on letterheads and OCR
+  noise); its reversible mode is encrypt/decrypt, so the tag map would be ours anyway. GLiNER2-PII
+  covers Dutch but weighs 0.5 to 1.2 GB, has no published CPU latency or Dutch accuracy, and would
+  be the first model the server runs; Deduce is GPL-3.0 and clinical. What a household letter
+  needs is mostly known locally: the workspace's own persons, addresses, IBANs and customer
+  numbers (the dictionary layer, the highest recall for this product), and identifiers with a
+  checksum or a fixed Dutch shape (IBAN mod-97, postcode, phone, e-mail, kenteken side codes,
+  btw-id, numbers after "klantnummer", "kenmerk", "polisnummer"). Pure functions, linear-time
+  regexes with bounded quantifiers like `apps.common.privacy`, no Django import (a test reads the
+  package's imports).
+- **Typed, numbered tags, restored before validation.** `[PERSOON_1]`, `[IBAN_2]`: one tag per
+  entity per letter, every alias of a person shares it, the same value always gets the same tag.
+  No surrogates (a fake but valid IBAN could be paid). The map lives in memory for one request
+  and keeps every form the letter printed, so a quote the AI copied is restored to the exact words
+  of the letter and `quote_in_text`, the IBAN checks and `quote_names` keep working. An unknown or
+  malformed tag makes that string invalid; nothing is guessed.
+- **Dates and amounts are never masked**: a pattern span that touches one is dropped, so deadlines,
+  payments and reminders work as before.
+- **The guard re-reads only what needs no context** (dictionary and fixed-shape patterns, with our
+  tags blanked out) and blocks on any hit; the keyword and street-line heuristics stay out of it,
+  or it would block on the context its own tags replaced.
+- **Known limit, said plainly:** a third person's name that the workspace does not know is only
+  masked under `strict`, and only after a title ("dhr.", "mevrouw", "t.a.v."). A NER model can be
+  added behind the same `detect` seam later, with its own line here. Roles for `strict`
+  (`[ONTVANGER]`, `[PARTNER_1]`, `[KIND_1]`) are the caller's input: `Person.kind` knows only person
+  and department today.
