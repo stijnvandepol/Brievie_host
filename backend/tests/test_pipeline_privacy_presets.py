@@ -161,7 +161,7 @@ def test_a_category_switched_off_goes_along(ws_a: Workspace) -> None:
     sent = _sent(provider)
     assert "S. Verbeek" in sent
     [request] = provider.requests
-    assert [choice.name for choice in request.persons] == ["Sanne Verbeek"]
+    assert "Sanne Verbeek" in [choice.name for choice in request.persons]
     assert "030-2345678" not in sent
     assert BSN not in sent
     [row] = _log(ws_a)

@@ -363,7 +363,16 @@ def test_the_letter_preview_refuses_a_device_token(ws_a: Workspace) -> None:
 # --- the sample letter --------------------------------------------------------------------
 
 
+def _first_person(workspace: Workspace) -> None:
+    """A person whose name sorts before the members' own: the sample's addressee."""
+    with workspace_context(workspace.id, actor=SYSTEM):
+        Person.objects.create(
+            workspace=workspace, display_name="Aad Aalbers", name_variants=["A. Aalbers"]
+        )
+
+
 def test_the_sample_shows_each_preset_before_it_is_saved(ws_a: Workspace) -> None:
+    _first_person(ws_a)
     client = _client(admin_of(ws_a))
 
     masked = _sample(client, ws_a, {"preset": "masked"})
@@ -374,25 +383,25 @@ def test_the_sample_shows_each_preset_before_it_is_saved(ws_a: Workspace) -> Non
     assert masked["Cache-Control"] == "no-store"
     body = masked.json()
     assert body["sends"] is True
-    for value in ("de Vries", "NL91 ABNA 0417 1643 00", "020-1234567", "111222333", "1234 AB"):
+    for value in ("Aalbers", "NL91 ABNA 0417 1643 00", "020-1234567", "111222333", "1234 AB"):
         assert value not in body["text"], value
     assert "€ 312,40" in body["text"]
     assert "[AFZENDER]" in strict["text"]
     assert strict["labels"] == []
-    assert "Jan de Vries" in full["text"]
+    assert "Aad Aalbers" in full["text"]
     assert "111222333" not in full["text"]
     # Nothing was saved.
     with workspace_context(ws_a.id, actor=SYSTEM):
         assert not AISettings.objects.exists()
 
 
-def test_the_sample_is_addressed_to_a_person_of_the_workspace(ws_a: Workspace) -> None:
-    with workspace_context(ws_a.id, actor=SYSTEM):
-        Person.objects.create(workspace=ws_a, display_name="Sanne Verbeek")
+def test_the_sample_is_addressed_to_the_first_person_of_the_workspace(ws_a: Workspace) -> None:
+    _first_person(ws_a)
 
     full = _sample(_client(admin_of(ws_a)), ws_a, {"preset": "full"}).json()
 
-    assert "Sanne Verbeek" in full["text"]
+    assert "Aad Aalbers" in full["text"]
+    # The made-up addressee only stands in for a workspace without persons.
     assert "Jan de Vries" not in full["text"]
 
 

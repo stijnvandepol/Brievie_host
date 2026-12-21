@@ -422,7 +422,11 @@ def test_a_failed_request_is_logged_as_failed_and_raised_again(ws_a: Workspace) 
         run(ws_a, document, FakeProvider(RetryableError("ai_unavailable")))
 
     [row] = log(ws_a)
-    assert (row.outcome, row.masked_counts) == ("failed", {"bsn": 0})
+    # The text left under the default preset `masked`: its counts, every category.
+    assert (row.outcome, row.masked_counts) == (
+        "failed",
+        {"names": 0, "addresses": 0, "contact": 0, "numbers": 0, "bsn": 0},
+    )
 
 
 def test_ai_off_writes_no_log_row(ws_a: Workspace) -> None:
