@@ -2112,8 +2112,8 @@ msgid "De koppeling is gestopt: wie hem maakte is geen beheerder meer."
 msgstr "The connection has stopped: whoever made it is no longer an administrator."
 
 #: src/components/ai-outgoing.tsx
-msgid "De laatste controle vond niets meer dat niet weg mag. Dit gaat naar de AI-dienst."
-msgstr "The last check found nothing more that may not leave. This goes to the AI service."
+msgid "De laatste controle vond niets meer dat niet weg mag. Dit zou zo naar de AI-dienst gaan."
+msgstr "The last check found nothing more that may not leave. This is how it would go to the AI service."
 
 #: src/components/ai-outgoing.tsx
 msgid "De laatste controle vond nog gegevens die niet weg mogen. Daarom stuurt Brievie deze brief niet naar de AI-dienst: hij wordt gelezen zonder AI."
@@ -3301,8 +3301,8 @@ msgid "Hoeveel van een brief gaat naar de AI-dienst?"
 msgstr "How much of a letter goes to the AI service?"
 
 #: src/components/ai-privacy-panel.tsx
-msgid "Hoeveel van een brief gaat naar een AI-dienst op internet? Wat Brievie herkent, vervangt het door een code, zoals [PERSOON_1]. Gemaskeerd is niet anoniem: Brievie herkent niet alles."
-msgstr "How much of a letter goes to an AI service on the internet? What Brievie recognizes, it replaces by a code, such as [PERSOON_1]. Masked is not anonymous: Brievie does not recognize everything."
+msgid "Hoeveel van een brief gaat naar een AI-dienst op internet? Wat Brievie herkent, vervangt het door een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan."
+msgstr "How much of a letter goes to an AI service on the internet? What Brievie recognizes, it replaces by a code, such as [PERSOON_1]. Brievie does not recognize everything: a name it does not know can stay."
 
 #: src/routes/rule-editor.tsx
 msgid "Hoeveel voorwaarden moeten kloppen"

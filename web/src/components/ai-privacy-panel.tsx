@@ -204,7 +204,12 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
     mutationFn: async (change: { preset: Preset; acknowledged: boolean }) => {
       const { data, error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai/privacy", {
         params: { path: { workspace_id: workspaceId } },
-        body: { preset: change.preset, categories, acknowledged: change.acknowledged },
+        // Under Volledig the switches are hidden: what they hold stays as it is stored.
+        body: {
+          preset: change.preset,
+          categories: change.preset === "full" ? storedCategories : categories,
+          acknowledged: change.acknowledged,
+        },
       });
       if (error !== undefined || !data) throw new ApiFailure(error);
       return data;
@@ -409,7 +414,7 @@ export function AiPrivacyPanel({ workspaceId, admin }: { workspaceId: string; ad
     <section className="panel panel-pad ai-privacy" aria-labelledby="ai-privacy-heading">
       <h2 id="ai-privacy-heading">{t`Privacy`}</h2>
       <p className="muted ai-privacy-intro">
-        {t`Hoeveel van een brief gaat naar een AI-dienst op internet? Wat Brievie herkent, vervangt het door een code, zoals [PERSOON_1]. Gemaskeerd is niet anoniem: Brievie herkent niet alles.`}
+        {t`Hoeveel van een brief gaat naar een AI-dienst op internet? Wat Brievie herkent, vervangt het door een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan.`}
       </p>
       {mode === "local" ? (
         <MessageBar intent="info">

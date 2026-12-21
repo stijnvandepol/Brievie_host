@@ -158,7 +158,7 @@ describe("AI privacy presets", () => {
     expect(within(legend).getByText("Adres of postcode")).toBeVisible();
     expect(
       screen.getByText(
-        "De laatste controle vond niets meer dat niet weg mag. Dit gaat naar de AI-dienst.",
+        "De laatste controle vond niets meer dat niet weg mag. Dit zou zo naar de AI-dienst gaan.",
       ),
     ).toBeVisible();
     expect(
@@ -223,7 +223,9 @@ describe("AI privacy presets", () => {
     const state = privacyServer("external");
     const user = userEvent.setup();
     renderApp(path);
-    await user.click(await screen.findByRole("radio", { name: /^Volledig/ }));
+    // A switch changed before Volledig is hidden under it, so it is not saved.
+    await user.click(await screen.findByRole("switch", { name: "Adressen en postcodes" }));
+    await user.click(screen.getByRole("radio", { name: /^Volledig/ }));
     // No categories under Volledig, a warning instead; the sample shows the names as they are.
     expect(screen.queryByRole("switch", { name: "Namen" })).not.toBeInTheDocument();
     expect(
