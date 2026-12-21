@@ -383,9 +383,7 @@ def update_details(
     return document
 
 
-def _may_switch_ai_back_on(
-    document: Document, role: str, user_id: UUID, *, from_web: bool
-) -> None:
+def _may_switch_ai_back_on(document: Document, role: str, user_id: UUID, *, from_web: bool) -> None:
     """Switching "niet naar AI" off lets the letter go to the AI again: only from a web
     session, by whoever switched it on or an admin."""
     if not from_web:
@@ -410,16 +408,12 @@ def may_switch_ai_back_on(document: Document, *, from_web: bool) -> bool:
     actor = current_actor()
     if not document.never_to_ai or not isinstance(actor, UUID):
         return False
-    role = (
-        Membership.objects.filter(workspace_id=document.workspace_id, user_id=actor)
-        .values_list("role", flat=True)
-        .first()
-    )
-    if role is None:
+    member = Membership.objects.filter(workspace_id=document.workspace_id, user_id=actor).first()
+    if member is None:
         return False
     try:
-        _require_may_edit(document, role)
-        _may_switch_ai_back_on(document, role, actor, from_web=from_web)
+        _require_may_edit(document, member.role)
+        _may_switch_ai_back_on(document, member.role, actor, from_web=from_web)
     except ApiError:
         return False
     return True
