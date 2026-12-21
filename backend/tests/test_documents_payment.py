@@ -143,6 +143,16 @@ def test_ibans_in_the_text() -> None:
         "De termijnen worden maandelijks via automatische incasso van uw\nrekening afgeschreven.",
         "Betaal vóór 31 januari. U kunt ook kiezen voor termijnen. Het bedrag wordt "
         "automatisch afgeschreven.",
+        # Review of PR #179: a denial in another clause is no denial of the debit.
+        "Dit bedrag wordt automatisch geïncasseerd, u hoeft dus niet zelf te betalen.",
+        "Het bedrag wordt automatisch van uw rekening afgeschreven.",
+        "Wij schrijven het bedrag rond 28 januari af.",
+        "Wij schrijven het bedrag automatisch af van uw rekening.",
+        "Het bedrag van € 87,60 wordt op of rond 28-01-2027 van uw rekening afgeschreven.",
+        "U heeft ons gemachtigd. Wij schrijven het bedrag rond 28 januari af.",
+        "Betaalwijze: automatische incasso",
+        # The dot in an amount ends no sentence.
+        "Het bedrag van € 1.250,00 wordt op 28 januari automatisch afgeschreven.",
     ],
 )
 def test_direct_debit(text: str) -> None:
@@ -168,6 +178,19 @@ def test_direct_debit(text: str) -> None:
         "Als u ons een machtiging geeft, wordt het bedrag automatisch afgeschreven.",
         "Dit bedrag wordt niet automatisch afgeschreven.",
         "U heeft geen automatische incasso afgesloten.",
+        # Review of PR #179: a question, an amount with a dot, an imperative, a heading, and
+        # a condition in an earlier sentence all keep the payment block.
+        "Betaalt u al via automatische incasso? Dan hoeft u niets te doen.",
+        "U kunt het bedrag van € 1.250,00 ook via automatische incasso betalen.",
+        "U kunt het bedrag van € 1.250,00 ook in termijnen via automatische incasso betalen.",
+        "Een machtiging voor automatische incasso afgeven? Ga naar mijn.gemeente.nl.",
+        "Betaal gemakkelijk via automatische incasso.",
+        "Automatische incasso: ga naar www.gemeente.nl/incasso.",
+        "Heeft u geen machtiging afgegeven, maak dan het bedrag over vóór 31 januari. Anders "
+        "wordt het bedrag automatisch afgeschreven.",
+        # In doubt the block stays: "wanneer" may open a condition.
+        "U betaalt via automatische incasso; wanneer het bedrag wordt afgeschreven ziet u "
+        "hieronder.",
     ],
 )
 def test_no_direct_debit(text: str) -> None:
@@ -239,6 +262,9 @@ def test_epc_payload_is_at_most_331_bytes() -> None:
         "u kunt automatisch afgeschreven " * 4_000,
         "\n \n" * 34_000,
         "1" * 100_000,
+        "schrijven het bedrag " * 6_000,
+        "incasso, " * 12_000,
+        "? " * 50_000,
     ],
 )
 def test_reading_is_linear_on_100_000_characters(text: str) -> None:
