@@ -107,18 +107,31 @@ def test_the_guard_reads_the_outgoing_text_with_its_own_looser_rules(
     "text",
     [
         "Betaal € 1.250.000,00 voor 12-03-2026 of 1250 euro op 2026-03-12.",
-        "Het is 1500 km ver, petra en bakker in kleine letters, IN 2026 EN 2027.",
+        "Het is 1500 km ver, IN 2026 EN 2027, en 2026 af te ronden.",
         "Een kenmerk van acht cijfers: 12345678.",
-        "Bakkerij De Vriesland",
-        "Kom in de winter langs.",  # a surname of two words needs its capital
-        "Betaal voor 1 Jan 2027.",  # a given name inside a date is the month
+        "Bakkerij De Vriesland, petra in kleine letters.",
     ],
 )
 def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
-    winter = KnownPerson(uuid.uuid4(), "Kees de Winter")
-    known = KnownEntities(persons=(*KNOWN.persons, winter), customer_numbers=KNOWN.customer_numbers)
+    assert guard_scan(text, KNOWN, MASKED).total == 0
 
-    assert guard_scan(text, known, MASKED).total == 0
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "De bakker bakt.",  # a surname word counts in any case
+        "in de vries",
+        "Betaal voor 1 Jan 2027.",  # a date never hides a known name
+        "Op 12-03-2026 Petra",
+    ],
+)
+def test_the_guard_is_looser_than_the_masker_on_names(text: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).names == 1
+
+
+def test_the_guard_reads_a_phone_number_that_is_no_date() -> None:
+    assert guard_scan("Bel 06-13-45-67-89", KNOWN, MASKED).contact == 1
+    assert guard_scan("Bel 31-12-2026 14:30", KNOWN, MASKED).total == 0
 
 
 def test_the_guard_stops_what_the_masker_missed() -> None:

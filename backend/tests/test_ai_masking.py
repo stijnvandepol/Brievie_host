@@ -229,6 +229,11 @@ def test_no_phone_number_is_read_inside_a_longer_number() -> None:
     assert masked("Bel 06-1234567 (te kort).") == "Bel [NUMMER_1] (te kort)."
 
 
+def test_a_date_that_cannot_exist_protects_nothing() -> None:
+    assert masked("Kenmerk 35-13-2026") == "Kenmerk [NUMMER_1]"
+    assert masked("Kenmerk 15-03-2026") == "Kenmerk 15-03-2026"
+
+
 def test_a_valid_iban_before_a_currency_word_is_masked() -> None:
     assert masked("NL91ABNA0417164300 EUR 25,00") == "[IBAN_1] EUR 25,00"
     assert masked("NL91 ABNA 0417 1643 00 EUR") == "[IBAN_1] EUR"

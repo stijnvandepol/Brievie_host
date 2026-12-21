@@ -31,7 +31,7 @@ from apps.common.payment_ids import SEPA_IBAN_LENGTHS, iban_valid
 from apps.common.privacy import MASK
 from apps.pipeline.masking.dictionary import squeeze
 from apps.pipeline.masking.shapes import POSTCODE, STREET_MAX, is_street_line, postcode_counts
-from apps.pipeline.masking.spans import DATES, Protected, Rank, Span
+from apps.pipeline.masking.spans import DATES, Protected, Rank, Span, plausible_date
 from apps.pipeline.masking.tags import TAG_PATTERN, TagKind, is_tag_word
 
 # --- IBAN ---------------------------------------------------------------------------------
@@ -458,7 +458,7 @@ def birthdate_spans(text: str) -> Iterator[Span]:
     for word in _BIRTH_WORD.finditer(text):
         for pattern in DATES:
             date = pattern.match(text, word.end())
-            if date is not None:
+            if date is not None and plausible_date(date):
                 key = "birthdate:" + squeeze(date.group())
                 yield Span(date.start(), date.end(), TagKind.BIRTHDATE, key, Rank.KEYWORD,
                            covers_protected=True)  # fmt: skip

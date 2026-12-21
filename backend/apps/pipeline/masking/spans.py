@@ -80,9 +80,10 @@ _MONTHS = (
 # Dates: nothing glued on either side that would make them part of a longer number or
 # word ("06-12-34-56-78" is a phone number, "12 Januaristraat" a street).
 DATES = (
-    re.compile(r"(?<![\d\-/.])\d{4}-\d{1,2}-\d{1,2}(?![\-/.]?\d)"),
-    re.compile(r"(?<![\d\-/.])\d{1,2}([-/.])\d{1,2}\1(?:\d{4}|\d{2})(?![\-/.]?\d)"),
-    re.compile(rf"(?<![\d\-/.])\d{{1,2}}[ \u00a0]{{1,3}}(?:{_MONTHS})(?![A-Za-z])\.?"
+    re.compile(r"(?<![\d\-/.])\d{4}-(?P<month>\d{1,2})-(?P<day>\d{1,2})(?![\-/.]?\d)"),
+    re.compile(r"(?<![\d\-/.])(?P<day>\d{1,2})([-/.])(?P<month>\d{1,2})\2(?:\d{4}|\d{2})"
+               r"(?![\-/.]?\d)"),
+    re.compile(rf"(?<![\d\-/.])(?P<day>\d{{1,2}})[ \u00a0]{{1,3}}(?:{_MONTHS})(?![A-Za-z])\.?"
                rf"(?:[ \u00a0]{{1,3}}\d{{4}}(?!\d))?", re.IGNORECASE),
 )  # fmt: skip
 # Money: a currency sign before a number, a number before "euro", or cents after it
@@ -97,9 +98,19 @@ _AMOUNTS = (
 )  # fmt: skip
 
 
+def plausible_date(match: re.Match[str]) -> bool:
+    """Whether a `DATES` match has a day and a month that exist: "06-13-45" in a phone
+    number is no date, so it protects nothing."""
+    groups = match.groupdict()
+    month = groups.get("month")
+    return 1 <= int(groups["day"]) <= 31 and (month is None or 1 <= int(month) <= 12)
+
+
 def protected_spans(text: str) -> list[tuple[int, int]]:
-    """Where `text` writes a date or an amount, sorted and merged."""
-    return _merge(m.span() for pattern in (*DATES, *_AMOUNTS) for m in pattern.finditer(text))
+    """Where `text` writes a plausible date or an amount, sorted and merged."""
+    dates = (m.span() for pattern in DATES for m in pattern.finditer(text) if plausible_date(m))
+    amounts = (m.span() for pattern in _AMOUNTS for m in pattern.finditer(text))
+    return _merge([*dates, *amounts])
 
 
 def _merge(spans: Iterable[tuple[int, int]]) -> list[tuple[int, int]]:

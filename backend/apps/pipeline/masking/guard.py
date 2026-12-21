@@ -1,44 +1,40 @@
 """The guard: the last check on text about to go to an AI service.
 
-It does not run the masker's detectors on purpose: a detector that missed something in
-the letter would miss it here too. It reuses only small shared helpers (the IBAN length
-walk, the date and amount spans, how a surname is derived) and reads the outgoing text
-with its own, simpler and looser rules, with our tags blanked out:
+It shares no decision with the masker on purpose: a rule that missed something in the
+letter would miss it here too. It imports nothing from the masker's detectors (no
+dictionary, pattern, shape or span module); it has its own, simpler and looser rules,
+reads the outgoing text with our tags blanked out, and blocks on any hit. Only the tag
+format (`tags`), text folding (`apps.common.text`) and the BSN rule every text gets
+(`apps.common.privacy`) are shared.
 
-- names: every form the workspace knows of a person (display name, variants, surnames,
-  given names; under `strict` also the senders), compared after folding case and
+- names: every word of every name the workspace knows (display name, variants; under
+  `strict` also the senders), and each name whole, compared after folding case and
   accents and dropping every space, line break and punctuation mark, so "Jan de Vr-\\nies"
-  and "DEVRIES" are caught; a one-word or derived form only where the letter writes it
-  with a capital ("Bakker" the name, not "bakker" the trade; "de Winter" the surname,
-  not "in de winter"), and a derived one not inside a date ("1 Jan 2027");
+  and "DEVRIES" are caught. A surname word counts in any case ("bakker", "de vries"); a
+  given name (the first word) only with a capital, so "jan" the month abbreviation in
+  lower case passes. A date or an amount around a name never hides it;
 - addresses: every known address part with a digit, compared the same way, and every
-  Dutch postcode ("1234 AB", "1234ab", "1234  AB"; a lower-case pair before a town);
+  four digits and two letters ("1234 AB", "1234ab", "1234  ab"), except a two-letter word
+  or unit in lower case ("1500 km", "2026 af") and a year before a word in capitals
+  ("IN 2026 EN");
 - contact: every `@` between two word characters (with the token around it);
 - numbers: every known IBAN and customer number (spaces, dots, line breaks ignored),
-  every IBAN shape of a SEPA country whether or not its check holds (also over two
-  lines), and every run of nine or more digits in groups ("1234 5678 9", "06-12345678")
-  that is no date or amount; a run that looks like a phone number counts under contact
-  when numbers are not masked;
+  every IBAN shape (two letters, two digits, then letters and digits in groups, also over
+  two lines), licence plates, and every run of nine or more digits in groups ("1234 5678
+  9", "06-12345678") that is no plausible date or amount; a run that looks like a phone
+  number counts under contact when numbers are not masked;
 - the BSN, whatever the policy.
 
-Each rule runs only for a category the policy masks. Any hit means: do not send.
-Linear: one pass per rule, bounded windows.
+Each rule runs only for a category the policy masks. Linear: one pass per rule.
 """
 
+import bisect
 import re
 from collections.abc import Iterator, Sequence
 from dataclasses import dataclass
 
 from apps.common.privacy import find_bsns
 from apps.common.text import Prepared, normalise, prepare
-from apps.pipeline.masking.dictionary import (
-    MIN_FORM_LENGTH,
-    given_name_of,
-    surname_of,
-)
-from apps.pipeline.masking.patterns import iban_walk
-from apps.pipeline.masking.shapes import POSTCODE, postcode_counts
-from apps.pipeline.masking.spans import Protected
 from apps.pipeline.masking.tags import tag_spans
 from apps.pipeline.masking.values import Category, KnownEntities, MaskCounts, MaskPolicy
 
@@ -46,14 +42,50 @@ from apps.pipeline.masking.values import Category, KnownEntities, MaskCounts, Ma
 # nor a digit and that no rule takes.
 BLANK = "\uffff"
 
+_MIN_LENGTH = 3
+_PARTICLES = frozenset({"van", "de", "der", "den", "ter", "ten", "te", "het", "in", "op",
+                        "la", "le", "du", "von", "da", "di", "el", "al"})  # fmt: skip
 _AT = re.compile(r"[\w.%+\-]{1,64}@[\w\-][\w.\-]{0,253}")
-_IBAN_START = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{2}[0-9]{2}")
 _DIGITS = re.compile(r"[0-9]{1,40}")
 _DIGIT_GAPS = frozenset(" .-/()\u00a0\u2013")
 _LONG_RUN = 9
 # Six letters and digits in three hyphenated groups, both kinds present: a licence plate.
 _PLATE = re.compile(r"(?<![\w-])[A-Z0-9]{1,3}-[A-Z0-9]{1,3}-[A-Z0-9]{1,3}(?![\w-])")
 _ADDRESS_PARTS = re.compile(r"[,;\n]")
+# An IBAN: contiguous (any case), or in groups of four with one gap or one line break.
+_IBAN_WHOLE = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{2}[0-9]{2}[0-9A-Za-z]{11,30}(?![0-9A-Za-z])")
+_IBAN_GROUPS = re.compile(
+    r"(?<![0-9A-Za-z])[A-Z]{2}[0-9]{2}(?:[ \u00a0\-]{1,2}\n?|\n)[0-9A-Z]{4}"
+    r"(?:(?:[ \u00a0\-]{1,2}\n?|\n)[0-9A-Z]{1,4}){1,7}(?![0-9A-Za-z])"
+)
+_POSTCODE = re.compile(r"(?<![0-9A-Za-z])([1-9][0-9]{3})[ \u00a0]{0,2}([A-Za-z]{2})(?![0-9A-Za-z])")
+# Two letters after four digits that, in lower case, are a unit or a word.
+_NOT_POSTCODE = frozenset({
+    "km", "kg", "cm", "mm", "ml", "cl", "dl", "kw", "mb", "gb", "kb", "pk", "en", "in",
+    "op", "of", "te", "om", "nu", "al", "er", "is", "de", "na", "uw", "ca", "st", "eu",
+    "af", "an", "at", "by", "he", "it", "no", "on", "or", "to", "we", "ja", "ik", "zo",
+    "sa", "sd", "ss",
+})  # fmt: skip
+_YEAR_WORDS = frozenset({"AN", "AT", "BY", "DE", "EN", "HE", "IN", "IS", "IT", "NO", "OF",
+                         "ON", "OP", "OR", "TE", "TO", "UW", "WE", "SA", "SD", "SS"})  # fmt: skip
+_MONTHS = (
+    "januari|februari|maart|april|mei|juni|juli|augustus|september|oktober|november"
+    "|december|jan|feb|mrt|apr|jun|jul|aug|sept|sep|okt|nov|dec"
+)
+_NUMERIC_DATE = re.compile(
+    r"(?<![\d\-/.])(\d{1,2})[-/.](\d{1,2})[-/.](\d{4}|\d{2})(?![\-/.]?\d)"
+    r"|(?<![\d\-/.])(\d{4})-(\d{1,2})-(\d{1,2})(?![\-/.]?\d)"
+)
+_NAMED_DATE = re.compile(
+    rf"(?<!\d)\d{{1,2}}[ \u00a0]{{1,3}}(?:{_MONTHS})(?![A-Za-z])\.?(?:[ \u00a0]{{1,3}}\d{{4}})?",
+    re.IGNORECASE,
+)
+_AMOUNT = re.compile(
+    r"(?:\u20ac|eur(?:o)?(?![A-Za-z]))[ \u00a0]{0,3}\d[\d.]{0,14}(?:,(?:\d{1,2}|-))?"
+    r"|(?<![\w.,])\d[\d.]{0,14}(?:,(?:\d{1,2}|-))?[ \u00a0]{0,3}euro?(?![A-Za-z])"
+    r"|(?<![\d.,])\d{1,9}(?:\.\d{3}){0,5},(?:\d{2}|-)(?![\d\-])",
+    re.IGNORECASE,
+)
 
 
 def blank_tags(text: str) -> str:
@@ -65,6 +97,46 @@ def blank_tags(text: str) -> str:
         position = end
     parts.append(text[position:])
     return "".join(parts)
+
+
+# --- Dates and amounts: the guard's own reading -------------------------------------------
+
+
+def _plausible(match: re.Match[str]) -> bool:
+    if match.group(1) is not None:
+        day, month = int(match.group(1)), int(match.group(2))
+    else:
+        month, day = int(match.group(5)), int(match.group(6))
+    return 1 <= day <= 31 and 1 <= month <= 12
+
+
+class _Kept:
+    """Where the text writes a plausible date or an amount, to skip digits there."""
+
+    def __init__(self, text: str) -> None:
+        spans = [m.span() for m in _NUMERIC_DATE.finditer(text) if _plausible(m)]
+        spans += [m.span() for m in _NAMED_DATE.finditer(text)]
+        spans += [m.span() for m in _AMOUNT.finditer(text)]
+        merged: list[tuple[int, int]] = []
+        for start, end in sorted(spans):
+            if merged and start <= merged[-1][1]:
+                merged[-1] = (merged[-1][0], max(end, merged[-1][1]))
+            else:
+                merged.append((start, end))
+        self._spans = merged
+        self._starts = [start for start, _ in merged]
+
+    def touches(self, start: int, end: int) -> bool:
+        index = bisect.bisect_right(self._starts, start) - 1
+        for candidate in (index, index + 1):
+            if 0 <= candidate < len(self._spans):
+                low, high = self._spans[candidate]
+                if low < end and start < high:
+                    return True
+        return False
+
+
+# --- Known values, folded -------------------------------------------------------------------
 
 
 @dataclass(frozen=True, slots=True)
@@ -91,17 +163,13 @@ def _flat_needle(value: str) -> str:
     return "".join(char for char in normalise(value) if char.isalnum())
 
 
-def _flat_hits(
-    flat: _Flat, value: str, *, capital: str = "", protected: Protected | None = None
-) -> Iterator[tuple[int, int]]:
+def _flat_hits(flat: _Flat, value: str, *, capital: bool = False) -> Iterator[tuple[int, int]]:
     """Where `value` stands in the letter however it is spaced, split or accented, as a
-    whole: no letter or digit right before or after it. `capital` "first" or "last": that
-    word must start with a capital in the letter. With `protected`, a hit that touches a
-    date or an amount does not count."""
+    whole: no letter or digit right before or after it. With `capital` its first letter
+    must be a capital in the letter."""
     needle = _flat_needle(value)
-    if len(needle) < MIN_FORM_LENGTH:
+    if len(needle) < _MIN_LENGTH:
         return
-    last_word = len(_flat_needle(value.split()[-1])) if capital == "last" else len(needle)
     original = flat.original
     position = flat.text.find(needle)
     while position != -1:
@@ -110,69 +178,62 @@ def _flat_hits(
         whole = (start == 0 or not original[start - 1].isalnum()) and (
             end == len(original) or not original[end].isalnum()
         )
-        first_letter = flat.origin[position + len(needle) - last_word]
-        if (
-            whole
-            and (not capital or original[first_letter].isupper())
-            and (protected is None or not protected.touches(start, end))
-        ):
+        if whole and (not capital or original[start].isupper()):
             yield start, end
         position = flat.text.find(needle, position + 1)
 
 
-@dataclass(frozen=True, slots=True)
-class _NameForm:
-    phrase: str
-    capital: str  # "", "first" or "last"
-    derived: bool
+def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, bool]:
+    """Every name and name word to look for, and whether it needs a capital: only a given
+    name (the first word of a name of more than one) does."""
+    forms: dict[str, bool] = {}
 
+    def add(form: str, capital: bool) -> None:
+        needle = _flat_needle(form)
+        if len(needle) >= _MIN_LENGTH:
+            forms[form] = forms.get(form, True) and capital
 
-def _name_forms(known: KnownEntities, policy: MaskPolicy) -> list[_NameForm]:
-    """Every name form to look for, with the proof the masker asks of it: a form the
-    workspace typed counts as it is (one word needs a capital); a derived surname or given
-    name needs a capital and gives way to a date or an amount."""
-    forms: list[_NameForm] = []
     for person in known.persons:
         for phrase in (person.display_name, *person.variants):
-            one_word = len(phrase.split()) == 1
-            forms.append(_NameForm(phrase, "first" if one_word else "", derived=False))
-            surname = surname_of(phrase)
-            if surname is not None:
-                forms.append(_NameForm(surname, "last", derived=True))
-        given = given_name_of(person.display_name)
-        if given is not None:
-            forms.append(_NameForm(given, "first", derived=True))
+            add(phrase, capital=False)
+            words = [word.strip(".,'") for word in phrase.split()]
+            for index, word in enumerate(words):
+                if word.casefold() not in _PARTICLES:
+                    add(word, capital=index == 0 and len(words) > 1)
     if policy.strict:
-        forms += [_NameForm(name, "", derived=False) for name in known.sender_names]
-    seen: dict[str, _NameForm] = {}
-    for form in forms:
-        needle = _flat_needle(form.phrase)
-        known_form = seen.get(needle)
-        if known_form is None or (known_form.derived and not form.derived):
-            seen[needle] = form
-    return list(seen.values())
-
-
-def _postcodes(text: str, protected: Protected) -> Iterator[tuple[int, int]]:
-    """Every postcode, up to two spaces, either case (`shapes.postcode_counts` decides
-    for a lower-case pair, as the masker does: "1500 km" is no postcode)."""
-    for match in POSTCODE.finditer(text):
-        if not protected.touches(*match.span()) and postcode_counts(text, match):
-            yield match.span()
-
-
-def _ibans(text: str) -> Iterator[tuple[int, int]]:
-    for match in _IBAN_START.finditer(text):
-        found = iban_walk(text, match.start())
-        if found is not None:
-            yield found[0], found[1]
+        for name in known.sender_names:
+            add(name, capital=False)
+    return forms
 
 
 def _known_hits(flat: _Flat, values: Sequence[str]) -> list[tuple[int, int]]:
     return [span for value in values for span in _flat_hits(flat, value)]
 
 
-def _digit_runs(text: str, protected: Protected) -> Iterator[tuple[int, int, str]]:
+# --- Shapes ---------------------------------------------------------------------------------
+
+
+def _postcodes(text: str) -> Iterator[tuple[int, int]]:
+    for match in _POSTCODE.finditer(text):
+        digits, letters = int(match.group(1)), match.group(2)
+        if letters.isupper():
+            if 1900 <= digits <= 2099 and letters in _YEAR_WORDS:
+                continue
+        elif letters.casefold() in _NOT_POSTCODE:
+            continue
+        yield match.span()
+
+
+def _ibans(text: str) -> Iterator[tuple[int, int]]:
+    for match in _IBAN_WHOLE.finditer(text):
+        if sum(char.isdigit() for char in match.group()) >= 8:
+            yield match.span()
+    for match in _IBAN_GROUPS.finditer(text):
+        if sum(char.isalnum() for char in match.group()) >= 15:
+            yield match.span()
+
+
+def _digit_runs(text: str, kept: _Kept) -> Iterator[tuple[int, int, str]]:
     """Every run of nine or more digits, in groups with up to two separators between
     them on one line, as (start, end, digits); a group in a date or an amount ends the
     run."""
@@ -190,7 +251,7 @@ def _digit_runs(text: str, protected: Protected) -> Iterator[tuple[int, int, str
             between = text[run[-1][1] : start]
             if not (len(between) <= 2 and all(char in _DIGIT_GAPS for char in between)):
                 yield from flush()
-        if protected.touches(start, end):
+        if kept.touches(start, end):
             yield from flush()
             continue
         run.append((start, end, match.group()))
@@ -235,17 +296,11 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     Run it on everything that leaves: the masked letter and the person and label lists.
     """
     text = blank_tags(outgoing_text)
-    protected = Protected(text)
     flat = _flatten(prepare(text))
     found: dict[Category, list[tuple[int, int]]] = {category: [] for category in Category}
     if policy.masks(Category.NAMES):
-        for form in _name_forms(known, policy):
-            found[Category.NAMES] += _flat_hits(
-                flat,
-                form.phrase,
-                capital=form.capital,
-                protected=protected if form.derived else None,
-            )
+        for form, capital in _name_forms(known, policy).items():
+            found[Category.NAMES] += _flat_hits(flat, form, capital=capital)
     if policy.masks(Category.ADDRESSES):
         parts = [
             part.strip()
@@ -254,7 +309,7 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
             if any(char.isdigit() for char in part)
         ]
         found[Category.ADDRESSES] += _known_hits(flat, parts)
-        found[Category.ADDRESSES] += _postcodes(text, protected)
+        found[Category.ADDRESSES] += _postcodes(text)
     emails = [match.span() for match in _AT.finditer(text)]
     if policy.masks(Category.CONTACT):
         found[Category.CONTACT] += emails
@@ -266,7 +321,7 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     bsns = find_bsns(text)
     # The digits of an IBAN, a known number, an e-mail address or a BSN are judged apart.
     judged = _blanked(text, ibans + known_numbers + emails + bsns)
-    for start, end, digits in _digit_runs(judged, protected):
+    for start, end, digits in _digit_runs(judged, _Kept(judged)):
         if _looks_like_phone(digits) and policy.masks(Category.CONTACT):
             found[Category.CONTACT].append((start, end))
         elif policy.masks(Category.NUMBERS):
