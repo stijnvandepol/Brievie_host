@@ -345,7 +345,11 @@ def _keyword_value(
             and not protected.touches(position, end)
         ):
             return position, end
-        position = end
+        # A token glued by spaces ("12-03-2026 778899001") is tried again from its next
+        # group, so a date before the value does not hide it.
+        space = token.find(" ")
+        retry = space != -1 and position not in claimed and protected.touches(position, end)
+        position = position + space + 1 if retry else end
     return None
 
 
