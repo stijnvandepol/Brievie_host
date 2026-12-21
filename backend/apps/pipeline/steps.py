@@ -95,6 +95,8 @@ def run_pipeline(
         provider = provider_factory(workspace_id)
         sending = send_state(workspace_id, provider) if provider is not None else None
         persons = active_persons()
+        # Whom the masker must know (archived persons too); read here, under the RLS context.
+        masked_persons = every_person()
         # Why the letter is kept from the AI service (decided under the row lock), or the
         # request before masking; neither when AI is off.
         kept: AIRequestLog.Outcome | None = None
@@ -124,7 +126,7 @@ def run_pipeline(
         if kept is not None:
             _record_kept(workspace_id, document_id, provider, sending, kept)
         elif request is not None:
-            letter = Letter(request, known_entities(text, every_person(), known))
+            letter = Letter(request, known_entities(text, masked_persons, known))
             answer = _ask(workspace_id, document_id, provider, letter)
     # Who read the letter: the AI service, or nobody (plain reading), as with AI off.
     reader = provider if answer is not None else None
