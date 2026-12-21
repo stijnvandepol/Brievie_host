@@ -6937,6 +6937,21 @@ the independent review of PR #182 (switch-off rights, the second attempt, the no
   with an "s" after it ("Verbeeks"), "3571kb" ("kb" is off the stoplist), a plate in lower
   case, an `@` written "&#64;" or "[at]", and a sender written otherwise ("BV" for "B.V.") are
   masked, and the guard reads each of them.
+- **OCR and tables (the container retest of 21-12).** Both layers read the address, contact and
+  number shapes also with an l, I, O or o beside a digit as that digit ("Lijsterbeslaan l7",
+  "357l KB", "O6-87654321"; same length, so the letter's own characters are masked) and with
+  letters spaced out by OCR joined ("l i j s t e r b e s l a a n  1 7", "3 5 7 1  K B"; one space
+  dropped, two read as one, mapped back to the letter). Each extra reading is one linear pass. A
+  known given name in lower case counts anywhere in a line that opens with a salutation ("Beste
+  X en sanne,", "Lieve Sanne & daan"). A date of birth is also found across a colon or table bars
+  ("Geboortedatum   : 12-08-1984", "| Geb. datum | 12-08-1984 |") and after "geboren" alone.
+- **A sender's postbox stays as written** ("Pensioenfonds | Postbus 1110 | 6400 BC Heerlen"): a
+  postbox is the sender's, not the reader's, and the AI uses it to tell the sender. It is masked
+  only as the street line of an address block (the line above a postcode), as before; its
+  postcode is always masked. A postbox next to a person's name is no case Brievie has seen.
+- **Names in lower case in a list without a greeting** ("verhuizing van sanne, verbeek") are left
+  by the masker (a comma between: no form of one person) and read by the guard across the
+  comma: such a letter is stopped, nothing is sent. Known and accepted.
 - **The guard shares no decision with the masker** (`guard.py` imports none of its detector,
   shape or span modules; only the tag format, text folding and the BSN rule): a miss in one is
   not a miss in the other. Its rules: every word of a known name with a capital or after name

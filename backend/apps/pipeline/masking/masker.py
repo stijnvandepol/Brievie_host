@@ -15,6 +15,7 @@ a miss here is not a miss there.
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
+from dataclasses import replace
 from types import MappingProxyType
 from uuid import UUID
 
@@ -44,7 +45,7 @@ def _name_spans(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Spa
     found = list(
         dictionary.person_spans(prepared, known.persons, dictionary.name_forms(known.persons))
     )
-    found += patterns.birthdate_spans(text)
+    found += patterns.birthdate_spans(patterns.ocr_digits(text))
     if policy.strict:
         found += dictionary.sender_spans(prepared, known.sender_names)
         found += names.titled_name_spans(text)
@@ -72,12 +73,11 @@ def _number_spans(text: str, known: KnownEntities, protected: Protected) -> list
     return found
 
 
-def detect(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Span]:
-    """Every span to mask in `text` under `policy`, overlaps settled, in text order."""
-    protected = Protected(text)
-    found: list[Span] = list(patterns.literal_tag_spans(text))
-    if policy.masks(Category.NAMES):
-        found += _name_spans(text, known, policy)
+def _shape_spans(
+    text: str, known: KnownEntities, policy: MaskPolicy, protected: Protected
+) -> list[Span]:
+    """Addresses, contact details and numbers: what the patterns find."""
+    found: list[Span] = []
     if policy.masks(Category.ADDRESSES):
         found += _address_spans(text, known)
     if policy.masks(Category.CONTACT):
@@ -86,6 +86,30 @@ def detect(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Span]:
         found += patterns.phone_spans(text)
     if policy.masks(Category.NUMBERS):
         found += _number_spans(text, known, protected)
+    return found
+
+
+def detect(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Span]:
+    """Every span to mask in `text` under `policy`, overlaps settled, in text order.
+
+    The patterns also read the letter as OCR may have meant it: an l, I or O beside a
+    digit as that digit ("Lijsterbeslaan l7"), and spaced-out letters joined ("3 5 7 1  K
+    B"); a span found so masks the letter's own characters."""
+    digits = patterns.ocr_digits(text)
+    protected = Protected(digits)
+    found: list[Span] = list(patterns.literal_tag_spans(text))
+    if policy.masks(Category.NAMES):
+        found += _name_spans(text, known, policy)
+    found += _shape_spans(text, known, policy, protected)
+    if digits != text:
+        found += _shape_spans(digits, known, policy, protected)
+    joined = patterns.collapse_spaced(digits)
+    if joined is not None:
+        view, origin = joined
+        found += [
+            replace(span, start=origin[span.start], end=origin[span.end - 1] + 1)
+            for span in _shape_spans(view, known, policy, Protected(view))
+        ]
     settled = resolve(found, protected)
     return resolve([*settled, *repeated_spans(text, settled)], protected)
 

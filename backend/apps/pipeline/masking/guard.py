@@ -14,7 +14,8 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   "van den berg") count in any case; a single word of a longer name with a capital
   ("Groot", "GROOT") or, in lower case, right after a salutation, a title, initials or a
   known given name ("dhr. groot", "j. bakker"; "een groot bedrag" passes); a given name
-  with a capital or after a salutation ("Beste daan,"). Each also with an "s" after it
+  with a capital, after a salutation ("Beste daan,") or anywhere in a line that opens
+  with one ("Lieve Sanne en daan,"). Each also with an "s" after it
   ("Verbeeks"). A given name that is a month word with a day right before it or a year
   right after it ("1 Jan 2027") is a date. Otherwise a date or an amount around a name
   never hides it;
@@ -35,6 +36,10 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   with 0 ("06-\n12345678"); a run that looks like a phone number counts under contact
   when numbers are not masked;
 - the BSN, whatever the policy.
+
+The address, contact and number shapes are read three ways: as written, with OCR's
+letters for digits read as digits (an l, I, O or o beside a digit: "Lijsterbeslaan l7",
+"357l KB", "O6-..."), and with letters spaced out by OCR joined ("3 5 7 1  K B").
 
 Each rule runs only for a category the policy masks. Linear: one pass per rule.
 """
@@ -441,6 +446,93 @@ def _merged_count(spans: Sequence[tuple[int, int]]) -> int:
     return count
 
 
+def _shapes(
+    text: str,
+    policy: MaskPolicy,
+    *,
+    judge_digits: bool,
+    set_apart: Sequence[tuple[int, int]],
+) -> dict[Category, list[tuple[int, int]]]:
+    """Postcodes, streets, e-mail addresses, IBANs, plates and (with `judge_digits`) runs
+    of nine digits or more in one reading of the text."""
+    found: dict[Category, list[tuple[int, int]]] = {category: [] for category in Category}
+    if policy.masks(Category.ADDRESSES):
+        found[Category.ADDRESSES] += _postcodes(text)
+        found[Category.ADDRESSES] += _streets(text)
+    emails = [match.span() for match in _AT.finditer(text)]
+    emails += [match.span() for match in _AT_SPACED.finditer(text)]
+    emails += [match.span() for match in _AT_OTHERWISE.finditer(text)]
+    if policy.masks(Category.CONTACT):
+        found[Category.CONTACT] += emails
+    ibans = list(_ibans(text))
+    if policy.masks(Category.NUMBERS):
+        found[Category.NUMBERS] += ibans
+        found[Category.NUMBERS] += _plates(text)
+    if not judge_digits:
+        return found
+    # The digits of an IBAN, a known number, an e-mail address or a BSN are judged apart.
+    judged = _blanked(text, [*ibans, *emails, *set_apart])
+    for start, end, digits in _digit_runs(judged, _Kept(judged)):
+        if _looks_like_phone(digits) and policy.masks(Category.CONTACT):
+            found[Category.CONTACT].append((start, end))
+        elif policy.masks(Category.NUMBERS):
+            found[Category.NUMBERS].append((start, end))
+    return found
+
+
+_LOOKALIKES = {"l": "1", "I": "1", "O": "0", "o": "0"}
+
+
+def _as_digits(text: str) -> str:
+    """Each l, I, O or o beside a digit as that digit (OCR's "l7", "O6"); same length."""
+    out = list(text)
+    for index, char in enumerate(text):
+        if char in _LOOKALIKES and (
+            (index > 0 and text[index - 1].isdigit())
+            or (index + 1 < len(text) and text[index + 1].isdigit())
+        ):
+            out[index] = _LOOKALIKES[char]
+    return "".join(out)
+
+
+# Single characters set apart by one or two spaces, four or more in a row.
+_SET_APART = re.compile(r"(?<!\S)\S(?: {1,2}\S(?!\S)){3,}")
+
+
+def _joined(text: str) -> tuple[str, tuple[int, ...]] | None:
+    """`text` with spaced-out letters joined ("l i j s t e r b e s l a a n  1 7" reads
+    "lijsterbeslaan 17") and each character's index in `text`; None if there is none."""
+    if _SET_APART.search(text) is None:
+        return None
+    out: list[str] = []
+    origin: list[int] = []
+    position = 0
+    for match in _SET_APART.finditer(text):
+        out += text[position : match.start()]
+        origin += range(position, match.start())
+        run = match.group()
+        for offset, char in enumerate(run):
+            index = match.start() + offset
+            if char != " ":
+                out.append(char)
+                origin.append(index)
+            elif run[offset - 1] == " ":
+                out.append(" ")  # the second of two spaces: a space between words
+                origin.append(index)
+        position = match.end()
+    out += text[position:]
+    origin += range(position, len(text))
+    return "".join(out), tuple(origin)
+
+
+# A salutation opening the line, with no punctuation between it and the name.
+_GREETING_LINE = re.compile(
+    r"(?:^|\n)[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen|goedemiddag"
+    r"|goedenavond|hi|hey)(?![A-Za-z])[^\n,.;:!?]{0,80}$",
+    re.IGNORECASE,
+)
+
+
 def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> MaskCounts:
     """What is still recognisable in the text about to be sent, per category: the number
     of places. Our tags are ignored. Any count above zero (`.total`) means: do not send.
@@ -456,7 +548,9 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
             for start, end in _flat_hits(flat, form, plural=True):
                 if need == _GIVEN:
                     named = (
-                        text[start].isupper() or _named_before(text, start, frozenset())
+                        text[start].isupper()
+                        or _named_before(text, start, frozenset())
+                        or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
                     ) and not _a_date(text, start, end)
                 elif need == _CAPITAL:
                     named = text[start].isupper() or _named_before(text, start, givens)
@@ -472,26 +566,25 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
             if any(char.isdigit() for char in part)
         ]
         found[Category.ADDRESSES] += _known_hits(flat, parts)
-        found[Category.ADDRESSES] += _postcodes(text)
-        found[Category.ADDRESSES] += _streets(text)
-    emails = [match.span() for match in _AT.finditer(text)]
-    emails += [match.span() for match in _AT_SPACED.finditer(text)]
-    emails += [match.span() for match in _AT_OTHERWISE.finditer(text)]
-    if policy.masks(Category.CONTACT):
-        found[Category.CONTACT] += emails
-    ibans = list(_ibans(text))
     known_numbers = _known_hits(flat, [*known.ibans, *known.customer_numbers])
     if policy.masks(Category.NUMBERS):
-        found[Category.NUMBERS] += ibans + known_numbers
-        found[Category.NUMBERS] += _plates(text)
+        found[Category.NUMBERS] += known_numbers
     bsns = find_bsns(text)
-    # The digits of an IBAN, a known number, an e-mail address or a BSN are judged apart.
-    judged = _blanked(text, ibans + known_numbers + emails + bsns)
-    for start, end, digits in _digit_runs(judged, _Kept(judged)):
-        if _looks_like_phone(digits) and policy.masks(Category.CONTACT):
-            found[Category.CONTACT].append((start, end))
-        elif policy.masks(Category.NUMBERS):
-            found[Category.NUMBERS].append((start, end))
+    # The shapes are read in the text as written, with OCR's letters for digits read as
+    # digits ("357l KB"), and with spaced-out letters joined ("3 5 7 1  K B").
+    as_digits = _as_digits(text)
+    views: list[tuple[str, tuple[int, ...] | None]] = [(text, None)]
+    if as_digits != text:
+        views.append((as_digits, None))
+    joined = _joined(as_digits)
+    if joined is not None:
+        views.append(joined)
+    for view, origin in views:
+        shapes = _shapes(view, policy, judge_digits=origin is None, set_apart=known_numbers + bsns)
+        for category, spans in shapes.items():
+            found[category] += (
+                spans if origin is None else [(origin[a], origin[b - 1] + 1) for a, b in spans]
+            )
     return MaskCounts(
         names=_merged_count(found[Category.NAMES]),
         addresses=_merged_count(found[Category.ADDRESSES]),

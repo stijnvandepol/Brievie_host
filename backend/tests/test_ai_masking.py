@@ -572,3 +572,51 @@ def test_a_person_role_is_the_callers_choice() -> None:
         "[PERSOON_1]"
     )
     assert masked("Jan de Vries", KnownEntities(persons=(as_child,)), STRICT) == "[KIND_1]"
+
+
+# --- The container retest (21-12): salutations, OCR, tables --------------------------------
+
+SANNE = KnownPerson(PETRA_ID, "Sanne Verbeek", ("S. Verbeek",))
+DAAN = KnownPerson(JAN_ID, "Daan Hoekstra", ("D.J. Hoekstra",))
+
+
+@pytest.mark.parametrize(
+    ("text", "gone"),
+    [
+        ("Beste Daan en sanne,", "sanne"),  # a known given name anywhere in the greeting
+        ("Lieve Sanne en daan,", "daan"),
+        ("Hoi sanne & daan!", "daan"),
+        ("Lijsterbeslaan l7\n357l KB Utrecht", "l7"),  # OCR: l for 1 beside a digit
+        ("Lijsterbeslaan l7\n357l KB Utrecht", "357l"),
+        ("Mijn nieuwe nummer is O6-87654321.", "87654321"),  # O for 0
+        ("Rekening: NL97 ABNA O178 1332 O3", "1332"),
+        ("Geboortedatum   : 12-08-1984", "1984"),  # a date of birth in a table
+        ("| Geb. datum | 12-08-1984 |", "1984"),
+        ("geboren 3 mei 1980 in Utrecht", "1980"),
+        ("l i j s t e r b e s l a a n  1 7", "l a a n"),  # letters spaced out by OCR
+        ("3 5 7 1  K B  U T R E C H T", "K B"),
+    ],
+)
+def test_a_retest_leak_is_masked(text: str, gone: str) -> None:
+    known = KnownEntities(persons=(SANNE, DAAN))
+    result = mask_text(text, known, MASKED)
+
+    assert gone not in result.text
+    assert guard_scan(result.text, known, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # No greeting: a given name in lower case is a word.
+        ("Het rapport is klaar en daan komt.", "Het rapport is klaar en daan komt."),
+        # A sender's postbox stays as written (see DECISIONS); its postcode is masked.
+        (
+            "Pensioenfonds | Postbus 1110 | 6400 BC Heerlen",
+            "Pensioenfonds | Postbus 1110 | [POSTCODE_1] Heerlen",
+        ),
+        ("Geboren in 1980, betaal voor 12-08-2026.", "Geboren in 1980, betaal voor 12-08-2026."),
+    ],
+)
+def test_no_retest_rule_where_it_does_not_apply(text: str, expected: str) -> None:
+    assert masked(text, KnownEntities(persons=(SANNE, DAAN))) == expected

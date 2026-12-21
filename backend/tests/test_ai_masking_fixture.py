@@ -3,9 +3,11 @@ dates and amounts untouched, the guard silent on the masker's output, the speed 
 and the package's purity."""
 
 import ast
+import json
 import re
 import time
 import uuid
+from dataclasses import dataclass
 from pathlib import Path
 
 import pytest
@@ -235,6 +237,10 @@ _UNITS = {
     "account_words": "rekeningnummer ",
     "initials": "J.",
     "postcodes": "1234 AB\n",
+    "spaced_out": "a b c d ",
+    "spaced_words": "l i j s t  1 7  ",
+    "ocr_digits": "l7O0 ",
+    "greeting_lines": "\nBeste jan en ",
 }
 
 
@@ -453,6 +459,7 @@ def test_the_guard_never_blocks_what_the_masker_sends(policy: MaskPolicy, produc
     inputs = [(letter.text, shaped(letter.known), ()) for letter in LETTERS] + [
         (text, shaped(PROBE_KNOWN), planted) for text, planted in PROBES
     ]
+    inputs += [(letter.text, shaped(RETEST_KNOWN), letter.planted) for letter in RETEST]
     blocked, left = [], []
     for text, known, planted in inputs:
         result = mask_text(text, known, policy)
@@ -493,3 +500,50 @@ def test_production_knows_no_address_and_still_masks_every_planted_value(
         assert guard_scan(result.text, known, policy).total == 0, letter.id
 
     assert left == []
+
+
+# --- The letters of the container retest (21-12): OCR, tables, salutations ------------------
+
+_RETEST_DATA = json.loads(
+    (Path(__file__).parent / "fixtures" / "ai_privacy_retest_letters.json").read_text(
+        encoding="utf-8"
+    )
+)
+RETEST_KNOWN = KnownEntities(
+    persons=tuple(
+        KnownPerson(uuid.UUID(int=1000 + index), person["display_name"], tuple(person["variants"]))
+        for index, person in enumerate(_RETEST_DATA["persons"])
+    ),
+    sender_names=tuple(_RETEST_DATA["sender_names"]),
+)
+
+
+@dataclass(frozen=True)
+class RetestLetter:
+    id: str
+    text: str
+    planted: tuple[str, ...]
+    must_survive: tuple[str, ...]
+
+
+RETEST = [
+    RetestLetter(
+        item["id"],
+        item["text"],
+        tuple(value for values in item["planted"].values() for value in values),
+        tuple(item["must_survive"]),
+    )
+    for item in _RETEST_DATA["letters"]
+]
+
+
+@pytest.mark.parametrize("letter", RETEST, ids=[letter.id for letter in RETEST])
+@pytest.mark.parametrize("policy", [MASKED, STRICT], ids=["masked", "strict"])
+def test_a_retest_letter_leaves_nothing_planted(letter: RetestLetter, policy: MaskPolicy) -> None:
+    # Production's dictionary: persons and senders only (`known_entities`).
+    result = mask_text(letter.text, RETEST_KNOWN, policy)
+
+    assert [value for value in letter.planted if value in result.text] == []
+    assert [value for value in letter.must_survive if value not in result.text] == []
+    assert guard_scan(result.text, RETEST_KNOWN, policy).total == 0
+    assert guard_scan(letter.text, RETEST_KNOWN, policy).total > 0

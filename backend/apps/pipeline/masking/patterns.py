@@ -536,14 +536,18 @@ def keyword_spans(text: str, protected: Protected) -> Iterator[Span]:
 
 # --- Date of birth ------------------------------------------------------------------------
 
+# "Geboortedatum   : 12-08-1984", "| Geb. datum | 12-08-1984 |", "geboren op 3 mei 1980".
 _BIRTH_WORD = re.compile(
-    r"(?<![A-Za-z])(?:geboortedatum|geboren[ \u00a0]{1,3}op|geb\.)[ \u00a0:]{0,4}", re.IGNORECASE
+    r"(?<![A-Za-z])(?:geboorte[ \u00a0\-]?datum|geb\.?[ \u00a0]?datum|geboren(?:[ \u00a0]{1,3}op)?"
+    r"|geb\.)[ \u00a0\t:|.\-]{0,12}",
+    re.IGNORECASE,
 )
 
 
 def birthdate_spans(text: str) -> Iterator[Span]:
-    """A date written straight after "geboortedatum", "geboren op" or "geb.": the one date
-    that is masked (names category). No other date ever is."""
+    """A date written straight after "geboortedatum", "geboren (op)", "geb. datum" or
+    "geb.", also across a colon or a table bar: the one date that is masked (names
+    category). No other date ever is."""
     for word in _BIRTH_WORD.finditer(text):
         for pattern in DATES:
             date = pattern.match(text, word.end())
@@ -552,6 +556,63 @@ def birthdate_spans(text: str) -> Iterator[Span]:
                 yield Span(date.start(), date.end(), TagKind.BIRTHDATE, key, Rank.KEYWORD,
                            covers_protected=True)  # fmt: skip
                 break
+
+
+# --- OCR: letters read for digits, letters spaced out -------------------------------------
+
+_DIGIT_LOOKALIKES = {"l": "1", "I": "1", "O": "0", "o": "0"}
+
+
+def ocr_digits(text: str) -> str:
+    """`text` with an l, I, O or o right next to a digit read as the digit it was
+    ("Lijsterbeslaan l7", "357l KB", "O6-87654321"), same length, so a span found in it is
+    the same span in the letter."""
+    chars = list(text)
+    for index, char in enumerate(text):
+        digit = _DIGIT_LOOKALIKES.get(char)
+        if digit is None:
+            continue
+        before = text[index - 1] if index > 0 else ""
+        after = text[index + 1] if index + 1 < len(text) else ""
+        if before.isdigit() or after.isdigit():
+            chars[index] = digit
+    return "".join(chars)
+
+
+# Four or more single characters with one or two spaces between them: OCR of letters set
+# apart ("l i j s t e r b e s l a a n  1 7", "3 5 7 1  K B").
+_SPACED_OUT = re.compile(r"(?<!\S)\S(?: {1,2}\S(?!\S)){3,}")
+
+
+def collapse_spaced(text: str) -> tuple[str, tuple[int, ...]] | None:
+    """`text` with each run of spaced-out characters joined (one space dropped, two
+    spaces read as one), and per character its index in `text`; None when the letter has
+    no such run."""
+    chars: list[str] = []
+    origin: list[int] = []
+    position = 0
+    for match in _SPACED_OUT.finditer(text):
+        chars += text[position : match.start()]
+        origin += range(position, match.start())
+        index = match.start()
+        while index < match.end():
+            char = text[index]
+            if char != " ":
+                chars.append(char)
+                origin.append(index)
+                index += 1
+            elif text[index + 1] == " ":
+                chars.append(" ")
+                origin.append(index)
+                index += 2
+            else:
+                index += 1
+        position = match.end()
+    if not origin:
+        return None
+    chars += text[position:]
+    origin += range(position, len(text))
+    return "".join(chars), tuple(origin)
 
 
 # --- Text that already looks like a tag -------------------------------------------------
