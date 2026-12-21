@@ -78,7 +78,8 @@ _NUMERIC_DATE = re.compile(
     r"|(?<![\d\-/.])(\d{4})-(\d{1,2})-(\d{1,2})(?![\-/.]?\d)"
 )
 _NAMED_DATE = re.compile(
-    rf"(?<!\d)\d{{1,2}}[ \u00a0]{{1,3}}(?:{_MONTHS})(?![A-Za-z])\.?(?:[ \u00a0]{{1,3}}\d{{4}})?",
+    rf"(?<![\d\-/.])\d{{1,2}}[ \u00a0]{{1,3}}(?:{_MONTHS})(?![A-Za-z])\.?"
+    rf"(?:[ \u00a0]{{1,3}}\d{{4}}(?!\d))?",
     re.IGNORECASE,
 )
 _AMOUNT = re.compile(
@@ -126,6 +127,22 @@ class _Kept:
                 merged.append((start, end))
         self._spans = merged
         self._starts = [start for start, _ in merged]
+
+    def outside(self, start: int, end: int) -> list[tuple[int, int]]:
+        """The parts of `start:end` that no kept span covers."""
+        parts: list[tuple[int, int]] = []
+        index = max(bisect.bisect_right(self._starts, start) - 1, 0)
+        position = start
+        while index < len(self._spans) and self._spans[index][0] < end:
+            low, high = self._spans[index]
+            if high > position:
+                if low > position:
+                    parts.append((position, low))
+                position = max(position, high)
+            index += 1
+        if position < end:
+            parts.append((position, end))
+        return parts
 
     def touches(self, start: int, end: int) -> bool:
         index = bisect.bisect_right(self._starts, start) - 1
@@ -254,8 +271,8 @@ def _ibans(text: str) -> Iterator[tuple[int, int]]:
 
 def _digit_runs(text: str, kept: _Kept) -> Iterator[tuple[int, int, str]]:
     """Every run of nine or more digits, in groups with up to two separators between
-    them on one line, as (start, end, digits); a group in a date or an amount ends the
-    run."""
+    them on one line, as (start, end, digits). A date or an amount ends the run; only
+    the digits inside it are skipped, so "3 mei 0612345678" still has its phone number."""
     run: list[tuple[int, int, str]] = []
 
     def flush() -> Iterator[tuple[int, int, str]]:
@@ -265,15 +282,21 @@ def _digit_runs(text: str, kept: _Kept) -> Iterator[tuple[int, int, str]]:
         run.clear()
 
     for match in _DIGITS.finditer(text):
-        start, end = match.span()
-        if run:
-            between = text[run[-1][1] : start]
-            if not (len(between) <= 2 and all(char in _DIGIT_GAPS for char in between)):
+        group_start, group_end = match.span()
+        for start, end in kept.outside(group_start, group_end):
+            if start > group_start:
+                yield from flush()  # a date or amount stood before this part
+            if run:
+                between = text[run[-1][1] : start]
+                if not (len(between) <= 2 and all(char in _DIGIT_GAPS for char in between)):
+                    yield from flush()
+            run.append((start, end, text[start:end]))
+            if end < group_end:
+                yield from flush()  # a date or amount follows this part
+        if kept.touches(group_start, group_end):
+            last_kept = kept.outside(group_start, group_end)
+            if not last_kept or last_kept[-1][1] < group_end:
                 yield from flush()
-        if kept.touches(start, end):
-            yield from flush()
-            continue
-        run.append((start, end, match.group()))
     yield from flush()
 
 

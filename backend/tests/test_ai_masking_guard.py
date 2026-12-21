@@ -89,6 +89,12 @@ def test_the_guard_always_reads_the_bsn() -> None:
         ("Auto GZ-123-B", "numbers"),
         ("Bel 0 6 1 2 3 4 5 6 7 8", "contact"),
         ("Bel (06) 12345678", "contact"),
+        ("Bel 3 mei 0612345678", "contact"),  # a date before it hides no digit of it
+        ("Bel 3 mei 2026 0612345678", "contact"),
+        ("Bedrag € 25,00 rekening 123456789", "numbers"),  # an amount, then a number
+        ("Bedrag 1250 euro 987654321", "numbers"),
+        ("12-03-2026 778899001", "numbers"),  # a date, then a reference
+        ("Op 12-03-2026 kenmerk 2026 4471 893", "numbers"),
         ("mail x@y", "contact"),
         ("post 3511ab Utrecht", "addresses"),
         ("3511  AB", "addresses"),
