@@ -433,13 +433,14 @@ def _ask(
     `failed` with its own preset and counts."""
     sending: SendState | None = None
     outgoing: Outgoing | None = None
-    # The last request that left: text went out with it.
+    # The last request that left: text went out with it, under the settings of then.
     sent: Outgoing | None = None
+    sent_under: SendState | None = None
     for _attempt in range(2):
         allowed = _may_send(workspace_id, document_id, provider)
         if allowed is None:
-            if sending is not None and sent is not None:
-                _record(workspace_id, document_id, provider, sending, sent, failed=True)
+            if sent_under is not None and sent is not None:
+                _record(workspace_id, document_id, provider, sent_under, sent, failed=True)
             return None
         sending, kept = allowed
         if kept is None and (
@@ -447,10 +448,14 @@ def _ask(
             or (outgoing.preset, outgoing.policy) != (sending.preset, sending.policy)
         ):
             outgoing = _prepare_guarded(letter, sending)
-        if sent is not None and (kept is not None or outgoing is None or outgoing.blocked):
+        if (
+            sent_under is not None
+            and sent is not None
+            and (kept is not None or outgoing is None or outgoing.blocked)
+        ):
             # The first try left with an unusable answer; the second may not go. The text
             # did leave: logged as `failed`, never as kept.
-            _record(workspace_id, document_id, provider, sending, sent, failed=True)
+            _record(workspace_id, document_id, provider, sent_under, sent, failed=True)
             return None
         if kept is not None:
             _record_kept(workspace_id, document_id, provider, sending, kept)
@@ -461,18 +466,18 @@ def _ask(
                 workspace_id, document_id, provider, sending, Outcome.BLOCKED_BY_GUARD, found
             )
             return None
-        if sent is not None and sent is not outgoing:
+        if sent_under is not None and sent is not None and sent is not outgoing:
             # The privacy changed between the tries: the first request left masked as it
-            # was then. It gets its own `failed` row with its own preset and counts, so the
-            # log never says a letter went more masked than it did.
-            _record(workspace_id, document_id, provider, sending, sent, failed=True)
+            # was then. It gets its own `failed` row with its own preset, counts and notice,
+            # so the log never says a letter went more masked than it did.
+            _record(workspace_id, document_id, provider, sent_under, sent, failed=True)
             sent = None
         try:
             raw = provider.extract(outgoing.request)
         except Exception:
             _record(workspace_id, document_id, provider, sending, outgoing, failed=True)
             raise
-        sent = outgoing
+        sent, sent_under = outgoing, sending
         parsed = parse_answer(raw, outgoing.tag_map)
         if parsed is None:
             # Its text repeats the input, so it is neither logged nor passed on.
@@ -485,8 +490,8 @@ def _ask(
             )
         _record(workspace_id, document_id, provider, sending, outgoing, failed=False)
         return _Answer(parsed.payload, outgoing.request, parsed.dropped)
-    if sending is not None and sent is not None:
-        _record(workspace_id, document_id, provider, sending, sent, failed=True)
+    if sent_under is not None and sent is not None:
+        _record(workspace_id, document_id, provider, sent_under, sent, failed=True)
     raise PermanentError("ai_invalid_output") from None
 
 
@@ -542,27 +547,25 @@ def known_senders(workspace_id: UUID, user_id: UUID, *, today: date) -> list[str
 
 def senders_to_mask(*, today: date) -> list[str]:
     """The senders `strict` masks in a letter: those of every confirmed letter of the
-    workspace (not a private one, as `known_senders`), confirmed in the last
-    `KNOWN_SENDERS_YEARS` years, the most recent first (at most `KNOWN_SENDERS_MAX`).
+    workspace, private ones too, confirmed in the last `KNOWN_SENDERS_YEARS` years, the most
+    recent first (at most `KNOWN_SENDERS_MAX`).
 
     Read as the system, not as the scanner: a letter from the scan folder has no scanner,
     and a scanner may not see every letter, so the scanner's senders would leave a known
-    sender unmasked. Nothing of this list reaches a member: it only masks more in what goes
-    to the AI service (the preview reads as the member, and so never shows more than the
-    member may read). Needs the workspace's RLS context, as the system; outside one RLS
-    shows no letter and every sender would leave, so it fails before anything is sent."""
+    sender unmasked. A sender known only from private letters (a debt counsellor, a mental
+    health service) is the most sensitive kind, so it is masked in every other letter too.
+    Nothing of this list reaches a member: it only masks more in what goes to the AI
+    service, as a tag that names nothing (the preview reads as the member, and so never
+    shows more than the member may read). Needs the workspace's RLS context, as the
+    system; outside one RLS shows no letter and every sender would leave, so it fails
+    before anything is sent."""
     if current_workspace_id() is None:
         raise RuntimeError("Reading the senders to mask needs a workspace context.")
     since = timezone.make_aware(
         datetime.combine(today - timedelta(days=365 * KNOWN_SENDERS_YEARS), datetime.min.time())
     )
     rows = (
-        Document.objects.filter(
-            LIVE,
-            kind=Document.Kind.LETTER,
-            visibility=Document.Visibility.WORKSPACE,
-            confirmed_at__gte=since,
-        )
+        Document.objects.filter(LIVE, kind=Document.Kind.LETTER, confirmed_at__gte=since)
         .exclude(sender="")
         .values("sender")
         .annotate(last=Max("confirmed_at"))

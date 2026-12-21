@@ -558,6 +558,53 @@ def test_a_preset_changed_between_attempts_masks_again(ws_a: Workspace) -> None:
     assert (second_row.outcome, second_row.preset) == ("sent", "strict")
 
 
+def test_the_first_try_logs_the_notice_it_left_under(ws_a: Workspace) -> None:
+    """The preset and the consent's notice change between the tries: the first row keeps
+    the notice its own request left under."""
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "full")
+    _sanne(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        before = AISettings.objects.get(workspace=ws_a).external_notice_version
+
+    def change() -> None:
+        choose_privacy(ws_a, "strict")
+        with workspace_context(ws_a.id, actor=SYSTEM):
+            AISettings.objects.filter(workspace=ws_a).update(external_notice_version=before + 1)
+
+    provider = FakeProvider("geen JSON", _quiet)
+    provider.during_call = change
+
+    run(ws_a, _letter(ws_a), provider)
+
+    first_row, second_row = _log(ws_a)
+    assert (first_row.preset, first_row.notice_version) == ("full", before)
+    assert (second_row.preset, second_row.notice_version) == ("strict", before + 1)
+
+
+def test_strict_masks_a_sender_known_only_from_a_private_letter(ws_a: Workspace) -> None:
+    """A sender known only from a private letter (the most sensitive kind) is masked in
+    every other letter too; the list reaches no member."""
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "strict")
+    make_document(
+        ws_a,
+        text=f"Een eerdere brief van {SENDER}.",
+        status="done",
+        sender=SENDER,
+        confirmed_at=timezone.now(),
+        scanned_by_id=_admin_id(ws_a),
+        visibility=Document.Visibility.RESTRICTED,
+    )
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    [request] = provider.requests
+    assert "[AFZENDER]" in request.text
+    assert "Stroomlijn" not in _sent(provider)
+
+
 def test_the_guard_also_reads_the_lists(ws_a: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
     """A person list sent unmasked (a broken list masker) is stopped like the text."""
     monkeypatch.setattr(outgoing, "mask_people_list", lambda persons, result, policy: persons)
