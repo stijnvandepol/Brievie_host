@@ -138,6 +138,9 @@ def test_full_needs_the_notice_agreed_to(ws_a: Workspace) -> None:
     notice = client.get(_url(ws_a)).json()["notice"]
     for part in ("verwerker", "Nu gekozen: Volledig", "30 dagen", "api.mistral.ai"):
         assert part in notice, part
+    # AI is on already: the notice names the act agreed to, not switching AI on.
+    assert notice.startswith("Je kiest Volledig voor werkruimte")
+    assert "Je zet AI aan" not in notice
 
     refused = _put(client, ws_a, {"preset": "full"})
 
@@ -345,6 +348,41 @@ def test_the_command_asks_agreement_for_full(
         "--accept-external-ai",
     )  # fmt: skip
     assert _settings(ws_a).privacy_preset == "full"
+
+
+def test_the_command_asks_to_type_the_word_for_full_not_to_switch_ai_on(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BRIEVIE_AI_API_KEY", "nep-sleutel-voor-tests")
+    _command("--workspace", str(ws_a.id), "--mode", "external", "--accept-external-ai")
+    monkeypatch.setattr("sys.stdin", _Terminal("akkoord\n"))
+
+    output = _command("--workspace", str(ws_a.id), "--mode", "external", "--privacy", "full")
+
+    assert output.startswith("Je kiest Volledig voor werkruimte")
+    assert 'Typ "akkoord" om Volledig te kiezen:' in output
+    assert "AI aan te zetten" not in output
+    assert _settings(ws_a).privacy_preset == "full"
+
+
+def test_the_command_says_a_privacy_refusal_in_a_sentence(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    def refuse(**_kwargs: object) -> None:
+        raise settings_service.PrivacyError("ack_required")
+
+    monkeypatch.setattr(settings_service, "configure_privacy", refuse)
+
+    with pytest.raises(CommandError) as refused:
+        _command("--workspace", str(ws_a.id), "--mode", "off", "--privacy", "strict")
+
+    assert str(refused.value) == settings_service.privacy_error_message("ack_required")
+    assert "ack_required" not in str(refused.value)
+
+
+class _Terminal(StringIO):
+    def isatty(self) -> bool:
+        return True
 
 
 # --- "Wat ziet de AI?" for a letter -------------------------------------------------------

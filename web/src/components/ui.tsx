@@ -154,7 +154,7 @@ export function CheckRow({
 }) {
   const id = useId();
   return (
-    <div className="check">
+    <div className="check check-row">
       <input
         id={id}
         type="checkbox"

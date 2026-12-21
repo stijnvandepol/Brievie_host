@@ -4,7 +4,7 @@ import { useId, useState } from "react";
 import { Button } from "react-aria-components";
 import type { components } from "../api/schema";
 import { dateFormat } from "../format";
-import { actorKindLabel, auditLabel, targetKindLabel } from "./audit-codes";
+import { actorKindLabel, auditDetail, auditLabel, targetKindLabel } from "./audit-codes";
 import { Icon } from "./icons";
 import { ErrorAlert } from "./page";
 import { EmptyState, Loading } from "./ui";
@@ -30,6 +30,7 @@ export function auditParams(filters: AuditFilters): URLSearchParams {
 }
 
 function Row({ event }: { event: AuditEvent }) {
+  const detail = auditDetail(event.code, event.values);
   return (
     <tr>
       <td className="num">
@@ -38,6 +39,7 @@ function Row({ event }: { event: AuditEvent }) {
       <td>{event.actor_name || actorKindLabel(event.actor_kind)}</td>
       <th scope="row" className="cell-strong">
         {auditLabel(event.code, event.label)}
+        {detail ? <span className="audit-detail">{detail}</span> : null}
       </th>
       <td>{event.target_name || targetKindLabel(event.target_kind)}</td>
       <td className="num">{event.client_ip}</td>

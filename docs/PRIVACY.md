@@ -156,15 +156,17 @@ AI is off until an administrator of the workspace switches it on: on the page "A
 the web interface, or with `manage.py configure_ai`. Both go through the same rules.
 
 - **Asked first.** Before a workspace is switched to `external`, the command says in
-  Dutch (notice version 2): that the service is a processor; what each privacy preset sends
+  Dutch (notice version 2): that a known service is a processor under its terms for its API,
+  and that whether this holds for the administrator's plan (a free key, for example) is in
+  those terms (for another address: that Brievie does not know); what each privacy preset sends
   and which one is chosen ("gemaskeerd", never "anoniem"); what never goes; the service,
   host, country and where it processes the text (Mistral: in the EU; OpenAI and Claude: the
   United States or elsewhere, Claude without an EU-only option; another address: unknown,
   look it up yourself); that the known services keep the text up to about 30 days unless a
-  zero-data-retention agreement exists, which Brievie cannot arrange or check, and do not
-  train on it per their terms (read on 21 December 2026); that the administrator decides for
-  everyone whose post is in the workspace; that switching off does not take back what was
-  sent; and that another address asks again. A consent under version 1 stays valid for
+  zero-data-retention agreement exists, which Brievie cannot arrange or check, and that
+  whether they train on it is in their terms, to check there (read on 21 December 2026); that
+  the administrator decides for everyone whose post is in the workspace; that switching off
+  does not take back what was sent; and that another address asks again. A consent under version 1 stays valid for
   `masked` and `strict`; `full` needs version 2. Agreeing to it is a row of its own in the
   consent history (`notice_agreed`, with the notice version and the preset). It goes on
   only after the word `akkoord` is typed, or with `--accept-external-ai` in a script,

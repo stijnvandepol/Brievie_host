@@ -168,7 +168,7 @@ function FullDialog({
         {again ? t`Nieuwe uitleg bij Volledig` : t`Volledig kiezen?`}
       </Heading>
       <MessageBar intent="warning">
-        {t`Bij Volledig gaat de hele tekst van elke brief naar de AI-dienst, met namen, adressen en nummers. Alleen een BSN wordt vervangen door een code.`}
+        {t`Bij Volledig gaat de hele tekst van elke brief naar de AI-dienst, met namen, adressen en nummers. Alleen een BSN dat Brievie herkent, wordt vervangen door een code.`}
       </MessageBar>
       <NoticeText text={notice} level={3} />
       <CheckRow checked={agreed} onChange={setAgreed}>
@@ -302,7 +302,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
               </strong>
               <span
                 id={hintIds.masked}
-              >{t`De tekst gaat mee, maar namen, adressen, telefoonnummers, e-mailadressen en nummers die Brievie herkent, worden een code. Afzender, datums en bedragen blijven staan.`}</span>
+              >{t`De tekst gaat mee. De namen van je personen, adressen, telefoonnummers, e-mailadressen en nummers die Brievie herkent, worden een code. Andere namen blijven staan, net als de afzender, bedragen en de meeste datums.`}</span>
             </Radio>
             <Radio
               value="strict"
@@ -316,7 +316,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
               <strong id={titleIds.strict}>{t`Streng`}</strong>
               <span
                 id={hintIds.strict}
-              >{t`Zoals Gemaskeerd, maar ook een afzender die Brievie kent, wordt een code. De namen van labels gaan niet mee.`}</span>
+              >{t`Zoals Gemaskeerd. Ook een naam na meneer, mevrouw of Geachte en een afzender die Brievie kent, worden een code. Labels gaan niet mee: de AI stelt dan geen labels voor.`}</span>
             </Radio>
             <Radio
               value="full"
@@ -330,7 +330,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
               <strong id={titleIds.full}>{t`Volledig`}</strong>
               <span
                 id={hintIds.full}
-              >{t`De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN wordt vervangen.`}</span>
+              >{t`De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN dat Brievie herkent, wordt een code.`}</span>
             </Radio>
           </div>
         </RadioGroup>
@@ -372,7 +372,11 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
             />
           </fieldset>
         )}
+      </div>
 
+      <SamplePreview workspaceId={workspaceId} preset={preset} categories={categories} />
+
+      <div className="privacy-save">
         <ErrorAlert error={asking === null ? save.error : null} />
         {saved === "done" ? (
           <MessageBar intent="success" role="status">
@@ -395,8 +399,6 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
           </Button>
         </div>
       </div>
-
-      <SamplePreview workspaceId={workspaceId} preset={preset} categories={categories} />
 
       <ModalOverlay
         isOpen={asking !== null}
@@ -468,8 +470,8 @@ export function AiPrivacyPanel({ workspaceId, admin }: { workspaceId: string; ad
       {mode === "local" ? (
         <MessageBar intent="info">
           {admin
-            ? t`Je AI draait op je eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN wordt vervangen. Wat je hier kiest, geldt pas als je overstapt op een AI-dienst op internet.`
-            : t`De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN wordt vervangen.`}
+            ? t`Je AI draait op je eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN dat Brievie herkent, wordt vervangen. Wat je hier kiest, geldt pas als je overstapt op een AI-dienst op internet.`
+            : t`De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN dat Brievie herkent, wordt vervangen.`}
         </MessageBar>
       ) : null}
       {mode === "off" ? (

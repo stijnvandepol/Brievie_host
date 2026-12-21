@@ -88,7 +88,7 @@ export function AiLabelSuggestion({ workspaceId }: { workspaceId: string }) {
   return (
     <section className="panel panel-pad" aria-labelledby="ai-label-suggestion-heading">
       <h2 id="ai-label-suggestion-heading">{t`Gevoelige labels`}</h2>
-      <p>{t`Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan stuurt Brievie een brief met dat label niet meer naar de AI-dienst.`}</p>
+      <p>{t`Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label niet meer naar de AI-dienst. Een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel het label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen.`}</p>
       <ul className="plain-list suggested-labels">
         {open.map((label) => {
           const name = label.name;

@@ -167,7 +167,7 @@ function LabelDialog({
           hint={
             lockedOn
               ? t`Alleen een beheerder kan dit weer uitzetten.`
-              : t`Heeft een brief dit label, dan stuurt Brievie hem niet meer naar een AI. Je vult dan zelf in wat erin staat.`
+              : t`Een brief met dit label gaat niet meer naar een AI. Je vult dan zelf in wat erin staat. Let op: een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel dit label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen.`
           }
         >
           {t`Nooit naar AI`}
@@ -527,7 +527,7 @@ function LabelsPage() {
           ) : null
         }
       />
-      <ExternalAiNotice workspaceId={workspace.id} />
+      <ExternalAiNotice workspaceId={workspace.id} page="labels" />
       {labels.isPending ? <Loading /> : null}
       <ErrorAlert error={labels.error ?? applyPreset.error ?? rowError} />
       {labels.data ? (
