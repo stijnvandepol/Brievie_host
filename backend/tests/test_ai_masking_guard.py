@@ -2,6 +2,7 @@
 each preset sends."""
 
 import itertools
+import re
 import uuid
 
 import pytest
@@ -305,24 +306,35 @@ DAY_AFTER_A_STREET_WORD = (
 
 
 @pytest.mark.parametrize("text", DAY_AFTER_A_STREET_WORD)
-def test_a_day_and_month_after_a_street_word_is_a_date(text: str) -> None:
-    """The number is the day of a month written out: no house number. The masker keeps the
-    date whole, so the guard must let it pass."""
-    assert guard_scan(text, KNOWN, MASKED).total == 0
-    assert mask_text(text, KNOWN, MASKED).text == text
+def test_a_street_word_before_a_date_is_masked_and_the_date_stays(text: str) -> None:
+    """The guard reads a street and a number; the date may not be cut, so the masker takes
+    the street name alone and the day and month go as written."""
+    assert guard_scan(text, KNOWN, MASKED).addresses >= 1
+    masked = mask_text(text, KNOWN, MASKED).text
+
+    assert "[ADRES_1]" in masked
+    day_and_month = re.search(r"[0-9]{1,2} [a-z]{3,9}", text)
+    assert day_and_month is not None
+    assert day_and_month.group() in masked
+    assert guard_scan(masked, KNOWN, MASKED).total == 0
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "expected"),
     [
-        "Kerkstraat 14\n3511 AB",  # a line break: no date
-        "Kerkstraat 14a december",  # an addition: a house number
-        "op Kerkstraat 14, december",
+        # A real address before a month name: never passes as written.
+        ("Dorpsstraat 14 december verhuisd", "[ADRES_1] 14 december verhuisd"),
+        ("Kerkstraat 14\n3511 AB", "[ADRES_1]\n[POSTCODE_1]"),
+        ("Kerkstraat 14a december", "[ADRES_1] december"),
+        ("op Kerkstraat 14, december", "op [ADRES_1], december"),
     ],
 )
-def test_a_street_with_a_house_number_still_counts(text: str) -> None:
+def test_a_street_with_a_house_number_still_counts(text: str, expected: str) -> None:
     assert guard_scan(text, KNOWN, MASKED).addresses >= 1
-    assert guard_scan(mask_text(text, KNOWN, MASKED).text, KNOWN, MASKED).total == 0
+    masked = mask_text(text, KNOWN, MASKED).text
+
+    assert masked == expected
+    assert guard_scan(masked, KNOWN, MASKED).total == 0
 
 
 SEPARATED_NUMBERS = (
@@ -362,17 +374,15 @@ def test_a_phone_number_in_brackets_is_a_number_when_contact_is_off() -> None:
 
 @pytest.mark.parametrize(
     "text",
-    ["Seizoen 2026-2027 (12 lessen)", "Termijn 2025\N{EN DASH}2026 (12 maanden), totaal 123"],
+    [
+        "Seizoen 2026-2027 (0612345678)",
+        "Seizoen 2026-2027 12345",
+        "Schooljaar 2026-2027 123456789",
+        "Kenmerk 2026-2027-123456",
+        "(030) 2026-2027",
+    ],
 )
-def test_two_years_in_a_row_are_no_number(text: str) -> None:
-    assert guard_scan(text, KNOWN, MASKED).total == 0
-    assert mask_text(text, KNOWN, MASKED).text == text
-
-
-@pytest.mark.parametrize(
-    "text",
-    ["Schooljaar 2026-2027 123456789", "Kenmerk 2026-2027-123456", "Nummer 2026-2028 12345"],
-)
-def test_a_long_number_beside_two_years_still_counts(text: str) -> None:
-    assert guard_scan(text, KNOWN, MASKED).numbers >= 1
+def test_digits_beside_two_years_in_a_row_still_count(text: str) -> None:
+    """Two years in a row are no exception: digits beside them make a long number."""
+    assert guard_scan(text, KNOWN, MASKED).total >= 1
     assert guard_scan(mask_text(text, KNOWN, MASKED).text, KNOWN, MASKED).total == 0

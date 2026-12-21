@@ -27,8 +27,7 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   word in capitals ("IN 2026 EN") and, not in capitals, a unit or short word of a stoplist
   ("1000 mg", "2024 je") unless "postcode" stands before it; and every word ending in a
   street word ("straat", "laan", "weg", "plein", "gracht", ...) with a house number after
-  it, in any case ("Lijsterbeslaan 17", "merelstraat 4-bis"; a bare year is no number, nor
-  the day of a month written out after it: "Kerstmarkt 14 december");
+  it, in any case ("Lijsterbeslaan 17", "merelstraat 4-bis"; a bare year is no number);
 - contact: every `@` between two word characters, also with a space on either side of
   it before a dotted domain ("jan @ gmail.com"), and an `@` written as "&#64;" or "[at]"
   before a dotted domain;
@@ -36,8 +35,7 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   every IBAN shape (two letters, two digits, then letters and digits in groups, also over
   two lines), licence plates in any case ("34-klt-8"), and every run of nine or more
   digits in groups ("1234 5678 9", "06-12345678", "06\t12345678") that is no plausible
-  date, amount or span of two years in a row ("2026-2027"); a run may cross one line
-  break only when it is ten digits starting
+  date or amount; a run may cross one line break only when it is ten digits starting
   with 0 ("06-\n12345678"); a run that looks like a phone number counts under contact
   when numbers are not masked;
 - the BSN, whatever the policy.
@@ -150,17 +148,6 @@ def blank_tags(text: str) -> str:
 # --- Dates and amounts: the guard's own reading -------------------------------------------
 
 
-# A school year or a season: two consecutive years ("2026-2027", "2025\u20132026"). Its digits
-# are no part of a long number.
-_YEAR_SPAN = re.compile(
-    r"(?<![\d\-/.\u2013])((?:19|20)\d\d)[\-\u2013/]((?:19|20)\d\d)(?!\d|[\-/.\u2013]\d)"
-)
-
-
-def _consecutive(match: re.Match[str]) -> bool:
-    return int(match.group(2)) == int(match.group(1)) + 1
-
-
 def _plausible(match: re.Match[str]) -> bool:
     if match.group(1) is not None:
         day, month = int(match.group(1)), int(match.group(2))
@@ -170,14 +157,12 @@ def _plausible(match: re.Match[str]) -> bool:
 
 
 class _Kept:
-    """Where the text writes a plausible date, an amount or a span of two years, to skip
-    digits there."""
+    """Where the text writes a plausible date or an amount, to skip digits there."""
 
     def __init__(self, text: str) -> None:
         spans = [m.span() for m in _NUMERIC_DATE.finditer(text) if _plausible(m)]
         spans += [m.span() for m in _NAMED_DATE.finditer(text)]
         spans += [m.span() for m in _AMOUNT.finditer(text)]
-        spans += [m.span() for m in _YEAR_SPAN.finditer(text) if _consecutive(m)]
         merged: list[tuple[int, int]] = []
         for start, end in sorted(spans):
             if merged and start <= merged[-1][1]:
@@ -513,19 +498,9 @@ def _looks_like_phone(digits: str) -> bool:
     )
 
 
-# A month written out in lower case right after the number: "Kerstmarkt 14 december",
-# "het gerechtshof 12 maart 2026". The number is a day, no house number.
-_DAY_OF_MONTH = re.compile(
-    r"[ \u00a0]{1,3}(?:januari|februari|maart|april|mei|juni|juli|augustus|september"
-    r"|oktober|november|december)(?![A-Za-z])"
-)
-
-
 def _streets(text: str) -> Iterator[tuple[int, int]]:
     for match in _STREET.finditer(text):
         if match["addition"] is None and 1900 <= int(match["number"]) <= 2099:
-            continue
-        if match["addition"] is None and _DAY_OF_MONTH.match(text, match.end()) is not None:
             continue
         yield match.span()
 

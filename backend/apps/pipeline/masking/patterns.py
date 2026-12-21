@@ -26,7 +26,6 @@ regex has bounded quantifiers and nothing nested; the walks read a bounded windo
 each start. The whole layer is linear in the text.
 """
 
-import bisect
 import re
 from collections.abc import Iterator
 
@@ -326,6 +325,12 @@ def prose_street_spans(text: str) -> Iterator[Span]:
         street = match.group()
         key = "address:" + " ".join(street.casefold().split())
         yield Span(match.start(), match.end(), TagKind.ADDRESS, key, Rank.PATTERN)
+        # Where the number is the day of a date ("Kerstmarkt 14 december", "Dorpsstraat 14
+        # december"), the whole span gives way to the date; the street name is masked on
+        # its own then, so the guard finds no street with a number and the date stays.
+        name = street[: match.start("number") - match.start()].rstrip(" \u00a0")
+        key = "address:" + " ".join(name.casefold().split())
+        yield Span(match.start(), match.start() + len(name), TagKind.ADDRESS, key, Rank.PATTERN)
 
 
 # --- Licence plate and VAT id ---------------------------------------------------------
@@ -385,32 +390,13 @@ _LONG_NUMBER_DIGITS = 9
 # Letters glued before the digits ("F-2026-118804", "WEBSHOP123456789") go with them.
 _PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{1,16}-?$")
 _PREFIX_REACH = 17
-# Two years in a row, a school year or a season ("2026-2027", "2025\u20132026"): no number.
-_YEAR_RANGE = re.compile(
-    r"(?<![0-9\-/.\u2013])((?:19|20)[0-9]{2})[\-\u2013/]((?:19|20)[0-9]{2})(?![0-9]|[\-/.\u2013][0-9])"
-)
-
-
-def year_ranges(text: str) -> list[tuple[int, int]]:
-    """Where `text` writes a span of two consecutive years ("Seizoen 2026-2027")."""
-    return [
-        match.span()
-        for match in _YEAR_RANGE.finditer(text)
-        if int(match.group(2)) == int(match.group(1)) + 1
-    ]
 
 
 def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
     """Nine digits or more, in groups with up to two separators between them ("1234 5678
     9", "2026.00.481.553", "F-2026-118804" with its letter prefix). A group that is part
-    of a date, an amount or a span of two years ("2026-2027") ends the number."""
+    of a date or an amount ends the number."""
     groups: list[tuple[int, int]] = []
-    years = year_ranges(text)
-    year_starts = [start for start, _ in years]
-
-    def in_years(start: int, end: int) -> bool:
-        index = bisect.bisect_right(year_starts, start) - 1
-        return index >= 0 and years[index][0] <= start and end <= years[index][1]
 
     def flush() -> Iterator[Span]:
         if sum(end - start for start, end in groups) >= _LONG_NUMBER_DIGITS:
@@ -424,7 +410,7 @@ def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
 
     for match in _DIGIT_GROUP.finditer(text):
         start, end = match.span()
-        if protected.touches(start, end) or in_years(start, end):
+        if protected.touches(start, end):
             yield from flush()
             continue
         if groups:
