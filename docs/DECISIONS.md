@@ -6812,3 +6812,56 @@ and "Nothing is prepared by itself" (0.9.3) now hold literally:
 - **Health check every 15 s, two failures (B7)**: a probe starts a Python process, which costs a
   small NAS CPU all day. A refusal still reads "unhealthy" within about 30 s; each answer still
   waits out a hitch of 30 s.
+
+## 2026-12-21: AI privacy, part A: letters kept from the AI and the send log
+
+Design: AI privacy (exclusions, masking presets, preview and send log), goals 1, 2 and 7. Parts
+B (presets, masking, the last guard) and C (preview, notice, web screens) follow.
+
+- **A private letter never goes to an external service; a local one may read it.** "External"
+  is decided by the workspace's mode (`settings_service.reads_outside`): anything but `local`
+  counts as outside, so a state nobody expects (no settings row, a test's fake provider) keeps
+  a private letter in (fail closed). The provider's own name (`local`) was rejected as the
+  marker: it is a display value. Precedence of the reasons: private, the letter's flag, a label.
+- **Decided when the reading starts, under the row lock, and once more just before the
+  request** (`steps._read_with_ai`): a short transaction locks the letter again and asks the
+  same question, since who sees a letter and its labels can change after the first lock is
+  released. A letter no longer `processing` by then is not sent either. A letter that is made
+  private while the request runs has gone; that window cannot be closed without holding a
+  transaction open during the call (refused: CLAUDE.md).
+- **A kept letter is read as with AI off**: the request is never built, plain reading with the
+  scanner's known senders runs, the proposals are `plain_reading`'s and the autopilot is not
+  asked (it keys on who read the letter). Name matching and the rules run as always.
+- **"Niet naar AI" on a letter (`Document.never_to_ai`) and "nooit naar AI" on a label
+  (`Label.never_to_ai`) keep it from every service, also a local one**: the person said "not to
+  AI", not "not outside". The letter's flag is set at upload (`UploadMetadataIn`,
+  `FileMetadataIn`) and later through `updateDocumentDetails` (the letter fields' path: the same
+  rights, lock order and history line `details_changed` with note `never_to_ai`; device tokens
+  too, as "Bewaren tot"). The label's flag follows the label's other fields: whoever may edit
+  the label, the app included. Switching either on never removes what an earlier reading
+  proposed; it only stops later readings (a retry).
+- **A label counts only when it is on the letter as the reading starts.** A new letter has no
+  labels yet (rules and the AI propose them after the reading), so a label stops a retry or a
+  later reading, not the first. Evaluating the rules before the AI call was left for later: it
+  changes the order of the organise step.
+- **Only "Zorg" is a sensitive preset.** The presets have no debt or justice label; none was
+  invented. A new home workspace gets "Zorg" marked; no migration touches an existing label, and
+  applying the preset again changes no existing label (a missing "Zorg" comes back marked).
+- **The send log (`AIRequestLog`)** is a workspace table under forced RLS, append-only for
+  `brievie_app` (REVOKE in its migration, as the audit log), with no foreign key (a purged
+  letter or deleted workspace would need DELETE through a cascade): the letter is a plain id.
+  It holds the host (as `Extraction.provider`: `local` for the own network, never the full
+  address), model, preset (`full` until part B), outcome, counts per masked category (only
+  `bsn` so far, counted as `[BSN]` in what was sent) and the external notice's version
+  (`EXTERNAL_NOTICE_VERSION = 1`, new: there was no version of that notice; 0 for a local
+  service). Never text, prompt, key or names. One row per reading, not per attempt: `failed`
+  means the request was made and gave no usable answer (the text may have left), written after
+  the call and the error raised again; a job's retry is a new reading with its own row. Rows
+  are written only by `send_log.record`, each in its own short transaction, never during the
+  call; AI off writes none.
+- **Purged after 180 days by `brievie_purge_ai_request_log(workspace)`**, a `SECURITY DEFINER`
+  function like the audit purge (enters the workspace's context, `pg_temp` last), with the 180
+  days inside it by the database's clock: no caller can ask for a younger cut-off. The nightly
+  job `purge_ai_request_log` (queue `pipeline`, 03:27) calls it per workspace.
+- **`listAiRequestLog`**: admins, web session only, newest first, `before` + `limit` (1 to 200,
+  default 50) as the audit log's pages.

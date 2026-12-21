@@ -74,6 +74,20 @@ workspace's own labels and persons can be chosen. At most 50 persons and 100 lab
 (by name) are offered per letter. Rules are never sent. With `off`,
 names are still recognised in the letter and rules still run, on the server itself.
 
+Some letters are never sent, whatever the setting; they are read as with `off`:
+
+- a private letter, to an `external` service (a `local` one may read it);
+- a letter marked "niet naar AI", to no service at all;
+- a letter with a label marked "nooit naar AI" when its reading starts, to no service at
+  all. A new letter has no labels yet, so such a label keeps back a later reading (a retry),
+  not the first. In a new home workspace the label Zorg is marked; existing labels are not
+  changed.
+
+Each letter read with AI on leaves one row in the send log (`listAiRequestLog`, admins,
+web session only): when, the letter's id, the service's host (`local` for your own
+network), the model, whether it was sent, failed or kept back and why, and how many BSNs
+were masked. Never text, names or the key. Rows are removed after 180 days.
+
 
 Reading an uploaded file happens on the server itself: its pages are drawn with PDFium
 and its text read with Tesseract from those pictures, both inside the Brievie image. A
@@ -400,9 +414,9 @@ for it; see the table above.
   adding a department member, an accepted invitation), a reset link or ended sessions
   each leave a history line on the letter or a notice the member sees.
 - What it does not protect against: whoever administers the server machine (the database,
-  the master key, the back-ups); the AI service, which reads a letter while it is
-  processed, before it can be private; page files, which are sealed per workspace, not
-  per reader.
+  the master key, the back-ups); an external AI service that read a letter before it was
+  made private (a letter that is private when it is read never goes to one; a local
+  service may read it); page files, which are sealed per workspace, not per reader.
 - A workspace admin can learn **that** somebody has private post, never what: from four
   answers (`person_in_use` when deleting a person, `cannot_grant_self`, `email_required`
   on an invitation, `server_admin_only` for an account action on a reader of private
