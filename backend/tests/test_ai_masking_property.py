@@ -50,7 +50,7 @@ NAMES, ADDRESSES, CONTACT, NUMBERS = (
     Category.NUMBERS,
 )
 
-# Ordinary text: nothing in it may be lost, and it may never stop a letter alone.
+# Ordinary text (some of it looks like a name and is masked): it may never stop a letter.
 PLAIN = (
     "Ad hoc", "Li-ion", "An", "De", "Berg", "Den Haag", "Uiterlijk 31 december 2026",
     "Ma t/m vr 9-17 uur", "Do 12 maart", "Datum: 12-08-2026", "Betaal € 80 vóór 1-2-2027.",

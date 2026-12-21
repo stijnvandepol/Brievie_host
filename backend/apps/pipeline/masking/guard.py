@@ -18,8 +18,7 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   with one ("Lieve Sanne en daan,"). Each also with an "s" after it
   ("Verbeeks"). A given name that is a month word with a day right before it or a year
   right after it ("1 Jan 2027") is a date. Otherwise a date or an amount around a name
-  never hides it. Each half of a double name counts too (a surname half only after name
-  context or with a capital that does not open a sentence); a name word of two letters
+  never hides it. Each half of a double name counts as such a word; a name word of two letters
   ("Jo", "Ng") only as written, with a capital, after name context or before a comma and
   initials or a known given name ("Ng, E."). A date right
   after a word that names a date of birth ("Geboortedatum:\\n12-08-1984", "Geboren te
@@ -260,9 +259,6 @@ def _flat_hits(
 _ANY_CASE, _CAPITAL, _GIVEN = 0, 1, 2  # _GIVEN: a capital, and a month word in a date passes
 # A name word of two letters ("Jo", "Ng"): as written, with a capital, after name context.
 _SHORT = 3
-# One word of a double name ("Berg", "Jansen" of "Berg-Jansen"): name context, or a capital
-# that does not open a sentence ("Berg uw fiets op." is no name).
-_HALF = 4
 
 
 def _short_word(word: str) -> bool:
@@ -286,7 +282,7 @@ def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
             for form, need in _phrase_forms(phrase):
                 add(form, need)
     if policy.strict:
-        for name in known.sender_names:
+        for name in (*known.sender_names, *known.uncounted_senders):
             add(name, _ANY_CASE)
     return forms
 
@@ -312,8 +308,8 @@ def _phrase_forms(phrase: str) -> Iterator[tuple[str, int]]:
             yield word, _GIVEN if index == 0 else _CAPITAL
         for part in word.split("-") if "-" in word else []:
             if part.casefold() not in _PARTICLES:
-                # Each half of a double given name is a given name ("Marie").
-                yield part, _GIVEN if index == 0 else _HALF
+                # Each half of a double name: a given name ("Marie"), a surname word.
+                yield part, _GIVEN if index == 0 else _CAPITAL
 
 
 # A salutation or title (with initials and particles after it), or initials, right
@@ -650,14 +646,6 @@ def _named_after(text: str, end: int, givens: frozenset[str]) -> bool:
     return word is None or (word[:1].isupper() and _flat_needle(word) in givens)
 
 
-def _opens_sentence(text: str, start: int) -> bool:
-    """Whether `start` opens a line or a sentence."""
-    position = start
-    while position > 0 and text[position - 1] in " \t\u00a0\"'(":
-        position -= 1
-    return position == 0 or text[position - 1] in ".!?\n\f:"
-
-
 def _short_hits(
     text: str, flat: _Flat, form: str, givens: frozenset[str]
 ) -> Iterator[tuple[int, int]]:
@@ -698,12 +686,7 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
                     ) and not _a_date(text, start, end)
                 elif need == _CAPITAL:
                     named = text[start].isupper() or _named_before(text, start, givens)
-                elif need == _HALF:
-                    named = (
-                        (text[start].isupper() and not _opens_sentence(text, start))
-                        or _named_before(text, start, givens)
-                        or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
-                    )
+
                 else:
                     named = True
                 if named:

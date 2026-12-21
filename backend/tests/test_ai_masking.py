@@ -796,17 +796,20 @@ def test_a_date_of_birth_the_guard_reads_is_masked(text: str, expected: str | No
 
 
 @pytest.mark.parametrize(
-    "text",
+    ("text", "expected"),
     [
-        # F5: a word that equals one half of a double surname, opening a sentence.
-        "Berg uw fiets op.",
-        "Berg en Dal",
-        "Fijn. Berg het op.",
+        # A capitalised half of a known surname is masked wherever it stands, also where it
+        # is a word that opens a sentence: the accepted cost. A sentence-start exception
+        # would let "Jansen heeft gebeld." through; do not add one, nor a list of words.
+        ("Berg uw fiets op.", "[PERSOON_1] uw fiets op."),
+        ("Jansen heeft gebeld.", "[PERSOON_1] heeft gebeld."),
+        ("Fijn. Jansen belt terug.", "Fijn. [PERSOON_1] belt terug."),
     ],
 )
-def test_half_a_double_surname_opening_a_sentence_is_a_word(text: str) -> None:
-    assert masked(text, ANNE_MARIE) == text
-    assert guard_scan(text, ANNE_MARIE, MASKED).total == 0
+def test_half_a_double_surname_opening_a_sentence_is_masked(text: str, expected: str) -> None:
+    assert guard_scan(text, ANNE_MARIE, MASKED).names >= 1
+    assert masked(text, ANNE_MARIE) == expected
+    assert guard_scan(expected, ANNE_MARIE, MASKED).total == 0
 
 
 @pytest.mark.parametrize(
@@ -823,3 +826,19 @@ def test_half_a_double_surname_with_name_context_or_inside_a_sentence_is_masked(
     assert guard_scan(text, ANNE_MARIE, MASKED).names >= 1
     assert masked(text, ANNE_MARIE) == expected
     assert guard_scan(expected, ANNE_MARIE, MASKED).total == 0
+
+
+def test_a_sender_known_only_from_private_letters_is_masked_but_not_counted() -> None:
+    text = "Uw schuldhulpverlener Stichting Rond schreef u. Beste Jo,"
+    plain = KnownEntities(persons=(JO,))
+    private = KnownEntities(persons=(JO,), uncounted_senders=("Stichting Rond",))
+
+    without = mask_text(text, plain, STRICT)
+    with_private = mask_text(text, private, STRICT)
+
+    assert "Stichting Rond" in without.text
+    assert "Stichting Rond" not in with_private.text
+    assert "[AFZENDER]" in with_private.text
+    assert with_private.counts == without.counts
+    assert guard_scan(without.text, private, STRICT).names >= 1  # the guard reads it too
+    assert guard_scan(with_private.text, private, STRICT).total == 0

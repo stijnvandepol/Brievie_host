@@ -98,6 +98,9 @@ class KnownEntities:
     `addresses` are free text ("Kerkstraat 12, 1234 AB Utrecht"); each part with a digit
     is looked for on its own, because a letter breaks an address over lines.
     `sender_names` are senders confirmed before; only `strict` masks them.
+    `uncounted_senders` are masked under `strict` as well, but never counted: senders known
+    only from private letters, whose existence a count would show to someone who may not
+    see them.
     """
 
     persons: tuple[KnownPerson, ...] = ()
@@ -105,6 +108,7 @@ class KnownEntities:
     ibans: tuple[str, ...] = ()
     customer_numbers: tuple[str, ...] = ()
     sender_names: tuple[str, ...] = ()
+    uncounted_senders: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True, slots=True)

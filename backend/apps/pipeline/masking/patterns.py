@@ -411,25 +411,44 @@ _DIGIT_GROUP = re.compile(r"[0-9]{1,30}")
 # number for both.
 _GROUP_GAPS = frozenset(" \t.-/()\u00a0\u2009\u202f\u2013")
 _LONG_NUMBER_DIGITS = 9
+_PHONE_LENGTH = 10
 # Letters glued before the digits ("F-2026-118804", "WEBSHOP123456789") go with them.
 _PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{1,16}-?\Z")
 _PREFIX_REACH = 17
 
 
-def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
-    """Nine digits or more, in groups with up to two separators between them ("1234 5678
-    9", "2026.00.481.553", "F-2026-118804" with its letter prefix). A group that is part
-    of a date or an amount ends the number."""
+def _gap(between: str) -> bool:
+    """Separators between two digit groups, as the guard reads them: up to two on one line,
+    or one line break with up to two separators around it."""
+    if between.count("\n") == 1:
+        return len(between) <= 3 and all(c in _GROUP_GAPS or c == "\n" for c in between)
+    return len(between) <= 2 and all(char in _GROUP_GAPS for char in between)
+
+
+def digit_runs(text: str, protected: Protected) -> Iterator[tuple[int, int, str]]:
+    """Every run of nine digits or more in groups with separators between them, as (start,
+    end, digits). A run crosses a line break only as a phone number (ten digits starting
+    with 0); otherwise each line's part is judged alone. A group that is part of a date or
+    an amount ends the run. The guard reads runs the same way."""
     groups: list[tuple[int, int]] = []
 
-    def flush() -> Iterator[Span]:
-        if sum(end - start for start, end in groups) >= _LONG_NUMBER_DIGITS:
-            start, end = groups[0][0], groups[-1][1]
-            prefix = _PREFIX.search(text, max(0, start - _PREFIX_REACH), start)
-            if prefix is not None:
-                start = prefix.start()
-            yield Span(start, end, TagKind.NUMBER, "number:" + squeeze(text[start:end]),
-                       Rank.KEYWORD)  # fmt: skip
+    def judge(part: list[tuple[int, int]]) -> Iterator[tuple[int, int, str]]:
+        digits = "".join(text[start:end] for start, end in part)
+        if len(digits) >= _LONG_NUMBER_DIGITS:
+            yield part[0][0], part[-1][1], digits
+
+    def flush() -> Iterator[tuple[int, int, str]]:
+        digits = "".join(text[start:end] for start, end in groups)
+        lines = [0] + [
+            index
+            for index in range(1, len(groups))
+            if "\n" in text[groups[index - 1][1] : groups[index][0]]
+        ]
+        if len(lines) == 1 or (len(digits) == _PHONE_LENGTH and digits.startswith("0")):
+            yield from judge(groups)
+        else:
+            for first, last in zip(lines, [*lines[1:], len(groups)], strict=True):
+                yield from judge(groups[first:last])
         groups.clear()
 
     for match in _DIGIT_GROUP.finditer(text):
@@ -437,12 +456,37 @@ def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
         if protected.touches(start, end):
             yield from flush()
             continue
-        if groups:
-            between = text[groups[-1][1] : start]
-            if not (len(between) <= 2 and all(c in _GROUP_GAPS for c in between)):
-                yield from flush()
+        if groups and not _gap(text[groups[-1][1] : start]):
+            yield from flush()
         groups.append((start, end))
     yield from flush()
+
+
+def looks_like_phone(digits: str) -> bool:
+    """A run of digits the guard reads as a phone number."""
+    return (digits.startswith("0") and len(digits) in (10, 11)) or (
+        digits.startswith("31") and len(digits) == 11
+    )
+
+
+def phone_run_spans(text: str, protected: Protected) -> Iterator[Span]:
+    """Digit runs that read as a phone number however they are grouped ("(030) 2026-2027",
+    "010.12.03.2026", "06\n1234 5678"): what the guard counts as contact."""
+    for start, end, digits in digit_runs(text, protected):
+        if looks_like_phone(digits):
+            yield Span(start, end, TagKind.PHONE, f"phone:{digits}", Rank.KEYWORD)
+
+
+def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
+    """Nine digits or more, in groups with up to two separators between them ("1234 5678
+    9", "2026.00.481.553", "F-2026-118804" with its letter prefix; a phone number also
+    across one line break). A group that is part of a date or an amount ends the number."""
+    for start, end, _digits in digit_runs(text, protected):
+        prefix = _PREFIX.search(text, max(0, start - _PREFIX_REACH), start)
+        if prefix is not None:
+            start = prefix.start()
+        yield Span(start, end, TagKind.NUMBER, "number:" + squeeze(text[start:end]),
+                   Rank.KEYWORD)  # fmt: skip
 
 
 # --- Numbers named by a keyword ---------------------------------------------------------

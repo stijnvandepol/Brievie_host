@@ -71,7 +71,6 @@ class Shape(IntEnum):
     GIVEN = 3  # derived: needs a capital, loses to a date or an amount
     WORD = 4  # one word of a surname: a capital or name context ("dhr. bakker")
     SHORT = 5  # a name word of two letters: whole, a capital and name context ("Beste Jo,")
-    HALF = 6  # one word of a double name: name context, or a capital not opening a sentence
 
 
 @dataclass(frozen=True, slots=True)
@@ -126,7 +125,7 @@ def name_forms(persons: Sequence[KnownPerson]) -> list[NameForm]:
             shape = Shape.SINGLE
         # A surname word is looked for apart: it must not take the place of the surname
         # form that masks the initials with it.
-        slot = (needle, shape in (Shape.WORD, Shape.HALF))
+        slot = (needle, shape is Shape.WORD)
         known = table.get(slot)
         if known is None:
             table[slot] = (phrase, shape, {person_id})
@@ -144,7 +143,7 @@ def name_forms(persons: Sequence[KnownPerson]) -> list[NameForm]:
                 # Each half of a double surname is a surname of its own ("mevrouw Jansen",
                 # "A.M. van den Berg" for "Anne-Marie van den Berg-Jansen").
                 for half in surname_halves(surname):
-                    add(half, Shape.SURNAME if " " in half else Shape.HALF, person.person_id)
+                    add(half, Shape.SURNAME, person.person_id)
         for phrase in (person.display_name, *person.variants):
             given = given_name_of(phrase)
             if given is not None:
@@ -163,11 +162,9 @@ def _word_forms(phrase: str) -> Iterator[tuple[str, Shape]]:
     a hyphen) that is no particle, and every word of two letters."""
     words = [word.strip(".,'") for word in phrase.split()]
     for word in words[1:] if len(words) > 1 else []:
-        if word.casefold() not in _PARTICLES:
-            yield word, Shape.WORD
-        for part in word.split("-") if "-" in word else []:
+        for part in dict.fromkeys([word, *word.split("-")]):
             if part.casefold() not in _PARTICLES:
-                yield part, Shape.HALF
+                yield part, Shape.WORD
     for word in words:
         for part in word.split("-"):
             if is_short_word(part):
@@ -313,14 +310,6 @@ def name_after(text: str, end: int, givens: frozenset[str]) -> int | None:
 _NEXT_WORD = re.compile(r"[^\W\d_]{2,40}(?![^\W_])")
 
 
-def _sentence_start(text: str, start: int) -> bool:
-    """Whether `start` opens a line or a sentence (a capital there proves no name)."""
-    position = start
-    while position > 0 and text[position - 1] in " \t\u00a0\"'(":
-        position -= 1
-    return position == 0 or text[position - 1] in ".!?\n\f:"
-
-
 def _accepted_span(
     text: str,
     form: NameForm,
@@ -342,16 +331,7 @@ def _accepted_span(
             return None
         stop = end if after is None else after
         return Span(initials_start(text, start), stop, TagKind.PERSON, "", Rank.KEYWORD)
-    if form.shape is Shape.HALF:
-        # One word of a double name ("Jansen" of "Berg-Jansen", "Berg"): a capital that
-        # opens a sentence proves nothing ("Berg uw fiets op."); name context does.
-        capital = _capitalised(text, start, end, last_word=False)
-        named = name_context(text, start, givens) or in_salutation(text, start)
-        if not (named or (capital and not _sentence_start(text, start))):
-            return None
-        after = surname_first_end(text, end, given)
-        stop = end if after is None else after
-        return Span(initials_start(text, start), stop, TagKind.PERSON, "", Rank.KEYWORD)
+
     if form.shape is Shape.GIVEN and is_month_beside_digits(text, start, end):
         # "1 Jan 2027", "Mei 2026": a date. Only the bare given name gives way; a full
         # name or a form the workspace typed never does.
@@ -455,8 +435,13 @@ def person_spans(
                 yield replace(accepted, key=key, primary=primary)
 
 
-def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Span]:
-    """Every place a known sender is named (`strict` only)."""
+UNCOUNTED_SENDER = "uncounted-sender:"
+
+
+def sender_spans(
+    prepared: Prepared, sender_names: Sequence[str], *, prefix: str = "sender:"
+) -> Iterator[Span]:
+    """Every place a known sender is named (`strict` only). Key `<prefix><name>`."""
     letters = _letters_only(prepared)
     for name in sender_names:
         needle = normalise(name)
@@ -466,7 +451,7 @@ def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Sp
         # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": what the guard reads.
         found.update(_split_spans(prepared.original, letters, name))
         for start, end in sorted(found):
-            yield Span(start, end, TagKind.SENDER, f"sender:{needle}", Rank.DICTIONARY)
+            yield Span(start, end, TagKind.SENDER, f"{prefix}{needle}", Rank.DICTIONARY)
 
 
 def address_spans(prepared: Prepared, addresses: Sequence[str]) -> Iterator[Span]:
