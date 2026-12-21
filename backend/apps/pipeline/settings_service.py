@@ -305,6 +305,7 @@ def configure(
             "model": target.model,
             "api_key_sealed": sealed,
             "consented_base_url": consented,
+            "external_notice_version": _notice_version(target.mode, event, current),
         }
         if reset:
             defaults |= {"auto_organise": False, "auto_confirm": False}
@@ -334,6 +335,17 @@ def configure(
                 values={"setting": "ai", "value": target.mode},
             )
     return settings
+
+
+def _notice_version(mode: str, event: str | None, current: AISettings | None) -> int:
+    """The external notice version of the consent in force after `configure`: the current
+    one when consent is granted now, the stored one when an earlier consent stays (the same
+    address), 0 without an external service."""
+    if mode != AISettings.Mode.EXTERNAL:
+        return 0
+    if event == AIConsentEvent.Event.GRANTED or current is None:
+        return EXTERNAL_NOTICE_VERSION
+    return current.external_notice_version
 
 
 _ORGANISE = "ai_auto_organise"
@@ -561,7 +573,8 @@ def preview(
 
 
 # The version of `external_notice`; raise it when the notice says that more leaves the
-# server. The send log records it with every request to an external service.
+# server. A consent stores the version it was given under (`external_notice_version`),
+# and the send log records that stored one.
 EXTERNAL_NOTICE_VERSION = 1
 
 
@@ -628,12 +641,33 @@ def ai_mode(workspace_id: UUID) -> str:
     return str(mode.first() or AISettings.Mode.OFF)
 
 
-def reads_outside(workspace_id: UUID, provider: LLMProvider) -> bool:
-    """Whether `provider` (the workspace's, from `provider_for`) reads letters outside the
-    own network. Inside only when both the provider and the stored mode say `local`: the
-    two are read apart, and a mode changed in between, or any state nobody expects, must
-    never let a private letter out. Needs the workspace's RLS context."""
-    return provider.name != LOCAL_PROVIDER_NAME or ai_mode(workspace_id) != AISettings.Mode.LOCAL
+@dataclass(frozen=True)
+class SendState:
+    """What the stored settings say about sending a letter to `provider` right now."""
+
+    # The service is not on the own network.
+    outside: bool
+    # The external notice the consent in force was given under; 0 for a local service.
+    notice_version: int
+
+
+def send_state(workspace_id: UUID, provider: LLMProvider) -> SendState | None:
+    """Whether a letter may go to `provider` (the workspace's, from `provider_for`) now:
+    None when the stored settings say AI is off or an external address has no consent in
+    force (changed since the provider was made). Inside the own network only when both
+    the provider and the stored mode say `local`: the two are read apart, and a mode
+    changed in between, or any state nobody expects (no settings row), must never let a
+    private letter out. Needs the workspace's RLS context."""
+    settings = AISettings.objects.filter(workspace_id=workspace_id).first()
+    if settings is None:
+        return SendState(outside=True, notice_version=0)
+    if settings.mode == AISettings.Mode.OFF:
+        return None
+    if settings.mode == AISettings.Mode.EXTERNAL:
+        if settings.consented_base_url != settings.base_url:
+            return None
+        return SendState(outside=True, notice_version=settings.external_notice_version)
+    return SendState(outside=provider.name != LOCAL_PROVIDER_NAME, notice_version=0)
 
 
 def provider_for(workspace_id: UUID) -> LLMProvider | None:

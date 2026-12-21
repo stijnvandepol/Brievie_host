@@ -37,14 +37,19 @@ def add_row(
     workspace: Workspace,
     *,
     outcome: AIRequestLog.Outcome = AIRequestLog.Outcome.SENT,
-    outside: bool = True,
+    notice_version: int = 1,
     text: str = "",
     age_days: int = 0,
 ) -> uuid.UUID:
     """A row through the one writer, aged as the owner (who may update) when asked."""
     document_id = uuid.uuid4()
     send_log.record(
-        workspace.id, document_id, provider=Provider(), outside=outside, outcome=outcome, text=text
+        workspace.id,
+        document_id,
+        provider=Provider(),
+        notice_version=notice_version,
+        outcome=outcome,
+        text=text,
     )
     if age_days:
         with workspace_context(workspace.id, actor=SYSTEM):
@@ -88,8 +93,10 @@ def test_a_kept_letter_has_no_counts(ws_a: Workspace) -> None:
     assert row_of(ws_a, document_id).masked_counts == {}
 
 
-def test_a_service_on_the_own_network_has_no_notice_version(ws_a: Workspace) -> None:
-    document_id = add_row(ws_a, outside=False)
+def test_a_row_holds_the_notice_version_it_is_given(ws_a: Workspace) -> None:
+    """The version the admin agreed to (`AISettings.external_notice_version`), not the
+    code's current one: the pipeline passes it in."""
+    document_id = add_row(ws_a, notice_version=0)
 
     assert row_of(ws_a, document_id).notice_version == 0
 

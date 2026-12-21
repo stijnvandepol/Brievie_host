@@ -213,6 +213,23 @@ describe("history of an own document (archive)", () => {
   });
 });
 
+describe("history of a letter's Niet naar AI", () => {
+  it("says whether it was switched on or off", async () => {
+    server.use(
+      withEvents([
+        event(1, { kind: "details_changed", note: "never_to_ai_on", related_document_id: null }),
+        event(2, { kind: "details_changed", note: "never_to_ai_off", related_document_id: null }),
+      ]),
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+    );
+    renderApp(path);
+    expect(await screen.findByText("Bram zette Niet naar AI aan")).toBeVisible();
+    expect(screen.getByText("Bram zette Niet naar AI uit")).toBeVisible();
+    expect(screen.queryByText("Bram paste de gegevens aan")).not.toBeInTheDocument();
+  });
+});
+
 describe("namens", () => {
   it("a change through someone's access names the person", async () => {
     server.use(

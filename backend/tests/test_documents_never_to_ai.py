@@ -1,6 +1,7 @@
 """A letter's "niet naar AI" (AI privacy, PR A): set at upload (app scan and browser file),
-changed later through `updateDocumentDetails` by a member who may change the letter. On,
-it stops later readings and keeps what an earlier one proposed."""
+changed later through `updateDocumentDetails`: on by any member who may change the letter,
+off only by whoever switched it on or an admin, from a web session. On, it stops later
+readings and keeps what an earlier one proposed."""
 
 import json
 import uuid
@@ -105,8 +106,71 @@ def test_a_member_switches_it_on_and_off_with_one_history_line_each() -> None:
     assert on.status_code == 200, on.json()
     assert on.json()["never_to_ai"] is True
     assert again.status_code == 200
+    assert off.status_code == 200, off.json()
     assert off.json()["never_to_ai"] is False
-    assert history(post) == [("details_changed", "never_to_ai")] * 2
+    assert history(post) == [
+        ("details_changed", "never_to_ai_on"),
+        ("details_changed", "never_to_ai_off"),
+    ]
+    assert stored(post.id, h.workspace).never_to_ai_by is None
+
+
+def test_whoever_switched_it_on_is_remembered() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+
+    patch(signed_in(h.piet), post, {"never_to_ai": True})
+
+    assert stored(post.id, h.workspace).never_to_ai_by == h.piet.id
+
+
+def test_another_member_cannot_switch_it_off() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+    patch(signed_in(h.piet), post, {"never_to_ai": True})
+    other = UserFactory.create(name="Kees")
+    Membership.objects.create(user=other, workspace=h.workspace, role=Membership.Role.MEMBER)
+
+    response = patch(signed_in(other), post, {"never_to_ai": False})
+
+    assert response.status_code == 403, response.json()
+    assert response.json()["code"] == "forbidden"
+    assert stored(post.id, h.workspace).never_to_ai is True
+    assert history(post) == [("details_changed", "never_to_ai_on")]
+
+
+def test_an_admin_may_switch_it_off() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+    patch(signed_in(h.piet), post, {"never_to_ai": True})
+
+    response = patch(signed_in(h.anne), post, {"never_to_ai": False})
+
+    assert response.status_code == 200, response.json()
+    assert stored(post.id, h.workspace).never_to_ai is False
+
+
+def test_an_upload_with_the_flag_remembers_the_uploader(ws_a: Workspace) -> None:
+    pages = [jpeg()]
+    admin = admin_of(ws_a)
+
+    response = upload(
+        signed_in(admin), ws_a.id, pages, metadata={**metadata_for(pages), "never_to_ai": True}
+    )
+
+    assert stored(response.json()["id"], ws_a).never_to_ai_by == admin.id
+
+
+def test_sending_off_on_a_letter_that_is_off_needs_nobody() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+    other = UserFactory.create(name="Kees")
+    Membership.objects.create(user=other, workspace=h.workspace, role=Membership.Role.MEMBER)
+
+    response = patch(signed_in(other), post, {"never_to_ai": False})
+
+    assert response.status_code == 200, response.json()
+    assert history(post) == []
 
 
 def test_switching_it_on_keeps_what_was_proposed() -> None:
@@ -157,7 +221,7 @@ def test_a_read_only_member_cannot_change_it() -> None:
     assert stored(post.id, h.workspace).never_to_ai is False
 
 
-def test_the_app_may_change_it() -> None:
+def test_the_app_may_switch_it_on() -> None:
     h = household()
     post = letter(h.workspace, on=[h.persons["Anne"]])
 
@@ -169,4 +233,21 @@ def test_the_app_may_change_it() -> None:
     )
 
     assert response.status_code == 200, response.json()
+    assert stored(post.id, h.workspace).never_to_ai is True
+
+
+def test_the_app_cannot_switch_it_off() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Anne"]])
+    patch(signed_in(h.anne), post, {"never_to_ai": True})
+
+    response = Client().patch(
+        f"/api/v1/workspaces/{h.workspace.id}/documents/{post.id}/details",
+        {"never_to_ai": False},
+        content_type=JSON,
+        headers=bearer_for(h.anne),
+    )
+
+    assert response.status_code == 401, response.json()
+    assert response.json()["code"] == "web_session_required"
     assert stored(post.id, h.workspace).never_to_ai is True

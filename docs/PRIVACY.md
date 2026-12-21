@@ -83,10 +83,18 @@ Some letters are never sent, whatever the setting; they are read as with `off`:
   not the first. In a new home workspace the label Zorg is marked; existing labels are not
   changed.
 
+"Niet naar AI" and "nooit naar AI" go on by anyone who may change the letter or edit the
+label. Off lets text go out again: a letter's only by whoever switched it on or an admin, a
+label's only by an admin, both only in the web interface. The letter's history says which
+way it went; a label's change is in the workspace's log.
+
 Each letter read with AI on leaves one row in the send log (`listAiRequestLog`, admins,
 web session only): when, the letter's id, the service's host (`local` for your own
-network), the model, whether it was sent, failed or kept back and why, and how many BSNs
-were masked. Never text, names or the key. Rows are removed after 180 days.
+network), the model, whether it was sent, failed or kept back and why, how many BSNs were
+masked, and the version of the notice the consent was given under. Never text, names or the
+key. A private letter kept back is always logged as private, never with its flag or label:
+an admin who may not see it learns no more than the audit log already shows. Rows are
+removed after 180 days.
 
 
 Reading an uploaded file happens on the server itself: its pages are drawn with PDFium

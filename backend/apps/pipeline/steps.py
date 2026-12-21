@@ -31,7 +31,12 @@ from apps.pipeline.exclusions import exclusion
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.providers import LLMProvider
 from apps.pipeline.schema import ExtractionPayload
-from apps.pipeline.settings_service import autopilot_in_force, provider_for, reads_outside
+from apps.pipeline.settings_service import (
+    SendState,
+    autopilot_in_force,
+    provider_for,
+    send_state,
+)
 from apps.pipeline.validation import (
     ValidatedChoice,
     ValidatedNewName,
@@ -84,13 +89,13 @@ def run_pipeline(
             return
         text = load_text(document)
         provider = provider_factory(workspace_id)
-        outside = provider is not None and reads_outside(workspace_id, provider)
+        sending = send_state(workspace_id, provider) if provider is not None else None
         persons = active_persons()
         # The request, or why the letter is kept from the AI service (decided under the
         # row lock); nothing when AI is off.
         request: ExtractionRequest | AIRequestLog.Outcome | None = None
-        if provider is not None:
-            request = exclusion(document, outside=outside)
+        if provider is not None and sending is not None:
+            request = exclusion(document, outside=sending.outside)
             if request is None:
                 request = ExtractionRequest(
                     text,
@@ -102,8 +107,8 @@ def run_pipeline(
         scanner_id = document.scanned_by_id
 
     payload: ExtractionPayload | None = None
-    if provider is not None and request is not None:
-        payload = _read_with_ai(workspace_id, document_id, provider, request, outside=outside)
+    if provider is not None and sending is not None and request is not None:
+        payload = _read_with_ai(workspace_id, document_id, provider, request, sending)
     # Who read the letter: the AI service, or nobody (plain reading), as with AI off.
     reader = provider if payload is not None else None
 
@@ -331,27 +336,50 @@ def _read_with_ai(
     document_id: UUID,
     provider: LLMProvider,
     request: ExtractionRequest | AIRequestLog.Outcome,
-    *,
-    outside: bool,
+    sending: SendState,
 ) -> ExtractionPayload | None:
     """The AI service's answer about the letter, or None when it is kept from the service:
-    `request` is the reason found when the reading started, or one is found in a check just
-    before the request (who sees a letter, and its labels, can change meanwhile). A letter
-    no longer processing by then is not sent either; the caller drops its result. A kept
-    letter gets its send log row here, a sent one in `_ask`."""
+    `request` is the reason found when the reading started; otherwise `_ask` checks again
+    before every attempt. A kept letter gets its send log row here or in `_ask`."""
     if isinstance(request, ExtractionRequest):
-        with workspace_context(workspace_id, actor=SYSTEM):
-            current = _lock_processing(document_id)
-            if current is None:
-                return None
-            kept = exclusion(current, outside=outside)
-        if kept is None:
-            return _ask(workspace_id, document_id, provider, request, outside=outside)
-    else:
-        kept = request
-    send_log.record(workspace_id, document_id, provider=provider, outside=outside, outcome=kept)
-    logger.info("Document %s kept from the AI: %s", document_id, kept)
+        return _ask(workspace_id, document_id, provider, request)
+    _record_kept(workspace_id, document_id, provider, sending, request)
     return None
+
+
+def _may_send(
+    workspace_id: UUID, document_id: UUID, provider: LLMProvider
+) -> tuple[SendState, AIRequestLog.Outcome | None] | None:
+    """Checked just before each request, in a short transaction with the letter locked:
+    who sees a letter, its flag and labels, and the AI settings (off, another mode, consent
+    gone) can all change while an earlier step or attempt runs. None: send nothing and log
+    nothing (the letter is no longer processing, or AI is off now); else the settings in
+    force and why the letter is kept, or None when it may go."""
+    with workspace_context(workspace_id, actor=SYSTEM):
+        current = _lock_processing(document_id)
+        if current is None:
+            return None
+        sending = send_state(workspace_id, provider)
+        if sending is None:
+            return None
+        return sending, exclusion(current, outside=sending.outside)
+
+
+def _record_kept(
+    workspace_id: UUID,
+    document_id: UUID,
+    provider: LLMProvider,
+    sending: SendState,
+    kept: AIRequestLog.Outcome,
+) -> None:
+    send_log.record(
+        workspace_id,
+        document_id,
+        provider=provider,
+        notice_version=sending.notice_version,
+        outcome=kept,
+    )
+    logger.info("Document %s kept from the AI: %s", document_id, kept)
 
 
 def _ask(
@@ -359,45 +387,58 @@ def _ask(
     document_id: UUID,
     provider: LLMProvider,
     request: ExtractionRequest,
+) -> ExtractionPayload | None:
+    """Ask the AI service about the letter and parse its answer, one more try when the
+    answer is unusable; before each try `_may_send` checks again, with no transaction open
+    during the request. One send log row: `sent`; the reason when the letter is kept
+    (also before the second try); `failed` when no usable answer came (the text may have
+    left), and the error is raised again for the job. None when nothing is sent."""
+    sending: SendState | None = None
+    for _attempt in range(2):
+        allowed = _may_send(workspace_id, document_id, provider)
+        if allowed is None:
+            if sending is not None:
+                # The first try left; nothing usable came back and no second one may go.
+                _record(workspace_id, document_id, provider, sending, request, failed=True)
+            return None
+        sending, kept = allowed
+        if kept is not None:
+            _record_kept(workspace_id, document_id, provider, sending, kept)
+            return None
+        try:
+            raw = provider.extract(request)
+        except Exception:
+            _record(workspace_id, document_id, provider, sending, request, failed=True)
+            raise
+        try:
+            payload = ExtractionPayload.model_validate_json(_strip_code_fence(raw))
+        except ValidationError:
+            # Its text repeats the input, so it is neither logged nor passed on.
+            continue
+        _record(workspace_id, document_id, provider, sending, request, failed=False)
+        return payload
+    if sending is not None:
+        _record(workspace_id, document_id, provider, sending, request, failed=True)
+    raise PermanentError("ai_invalid_output") from None
+
+
+def _record(
+    workspace_id: UUID,
+    document_id: UUID,
+    provider: LLMProvider,
+    sending: SendState,
+    request: ExtractionRequest,
     *,
-    outside: bool,
-) -> ExtractionPayload:
-    """Ask the AI service about the letter, with no transaction open, then write its send
-    log row: `sent`, or `failed` when no usable answer came (the text may have left) and
-    the error is raised again for the job."""
-    try:
-        payload = extract(provider, request)
-    except Exception:
-        send_log.record(
-            workspace_id,
-            document_id,
-            provider=provider,
-            outside=outside,
-            outcome=send_log.Outcome.FAILED,
-            text=request.text,
-        )
-        raise
+    failed: bool,
+) -> None:
     send_log.record(
         workspace_id,
         document_id,
         provider=provider,
-        outside=outside,
-        outcome=send_log.Outcome.SENT,
+        notice_version=sending.notice_version,
+        outcome=send_log.Outcome.FAILED if failed else send_log.Outcome.SENT,
         text=request.text,
     )
-    return payload
-
-
-def extract(provider: LLMProvider, request: ExtractionRequest) -> ExtractionPayload:
-    """Ask the provider and parse its answer; one more try when the answer is unusable."""
-    for _attempt in range(2):
-        raw = provider.extract(request)
-        try:
-            return ExtractionPayload.model_validate_json(_strip_code_fence(raw))
-        except ValidationError:
-            # Its text repeats the input, so it is neither logged nor passed on.
-            continue
-    raise PermanentError("ai_invalid_output") from None
 
 
 def known_senders(workspace_id: UUID, user_id: UUID, *, today: date) -> list[str]:

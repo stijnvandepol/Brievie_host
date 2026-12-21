@@ -9,11 +9,11 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import connection, transaction
+from django.db.models import Q
 
 from apps.common.privacy import MASK as BSN_MASK
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.providers import LLMProvider
-from apps.pipeline.settings_service import EXTERNAL_NOTICE_VERSION
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 
@@ -37,14 +37,14 @@ def record(
     document_id: UUID,
     *,
     provider: LLMProvider,
-    outside: bool,
+    notice_version: int,
     outcome: Outcome,
     text: str = "",
 ) -> None:
     """Add one row, in its own short transaction: call it with no transaction open, and
-    never while a request to the service runs. `outside`: the service is not on the own
-    network (its notice version is recorded). `text`: what was sent, only to count what
-    was masked in it; it is not stored."""
+    never while a request to the service runs. `notice_version`: the external notice the
+    admin agreed to (`AISettings.external_notice_version`; 0 for a local service). `text`:
+    what was sent, only to count what was masked in it; it is not stored."""
     with workspace_context(workspace_id, actor=SYSTEM):
         AIRequestLog.objects.create(
             workspace_id=workspace_id,
@@ -53,7 +53,7 @@ def record(
             model=provider.model,
             outcome=outcome,
             masked_counts=_masked_counts(text) if outcome in _TEXT_LEFT else {},
-            notice_version=EXTERNAL_NOTICE_VERSION if outside else 0,
+            notice_version=notice_version,
         )
 
 
@@ -62,11 +62,17 @@ def _masked_counts(text: str) -> dict[str, int]:
     return {"bsn": text.count(BSN_MASK)}
 
 
-def entries(workspace_id: UUID, *, before: datetime | None, limit: int) -> list[AIRequestLog]:
-    """The workspace's newest rows, at most `limit`, strictly older than `before` when
-    given (the last row's `created_at` asks for the next page). Needs its RLS context."""
+def entries(
+    workspace_id: UUID, *, before: datetime | None, before_id: UUID | None = None, limit: int
+) -> list[AIRequestLog]:
+    """The workspace's newest rows, at most `limit`, after the row (`before`, `before_id`)
+    in the order newest first (the last row's `created_at` and `id` ask for the next page;
+    rows of the same moment are ordered by id, so none is skipped). `before` alone: rows
+    strictly older. Needs its RLS context."""
     rows = AIRequestLog.objects.filter(workspace_id=workspace_id)
-    if before is not None:
+    if before is not None and before_id is not None:
+        rows = rows.filter(Q(created_at__lt=before) | Q(created_at=before, id__lt=before_id))
+    elif before is not None:
         rows = rows.filter(created_at__lt=before)
     return list(rows.order_by("-created_at", "-id")[:limit])
 

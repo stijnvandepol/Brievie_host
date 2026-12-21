@@ -36,7 +36,7 @@ def add_rows(workspace: Workspace, count: int) -> list[uuid.UUID]:
             workspace.id,
             document_id,
             provider=Provider(),
-            outside=True,
+            notice_version=1,
             outcome=AIRequestLog.Outcome.SENT,
             text="[BSN]",
         )
@@ -89,6 +89,24 @@ def test_before_and_limit_give_the_next_page(ws_a: Workspace) -> None:
 
     rest = client.get(url(ws_a), {"limit": 2, "before": page[-1]["created_at"]}).json()
     assert [row["document_id"] for row in rest] == [str(first)]
+
+
+def test_rows_of_the_same_moment_are_paged_by_id_without_one_lost(ws_a: Workspace) -> None:
+    ids = add_rows(ws_a, 3)
+    moment = timezone.now() - timedelta(hours=1)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AIRequestLog.objects.filter(document_id__in=ids).update(created_at=moment)
+    client = admin_client(ws_a)
+
+    first = client.get(url(ws_a), {"limit": 2}).json()
+    last = first[-1]
+    rest = client.get(
+        url(ws_a), {"limit": 2, "before": last["created_at"], "before_id": last["id"]}
+    ).json()
+
+    seen = [row["document_id"] for row in first + rest]
+    assert sorted(seen) == sorted(str(document_id) for document_id in ids)
+    assert len(rest) == 1
 
 
 def test_a_limit_out_of_range_is_422(ws_a: Workspace) -> None:

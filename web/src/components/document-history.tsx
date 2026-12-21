@@ -172,7 +172,7 @@ function day(event: DocumentEvent): string {
   return event.on_date ? formatLetterDate(event.on_date) : "";
 }
 
-/** One changed detail of an own document, by the field's name. */
+/** One changed detail of an own document (or a letter's "Niet naar AI"), by the field's name. */
 function detailSentence(who: string, field: string, date: string): string {
   switch (field) {
     case "title":
@@ -185,6 +185,10 @@ function detailSentence(who: string, field: string, date: string): string {
       return date ? t`${who} zette Geldig tot op ${date}` : t`${who} haalde Geldig tot weg`;
     case "remind_days":
       return t`${who} paste de herinnering aan`;
+    case "never_to_ai_on":
+      return t`${who} zette Niet naar AI aan`;
+    case "never_to_ai_off":
+      return t`${who} zette Niet naar AI uit`;
     default:
       return t`${who} paste de gegevens aan`;
   }

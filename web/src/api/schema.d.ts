@@ -955,7 +955,7 @@ export interface paths {
         };
         /**
          * List Ai Request Log
-         * @description The AI send log: one row per letter read with AI on, sent to the service or kept from it and why, with counts of what was masked; never text or names. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`); `before` gives rows strictly older than this moment: pass the last row's `created_at` for the next page. Rows older than 180 days are removed.
+         * @description The AI send log: one row per letter read with AI on, sent to the service or kept from it and why, with counts of what was masked; never text or names. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.
          */
         get: operations["listAiRequestLog"];
         put?: never;
@@ -1279,7 +1279,7 @@ export interface paths {
         head?: never;
         /**
          * Update Document Details
-         * @description Change an own document's title, type, date (`document_date`), end date (`expires_on`, cleared with `clear_expires_on`) with its reminder lead (`remind_days`: 7, 30, 60 or 90; 0 leaves it) and "Bewaren tot" (`retain_until`, cleared with `clear_retain_until`) and "niet naar AI" (`never_to_ai`: no AI service reads it again, a retry included; what an earlier reading proposed stays); a letter takes only `retain_until` and `never_to_ai`. Only what is sent changes; an empty text or a missing date leaves the field. Members (a read-only member gets 403; emergency access is read-only: 403 `emergency_read_only`). 404 `document_not_found` for a document the caller does not see or that is in the trash; 422 `validation_error` for a type of the other kind, a field a letter has not, or a date out of range. One history line per changed field (`details_changed`, `retention_changed`).
+         * @description Change an own document's title, type, date (`document_date`), end date (`expires_on`, cleared with `clear_expires_on`) with its reminder lead (`remind_days`: 7, 30, 60 or 90; 0 leaves it) and "Bewaren tot" (`retain_until`, cleared with `clear_retain_until`) and "niet naar AI" (`never_to_ai`: no AI service reads it again, a retry included; what an earlier reading proposed stays); a letter takes only `retain_until` and `never_to_ai`. Any member who may change the letter switches `never_to_ai` on; off only whoever switched it on or an admin, from a web session (403 `forbidden`; 401 `web_session_required` for a device token). Only what is sent changes; an empty text or a missing date leaves the field. Members (a read-only member gets 403; emergency access is read-only: 403 `emergency_read_only`). 404 `document_not_found` for a document the caller does not see or that is in the trash; 422 `validation_error` for a type of the other kind, a field a letter has not, or a date out of range. One history line per changed field (`details_changed`, `retention_changed`; `never_to_ai_on` or `never_to_ai_off` as its note).
          */
         patch: operations["updateDocumentDetails"];
         trace?: never;
@@ -1994,7 +1994,7 @@ export interface paths {
         get?: never;
         /**
          * Update Label
-         * @description `retention_years` and `clear_retention_years` only from a web session (401 `web_session_required` for a device token).
+         * @description `retention_years` and `clear_retention_years` only from a web session (401 `web_session_required` for a device token). `never_to_ai` goes on by whoever may edit the label; off only by an admin (403 `forbidden`) from a web session (401 `web_session_required`). Each change of `never_to_ai` is in the audit log (`label_ai_exclusion_changed`).
          */
         put: operations["updateLabel"];
         post?: never;
@@ -10854,6 +10854,7 @@ export interface operations {
         parameters: {
             query?: {
                 before?: string | null;
+                before_id?: string | null;
                 limit?: number;
             };
             header?: never;

@@ -287,15 +287,18 @@ def _invalid(error: AiSettingsError) -> ApiError:
         "from it and why, with counts of what was masked; never text or names. Web session "
         "only: a bearer token answers 401 not_authenticated. Administrators only (403 "
         f"forbidden). Newest first, at most `limit` rows (1 to {send_log.MAX_LIMIT}, default "
-        f"{send_log.DEFAULT_LIMIT}; else 422 `validation_error`); `before` gives rows strictly "
-        "older than this moment: pass the last row's `created_at` for the next page. Rows "
-        f"older than {send_log.RETENTION_DAYS} days are removed."
+        f"{send_log.DEFAULT_LIMIT}; else 422 `validation_error`). Next page: pass the last "
+        "row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment "
+        "are ordered by id, so none is skipped); `before` alone gives rows strictly older. "
+        "URL-encode `before` (a `+` in its offset). Rows older than "
+        f"{send_log.RETENTION_DAYS} days are removed."
     ),
 )
 def list_ai_request_log(
     request: HttpRequest,
     workspace_id: UUID,
     before: datetime | None = None,
+    before_id: UUID | None = None,
     limit: int = send_log.DEFAULT_LIMIT,
 ) -> list[AIRequestLog]:
     workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
@@ -307,4 +310,4 @@ def list_ai_request_log(
         )
     if before is not None and timezone.is_naive(before):
         before = before.replace(tzinfo=UTC)
-    return send_log.entries(workspace_id, before=before, limit=limit)
+    return send_log.entries(workspace_id, before=before, before_id=before_id, limit=limit)

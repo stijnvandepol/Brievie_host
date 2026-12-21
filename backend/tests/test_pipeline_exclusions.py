@@ -15,8 +15,8 @@ from apps.documents.models import (
 )
 from apps.labels.models import Label
 from apps.pipeline import exclusions, plain_reading, settings_service
-from apps.pipeline.errors import RetryableError
-from apps.pipeline.models import AIRequestLog
+from apps.pipeline.errors import PermanentError, RetryableError
+from apps.pipeline.models import AIRequestLog, AISettings
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 from tests.documents_support import admin_of
@@ -305,6 +305,109 @@ def test_a_sent_letter_is_logged_with_host_model_counts_and_notice(ws_a: Workspa
     )
     assert row.masked_counts == {"bsn": 2}
     assert row.notice_version == settings_service.EXTERNAL_NOTICE_VERSION
+
+
+def test_the_log_holds_the_notice_version_the_admin_agreed_to(ws_a: Workspace) -> None:
+    """Not the code's current version: a consent under an older notice says so."""
+    external(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(external_notice_version=7)
+    document = make_document(ws_a)
+
+    run(ws_a, document, FakeProvider(answer()))
+
+    [row] = log(ws_a)
+    assert row.notice_version == 7
+
+
+def test_consent_stores_the_notice_version_and_local_has_none(ws_a: Workspace) -> None:
+    external(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        agreed = AISettings.objects.get().external_notice_version
+    local(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        after_local = AISettings.objects.get().external_notice_version
+
+    assert (agreed, after_local) == (settings_service.EXTERNAL_NOTICE_VERSION, 0)
+
+
+@pytest.mark.parametrize(
+    ("change", "outcome"), [("private", "excluded_private"), ("flag", "excluded_flag")]
+)
+def test_the_second_attempt_is_checked_again(ws_a: Workspace, change: str, outcome: str) -> None:
+    """The first answer is no use; meanwhile the letter was made private or marked: the
+    text is not sent a second time."""
+    external(ws_a)
+    document = make_document(ws_a)
+    provider = FakeProvider("geen JSON", answer())
+
+    def changed_during_the_first_call() -> None:
+        provider.during_call = lambda: None
+        if change == "private":
+            private(document)
+        else:
+            with workspace_context(ws_a.id, actor=SYSTEM):
+                Document.objects.filter(id=document.id).update(never_to_ai=True)
+
+    provider.during_call = changed_during_the_first_call
+
+    run(ws_a, document, provider)
+
+    assert len(provider.requests) == 1
+    assert read_by(ws_a, document) == {plain_reading.PROVIDER}
+    assert outcomes(ws_a) == [outcome]
+
+
+def test_two_answers_of_no_use_are_logged_as_failed(ws_a: Workspace) -> None:
+    external(ws_a)
+    document = make_document(ws_a)
+    provider = FakeProvider("geen JSON")
+
+    with pytest.raises(PermanentError):
+        run(ws_a, document, provider)
+
+    assert len(provider.requests) == 2
+    assert outcomes(ws_a) == ["failed"]
+
+
+def test_ai_switched_off_before_the_request_sends_nothing(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    external(ws_a)
+    document = make_document(ws_a)
+    provider = FakeProvider(answer())
+    real = exclusions.exclusion
+
+    def switched_off_after_the_first_look(
+        current: Document, *, outside: bool
+    ) -> AIRequestLog.Outcome | None:
+        with workspace_context(ws_a.id, actor=SYSTEM):
+            settings_service.configure(
+                workspace_id=ws_a.id, mode="off", base_url="", model="", api_key=None
+            )
+        return real(current, outside=outside)
+
+    monkeypatch.setattr("apps.pipeline.steps.exclusion", switched_off_after_the_first_look)
+
+    run(ws_a, document, provider)
+
+    assert provider.requests == []
+    assert read_by(ws_a, document) == {plain_reading.PROVIDER}
+    assert log(ws_a) == []
+
+
+def test_a_private_letter_never_shows_another_reason(ws_a: Workspace) -> None:
+    """Locally a private letter may be read; kept back for its flag or label, the log still
+    says only `excluded_private`, so an admin who cannot see it learns nothing more."""
+    provider = ai_on(ws_a, "local")
+    document = make_document(ws_a, never_to_ai=True)
+    private(document)
+    labelled(document, never_to_ai=True)
+
+    run(ws_a, document, provider)
+
+    assert provider.requests == []
+    assert outcomes(ws_a) == ["excluded_private"]
 
 
 def test_a_failed_request_is_logged_as_failed_and_raised_again(ws_a: Workspace) -> None:

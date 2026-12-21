@@ -37,6 +37,10 @@ class AISettings(WorkspaceModel):
     # The version of the autopilot notice an administrator last agreed to (0: never).
     # Rows from before version 2 hold 1: a rule's label is applied only from version 2.
     autopilot_notice_version = models.PositiveSmallIntegerField(default=0)
+    # The version of the external service's notice the consent in force was given under
+    # (`settings_service.EXTERNAL_NOTICE_VERSION` at that moment); 0 without one. Written
+    # only by `settings_service.configure`; the send log records it.
+    external_notice_version = models.PositiveSmallIntegerField(default=0)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [

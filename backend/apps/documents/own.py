@@ -268,9 +268,14 @@ def update_details(
     actor: AuditActor,
     document_id: UUID,
     data: DocumentDetailsIn,
+    from_web: bool = True,
 ) -> Document:
     """Change an own document's details, or a letter's "Bewaren tot" and "niet naar AI"
     (archive spec S 10; AI privacy).
+
+    "Niet naar AI" goes on by anyone who may change the letter (it only narrows what is
+    sent); off only by whoever switched it on or an admin (403 `forbidden`), from a web
+    session (`from_web`; 401 `web_session_required`). Its history note says which way.
 
     One history line per changed field (`details_changed`: the field's name, and the new
     date for a date; never the title), `retention_changed` for "Bewaren tot". Nothing that
@@ -332,9 +337,16 @@ def update_details(
         changed = [name for name, value in wanted.items() if getattr(document, name) != value]
         if not changed:
             return document
+        if "never_to_ai" in changed and not document.never_to_ai:
+            document.never_to_ai_by = user.id
+        elif "never_to_ai" in changed:
+            _may_switch_ai_back_on(document, membership, user, from_web=from_web)
+            document.never_to_ai_by = None
         for name in changed:
             setattr(document, name, wanted[name])
         saved = list(changed)
+        if "never_to_ai" in changed:
+            saved.append("never_to_ai_by")
         if "retain_until" in changed:
             # A person set or cleared it: no longer the default's, and a cleared date stays
             # cleared (no default puts it back; spec S 9.1).
@@ -351,13 +363,35 @@ def update_details(
                 record_retention(document, actor=actor)
                 continue
             value = getattr(document, name)
+            field = "document_date" if name == "letter_date" else name
+            if name == "never_to_ai":
+                field = "never_to_ai_on" if value else "never_to_ai_off"
             organise.record_details_changed(
                 document,
                 actor=user,
-                field="document_date" if name == "letter_date" else name,
+                field=field,
                 on_date=value if isinstance(value, date) else None,
             )
     return document
+
+
+def _may_switch_ai_back_on(
+    document: Document, membership: Membership, user: User, *, from_web: bool
+) -> None:
+    """Switching "niet naar AI" off lets the letter go to the AI again: only from a web
+    session, by whoever switched it on or an admin."""
+    if not from_web:
+        raise ApiError(
+            401,
+            "web_session_required",
+            _("Niet naar AI zet je uit in de webinterface."),
+        )
+    if membership.role != Membership.Role.ADMIN and document.never_to_ai_by != user.id:
+        raise ApiError(
+            403,
+            "forbidden",
+            _("Alleen wie Niet naar AI aanzette of een beheerder zet het weer uit."),
+        )
 
 
 def _new(wanted: dict[str, object], name: str, current: date | None) -> date | None:
