@@ -20,6 +20,8 @@ import {
 import { ApiFailure, api } from "../api/client";
 import { aiStatusQuery, aiSuppliersQuery } from "../api/queries";
 import type { components } from "../api/schema";
+import { AiLabelSuggestion } from "../components/ai-label-suggestion";
+import { AiSendLog } from "../components/ai-send-log";
 import { AiStatusLine } from "../components/ai-status-line";
 import { AutopilotPanel } from "../components/autopilot-panel";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
@@ -391,6 +393,8 @@ function AiPage() {
         <p className="muted">{t`Alleen de beheerder van deze werkruimte kan dit veranderen.`}</p>
       )}
       <AutopilotPanel workspaceId={workspace.id} admin={admin} />
+      {admin ? <AiLabelSuggestion workspaceId={workspace.id} /> : null}
+      {admin ? <AiSendLog workspaceId={workspace.id} /> : null}
     </Shell>
   );
 }

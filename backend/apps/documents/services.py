@@ -59,7 +59,7 @@ from apps.tasks.facts import member_facts
 from apps.tasks.letter_state import LetterStatus, status_of
 from apps.tasks.models import Task, amount_text
 from apps.tasks.services import delete_tasks
-from apps.workspaces.context import current_actor
+from apps.workspaces.context import current_actor, system_actor
 from apps.workspaces.keys import workspace_key
 from apps.workspaces.locks import lock_own_membership
 from apps.workspaces.models import Membership, Workspace
@@ -847,6 +847,20 @@ def document_out_for(document: Document) -> DocumentOut:
     )
 
 
+def _may_switch_off_never_to_ai(document: Document, actor: object) -> bool:
+    """Whether the caller may switch the letter's "niet naar AI" off again (the rule of
+    `own._may_switch_ai_back_on`): whoever switched it on, or an admin. Only from a web
+    session, which the client knows; the server still decides on the change."""
+    if not document.never_to_ai or not isinstance(actor, UUID):
+        return False
+    if document.never_to_ai_by == actor:
+        return True
+    with system_actor():
+        return Membership.objects.filter(
+            workspace_id=document.workspace_id, user_id=actor, role=Membership.Role.ADMIN
+        ).exists()
+
+
 def document_out(
     document: Document,
     *,
@@ -907,6 +921,7 @@ def document_out(
         summary=document.summary,
         summary_by_ai=document.summary_by_ai,
         never_to_ai=document.never_to_ai,
+        can_switch_off_never_to_ai=_may_switch_off_never_to_ai(document, actor),
         pages=[
             PageOut(index=page.index, ocr_text=page.ocr_text)
             for page in document.pages.order_by("index")

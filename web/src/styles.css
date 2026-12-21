@@ -3714,3 +3714,18 @@ tr.unread th,
 .upload-name {
   font-weight: 600;
 }
+
+/* AI page: sensitive labels to mark "Nooit naar AI". */
+.suggested-labels {
+  display: grid;
+  gap: var(--s-xs);
+  margin-block: var(--s-s);
+}
+
+.suggested-labels li {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--s-s);
+}

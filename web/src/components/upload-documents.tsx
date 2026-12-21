@@ -4,6 +4,7 @@ import { type DragEvent, useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
 import { api, errorMessage } from "../api/client";
 import { DOCUMENT_TYPES, typeLabel } from "./document-table";
+import { CheckRow } from "./ui";
 
 /** Intake spec S 2: at most 50 files chosen at once, three requests at a time. */
 export const MAX_FILES = 50;
@@ -25,13 +26,20 @@ type Item = {
   /** Kept on a retry: the server answers the same document for the same file. */
   clientId: string;
   own?: OwnFields;
+  /** "Niet naar AI", as it was ticked when the file was added (kept on a retry). */
+  neverToAi: boolean;
   state: "waiting" | "busy" | "done" | "failed";
   message: string;
 };
 
 /** One file to the server; the server's own sentence when it refuses. */
 async function send(workspaceId: string, item: Item): Promise<void> {
-  const metadata = JSON.stringify({ client_id: item.clientId, ...(item.own ?? {}) });
+  const metadata = JSON.stringify({
+    client_id: item.clientId,
+    ...(item.own ?? {}),
+    // Absent: the letter may go to the AI as the workspace's settings say.
+    ...(item.neverToAi ? { never_to_ai: true } : {}),
+  });
   const { error } = await api.POST("/api/v1/workspaces/{workspace_id}/documents/files", {
     params: { path: { workspace_id: workspaceId } },
     body: { metadata, file: "" },
@@ -56,6 +64,7 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
   const [refusal, setRefusal] = useState("");
   const [dragging, setDragging] = useState(false);
   const [ownOpen, setOwnOpen] = useState(false);
+  const [neverToAi, setNeverToAi] = useState(false);
   const letters = useRef<HTMLInputElement>(null);
   const running = useRef(0);
   const queue = useRef<Item[]>([]);
@@ -111,6 +120,8 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
         file,
         clientId: crypto.randomUUID(),
         own,
+        // An own document is never read by an AI: the choice is for letters.
+        neverToAi: own ? false : neverToAi,
         state: "waiting",
         message: t`Wacht…`,
       })),
@@ -165,6 +176,13 @@ export function UploadDocuments({ workspaceId, role }: { workspaceId: string; ro
         {t`Sleep PDF's of foto's hierheen.`}{" "}
         {t`Eén bestand wordt één brief. Zitten er meer brieven in één bestand? Scan of bewaar ze dan los.`}
       </p>
+      <CheckRow
+        checked={neverToAi}
+        onChange={setNeverToAi}
+        hint={t`Brievie stuurt de brieven die je nu toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat.`}
+      >
+        {t`Niet naar AI`}
+      </CheckRow>
       {ownOpen ? (
         <OwnDocumentForm
           onSubmit={(file, own) => {

@@ -331,6 +331,9 @@ class DocumentOut(DocumentSummaryOut):
     payment_notice: str = ""
     # "Niet naar AI": no AI service reads this letter (`updateDocumentDetails` changes it).
     never_to_ai: bool = False
+    # Whether the caller may switch `never_to_ai` off again: whoever switched it on, or an
+    # admin (from a web session). False while it is off.
+    can_switch_off_never_to_ai: bool = False
 
 
 class TaskIn(InputSchema):

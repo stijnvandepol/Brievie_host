@@ -1,0 +1,181 @@
+import { t } from "@lingui/core/macro";
+import { useInfiniteQuery } from "@tanstack/react-query";
+import { Link } from "@tanstack/react-router";
+import { Button } from "react-aria-components";
+import { ApiFailure, api } from "../api/client";
+import type { components } from "../api/schema";
+import { dateFormat } from "../format";
+import { ErrorAlert } from "./page";
+import { EmptyState, Loading } from "./ui";
+
+type Entry = components["schemas"]["AiRequestLogEntryOut"];
+
+/** The server's default page; a shorter page is the last one. */
+export const SEND_LOG_PAGE = 50;
+
+const dateTime = dateFormat({ dateStyle: "medium", timeStyle: "short" });
+
+/** What happened to the letter, in plain words; a later code shows as it comes. */
+export function outcomeLabel(outcome: string): string {
+  switch (outcome) {
+    case "sent":
+      return t`Verstuurd`;
+    case "failed":
+      return t`Mislukt. De tekst kan wel verstuurd zijn.`;
+    case "excluded_private":
+      return t`Niet verstuurd: privébrief`;
+    case "excluded_flag":
+      return t`Niet verstuurd: Niet naar AI`;
+    case "excluded_label":
+      return t`Niet verstuurd: label Nooit naar AI`;
+    case "blocked_by_guard":
+      return t`Niet verstuurd: de laatste controle vond persoonsgegevens`;
+    default:
+      return outcome;
+  }
+}
+
+/** How much of the letter the setting sends; a later code shows as it comes. */
+export function presetLabel(preset: string): string {
+  switch (preset) {
+    case "full":
+      return t`Volledige tekst`;
+    case "masked":
+      return t`Gemaskeerd`;
+    case "strict":
+      return t`Streng gemaskeerd`;
+    case "local_only":
+      return t`Alleen eigen netwerk`;
+    default:
+      return preset;
+  }
+}
+
+/** A category of masked values; a later one shows as it comes. */
+function categoryLabel(category: string): string {
+  switch (category) {
+    case "bsn":
+      return t`BSN`;
+    case "names":
+      return t`namen`;
+    case "addresses":
+      return t`adressen`;
+    case "contact":
+      return t`contactgegevens`;
+    case "numbers":
+      return t`nummers`;
+    default:
+      return category;
+  }
+}
+
+/** "BSN 2, namen 3", or "Geen" when nothing was masked. */
+export function maskedText(counts: Record<string, number> | undefined): string {
+  const parts = Object.entries(counts ?? {})
+    .filter(([, count]) => count > 0)
+    .map(([category, count]) => `${categoryLabel(category)} ${count}`);
+  return parts.length > 0 ? parts.join(", ") : t`Geen`;
+}
+
+function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
+  return (
+    <tr>
+      <th scope="row" className="num">
+        <time dateTime={entry.created_at}>{dateTime.format(new Date(entry.created_at))}</time>
+      </th>
+      <td>
+        {/* A letter the admin may not see, or one that is gone, says so on its own page. */}
+        <Link
+          to="/w/$workspaceId/post/$documentId"
+          params={{ workspaceId, documentId: entry.document_id }}
+        >
+          {t`Brief bekijken`}
+        </Link>
+      </td>
+      <td>{entry.host === "local" ? t`Eigen netwerk` : entry.host}</td>
+      <td>{entry.model}</td>
+      <td>{presetLabel(entry.preset)}</td>
+      <td>{outcomeLabel(entry.outcome)}</td>
+      <td>{maskedText(entry.masked_counts)}</td>
+    </tr>
+  );
+}
+
+/**
+ * "Verzendlogboek AI" (admins): per letter read with AI on, when, which service and model,
+ * what was sent or why not, and how many values were masked. Never text, names or a key:
+ * the server keeps none of that. Newest first, "Meer laden" for the next page (keyset: the
+ * last row's time and id).
+ */
+export function AiSendLog({ workspaceId }: { workspaceId: string }) {
+  const log = useInfiniteQuery({
+    queryKey: ["workspaces", workspaceId, "ai", "request-log"],
+    initialPageParam: null as { before: string; before_id: string } | null,
+    queryFn: async ({ pageParam }) => {
+      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/request-log", {
+        params: {
+          path: { workspace_id: workspaceId },
+          query: { limit: SEND_LOG_PAGE, ...(pageParam ?? {}) },
+        },
+      });
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      return data;
+    },
+    getNextPageParam: (last) => {
+      const end = last[last.length - 1];
+      return last.length >= SEND_LOG_PAGE && end
+        ? { before: end.created_at, before_id: end.id }
+        : undefined;
+    },
+  });
+  const entries = log.data?.pages.flat() ?? [];
+  return (
+    <section className="panel panel-pad" aria-labelledby="send-log-heading">
+      <h2 id="send-log-heading">{t`Verzendlogboek AI`}</h2>
+      <p className="muted">{t`Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Na 180 dagen verdwijnt een regel.`}</p>
+      {log.isPending ? <Loading /> : null}
+      <ErrorAlert error={log.error} />
+      {log.data && entries.length === 0 ? (
+        <EmptyState icon="document">{t`Er staat nog niets in het verzendlogboek.`}</EmptyState>
+      ) : null}
+      {entries.length > 0 ? (
+        // biome-ignore lint/a11y/noNoninteractiveTabindex: a scrolling box must be reachable by keyboard (WCAG 2.1.1).
+        <section
+          className="table-scroll"
+          aria-label={t`Brieven in het verzendlogboek`}
+          tabIndex={0}
+        >
+          <table className="table table-wide">
+            <thead>
+              <tr>
+                <th scope="col">{t`Tijdstip`}</th>
+                <th scope="col">{t`Brief`}</th>
+                <th scope="col">{t`Dienst`}</th>
+                <th scope="col">{t`Model`}</th>
+                <th scope="col">{t`Instelling`}</th>
+                <th scope="col">{t`Uitkomst`}</th>
+                <th scope="col">{t`Gemaskeerd`}</th>
+              </tr>
+            </thead>
+            <tbody>
+              {entries.map((entry) => (
+                <Row key={entry.id} workspaceId={workspaceId} entry={entry} />
+              ))}
+            </tbody>
+          </table>
+        </section>
+      ) : null}
+      {log.hasNextPage ? (
+        <div>
+          <Button
+            className="button secondary"
+            isPending={log.isFetchingNextPage}
+            onPress={() => log.fetchNextPage()}
+          >
+            {t`Meer laden`}
+          </Button>
+        </div>
+      ) : null}
+    </section>
+  );
+}

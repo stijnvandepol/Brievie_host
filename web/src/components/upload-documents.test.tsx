@@ -178,3 +178,48 @@ describe("Brief toevoegen", () => {
     });
   });
 });
+
+describe("Niet naar AI when adding letters", () => {
+  function uploads() {
+    const sent = watchUploads();
+    server.use(
+      ...loggedInHandlers(),
+      ...documentHandlers(),
+      http.post(uploadUrl, () => HttpResponse.json(documentSummary, { status: 201 })),
+    );
+    return sent;
+  }
+
+  it("is off by default and then sends nothing about it", async () => {
+    const sent = uploads();
+    renderApp(archive);
+    const box = await screen.findByRole("checkbox", { name: "Niet naar AI" });
+    expect(box).not.toBeChecked();
+    expect(box).toHaveAccessibleDescription(/niet naar een AI/);
+    await choose([pdf("een.pdf")]);
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).not.toHaveProperty("never_to_ai");
+  });
+
+  it("keeps the letters added while it is ticked from the AI", async () => {
+    const sent = uploads();
+    renderApp(archive);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Niet naar AI" }));
+    await choose([pdf("een.pdf"), pdf("twee.pdf")]);
+    await waitFor(() => expect(sent).toHaveLength(2));
+    expect(sent.map((metadata) => metadata.never_to_ai)).toEqual([true, true]);
+  });
+
+  it("is not sent with an own document, which no AI reads", async () => {
+    const sent = uploads();
+    renderApp(archive);
+    await userEvent.click(await screen.findByRole("checkbox", { name: "Niet naar AI" }));
+    await userEvent.click(screen.getByRole("button", { name: "Document toevoegen" }));
+    const form = within(screen.getByRole("form", { name: "Document toevoegen" }));
+    await userEvent.type(form.getByLabelText("Titel"), "Paspoort");
+    await userEvent.upload(form.getByLabelText("Bestand"), pdf("paspoort.pdf"));
+    await userEvent.click(form.getByRole("button", { name: "Toevoegen" }));
+    await waitFor(() => expect(sent).toHaveLength(1));
+    expect(sent[0]).not.toHaveProperty("never_to_ai");
+  });
+});

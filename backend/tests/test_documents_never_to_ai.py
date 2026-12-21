@@ -251,3 +251,32 @@ def test_the_app_cannot_switch_it_off() -> None:
     assert response.status_code == 401, response.json()
     assert response.json()["code"] == "web_session_required"
     assert stored(post.id, h.workspace).never_to_ai is True
+
+
+# --- who may switch it off, as the letter says ------------------------------------------
+
+
+def may_switch_off(client: Client, document: Document) -> object:
+    response = client.get(f"/api/v1/workspaces/{document.workspace_id}/documents/{document.id}")
+    assert response.status_code == 200, response.json()
+    return response.json()["can_switch_off_never_to_ai"]
+
+
+def test_the_letter_says_who_may_switch_it_off() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+    other = UserFactory.create(name="Kees")
+    Membership.objects.create(user=other, workspace=h.workspace, role=Membership.Role.MEMBER)
+    patch(signed_in(h.piet), post, {"never_to_ai": True})
+
+    assert may_switch_off(signed_in(h.piet), post) is True
+    assert may_switch_off(signed_in(h.anne), post) is True
+    assert may_switch_off(signed_in(other), post) is False
+
+
+def test_nobody_switches_off_what_is_off() -> None:
+    h = household()
+    post = letter(h.workspace, on=[h.persons["Piet"]])
+
+    assert may_switch_off(signed_in(h.piet), post) is False
+    assert may_switch_off(signed_in(h.anne), post) is False
