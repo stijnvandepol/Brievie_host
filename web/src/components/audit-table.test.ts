@@ -1,6 +1,8 @@
+import { readFileSync } from "node:fs";
+import { join } from "node:path";
 import { describe, expect, it } from "vitest";
 import "../i18n";
-import { AUDIT_CODES, auditLabel } from "./audit-codes";
+import { AUDIT_CODES, auditDetail, auditLabel } from "./audit-codes";
 import { auditParams } from "./audit-table";
 
 describe("audit table helpers", () => {
@@ -16,5 +18,33 @@ describe("audit table helpers", () => {
     expect(auditLabel("member_removed", "x")).toBe("Lid verwijderd");
     expect(auditLabel("a_newer_code", "Iets nieuws")).toBe("Iets nieuws");
     expect(auditLabel("a_newer_code", "")).toBe("a_newer_code");
+  });
+
+  it("says what the AI privacy changed to", () => {
+    expect(auditDetail("ai_privacy_changed", { preset: "full", notice_version: "2" })).toBe(
+      "Naar Volledig (akkoord op uitleg 2)",
+    );
+    expect(auditDetail("ai_privacy_changed", { preset: "strict" })).toBe("Naar Streng");
+    expect(auditDetail("ai_privacy_changed", { category: "addresses", on: "false" })).toBe(
+      "Adressen en postcodes: uit",
+    );
+    expect(auditDetail("ai_privacy_changed", { category: "numbers", on: "true" })).toBe(
+      "Nummers: aan",
+    );
+    expect(auditDetail("member_removed", { preset: "full" })).toBe("");
+  });
+
+  it("knows every event code of the server", () => {
+    // Vitest runs from web/; the server's closed list is `AuditCode` in apps.audit.codes.
+    const source = readFileSync(
+      join(process.cwd(), "..", "backend", "apps", "audit", "codes.py"),
+      "utf8",
+    );
+    const body = source.slice(source.indexOf("class AuditCode"), source.indexOf("class ActorKind"));
+    const server = [...body.matchAll(/^\s+(?:[A-Z_]+ = \(?\s*)?"([a-z_]+)",/gm)].map((m) => m[1]);
+    expect(server.length).toBeGreaterThan(50);
+    expect(
+      server.filter((code) => !(AUDIT_CODES as readonly string[]).includes(code ?? "")),
+    ).toEqual([]);
   });
 });

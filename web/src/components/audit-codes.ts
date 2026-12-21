@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { presetName } from "./ai-outgoing";
 
 /**
  * The closed list of what the log records, in the order of the server's list, with a Dutch
@@ -77,6 +78,7 @@ export const WORKSPACE_CODES = [
   "integration_consent_given",
   "document_sent",
   "label_ai_exclusion_changed",
+  "ai_privacy_changed",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -221,7 +223,46 @@ function knownLabel(code: AuditCodeName): string {
       return t`Brief verstuurd naar een koppeling`;
     case "label_ai_exclusion_changed":
       return t`Nooit naar AI van een label gewijzigd`;
+    case "ai_privacy_changed":
+      return t`Privacy van AI gewijzigd`;
   }
+}
+
+/** A privacy category of the AI (`ai_privacy_changed`), as the AI page names its switch. */
+function privacyCategoryLabel(category: string): string {
+  switch (category) {
+    case "names":
+      return t`Namen`;
+    case "addresses":
+      return t`Adressen en postcodes`;
+    case "contact":
+      return t`Telefoonnummers en e-mailadressen`;
+    case "numbers":
+      return t`Nummers`;
+    default:
+      return category;
+  }
+}
+
+/**
+ * What a row changed to, from its values, where the code has words for them; "" otherwise.
+ * Only `ai_privacy_changed` for now: the preset chosen (and the notice agreed to), or one
+ * category switched on or off.
+ */
+export function auditDetail(code: string, values: Record<string, string>): string {
+  if (code !== "ai_privacy_changed") return "";
+  const preset = values.preset;
+  if (preset) {
+    const name = presetName(preset);
+    const version = values.notice_version;
+    return version ? t`Naar ${name} (akkoord op uitleg ${version})` : t`Naar ${name}`;
+  }
+  const category = values.category;
+  if (category) {
+    const name = privacyCategoryLabel(category);
+    return values.on === "true" ? t`${name}: aan` : t`${name}: uit`;
+  }
+  return "";
 }
 
 /** The Dutch label of an event code; `fallback` (the server's label) for an unknown one. */

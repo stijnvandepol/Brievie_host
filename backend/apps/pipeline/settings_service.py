@@ -105,6 +105,18 @@ class PrivacyError(ValueError):
         self.reason = reason
 
 
+def privacy_error_message(reason: str) -> str:
+    """The Dutch sentence for a `PrivacyError` reason: the API's answer and the command's."""
+    if reason == "ack_required":
+        return gettext("Lees eerst wat er bij Volledig naar de AI-dienst gaat en geef akkoord.")
+    if reason == "names_required":
+        return gettext(
+            "Bij Gemaskeerd en Streng kun je namen niet uitzetten: namen die Brievie herkent, "
+            "worden een code. Wil je namen meesturen? Kies dan Volledig."
+        )
+    return gettext("Deze privacy-instelling bestaat niet.")
+
+
 class AutopilotError(ValueError):
     """The autopilot switches cannot be saved; `reason` says why in a word.
 
@@ -781,10 +793,11 @@ def preview(
 # The version of `external_notice`; raise it when the notice says that more leaves the
 # server. A consent stores the version it was given under (`external_notice_version`),
 # and the send log records that stored one. Version 2 (AI privacy, PR B2) names the
-# privacy presets and what each one sends, the processor role, where the text is processed,
-# how long the service keeps it and that it does not train on it.
+# privacy presets and what each one sends, the processor role under a known service's terms,
+# where the text is processed, how long the service keeps it, and that whether it trains on
+# the text is in its own terms. Clearer wording that sends nothing more keeps the version.
 EXTERNAL_NOTICE_VERSION = 2
-# When Brievie last read the presets' terms on retention and training: told in the notice.
+# When Brievie last read the known services' terms (retention, processor): told in the notice.
 TERMS_CHECKED_ON = date(2026, 12, 21)
 
 
@@ -811,7 +824,9 @@ def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
         or row.consented_base_url != row.base_url
     ):
         return presets_notice()
-    return external_notice(workspace_name, _stored_target(row), AISettings.Privacy.FULL)
+    return external_notice(
+        workspace_name, _stored_target(row), AISettings.Privacy.FULL, choosing_full=True
+    )
 
 
 def _stored_target(row: AISettings) -> Target:
@@ -835,27 +850,38 @@ def presets_notice() -> str:
     external notice, and what an administrator agrees to before choosing `full`."""
     return gettext(
         "Wat er bij elke brief naar de AI-dienst gaat, hangt af van de privacy-instelling:\n"
-        "- Gemaskeerd (standaard): de tekst van de brief. Namen, adressen, "
-        "telefoonnummers, e-mailadressen en nummers (zoals een IBAN of klantnummer) die "
-        "Brievie herkent, zijn vervangen door een code, zoals [PERSOON_1] of [IBAN_1]. "
-        "De afzender, datums en bedragen blijven staan. De namen van de labels gaan mee.\n"
-        "- Streng: zoals Gemaskeerd. Ook een afzender die Brievie al kent, wordt een code: "
-        "[AFZENDER]. Wie de brief krijgt, heet [ONTVANGER]. De namen van de labels gaan "
-        "niet mee.\n"
-        "- Volledig: de hele tekst van de brief. Alleen een BSN is vervangen door [BSN]. "
-        "Ook de namen van de labels en van de personen in deze werkruimte gaan mee. "
-        "Daarin staan ook gegevens over geld, gezondheid en andere mensen.\n"
-        "Een BSN gaat nooit mee. Gemaskeerd is niet anoniem: Brievie herkent niet alles. "
+        "- Gemaskeerd (standaard): de tekst van de brief. De namen van je personen, "
+        "adressen, telefoonnummers, e-mailadressen en nummers (zoals een IBAN of "
+        "klantnummer) die Brievie herkent, zijn vervangen door een code, zoals [PERSOON_1] "
+        "of [IBAN_1]. Andere namen blijven staan. De afzender, bedragen en de meeste datums "
+        "blijven staan. De namen van de labels gaan mee, behalve van labels die op "
+        '"Nooit naar AI" staan.\n'
+        "- Streng: zoals Gemaskeerd. Ook een naam na meneer, mevrouw of Geachte wordt een "
+        "code, en een afzender die Brievie al kent: [AFZENDER]. Wie de brief krijgt, heet "
+        "[ONTVANGER]. De namen van de labels gaan niet mee: de AI stelt dan geen labels "
+        "voor.\n"
+        "- Volledig: de hele tekst van de brief. Alleen een BSN dat Brievie herkent, is "
+        "vervangen door [BSN]. Ook de namen van de labels en van de personen in deze "
+        "werkruimte gaan mee. Daarin staan ook gegevens over geld, gezondheid en andere "
+        "mensen.\n"
+        "Een BSN dat Brievie herkent, gaat nooit mee. Gemaskeerd is niet anoniem: Brievie "
+        "herkent niet alles. "
         "Een naam die Brievie niet kent, kan blijven staan. En uit de rest van de brief kan "
         "iemand soms toch afleiden over wie hij gaat.\n"
     )
 
 
 def external_notice(
-    workspace_name: str, target: Target, preset: str = AISettings.Privacy.MASKED
+    workspace_name: str,
+    target: Target,
+    preset: str = AISettings.Privacy.MASKED,
+    *,
+    choosing_full: bool = False,
 ) -> str:
     """What whoever decides must know before letters go to an external AI service
     (version `EXTERNAL_NOTICE_VERSION`). `preset`: the privacy preset that will apply.
+    `choosing_full`: AI is on already and only `full` is agreed to, so the first sentence
+    names that act instead of switching AI on.
 
     The command and the web interface show this same text.
     """
@@ -866,7 +892,11 @@ def external_notice(
         parts = urlsplit(target.base_url)
         service = f"{parts.scheme}://{parts.netloc.rpartition('@')[2]}{parts.path}"
         country = gettext("onbekend. Zoek zelf op in welk land deze dienst staat.")
-        where = gettext("onbekend. Zoek zelf op waar deze dienst de tekst verwerkt.")
+        where = gettext("- Waar: onbekend. Zoek zelf op waar deze dienst de tekst verwerkt.\n")
+        role = gettext(
+            "Of deze dienst je tekst alleen voor jou gebruikt (verwerker is), staat in zijn "
+            "eigen voorwaarden. Brievie weet dat niet."
+        )
         terms = gettext(
             "- Hoe lang deze dienst de tekst bewaart en of hij er zijn AI mee traint, staat "
             "in de voorwaarden van de dienst zelf. Brievie weet dat niet en heeft daar geen "
@@ -875,20 +905,32 @@ def external_notice(
     else:
         service = f"{supplier.name} ({target.host})"
         country = str(supplier.country)
-        where = str(supplier.processing)
+        where = gettext("- De dienst verwerkt de tekst %(where)s.\n") % {
+            "where": str(supplier.processing)
+        }
+        role = gettext(
+            "Volgens de voorwaarden van de dienst voor zijn API is hij verwerker. Of dat ook "
+            "geldt voor jouw abonnement (bijvoorbeeld een gratis sleutel), staat in die "
+            "voorwaarden."
+        )
         terms = gettext(
             "- De dienst bewaart de tekst meestal tot ongeveer 30 dagen, om misbruik op te "
             "sporen. Korter of helemaal niet kan alleen met een aparte afspraak met de dienst "
             "(zero data retention). Brievie kan dat niet regelen of controleren.\n"
-            "- Volgens de voorwaarden van de dienst gebruikt hij de tekst niet om zijn AI te "
-            "trainen. Brievie las die voorwaarden op %(checked)s. Ze kunnen veranderen; "
+            "- Of de dienst de tekst gebruikt om zijn AI te trainen, staat in de voorwaarden "
+            "van de dienst. Kijk het daar na.\n"
+            "- Brievie las de voorwaarden van de dienst op %(checked)s. Ze kunnen veranderen; "
             "Brievie heeft daar geen invloed op.\n"
         ) % {"checked": formats.date_format(TERMS_CHECKED_ON, "j F Y")}
+    opening = (
+        gettext("Je kiest Volledig voor werkruimte %(workspace)s. Lees dit eerst.")
+        if choosing_full
+        else gettext("Je zet AI aan voor werkruimte %(workspace)s. Lees dit eerst.")
+    ) % {"workspace": workspace_name}
     return gettext(
-        "Je zet AI aan voor werkruimte %(workspace)s. Lees dit eerst.\n"
+        "%(opening)s\n"
         "\n"
-        "Een AI-dienst leest dan je brieven voor Brievie. De dienst is verwerker: hij mag de "
-        "tekst alleen gebruiken om de brief voor je te lezen.\n"
+        "Een AI-dienst leest je brieven voor Brievie. %(role)s\n"
         "\n"
         "%(presets)s"
         "Nu gekozen: %(preset)s. Een beheerder kan dit later veranderen. Wie later "
@@ -897,12 +939,14 @@ def external_notice(
         "Dit gaat er nooit naartoe:\n"
         "- De foto's of scans van de pagina's.\n"
         "- Je regels en de interne nummers van brieven, labels en personen.\n"
-        '- Privébrieven, en brieven of labels die op "niet naar AI" staan.\n'
+        '- Privébrieven, brieven die op "Niet naar AI" staan, en brieven met een label op '
+        '"Nooit naar AI", als het label er al op staat of een regel het geeft voordat de AI '
+        "de brief leest.\n"
         "\n"
         "Hier gaat het naartoe:\n"
         "- Dienst: %(service)s, model %(model)s\n"
         "- Land: %(country)s\n"
-        "- De dienst verwerkt de tekst %(where)s.\n"
+        "%(where)s"
         "\n"
         "Let op:\n"
         "%(terms)s"
@@ -915,7 +959,8 @@ def external_notice(
         "- Kies je later een ander adres voor de AI-dienst? Dan vraagt Brievie opnieuw om "
         "akkoord. Een ander model bij dezelfde dienst valt onder dit akkoord.\n"
     ) % {
-        "workspace": workspace_name,
+        "opening": opening,
+        "role": role,
         "presets": presets_notice(),
         "preset": preset_name(preset),
         "service": service,

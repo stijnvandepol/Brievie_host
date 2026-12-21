@@ -251,7 +251,7 @@ function AiForm({
                 <span className="radio-indicator" />
               </span>
               <strong>{t`Een AI-dienst op internet`}</strong>
-              <span>{t`De tekst van elke brief gaat naar een bedrijf dat de AI levert. Je krijgt eerst te zien wat er precies weggaat.`}</span>
+              <span>{t`De tekst van elke brief gaat naar een bedrijf dat de AI levert. Je leest eerst wat er weggaat en geeft daar akkoord op.`}</span>
             </Radio>
           </div>
         </RadioGroup>

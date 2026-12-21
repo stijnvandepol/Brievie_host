@@ -310,12 +310,17 @@ def test_command_says_what_leaves_the_server_before_it_asks(
         "api.mistral.ai",
         "Frankrijk",
         "voorwaarden van de dienst",
+        "Volgens de voorwaarden van de dienst voor zijn API is hij verwerker",
+        "jouw abonnement",
+        "Je zet AI aan voor werkruimte",
         "iedereen van wie post",
         "Thuis",
     ):
         assert part in output, part
     # Masked is never called anonymous.
     assert output.count("anoniem") == output.count("niet anoniem")
+    # No unverified claim on what the service may do with the text (it depends on the plan).
+    assert "alleen gebruiken" not in output
     assert API_KEY not in output
 
 
@@ -345,6 +350,11 @@ def test_command_does_not_guess_the_country_of_another_service(
     assert "Frankrijk" not in output
     assert "Mistral" not in output
     assert "onbekend" in output
+    # Brievie knows nothing of this service: no processor claim, and whole sentences.
+    assert "Brievie weet dat niet." in output
+    assert "is hij verwerker" not in output
+    assert "verwerkt de tekst onbekend" not in output
+    assert ".." not in output
 
 
 def test_command_asks_again_only_for_another_service(

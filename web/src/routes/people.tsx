@@ -122,7 +122,7 @@ function PeoplePage() {
           </>
         }
       />
-      <ExternalAiNotice workspaceId={workspace.id} />
+      <ExternalAiNotice workspaceId={workspace.id} page="persons" />
       <div className="filter-bar">
         <div className="filter">
           <label htmlFor="people-state">{t`Status`}</label>

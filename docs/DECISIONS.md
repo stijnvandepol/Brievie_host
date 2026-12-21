@@ -7058,3 +7058,26 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
     (none for an intake without a scanner); the workspace's own name is not in the dictionary;
     the retention and training lines use one check date for the three known services.
 
+
+## 2026-12-21: AI privacy texts before 0.10.0 (notice v2 stays v2)
+
+- **The notice says what is being done.** Agreeing to `full` while AI is on opens with "Je
+  kiest Volledig voor werkruimte ..." (`external_notice(..., choosing_full=True)`, used by
+  `privacy_notice`), and the command asks to type the word "om Volledig te kiezen". Switching
+  an external service on keeps "Je zet AI aan".
+- **No promise the code cannot keep.** "Een BSN gaat nooit mee" became "Een BSN dat Brievie
+  herkent"; Gemaskeerd names "de namen van je personen" (other names stay) and Streng names
+  the titled names, the known sender and that the AI then suggests no labels. A label on
+  "Nooit naar AI" keeps a letter only once the label is on it; the notice and the label
+  screens say so, as PRIVACY does.
+- **Processor and training.** For a known service the notice says it is a processor under the
+  service's terms for its API, and that whether this holds for your plan (a free key, for
+  example) is in those terms: no unverified "only to read the letter" claim. For another
+  address it says Brievie does not know. The
+  training line no longer states that a named service does not train, nor anything else
+  about it: it points to the service's terms (Brievie did not verify each plan, a free key
+  for example). This supersedes "no training per the terms" in the B2 entry above.
+  `TERMS_CHECKED_ON` still dates the reading.
+- **Version.** These changes send nothing more and v2 was not released: `EXTERNAL_NOTICE_VERSION`
+  stays 2. Dropped: raising it to 3 (every agreement under the unreleased v2 text would ask
+  again for nothing).

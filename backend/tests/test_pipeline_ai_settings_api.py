@@ -333,7 +333,7 @@ def test_external_without_any_key_is_refused(admin: Client, ws_a: Workspace) -> 
         (
             {"mode": "external", "base_url": "http://llm.example.com/v1", "model": "m",
              "api_key": API_KEY, "consent_address": "http://llm.example.com/v1"},
-            "Het adres van een externe AI-dienst moet met https:// beginnen.",
+            "Het adres van een AI-dienst op internet moet met https:// beginnen.",
         ),
         ({"mode": "cloud"}, "Deze AI-instelling klopt niet."),
         ({"mode": "external", "supplier": "gemini"}, "Deze AI-instelling klopt niet."),
