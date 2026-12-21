@@ -733,7 +733,8 @@ describe("document made by the autopilot", () => {
     );
     const user = userEvent.setup();
     renderApp(path);
-    const crumbs = await screen.findByRole("navigation", { name: "Kruimelpad" });
+    await screen.findByRole("heading", { level: 1, name: "Belastingdienst" });
+    const crumbs = screen.getByRole("navigation", { name: "Kruimelpad" });
     expect(within(crumbs).getByRole("link", { name: "Inbox" })).toHaveAttribute(
       "href",
       `/w/${workspace.id}/inbox`,
@@ -757,7 +758,8 @@ describe("document made by the autopilot", () => {
     );
     const user = userEvent.setup();
     renderApp(path);
-    const crumbs = await screen.findByRole("navigation", { name: "Kruimelpad" });
+    await screen.findByRole("heading", { level: 1, name: "Belastingdienst" });
+    const crumbs = screen.getByRole("navigation", { name: "Kruimelpad" });
     expect(within(crumbs).getByRole("link", { name: "Archief" })).toBeInTheDocument();
     await user.click(await screen.findByRole("button", { name: "Verwijderen" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Brief verwijderen?" });

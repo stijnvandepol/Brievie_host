@@ -601,14 +601,17 @@ check_gateway() {
 	if [ "$expect" = public ]; then
 		test "$code" = 403
 		test "$(jq -r .code "$work/gw.json")" = pair_at_home
-		# A browser from the gateway gets the page that names the switch (browser test of
-		# 0.9.8, B1), with its own style sheet, and the log gets the warning.
-		curl --silent --insecure --output "$work/gw.html" "https://localhost$at/"
-		grep -qF 'BRIEVIE_TRUST_DOCKER_GATEWAY: &quot;true&quot;' "$work/gw.html"
-		grep -qF '/_brievie/closed.css' "$work/gw.html"
-		css=$(curl --silent --insecure --output /dev/null --write-out '%{http_code} %{content_type}' \
-			"https://localhost$at/_brievie/closed.css")
-		case $css in "200 text/css"*) ;; *) echo "closed.css: $css" >&2; exit 1 ;; esac
+		# Without the web interface outside, a browser from the gateway gets the page that
+		# names the switch (browser test of 0.9.8, B1), with its own style sheet. With it on,
+		# the web interface answers instead. Either way the log gets the warning.
+		if [ "${BRIEVIE_PUBLIC_WEB:-false}" != true ]; then
+			curl --silent --insecure --output "$work/gw.html" "https://localhost$at/"
+			grep -qF 'BRIEVIE_TRUST_DOCKER_GATEWAY: &quot;true&quot;' "$work/gw.html"
+			grep -qF '/_brievie/closed.css' "$work/gw.html"
+			css=$(curl --silent --insecure --output /dev/null \
+				--write-out '%{http_code} %{content_type}' "https://localhost$at/_brievie/closed.css")
+			case $css in "200 text/css"*) ;; *) echo "closed.css: $css" >&2; exit 1 ;; esac
+		fi
 		$COMPOSE logs --no-color > "$work/gw.log" 2>&1
 		grep -qF 'Set BRIEVIE_TRUST_DOCKER_GATEWAY=true only if' "$work/gw.log"
 	else

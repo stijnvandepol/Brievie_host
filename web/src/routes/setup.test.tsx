@@ -175,7 +175,7 @@ describe("setup", () => {
     renderApp("/setup");
     expect(
       await screen.findByText(
-        /Je vindt de installatiecode in het logboek van de Brievie-container, achter "Setup code:"\./,
+        /vind je de code in het logboek van de Brievie-container, achter "Setup code:"\./,
       ),
     ).toBeInTheDocument();
     const help = screen.getByText(/docker compose logs brievie/);
