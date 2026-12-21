@@ -219,6 +219,20 @@ _CONTEXT_BEFORE = re.compile(
 _CONTEXT_REACH = 48
 
 
+# A salutation at the start of the line, and no punctuation after it up to the name.
+_SALUTATION_LINE = re.compile(
+    r"(?:^|\n)[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen|goedemiddag"
+    r"|goedenavond|hi|hey)(?![A-Za-z])[^\n,.;:!?]{0,80}$",
+    re.IGNORECASE,
+)
+
+
+def in_salutation(text: str, start: int) -> bool:
+    """Whether `start` is in a salutation line, before its first punctuation: "Beste
+    Sanne en daan," or "Lieve X & sanne"."""
+    return _SALUTATION_LINE.search(text, max(0, start - 100), start) is not None
+
+
 def name_context(text: str, start: int, givens: frozenset[str]) -> bool:
     """Whether a salutation, a title, initials or a known given name (folded) stands
     right before `start`."""
@@ -260,8 +274,8 @@ def _accepted_span(
     if form.shape is Shape.SURNAME:
         if lone and not (capital or name_context(text, start, givens)):
             return None
-    elif not (capital or name_context(text, start, frozenset())):
-        return None  # a given name in lower case only after a salutation ("Beste daan,")
+    elif not (capital or name_context(text, start, frozenset()) or in_salutation(text, start)):
+        return None  # a given name in lower case only in a salutation ("Beste X en daan,")
     if form.shape is Shape.GIVEN:
         return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
     begin = initials_start(text, start)

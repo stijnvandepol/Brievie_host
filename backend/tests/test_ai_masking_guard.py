@@ -262,3 +262,26 @@ def test_the_masker_and_the_guard_skip_the_same_postcode_words() -> None:
     from apps.pipeline.masking import guard, shapes
 
     assert guard._NOT_POSTCODE == shapes.NOT_POSTCODE
+
+
+@pytest.mark.parametrize(
+    ("text", "category"),
+    [
+        ("Lijsterbeslaan l7", "addresses"),  # OCR: the guard reads l beside a digit as 1
+        ("357l KB Utrecht", "addresses"),
+        ("l i j s t e r b e s l a a n  1 7", "addresses"),  # letters spaced out
+        ("3 5 7 1  K B  U T R E C H T", "addresses"),
+        ("Lieve Petra en jan,", "names"),  # a known given name in the greeting line
+    ],
+)
+def test_the_guard_reads_ocr_and_greetings(text: str, category: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).as_dict()[category] >= 1
+
+
+def test_a_lower_case_name_list_without_a_greeting_stops_the_letter() -> None:
+    # The masker leaves "sanne, verbeek" (a comma between: no name it can tie to one
+    # person); the guard reads the whole name across the comma and stops the letter.
+    known = KnownEntities(persons=(KnownPerson(PETRA_ID, "Sanne Verbeek"),))
+    text = "Betreft: verhuizing van sanne, verbeek naar een nieuw adres."
+
+    assert guard_scan(mask_text(text, known, MASKED).text, known, MASKED).names == 1

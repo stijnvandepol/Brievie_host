@@ -1,0 +1,338 @@
+{
+  "about": "Letters of the container retest of 21-12-2026 (all invented). 'planted' must be masked; 'unknown' are names Brievie does not know (a known limit, not checked); a sender's Postbus is left as is.",
+  "persons": [
+    {
+      "display_name": "Sanne Verbeek",
+      "variants": [
+        "S. Verbeek"
+      ]
+    },
+    {
+      "display_name": "Daan Hoekstra",
+      "variants": [
+        "D.J. Hoekstra",
+        "D. Hoekstra"
+      ]
+    },
+    {
+      "display_name": "Lotte Hoekstra",
+      "variants": []
+    },
+    {
+      "display_name": "Pieter Bakker",
+      "variants": []
+    },
+    {
+      "display_name": "Anna Jansen",
+      "variants": [
+        "Anna Jansen-Bos"
+      ]
+    },
+    {
+      "display_name": "Jan de Vries",
+      "variants": []
+    },
+    {
+      "display_name": "Emma de Vries",
+      "variants": []
+    }
+  ],
+  "sender_names": [
+    "Stroomlijn Energie B.V."
+  ],
+  "letters": [
+    {
+      "id": "n01_kinderopvang",
+      "text": "KINDEROPVANG DE BOOMHUT\nZonnebloemstraat 22 · 3523 BK Utrecht · KvK 61234567\n\nAan de ouder(s)/verzorger(s) van Lotte Hoekstra\nt.a.v. mw. S. Verbeek\nLijsterbeslaan 17\n3571 KB UTRECHT\n\nUtrecht, 14 februari 2026\nKlantnummer KO-20931\n\nBeste Sanne,\n\nDe factuur voor maart bedraagt € 1.128,40. Dit bedrag wordt op 1 maart 2026\ngeïncasseerd van NL44 RABO 0123 4567 89. Vragen? Bel Femke de Wit op 030 - 244 81 90\nof mail planning@boomhut.example.nl.\n\nMet vriendelijke groet,\nFemke de Wit, locatiemanager\n",
+      "planted": {
+        "names": [
+          "Lotte Hoekstra",
+          "S. Verbeek",
+          "Sanne"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "Zonnebloemstraat 22",
+          "3523 BK"
+        ],
+        "contact": [
+          "030 - 244 81 90",
+          "planning@boomhut.example.nl"
+        ],
+        "numbers": [
+          "KO-20931",
+          "NL44 RABO 0123 4567 89",
+          "61234567"
+        ]
+      },
+      "must_survive": [
+        "14 februari 2026",
+        "1 maart 2026",
+        "€ 1.128,40"
+      ],
+      "unknown": [
+        "Femke de Wit"
+      ]
+    },
+    {
+      "id": "n02_ocr_uwv",
+      "text": "UWV\nPostbus 58285\n1040 HG Amsterdam\n\nDhr. D.J. Hoekstra\nLijsterbeslaan l7\n357l KB Utrecht\n\nDatum 3 rnaart 2026\nOns kenrnerk 8812-44-0091\nBSN l11222333\n\nBeslissing WW-uitkering\n\nGeachte heer Hoekstra,\n\nU krijgt vanaf 1 april 2026 een WW-uitkering van € 1.902,11 bruto per rnaand.\nWij betalen op rekening NL61INGB1787293180.\nBent u het niet eens? Dan kunt u binnen 6 weken bezwaar maken.\n",
+      "planted": {
+        "names": [
+          "D.J. Hoekstra",
+          "Hoekstra"
+        ],
+        "addresses": [
+          "Lijsterbeslaan l7",
+          "357l KB"
+        ],
+        "numbers": [
+          "8812-44-0091",
+          "NL61INGB1787293180"
+        ],
+        "bsn": [
+          "l11222333"
+        ]
+      },
+      "must_survive": [
+        "1 april 2026",
+        "€ 1.902,11",
+        "6 weken"
+      ],
+      "unknown": []
+    },
+    {
+      "id": "n03_huisarts_email_style",
+      "text": "Van: praktijk@gezondheidscentrum-oost.example.nl\nAan: sanne.verbeek@mail.example.nl\nOnderwerp: Herhaalrecept\n\nGoedemorgen mevrouw Verbeek,\n\nUw herhaalrecept staat vanaf dinsdag 10 maart 2026 klaar bij Apotheek Oost,\nVoorweg 9, 3572 PM Utrecht. Uw patiëntnummer is 004471-22.\n\nGroet, assistente Ilse\nGezondheidscentrum Oost, tel. 030-2510000\n",
+      "planted": {
+        "names": [
+          "Verbeek"
+        ],
+        "addresses": [
+          "Voorweg 9",
+          "3572 PM"
+        ],
+        "contact": [
+          "praktijk@gezondheidscentrum-oost.example.nl",
+          "sanne.verbeek@mail.example.nl",
+          "030-2510000"
+        ],
+        "numbers": [
+          "004471-22"
+        ]
+      },
+      "must_survive": [
+        "10 maart 2026"
+      ],
+      "unknown": [
+        "Ilse"
+      ]
+    },
+    {
+      "id": "n04_parkeer",
+      "text": "Gemeente Voorbeeldstad - Parkeren\n\nNaheffingsaanslag parkeerbelasting\n\nKenteken: 9-ZXL-41\nDatum/tijd: 02-03-2026 14:12\nLocatie: Oudegracht t.h.v. nr. 120\nAanslagnummer: 4400 1129 8812\n\nD.J. HOEKSTRA\nLIJSTERBESLAAN 17\n3571KB UTRECHT\n\nTe betalen: € 72,90 binnen 6 weken naar NL86 BNGH 0285 0011 22\no.v.v. het aanslagnummer.\n",
+      "planted": {
+        "names": [
+          "D.J. HOEKSTRA"
+        ],
+        "addresses": [
+          "LIJSTERBESLAAN 17",
+          "3571KB"
+        ],
+        "numbers": [
+          "9-ZXL-41",
+          "4400 1129 8812",
+          "NL86 BNGH 0285 0011 22"
+        ]
+      },
+      "must_survive": [
+        "02-03-2026",
+        "€ 72,90",
+        "6 weken"
+      ],
+      "unknown": []
+    },
+    {
+      "id": "n05_verhuizing",
+      "text": "PostNL Verhuisservice\n\nBeste Daan Hoekstra,\n\nU heeft doorgegeven dat u verhuist van Lijsterbeslaan 17 in Utrecht naar\nBerkenlaan 3a, 3731 GH De Bilt. Vanaf 15 april 2026 sturen wij uw post door.\nUw referentie: PNL-77812-X. Uw e-mail: d.hoekstra@mail.example.nl.\nVoor uw dochter Lotte geldt hetzelfde adres.\n\nVriendelijke groet,\nPostNL\n",
+      "planted": {
+        "names": [
+          "Daan Hoekstra",
+          "Lotte"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "Berkenlaan 3a",
+          "3731 GH"
+        ],
+        "contact": [
+          "d.hoekstra@mail.example.nl"
+        ],
+        "numbers": [
+          "PNL-77812-X"
+        ]
+      },
+      "must_survive": [
+        "15 april 2026"
+      ],
+      "unknown": []
+    },
+    {
+      "id": "n06_tabel",
+      "text": "Pensioenfonds Voorbeeld | Postbus 1110 | 6400 BC Heerlen\n\nUniform Pensioenoverzicht 2026\n\nNaam            : S. Verbeek\nGeboortedatum   : 12-08-1984\nAdres           : Lijsterbeslaan 17, 3571 KB Utrecht\nDeelnemernummer : 0098 7712 4\nPartner         : D.J. Hoekstra\n\nOpgebouwd ouderdomspensioen per jaar: € 8.412,00\nPensioendatum: 12 augustus 2051\n",
+      "planted": {
+        "names": [
+          "S. Verbeek",
+          "D.J. Hoekstra",
+          "12-08-1984"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "6400 BC"
+        ],
+        "numbers": [
+          "0098 7712 4"
+        ]
+      },
+      "must_survive": [
+        "€ 8.412,00",
+        "12 augustus 2051"
+      ],
+      "unknown": []
+    },
+    {
+      "id": "n07_handgeschreven_ocr",
+      "text": "Lieve Sanne en daan,\n\nBedankt voor het feest! Hierbij het geld voor de cadeaubon, € 40,-\nMaak het maar over naar NL12ABNA0412345678 t.n.v. Oma Verbeek.\nMijn nieuwe nummer is O6-87654321.\n\nDikke kus, Oma (Truus Verbeek-Smit)\nKastanjelaan 8, 7411 AB Deventer\n",
+      "planted": {
+        "names": [
+          "Sanne",
+          "daan",
+          "Verbeek"
+        ],
+        "addresses": [
+          "Kastanjelaan 8",
+          "7411 AB"
+        ],
+        "contact": [
+          "O6-87654321"
+        ],
+        "numbers": [
+          "NL12ABNA0412345678"
+        ]
+      },
+      "must_survive": [
+        "€ 40"
+      ],
+      "unknown": [
+        "Truus"
+      ]
+    },
+    {
+      "id": "n08_zakelijk_engels",
+      "text": "Voorbeeld Cloud B.V.\nStationsplein 45, 3511 ED Utrecht\nBTW NL856412349B01\n\nInvoice INV-2026-00412\nBill to: Sanne Verbeek (sanne@verbeek-advies.example.nl)\nVerbeek Advies, Lijsterbeslaan 17, 3571 KB Utrecht\n\nDate: 1 March 2026 / 1 maart 2026\nAmount due: € 59,29 by 15 maart 2026\nIBAN NL02 ABNA 0123 4567 89 - BIC ABNANL2A\n",
+      "planted": {
+        "names": [
+          "Sanne Verbeek",
+          "Verbeek"
+        ],
+        "addresses": [
+          "Stationsplein 45",
+          "3511 ED",
+          "Lijsterbeslaan 17",
+          "3571 KB"
+        ],
+        "contact": [
+          "sanne@verbeek-advies.example.nl"
+        ],
+        "numbers": [
+          "INV-2026-00412",
+          "NL02 ABNA 0123 4567 89",
+          "NL856412349B01"
+        ]
+      },
+      "must_survive": [
+        "€ 59,29",
+        "15 maart 2026"
+      ],
+      "unknown": []
+    },
+    {
+      "id": "n09_school_bezitsvorm",
+      "text": "OBS De Regenboog\nGroep 6b\n\nBeste ouders van Lotte,\n\nLottes rapport ligt klaar. Wilt u op 19 maart 2026 om 15:30 komen?\nAanmelden kan via 06 1234 5678 (juf Marieke) of via ouders@regenboog.example.nl.\nLeerlingnummer 2019-4471.\nHoekstra's toestemmingsformulier ontbreekt nog.\n",
+      "planted": {
+        "names": [
+          "Lotte",
+          "Lottes",
+          "Hoekstra's"
+        ],
+        "contact": [
+          "06 1234 5678",
+          "ouders@regenboog.example.nl"
+        ],
+        "numbers": [
+          "2019-4471"
+        ]
+      },
+      "must_survive": [
+        "19 maart 2026",
+        "15:30"
+      ],
+      "unknown": [
+        "Marieke"
+      ]
+    },
+    {
+      "id": "n10_ocr_ruis_bank",
+      "text": "V O O R B E E L D B A N K\nP o s t b u s 1 8 0 0\n\nM E V R O U W  S . V E R B E E K\nl i j s t e r b e s l a a n  1 7\n3 5 7 1  K B  U T R E C H T\n\nRekeningafschrift februari 2026\nRekening: NL97 ABNA O178 1332 O3\nSaldo per 28-02-2026: € 2.118,07\nKlantcontact: 020 - 555 01 00\n",
+      "planted": {
+        "names": [
+          "S . V E R B E E K"
+        ],
+        "addresses": [
+          "l i j s t e r b e s l a a n  1 7",
+          "3 5 7 1  K B"
+        ],
+        "contact": [
+          "020 - 555 01 00"
+        ],
+        "numbers": [
+          "NL97 ABNA O178 1332 O3"
+        ]
+      },
+      "must_survive": [
+        "28-02-2026",
+        "€ 2.118,07"
+      ],
+      "unknown": []
+    },
+    {
+      "id": "leak_b1",
+      "text": "Woningstichting Voorbeeld\nPostbus 3300\n3502 GH Utrecht\n\nMevrouw S. Verbeek\nLijsterbeslaan 17\n3571 KB Utrecht\n\nUtrecht, 2 maart 2026\n\nBeste daan en sanne,\n\nDe ketel op Lijsterbeslaan 17 wordt vervangen. Verbeeks contract en VerbeekS account blijven gelijk.\nUw nieuwe adres is Merelstraat 4-bis. Post naar 3571kb utrecht.\nDe auto met kenteken 34-klt-8 mag daar staan. Mail sanne&#64;example.nl.\n",
+      "planted": {
+        "names": [
+          "daan",
+          "sanne",
+          "Verbeeks",
+          "VerbeekS"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "Merelstraat 4-bis",
+          "3571kb"
+        ],
+        "contact": [
+          "sanne&#64;example.nl"
+        ],
+        "numbers": [
+          "34-klt-8"
+        ]
+      },
+      "must_survive": [
+        "2 maart 2026"
+      ],
+      "unknown": []
+    }
+  ]
+}
