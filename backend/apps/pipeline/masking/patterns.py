@@ -1,0 +1,509 @@
+"""Layer 2: identifiers recognised by their shape, with a checksum where one exists.
+
+- IBAN: every SEPA IBAN shape (exactly the country's length), also printed over two
+  lines; checksum rank when its mod-97 check holds, pattern rank when it fails (an OCR
+  misread).
+- E-mail: anchored on the `@`, with bounded parts on both sides.
+- Phone: Dutch numbers (`06-12345678`, `(06) 12345678`, `06.12.34.56.78`, `030 123 45 67`,
+  `+31 (0)6 1234 5678`, `0031 20 1234567`, `0800-1234`): exactly the digits a Dutch
+  number has.
+- Postcode (`1234 AB`, `1234  AB`, `postcode 1234 ab`), and the street line next to it
+  (same line, also after a comma, or the line above).
+- Licence plate: the fourteen Dutch side codes, with their hyphens.
+- VAT id (`NL123456789B01`, `NL8123.45.678.B01`, also `NL[BSN]B01`).
+- Long numbers: nine digits or more, in groups or not ("F-2026-118804").
+- Reference numbers close after a word that names one ("klantnummer", "kenmerk",
+  "polisnummer", "KvK"): the first token with enough digits, on the same or the next line
+  (a header row "Ons kenmerk  Datum" with the values below it), never past the end of
+  the sentence.
+- A date of birth after "geboortedatum", "geboren op" or "geb." (names category).
+
+Dates and amounts are never taken: `spans.resolve` drops a span that touches one, unless
+the span is a fixed shape that contains it whole (a phone number is not a date). Every
+regex has bounded quantifiers and nothing nested; the walks read a bounded window from
+each start. The whole layer is linear in the text.
+"""
+
+import re
+from collections.abc import Iterator
+
+from apps.common.payment_ids import SEPA_IBAN_LENGTHS, iban_valid
+from apps.common.privacy import MASK
+from apps.pipeline.masking.dictionary import squeeze
+from apps.pipeline.masking.shapes import POSTCODE, STREET_MAX, is_street_line, postcode_counts
+from apps.pipeline.masking.spans import DATES, Protected, Rank, Span, plausible_date
+from apps.pipeline.masking.tags import TAG_PATTERN, TagKind, is_tag_word
+
+# --- IBAN ---------------------------------------------------------------------------------
+
+_IBAN_START = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{2}[0-9]{2}")
+# Between the characters of a printed IBAN: up to two of these, at most one line break.
+_IBAN_GAPS = frozenset(" \u00a0\u2009\u202f-")
+
+
+def iban_key(iban: str) -> str:
+    return f"iban:{squeeze(iban)}"
+
+
+def iban_walk(text: str, start: int) -> tuple[int, int, str] | None:
+    """The IBAN-shaped token at `start`: exactly the country's number of letters and
+    digits, with at most two gap characters at a time and one line break in all, nothing
+    alphanumeric glued after it. Its check is not judged here."""
+    length = SEPA_IBAN_LENGTHS.get(text[start : start + 2].upper())
+    if length is None:
+        return None
+    chars: list[str] = []
+    position, end, gap, newline = start, start, 0, False
+    while position < len(text) and position < start + 3 * length and len(chars) < length:
+        char = text[position]
+        if char.isascii() and char.isalnum():
+            chars.append(char.upper())
+            gap, end = 0, position + 1
+        elif chars and gap < 2 and (char in _IBAN_GAPS or (char == "\n" and not newline)):
+            newline = newline or char == "\n"
+            gap += 1
+        else:
+            break
+        position += 1
+    if len(chars) != length or (end < len(text) and text[end].isascii() and text[end].isalnum()):
+        return None
+    return start, end, "".join(chars)
+
+
+def iban_spans(text: str) -> Iterator[Span]:
+    """Every SEPA IBAN shape: rank checksum when its mod-97 check holds, else rank
+    pattern (an OCR misread is still somebody's account)."""
+    last_end = 0
+    for match in _IBAN_START.finditer(text):
+        if match.start() < last_end:
+            continue
+        found = iban_walk(text, match.start())
+        if found is None:
+            continue
+        start, end, iban = found
+        rank = Rank.CHECKSUM if iban_valid(iban) else Rank.PATTERN
+        last_end = end
+        yield Span(start, end, TagKind.IBAN, iban_key(iban), rank)
+
+
+# --- E-mail -------------------------------------------------------------------------------
+
+_LOCAL_MARKS = frozenset("._%+-")
+_DOMAIN_MARKS = frozenset("._-")
+_LOCAL_MAX, _DOMAIN_MAX = 64, 253
+
+
+def _word(char: str) -> bool:
+    return char.isalnum() or char == "_"
+
+
+def _local(char: str) -> bool:
+    return _word(char) or char in _LOCAL_MARKS
+
+
+def _domain(char: str) -> bool:
+    return _word(char) or char in _DOMAIN_MARKS
+
+
+def email_spans(text: str) -> Iterator[Span]:
+    """Every e-mail address: from each `@`, the local part to the left (at most 64
+    characters) and the domain to the right (at most 253, with a dot and a top-level
+    domain of letters). One space on either side of the `@` is read through ("jan @
+    gmail.com", an OCR habit). Without a dotted domain ("jan@gmail .com", "x@y") the word
+    on each side is masked all the same: the guard stops every `@` between two words."""
+    at = text.find("@")
+    while at != -1:
+        left = at - 1 if at > 1 and text[at - 1] in " \u00a0" else at
+        right = (
+            at + 2 if text[at + 1 : at + 2] in (" ", "\u00a0") and at + 2 < len(text) else at + 1
+        )
+        start = left
+        while start > 0 and left - start < _LOCAL_MAX and _local(text[start - 1]):
+            start -= 1
+        end = right
+        while end < len(text) and end - right < _DOMAIN_MAX and _domain(text[end]):
+            end += 1
+        while start < left and text[start] in "._%+-":
+            start += 1
+        while end > right and text[end - 1] in ".-":
+            end -= 1
+        domain = text[right:end]
+        top = domain.rsplit(".", 1)[-1] if "." in domain else ""
+        spaced = left != at or right != at + 1
+        dotted = 2 <= len(top) <= 24 and top.isalpha()
+        if (
+            start < left
+            and end > right
+            and _word(text[left - 1])
+            and _word(text[right])
+            and (dotted or not spaced)
+        ):
+            address = text[start:end]
+            yield Span(start, end, TagKind.EMAIL, f"email:{address.casefold()}", Rank.PATTERN)
+        at = text.find("@", at + 1)
+
+
+# --- Phone --------------------------------------------------------------------------------
+
+_PHONE_START = re.compile(r"(?<![\w+(])(?:\+31|0031|\(0|0)")
+_PHONE_GAPS = frozenset(" \t\u00a0\u2009\u202f-.\u2013/")
+_PHONE_GAP_MAX = 3
+_NATIONAL_LENGTH = 10
+# Service numbers: 0800, 0900, 0906 and 0909 with four or seven digits after them.
+_SERVICE_PREFIXES = ("0800", "0900", "0906", "0909")
+_SERVICE_LENGTHS = (8, 11)
+
+
+def _phone_digits(text: str, start: int) -> tuple[str, list[int]] | None:
+    """The national digits of a number starting at `start` and the end of each digit.
+
+    "+31" and "0031" become "0" and "(0)" after them is skipped; "(030)" closes its
+    bracket after the area code. At most three separators between digits (one line
+    break among them in the whole number: "06-\\n12345678"), at most twelve national
+    digits.
+    """
+    prefix = _PHONE_START.match(text, start)
+    if prefix is None:
+        return None
+    digits, ends, position = "0", [prefix.end()], prefix.end()
+    open_bracket = prefix.group() == "(0"
+    if prefix.group() in ("+31", "0031"):
+        skipped = text[position : position + 6].lstrip(" \u00a0")
+        if skipped.startswith("(0)"):
+            position = text.index("(0)", position) + 3
+    gap, line_break = 0, False
+    while position < len(text) and len(digits) < 12:
+        char = text[position]
+        if char.isdigit() and char.isascii():
+            digits += char
+            ends.append(position + 1)
+            gap = 0
+        elif char == ")" and open_bracket and 2 <= len(digits) <= 4:
+            open_bracket = False
+            gap += 1
+        elif char in _PHONE_GAPS and gap < _PHONE_GAP_MAX:
+            gap += 1
+        elif char == "\n" and not line_break and len(digits) > 1 and gap < _PHONE_GAP_MAX:
+            line_break = True
+            gap += 1
+        else:
+            break
+        position += 1
+    return digits, ends
+
+
+def _phone_end(text: str, digits: str, ends: list[int]) -> tuple[int, str] | None:
+    """Where a valid Dutch number made of the first digits ends, and its national digits;
+    None when there is none. The digit after it may not follow without a separator (then
+    it is part of a longer number)."""
+    if len(digits) < 2 or digits[1] == "0":
+        return None
+    lengths = _SERVICE_LENGTHS if digits.startswith(_SERVICE_PREFIXES) else (_NATIONAL_LENGTH,)
+    for length in lengths:
+        if len(digits) < length:
+            continue
+        end = ends[length - 1]
+        glued = end < len(text) and (text[end].isalnum() or text[end] == "@")
+        if not glued:
+            return end, digits[:length]
+    return None
+
+
+def phone_spans(text: str) -> Iterator[Span]:
+    position = 0
+    for match in _PHONE_START.finditer(text):
+        if match.start() < position:
+            continue
+        found = _phone_digits(text, match.start())
+        number = _phone_end(text, *found) if found is not None else None
+        if number is None:
+            continue
+        end, national = number
+        yield Span(match.start(), end, TagKind.PHONE, f"phone:{national}", Rank.PATTERN)
+        position = end
+
+
+# --- Postcode and the street line next to it ------------------------------------------
+
+
+def postcode_spans(text: str) -> Iterator[Span]:
+    for match in POSTCODE.finditer(text):
+        if postcode_counts(text, match):
+            key = f"postcode:{match.group(1)}{match.group(2).upper()}"
+            yield Span(match.start(), match.end(), TagKind.POSTCODE, key, Rank.PATTERN)
+
+
+def _line_start(text: str, position: int) -> int:
+    """Where the line of `position` starts, read back at most twice a street's length (a
+    long line is no address block; bounded, so many postcodes on one line stay linear)."""
+    reach = max(0, position - STREET_MAX * 2)
+    found = max(text.rfind("\n", reach, position), text.rfind("\f", reach, position))
+    return found + 1 if found != -1 else reach
+
+
+def _street_span(text: str, start: int, end: int) -> tuple[int, int] | None:
+    """The street line inside `text[start:end]` (one line), trimmed, or None.
+
+    The street is after the last colon, semicolon or comma ("J. de Vries, Kerkstraat 12,
+    3511 AB"); words in lower case before it ("levering Merelstraat 4") are the sentence.
+    """
+    line = text[start:end].rstrip(" \t\u00a0,")
+    cut = max(line.rfind(":"), line.rfind(";"), line.rfind(",")) + 1
+    line, start = line[cut:], start + cut
+    stripped = line.strip(" \t\u00a0")
+    if not is_street_line(stripped):
+        return None
+    offset = start + line.index(stripped)
+    words = stripped.split(" ")
+    while len(words) > 2 and words[0][:1].islower():
+        offset += len(words[0]) + 1
+        stripped = stripped[len(words[0]) + 1 :]
+        words = words[1:]
+    return offset, offset + len(stripped)
+
+
+def street_spans(text: str, postcodes: list[Span]) -> Iterator[Span]:
+    """The street line of each postcode: the text before it on its line, else the line
+    above it (a letter's address block)."""
+    for postcode in postcodes:
+        line_start = _line_start(text, postcode.start)
+        found = _street_span(text, line_start, postcode.start)
+        if found is None and line_start > 0 and text[line_start - 1] in "\n\f":
+            above = _line_start(text, line_start - 1)
+            if line_start - 1 - above <= STREET_MAX * 2:
+                found = _street_span(text, above, line_start - 1)
+        if found is not None:
+            street = text[found[0] : found[1]]
+            key = "address:" + " ".join(street.casefold().split())
+            yield Span(found[0], found[1], TagKind.ADDRESS, key, Rank.HEURISTIC)
+
+
+# --- Licence plate and VAT id ---------------------------------------------------------
+
+# The Dutch side codes (L letter, D digit): LL-DD-DD, DD-DD-LL, DD-LL-DD, LL-DD-LL,
+# LL-LL-DD, DD-LL-LL, DD-LLL-D, D-LLL-DD, LL-DDD-L, L-DDD-LL, LLL-DD-L, L-DD-LLL,
+# D-LL-DDD, DDD-LL-D. Always printed with hyphens; letters in capitals.
+_SIDECODES = (
+    r"[A-Z]{2}-\d{2}-\d{2}", r"\d{2}-\d{2}-[A-Z]{2}", r"\d{2}-[A-Z]{2}-\d{2}",
+    r"[A-Z]{2}-\d{2}-[A-Z]{2}", r"[A-Z]{2}-[A-Z]{2}-\d{2}", r"\d{2}-[A-Z]{2}-[A-Z]{2}",
+    r"\d{2}-[A-Z]{3}-\d", r"\d-[A-Z]{3}-\d{2}", r"[A-Z]{2}-\d{3}-[A-Z]",
+    r"[A-Z]-\d{3}-[A-Z]{2}", r"[A-Z]{3}-\d{2}-[A-Z]", r"[A-Z]-\d{2}-[A-Z]{3}",
+    r"\d-[A-Z]{2}-\d{3}", r"\d{3}-[A-Z]{2}-\d",
+)  # fmt: skip
+_PLATE = re.compile(r"(?<![0-9A-Za-z-])(?:" + "|".join(_SIDECODES) + r")(?![0-9A-Za-z-])")
+# NL, nine digits (dots or spaces between them allowed), B, two digits.
+_VAT = re.compile(
+    r"(?<![0-9A-Za-z])NL[ .]?(?:[0-9][0-9 .]{8,12}|"
+    + re.escape(MASK)
+    + r")[ .]?B[ .]?[0-9]{2}(?![0-9A-Za-z])"
+)
+
+
+def plate_spans(text: str) -> Iterator[Span]:
+    for match in _PLATE.finditer(text):
+        key = "plate:" + match.group().replace("-", "")
+        yield Span(match.start(), match.end(), TagKind.PLATE, key, Rank.PATTERN)
+
+
+def vat_spans(text: str) -> Iterator[Span]:
+    for match in _VAT.finditer(text):
+        value = match.group()
+        if MASK not in value and sum(c.isdigit() for c in value) != 11:
+            continue
+        yield Span(match.start(), match.end(), TagKind.NUMBER, "number:" + squeeze(value),
+                   Rank.CHECKSUM)  # fmt: skip
+
+
+# --- Long numbers -------------------------------------------------------------------------
+
+_DIGIT_GROUP = re.compile(r"[0-9]{1,30}")
+_GROUP_GAPS = frozenset(" .-/\u00a0")
+_LONG_NUMBER_DIGITS = 9
+# Letters glued before the digits ("F-2026-118804", "WEBSHOP123456789") go with them.
+_PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{1,16}-?$")
+_PREFIX_REACH = 17
+
+
+def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
+    """Nine digits or more, in groups with up to two separators between them ("1234 5678
+    9", "2026.00.481.553", "F-2026-118804" with its letter prefix). A group that is part
+    of a date or an amount ends the number."""
+    groups: list[tuple[int, int]] = []
+
+    def flush() -> Iterator[Span]:
+        if sum(end - start for start, end in groups) >= _LONG_NUMBER_DIGITS:
+            start, end = groups[0][0], groups[-1][1]
+            prefix = _PREFIX.search(text, max(0, start - _PREFIX_REACH), start)
+            if prefix is not None:
+                start = prefix.start()
+            yield Span(start, end, TagKind.NUMBER, "number:" + squeeze(text[start:end]),
+                       Rank.KEYWORD)  # fmt: skip
+        groups.clear()
+
+    for match in _DIGIT_GROUP.finditer(text):
+        start, end = match.span()
+        if protected.touches(start, end):
+            yield from flush()
+            continue
+        if groups:
+            between = text[groups[-1][1] : start]
+            if not (len(between) <= 2 and all(c in _GROUP_GAPS for c in between)):
+                yield from flush()
+        groups.append((start, end))
+    yield from flush()
+
+
+# --- Numbers named by a keyword ---------------------------------------------------------
+
+_NUMBER_WORDS = (
+    r"(?:klant|polis|dossier|relatie|contract|lid|leerling|pati[e\u00eb]nt|personeels"
+    r"|aansluit|verzekerden|registratie|zaak|aanslag|factuur|schade|nota|burger|beschikkings|vorderings|debiteur"
+    r"|debiteuren|cli[e\u00eb]nt|bsn|kvk|referentie|order|abonnements|meter)[- ]?"
+    r"(?:nummer|nr\.?)"
+    r"|(?:betalings)?kenmerk|referentie|ean(?:-code)?|kvk|kamer van koophandel|handelsregister"
+)
+_IBAN_WORDS = r"iban|rekeningnummer|bankrekeningnummer|bankrekening|rekening"
+_KEYWORD = re.compile(
+    rf"(?<![A-Za-z])(?:(?P<iban>{_IBAN_WORDS})|{_NUMBER_WORDS})(?![A-Za-z])", re.IGNORECASE
+)
+# How far after the keyword its value may start: to the end of the next line at most,
+# and never past the end of the sentence.
+_KEYWORD_REACH = 80
+_SENTENCE_END = re.compile(r"[.!?][ \u00a0]{1,3}[A-Z\u00c0-\u00de]")
+_TOKEN_SEPARATORS = frozenset("-./")
+_TOKEN_MAX = 40
+_MIN_TOKEN_DIGITS = 3
+_LETTER_PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Z]{1,4} $")
+
+
+def _token_at(text: str, start: int) -> int:
+    """The end of the token starting at `start`: letters and digits, one `-./` between
+    them, and a space only between two digits ("1234 5678 9012 3456")."""
+    position = start
+    while position < len(text) and position - start < _TOKEN_MAX:
+        char = text[position]
+        nxt = text[position + 1] if position + 1 < len(text) else ""
+        if (
+            (char.isascii() and char.isalnum())
+            or (char in _TOKEN_SEPARATORS and nxt.isascii() and nxt.isalnum())
+            or (char == " " and text[position - 1].isdigit() and nxt.isdigit())
+        ):
+            position += 1
+        else:
+            break
+    return position
+
+
+def _is_year(token: str) -> bool:
+    return len(token) == 4 and token.isdigit() and 1900 <= int(token) <= 2099
+
+
+def _window(text: str, start: int) -> tuple[int, int]:
+    until = min(len(text), start + _KEYWORD_REACH)
+    first = text.find("\n", start, until)
+    if first != -1:
+        second = text.find("\n", first + 1, until)
+        if second != -1:
+            until = second
+    sentence = _SENTENCE_END.search(text, start, until)
+    return start, sentence.start() + 1 if sentence is not None else until
+
+
+def _with_letter_prefix(text: str, start: int, window_start: int) -> int:
+    """`start`, or the start of a short capital prefix before it ("AV 7712 3349")."""
+    prefix = _LETTER_PREFIX.search(text, max(window_start, start - 5), start)
+    return prefix.start() if prefix is not None else start
+
+
+def _keyword_value(
+    text: str, window: tuple[int, int], protected: Protected, claimed: set[int]
+) -> tuple[int, int] | None:
+    """The first token in the window with at least three digits that is no date, amount,
+    year, or value of an earlier keyword (a header row names several values on the line
+    below it); None when a tag or nothing comes first."""
+    position, until = window
+    while position < until:
+        char = text[position]
+        if char == "[":
+            tag = TAG_PATTERN.match(text, position)
+            if tag is not None and (tag.group() == MASK or is_tag_word(tag["kind"])):
+                return None
+        if not (char.isascii() and char.isalnum()) or (
+            position > 0 and text[position - 1].isalnum()
+        ):
+            position += 1
+            continue
+        end = min(_token_at(text, position), until)
+        token = text[position:end]
+        digits = sum(c.isdigit() for c in token)
+        begin = _with_letter_prefix(text, position, window[0])
+        if (
+            digits >= _MIN_TOKEN_DIGITS
+            and position not in claimed
+            and begin not in claimed
+            and not _is_year(token)
+            and not protected.touches(position, end)
+        ):
+            return begin, end
+        # A token glued by spaces ("12-03-2026 778899001") is tried again from its next
+        # group, so a date before the value does not hide it.
+        space = token.find(" ")
+        retry = space != -1 and position not in claimed and protected.touches(position, end)
+        position = position + space + 1 if retry else end
+    return None
+
+
+def keyword_spans(text: str, protected: Protected) -> Iterator[Span]:
+    """The value after each word that names a number. After an IBAN word an IBAN-shaped
+    token is taken even when its check fails; otherwise the first token with digits."""
+    claimed: set[int] = set()
+    for match in _KEYWORD.finditer(text):
+        window = _window(text, match.end())
+        iban = None
+        if match["iban"]:
+            start = _IBAN_START.search(text, *window)
+            iban = iban_walk(text, start.start()) if start is not None else None
+            if iban is None and not match["iban"].casefold().endswith("nummer"):
+                continue  # "rekening" alone names no number often enough to take one
+        if iban is not None:
+            claimed.add(iban[0])
+            # As sure as a shape: it beats a phone number read inside its digits.
+            yield Span(iban[0], iban[1], TagKind.IBAN, iban_key(iban[2]), Rank.PATTERN)
+            continue
+        value = _keyword_value(text, window, protected, claimed)
+        if value is not None:
+            claimed.add(value[0])
+            key = "number:" + squeeze(text[value[0] : value[1]])
+            yield Span(*value, TagKind.NUMBER, key, Rank.KEYWORD)
+
+
+# --- Date of birth ------------------------------------------------------------------------
+
+_BIRTH_WORD = re.compile(
+    r"(?<![A-Za-z])(?:geboortedatum|geboren[ \u00a0]{1,3}op|geb\.)[ \u00a0:]{0,4}", re.IGNORECASE
+)
+
+
+def birthdate_spans(text: str) -> Iterator[Span]:
+    """A date written straight after "geboortedatum", "geboren op" or "geb.": the one date
+    that is masked (names category). No other date ever is."""
+    for word in _BIRTH_WORD.finditer(text):
+        for pattern in DATES:
+            date = pattern.match(text, word.end())
+            if date is not None and plausible_date(date):
+                key = "birthdate:" + squeeze(date.group())
+                yield Span(date.start(), date.end(), TagKind.BIRTHDATE, key, Rank.KEYWORD,
+                           covers_protected=True)  # fmt: skip
+                break
+
+
+# --- Text that already looks like a tag -------------------------------------------------
+
+
+def literal_tag_spans(text: str) -> Iterator[Span]:
+    """A tag of ours that the letter itself prints: masked as text, so it comes back as
+    written and is never read as one of our tags."""
+    for match in TAG_PATTERN.finditer(text):
+        if match.group() != MASK and is_tag_word(match["kind"]):
+            yield Span(match.start(), match.end(), TagKind.LITERAL,
+                       f"literal:{match.group()}", Rank.DICTIONARY)  # fmt: skip

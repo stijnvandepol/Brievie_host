@@ -6882,3 +6882,61 @@ the independent review of PR #182 (switch-off rights, the second attempt, the no
   50); the next page by keyset `before` + `before_id` (the last row's `created_at` and `id`), so
   rows of the same moment are never skipped. The keyset compares whole milliseconds, as the API
   shows `created_at` (Django's JSON encoder drops the last three digits).
+
+## 2026-12-21: our own pure masker before an external AI, not Presidio or GLiNER (AI privacy, PR B1)
+
+- **A small Dutch masker in `apps/pipeline/masking`, no new dependency.** Presidio has the
+  framework but no Dutch recognisers at all (no BSN, postcode, kenteken, Dutch phone numbers) and
+  needs a spaCy model per language (Dutch NER F1 about 75 on news text, lower on letterheads and OCR
+  noise); its reversible mode is encrypt/decrypt, so the tag map would be ours anyway. GLiNER2-PII
+  covers Dutch but weighs 0.5 to 1.2 GB, has no published CPU latency or Dutch accuracy, and would
+  be the first model the server runs; Deduce is GPL-3.0 and clinical. What a household letter
+  needs is mostly known locally: the workspace's own persons, addresses, IBANs and customer
+  numbers (the dictionary layer, the highest recall for this product), and identifiers with a
+  checksum or a fixed Dutch shape (IBAN mod-97, postcode, phone, e-mail, kenteken side codes,
+  btw-id, numbers after "klantnummer", "kenmerk", "polisnummer"). Pure functions, linear-time
+  regexes with bounded quantifiers like `apps.common.privacy`, no Django import (a test reads the
+  package's imports).
+- **Typed, numbered tags, restored before validation.** `[PERSOON_1]`, `[IBAN_2]`: one tag per
+  entity per letter, every alias of a person shares it, the same value always gets the same tag.
+  No surrogates (a fake but valid IBAN could be paid). The map lives in memory for one request
+  and keeps every form the letter printed, so a quote the AI copied is restored to the exact words
+  of the letter and `quote_in_text`, the IBAN checks and `quote_names` keep working. An unknown or
+  malformed tag makes that string invalid; nothing is guessed.
+- **Dates and amounts are never masked**: a span that touches one is dropped, unless it is a fixed
+  shape that holds it whole (`06-12-34-56-78` is a phone number) or a date of birth: a date right
+  after "geboortedatum", "geboren op" or "geb." becomes `[GEBOORTEDATUM_n]` (names category). No
+  other date is ever masked, so deadlines, payments and reminders work as before.
+- **A known person's surname and given name count wherever the letter capitalises them**
+  ("Bakker belt", "BAKKER, P.", "Dhr J de Vries"), with initials and a "surname, initials" order
+  masked with them. A whole name and a surname of more than one word count in any case ("jan de
+  vries", "de vries"); a single surname word in lower case only right after a salutation, title,
+  initials or a known given name ("dhr. groot", "j. bakker"), so "een groot bedrag" stays.
+- **One principle between masker and guard: the guard stays strict and fails closed; the masker
+  masks everything the guard would flag.** Over-masking costs a word of context, a block costs
+  the AI for the whole letter. So both read the same postcode set (every four digits and two
+  letters, any case, except a stoplist of units and short words such as "mg", "ha", "je", kept
+  as two equal lists; capitals after a year in a capitalised sentence excepted), the same name
+  rules, a name split by spaces, hyphens or a line break ("Jan de Vr-\nies"), every `@` between
+  two words, and a phone number over a tab, thin space or one line break. A test runs the
+  fixture and every review probe through both presets: the guard never blocks the masker's
+  output and every planted value is gone.
+- **The guard shares no decision with the masker** (`guard.py` imports none of its detector,
+  shape or span modules; only the tag format, text folding and the BSN rule): a miss in one is
+  not a miss in the other. Its rules: every word of a known name with a capital or after name
+  context, a whole name and the words after the given name in any case, never hidden by a date
+  around it, every name and number compared with case, accents,
+  spaces, line breaks and punctuation dropped (a split IBAN or "Jan de Vr-\nies"), any IBAN shape,
+  any run of nine digits or more that is no plausible date or amount (its own reading; across a
+  line break only as a ten-digit number from 0), any `@` (also with a space beside it), every
+  four digits and two letters except the stoplist. Any hit blocks the request. The fixture
+  asserts zero hits on every masked letter and a hit on every unmasked one; the label list is
+  filtered with the same guard. A date protects a span only when its day and month exist.
+- **A string of the answer that cannot be restored** becomes `""` (the schema's "not printed"),
+  a list item holding one goes, and a `waarde`/`bron` pair is emptied whole. An empty IBAN never
+  means direct debit (validation reads that from the letter), so it only drops the IBAN proposal.
+- **Known limit, said plainly:** a third person's name that the workspace does not know is only
+  masked under `strict`, and only after a title ("dhr.", "mevrouw", "t.a.v."). A NER model can be
+  added behind the same `detect` seam later, with its own line here. Roles for `strict`
+  (`[ONTVANGER]`, `[PARTNER_1]`, `[KIND_1]`) are the caller's input: `Person.kind` knows only person
+  and department today.

@@ -1,0 +1,1033 @@
+{
+  "about": "Synthetic Dutch letters for the AI masker (apps.pipeline.masking). Every name, address, number and e-mail address is invented; e-mail domains are under example.nl, IBANs pass mod-97 but belong to nobody. `planted` lists, per category, what the `masked` preset must remove (written as in the text); `strict_only` what only `strict` removes; `must_survive` the dates and amounts that must reach the AI unchanged.",
+  "letters": [
+    {
+      "id": "energy_bill",
+      "kind": "energie",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          }
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17, 3571 KB Utrecht"
+        ],
+        "ibans": [
+          "NL97ABNA0178133203"
+        ],
+        "customer_numbers": [
+          "5501234987"
+        ],
+        "sender_names": [
+          "Stroomlijn Energie"
+        ]
+      },
+      "text": "Stroomlijn Energie B.V.\nPostbus 4410\n3502 HK Utrecht\nKlantenservice 030-2345678 | service@stroomlijn.example.nl\n\nMevrouw S. Verbeek\nLijsterbeslaan 17\n3571 KB  Utrecht\n\nDatum            Klantnummer       Factuurnummer\n4 maart 2026     5501234987        F-2026-118804\n\nJaarafrekening 2025\n\nBeste Sanne,\n\nHierbij ontvangt u de jaarafrekening voor de aansluiting op Lijsterbeslaan 17.\nU heeft in 2025 2.840 kWh verbruikt. Het totaalbedrag is € 1.284,60; daarvan is\n€ 1.150,00 al betaald via voorschotten. U betaalt bij: € 134,60.\n\nWij schrijven het bedrag op 18 maart 2026 af van rekening NL97 ABNA 0178 1332 03.\nEAN-code aansluiting: 871685900012345678.\n\nMet vriendelijke groet,\nStroomlijn Energie B.V.\n",
+      "planted": {
+        "names": [
+          "S. Verbeek",
+          "Sanne"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "3502 HK",
+          "Postbus 4410"
+        ],
+        "contact": [
+          "030-2345678",
+          "service@stroomlijn.example.nl"
+        ],
+        "numbers": [
+          "NL97 ABNA 0178 1332 03",
+          "5501234987",
+          "871685900012345678",
+          "F-2026-118804"
+        ],
+        "bsn": []
+      },
+      "strict_only": [
+        "Stroomlijn Energie"
+      ],
+      "must_survive": [
+        "4 maart 2026",
+        "18 maart 2026",
+        "€ 1.284,60",
+        "€ 1.150,00",
+        "€ 134,60",
+        "2.840 kWh"
+      ]
+    },
+    {
+      "id": "municipal_tax",
+      "kind": "gemeente aanslag",
+      "ocr_noise": true,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          },
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17, 3571 KB Utrecht"
+        ],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "GEMEENTE VOORBEELDSTAD\nBelastingen\nPostbus 90150\n5000 LH Voorbeeldstad\n\nAANSLAGBILJET GEMEENTELIJKE BELASTINGEN 2026\n\nDE HEER D.J. HOEKSTRA\nEN MEVROUW S. VERBEEK\nLIJSTERBESLAAN 17\n3571 KB UTRECHT\n\nAanslagnummer: 2026.00.481.553\nDagtekening: 28-02-2026\nVervaldatum eerste termijn: 31-03-2026\n\nOnroerendezaakbelasting eigenaar    € 412,18\nAfvalstoffenheffing meerpersoons     € 356,40\nRioolheffing                         € 189,00\nTotaal                               € 957,58\n\nU kunt bezwaar maken binnen zes weken na de dagtekening.\nVragen? Bel 14 0123 of mail belastingen@voorbeeldstad.example.nl.\n",
+      "planted": {
+        "names": [
+          "D.J. HOEKSTRA",
+          "S. VERBEEK"
+        ],
+        "addresses": [
+          "LIJSTERBESLAAN 17",
+          "3571 KB",
+          "5000 LH",
+          "Postbus 90150"
+        ],
+        "contact": [
+          "belastingen@voorbeeldstad.example.nl"
+        ],
+        "numbers": [
+          "2026.00.481.553"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "28-02-2026",
+        "31-03-2026",
+        "€ 412,18",
+        "€ 356,40",
+        "€ 189,00",
+        "€ 957,58",
+        "zes weken"
+      ]
+    },
+    {
+      "id": "tax_authority",
+      "kind": "Belastingdienst",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17, 3571 KB Utrecht"
+        ],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Belastingdienst\nPostbus 9050\n7300 GM Apeldoorn\n\nDatum 12 januari 2026\nOns kenmerk IB/2025/7781-AX\n\nDhr. D.J. Hoekstra\nLijsterbeslaan 17\n3571 KB Utrecht\n\nBurgerservicenummer: 111222333\n\nVoorlopige aanslag inkomstenbelasting 2026\n\nGeachte heer Hoekstra,\n\nU moet € 2.104,00 betalen in 11 termijnen van € 191,27. De eerste termijn betaalt u\nuiterlijk 28 februari 2026. Maak het bedrag over naar NL61 INGB 1787 2931 80 ten name\nvan Belastingdienst, onder vermelding van betalingskenmerk 5123 4567 8901 2340.\n\nMet vriendelijke groet,\nde inspecteur\n",
+      "planted": {
+        "names": [
+          "D.J. Hoekstra",
+          "Hoekstra"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "7300 GM",
+          "Postbus 9050"
+        ],
+        "contact": [],
+        "numbers": [
+          "IB/2025/7781-AX",
+          "5123 4567 8901 2340",
+          "NL61 INGB 1787 2931 80"
+        ],
+        "bsn": [
+          "111222333"
+        ]
+      },
+      "strict_only": [],
+      "must_survive": [
+        "12 januari 2026",
+        "28 februari 2026",
+        "€ 2.104,00",
+        "€ 191,27",
+        "11 termijnen"
+      ]
+    },
+    {
+      "id": "health_insurer",
+      "kind": "zorgverzekeraar",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          },
+          {
+            "id": "35c7a396-2cab-5abb-9e49-c9d83e39fada",
+            "display_name": "Lotte Hoekstra",
+            "variants": [],
+            "role": "child"
+          }
+        ],
+        "addresses": [],
+        "ibans": [
+          "NL49INGB4883912860"
+        ],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Zorgzaam Verzekeringen\nAntwoordnummer 1201\n8000 VB Zwolle\n\nMevrouw S. Verbeek\nLijsterbeslaan 17\n3571 KB Utrecht\n\nRelatienummer: 40.55.123.9\nPolisnummer: ZV-88123471\nDatum: 2 december 2025\n\nUw zorgpolis 2026\n\nGeachte mevrouw Verbeek,\n\nUw premie voor 2026 wordt € 152,95 per maand. Uw eigen risico blijft € 385,00.\nUw dochter Lotte is tot haar 18e gratis meeverzekerd.\nDe premie wordt maandelijks geïncasseerd van NL49 INGB 4883 9128 60.\n\nHeeft u vragen? Bel ons op 088 - 123 45 67 of mail naar polis@zorgzaam.example.nl.\n",
+      "planted": {
+        "names": [
+          "S. Verbeek",
+          "Verbeek",
+          "Lotte"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "8000 VB",
+          "Antwoordnummer 1201"
+        ],
+        "contact": [
+          "088 - 123 45 67",
+          "polis@zorgzaam.example.nl"
+        ],
+        "numbers": [
+          "40.55.123.9",
+          "ZV-88123471",
+          "NL49 INGB 4883 9128 60"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "2 december 2025",
+        "€ 152,95",
+        "€ 385,00"
+      ]
+    },
+    {
+      "id": "hospital",
+      "kind": "ziekenhuis",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Voorbeeld Medisch Centrum\nAfdeling Cardiologie\nZiekenhuislaan 1\n6500 AB Nijmegen\n\nT.a.v. de heer D. Hoekstra\nLijsterbeslaan 17\n3571 KB Utrecht\n\nPatiëntnummer: 7004412\nDatum: 9 april 2026\n\nAfspraakbevestiging\n\nBeste heer Hoekstra,\n\nU heeft een afspraak op 23 april 2026 om 10:15 uur bij dr. M. Okafor.\nNeem uw verzekeringspas mee. Verhinderd? Bel 024-3611111 of mail\ncardiologie@vmc.example.nl, uiterlijk 24 uur van tevoren.\n",
+      "planted": {
+        "names": [
+          "D. Hoekstra",
+          "Hoekstra"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "6500 AB",
+          "Ziekenhuislaan 1"
+        ],
+        "contact": [
+          "024-3611111",
+          "cardiologie@vmc.example.nl"
+        ],
+        "numbers": [
+          "7004412"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "9 april 2026",
+        "23 april 2026",
+        "10:15",
+        "24 uur"
+      ]
+    },
+    {
+      "id": "bank",
+      "kind": "bank",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [],
+        "ibans": [
+          "NL92RABO6842126296"
+        ],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Voorbeeldbank N.V.\nPostbus 1800\n1000 BV Amsterdam\n\nDatum: 15-01-2026\n\nGeachte heer D.J. Hoekstra,\n\nUw rekening NL92 RABO 6842 1262 96 staat sinds 3 januari 2026 rood: € -245,10.\nWij vragen u het tekort binnen 14 dagen aan te vullen.\nUw creditcard met contractnummer CC-4471-0092 blijft actief.\nU kunt ons bereiken via +31 (0)20 555 0100 of via 0800-0224.\n\nMet vriendelijke groet,\nVoorbeeldbank N.V., KvK 33123456, btw-nummer NL300400500B01\n",
+      "planted": {
+        "names": [
+          "D.J. Hoekstra"
+        ],
+        "addresses": [
+          "1000 BV",
+          "Postbus 1800"
+        ],
+        "contact": [
+          "+31 (0)20 555 0100",
+          "0800-0224"
+        ],
+        "numbers": [
+          "NL92 RABO 6842 1262 96",
+          "CC-4471-0092",
+          "33123456",
+          "NL300400500B01"
+        ],
+        "bsn": [
+          "300400500"
+        ]
+      },
+      "strict_only": [],
+      "must_survive": [
+        "15-01-2026",
+        "3 januari 2026",
+        "245,10",
+        "14 dagen"
+      ]
+    },
+    {
+      "id": "bailiff",
+      "kind": "deurwaarder",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Gerechtsdeurwaarderskantoor Voorbeeld & Partners\nDossiernummer: 2026-DW-004471\n\nAan: Daan Hoekstra\nLijsterbeslaan 17\n3571 KB Utrecht\n\nDatum: 6 mei 2026\n\nLaatste sommatie\n\nNamens onze opdrachtgever vorderen wij een bedrag van € 1.318,45 (hoofdsom € 1.050,00,\nrente € 68,45 en kosten € 200,00). Betaal dit bedrag binnen 8 dagen op\nNL37 TRIO 8283 9309 04 o.v.v. dossiernummer 2026-DW-004471.\n\nBetaalt u niet, dan kan beslag worden gelegd. Een betalingsregeling? Bel 010 4567890.\n",
+      "planted": {
+        "names": [
+          "Daan Hoekstra"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB"
+        ],
+        "contact": [
+          "010 4567890"
+        ],
+        "numbers": [
+          "2026-DW-004471",
+          "NL37 TRIO 8283 9309 04"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "6 mei 2026",
+        "€ 1.318,45",
+        "€ 1.050,00",
+        "€ 68,45",
+        "€ 200,00",
+        "8 dagen"
+      ]
+    },
+    {
+      "id": "school",
+      "kind": "school",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "35c7a396-2cab-5abb-9e49-c9d83e39fada",
+            "display_name": "Lotte Hoekstra",
+            "variants": [],
+            "role": "child"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Basisschool De Voorbeeldtuin\nSchoolstraat 3\n3572 ZX Utrecht\ninfo@devoorbeeldtuin.example.nl\n\nAan de ouders/verzorgers van Lotte Hoekstra\nLeerlingnummer: 20194417\n\nUtrecht, 20 januari 2026\n\nBeste ouders van Lotte,\n\nOp vrijdag 13 februari 2026 gaat groep 6 op schoolreis. De bijdrage is € 27,50.\nWilt u dit bedrag uiterlijk 1 februari 2026 overmaken op NL66 SNSB 2135 2942 11\nonder vermelding van de naam van uw kind?\n\nMet vriendelijke groet,\njuf Femke (06-12345678)\n",
+      "planted": {
+        "names": [
+          "Lotte Hoekstra",
+          "Lotte"
+        ],
+        "addresses": [
+          "Schoolstraat 3",
+          "3572 ZX"
+        ],
+        "contact": [
+          "info@devoorbeeldtuin.example.nl",
+          "06-12345678"
+        ],
+        "numbers": [
+          "20194417",
+          "NL66 SNSB 2135 2942 11"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "20 januari 2026",
+        "13 februari 2026",
+        "1 februari 2026",
+        "€ 27,50",
+        "groep 6"
+      ]
+    },
+    {
+      "id": "employer",
+      "kind": "werkgever",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          }
+        ],
+        "addresses": [],
+        "ibans": [
+          "NL90ASNB7745442946"
+        ],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Voorbeeld Logistiek B.V.\nHavenweg 88\n3089 JB Rotterdam\n\nPersoonlijk en vertrouwelijk\nMevrouw S. Verbeek\nLijsterbeslaan 17\n3571 KB Utrecht\n\nPersoneelsnummer: 004417\nRotterdam, 30 maart 2026\n\nGeachte mevrouw Verbeek,\n\nMet ingang van 1 mei 2026 wordt uw bruto maandsalaris verhoogd naar € 3.912,00.\nUw salaris wordt zoals altijd overgemaakt op NL90 ASNB 7745 4429 46.\nUw leaseauto met kenteken GZ-123-B blijft beschikbaar tot 31-12-2026.\n\nMet vriendelijke groet,\nP. de Groot, HR\n",
+      "planted": {
+        "names": [
+          "S. Verbeek",
+          "Verbeek"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "Havenweg 88",
+          "3089 JB"
+        ],
+        "contact": [],
+        "numbers": [
+          "004417",
+          "NL90 ASNB 7745 4429 46",
+          "GZ-123-B"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "30 maart 2026",
+        "1 mei 2026",
+        "€ 3.912,00",
+        "31-12-2026"
+      ]
+    },
+    {
+      "id": "landlord",
+      "kind": "verhuurder",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          },
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Woonstichting Voorbeeldhuis\nPostbus 2020\n3500 GA Utrecht\n\nDhr. D.J. Hoekstra en mevr. S. Verbeek\nLijsterbeslaan 17\n3571 KB Utrecht\n\nContractnummer: HV-17-0331\nUtrecht, 1 april 2026\n\nHuurverhoging per 1 juli 2026\n\nBeste heer Hoekstra en mevrouw Verbeek,\n\nDe kale huur stijgt van € 842,10 naar € 876,62 per maand (4,1 procent).\nBent u het niet eens met de verhoging, dan kunt u voor 1 juli 2026 bezwaar maken.\nHuurbetaling blijft per automatische incasso. Vragen: huur@voorbeeldhuis.example.nl.\n",
+      "planted": {
+        "names": [
+          "D.J. Hoekstra",
+          "S. Verbeek",
+          "Hoekstra",
+          "Verbeek"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "3500 GA",
+          "Postbus 2020"
+        ],
+        "contact": [
+          "huur@voorbeeldhuis.example.nl"
+        ],
+        "numbers": [
+          "HV-17-0331"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "1 april 2026",
+        "1 juli 2026",
+        "€ 842,10",
+        "€ 876,62",
+        "4,1 procent"
+      ]
+    },
+    {
+      "id": "traffic_fine",
+      "kind": "CJIB boete",
+      "ocr_noise": true,
+      "known": {
+        "persons": [
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Centraal Justitieel Incassobureau (voorbeeld)\nPostbus 50\n8900 AB Leeuwarden\n\nD J HOEKSTRA\nLIJSTERBESLAAN 17\n3571 KB UTRECHT\n\nBeschikkingsnummer: 1234 5678 9012 3458\nKenteken: 34-KLT-8\nPleegdatum: 14-02-2026\n\nU reed 12 km/u te hard. Het te betalen bedrag is € 79,00 (inclusief € 9,00\nadministratiekosten). Betaal voor 26 maart 2026 op NL28 KNAB 6897 9226 68 onder\nvermelding van het betalingskenmerk 1234567890123458.\n",
+      "planted": {
+        "names": [],
+        "addresses": [
+          "LIJSTERBESLAAN 17",
+          "3571 KB",
+          "8900 AB",
+          "Postbus 50"
+        ],
+        "contact": [],
+        "numbers": [
+          "1234 5678 9012 3458",
+          "34-KLT-8",
+          "NL28 KNAB 6897 9226 68",
+          "1234567890123458"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "14-02-2026",
+        "26 maart 2026",
+        "€ 79,00",
+        "€ 9,00",
+        "12 km/u"
+      ]
+    },
+    {
+      "id": "telecom",
+      "kind": "telecom",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [
+          "BB-5544332"
+        ],
+        "sender_names": []
+      },
+      "text": "Belbel Mobiel\nKlantenservice: 0900-1234567\nwww.belbel.example.nl\n\nMevrouw Verbeek\nLijsterbeslaan 17\n3571 KB Utrecht\n\nKlantnummer: BB-5544332\nFactuurdatum: 1 februari 2026\n\nUw factuur voor nummer 06 9876 5432\n\nAbonnement Onbeperkt         € 25,00\nExtra data                   € 4,99\nTotaal                       € 29,99\n\nHet bedrag wordt rond 8 februari 2026 afgeschreven van NL56 BUNQ 8101 6419 81.\nVragen? Mail facturen@belbel.example.nl.\n",
+      "planted": {
+        "names": [
+          "Verbeek"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB"
+        ],
+        "contact": [
+          "0900-1234567",
+          "06 9876 5432",
+          "facturen@belbel.example.nl"
+        ],
+        "numbers": [
+          "BB-5544332",
+          "NL56 BUNQ 8101 6419 81"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "1 februari 2026",
+        "8 februari 2026",
+        "€ 25,00",
+        "€ 4,99",
+        "€ 29,99"
+      ]
+    },
+    {
+      "id": "insurance",
+      "kind": "verzekering",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          },
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [],
+        "ibans": [
+          "NL18ABNA8973622041"
+        ],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Veilig Voorbeeld Verzekeringen\nPostbus 700\n2500 AS Den Haag\n\nDatum      Polisnummer     Uw kenmerk\n3-3-2026   AV 7712 3349    SCH-2026-0815\n\nT.a.v. familie Hoekstra\nLijsterbeslaan 17\n3571 KB Utrecht\n\nGeachte heer, mevrouw,\n\nWij hebben uw schademelding van 20 februari 2026 ontvangen. De schade aan de auto\n(kenteken GZ-123-B) keren wij uit: € 1.240,00 minus het eigen risico van € 150,00.\nHet bedrag van € 1.090,00 maken wij binnen 10 werkdagen over op NL18 ABNA 8973 6220 41.\nTegenpartij: mevrouw R. Dijkstra-Mol, telefoon 06 - 2468 1357.\n",
+      "planted": {
+        "names": [
+          "Hoekstra"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "2500 AS",
+          "Postbus 700"
+        ],
+        "contact": [
+          "06 - 2468 1357"
+        ],
+        "numbers": [
+          "AV 7712 3349",
+          "SCH-2026-0815",
+          "GZ-123-B",
+          "NL18 ABNA 8973 6220 41"
+        ],
+        "bsn": []
+      },
+      "strict_only": [
+        "R. Dijkstra-Mol"
+      ],
+      "must_survive": [
+        "3-3-2026",
+        "20 februari 2026",
+        "€ 1.240,00",
+        "€ 150,00",
+        "€ 1.090,00",
+        "10 werkdagen"
+      ]
+    },
+    {
+      "id": "notary",
+      "kind": "notaris",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          },
+          {
+            "id": "8508f5d4-0439-5283-83a0-8a9da494241e",
+            "display_name": "Daan Hoekstra",
+            "variants": [
+              "D.J. Hoekstra"
+            ],
+            "role": "partner"
+          }
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17, 3571 KB Utrecht"
+        ],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Notariskantoor Voorbeeld\nKerkplein 2\n3511 LB Utrecht\nKvK-nummer: 30123456\nBtw: NL812345670B01\n\nDossiernummer: 20260142/MV\n\nDe heer D.J. Hoekstra en mevrouw S. Verbeek\nLijsterbeslaan 17\n3571 KB Utrecht\n\nUtrecht, 10 juni 2026\n\nBetreft: levering Merelstraat 4, 3572 AN Utrecht\n\nHierbij ontvangt u de nota van afrekening. Wij verzoeken u € 48.750,00 uiterlijk\n1 juli 2026 over te maken op onze kwaliteitsrekening NL73 INGB 3073 4541 82.\nDe sleuteloverdracht is op 2 juli 2026.\n",
+      "planted": {
+        "names": [
+          "D.J. Hoekstra",
+          "S. Verbeek"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "Kerkplein 2",
+          "3511 LB",
+          "3572 AN"
+        ],
+        "contact": [],
+        "numbers": [
+          "30123456",
+          "NL812345670B01",
+          "20260142/MV",
+          "NL73 INGB 3073 4541 82"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "10 juni 2026",
+        "1 juli 2026",
+        "2 juli 2026",
+        "€ 48.750,00"
+      ]
+    },
+    {
+      "id": "general_practitioner",
+      "kind": "huisarts",
+      "ocr_noise": true,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Huisartsenpraktijk Voorbeeld\nDokterspad 5\n3571 BC  Utrecht\nTel. 030 - 271 00 00   Spoed: 030-2710099\n\nAan:\nSanne\nVerbeek\nLijsterbeslaan 17\n3571 KB Utrecht\n\nDatum 11 november 2025\n\nUitnodiging griepprik\n\nBeste mevrouw Verbeek,\n\nU bent welkom voor de griepprik op 25 november 2025 tussen 14:00 en 16:00.\nNeem uw identiteitsbewijs mee. Kunt u niet, mail dan naar\nassistente@huisarts-voorbeeld.example.nl of bel 0031 30 2710000.\n",
+      "planted": {
+        "names": [
+          "Sanne\nVerbeek",
+          "Verbeek"
+        ],
+        "addresses": [
+          "Lijsterbeslaan 17",
+          "3571 KB",
+          "Dokterspad 5",
+          "3571 BC"
+        ],
+        "contact": [
+          "030 - 271 00 00",
+          "030-2710099",
+          "assistente@huisarts-voorbeeld.example.nl",
+          "0031 30 2710000"
+        ],
+        "numbers": [],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "11 november 2025",
+        "25 november 2025",
+        "14:00",
+        "16:00"
+      ]
+    },
+    {
+      "id": "bank_ocr",
+      "kind": "bank (OCR-ruis)",
+      "ocr_noise": true,
+      "known": {
+        "persons": [
+          {
+            "id": "0a5bfb55-1087-5b96-a6de-3decac0412d8",
+            "display_name": "Sanne Verbeek",
+            "variants": [
+              "S. Verbeek"
+            ],
+            "role": "recipient"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "V0orbeeldbank  N.V.\nRekeningoverzicht   januari  2026\n\nRekeninghouder:   SANNE  VERBEEK\nRekeningnummer:  NL97 ABNA 0178 1332 04\nKlantnummer :  0099 1234 77\n\nBij  01-01-2026  Salaris  Voorbeeld  Logistiek          € 3.912,00\nAf   05-01-2026  Huur  Woonstichting                    € 876,62\nAf   12-01-2026  Zorgzaam  Verzekeringen                € 152,95\n\nSaldo  per  31-01-2026:   € 2.882,43\nVragen? 020-5550100\n",
+      "planted": {
+        "names": [
+          "SANNE  VERBEEK"
+        ],
+        "addresses": [],
+        "contact": [
+          "020-5550100"
+        ],
+        "numbers": [
+          "NL97 ABNA 0178 1332 04",
+          "0099 1234 77"
+        ],
+        "bsn": []
+      },
+      "strict_only": [],
+      "must_survive": [
+        "januari  2026",
+        "01-01-2026",
+        "05-01-2026",
+        "12-01-2026",
+        "31-01-2026",
+        "€ 3.912,00",
+        "€ 876,62",
+        "€ 152,95",
+        "€ 2.882,43"
+      ]
+    },
+    {
+      "id": "review_name_forms",
+      "kind": "zorgverzekeraar",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "fffb8b94-3a07-5078-bbb0-e68c2a8137f0",
+            "display_name": "Pieter Bakker",
+            "variants": [],
+            "role": "recipient"
+          },
+          {
+            "id": "8d9dc252-6a4d-5d97-9e88-d1da322e25c9",
+            "display_name": "Anna Jansen",
+            "variants": [
+              "Anna Jansen-Bos"
+            ],
+            "role": null
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": [
+          "Zorgverzekeraar Voorbeeld"
+        ]
+      },
+      "text": "Zorgverzekeraar Voorbeeld\nPostbus 7000\n3500 AA Utrecht\n\nDE HEER P BAKKER\nKERKWEG 12 III\n3511 ab  Utrecht\n\nOns kenmerk: ZV-2026-55120\nUtrecht, 9 april 2026\n\nBetreft: declaratie van BAKKER, P. en A. Jansen-Bos\n\nGeachte heer Bakker,\n\nWij ontvingen de declaratie van Bakker, Pieter voor de behandeling op 2 april 2026.\nWij vergoeden € 412,50. Het bedrag van 1250 euro voor de bril vergoeden wij niet.\nU kunt ons bellen op (030) 123 45 67 of op (06) 12345678, ook via 06.12.34.56.78 of\n06–87654321. Mailen kan naar p.bakker+zorg@mail.example.nl.\n\nUw nieuwe adres: Dorpsstraat 112bis, 3512 PN UTRECHT.\nWij maken het bedrag over op uw rekening NL91 ABNA\n0417 1643 00.\n\nPieter, bel ons gerust als u vragen heeft.\n\nMet vriendelijke groet,\nZorgverzekeraar Voorbeeld\n",
+      "planted": {
+        "names": [
+          "P BAKKER",
+          "BAKKER, P.",
+          "A. Jansen-Bos",
+          "Bakker",
+          "Bakker, Pieter",
+          "Pieter"
+        ],
+        "addresses": [
+          "KERKWEG 12 III",
+          "3511 ab",
+          "Dorpsstraat 112bis",
+          "3512 PN",
+          "Postbus 7000",
+          "3500 AA"
+        ],
+        "contact": [
+          "(030) 123 45 67",
+          "(06) 12345678",
+          "06.12.34.56.78",
+          "06–87654321",
+          "p.bakker+zorg@mail.example.nl"
+        ],
+        "numbers": [
+          "ZV-2026-55120",
+          "NL91 ABNA\n0417 1643 00"
+        ],
+        "bsn": []
+      },
+      "strict_only": [
+        "Zorgverzekeraar Voorbeeld"
+      ],
+      "must_survive": [
+        "9 april 2026",
+        "2 april 2026",
+        "€ 412,50",
+        "1250 euro"
+      ]
+    },
+    {
+      "id": "review_dates_and_birth",
+      "kind": "gemeente paspoort",
+      "ocr_noise": false,
+      "known": {
+        "persons": [
+          {
+            "id": "9c743e31-3d38-5fde-b103-ac87a4f587e2",
+            "display_name": "Jan de Vries",
+            "variants": [],
+            "role": "recipient"
+          },
+          {
+            "id": "110ac9c3-eafb-575b-988e-d39f8abd7b57",
+            "display_name": "Emma de Vries",
+            "variants": [],
+            "role": "child"
+          }
+        ],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": [
+          "Gemeente Voorbeeldstad"
+        ]
+      },
+      "text": "Gemeente Voorbeeldstad\nAfdeling Burgerzaken\nPostbus 16200\n3500 CE Utrecht\n\nDhr J de Vries\nMolenstraat 4-2\n3512 AB Utrecht\n\nUtrecht, 14 januari 2026\nZaaknummer: 2026-001187\n\nGeachte heer De Vries,\n\nU vroeg een paspoort aan voor uw dochter Emma de Vries, geb. 4 mei 2015. Uw eigen\ngegevens: geboortedatum 23-07-1979. U betaalt € 75,40 vóór 1 februari 2026.\n\nBereikbaar: Tel: 06-12-34-56-78 of mail jan.12-03-1980@mail.example.nl.\n\nMet vriendelijke groet,\nGemeente Voorbeeldstad\n",
+      "planted": {
+        "names": [
+          "J de Vries",
+          "De Vries",
+          "Emma de Vries",
+          "4 mei 2015",
+          "23-07-1979"
+        ],
+        "addresses": [
+          "Molenstraat 4-2",
+          "3512 AB",
+          "Postbus 16200",
+          "3500 CE"
+        ],
+        "contact": [
+          "06-12-34-56-78",
+          "jan.12-03-1980@mail.example.nl"
+        ],
+        "numbers": [
+          "2026-001187"
+        ],
+        "bsn": []
+      },
+      "strict_only": [
+        "Gemeente Voorbeeldstad"
+      ],
+      "must_survive": [
+        "14 januari 2026",
+        "€ 75,40",
+        "1 februari 2026"
+      ]
+    },
+    {
+      "id": "review_strict_titles",
+      "kind": "advocaat",
+      "ocr_noise": false,
+      "known": {
+        "persons": [],
+        "addresses": [],
+        "ibans": [],
+        "customer_numbers": [],
+        "sender_names": []
+      },
+      "text": "Advocatenkantoor Voorbeeld\nPostbus 120\n2500 AC Den Haag\n\nDHR. P. SMIT\nLaan Meerdervoort 1 A\n2517 aa  Den Haag\n\nKlantnummer:\nTotaal te betalen 1250 euro\n\nDen Haag, 3 maart 2026\nDossiernummer: 2026/00412\n\nGeachte heer Smit,\n\nNamens onze cliënt, de heer Jansen, verzoeken wij u 1250 euro te betalen vóór 31 maart 2026.\nNeem bij vragen contact op met mr. dr. K. Willems.\n\nMet vriendelijke groet,\nmr. dr. K. Willems\n",
+      "planted": {
+        "names": [],
+        "addresses": [
+          "Laan Meerdervoort 1 A",
+          "2517 aa",
+          "Postbus 120",
+          "2500 AC"
+        ],
+        "contact": [],
+        "numbers": [
+          "2026/00412"
+        ],
+        "bsn": []
+      },
+      "strict_only": [
+        "P. SMIT",
+        "Smit",
+        "Jansen",
+        "K. Willems"
+      ],
+      "must_survive": [
+        "1250 euro",
+        "3 maart 2026",
+        "31 maart 2026"
+      ]
+    }
+  ]
+}

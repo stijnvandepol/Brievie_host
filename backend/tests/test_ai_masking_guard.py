@@ -1,0 +1,263 @@
+"""`guard_scan` (the last check before a request leaves) and the person and label lists
+each preset sends."""
+
+import uuid
+
+import pytest
+
+from apps.pipeline.choices import Choice, ExtractionRequest, choices_block
+from apps.pipeline.masking import (
+    Category,
+    KnownEntities,
+    KnownPerson,
+    MaskPolicy,
+    Preset,
+    guard_scan,
+    mask_label_list,
+    mask_people_list,
+    mask_text,
+)
+from tests.ai_masking_support import JAN, JAN_ID, KEES, KEES_ID, PETRA, PETRA_ID
+
+MASKED = MaskPolicy()
+STRICT = MaskPolicy(Preset.STRICT)
+KNOWN = KnownEntities(
+    persons=(JAN, PETRA, KEES),
+    customer_numbers=("5501234987",),
+    sender_names=("Stroomlijn Energie",),
+)
+LETTER = (
+    "Stroomlijn Energie\nDhr. J. de Vries\nLindelaan 4a\n1234 AB Utrecht\n\n"
+    "Klantnummer 5501234987. Petra de Vries belt 06-12345678 of mailt p@example.nl.\n"
+    "Betaal naar NL91 ABNA 0417 1643 00, BSN 111222333."
+)
+
+
+# --- guard_scan ----------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+def test_the_guard_passes_the_maskers_own_output(policy: MaskPolicy) -> None:
+    result = mask_text(LETTER, KNOWN, policy)
+
+    assert guard_scan(result.text, KNOWN, policy).total == 0
+
+
+def test_the_guard_counts_a_planted_miss_per_category() -> None:
+    result = mask_text(LETTER, KNOWN, MASKED)
+    leaked = (
+        result.text + "\nPS: Jan de Vries, 030-2345678, Kerkplein 2, 3511 LB, "
+        "NL97 ABNA 0178 1332 03 en 5501234987. BSN 111222333."
+    )
+
+    counts = guard_scan(leaked, KNOWN, MASKED)
+
+    assert counts.as_dict() == {"names": 1, "addresses": 1, "contact": 1, "numbers": 2, "bsn": 1}
+
+
+def test_the_guard_ignores_the_tags() -> None:
+    known = KnownEntities(persons=(KnownPerson(uuid.uuid4(), "Persoon"),))
+    tags = "[PERSOON_1] [PERSOON_2] [TEL_1] [IBAN_1] [ADRES_1] [POSTCODE_1] [ONTVANGER] [BSN]"
+
+    assert guard_scan(tags, known, STRICT).total == 0
+    assert guard_scan("Persoon", known, STRICT).names == 1
+
+
+def test_the_guard_reads_only_the_categories_that_are_on() -> None:
+    policy = MaskPolicy(Preset.MASKED, frozenset({Category.CONTACT}))
+
+    counts = guard_scan("Jan de Vries, 1234 AB, 06-12345678, NL91ABNA0417164300", KNOWN, policy)
+
+    assert counts.as_dict() == {"names": 0, "addresses": 0, "contact": 1, "numbers": 0, "bsn": 0}
+
+
+def test_the_guard_always_reads_the_bsn() -> None:
+    assert guard_scan("BSN 111222333", KNOWN, MaskPolicy.bsn_only()).bsn == 1
+
+
+@pytest.mark.parametrize(
+    ("text", "category"),
+    [
+        ("Jan de Vr-\nies", "names"),  # a name split over two lines
+        ("D E   V R I E S", "names"),  # spaced out
+        ("JAN.DE.VRIES", "names"),
+        ("Petra", "names"),  # a known given name with a capital
+        ("IBAN NL91 ABNA\n0417 1643 00", "numbers"),
+        ("DE89 3704 0044 0532 0130 01", "numbers"),  # an IBAN shape whose check fails
+        ("Volgnummer 9988776655", "numbers"),  # nine digits or more
+        ("Ref. 2026 4471 893", "numbers"),
+        ("Auto GZ-123-B", "numbers"),
+        ("Bel 0 6 1 2 3 4 5 6 7 8", "contact"),
+        ("Bel (06) 12345678", "contact"),
+        ("Bel 3 mei 0612345678", "contact"),  # a date before it hides no digit of it
+        ("Bel 3 mei 2026 0612345678", "contact"),
+        ("Bedrag € 25,00 rekening 123456789", "numbers"),  # an amount, then a number
+        ("Bedrag 1250 euro 987654321", "numbers"),
+        ("12-03-2026 778899001", "numbers"),  # a date, then a reference
+        ("Op 12-03-2026 kenmerk 2026 4471 893", "numbers"),
+        ("mail x@y", "contact"),
+        ("post 3511ab Utrecht", "addresses"),
+        ("3511  AB", "addresses"),
+        ("postcode 3511 nl", "addresses"),  # lower case after "postcode"
+        ("Kerkstraat 12\n3511 ab", "addresses"),  # or after a street line
+        ("Tel 06\t12345678", "contact"),
+        ("Tel 06\u202f12345678", "contact"),
+        ("Tel 06-\n12345678", "contact"),  # one line break, ten digits from 0
+        ("Tel 06\n1234 5678", "contact"),
+        ("mail p.smit @ gmail.com", "contact"),
+        ("mail jan@ gmail.com", "contact"),
+        ("Ordercode WEBSHOP123456789", "numbers"),
+    ],
+)
+def test_the_guard_reads_the_outgoing_text_with_its_own_looser_rules(
+    text: str, category: str
+) -> None:
+    counts = guard_scan(text, KNOWN, MASKED).as_dict()
+
+    assert counts[category] == 1
+    assert sum(counts.values()) == 1
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Betaal € 1.250.000,00 voor 12-03-2026 of 1250 euro op 2026-03-12.",
+        "Het is 1500 km ver, IN 2026 EN 2027, en 2026 af te ronden.",
+        "Een kenmerk van acht cijfers: 12345678.",
+        "Het is SA-12 of 4567 SA.",
+        "Bakkerij De Vriesland, petra in kleine letters.",
+        "Betaal voor 1 Jan 2027 of uiterlijk Jan 2027.",  # a month in a date shape
+        "Neem 1000 mg paracetamol.",  # four digits and a lower-case word or unit
+        "Sinds 2024 je abonnement, tot 2026 bv, 1200 vs 1300.",
+        "Een perceel van 1000 ha, in 2026 ma-vr open, 1000 mg Paracetamol.",
+        "1.\n2.\n3.\n4.\n5.\n6.\n7.\n8.\n9.\n10.",  # a list is no number
+        "Klant 12345\n67890 regels",  # a line break joins only a phone number
+        "de bakker bakt, een groot bedrag.",  # a lone name word in lower case
+        "mail @ 5 euro",
+    ],
+)
+def test_the_guard_lets_ordinary_text_pass(text: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "De Bakker bakt.",  # a surname word counts with a capital
+        "IN DE VRIES",
+        "in de vries",  # the surname of more than one word in any case
+        "dhr. bakker",  # a lone word after a title, initials or a given name
+        "t.a.v. j. bakker",
+        "petra bakker",
+        "jan de vries",  # a whole name in any case
+        "Op 12-03-2026 Petra",  # a date never hides a known name
+        "Jan, bel ons.",
+        "Jan 0612",  # no year: a name
+        "Bel Jan 3",
+    ],
+)
+def test_the_guard_is_looser_than_the_masker_on_names(text: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).names == 1
+
+
+def test_the_guard_reads_a_phone_number_that_is_no_date() -> None:
+    assert guard_scan("Bel 06-13-45-67-89", KNOWN, MASKED).contact == 1
+    assert guard_scan("Bel 31-12-2026 14:30", KNOWN, MASKED).total == 0
+
+
+def test_a_name_broken_off_at_a_line_end_is_read_by_both() -> None:
+    text = "Aan Jan de Vr-\nies, Lindelaan 4a"
+    result = mask_text(text, KNOWN, MASKED)
+
+    assert guard_scan(text, KNOWN, MASKED).names == 1
+    assert "Vr-\nies" not in result.text
+    assert guard_scan(result.text, KNOWN, MASKED).total == 0
+
+
+def test_a_known_sender_counts_only_under_strict() -> None:
+    assert guard_scan("Stroomlijn Energie", KNOWN, STRICT).names == 1
+    assert guard_scan("Stroomlijn Energie", KNOWN, MASKED).names == 0
+
+
+# --- The person and label lists ------------------------------------------------------------
+
+PERSONS = (
+    Choice("P1", JAN_ID, "Jan de Vries", ("J. de Vries",)),
+    Choice("P2", KEES_ID, "Kees Bakker"),
+    Choice("P3", PETRA_ID, "Petra de Vries"),
+)
+LABELS = (
+    Choice("L1", uuid.uuid4(), "Zorg"),
+    Choice("L2", uuid.uuid4(), "Jan de Vries"),
+    Choice("L3", uuid.uuid4(), "Auto GZ-123-B"),
+    Choice("L4", uuid.uuid4(), "Belastingdienst"),
+)
+
+
+def test_masked_sends_tags_for_persons_in_the_letter_and_leaves_out_the_rest() -> None:
+    result = mask_text(LETTER, KNOWN, MASKED)
+
+    assert mask_people_list(PERSONS, result, MASKED) == (
+        Choice("P1", JAN_ID, "[PERSOON_1]"),
+        Choice("P3", PETRA_ID, "[PERSOON_2]"),
+    )
+
+
+def test_strict_sends_roles_and_no_names() -> None:
+    result = mask_text(LETTER, KNOWN, STRICT)
+
+    assert mask_people_list(PERSONS, result, STRICT) == (
+        Choice("P1", JAN_ID, "[ONTVANGER]"),
+        Choice("P3", PETRA_ID, "[PARTNER_1]"),
+    )
+
+
+@pytest.mark.parametrize("preset", [Preset.MASKED, Preset.STRICT])
+def test_with_names_not_masked_the_person_list_goes_as_it_is(preset: Preset) -> None:
+    policy = MaskPolicy(preset, frozenset({Category.CONTACT}))
+    result = mask_text(LETTER, KNOWN, policy)
+
+    assert mask_people_list(PERSONS, result, policy) == PERSONS
+
+
+def test_strict_sends_no_labels() -> None:
+    assert mask_label_list(LABELS, KNOWN, STRICT) == ()
+
+
+def test_masked_leaves_out_a_label_the_guard_would_stop() -> None:
+    assert mask_label_list(LABELS, KNOWN, MASKED) == (LABELS[0], LABELS[3])
+
+
+def test_a_label_with_a_given_name_or_a_split_number_is_left_out() -> None:
+    labels = (
+        Choice("L1", uuid.uuid4(), "Post Petra"),
+        Choice("L2", uuid.uuid4(), "Zaken Bakker"),
+        Choice("L3", uuid.uuid4(), "Rekening NL91 ABNA 0417 1643 00"),
+        Choice("L4", uuid.uuid4(), "Klant 5501 234 987"),
+        Choice("L5", uuid.uuid4(), "Bakkerij"),
+    )
+
+    assert mask_label_list(labels, KNOWN, MASKED) == (labels[4],)
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+def test_everything_that_leaves_passes_the_guard(policy: MaskPolicy) -> None:
+    result = mask_text(LETTER, KNOWN, policy)
+    request = ExtractionRequest(
+        text=result.text,
+        persons=mask_people_list(PERSONS, result, policy),
+        labels=mask_label_list(LABELS, KNOWN, policy),
+    )
+    outgoing = f"{request.text}\n\n{choices_block(request)}"
+
+    assert guard_scan(outgoing, KNOWN, policy).total == 0
+    assert "Vries" not in outgoing
+    assert "06-12345678" not in outgoing
+
+
+def test_the_masker_and_the_guard_skip_the_same_postcode_words() -> None:
+    # Two lists on purpose (no shared decision); the masker must mask every pair the guard
+    # would flag, so they may not drift apart.
+    from apps.pipeline.masking import guard, shapes
+
+    assert guard._NOT_POSTCODE == shapes.NOT_POSTCODE
