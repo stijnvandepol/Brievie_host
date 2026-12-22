@@ -1,6 +1,8 @@
 """`guard_scan` (the last check before a request leaves) and the person and label lists
 each preset sends."""
 
+import itertools
+import re
 import uuid
 
 import pytest
@@ -278,10 +280,227 @@ def test_the_guard_reads_ocr_and_greetings(text: str, category: str) -> None:
     assert guard_scan(text, KNOWN, MASKED).as_dict()[category] >= 1
 
 
-def test_a_lower_case_name_list_without_a_greeting_stops_the_letter() -> None:
-    # The masker leaves "sanne, verbeek" (a comma between: no name it can tie to one
-    # person); the guard reads the whole name across the comma and stops the letter.
+def test_a_lower_case_name_list_after_a_given_name_is_masked() -> None:
+    # "sanne," is a known given name with its comma: the surname after it is masked, and
+    # the guard (which reads the whole name across the comma) finds nothing more.
     known = KnownEntities(persons=(KnownPerson(PETRA_ID, "Sanne Verbeek"),))
     text = "Betreft: verhuizing van sanne, verbeek naar een nieuw adres."
 
-    assert guard_scan(mask_text(text, known, MASKED).text, known, MASKED).names == 1
+    result = mask_text(text, known, MASKED).text
+
+    assert "verbeek" not in result
+    assert guard_scan(result, known, MASKED).total == 0
+
+
+# --- Pre-release review of 21-12: ordinary letters the guard stopped -----------------------
+
+DAY_AFTER_A_STREET_WORD = (
+    "Kerstmarkt 14 december op het plein",
+    "De jaarmarkt 14 september gaat door.",
+    "Bloemenmarkt 3 mei 2027 van 10 tot 16 uur",
+    "Kom naar de Vrijmarkt 27 april!",
+    "Het arrest van het gerechtshof 12 maart 2026",
+    "Uitspraak Gerechtshof 3 juni",
+    "Het sportveld 3 juni open",
+    "Op het fietspad 3 maart viel u",
+    "Ijsbaan 1 december open",
+    "Vondelpark 21 juni concert",
+)
+
+
+@pytest.mark.parametrize("text", DAY_AFTER_A_STREET_WORD)
+def test_a_street_word_with_a_day_is_masked_as_an_address(text: str) -> None:
+    """The guard reads a street and a number; a house number may not leave, so the masker
+    masks the street with the number and only the month stays (over-masking a date beats
+    a blocked letter, and a leaked address even more)."""
+    assert guard_scan(text, KNOWN, MASKED).addresses >= 1
+    masked = mask_text(text, KNOWN, MASKED).text
+
+    day_and_month = re.search(r"([0-9]{1,2}) ([a-z]{3,9})", text)
+    assert day_and_month is not None
+    assert f"[ADRES_1] {day_and_month.group(2)}" in masked
+    assert guard_scan(masked, KNOWN, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A real address before a month name: the house number never leaves.
+        ("Dorpsstraat 14 december verhuisd", "[ADRES_1] december verhuisd"),
+        ("Kerkstraat 14 Jan de Vries", "[ADRES_1] [PERSOON_1]"),
+        ("Kerkstraat 14\n3511 AB", "[ADRES_1]\n[POSTCODE_1]"),
+        ("Kerkstraat 14a december", "[ADRES_1] december"),
+        ("op Kerkstraat 14, december", "op [ADRES_1], december"),
+    ],
+)
+def test_a_street_with_a_house_number_still_counts(text: str, expected: str) -> None:
+    assert guard_scan(text, KNOWN, MASKED).addresses >= 1
+    masked = mask_text(text, KNOWN, MASKED).text
+
+    assert masked == expected
+    assert guard_scan(masked, KNOWN, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # F4: a whole numeric date after a street word is no house number: the word goes,
+        # the date stays.
+        (
+            "Betaal via de betaalweg 12-08-2026 uiterlijk.",
+            "Betaal via de [ADRES_1] 12-08-2026 uiterlijk.",
+        ),
+        ("Zitting Gerechtshof 12-03-2026 om 10 uur", "[ADRES_1] 12-03-2026 om 10 uur"),
+        ("Betaal vóór Gerechtshof 12-03-2026", "Betaal vóór [ADRES_1] 12-03-2026"),
+        # A street after a known address part keeps its number masked.
+        ("3511 AB Utrecht Kerkweg 12", "[ADRES_1] [ADRES_2]"),
+    ],
+)
+def test_an_ordinary_letter_with_a_street_word_is_masked_and_passes(
+    text: str, expected: str
+) -> None:
+    known = KnownEntities(addresses=("Kerkstraat 12, 3511 AB Utrecht",))
+    assert guard_scan(text, known, MASKED).total >= 1
+
+    result = mask_text(text, known, MASKED).text
+
+    assert result == expected
+    assert guard_scan(result, known, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "categories"),
+    [
+        # F4: an IBAN that OCR's reading turns into a phone number for the guard.
+        ("nl91abna0417164300", {Category.CONTACT}),
+        ("nl12abcd0123456789", {Category.CONTACT, Category.NAMES}),
+        # F4: no letter prefix across a line break, so the number is not lost to the name.
+        ("Ed Ng\n06 12 34 56 78", {Category.NAMES, Category.NUMBERS}),
+    ],
+)
+def test_numbers_the_guard_reads_are_masked_under_every_choice(
+    text: str, categories: set[Category]
+) -> None:
+    known = KnownEntities(persons=(KnownPerson(KEES_ID, "Ed Ng"),))
+    for preset in (Preset.MASKED, Preset.STRICT):
+        policy = MaskPolicy(preset, frozenset(categories))
+        assert guard_scan(text, known, policy).total >= 1
+        result = mask_text(text, known, policy).text
+        assert guard_scan(result, known, policy).total == 0
+        assert not re.search(r"[0-9]{2}", re.sub(r"\[[A-Z_]+_[0-9]+\]", "", result))
+
+
+SEPARATED_NUMBERS = (
+    "Seizoen 2026-2027 (12 lessen)",
+    "Periode 2025\N{EN DASH}2026 (1234)",
+    "Nr. 12345 (6789)",
+    "Ref 2026-01 (123456)",
+    "Termijn 2025\N{EN DASH}2026 (12 maanden), totaal 123",
+    "Tel. (030) 123 45 67",
+)
+_SUBSETS = [
+    frozenset(categories)
+    for size in range(1, len(Category) + 1)
+    for categories in itertools.combinations(Category, size)
+]
+
+
+@pytest.mark.parametrize("preset", [Preset.MASKED, Preset.STRICT])
+@pytest.mark.parametrize("categories", _SUBSETS, ids=lambda s: "+".join(sorted(c.value for c in s)))
+@pytest.mark.parametrize("text", SEPARATED_NUMBERS)
+def test_the_masker_reads_digit_groups_as_the_guard_does(
+    text: str, categories: frozenset[Category], preset: Preset
+) -> None:
+    policy = MaskPolicy(preset, categories)
+
+    assert guard_scan(mask_text(text, KNOWN, policy).text, KNOWN, policy).total == 0
+
+
+def test_a_phone_number_in_brackets_is_a_number_when_contact_is_off() -> None:
+    policy = MaskPolicy(Preset.MASKED, frozenset({Category.NAMES, Category.NUMBERS}))
+
+    masked = mask_text("Tel. (030) 123 45 67", KNOWN, policy).text
+
+    assert "123 45 67" not in masked
+    assert guard_scan(masked, KNOWN, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Seizoen 2026-2027 (0612345678)",
+        "Seizoen 2026-2027 12345",
+        "Schooljaar 2026-2027 123456789",
+        "Kenmerk 2026-2027-123456",
+        "(030) 2026-2027",
+    ],
+)
+def test_digits_beside_two_years_in_a_row_still_count(text: str) -> None:
+    """Two years in a row are no exception: digits beside them make a long number."""
+    assert guard_scan(text, KNOWN, MASKED).total >= 1
+    assert guard_scan(mask_text(text, KNOWN, MASKED).text, KNOWN, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "with_own_address"),
+    [
+        # Four digits after a month that are no credible year are no year: the postcode is
+        # masked whole (re-review of PR 192, item 1). With the workspace's own address the
+        # dictionary may take the city too.
+        ("Datum 14 december 3511 AB", "Datum 14 december [POSTCODE_1]", None),
+        ("14 december 3511AB Utrecht", "14 december [POSTCODE_1] Utrecht", None),
+        ("1 mei 3511 ab Utrecht", "1 mei [POSTCODE_1] Utrecht", "1 mei [ADRES_1]"),
+        ("per 1 januari 9999 ZZ", "per 1 januari [POSTCODE_1]", None),
+        # A credible year before two capitals is still a postcode, masked whole: the year
+        # goes with it.
+        ("14 december 2026 AB", "14 december [POSTCODE_1]", None),
+        ("12-08-2026 AB", "12-08-[POSTCODE_1]", None),
+    ],
+)
+def test_a_postcode_after_a_date_is_masked_whole(
+    text: str, expected: str, with_own_address: str | None
+) -> None:
+    own = KnownEntities(addresses=("Kerkstraat 12, 3511 AB Utrecht",))
+    for known, wanted in ((KnownEntities(), expected), (own, with_own_address or expected)):
+        for policy in (MASKED, STRICT):
+            assert guard_scan(text, known, policy).addresses >= 1
+
+            result = mask_text(text, known, policy).text
+
+            assert result == wanted
+            assert guard_scan(result, known, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Datum 14 december 3511 [POSTCODE_1]",
+        "14 december 3511[POSTCODE_1] Utrecht",
+        "per 1 januari 9999 [POSTCODE_1]",
+    ],
+)
+def test_the_guard_reads_postcode_digits_before_a_postcode_tag(text: str) -> None:
+    assert guard_scan(text, KnownEntities(), MASKED).addresses >= 1
+
+
+def test_the_year_of_a_date_before_the_letters_of_a_postcode_passes() -> None:
+    assert guard_scan("12-08-2026 [POSTCODE_1]", KnownEntities(), MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A street read from the letters of a postcode left its digits (re-review of PR 192).
+        ("3511 AB Kerstmarkt 14 december", "[POSTCODE_1] [ADRES_1] december"),
+        ("3511 AB Utrecht Kerkweg 12", "[POSTCODE_1] Utrecht [ADRES_1]"),
+        ("2584 CD Kerkweg 12", "[POSTCODE_1] [ADRES_1]"),
+    ],
+)
+def test_a_street_never_takes_the_letters_of_a_postcode(text: str, expected: str) -> None:
+    known = KnownEntities()
+    assert guard_scan(text, known, MASKED).addresses >= 1
+
+    result = mask_text(text, known, MASKED).text
+
+    assert result == expected
+    assert guard_scan(result, known, MASKED).total == 0

@@ -620,3 +620,240 @@ def test_a_retest_leak_is_masked(text: str, gone: str) -> None:
 )
 def test_no_retest_rule_where_it_does_not_apply(text: str, expected: str) -> None:
     assert masked(text, KnownEntities(persons=(SANNE, DAAN))) == expected
+
+
+# --- Pre-release review of 21-12: short names, double surnames, dates of birth ------------
+
+JO = KnownPerson(uuid.UUID(int=101), "Jo Jansen")
+MEI = KnownPerson(uuid.UUID(int=102), "Mei Li")
+AD = KnownPerson(uuid.UUID(int=103), "Ad Bos")
+ED = KnownPerson(uuid.UUID(int=104), "Ed Ng")
+SHORT_NAMES = KnownEntities(persons=(JO, MEI, AD, ED))
+ANNE_MARIE = KnownEntities(
+    persons=(KnownPerson(uuid.UUID(int=105), "Anne-Marie van den Berg-Jansen"),)
+)
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("known", "text", "expected"),
+    [
+        # A name of two letters after a salutation, a title or initials.
+        (SHORT_NAMES, "Beste Jo,", "Beste [PERSOON_1],"),
+        (SHORT_NAMES, "Beste Ad,", "Beste [PERSOON_1],"),
+        (SHORT_NAMES, "Geachte mevrouw Li,", "Geachte mevrouw [PERSOON_1],"),
+        (SHORT_NAMES, "Geachte heer Ng,", "Geachte heer [PERSOON_1],"),
+        (SHORT_NAMES, "dhr. E. Ng", "dhr. [PERSOON_1]"),
+        (SHORT_NAMES, "Beste Jo en Ad,", "Beste [PERSOON_1] en [PERSOON_2],"),
+        # Each half of a double surname.
+        (ANNE_MARIE, "mevrouw A.M. van den Berg", "mevrouw [PERSOON_1]"),
+        (ANNE_MARIE, "mevrouw Jansen", "mevrouw [PERSOON_1]"),
+        (ANNE_MARIE, "Geachte mevrouw Van den Berg-Jansen,", "Geachte mevrouw [PERSOON_1],"),
+    ],
+)
+def test_a_short_name_and_half_a_double_surname_are_masked(
+    known: KnownEntities, text: str, expected: str, policy: MaskPolicy
+) -> None:
+    assert guard_scan(text, known, policy).names >= 1
+    result = mask_text(text, known, policy)
+
+    assert result.text == expected
+    assert guard_scan(result.text, known, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Ad hoc vergadering op dinsdag.",
+        "Ma 12 januari is de winkel dicht.",
+        "Jo is een naam.",
+        "Li-ion batterij vervangen.",
+        "U kunt ons bellen op ma t/m vr.",
+        "Beste jo,",
+        "Beste Jos,",
+    ],
+)
+def test_two_letters_without_a_capital_after_name_context_stay(text: str) -> None:
+    assert masked(text, SHORT_NAMES) == text
+    assert guard_scan(text, SHORT_NAMES, MASKED).total == 0
+
+
+def test_strict_masks_a_titled_name_whole_around_a_known_surname_word() -> None:
+    """ "Berg" is a known surname word; the titled name around it goes whole, never as
+    "Van der [PERSOON_1]"."""
+    assert masked("Dhr. Van der Berg komt", ANNE_MARIE, STRICT) == "Dhr. [PERSOON_1] komt"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Geboortedatum:\n12-08-1984", "Geboortedatum:\n[GEBOORTEDATUM_1]"),
+        ("Geboortedatum kind: 12-08-2015", "Geboortedatum kind: [GEBOORTEDATUM_1]"),
+        ("Geboren te Utrecht op 12-08-1984", "Geboren te Utrecht op [GEBOORTEDATUM_1]"),
+        ("Datum van geboorte: 12-08-1984", "Datum van geboorte: [GEBOORTEDATUM_1]"),
+        ("d.d. geboorte 12-08-1984", "d.d. geboorte [GEBOORTEDATUM_1]"),
+        ("geboortedatum 12081984", "geboortedatum [GEBOORTEDATUM_1]"),
+    ],
+)
+def test_every_form_of_a_date_of_birth_is_masked_and_the_guard_reads_it(
+    text: str, expected: str
+) -> None:
+    assert guard_scan(text, NOBODY, MASKED).names == 1  # the guard's own rule
+    result = mask_text(text, NOBODY, MASKED)
+
+    assert result.text == expected
+    assert guard_scan(result.text, NOBODY, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        # A deadline in the next sentence, after a comma, or after "geboorte" alone.
+        "Uw kind is geboren. Betaal vóór 12-08-2026.",
+        "Na de geboorte moet u binnen 3 dagen aangifte doen, uiterlijk 12-08-2026.",
+        "Geboortezorg: uw afspraak is op 12 maart 2026 om 10 uur.",
+        "Gefeliciteerd met de geboorte van uw dochter op 3 mei 2026.",
+    ],
+)
+def test_a_date_that_is_no_date_of_birth_stays(text: str) -> None:
+    assert masked(text) == text
+    assert guard_scan(text, NOBODY, MASKED).total == 0
+
+
+# --- Review of PR 192: the masker reads as far as the guard (F1), names both missed (F2) --
+
+SANNE = KnownPerson(uuid.UUID(int=106), "Sanne Bakker")
+FAMILY = KnownEntities(persons=(JO, MEI, ED, SANNE, *ANNE_MARIE.persons))
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # F1: what the guard read and the masker did not.
+        ("Ok. Hoi Jo,", "Ok. Hoi [PERSOON_1],"),
+        ("Tekst, hoi Jo", "Tekst, hoi [PERSOON_1]"),
+        (
+            "Gemeente Utrecht Lieve Mei en Jo, Li",
+            "Gemeente Utrecht Lieve [PERSOON_1] en [PERSOON_2], [PERSOON_1]",
+        ),
+        # Re-review of PR 192, item 3: a salutation mid-line (a greeting word with a
+        # capital), and a name alone on the line after a closing.
+        (
+            "j.de.vries@example.nl Beste Sanne, Ed en Jo,",
+            "[EMAIL_1] Beste [PERSOON_1], [PERSOON_2] en [PERSOON_3],",
+        ),
+        ("Met vriendelijke groet,\nJo", "Met vriendelijke groet,\n[PERSOON_1]"),
+        ("Met vriendelijke groet,\n\nJo\n", "Met vriendelijke groet,\n\n[PERSOON_1]\n"),
+        ("Hartelijke groeten\nEd", "Hartelijke groeten\n[PERSOON_1]"),
+        # F2: what both missed.
+        ("Beste Sanne, Ed en Jo,", "Beste [PERSOON_1], [PERSOON_2] en [PERSOON_3],"),
+        ("Dank. Beste Mei en Jo,", "Dank. Beste [PERSOON_1] en [PERSOON_2],"),
+        ("Beste klant, Ad en Jo zijn er.", "Beste klant, Ad en [PERSOON_1] zijn er."),
+        ("Aan: Jo", "Aan: [PERSOON_1]"),
+        ("Ng, E.", "[PERSOON_1]"),
+        ("Li, M.", "[PERSOON_1]"),
+        ("Li, Mei", "[PERSOON_1]"),
+        ("De heer E Ng", "De heer [PERSOON_1]"),
+        ("Beste Marie,", "Beste [PERSOON_1],"),
+        ("Beste Anne,", "Beste [PERSOON_1],"),
+    ],
+)
+def test_a_name_the_guard_reads_is_masked(text: str, expected: str, policy: MaskPolicy) -> None:
+    assert guard_scan(text, FAMILY, policy).names >= 1
+    result = mask_text(text, FAMILY, policy)
+
+    assert result.text == expected
+    assert guard_scan(result.text, FAMILY, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # F1: a line break anywhere, a long word, letters beyond Latin.
+        ("geb\n12-08-1984", "geb\n[GEBOORTEDATUM_1]"),
+        ("Geboren te Utrecht\nop 12-08-1984", "Geboren te Utrecht\nop [GEBOORTEDATUM_1]"),
+        ("Geboren\nte Utrecht op 12-08-1984", "Geboren\nte Utrecht op [GEBOORTEDATUM_1]"),
+        ("geboren\nop 3 mei 1980", "geboren\nop [GEBOORTEDATUM_1]"),
+        (
+            "geboren te Kinderziekenhuisafdelingenzorg 12-08-1984",
+            "geboren te Kinderziekenhuisafdelingenzorg [GEBOORTEDATUM_1]",
+        ),
+        ("Geboren te \u1f08\u03b8\u03ae\u03bd\u03b1 op 12-08-1984", None),
+        # F2: four or five words, an apostrophe or a slash, spaced separators, a blank line.
+        ("Geboren te Den Haag op 12-08-1984", "Geboren te Den Haag op [GEBOORTEDATUM_1]"),
+        (
+            "Geboren te 's-Hertogenbosch op 12-08-1984",
+            "Geboren te 's-Hertogenbosch op [GEBOORTEDATUM_1]",
+        ),
+        (
+            "Geboren te Alphen a/d Rijn op 12-08-1984",
+            "Geboren te Alphen a/d Rijn op [GEBOORTEDATUM_1]",
+        ),
+        ("geboortedatum 12 - 08 - 1984", "geboortedatum [GEBOORTEDATUM_1]"),
+        ("Geboortedatum:\n\n12-08-1984", "Geboortedatum:\n\n[GEBOORTEDATUM_1]"),
+    ],
+)
+def test_a_date_of_birth_the_guard_reads_is_masked(text: str, expected: str | None) -> None:
+    assert guard_scan(text, NOBODY, MASKED).names == 1
+    result = mask_text(text, NOBODY, MASKED)
+
+    assert "12-08-1984" not in result.text
+    assert "3 mei 1980" not in result.text
+    assert expected is None or result.text == expected
+    assert guard_scan(result.text, NOBODY, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A capitalised half of a known surname is masked wherever it stands, also where it
+        # is a word that opens a sentence: the accepted cost. A sentence-start exception
+        # would let "Jansen heeft gebeld." through; do not add one, nor a list of words.
+        ("Berg uw fiets op.", "[PERSOON_1] uw fiets op."),
+        ("Jansen heeft gebeld.", "[PERSOON_1] heeft gebeld."),
+        ("Fijn. Jansen belt terug.", "Fijn. [PERSOON_1] belt terug."),
+    ],
+)
+def test_half_a_double_surname_opening_a_sentence_is_masked(text: str, expected: str) -> None:
+    assert guard_scan(text, ANNE_MARIE, MASKED).names >= 1
+    assert masked(text, ANNE_MARIE) == expected
+    assert guard_scan(expected, ANNE_MARIE, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Wij spraken Berg gisteren.", "Wij spraken [PERSOON_1] gisteren."),
+        ("mevrouw Berg", "mevrouw [PERSOON_1]"),
+        ("Beste Jansen,", "Beste [PERSOON_1],"),
+    ],
+)
+def test_half_a_double_surname_with_name_context_or_inside_a_sentence_is_masked(
+    text: str, expected: str
+) -> None:
+    assert guard_scan(text, ANNE_MARIE, MASKED).names >= 1
+    assert masked(text, ANNE_MARIE) == expected
+    assert guard_scan(expected, ANNE_MARIE, MASKED).total == 0
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A half of a double name in lower case in a salutation line: both layers read it.
+        ("beste marie,", "beste [PERSOON_1],"),
+        ("geachte mevrouw jansen", "geachte mevrouw [PERSOON_1]"),
+        ("Beste anne en berg,", "Beste [PERSOON_1] en [PERSOON_1],"),
+        ("Lieve Marie en jansen,", "Lieve [PERSOON_1] en [PERSOON_1],"),
+        ("hoi anne-marie", "hoi [PERSOON_1]"),
+    ],
+)
+def test_a_lower_case_half_in_a_greeting_is_masked(
+    text: str, expected: str, policy: MaskPolicy
+) -> None:
+    assert guard_scan(text, ANNE_MARIE, policy).names >= 1
+    result = mask_text(text, ANNE_MARIE, policy)
+
+    assert result.text == expected
+    assert guard_scan(result.text, ANNE_MARIE, policy).total == 0

@@ -13,7 +13,9 @@ whole name and a one-word name the workspace typed count in any case. This is wh
 guard stops: everything it would flag is masked, as a block costs the whole letter. A
 month word beside a day or a year ("1 Jan 2027") is a date, never a name, and a derived
 form gives way to a date or an amount. A name split by spaces, hyphens or a line break
-("Jan de Vr-\\nies") is found as well.
+("Jan de Vr-\\nies") is found as well. Each half of a double surname counts as a surname
+("mevrouw Jansen", "A.M. van den Berg" for "van den Berg-Jansen"), and a name word of two
+letters ("Jo", "Ng") only whole, with a capital, right after name context ("Beste Jo,").
 Initials before a surname, with or without dots ("J.P. de Vries", "J de Vries",
 "DE HEER J DE VRIES"), are masked with it, and so is a comma with initials or the given
 name after it ("BAKKER, P.", "Bakker, Pieter"). A form that belongs to more than one
@@ -39,6 +41,9 @@ from apps.pipeline.masking.tags import TagKind
 from apps.pipeline.masking.values import KnownPerson
 
 MIN_FORM_LENGTH = 3
+# A name word of two letters ("Jo", "Ad", "Li", "Ng") counts only whole, with a capital,
+# right after name context ("Beste Jo,", "Geachte heer Ng,", "dhr. E. Ng").
+SHORT_FORM_LENGTH = 2
 
 _PARTICLES = frozenset(
     {"van", "de", "der", "den", "ter", "ten", "te", "het", "'t", "in", "op", "la", "le",
@@ -65,6 +70,7 @@ class Shape(IntEnum):
     SURNAME = 2  # derived: one word needs a capital or name context, more words any case
     GIVEN = 3  # derived: needs a capital, loses to a date or an amount
     WORD = 4  # one word of a surname: a capital or name context ("dhr. bakker")
+    SHORT = 5  # a name word of two letters: whole, a capital and name context ("Beste Jo,")
 
 
 @dataclass(frozen=True, slots=True)
@@ -94,13 +100,26 @@ def given_name_of(display_name: str) -> str | None:
     return words[0]
 
 
+def is_short_word(word: str) -> bool:
+    """A name word of two letters that is no particle ("Jo", "Li", "Ng"; not "de")."""
+    return len(word) == SHORT_FORM_LENGTH and word.isalpha() and word.casefold() not in _PARTICLES
+
+
+def surname_halves(surname: str) -> list[str]:
+    """The halves of a double surname joined by a hyphen: "van den Berg" and "Jansen" of
+    "van den Berg-Jansen", "Van Dijk" and "de Groot" of "Van Dijk-de Groot"."""
+    if "-" not in surname:
+        return []
+    return [half.strip() for half in surname.split("-") if half.strip()]
+
+
 def name_forms(persons: Sequence[KnownPerson]) -> list[NameForm]:
     """Every form to look for, once per normalised form, with the persons it may mean."""
     table: dict[tuple[str, bool], tuple[str, Shape, set[UUID]]] = {}
 
     def add(phrase: str, shape: Shape, person_id: UUID) -> None:
         needle = normalise(phrase)
-        if len(needle) < MIN_FORM_LENGTH:
+        if len(needle) < MIN_FORM_LENGTH and shape is not Shape.SHORT:
             return
         if " " not in needle and shape is Shape.FULL:
             shape = Shape.SINGLE
@@ -121,15 +140,35 @@ def name_forms(persons: Sequence[KnownPerson]) -> list[NameForm]:
             surname = surname_of(phrase)
             if surname is not None:
                 add(surname, Shape.SURNAME, person.person_id)
+                # Each half of a double surname is a surname of its own ("mevrouw Jansen",
+                # "A.M. van den Berg" for "Anne-Marie van den Berg-Jansen").
+                for half in surname_halves(surname):
+                    add(half, Shape.SURNAME, person.person_id)
         for phrase in (person.display_name, *person.variants):
             given = given_name_of(phrase)
             if given is not None:
                 add(given, Shape.GIVEN, person.person_id)
-            words = [word.strip(".,'") for word in phrase.split()]
-            for word in words[1:] if len(words) > 1 else []:
-                if word.casefold() not in _PARTICLES:
-                    add(word, Shape.WORD, person.person_id)
+                # Each half of a double given name is a given name ("Beste Marie," for
+                # "Anne-Marie").
+                for half in given.split("-") if "-" in given else []:
+                    add(half, Shape.GIVEN, person.person_id)
+            for word, shape in _word_forms(phrase):
+                add(word, shape, person.person_id)
     return [NameForm(phrase, shape, frozenset(ids)) for phrase, shape, ids in table.values()]
+
+
+def _word_forms(phrase: str) -> Iterator[tuple[str, Shape]]:
+    """The single words of a name: each word after the first (and each part of it around
+    a hyphen) that is no particle, and every word of two letters."""
+    words = [word.strip(".,'") for word in phrase.split()]
+    for word in words[1:] if len(words) > 1 else []:
+        for part in dict.fromkeys([word, *word.split("-")]):
+            if part.casefold() not in _PARTICLES:
+                yield part, Shape.WORD
+    for word in words:
+        for part in word.split("-"):
+            if is_short_word(part):
+                yield part, Shape.SHORT
 
 
 def initials_start(text: str, start: int) -> int:
@@ -210,9 +249,9 @@ def is_month_beside_digits(text: str, start: int, end: int) -> bool:
 # (with initials and particles after it), initials, or (checked apart) a given name.
 _NAME_PARTICLES = r"(?:(?:van|de|der|den|ter|ten|te|het|in|op|la|le|du|von)[ \u00a0]{1,2}){0,3}"
 _CONTEXT_BEFORE = re.compile(
-    r"(?<![A-Za-z])(?:geachte|beste|lieve|hallo|heer|mevrouw|mevr|mw|dhr|mr|dr|drs|ir|ing"
-    r"|prof|fam|familie|t\.?[ \u00a0]?a\.?[ \u00a0]?v)\.?:?[ \u00a0]{1,3}"
-    r"(?:[A-Za-z]\.[ \u00a0]?){0,4}" + _NAME_PARTICLES + r"$"
+    r"(?<![A-Za-z])(?:(?:geachte|beste|lieve|hallo|hoi|heer|mevrouw|mevr|mw|dhr|mr|dr|drs|ir"
+    r"|ing|prof|fam|familie|t\.?[ \u00a0]?a\.?[ \u00a0]?v)\.?:?|aan:)[ \u00a0]{1,3}"
+    r"(?:[A-Za-z]\.[ \u00a0]?|[A-Z][ \u00a0]){0,4}" + _NAME_PARTICLES + r"$"
     r"|(?<![A-Za-z.])(?:[A-Za-z]\.[ \u00a0]?){1,4}[ \u00a0]?" + _NAME_PARTICLES + r"$",
     re.IGNORECASE,
 )
@@ -221,15 +260,23 @@ _CONTEXT_REACH = 48
 
 # A salutation at the start of the line, and no punctuation after it up to the name.
 _SALUTATION_LINE = re.compile(
-    r"(?:^|\n)[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen|goedemiddag"
-    r"|goedenavond|hi|hey)(?![A-Za-z])[^\n,.;:!?]{0,80}$",
+    r"(?:(?:^|\n|[.!?][ \t]{1,3})[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen"
+    r"|goedemiddag|goedenavond|hi|hey)"
+    # Mid-line, a greeting word with a capital ("... nl Beste Sanne, Ed en Jo,").
+    r"|(?<=[ \t])(?-i:Beste|Lieve|Geachte|Hallo|Hoi|Dag|Goedemorgen|Goedemiddag|Goedenavond"
+    r"|Hi|Hey))(?![A-Za-z])[^\n.;:!?]{0,80}$"
+    # The line after a closing ("Met vriendelijke groet,\nJo"), up to two empty lines on.
+    r"|(?<![A-Za-z])(?:groet|groeten|groetjes|liefs|mvg|bedankt)[ \t]{0,3}[,.!]?[ \t]{0,3}"
+    r"(?:\n[ \t]{0,3}){1,3}$",
     re.IGNORECASE,
 )
 
 
 def in_salutation(text: str, start: int) -> bool:
-    """Whether `start` is in a salutation line, before its first punctuation: "Beste
-    Sanne en daan," or "Lieve X & sanne"."""
+    """Whether `start` is in a salutation that opens a line or a sentence, before a full
+    stop or the like (commas go on): "Beste Sanne en daan,", "Beste Sanne, Ed en Jo,",
+    "Dank. Beste Mei en Jo,"; mid-line after a greeting word with a capital; or on the
+    line after a closing ("Met vriendelijke groet,\nJo"). The guard reads the same."""
     return _SALUTATION_LINE.search(text, max(0, start - 100), start) is not None
 
 
@@ -244,7 +291,30 @@ def name_context(text: str, start: int, givens: frozenset[str]) -> bool:
     words = window.split()
     while words and words[-1].casefold() in _PARTICLES:
         words.pop()
-    return bool(words) and normalise(words[-1]) in givens
+    return bool(words) and _letters(words[-1]) in givens
+
+
+def _letters(word: str) -> str:
+    """A word folded, with only its letters and digits ("Jo," is "jo")."""
+    return "".join(char for char in normalise(word) if char.isalnum())
+
+
+def name_after(text: str, end: int, givens: frozenset[str]) -> int | None:
+    """Where a surname written first ends with what follows it: a comma and initials
+    ("Ng, E.") or a comma and a known given name ("Li, Mei"); None otherwise."""
+    initials = _INITIALS_AFTER.match(text, end)
+    if initials is not None:
+        return initials.end() - (1 if initials.group().endswith(" ") else 0)
+    gap = _COMMA_GAP.match(text, end)
+    if gap is None:
+        return None
+    word = _NEXT_WORD.match(text, gap.end())
+    if word is not None and word.group()[:1].isupper() and _letters(word.group()) in givens:
+        return word.end()
+    return None
+
+
+_NEXT_WORD = re.compile(r"[^\W\d_]{2,40}(?![^\W_])")
 
 
 def _accepted_span(
@@ -259,6 +329,16 @@ def _accepted_span(
     start, end = span
     if form.shape is Shape.FULL:
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
+    if form.shape is Shape.SHORT:
+        # Two letters are a word as often as a name ("Ma", "Ad"): only with a capital
+        # right after a salutation, a title or initials, or in a salutation line.
+        after = name_after(text, end, givens)
+        named = name_context(text, start, givens) or in_salutation(text, start)
+        if not (_capitalised(text, start, end, last_word=False) and (named or after)):
+            return None
+        stop = end if after is None else after
+        return Span(initials_start(text, start), stop, TagKind.PERSON, "", Rank.KEYWORD)
+
     if form.shape is Shape.GIVEN and is_month_beside_digits(text, start, end):
         # "1 Jan 2027", "Mei 2026": a date. Only the bare given name gives way; a full
         # name or a form the workspace typed never does.
@@ -267,12 +347,14 @@ def _accepted_span(
         return Span(start, end, TagKind.PERSON, "", Rank.DICTIONARY)
     lone = " " not in normalise(form.phrase)
     capital = _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME)
+    # A salutation line is name context too: "Beste anne en berg,", "Lieve Marie en jansen,".
+    named = name_context(text, start, givens) or in_salutation(text, start)
     if form.shape is Shape.WORD:
-        if not (capital or name_context(text, start, givens)):
+        if not (capital or named):
             return None  # "een groot bedrag": a word, not the surname
         return Span(start, end, TagKind.PERSON, "", Rank.KEYWORD)
     if form.shape is Shape.SURNAME:
-        if lone and not (capital or name_context(text, start, givens)):
+        if lone and not (capital or named):
             return None
     elif not (capital or name_context(text, start, frozenset()) or in_salutation(text, start)):
         return None  # a given name in lower case only in a salutation ("Beste X en daan,")
@@ -330,11 +412,13 @@ def person_spans(
     """
     display = {person.person_id: person.display_name for person in persons}
     givens = {person.person_id: given_name_of(person.display_name) for person in persons}
+    # Name context: the first word of every name of two words or more, as the guard reads
+    # it ("Jo," before "Li", "J." before "Jansen").
     every_given = frozenset(
-        normalise(given)
+        _letters(words[0])
         for person in persons
         for phrase in (person.display_name, *person.variants)
-        if (given := given_name_of(phrase)) is not None
+        if len(words := phrase.split()) > 1
     )
     text = prepared.original
     letters = _letters_only(prepared)
@@ -347,9 +431,13 @@ def person_spans(
             key, primary = f"name:{normalise(form.phrase)}", ""
         given = givens[next(iter(form.person_ids))] if single else None
         found: set[tuple[int, int]] = set()
-        for phrase in (form.phrase, form.phrase + "s"):  # "Verbeeks", "VerbeekS"
-            found.update(find_all_phrases(prepared, phrase, whole_words=True))
-            found.update(_split_spans(text, letters, phrase))
+        if form.shape is Shape.SHORT:
+            # Whole as written: never split ("J. O."), never with an "s" ("Jos").
+            found.update(find_all_phrases(prepared, form.phrase, whole_words=True))
+        else:
+            for phrase in (form.phrase, form.phrase + "s"):  # "Verbeeks", "VerbeekS"
+                found.update(find_all_phrases(prepared, phrase, whole_words=True))
+                found.update(_split_spans(text, letters, phrase))
         for span in sorted(found):
             accepted = _accepted_span(text, form, span, given, every_given)
             if accepted is not None:
@@ -363,9 +451,12 @@ def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Sp
         needle = normalise(name)
         if len(needle) < MIN_FORM_LENGTH:
             continue
-        found = set(find_all_phrases(prepared, name, whole_words=True))
-        # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": what the guard reads.
-        found.update(_split_spans(prepared.original, letters, name))
+        found: set[tuple[int, int]] = set()
+        # With an "s" too ("Rabobanks"), as for persons: the guard reads it so.
+        for phrase in (name, name + "s"):
+            found.update(find_all_phrases(prepared, phrase, whole_words=True))
+            # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": as the guard.
+            found.update(_split_spans(prepared.original, letters, phrase))
         for start, end in sorted(found):
             yield Span(start, end, TagKind.SENDER, f"sender:{needle}", Rank.DICTIONARY)
 

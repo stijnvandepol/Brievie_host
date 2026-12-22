@@ -30,6 +30,7 @@ from apps.pipeline.masking import (
     KnownPerson,
     MaskCounts,
     MaskPolicy,
+    MaskResult,
     PersonRole,
     TagMap,
     guard_scan,
@@ -52,12 +53,17 @@ class Letter:
 
 
 def known_entities(
-    text: str, persons: Sequence[PersonNames], sender_names: Sequence[str] = ()
+    text: str,
+    persons: Sequence[PersonNames],
+    sender_names: Sequence[str] = (),
+    *,
+    uncounted_senders: Sequence[str] = (),
 ) -> KnownEntities:
     """What the workspace knows that a letter may print: its persons with every way their
     name is written, and the senders of letters confirmed before (masked under `strict`
     only). A person the letter names in its address block or after a salutation (a name
     match of `PRESELECT_FROM` or more) is the recipient: `strict` calls them `[ONTVANGER]`.
+    `uncounted_senders` are masked under `strict` but never counted (private letters).
     Brievie stores no address, IBAN or customer number of a person, so the dictionary holds
     names only; the patterns find the rest."""
     recipients = {
@@ -77,6 +83,7 @@ def known_entities(
             if person.names
         ),
         sender_names=tuple(sender_names),
+        uncounted_senders=tuple(uncounted_senders),
     )
 
 
@@ -98,6 +105,7 @@ class Outgoing:
     `request` is what the provider gets; `tag_map` turns the answer's tags back into the
     letter's words (in memory, for this request only); `masked` counts what was masked,
     `found` what the last guard still found in the message (anything: do not send).
+    `shown_found` is what a reader of the log may see of `found` (see `prepare`).
     """
 
     preset: str
@@ -106,6 +114,7 @@ class Outgoing:
     found: MaskCounts
     request: ExtractionRequest = field(repr=False)
     tag_map: TagMap = field(repr=False)
+    shown_found: MaskCounts | None = None
 
     @property
     def blocked(self) -> bool:
@@ -121,37 +130,58 @@ class Outgoing:
         return _counts(self.masked, self.policy)
 
     def found_counts(self) -> dict[str, int]:
-        """What the send log records for a request the guard stopped."""
-        return _counts(self.found, self.policy)
+        """What the send log records for a request the guard stopped: no counts when only
+        what a reader may not know of stopped it."""
+        shown = self.found if self.shown_found is None else self.shown_found
+        return _counts(shown, self.policy) if shown.total else {}
 
 
 def prepare(letter: Letter, preset: str, policy: MaskPolicy) -> Outgoing:
     """`letter` as it would go to the service under `preset` and `policy`: the text and the
     person list masked, the label list without the labels the preset keeps back, and the
-    guard's verdict on the whole message (letter and lists, as the provider builds it)."""
-    result = mask_text(letter.request.text, letter.known, policy)
+    guard's verdict on the whole message (letter and lists, as the provider builds it).
+
+    Senders known only from private letters (`KnownEntities.uncounted_senders`) are masked
+    and read by the guard, but every count shown (masked, and what the guard found) is
+    that of the same letter masked without them, so no count tells that such a letter
+    exists. When only they stop the letter, the stop shows no counts."""
+    result, request, found = _masked(letter, letter.known, policy)
+    masked, shown_found = result.counts, None
+    if letter.known.uncounted_senders:
+        public = replace(letter.known, uncounted_senders=())
+        plain, _plain_request, plain_found = _masked(letter, public, policy)
+        masked, shown_found = plain.counts, plain_found
+    return Outgoing(
+        preset=preset,
+        policy=policy,
+        masked=masked,
+        found=found,
+        request=request,
+        tag_map=result.tag_map,
+        shown_found=shown_found,
+    )
+
+
+def _masked(
+    letter: Letter, known: KnownEntities, policy: MaskPolicy
+) -> tuple[MaskResult, ExtractionRequest, MaskCounts]:
+    """The letter's request masked with `known`, and what the guard still finds in it."""
+    result = mask_text(letter.request.text, known, policy)
     request = replace(
         letter.request,
         text=result.text,
         persons=mask_people_list(letter.request.persons, result, policy),
-        labels=mask_label_list(letter.request.labels, letter.known, policy),
+        labels=mask_label_list(letter.request.labels, known, policy),
     )
-    found = guard_scan(user_message(request), letter.known, policy)
+    found = guard_scan(user_message(request), known, policy)
     if Category.NAMES in policy.categories:
         # Fail closed: a person in the choice list the masker does not know (an empty or
         # incomplete dictionary) means names may go out unmasked, so the guard stops it.
-        known_ids = {person.person_id for person in letter.known.persons}
+        known_ids = {person.person_id for person in known.persons}
         unknown = sum(1 for c in letter.request.persons if c.target_id not in known_ids)
         if unknown:
             found = replace(found, names=found.names + unknown)
-    return Outgoing(
-        preset=preset,
-        policy=policy,
-        masked=result.counts,
-        found=found,
-        request=request,
-        tag_map=result.tag_map,
-    )
+    return result, request, found
 
 
 @dataclass(frozen=True)

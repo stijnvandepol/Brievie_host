@@ -461,6 +461,40 @@ def test_with_ai_off_nothing_would_go(ws_a: Workspace) -> None:
     )
 
 
+def test_without_consent_for_the_address_nothing_would_go(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.filter(workspace=ws_a).update(
+            consented_base_url="https://elders.example/v1"
+        )
+    document = _letter(ws_a)
+
+    body = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id)).json()
+
+    assert (body["mode"], body["sends"], body["kept"], body["text"]) == (
+        "external",
+        False,
+        "no_consent",
+        "",
+    )
+
+
+def test_an_own_document_would_not_go(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    document = _letter(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Document.objects.filter(id=document.id).update(kind=Document.Kind.DOCUMENT)
+
+    body = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id)).json()
+
+    assert (body["sends"], body["kept"], body["text"], body["persons"]) == (
+        False,
+        "own_document",
+        "",
+        [],
+    )
+
+
 def test_the_letter_preview_refuses_a_device_token(ws_a: Workspace) -> None:
     document = _letter(ws_a)
 
@@ -561,3 +595,67 @@ def test_the_preview_is_exactly_what_the_pipeline_sends(ws_a: Workspace) -> None
 def _log_rows(workspace: Workspace) -> list[AIRequestLog]:
     with workspace_context(workspace.id, actor=SYSTEM):
         return list(AIRequestLog.objects.all())
+
+
+# --- Review of PR 192 (F3): a private letter's sender leaves no trace ------------------------
+
+_QUIET_ANSWER = (
+    '{"afzender": {"naam": "", "bron": "", "zekerheid": 0}, "documenttype": "", '
+    '"dagtekening": {"waarde": null, "bron": null, "zekerheid": 0}, '
+    '"samenvatting_b1": "", "acties": [], "factuur": null}'
+)
+
+
+def _private_letter_from(workspace: Workspace, sender: str) -> None:
+    """A confirmed private letter with no reader: its admin may not see it."""
+    from django.utils import timezone
+
+    with workspace_context(workspace.id, actor=SYSTEM):
+        Document.objects.create(
+            workspace=workspace,
+            client_id=uuid.uuid4(),
+            page_count=1,
+            ocr_text=f"Een eerdere brief van {sender}.",
+            status="done",
+            sender=sender,
+            confirmed_at=timezone.now(),
+            visibility=Document.Visibility.RESTRICTED,
+        )
+
+
+def test_a_private_letters_sender_is_masked_but_counted_and_previewed_nowhere(
+    ws_a: Workspace, ws_b: Workspace
+) -> None:
+    """ws_b has a private letter from the sender its admin may not see; ws_a has none. The
+    real request of ws_b masks the sender, yet the preview and the logged counts are the
+    same in both: nothing tells that the private letter exists."""
+    from tests.test_pipeline_privacy_presets import SENDER
+    from tests.test_pipeline_steps import FakeProvider, run
+
+    _private_letter_from(ws_b, SENDER)
+    shown: dict[str, dict[str, object]] = {}
+    sent: dict[str, str] = {}
+    counts: dict[str, dict[str, int]] = {}
+    for name, workspace in (("without", ws_a), ("with", ws_b)):
+        external_with_consent(workspace)
+        choose_privacy(workspace, "strict")
+        admin = admin_of(workspace)
+        document = _letter(workspace)
+        with workspace_context(workspace.id, actor=SYSTEM):
+            Document.objects.filter(id=document.id).update(
+                status=Document.Status.PROCESSING, scanned_by=admin
+            )
+        body = _client(admin).get(_preview_url(workspace, document.id)).json()
+        shown[name] = {key: body[key] for key in ("text", "masked_counts", "found_counts")}
+        provider = FakeProvider(_QUIET_ANSWER)
+        run(workspace, document, provider)
+        [request] = provider.requests
+        sent[name] = request.text
+        [row] = _log_rows(workspace)
+        counts[name] = row.masked_counts
+
+    assert SENDER in sent["without"]
+    assert SENDER not in sent["with"]
+    assert "[AFZENDER]" in sent["with"]
+    assert shown["with"] == shown["without"]
+    assert counts["with"] == counts["without"]

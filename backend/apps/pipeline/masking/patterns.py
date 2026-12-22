@@ -11,12 +11,14 @@
   (same line, also after a comma, or the line above).
 - Licence plate: the fourteen Dutch side codes, with their hyphens.
 - VAT id (`NL123456789B01`, `NL8123.45.678.B01`, also `NL[BSN]B01`).
-- Long numbers: nine digits or more, in groups or not ("F-2026-118804").
+- Long numbers: nine digits or more, in groups or not ("F-2026-118804"), with the
+  separators the guard reads.
 - Reference numbers close after a word that names one ("klantnummer", "kenmerk",
   "polisnummer", "KvK"): the first token with enough digits, on the same or the next line
   (a header row "Ons kenmerk  Datum" with the values below it), never past the end of
   the sentence.
-- A date of birth after "geboortedatum", "geboren op" or "geb." (names category).
+- A date of birth after "geboortedatum", "datum van geboorte", "geboren (te ... op)" or
+  "geb." (names category).
 
 Dates and amounts are never taken: `spans.resolve` drops a span that touches one, unless
 the span is a fixed shape that contains it whole (a phone number is not a date). Every
@@ -243,10 +245,37 @@ def phone_spans(text: str) -> Iterator[Span]:
 
 
 def postcode_spans(text: str) -> Iterator[Span]:
+    """Each postcode whole. Unless its digits may be the year of a date before it
+    (`year_only`), it is masked even where it cuts that date ("14 december 3511 AB",
+    "14 december 2026 AB"): the date's year is the cost, the postcode never half-read."""
     for match in POSTCODE.finditer(text):
         if postcode_counts(text, match):
             key = f"postcode:{match.group(1)}{match.group(2).upper()}"
-            yield Span(match.start(), match.end(), TagKind.POSTCODE, key, Rank.PATTERN)
+            yield Span(
+                match.start(),
+                match.end(),
+                TagKind.POSTCODE,
+                key,
+                Rank.PATTERN,
+                covers_protected=not year_only(match),
+            )
+
+
+def year_only(match: re.Match[str]) -> bool:
+    """Whether a `POSTCODE` match may be a year and a word: a credible year (1900-2099)
+    before two letters that are not both capitals ("12-08-2026 Ng"). The guard reads the
+    same: four other digits before a postcode tag it flags."""
+    return 1900 <= int(match.group(1)) <= 2099 and not match.group(2).isupper()
+
+
+def postcode_letter_spans(text: str) -> Iterator[Span]:
+    """The two letters of a postcode alone, where its digits may be the year of a date
+    (`year_only`): the date wins over the postcode, and its letters masked alone leave
+    the guard no postcode to read."""
+    for match in POSTCODE.finditer(text):
+        if year_only(match) and postcode_counts(text, match):
+            key = f"postcode:{match.group(1)}{match.group(2).upper()}"
+            yield Span(match.start(2), match.end(), TagKind.POSTCODE, key, Rank.PATTERN)
 
 
 def _line_start(text: str, position: int) -> int:
@@ -304,12 +333,26 @@ _STREET_ENDS = (
 )
 _PROSE_STREET = re.compile(
     r"(?<![\w'\-])(?:[A-Z][A-Za-z\u00c0-\u024f'\-]{1,20}[ \u00a0]){0,2}"
-    r"[A-Za-z\u00c0-\u024f'\-]{3,40}?(?i:" + _STREET_ENDS + r")"
+    r"(?P<street>[A-Za-z\u00c0-\u024f'\-]{3,40}?(?i:" + _STREET_ENDS + r"))"
     r"[ \u00a0]{1,2}(?P<number>[1-9][0-9]{0,4})"
     r"(?P<addition>[A-Za-z]{1,3}(?![A-Za-z])|-?bis(?![A-Za-z])"
     r"|[ \u00a0](?:I{1,3}|IV|hs|bis|[A-Z])(?![A-Za-z])|[-/][0-9A-Za-z]{1,5}(?![0-9A-Za-z]))?"
     r"(?![0-9%]|[.,:][0-9])"
 )
+
+
+def _whole_date_from(text: str, start: int) -> int:
+    """The end of a numeric date with a year that starts at `start` ("12-03-2026"), else 0."""
+    date = DATES[1].match(text, start)
+    return date.end() if date is not None and plausible_date(date) else 0
+
+
+def _in_postcode(text: str, start: int, street: int) -> bool:
+    """Whether a postcode (`postcode_counts`) reaches into `start:street`."""
+    return any(
+        match.end() > start and postcode_counts(text, match)
+        for match in POSTCODE.finditer(text, max(0, start - 8), street)
+    )
 
 
 def prose_street_spans(text: str) -> Iterator[Span]:
@@ -320,9 +363,26 @@ def prose_street_spans(text: str) -> Iterator[Span]:
     for match in _PROSE_STREET.finditer(text):
         if match["addition"] is None and 1900 <= int(match["number"]) <= 2099:
             continue
-        street = match.group()
-        key = "address:" + " ".join(street.casefold().split())
-        yield Span(match.start(), match.end(), TagKind.ADDRESS, key, Rank.PATTERN)
+        number = match.start("number")
+        if match["addition"] is not None and _whole_date_from(text, number) > match.end():
+            # "Gerechtshof 12-03-2026": the number and its "addition" begin a whole date
+            # with a year, which no house number is. The street word alone is masked, so
+            # the date stays and the guard finds no street with a number.
+            end, covers = len(text[:number].rstrip(" \u00a0")), False
+        else:
+            # Also where a bare number could be the day of a date ("Kerstmarkt 14
+            # december", "Dorpsstraat 14 december"): the guard reads a street with a number
+            # there, and a house number may not leave, so the address wins and the day
+            # goes with it.
+            end, covers = match.end(), match["addition"] is None
+        # With the capitalised words before it, and without them: where those words belong
+        # to a span that wins ("3511 AB Utrecht Kerkweg 12"), the street still is masked.
+        # Never from the letters of a postcode ("3511 AB Kerstmarkt 14"): that would leave
+        # its digits behind.
+        starts = (match.start(), match.start("street"))
+        for start in dict.fromkeys(s for s in starts if not _in_postcode(text, s, starts[1])):
+            key = "address:" + " ".join(text[start:end].casefold().split())
+            yield Span(start, end, TagKind.ADDRESS, key, Rank.PATTERN, covers_protected=covers)
 
 
 # --- Licence plate and VAT id ---------------------------------------------------------
@@ -374,27 +434,49 @@ def vat_spans(text: str) -> Iterator[Span]:
 # --- Long numbers -------------------------------------------------------------------------
 
 _DIGIT_GROUP = re.compile(r"[0-9]{1,30}")
-_GROUP_GAPS = frozenset(" .-/\u00a0")
+# The separators the guard reads between digit groups (`guard._DIGIT_GAPS`): a tab, brackets
+# and an en dash too, so "(030) 123 45 67" with contact off and "Nr. 12345 (6789)" are one
+# number for both.
+_GROUP_GAPS = frozenset(" \t.-/()\u00a0\u2009\u202f\u2013")
 _LONG_NUMBER_DIGITS = 9
+_PHONE_LENGTH = 10
 # Letters glued before the digits ("F-2026-118804", "WEBSHOP123456789") go with them.
-_PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{1,16}-?$")
+_PREFIX = re.compile(r"(?<![0-9A-Za-z])[A-Za-z]{1,16}-?\Z")
 _PREFIX_REACH = 17
 
 
-def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
-    """Nine digits or more, in groups with up to two separators between them ("1234 5678
-    9", "2026.00.481.553", "F-2026-118804" with its letter prefix). A group that is part
-    of a date or an amount ends the number."""
+def _gap(between: str) -> bool:
+    """Separators between two digit groups, as the guard reads them: up to two on one line,
+    or one line break with up to two separators around it."""
+    if between.count("\n") == 1:
+        return len(between) <= 3 and all(c in _GROUP_GAPS or c == "\n" for c in between)
+    return len(between) <= 2 and all(char in _GROUP_GAPS for char in between)
+
+
+def digit_runs(text: str, protected: Protected) -> Iterator[tuple[int, int, str]]:
+    """Every run of nine digits or more in groups with separators between them, as (start,
+    end, digits). A run crosses a line break only as a phone number (ten digits starting
+    with 0); otherwise each line's part is judged alone. A group that is part of a date or
+    an amount ends the run. The guard reads runs the same way."""
     groups: list[tuple[int, int]] = []
 
-    def flush() -> Iterator[Span]:
-        if sum(end - start for start, end in groups) >= _LONG_NUMBER_DIGITS:
-            start, end = groups[0][0], groups[-1][1]
-            prefix = _PREFIX.search(text, max(0, start - _PREFIX_REACH), start)
-            if prefix is not None:
-                start = prefix.start()
-            yield Span(start, end, TagKind.NUMBER, "number:" + squeeze(text[start:end]),
-                       Rank.KEYWORD)  # fmt: skip
+    def judge(part: list[tuple[int, int]]) -> Iterator[tuple[int, int, str]]:
+        digits = "".join(text[start:end] for start, end in part)
+        if len(digits) >= _LONG_NUMBER_DIGITS:
+            yield part[0][0], part[-1][1], digits
+
+    def flush() -> Iterator[tuple[int, int, str]]:
+        digits = "".join(text[start:end] for start, end in groups)
+        lines = [0] + [
+            index
+            for index in range(1, len(groups))
+            if "\n" in text[groups[index - 1][1] : groups[index][0]]
+        ]
+        if len(lines) == 1 or (len(digits) == _PHONE_LENGTH and digits.startswith("0")):
+            yield from judge(groups)
+        else:
+            for first, last in zip(lines, [*lines[1:], len(groups)], strict=True):
+                yield from judge(groups[first:last])
         groups.clear()
 
     for match in _DIGIT_GROUP.finditer(text):
@@ -402,12 +484,37 @@ def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
         if protected.touches(start, end):
             yield from flush()
             continue
-        if groups:
-            between = text[groups[-1][1] : start]
-            if not (len(between) <= 2 and all(c in _GROUP_GAPS for c in between)):
-                yield from flush()
+        if groups and not _gap(text[groups[-1][1] : start]):
+            yield from flush()
         groups.append((start, end))
     yield from flush()
+
+
+def looks_like_phone(digits: str) -> bool:
+    """A run of digits the guard reads as a phone number."""
+    return (digits.startswith("0") and len(digits) in (10, 11)) or (
+        digits.startswith("31") and len(digits) == 11
+    )
+
+
+def phone_run_spans(text: str, protected: Protected) -> Iterator[Span]:
+    """Digit runs that read as a phone number however they are grouped ("(030) 2026-2027",
+    "010.12.03.2026", "06\n1234 5678"): what the guard counts as contact."""
+    for start, end, digits in digit_runs(text, protected):
+        if looks_like_phone(digits):
+            yield Span(start, end, TagKind.PHONE, f"phone:{digits}", Rank.KEYWORD)
+
+
+def long_number_spans(text: str, protected: Protected) -> Iterator[Span]:
+    """Nine digits or more, in groups with up to two separators between them ("1234 5678
+    9", "2026.00.481.553", "F-2026-118804" with its letter prefix; a phone number also
+    across one line break). A group that is part of a date or an amount ends the number."""
+    for start, end, _digits in digit_runs(text, protected):
+        prefix = _PREFIX.search(text, max(0, start - _PREFIX_REACH), start)
+        if prefix is not None:
+            start = prefix.start()
+        yield Span(start, end, TagKind.NUMBER, "number:" + squeeze(text[start:end]),
+                   Rank.KEYWORD)  # fmt: skip
 
 
 # --- Numbers named by a keyword ---------------------------------------------------------
@@ -536,21 +643,68 @@ def keyword_spans(text: str, protected: Protected) -> Iterator[Span]:
 
 # --- Date of birth ------------------------------------------------------------------------
 
-# "Geboortedatum   : 12-08-1984", "| Geb. datum | 12-08-1984 |", "geboren op 3 mei 1980".
-_BIRTH_WORD = re.compile(
-    r"(?<![A-Za-z])(?:geboorte[ \u00a0\-]?datum|geb\.?[ \u00a0]?datum|geboren(?:[ \u00a0]{1,3}op)?"
-    r"|geb\.)[ \u00a0\t:|.\-]{0,12}",
+# The words that name a date of birth: "geboortedatum", "datum van geboorte", "d.d. geboorte",
+# "geb. datum", "geboren", "geb.". Not "geboorte" alone ("na de geboorte") or a compound
+# ("geboortezorg"): those name no date of birth, and their dates are appointments.
+_BIRTH_KEY = re.compile(
+    r"(?<![A-Za-z])(?:geboortedatum|geboorte[ \u00a0-]datum"
+    r"|datum[ \u00a0]{1,2}van[ \u00a0]{1,2}geboorte|d\.[ \u00a0]?d\.[ \u00a0]?geboorte"
+    r"|geb\.?[ \u00a0]?datum|geboren|geb\.?)(?![A-Za-z])",
     re.IGNORECASE,
 )
+# Between the word and the date: colons, table bars, dashes, up to two line breaks (a label
+# above its value, a blank line) and up to five words ("kind", "te Alphen a/d Rijn op",
+# "te 's-Hertogenbosch op"). A full stop ends the words: a date in the next sentence is no
+# date of birth ("Uw kind is geboren. Betaal vóór ..."). The guard reads the same reach.
+_BIRTH_SKIP = frozenset(" \u00a0\t:|.-")
+_BIRTH_IN_WORD = frozenset("'\u2019/")
+_BIRTH_WORDS = 5
+_BIRTH_BREAKS = 2
+_BIRTH_REACH = 120
+# A date of birth as digits, also with spaces around its separators ("12 - 08 - 1984").
+_BIRTH_NUMERIC = re.compile(
+    r"(?<![0-9\-/.])(?P<day>[0-9]{1,2})[ \u00a0]{0,2}[-/.][ \u00a0]{0,2}(?P<month>[0-9]{1,2})"
+    r"[ \u00a0]{0,2}[-/.][ \u00a0]{0,2}(?:[0-9]{4}|[0-9]{2})(?![\-/.]?[0-9])"
+)
+# A date of birth written as eight digits, day, month and year ("12081984").
+_EIGHT_DIGITS = re.compile(r"(?P<day>[0-9]{2})(?P<month>[0-9]{2})(?:19|20)[0-9]{2}(?![0-9])")
+_BIRTH_DATES = (_BIRTH_NUMERIC, DATES[0], DATES[2], _EIGHT_DIGITS)
+
+
+def _birth_date_start(text: str, position: int) -> int:
+    """Where the date after a word that names a date of birth may start: past what may
+    stand between them (see `_BIRTH_SKIP`); a word glued to digits ends the reading."""
+    words = breaks = 0
+    stopped = False
+    until = min(len(text), position + _BIRTH_REACH)
+    while position < until:
+        char = text[position]
+        if char in _BIRTH_SKIP or (char == "\n" and breaks < _BIRTH_BREAKS):
+            breaks += char == "\n"
+            stopped = stopped or char == "."
+            position += 1
+        elif (char.isalpha() or char in _BIRTH_IN_WORD) and words < _BIRTH_WORDS and not stopped:
+            end = position
+            while end < until and (text[end].isalpha() or text[end] in _BIRTH_IN_WORD):
+                end += 1
+            if end < len(text) and text[end].isdigit():
+                break
+            words, position = words + 1, end
+        else:
+            break
+    return position
 
 
 def birthdate_spans(text: str) -> Iterator[Span]:
-    """A date written straight after "geboortedatum", "geboren (op)", "geb. datum" or
-    "geb.", also across a colon or a table bar: the one date that is masked (names
-    category). No other date ever is."""
-    for word in _BIRTH_WORD.finditer(text):
-        for pattern in DATES:
-            date = pattern.match(text, word.end())
+    """The date written straight after a word that names a date of birth ("geboortedatum",
+    "datum van geboorte", "geboren (op)", "geb. datum", "geb."), also across a colon, a
+    table bar, line breaks or up to five words ("Geboortedatum kind:", "Geboren te Den Haag
+    op"), with spaces around its separators or as eight digits ("12081984"): the one date
+    that is masked (names category). No other date ever is."""
+    for word in _BIRTH_KEY.finditer(text):
+        start = _birth_date_start(text, word.end())
+        for pattern in _BIRTH_DATES:
+            date = pattern.match(text, start)
             if date is not None and plausible_date(date):
                 key = "birthdate:" + squeeze(date.group())
                 yield Span(date.start(), date.end(), TagKind.BIRTHDATE, key, Rank.KEYWORD,

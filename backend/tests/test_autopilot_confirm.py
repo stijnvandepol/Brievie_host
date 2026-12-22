@@ -27,6 +27,7 @@ from apps.pipeline.steps import run_pipeline
 from apps.tasks.models import Task
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
+from tests.ai_privacy_support import choose_privacy
 from tests.documents_support import admin_of, make_person
 from tests.rules_support import add_label, make_rule, sender_contains
 
@@ -747,3 +748,77 @@ def test_a_persons_review_of_an_ai_confirmed_letter_is_no_repeat(ws_a: Workspace
     assert (refused.value.status, refused.value.code) == (409, "document_not_reviewable")
     done = stored(ws_a, document)
     assert (done.confirmed_by_ai, done.confirmed_by) == (True, None)
+
+
+# --- An answer that lost an action on the way back (pre-release review of 21-12, A1) -------
+
+_PAY: dict[str, object] = {
+    "type": "betalen",
+    "omschrijving": "Betaal de aanslag",
+    "deadline": {"waarde": "2026-12-01", "bron": "vóór 1 december 2026", "zekerheid": 0.95},
+}
+# A code that was never sent: restoring the answer leaves this action out. Without it the
+# letter would wait for a person (it names a term and this action has no date).
+_MADE_UP: dict[str, object] = {
+    "type": "reageren",
+    "omschrijving": "Bel [TEL_9] voor een afspraak",
+    "deadline": {"waarde": None, "bron": None, "zekerheid": 0.0},
+}
+
+
+class _Local(Answering):
+    name = "local"
+
+
+def _switch_on_with(workspace: Workspace, setup: str) -> None:
+    """The autopilot's confirm on, with an external service under a preset or a local one."""
+    if setup != "local":
+        switch_on(workspace)
+        choose_privacy(workspace, setup)
+        return
+    with workspace_context(workspace.id, actor=SYSTEM):
+        settings_service.configure(
+            workspace_id=workspace.id,
+            mode="local",
+            base_url="http://ollama:11434/v1",
+            model="qwen",
+            api_key=None,
+        )
+        settings_service.configure_autopilot(
+            workspace_id=workspace.id,
+            organise=False,
+            confirm=True,
+            acknowledged=True,
+            actor=settings_service.Actor(user_id=None, label="api"),
+        )
+
+
+def _answering(setup: str, actions: list[dict[str, object]]) -> Answering:
+    answer = {**ANSWER, "acties": actions}
+    return _Local(answer) if setup == "local" else Answering(answer)
+
+
+@pytest.mark.parametrize("setup", ["masked", "strict", "full", "local"])
+def test_an_action_left_out_for_an_unknown_code_stops_the_confirm(
+    ws_a: Workspace, setup: str
+) -> None:
+    _switch_on_with(ws_a, setup)
+    document = new_document(ws_a)
+
+    run(ws_a, document, _answering(setup, [_PAY, _MADE_UP]))
+
+    done = stored(ws_a, document)
+    assert done.status == Document.Status.NEEDS_REVIEW
+    assert not done.confirmed_by_ai
+
+
+@pytest.mark.parametrize("setup", ["masked", "strict", "full", "local"])
+def test_the_same_answer_without_that_action_is_confirmed(ws_a: Workspace, setup: str) -> None:
+    _switch_on_with(ws_a, setup)
+    document = new_document(ws_a)
+
+    run(ws_a, document, _answering(setup, [_PAY]))
+
+    done = stored(ws_a, document)
+    assert done.status == Document.Status.DONE
+    assert done.confirmed_by_ai

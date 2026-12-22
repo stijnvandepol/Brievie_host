@@ -12,6 +12,7 @@ The last check before sending is `guard.guard_scan`: it does not run these detec
 a miss here is not a miss there.
 """
 
+import bisect
 import re
 from collections import Counter
 from collections.abc import Iterable, Mapping
@@ -19,11 +20,11 @@ from dataclasses import replace
 from types import MappingProxyType
 from uuid import UUID
 
-from apps.common.privacy import MASK, mask_bsns
+from apps.common.privacy import MASK, find_bsns, mask_bsns
 from apps.common.text import prepare
 from apps.pipeline.masking import dictionary, names, patterns
-from apps.pipeline.masking.spans import Protected, Span, resolve
-from apps.pipeline.masking.tags import TagAllocator, TagKind
+from apps.pipeline.masking.spans import Protected, Rank, Span, resolve
+from apps.pipeline.masking.tags import TagAllocator, TagKind, tag_spans
 from apps.pipeline.masking.values import (
     Category,
     KnownEntities,
@@ -47,9 +48,30 @@ def _name_spans(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Spa
     )
     found += patterns.birthdate_spans(patterns.ocr_digits(text))
     if policy.strict:
-        found += dictionary.sender_spans(prepared, known.sender_names)
-        found += names.titled_name_spans(text)
+        found += dictionary.sender_spans(prepared, (*known.sender_names, *known.uncounted_senders))
+        titled = list(names.titled_name_spans(text))
+        found += _widened(found, titled)
+        found += titled
     return found
+
+
+def _widened(found: list[Span], titled: list[Span]) -> list[Span]:
+    """A known name inside a name after a title, widened to the whole titled name: "Dhr.
+    Van der Berg" where "Berg" is a known surname word is masked whole, never as "Van der
+    [PERSOON_1]" (the known form outranks the titled one and would win alone)."""
+    inner = sorted(
+        (span for span in found if span.kind is TagKind.PERSON), key=lambda span: span.start
+    )
+    starts = [span.start for span in inner]
+    widened: list[Span] = []
+    for title in titled:
+        index = bisect.bisect_left(starts, title.start)
+        while index < len(inner) and inner[index].start < title.end:
+            span = inner[index]
+            if span.end <= title.end and (span.start, span.end) != (title.start, title.end):
+                widened.append(replace(span, start=title.start, end=title.end))
+            index += 1
+    return widened
 
 
 def _address_spans(text: str, known: KnownEntities) -> list[Span]:
@@ -57,6 +79,7 @@ def _address_spans(text: str, known: KnownEntities) -> list[Span]:
     postcodes = list(patterns.postcode_spans(text))
     found += postcodes
     found += patterns.street_spans(text, postcodes)
+    found += patterns.postcode_letter_spans(text)
     found += patterns.prose_street_spans(text)
     return found
 
@@ -84,17 +107,84 @@ def _shape_spans(
         found += patterns.email_spans(text)
         found += patterns.obscured_email_spans(text)
         found += patterns.phone_spans(text)
+        found += patterns.phone_run_spans(text, protected)
+        if not policy.masks(Category.NUMBERS):
+            # An IBAN with an l or O beside a digit ("nl91abna0417164300") reads, as OCR
+            # may have meant it, as a phone number ("0417164300"); the guard reads it so.
+            found += [
+                span
+                for span in patterns.iban_spans(text)
+                if patterns.ocr_digits(text[span.start : span.end]) != text[span.start : span.end]
+            ]
     if policy.masks(Category.NUMBERS):
         found += _number_spans(text, known, protected)
     return found
 
 
+# What a masked span reads as when the letter is read again: one character that is no
+# letter, digit, space or punctuation (the guard reads a tag as such a character too).
+_BLANK = "\uffff"
+# How often the letter is read again with what was found blanked out.
+_REREADS = 3
+
+
 def detect(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Span]:
     """Every span to mask in `text` under `policy`, overlaps settled, in text order.
 
-    The patterns also read the letter as OCR may have meant it: an l, I or O beside a
-    digit as that digit ("Lijsterbeslaan l7"), and spaced-out letters joined ("3 5 7 1  K
-    B"); a span found so masks the letter's own characters."""
+    The letter is read again with each span found as one blank character, as the guard
+    reads the masked letter: a span that lost to an overlapping one ("2026-118804 3511 AB
+    Utrecht", where the address wins), a salutation that a masked "M." no longer breaks or
+    digits a cut date no longer protects ("Wijkpark 3 mei 2027 12081984") are then found."""
+    settled = _detect_once(text, known, policy)
+    for _ in range(_REREADS):
+        view, origin = _blanked(text, settled)
+        more = [
+            replace(span, start=origin[start], end=origin[end - 1] + 1)
+            for span in _detect_once(view, known, policy)
+            for start, end in _outside_blanks(view, span.start, span.end)
+        ]
+        if not more:
+            break
+        # Settled against the dates and amounts as the reading saw them: a date a span
+        # already cut ("[ADRES_1] mei 2027") protects nothing any more, as for the guard.
+        settled = sorted([*settled, *more], key=lambda span: span.start)
+    return settled
+
+
+_PIECE = re.compile(r"[^\s" + _BLANK + r"](?:[^" + _BLANK + r"]*[^\s" + _BLANK + r"])?")
+
+
+def _outside_blanks(view: str, start: int, end: int) -> list[tuple[int, int]]:
+    """The pieces of `view[start:end]` between blanks, without the spaces around them that
+    hold a letter or digit: a name read across a masked span ("mei [TEKST_1] Li" for "Mei
+    Li") is masked piece by piece."""
+    return [
+        match.span()
+        for match in _PIECE.finditer(view, start, end)
+        if any(char.isalnum() for char in match.group())
+    ]
+
+
+def _blanked(text: str, spans: list[Span]) -> tuple[str, tuple[int, ...]]:
+    """`text` with each span as one blank character, and per character its index in `text`."""
+    parts: list[str] = []
+    origin: list[int] = []
+    position = 0
+    for span in sorted(spans, key=lambda span: span.start):
+        parts.append(text[position : span.start])
+        origin += range(position, span.start)
+        parts.append(_BLANK)
+        origin.append(span.start)
+        position = span.end
+    parts.append(text[position:])
+    origin += range(position, len(text))
+    return "".join(parts), tuple(origin)
+
+
+def _detect_once(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Span]:
+    """One reading of `text`. The patterns also read the letter as OCR may have meant it:
+    an l, I or O beside a digit as that digit ("Lijsterbeslaan l7"), and spaced-out
+    letters joined ("3 5 7 1  K B"); a span found so masks the letter's own characters."""
     digits = patterns.ocr_digits(text)
     protected = Protected(digits)
     found: list[Span] = list(patterns.literal_tag_spans(text))
@@ -242,10 +332,32 @@ def mask_text(text: str, known: KnownEntities, policy: MaskPolicy) -> MaskResult
         parts += (source[position : span.start], tag)
         position = span.end
     parts.append(source[position:])
-    masked = "".join(parts)
+    masked, more_bsns = _bsns_through_tags("".join(parts))
     return MaskResult(
         text=masked,
         tag_map=allocator.build(source),
-        counts=_counts(spans, source.count(MASK)),
+        counts=_counts(spans, source.count(MASK) + more_bsns),
         person_tags=MappingProxyType(person_tags),
     )
+
+
+def _bsns_through_tags(masked: str) -> tuple[str, int]:
+    """`masked` with the numbers that read as a BSN once each tag is one character (as the
+    guard reads it) masked too, and how many: a long masked address can bring a number
+    within reach of the word "BSN" before it."""
+    view, origin = _blanked(masked, [Span(start, end, TagKind.LITERAL, "", Rank.PATTERN)
+                                     for start, end, _ in tag_spans(masked)])  # fmt: skip
+    found = [
+        (origin[start], origin[end - 1] + 1)
+        for start, end in find_bsns(view)
+        if _BLANK not in view[start:end]
+    ]
+    if not found:
+        return masked, 0
+    parts: list[str] = []
+    position = 0
+    for start, end in found:
+        parts += (masked[position:start], MASK)
+        position = end
+    parts.append(masked[position:])
+    return "".join(parts), len(found)
