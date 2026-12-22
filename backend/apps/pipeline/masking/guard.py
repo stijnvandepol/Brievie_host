@@ -686,6 +686,10 @@ _HALVES = re.compile(
 )
 
 
+# Never half of a name: "jan t/m mrt" is no "Jan van 't Hof", "van de berg" no person.
+_NEVER_HALF = _PARTICLES | {"vande", "vander", "da", "di", "el", "al"}
+
+
 def _halves_beside(text: str, known: KnownEntities) -> frozenset[int]:
     """Where a word starts that names a person together with the word beside it, either way
     round, in any case and across a comma or the like ("verbeek, sanne", "verbeek/sanne",
@@ -693,13 +697,13 @@ def _halves_beside(text: str, known: KnownEntities) -> frozenset[int]:
     pairs: set[tuple[str, str]] = set()
     for person in known.persons:
         for phrase in (person.display_name, *person.variants):
-            first, *rest = phrase.split()
-            for given in (first, *first.split("-")):
-                for word in rest:
-                    for part in (word, *word.split("-")):
-                        if part.casefold() not in _PARTICLES:
-                            one, other = _flat_needle(given), _flat_needle(part)
-                            pairs |= {(one, other), (other, one)}
+            parts = [
+                (place, _flat_needle(part))
+                for place, word in enumerate(phrase.split())
+                for part in {word, *word.split("-")}
+            ]
+            told = [(at, part) for at, part in parts if len(part) > 1 and part not in _NEVER_HALF]
+            pairs |= {(one, two) for at, one in told for place, two in told if at != place}
     starts: set[int] = set()
     for match in _HALVES.finditer(text):
         if (_flat_needle(match.group(1)), _flat_needle(match.group(2))) in pairs:

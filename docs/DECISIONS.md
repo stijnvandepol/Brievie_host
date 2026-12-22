@@ -7246,12 +7246,15 @@ stopped that letter, and the masker of PR 192 masked "verbeek" alone, after whic
 no longer saw a whole name. So "no category main flagged now passes" held for the guard on
 one text, not for the masker and the guard together.
 
-- **The rule, in both layers with their own code.** A given name and a surname word of the
-  same person right beside each other name that person in any case and either way round,
+- **The rule, in both layers with their own code.** Two words of one person's name (a
+  middle name too, never a particle or a single letter: "jan t/m mrt" is no "Jan van 't
+  Hof") right beside each other name that person in any case and either way round,
   past at most six spaces, line breaks and marks and up to three particles ("verbeek sanne",
   "verbeek/sanne", "vries, jan de", "jan, de vries"). Each gets its own tag, so two persons
   on two lines are never read as one. The given name of one person beside the surname of
   another stays a word. It only adds to what the guard flags.
 - **A whole name across a comma or a bracket** is masked piece by piece where the guard
   reads it as one, also when a masked name stands between the two halves.
+- An initial after a surname is never the first letter of a name with a decomposed accent
+  or an apostrophe ("bakker, D'Arcy" kept "'Arcy"; also on 25d67c0 with a capital).
 - The cost: "een groot, mark" is masked when Mark Groot is a person.

@@ -165,7 +165,8 @@ def _word_forms(phrase: str) -> Iterator[tuple[str, Shape]]:
     words = [word.strip(".,'") for word in phrase.split()]
     for word in words[1:] if len(words) > 1 else []:
         for part in dict.fromkeys([word, *word.split("-")]):
-            if part.casefold() not in _PARTICLES:
+            # "Vander" is a word of the name for the guard, so for this layer too.
+            if part.casefold() not in _PARTICLES or part.casefold() in ("vande", "vander"):
                 yield part, Shape.WORD
     for word in words:
         for part in word.split("-"):
@@ -199,7 +200,11 @@ def initials_start(text: str, start: int) -> int:
 
 
 # A comma and initials after a surname ("BAKKER, P.", "Bakker, P.J.", "Bakker, P").
-_INITIALS_AFTER = re.compile(r",[ \u00a0]{1,2}(?:[A-Z]\.[ ]?){1,4}|,[ \u00a0]{1,2}[A-Z](?![\w.])")
+_INITIALS_AFTER = re.compile(
+    r",[ \u00a0]{1,2}(?:[A-Z]\.[ ]?){1,4}|,[ \u00a0]{1,2}[A-Z]"
+    # No initial but the start of a name: "É" (decomposed), "D'Arcy", "A-lin".
+    r"(?![\w.\u0300-\u036f'\u2019\-])"
+)
 _COMMA_GAP = re.compile(r",[ \u00a0]{1,2}")
 
 
@@ -330,25 +335,32 @@ _ACROSS_REACH = 68
 Partners = Mapping[str, frozenset[str]]
 
 
+# Words of a name that say nothing beside another word ("van de berg", "jan t/m mrt" for
+# "Jan van 't Hof"), without their apostrophes; nor does a single letter.
+_NO_PARTNER = frozenset(
+    {"van", "de", "der", "den", "ter", "ten", "te", "het", "in", "op", "la", "le", "du",
+     "von", "vande", "vander", "da", "di", "el", "al"}
+)  # fmt: skip
+
+
 def partner_words(persons: Sequence[KnownPerson]) -> Partners:
-    """Per word of a name (folded) the words that name the same person beside it: for a
-    given name the surname words, for a surname word the given name (halves of a double
-    name too)."""
+    """Per word of a name (folded; halves of a double name too) the other words of that
+    name: beside one of them it names the person."""
     table: dict[str, set[str]] = {}
     for person in persons:
         for phrase in (person.display_name, *person.variants):
-            words = phrase.split()
-            surnames = {
-                _letters(part)
-                for word in words[1:]
-                for part in (word, *word.split("-"))
-                if part.casefold() not in _PARTICLES
-            } - {""}
-            givens = {_letters(part) for part in (words[0], *words[0].split("-"))} - {""}
-            for given in givens:
-                table.setdefault(given, set()).update(surnames)
-            for surname in surnames:
-                table.setdefault(surname, set()).update(givens)
+            words = [
+                {
+                    folded
+                    for part in (word, *word.split("-"))
+                    if len(folded := _letters(part)) > 1 and folded not in _NO_PARTNER
+                }
+                for word in phrase.split()
+            ]
+            for index, forms in enumerate(words):
+                others = frozenset().union(*words[:index], *words[index + 1 :])
+                for form in forms:
+                    table.setdefault(form, set()).update(others)
     return {word: frozenset(others) for word, others in table.items()}
 
 
@@ -406,7 +418,7 @@ def _accepted_span(
     capital = _capitalised(text, start, end, last_word=form.shape is Shape.SURNAME)
     # A salutation line is name context too: "Beste anne en berg,", "Lieve Marie en jansen,".
     # And so is the other half of the name beside it: "verbeek, sanne".
-    beside = beside_partner(text, start, end, partners)
+    beside = not capital and beside_partner(text, start, end, partners)
     named = beside or name_context(text, start, givens) or in_salutation(text, start)
     if form.shape is Shape.WORD:
         if not (capital or named):

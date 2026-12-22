@@ -37,6 +37,7 @@ KNOWN = KnownEntities(
         _person(107, "Jan de Vries"),
         _person(108, "Sanne Bakker"),
         _person(109, "Daan Verbeek", "D. Verbeek"),
+        _person(110, "Wil van 't Hof"),
     ),
     addresses=("Kerkstraat 12, 3511 AB Utrecht",),
     ibans=("NL91ABNA0417164300",),
@@ -60,6 +61,7 @@ PLAIN = (
     "Betaal via de betaalweg 12-08-2026 uiterlijk.", "Ok.", "Tekst,", "Dank.",
     "Gemeente Utrecht", "Belastingdienst", "Uw kind is geboren. Betaal vóór 12-08-2026.",
     "Wijkpark 3 mei", "Kerkweg 3 mei 2027", "Jansens", "Ng", "Jo",
+    "jan t/m dec", "Openingstijden wil t/m", "het hof van jan", "wil t.a.v. de",
 )  # fmt: skip
 # Text with a value to hide: (fragment, the value, its category; None for the BSN).
 SECRET: tuple[tuple[str, str, Category | None], ...] = (

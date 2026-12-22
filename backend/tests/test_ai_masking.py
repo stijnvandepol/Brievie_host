@@ -1,5 +1,6 @@
 """`apps.pipeline.masking.mask_text`: what is masked, what is kept, and which tag it gets."""
 
+import re
 import uuid
 
 import pytest
@@ -232,6 +233,60 @@ def test_a_given_name_beside_its_surname_is_masked_in_any_case(
     assert result.text.replace("[KIND_1]", "[PERSOON_1]") == expected
     assert guard_scan(text, known, policy).names > 0
     assert guard_scan(result.text, known, policy).total == 0
+
+
+@pytest.mark.parametrize("variant", ["", " ", "-", ".", "Lotte"])
+def test_a_variant_without_a_surname_changes_nothing(variant: str) -> None:
+    person = KnownPerson(JAN_ID, "Lotte Hoekstra", (variant,))
+    known = KnownEntities(persons=(person,))
+
+    assert masked("hoekstra, lotte", known) == "[PERSOON_1], [PERSOON_1]"
+    assert guard_scan("[PERSOON_1], [PERSOON_1] - . niets", known, MASKED).total == 0
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("Jan van 't Hof", "De periode jan t/m dec telt mee."),
+        ("Jan van \u2019t Hof", "Openingstijden jan. t/m mrt."),
+        ("Mei 't Hart", "mei t/m sept"),
+        ("Jan van 't Hof", "jan t.a.v. de"),
+        ("Van der Meer", "aan de oever van het meer"),
+        ("Van den Berg", "van de berg"),
+        ("De Ng", "Jo de la Ng"),
+    ],
+)
+def test_a_particle_is_no_half_of_a_name(name: str, text: str, policy: MaskPolicy) -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, name),))
+
+    assert mask_text(text, known, policy).text == text
+    assert guard_scan(text, known, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("\u00c9mile Bakker", "van bakker, E\u0301mile naar"),
+        ("\u00c9mile Bakker", "van BAKKER, E\u0301MILE naar"),
+        ("D'Arcy Bakker", "van bakker, D'Arcy naar"),
+        ("Anna Maria Bakker", "van maria, bakker, anna naar"),
+        ("Anna Maria Bakker", "van maria, bakker naar"),
+        ("Anna Maria Bakker", "van bakker maria naar"),
+    ],
+)
+def test_no_part_of_a_name_beside_another_is_left(name: str, text: str) -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, name),))
+    result = masked(text, known)
+
+    assert re.sub(r"\[PERSOON_1\]|[ ,]", "", result) == "vannaar"
+    assert guard_scan(result, known, MASKED).total == 0
+
+
+def test_vander_after_the_given_name_does_not_stop_the_letter() -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, "Jan vander Meer"),))
+
+    assert guard_scan(masked("in jan vander", known), known, MASKED).total == 0
 
 
 def test_a_given_name_beside_another_persons_surname_stays_a_word() -> None:
