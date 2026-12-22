@@ -265,9 +265,9 @@ def _invalid(error: AiSettingsError) -> ApiError:
         "model_required": _("Vul de naam van het model in."),
         "model_invalid": _("De naam van het model is te lang."),
         "key_required": _("Vul de sleutel van de AI-dienst in."),
-        "not_https": _("Het adres van een externe AI-dienst moet met https:// beginnen."),
+        "not_https": _("Het adres van een AI-dienst op internet moet met https:// beginnen."),
         "not_public": _(
-            "Een externe AI-dienst moet een openbaar adres hebben, "
+            "Een AI-dienst op internet moet een openbaar adres hebben, "
             "geen intern IP-adres. Kies de optie voor je eigen netwerk."
         ),
         "not_local": _("Dit adres ligt niet op je eigen netwerk."),
@@ -410,22 +410,12 @@ def update_ai_privacy(
 
 
 def _privacy_invalid(error: PrivacyError) -> ApiError:
+    message = settings_service.privacy_error_message(error.reason)
     if error.reason == "ack_required":
-        return ApiError(
-            409,
-            "ai_privacy_ack_required",
-            _("Lees eerst wat er bij Volledig naar de AI-dienst gaat en geef akkoord."),
-        )
+        return ApiError(409, "ai_privacy_ack_required", message)
     if error.reason == "names_required":
-        return ApiError(
-            422,
-            "ai_privacy_names_required",
-            _(
-                "Bij Gemaskeerd en Streng worden namen altijd vervangen door een code. "
-                "Wil je namen meesturen? Kies dan Volledig."
-            ),
-        )
-    return ApiError(422, "ai_privacy_invalid", _("Deze privacy-instelling bestaat niet."))
+        return ApiError(422, "ai_privacy_names_required", message)
+    return ApiError(422, "ai_privacy_invalid", message)
 
 
 def _preview_out(found: RequestPreview) -> AiRequestPreviewOut:

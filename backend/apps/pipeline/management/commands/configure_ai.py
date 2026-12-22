@@ -46,10 +46,12 @@ class Command(BaseCommand):
             choices=AISettings.Privacy.values,
             default=None,
             help=(
-                "How much of a letter an external service gets: masked (names, addresses, "
-                "contact details and numbers become tags; the default), strict (also a "
-                "known sender and roles, no label names) or full (the whole text, only the "
-                "BSN masked). Left out: the stored preset stays."
+                "How much of a letter an external service gets: masked (the names of the "
+                "workspace's persons, addresses, contact details and numbers that Brievie "
+                "recognizes become codes, such as [PERSOON_1]; the default), strict (also a "
+                "name after a title or salutation, a known sender and roles; no label names, "
+                "so the AI suggests no labels) or full (the whole text, only a BSN that "
+                "Brievie recognizes masked). Left out: the stored preset stays."
             ),
         )
         parser.add_argument(
@@ -129,6 +131,8 @@ class Command(BaseCommand):
                         acknowledged=full,
                         actor=settings_service.Actor(),
                     )
+        except settings_service.PrivacyError as exc:
+            raise CommandError(settings_service.privacy_error_message(exc.reason)) from exc
         except ValueError as exc:
             raise CommandError(str(exc)) from exc
         summary = f"AI for workspace {workspace}: {settings.mode}"
@@ -176,9 +180,12 @@ class Command(BaseCommand):
                 )
                 % {"flag": ACCEPT_FLAG}
             )
-        self.stdout.write(
-            _('Typ "%(word)s" om AI aan te zetten: ') % {"word": ACCEPT_WORD}, ending=""
+        prompt = (
+            _('Typ "%(word)s" om Volledig te kiezen: ')
+            if about_privacy
+            else _('Typ "%(word)s" om AI aan te zetten: ')
         )
+        self.stdout.write(prompt % {"word": ACCEPT_WORD}, ending="")
         self.stdout.flush()
         if sys.stdin.readline().strip().lower() != ACCEPT_WORD:
             if about_privacy:

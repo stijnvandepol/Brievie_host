@@ -13,7 +13,15 @@ import { Loading } from "./ui";
  * The request of one letter, asked when the dialog opens and gone when it closes
  * (`gcTime: 0`): the server computes it now and stores nothing (`Cache-Control: no-store`).
  */
-function LetterRequest({ workspaceId, documentId }: { workspaceId: string; documentId: string }) {
+function LetterRequest({
+  workspaceId,
+  documentId,
+  isPrivate,
+}: {
+  workspaceId: string;
+  documentId: string;
+  isPrivate: boolean;
+}) {
   const preview = useQuery({
     // Its own key, outside the workspace's: a change elsewhere on the page must not ask the
     // server again (the preview is throttled). Each opening asks anew (`gcTime: 0`).
@@ -33,7 +41,7 @@ function LetterRequest({ workspaceId, documentId }: { workspaceId: string; docum
   });
   if (preview.error) return <ErrorAlert error={preview.error} />;
   if (!preview.data) return <Loading />;
-  return <OutgoingView preview={preview.data} level={3} />;
+  return <OutgoingView preview={preview.data} level={3} isPrivate={isPrivate} />;
 }
 
 /**
@@ -44,9 +52,12 @@ function LetterRequest({ workspaceId, documentId }: { workspaceId: string; docum
 export function AiLetterPreview({
   workspaceId,
   documentId,
+  isPrivate,
 }: {
   workspaceId: string;
   documentId: string;
+  /** Whether the letter is private now (`visibility` "restricted"). */
+  isPrivate: boolean;
 }) {
   const status = useQuery(aiStatusQuery(workspaceId));
   const [open, setOpen] = useState(false);
@@ -66,7 +77,13 @@ export function AiLetterPreview({
             <p className="muted">
               {t`Zo zou Brievie deze brief nu naar de AI sturen, met de privacy-instelling van deze werkruimte. Brievie bewaart dit niet.`}
             </p>
-            {open ? <LetterRequest workspaceId={workspaceId} documentId={documentId} /> : null}
+            {open ? (
+              <LetterRequest
+                workspaceId={workspaceId}
+                documentId={documentId}
+                isPrivate={isPrivate}
+              />
+            ) : null}
             <div className="dialog-actions">
               <Button className="button" onPress={() => setOpen(false)}>
                 {t`Sluiten`}

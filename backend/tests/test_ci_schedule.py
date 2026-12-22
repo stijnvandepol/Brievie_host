@@ -76,6 +76,29 @@ def test_the_audit_jobs_run_the_same_commands_as_the_required_checks() -> None:
     assert command in job(CI, "audit-node")
 
 
+# The one accepted pip-audit advisory (docs/DECISIONS.md, 2026-12-22): Pillow's ImageMath,
+# which Brievie never calls. Remove it here and in ci.yml once a fixed Pillow is released.
+ACCEPTED_PYTHON_ADVISORIES = ["GHSA-rr9w-vmjp-9cg9"]
+
+
+def test_pip_audit_ignores_only_the_one_accepted_advisory() -> None:
+    # Exceptions may not pile up silently: every pip-audit command ignores exactly the
+    # accepted list, and no workflow ignores anything else in another way.
+    texts = {path.name: code(path.read_text()) for path in sorted(WORKFLOWS.glob("*.y*ml"))}
+    commands = [
+        line
+        for text in texts.values()
+        for line in text.splitlines()
+        if "pip-audit" in line and "uvx" in line
+    ]
+    assert len(commands) == 2
+    for command in commands:
+        assert re.findall(r"--ignore-vuln[ =](\S+)", command) == ACCEPTED_PYTHON_ADVISORIES
+    for name, text in texts.items():
+        assert len(re.findall(r"--ignore-vuln\b", text)) == (2 if name == "ci.yml" else 0), name
+        assert "PIP_AUDIT_" not in text, name
+
+
 def test_the_issue_job_runs_only_on_the_schedule_and_asks_for_issues_write_only() -> None:
     for text in (CI, CODEQL):
         block = job(text, "audit-failed")

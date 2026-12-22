@@ -141,7 +141,7 @@ describe("the badge", () => {
       ...documentHandlers({ ...documentDetail, visibility: "restricted", reader_names: ["Anne"] }),
     );
     renderApp(path);
-    expect(await screen.findByText("Privé: niet naar externe AI")).toBeVisible();
+    expect(await screen.findByText("Privé: niet naar AI op internet")).toBeVisible();
   });
 
   it("says nothing of the kind while a local AI may read the private letter", async () => {
@@ -152,7 +152,7 @@ describe("the badge", () => {
     );
     renderApp(path);
     await screen.findByRole("checkbox", { name: "Niet naar AI" });
-    expect(screen.queryByText("Privé: niet naar externe AI")).not.toBeInTheDocument();
+    expect(screen.queryByText("Privé: niet naar AI op internet")).not.toBeInTheDocument();
   });
 
   it("names Niet naar AI first when the private letter is marked too", async () => {
@@ -164,7 +164,7 @@ describe("the badge", () => {
     renderApp(path);
     await screen.findByRole("checkbox", { name: "Niet naar AI" });
     await waitFor(() => expect(screen.getAllByText("Niet naar AI")).toHaveLength(2));
-    expect(screen.queryByText("Privé: niet naar externe AI")).not.toBeInTheDocument();
+    expect(screen.queryByText("Privé: niet naar AI op internet")).not.toBeInTheDocument();
   });
 
   it("says a letter with a label that never goes to the AI is kept from it", async () => {
@@ -175,7 +175,7 @@ describe("the badge", () => {
       ...documentHandlers({ ...documentDetail, label_ids: [belasting.id] }),
     );
     renderApp(path);
-    expect(await screen.findByText("Niet naar AI (label)")).toBeVisible();
+    expect(await screen.findByText("Nooit naar AI (label)")).toBeVisible();
     expect(screen.getByRole("checkbox", { name: "Niet naar AI" })).not.toBeChecked();
   });
 
@@ -186,6 +186,6 @@ describe("the badge", () => {
     );
     renderApp(path);
     await screen.findByRole("checkbox", { name: "Niet naar AI" });
-    expect(screen.queryByText("Niet naar AI (label)")).not.toBeInTheDocument();
+    expect(screen.queryByText("Nooit naar AI (label)")).not.toBeInTheDocument();
   });
 });

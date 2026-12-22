@@ -244,10 +244,16 @@ jobs:
       # (uv 0.13.8 has `uv audit`, but marks it experimental.) Kept in step with the job
       # `audit-python` (a text test compares the two): a pull request is gated here, the
       # schedule runs it alone there.
+      # Temporary exception, this one advisory only (docs/DECISIONS.md, 2026-12-22):
+      # GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940, Pillow <= 13.0.0, ImageMath integer divide or
+      # modulo of INT32_MIN by -1 traps (a crash). Brievie never imports or calls ImageMath
+      # (the parser child opens only JPEG and PNG and converts, transposes, thumbnails and
+      # saves). Remove the flag as soon as a fixed Pillow is released (bump it then);
+      # test_ci_schedule.py fails if any other ID is ignored.
       - name: Audit dependencies
         run: |
           uv export --frozen --no-emit-project > "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit@2.10.1 --strict --disable-pip --requirement "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --strict --disable-pip --requirement "$RUNNER_TEMP/requirements.txt" --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   web:
     if: ${{ github.event_name != 'schedule' && github.event_name != 'workflow_dispatch' }}
@@ -423,10 +429,12 @@ jobs:
       - uses: astral-sh/setup-uv@36300bab3f61b84e19f32b6bd26b7897f3c7e951 # v10.4.2
         with:
           version: "0.13.8"
+      # The same temporary exception as in `backend` (GHSA-rr9w-vmjp-9cg9, Pillow ImageMath,
+      # not reachable in Brievie); goes when a fixed Pillow is released.
       - name: Audit dependencies
         run: |
           uv export --frozen --no-emit-project > "$RUNNER_TEMP/requirements.txt"
-          uvx pip-audit@2.10.1 --strict --disable-pip --requirement "$RUNNER_TEMP/requirements.txt"
+          uvx pip-audit@2.10.1 --strict --disable-pip --requirement "$RUNNER_TEMP/requirements.txt" --ignore-vuln GHSA-rr9w-vmjp-9cg9
 
   audit-node:
     if: ${{ github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' }}

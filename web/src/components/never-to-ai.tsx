@@ -24,8 +24,8 @@ function neverToAiBody(on: boolean): DetailsIn {
 
 /**
  * Why a letter does not go to the AI, as a badge on the letter: "Niet naar AI" when it is
- * marked so, "Niet naar AI (label)" when one of its labels is "Nooit naar AI", or "Privé:
- * niet naar externe AI" for a private letter while the workspace uses an AI service on the
+ * marked so, "Nooit naar AI (label)" when one of its labels is "Nooit naar AI", or "Privé:
+ * niet naar AI op internet" for a private letter while the workspace uses an AI service on the
  * internet (a local AI may read it). Nothing for an own document: no AI reads those.
  */
 export function AiExclusionBadge({
@@ -41,10 +41,10 @@ export function AiExclusionBadge({
   if (document.never_to_ai) return <Badge icon="shield">{t`Niet naar AI`}</Badge>;
   const ids = document.label_ids ?? [];
   if ((labels.data ?? []).some((label) => label.never_to_ai && ids.includes(label.id))) {
-    return <Badge icon="shield">{t`Niet naar AI (label)`}</Badge>;
+    return <Badge icon="shield">{t`Nooit naar AI (label)`}</Badge>;
   }
   if (document.visibility === "restricted" && status.data?.mode === "external") {
-    return <Badge icon="lock">{t`Privé: niet naar externe AI`}</Badge>;
+    return <Badge icon="lock">{t`Privé: niet naar AI op internet`}</Badge>;
   }
   return null;
 }
@@ -93,7 +93,7 @@ export function NeverToAiSwitch({
     hint = t`Alleen wie dit aanzette of een beheerder kan het weer uitzetten.`;
   }
   return (
-    <section className="panel" aria-label={t`AI`}>
+    <section className="panel panel-pad" aria-label={t`AI`}>
       <CheckRow
         checked={on}
         onChange={(checked) => save.mutate(checked)}
@@ -103,7 +103,11 @@ export function NeverToAiSwitch({
         {t`Niet naar AI`}
       </CheckRow>
       <ErrorAlert error={save.error} />
-      <AiLetterPreview workspaceId={workspaceId} documentId={document.id} />
+      <AiLetterPreview
+        workspaceId={workspaceId}
+        documentId={document.id}
+        isPrivate={document.visibility === "restricted"}
+      />
     </section>
   );
 }

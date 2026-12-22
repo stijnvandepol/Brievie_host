@@ -267,12 +267,53 @@ describe("labels", () => {
     }
   });
 
-  it("says the names go along when the AI service is external", async () => {
-    server.use(...aiHandlers("external"), ...loggedInHandlers(), ...labelHandlers());
+  it.each([
+    [
+      "full",
+      "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
+    ],
+    [
+      "masked",
+      "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
+    ],
+    [
+      "strict",
+      "Je gebruikt een AI-dienst op internet. Bij de privacy-instelling Streng gaan de namen van labels niet mee.",
+    ],
+  ])("says what of the label names goes along under %s", async (preset, text) => {
+    server.use(
+      ...aiHandlers("external"),
+      ...loggedInHandlers(),
+      ...labelHandlers(),
+      http.get(`*${API}/workspaces/${workspace.id}/ai/privacy`, () =>
+        HttpResponse.json({
+          preset,
+          categories: ["names", "addresses", "contact", "numbers"],
+          in_force: preset,
+          applies: true,
+          notice: "",
+          notice_outdated: false,
+          notice_version: 2,
+        }),
+      ),
+    );
+    renderApp(path);
+    expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it("says what Volledig sends when the privacy setting cannot be read", async () => {
+    server.use(
+      ...aiHandlers("external"),
+      ...loggedInHandlers(),
+      ...labelHandlers(),
+      http.get(`*${API}/workspaces/${workspace.id}/ai/privacy`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
     renderApp(path);
     expect(
       await screen.findByText(
-        "Je gebruikt een externe AI-dienst. De namen op deze pagina gaan mee met elke brief die de AI leest.",
+        "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
       ),
     ).toBeInTheDocument();
   });
@@ -282,6 +323,6 @@ describe("labels", () => {
     renderApp(path);
     await screen.findByRole("heading", { level: 1, name: "Labels" });
     await screen.findByRole("region", { name: "Labels" });
-    expect(screen.queryByText(/externe AI-dienst/)).not.toBeInTheDocument();
+    expect(screen.queryByText(/AI-dienst op internet/)).not.toBeInTheDocument();
   });
 });

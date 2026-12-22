@@ -1700,6 +1700,14 @@ input[type="checkbox"]:checked:disabled {
   position: relative;
 }
 
+/* In a padded panel (a column with `align-items: flex-start`) the box would shrink to the
+   table's min-width and widen the page instead of scrolling: on a phone the AI page grew to
+   756 px with a send log (usability test of 0.10.0, B12). It takes the panel's width. */
+.panel-pad > .table-scroll {
+  align-self: stretch;
+  max-width: 100%;
+}
+
 .table {
   width: 100%;
   border-collapse: collapse;
@@ -1753,6 +1761,13 @@ input[type="checkbox"]:checked:disabled {
 .table tbody th,
 .cell-strong {
   font-weight: var(--weight-semibold);
+}
+
+/* What an audit row changed to, under its event (`auditDetail`). */
+.audit-detail {
+  display: block;
+  font-weight: var(--weight-regular);
+  color: var(--neutral-fg2);
 }
 
 .table tbody th a {
@@ -3142,6 +3157,19 @@ section[tabindex="-1"]:focus-visible {
   gap: var(--s-s);
 }
 
+/* CheckRow: the box, then its label with the hint under it, never beside it (B8). */
+.check-row {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr);
+  column-gap: var(--s-s);
+  row-gap: var(--s-xxs);
+  align-items: start;
+}
+
+.check-row > :not(input) {
+  grid-column: 2;
+}
+
 .check input {
   flex: none;
   width: 18px;
@@ -3762,11 +3790,37 @@ tr.unread th,
   width: 100%;
 }
 
+/* In the page's order: the choice, "Wat ziet de AI?", then the save button, so a phone or
+   tablet shows what leaves before saving. Wide, the sample stands beside both. */
 @media (min-width: 1024px) {
   .privacy-layout {
     grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+    grid-template-rows: auto 1fr;
     align-items: start;
+    row-gap: var(--s-l);
   }
+
+  .privacy-layout > .privacy-choice {
+    grid-column: 1;
+    grid-row: 1;
+  }
+
+  .privacy-layout > .privacy-save {
+    grid-column: 1;
+    grid-row: 2;
+  }
+
+  .privacy-layout > .ai-sample {
+    grid-column: 2;
+    grid-row: 1 / span 2;
+  }
+}
+
+.privacy-save {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-l);
+  min-width: 0;
 }
 
 .privacy-choice {

@@ -68,7 +68,7 @@ describe("Wat ziet de AI? on a letter", () => {
     const { user, dialog } = await openPreview();
     expect(
       await within(dialog).findByText(
-        "De laatste controle vond niets meer dat Brievie herkent. Dit zou zo naar de AI-dienst gaan.",
+        "De laatste controle vond niets meer dat Brievie herkent en een code moest worden. Een naam die Brievie niet kent, kan blijven staan. Zo zou de brief naar de AI-dienst gaan.",
       ),
     ).toBeVisible();
     expect(within(dialog).getByText("Privacy-instelling: Gemaskeerd.")).toBeVisible();
@@ -90,10 +90,8 @@ describe("Wat ziet de AI? on a letter", () => {
   });
 
   it.each([
-    [
-      "excluded_private",
-      /Deze brief is privé\. Brievie stuurt hem niet naar een AI-dienst op internet/,
-    ],
+    // The letter is not private (yet): a rule would make it so, a proposed Zorg label say.
+    ["excluded_private", /Deze brief is nu niet privé\. Een regel maakt hem waarschijnlijk privé/],
     ["excluded_flag", /Deze brief staat op Niet naar AI/],
     ["excluded_label", /een label dat op Nooit naar AI staat/],
     ["no_consent", /Er is nog geen akkoord voor deze AI-dienst/],

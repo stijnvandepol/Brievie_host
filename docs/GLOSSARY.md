@@ -207,14 +207,15 @@ the request that creates the workspace and keep that name.
 | Herinner me … vooraf | Remind me … ahead | 7, 30, 60 or 90 days. |
 | Bewaren tot | Keep until | `retain_until`. "Bewaren tot 1 jan 2031. Weet je het zeker?": "Keep until Jan 1, 2031. Are you sure?" |
 | Alleen voor deze persoon | Only for this person | |
-| Niet naar AI (brief) | Not sent to AI | `Document.never_to_ai`: no AI service reads the letter, also not a local one. |
-| Nooit naar AI (label) | Never sent to AI | `Label.never_to_ai`: a letter with the label is not sent to an AI service. |
+| Niet naar AI (brief) | Not sent to AI | `Document.never_to_ai`: no AI service reads the letter, also not a local one. Only for a letter; a label's is "Nooit naar AI". Written with capitals, also in running text. |
+| Nooit naar AI (label) | Never sent to AI | `Label.never_to_ai`: a letter with the label is not sent to an AI service, once the label is on it (or a rule would give it before reading). |
 | Verzendlogboek AI | AI send log | `AIRequestLog`: what went to the AI service, or was kept from it. Counts only. |
 | Privacy-instelling (AI) | Privacy setting (AI) | `AISettings.privacy_preset`: how much of a letter goes to an external AI service. |
-| Gemaskeerd | Masked | Preset `masked` (default): names, addresses, contact details and numbers become codes. Never "anoniem"/"anonymous". |
-| Streng | Strict | Preset `strict`: as Masked, also a known sender (`[AFZENDER]`), roles (`[ONTVANGER]`) and no label names. |
-| Volledig | Full | Preset `full`: the whole text, only the BSN masked; needs its own agreement. |
+| Gemaskeerd | Masked | Preset `masked` (default): the names of the workspace's persons, addresses, contact details and numbers that Brievie recognizes become codes; other names stay. Never "anoniem"/"anonymous". |
+| Streng | Strict | Preset `strict`: as Masked, also a name after a title or salutation, a known sender (`[AFZENDER]`), roles (`[ONTVANGER]`) and no label names (so no label suggestions). |
+| Volledig | Full | Preset `full`: the whole text, only a BSN that Brievie recognizes masked; needs its own agreement. |
 | Code (in de tekst) | Code | A tag such as `[PERSOON_1]` that stands for what was masked. |
+| AI-dienst op internet | AI service on the internet | `mode` `external`. On screens never "externe AI(-dienst)"; the counterpart is "AI op je eigen netwerk" (`local`). |
 | Wat ziet de AI? | What does the AI see? | `previewAiRequest` / `previewAiPrivacySample`: the exact request, computed now, never stored. |
 | Laatste controle | Last check | The guard (`guard_scan`): finds it still something, nothing is sent (`blocked_by_guard`). |
 | Koppeling / Koppelingen | Connection / Connections | Settings page and audit log. "Webhook" stays "webhook". |

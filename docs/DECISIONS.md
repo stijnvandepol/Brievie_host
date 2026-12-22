@@ -7058,3 +7058,46 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
     (none for an intake without a scanner); the workspace's own name is not in the dictionary;
     the retention and training lines use one check date for the three known services.
 
+
+## 2026-12-21: AI privacy texts before 0.10.0 (notice v2 stays v2)
+
+- **The notice says what is being done.** Agreeing to `full` while AI is on opens with "Je
+  kiest Volledig voor werkruimte ..." (`external_notice(..., choosing_full=True)`, used by
+  `privacy_notice`), and the command asks to type the word "om Volledig te kiezen". Switching
+  an external service on keeps "Je zet AI aan".
+- **No promise the code cannot keep.** "Een BSN gaat nooit mee" became "Een BSN dat Brievie
+  herkent"; Gemaskeerd names "de namen van je personen" (other names stay) and Streng names
+  the titled names, the known sender and that the AI then suggests no labels. A label on
+  "Nooit naar AI" keeps a letter only once the label is on it; the notice and the label
+  screens say so, as PRIVACY does.
+- **Processor and training.** For a known service the notice says it is a processor under the
+  service's terms for its API, and that whether this holds for your plan (a free key, for
+  example) is in those terms: no unverified "only to read the letter" claim. For another
+  address it says Brievie does not know. The
+  training line no longer states that a named service does not train, nor anything else
+  about it: it points to the service's terms (Brievie did not verify each plan, a free key
+  for example). This supersedes "no training per the terms" in the B2 entry above.
+  `TERMS_CHECKED_ON` still dates the reading.
+- **Version.** These changes send nothing more and v2 was not released: `EXTERNAL_NOTICE_VERSION`
+  stays 2. Dropped: raising it to 3 (every agreement under the unreleased v2 text would ask
+  again for nothing).
+
+
+## 2026-12-22: pip-audit accepts Pillow GHSA-rr9w-vmjp-9cg9 for now
+
+- **Advisory.** GHSA-rr9w-vmjp-9cg9 / CVE-2026-137940 (medium), Pillow <= 13.0.0: an
+  `ImageMath` integer divide or modulo of INT32_MIN by -1 on a mode-I image traps the process
+  (a crash). PyPI has no fixed release (13.0.0 is the latest, `fixed_in` empty), so the
+  required check `backend` failed on every change.
+- **Why it does not apply.** Brievie never imports or calls `ImageMath` (nor does Pillow 13.0.0
+  itself outside that module). The only product use of Pillow is the parser child
+  (`apps/intake/parsers.py`, run by `apps.intake.sandbox`): `Image.open(..., formats=["JPEG",
+  "PNG"])` (no TIFF), `ImageOps.exif_transpose`, `convert("RGB")`, `thumbnail`, `save` as JPEG,
+  and PDFium's `to_pil`. A 16-bit PNG can open as a mode-I image, but nothing evaluates image
+  arithmetic on it. Tests, `tools/ocr-gate` and `.github/scripts/one-check.sh` only draw
+  synthetic letters (`ImageDraw`, `ImageFont`, `ImageFilter`). Trivy does not gate on it (it
+  scans HIGH and CRITICAL with `ignore-unfixed`), so `.trivyignore.yaml` is unchanged.
+- **Narrow.** `--ignore-vuln GHSA-rr9w-vmjp-9cg9` on the two pip-audit commands of `ci.yml`
+  (`backend`, `audit-python`) only; `test_ci_schedule.py` fails when anything else is ignored.
+- **Removal.** As soon as a fixed Pillow is on PyPI: bump Pillow (`pyproject.toml`, `uv.lock`,
+  `tools/ocr-gate/requirements.txt`), drop the flag and empty `ACCEPTED_PYTHON_ADVISORIES`.

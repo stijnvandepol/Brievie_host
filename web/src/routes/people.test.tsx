@@ -3,6 +3,7 @@ import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
   API,
+  aiHandlers,
   asRole,
   errorBody,
   HttpResponse,
@@ -29,6 +30,17 @@ function rowOf(name: string) {
 }
 
 describe("Mensen", () => {
+  it("says persons' names go along only as a code under Gemaskeerd", async () => {
+    // The default privacy answer (test-server) is Gemaskeerd in force.
+    server.use(...aiHandlers("external"), ...loggedInHandlers(), ...peopleHandlers());
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "Je gebruikt een AI-dienst op internet. Namen van personen gaan als code mee, zoals [PERSOON_1], als Brievie ze herkent.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("shows one nav item Mensen and no Leden or Personen", async () => {
     server.use(...loggedInHandlers(), ...peopleHandlers());
     renderApp(path);
