@@ -326,6 +326,14 @@ def test_a_surname_of_two_letters_before_a_comma_is_masked(
     assert guard_scan(result, known, policy).total == 0
 
 
+def test_the_s_of_the_next_word_is_no_plural() -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, "Wil \u015eahin"),))
+    text = "dhr. S\u0327ahin\nS\u0327ahin, A-weg 3"
+
+    assert "ahin" not in masked(text, known)
+    assert "ahin" not in masked("Wil S\u0327ahins fiets", known)
+
+
 def test_vander_after_the_given_name_does_not_stop_the_letter() -> None:
     known = KnownEntities(persons=(KnownPerson(JAN_ID, "Jan vander Meer"),))
 

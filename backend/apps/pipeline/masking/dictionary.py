@@ -498,6 +498,21 @@ def _split_spans(
         position = flat.find(needle, position + 1)
 
 
+def _with_s(
+    prepared: Prepared, letters: tuple[str, tuple[int, ...]], phrase: str
+) -> Iterator[tuple[int, int]]:
+    """Where `phrase` stands with an "s" right behind it. Never the S of the next word:
+    before a decomposed accent that S looks like the end of a word."""
+    text = prepared.original
+    for start, end in (
+        *find_all_phrases(prepared, phrase + "s", whole_words=True),
+        *_split_spans(text, letters, phrase + "s"),
+    ):
+        before = text[end - 2 : end - 1]
+        if before.isalnum() or "\u0300" <= before <= "\u036f":
+            yield start, end
+
+
 def person_spans(
     prepared: Prepared, persons: Sequence[KnownPerson], forms: Sequence[NameForm]
 ) -> Iterator[Span]:
@@ -533,9 +548,9 @@ def person_spans(
             # Whole as written: never split ("J. O."), never with an "s" ("Jos").
             found.update(find_all_phrases(prepared, form.phrase, whole_words=True))
         else:
-            for phrase in (form.phrase, form.phrase + "s"):  # "Verbeeks", "VerbeekS"
-                found.update(find_all_phrases(prepared, phrase, whole_words=True))
-                found.update(_split_spans(text, letters, phrase))
+            found.update(find_all_phrases(prepared, form.phrase, whole_words=True))
+            found.update(_split_spans(text, letters, form.phrase))
+            found.update(_with_s(prepared, letters, form.phrase))  # "Verbeeks", "VerbeekS"
         for span in sorted(found):
             accepted = _accepted_span(text, form, span, given, every_given, partners)
             if accepted is not None:
@@ -555,10 +570,10 @@ def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Sp
             continue
         found: set[tuple[int, int]] = set()
         # With an "s" too ("Rabobanks"), as for persons: the guard reads it so.
-        for phrase in (name, name + "s"):
-            found.update(find_all_phrases(prepared, phrase, whole_words=True))
-            # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": as the guard.
-            found.update(_split_spans(prepared.original, letters, phrase))
+        found.update(find_all_phrases(prepared, name, whole_words=True))
+        # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": as the guard.
+        found.update(_split_spans(prepared.original, letters, name))
+        found.update(_with_s(prepared, letters, name))
         for start, end in sorted(found):
             yield Span(start, end, TagKind.SENDER, f"sender:{needle}", Rank.DICTIONARY)
 
