@@ -7055,9 +7055,145 @@ merged exclusions and send log (#182) and the pure masker (#183). No new depende
     dictionary. A stored row without `names` under `masked`/`strict` reads with `names`, as it
     is applied.
   - Known, not changed here: under `strict` the known senders are those the scanner may see
-    (none for an intake without a scanner); the workspace's own name is not in the dictionary;
+    (none for an intake without a scanner; changed in the pre-release review below); the
+    workspace's own name is not in the dictionary;
     the retention and training lines use one check date for the three known services.
 
+## 2026-12-21: AI privacy, pre-release review (before 0.10.0)
+
+Findings of the pre-release test of #182 to #189 (A1 to A6 and A10), fixed before the tag.
+
+- **An answer that lost a value is never confirmed automatically (A1).** Restoring the
+  answer drops a string or list item that holds a code that was never sent (`outgoing.Answer.dropped`).
+  A dropped action could be the one without a date that `decide_confirmation`'s term rail
+  needs, and a letter can ask the model to write such a code. So the pipeline does not
+  confirm when anything was left out (`steps._whole_payload`), under every preset and for a
+  local service too; the letter stays a proposal. Applying the other picks is unchanged:
+  each is judged on its own. `decide_confirmation` stays pure.
+- **`strict` masks every settled sender of the workspace (A2, F3 of the review).** The
+  senders the masker and the guard know are read as the system (`steps.senders_to_mask`:
+  confirmed letters, private ones too, the last two years, at most 2000), so a letter from
+  the scan folder (no scanner), from a scanner who left or who cannot see the earlier
+  letters has its known sender masked as the notice promises. A sender known only from
+  private letters (debt counselling, mental health care) is the most sensitive kind: it is
+  masked in every other letter too (`KnownEntities.uncounted_senders`), but every count
+  shown is that of the same letter masked without them (`outgoing.prepare` masks twice when
+  there are any): a private sender that overlaps or displaces a counted name, address or
+  number changes no count. A guard stop that only such a sender causes is logged without
+  counts. So the send log an admin reads, who may not see the private letter, is the same
+  with or without it; the member's preview reads the member's own senders and does not
+  change either. Outside a workspace context the read raises (fail
+  closed, as the persons). This reaches no member: it only masks more in what goes to the
+  service, as a tag that names nothing, and the send log shows counts to admins only. Plain
+  reading keeps the scanner's senders (its proposals are shown to members), and the preview
+  keeps the member's: a preview can show a sender the pipeline masks, never the other way
+  round.
+- **Two-letter names and halves of a double surname (A4).** Both layers know a name word of
+  two letters ("Jo", "Ad", "Li", "Ng"), but only as written, with a capital, right after a
+  salutation, title, initials or a known given name, or in a salutation line ("Beste Jo,",
+  "Geachte heer Ng,", "dhr. E. Ng"); never split, never with an "s" after it, so "Ad hoc"
+  and "Ma 12 januari" stay. Each half of a hyphenated surname counts as a surname ("mevrouw
+  Jansen", "A.M. van den Berg" for "van den Berg-Jansen"). Under `strict` a known name word
+  inside a titled name widens to the whole titled name, so "Dhr. Van der Berg" never goes
+  as "Dhr. Van der [PERSOON_1]".
+- **Dates of birth (A3).** After "geboortedatum", "datum van geboorte", "d.d. geboorte",
+  "geb. datum", "geboren" or "geb.", past colons, table bars, one line break and up to three
+  words (none after a full stop), the first date is masked, also as eight digits
+  ("Geboortedatum:\n12-08-1984", "Geboortedatum kind:", "Geboren te Utrecht op",
+  "12081984"). "Geboorte" alone or in a compound ("na de geboorte", "geboortezorg") names no
+  date of birth: its dates are deadlines and appointments. The guard has its own rule for
+  the same shape (it had none).
+- **No guard exceptions for over-blocking (A5, A6, after the security review of this PR).**
+  The guard stays as strict as it was; the masker masks what it flags. A word ending in a
+  street word with a bare number before a month ("Kerstmarkt 14 december", also a real
+  "Dorpsstraat 14 december") is masked as an address with its number ("[ADRES_1] december"):
+  the day of such a date is lost, but a house number never leaves. With an addition
+  ("betaalweg 12-08-2026") the date wins and the guard stops the letter. The masker reads digit groups
+  with the guard's separators (tab, brackets, en dash, thin spaces), so "(030) 123 45 67"
+  with contact off, "Nr. 12345 (6789)" and "Seizoen 2026-2027 (12 lessen)" are masked as a
+  number rather than stopping the letter. An exception for two years in a row was tried and
+  dropped: digits beside it could hide a long number.
+- **The send log tells what each request was (A10).** One row per reading, except when both
+  tries left under another privacy (the preset changed in between): then the first request
+  gets its own `failed` row with its own preset and counts, so the log never says a letter
+  went more masked than it did.
+
+## 2026-12-22: AI privacy, review of PR 192: the masker reads as far as the guard
+
+The independent review of the pre-release fixes found letters the guard stopped forever
+because the masker read less than the guard (F1), names and dates of birth both layers
+missed (F2), and ordinary letters still stopped (F4). The guard is nowhere looser; the
+masker catches up, and both learn the missed forms, each with its own code.
+
+- **Name context, the same in both layers.** "hoi" and "Aan:" are name context; a title
+  may be followed by initials without dots ("De heer E Ng"); a salutation opens a line or a
+  sentence ("Dank. Beste Mei en Jo,") and runs on past commas ("Beste Sanne, Ed en Jo,")
+  until a full stop or the like; a known given name counts with its comma ("Mei en Jo, Li")
+  and is the first word of any name of two words or more (also "Jo"). A two-letter name
+  written first counts before a comma and initials or a known given name ("Ng, E.", "Li,
+  Mei"). Each half of a double given name is a given name ("Beste Marie,").
+- **One word of a double name is masked wherever it stands with a capital**, also where
+  it opens a sentence: "Berg uw fiets op." becomes "[PERSOON_1] uw fiets op." That is the
+  accepted cost; a sentence-start exception (tried, and flagged by the security review)
+  let "Jansen heeft gebeld." through. No list of common words either. A test documents it.
+  In lower case such a word counts after name context or in a salutation line ("Beste anne
+  en berg,", "geachte mevrouw jansen"), in both layers.
+- **The guard is nowhere looser than on 25d67c0.** Every changed rule is a superset of
+  main's (checked by code and by 631,230 verdicts on 21,041 texts over 30 policies: no
+  category main flagged now passes).
+- **Dates of birth: one reading, written twice.** After the word that names it: colons,
+  table bars, dashes, two line breaks and up to five words of any letters (also with an
+  apostrophe or a slash: "'s-Hertogenbosch", "Alphen a/d Rijn"), none after a full stop;
+  then a date, also with spaces around its separators ("12 - 08 - 1984"). A sixth word or a
+  word glued to digits ends the reading in both layers. A deadline right after "geboren en
+  ..." can now be masked as a date of birth (over-masking, never a block).
+- **The masker reads its own result again** (`masker.detect`, up to three times): each span
+  found as one blank character, as the guard reads tags. What lost to an overlapping span
+  ("F-2026-118804 3511 AB", the address wins) or what a masked "M." or cut date no longer
+  hides is then masked too; a name read across a masked span is masked piece by piece. A
+  number that reads as a BSN once the tags are one character is masked as one. Both cost
+  some over-masking in rare letters; a blocked letter costs the reading.
+- **Street words and dates.** A street word before a whole numeric date ("Gerechtshof
+  12-03-2026") is masked alone and the date stays; no house number has a year. A street
+  after a part of a known address ("3511 AB Utrecht Kerkweg 12") is masked without the
+  words before it. The letters of a postcode whose digits are the year of a date ("12-08-2026
+  Ng") are masked alone. "Gerechtshof 3 juni" stays "[ADRES_1] juni": the accepted cost of
+  never sending a house number.
+- **Digit runs read alike.** The masker groups digits as the guard does, also across one
+  line break for a phone number ("06\n1234 5678"), and under contact masks every run the
+  guard reads as a phone number ("(030) 2026-2027", "010.12.03.2026").
+- **Numbers.** A letter prefix never crosses a line break ("Ng\n06 12 34 56 78" kept the
+  phone number unmasked behind a name). An IBAN that OCR's reading turns into a phone
+  number ("nl91abna0417164300") is masked under contact when numbers are off.
+- **The send log's first row** carries its own notice version as well as its preset.
+- `tests/test_ai_masking_property.py` generates 9000 letters from these shapes over every
+  preset and choice of categories: none may stop at the guard, and each planted value is
+  gone under every choice that masks it.
+- **A postcode is never half masked.** Four digits after a date's day and month are its
+  year only when they are a credible year (1900-2099) and the two letters after them are
+  not both capitals ("12-08-2026 Ng"): then the letters alone are masked. Otherwise the
+  postcode is masked whole, also where it cuts the date ("14 december 2026 AB" becomes
+  "14 december [POSTCODE_1]"; the year is the cost). A street read from a postcode's
+  letters ("3511 AB Kerstmarkt 14") starts after them. The guard flags four digits that are
+  no credible year between a date's day and month and a postcode tag.
+- **A sender with an "s"** ("Rabobanks", "Reclassering Nederlands") is masked as the guard
+  reads it, so neither the outcome nor the counts of a letter tell of a private letter's
+  sender, and a shared sender so written no longer stops a letter for good.
+- **Salutations and closings.** A greeting word with a capital mid-line opens a salutation
+  ("... nl Beste Sanne, Ed en Jo,"), and the line after a closing ("Met vriendelijke
+  groet,\nJo") is name context, in both layers.
+- **Known limits.**
+  - The member's preview reads the member's own senders, so where a private letter's
+    sender occurs it can differ from the real request: always to the safe side (the real
+    request masks more), but the kind and numbering of tags can shift ("Mr. [AFZENDER]"
+    against "Mr. [PERSOON_1]"). For that reason the AI's result can differ slightly too (a
+    person tagged as sender gets no proposal).
+  - A date within reach of the word BSN can be masked as `[BSN]` after other masking
+    (`_bsns_through_tags`). A term the AI then cites from it is not in the stored text, gets
+    confidence 0 and is never auto-confirmed; the term is lost, nothing false is stored.
+  - Masking with thousands of senders (two runs where private senders exist) is about 4x
+    slower than main at 480,000 characters (10-13 s); still linear, one letter in a
+    background job.
 
 ## 2026-12-21: AI privacy texts before 0.10.0 (notice v2 stays v2)
 

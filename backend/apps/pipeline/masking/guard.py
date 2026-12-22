@@ -18,7 +18,11 @@ format (`tags`), text folding (`apps.common.text`) and the BSN rule every text g
   with one ("Lieve Sanne en daan,"). Each also with an "s" after it
   ("Verbeeks"). A given name that is a month word with a day right before it or a year
   right after it ("1 Jan 2027") is a date. Otherwise a date or an amount around a name
-  never hides it;
+  never hides it. Each half of a double name counts as such a word; a name word of two letters
+  ("Jo", "Ng") only as written, with a capital, after name context or before a comma and
+  initials or a known given name ("Ng, E."). A date right
+  after a word that names a date of birth ("Geboortedatum:\\n12-08-1984", "Geboren te
+  Utrecht op ...") counts too;
 - addresses: every known address part with a digit, compared the same way, and every
   four digits and two letters ("1234 AB", "1234ab", "1234  Ab") except a year before a
   word in capitals ("IN 2026 EN") and, not in capitals, a unit or short word of a stoplist
@@ -59,6 +63,7 @@ from apps.pipeline.masking.values import Category, KnownEntities, MaskCounts, Ma
 BLANK = "\uffff"
 
 _MIN_LENGTH = 3
+_SHORT_LENGTH = 2
 _PARTICLES = frozenset({"van", "de", "der", "den", "ter", "ten", "te", "het", "in", "op",
                         "la", "le", "du", "von", "da", "di", "el", "al"})  # fmt: skip
 _AT = re.compile(r"[\w.%+\-]{1,64}@[\w\-][\w.\-]{0,253}")
@@ -222,13 +227,18 @@ def _flat_needle(value: str) -> str:
 
 
 def _flat_hits(
-    flat: _Flat, value: str, *, capital: bool = False, plural: bool = False
+    flat: _Flat,
+    value: str,
+    *,
+    capital: bool = False,
+    plural: bool = False,
+    min_length: int = _MIN_LENGTH,
 ) -> Iterator[tuple[int, int]]:
     """Where `value` stands in the letter however it is spaced, split or accented, as a
     whole: no letter or digit right before or after it. With `capital` its first letter
     must be a capital in the letter; with `plural` an "s" may follow ("Verbeeks")."""
     needle = _flat_needle(value)
-    if len(needle) < _MIN_LENGTH:
+    if len(needle) < min_length:
         return
     original = flat.original
     position = flat.text.find(needle)
@@ -247,6 +257,12 @@ def _flat_hits(
 
 # How much a name form needs in the letter; a form found twice keeps the lower.
 _ANY_CASE, _CAPITAL, _GIVEN = 0, 1, 2  # _GIVEN: a capital, and a month word in a date passes
+# A name word of two letters ("Jo", "Ng"): as written, with a capital, after name context.
+_SHORT = 3
+
+
+def _short_word(word: str) -> bool:
+    return len(word) == _SHORT_LENGTH and word.isalpha() and word.casefold() not in _PARTICLES
 
 
 def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
@@ -257,33 +273,52 @@ def _name_forms(known: KnownEntities, policy: MaskPolicy) -> dict[str, int]:
 
     def add(form: str, need: int) -> None:
         needle = _flat_needle(form)
-        if len(needle) >= _MIN_LENGTH:
+        if len(needle) >= _MIN_LENGTH or (need == _SHORT and len(needle) == _SHORT_LENGTH):
             forms[form] = min(forms.get(form, need), need)
 
     for person in known.persons:
         for phrase in (person.display_name, *person.variants):
             add(phrase, _ANY_CASE)
-            words = [word.strip(".,'") for word in phrase.split()]
-            if len(words) < 2:
-                continue
-            if len(words) > 2:
-                add(" ".join(words[1:]), _ANY_CASE)  # "de Vries", "van den Berg"
-            for index, word in enumerate(words):
-                if word.casefold() not in _PARTICLES:
-                    add(word, _GIVEN if index == 0 else _CAPITAL)
+            for form, need in _phrase_forms(phrase):
+                add(form, need)
     if policy.strict:
-        for name in known.sender_names:
+        for name in (*known.sender_names, *known.uncounted_senders):
             add(name, _ANY_CASE)
     return forms
+
+
+def _phrase_forms(phrase: str) -> Iterator[tuple[str, int]]:
+    """The parts of one name to look for besides the whole: the words after the given name
+    together, each half of a double surname ("van den Berg" of "van den Berg-Jansen"), every
+    word that is no particle (each part around a hyphen after the first word too), and every
+    word of two letters."""
+    words = [word.strip(".,'") for word in phrase.split()]
+    for part in (part for word in words for part in word.split("-")):
+        if _short_word(part):
+            yield part, _SHORT
+    if len(words) < 2:
+        return
+    if len(words) > 2:
+        yield " ".join(words[1:]), _ANY_CASE  # "de Vries", "van den Berg"
+    for half in " ".join(words[1:]).split("-"):
+        if " " in half.strip():
+            yield half.strip(), _ANY_CASE
+    for index, word in enumerate(words):
+        if word.casefold() not in _PARTICLES:
+            yield word, _GIVEN if index == 0 else _CAPITAL
+        for part in word.split("-") if "-" in word else []:
+            if part.casefold() not in _PARTICLES:
+                # Each half of a double name: a given name ("Marie"), a surname word.
+                yield part, _GIVEN if index == 0 else _CAPITAL
 
 
 # A salutation or title (with initials and particles after it), or initials, right
 # before a lone surname word in lower case.
 _PARTICLE_RUN = r"(?:(?:van|de|der|den|ter|ten|te|het|in|op|la|le|du|von)[ \u00a0]{1,2}){0,3}"
 _TITLE_BEFORE = re.compile(
-    r"(?<![A-Za-z])(?:geachte|beste|lieve|hallo|hoi|heer|mevrouw|mevr|mw|dhr|mr|dr|drs"
-    r"|ir|ing|prof|fam|familie|t\.?[ \u00a0]?a\.?[ \u00a0]?v)\.?:?[ \u00a0]{1,3}"
-    r"(?:[A-Za-z]\.[ \u00a0]?){0,4}" + _PARTICLE_RUN + r"$"
+    r"(?<![A-Za-z])(?:(?:geachte|beste|lieve|hallo|hoi|heer|mevrouw|mevr|mw|dhr|mr|dr|drs"
+    r"|ir|ing|prof|fam|familie|t\.?[ \u00a0]?a\.?[ \u00a0]?v)\.?:?|aan:)[ \u00a0]{1,3}"
+    r"(?:[A-Za-z]\.[ \u00a0]?|[A-Z][ \u00a0]){0,4}" + _PARTICLE_RUN + r"$"
     r"|(?<![A-Za-z.])(?:[A-Za-z]\.[ \u00a0]?){1,4}[ \u00a0]?" + _PARTICLE_RUN + r"$",
     re.IGNORECASE,
 )
@@ -327,6 +362,69 @@ def _a_date(text: str, start: int, end: int) -> bool:
     )
 
 
+# A date of birth: its own reading. Right after a word that names one, past colons, table
+# bars, dashes, two line breaks and at most five words (none after a full stop; a word may
+# hold an apostrophe or a slash: "'s-Hertogenbosch", "a/d"), may stand no date.
+_BIRTH = re.compile(
+    r"(?<![A-Za-z])(?:geboortedatum|geboorte[ \u00a0-]datum"
+    r"|datum[ \u00a0]{1,2}van[ \u00a0]{1,2}geboorte|d\.[ \u00a0]?d\.[ \u00a0]?geboorte"
+    r"|geb\.?[ \u00a0]?datum|geboren|geb\.?)(?![A-Za-z])",
+    re.IGNORECASE,
+)
+_BIRTH_SKIP = frozenset(" \u00a0\t:|.-")
+_BIRTH_MARKS = frozenset("'\u2019/")
+_BIRTH_WORDS = 5
+_BIRTH_LINES = 2
+_BIRTH_REACH = 120
+_EIGHT_DIGITS = re.compile(r"(\d\d)(\d\d)(?:19|20)\d\d(?!\d)")
+_SPACED_DATE = re.compile(
+    r"(?<![\d\-/.])(\d{1,2}) {0,2}[-/.] {0,2}(\d{1,2}) {0,2}[-/.] {0,2}(?:\d{4}|\d{2})"
+    r"(?![\-/.]?\d)"
+)
+
+
+def _birth_dates(text: str) -> Iterator[tuple[int, int]]:
+    """The date right after each word that names a date of birth, as the guard reads it."""
+    for word in _BIRTH.finditer(text):
+        position, words, lines, stopped = word.end(), 0, 0, False
+        until = min(len(text), position + _BIRTH_REACH)
+        while position < until:
+            char = text[position]
+            if char in _BIRTH_SKIP or (char == "\n" and lines < _BIRTH_LINES):
+                lines += char == "\n"
+                stopped = stopped or char == "."
+                position += 1
+            elif (char.isalpha() or char in _BIRTH_MARKS) and words < _BIRTH_WORDS and not stopped:
+                end = position
+                while end < until and (text[end].isalpha() or text[end] in _BIRTH_MARKS):
+                    end += 1
+                if end < len(text) and text[end].isdigit():
+                    break
+                words, position = words + 1, end
+            else:
+                break
+        found = _date_at(text, position)
+        if found is not None:
+            yield position, found
+
+
+def _date_at(text: str, position: int) -> int | None:
+    """The end of a plausible date written at `position` (also "12 - 08 - 1984"), or None."""
+    spaced = _SPACED_DATE.match(text, position)
+    if spaced is not None and 1 <= int(spaced.group(1)) <= 31 and 1 <= int(spaced.group(2)) <= 12:
+        return spaced.end()
+    numeric = _NUMERIC_DATE.match(text, position)
+    if numeric is not None and _plausible(numeric):
+        return numeric.end()
+    named = _NAMED_DATE.match(text, position)
+    if named is not None:
+        return named.end()
+    eight = _EIGHT_DIGITS.match(text, position)
+    if eight is not None and 1 <= int(eight.group(1)) <= 31 and 1 <= int(eight.group(2)) <= 12:
+        return eight.end()
+    return None
+
+
 def _known_hits(flat: _Flat, values: Sequence[str]) -> list[tuple[int, int]]:
     return [span for value in values for span in _flat_hits(flat, value)]
 
@@ -347,6 +445,31 @@ def _postcodes(text: str) -> Iterator[tuple[int, int]]:
         before = text[max(0, match.start() - 12) : match.start()]
         if _POSTCODE_WORD.search(before) or letters.casefold() not in _NOT_POSTCODE:
             yield match.span()
+
+
+# Four digits right before one of our postcode tags, right after a date's day and month:
+# where a date protects its year, the postcode's letters alone may have gone.
+_DIGITS_BEFORE_TAG = re.compile(
+    rf"(?:(?<![A-Za-z])(?:{_MONTHS})\.?[ \u00a0]{{1,3}}|(?<!\d)\d{{1,2}}[-/.]\d{{1,2}}[-/.])"
+    r"([1-9][0-9]{3})[ \u00a0]{0,2}\Z",
+    re.IGNORECASE,
+)
+_CUT_REACH = 24
+
+
+def _cut_postcodes(outgoing_text: str) -> Iterator[tuple[int, int]]:
+    """Postcode digits before a postcode tag after a date's day and month, where they are
+    no credible year (a year before the letters of a name is the masker's `year_only`):
+    positions in the text with every tag one blank."""
+    shift = 0
+    for start, end, tag in tag_spans(outgoing_text):
+        if tag.startswith("[POSTCODE"):
+            window = outgoing_text[max(0, start - _CUT_REACH) : start]
+            match = _DIGITS_BEFORE_TAG.search(window)
+            if match is not None and not 1900 <= int(match.group(1)) <= 2099:
+                head = start - shift
+                yield head - (len(window) - match.start(1)), head + 1
+        shift += end - start - 1
 
 
 def _ibans(text: str) -> Iterator[tuple[int, int]]:
@@ -527,10 +650,47 @@ def _joined(text: str) -> tuple[str, tuple[int, ...]] | None:
 
 # A salutation opening the line, with no punctuation between it and the name.
 _GREETING_LINE = re.compile(
-    r"(?:^|\n)[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen|goedemiddag"
-    r"|goedenavond|hi|hey)(?![A-Za-z])[^\n,.;:!?]{0,80}$",
+    r"(?:(?:^|\n|[.!?][ \t]{1,3})[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen"
+    r"|goedemiddag|goedenavond|hi|hey)"
+    # Mid-line, a greeting word with a capital ("... nl Beste Sanne, Ed en Jo,").
+    r"|(?<=[ \t])(?-i:Beste|Lieve|Geachte|Hallo|Hoi|Dag|Goedemorgen|Goedemiddag|Goedenavond"
+    r"|Hi|Hey))(?![A-Za-z])[^\n.;:!?]{0,80}$"
+    # The line after a closing ("Met vriendelijke groet,\nJo"), up to two empty lines on.
+    r"|(?<![A-Za-z])(?:groet|groeten|groetjes|liefs|mvg|bedankt)[ \t]{0,3}[,.!]?[ \t]{0,3}"
+    r"(?:\n[ \t]{0,3}){1,3}$",
     re.IGNORECASE,
 )
+
+
+_AFTER_COMMA = re.compile(
+    r",[ \u00a0]{1,2}(?:(?P<initial>[A-Z])(?![^\W\d_])|(?P<word>[^\W\d_]{2,40}))"
+)
+
+
+def _named_after(text: str, end: int, givens: frozenset[str]) -> bool:
+    """A comma and an initial ("Ng, E.", "Li, M") or a known given name ("Li, Mei") right
+    after `end`: a surname written first."""
+    match = _AFTER_COMMA.match(text, end)
+    if match is None:
+        return False
+    word = match.group("word")
+    return word is None or (word[:1].isupper() and _flat_needle(word) in givens)
+
+
+def _short_hits(
+    text: str, flat: _Flat, form: str, givens: frozenset[str]
+) -> Iterator[tuple[int, int]]:
+    """A name word of two letters, written whole with a capital, right after a salutation,
+    a title, initials or a known given name, or in a line that opens with a salutation."""
+    for start, end in _flat_hits(flat, form, min_length=_SHORT_LENGTH):
+        if end - start != _SHORT_LENGTH or not text[start].isupper():
+            continue
+        if (
+            _named_before(text, start, givens)
+            or _named_after(text, end, givens)
+            or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
+        ):
+            yield start, end
 
 
 def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> MaskCounts:
@@ -545,6 +705,9 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     if policy.masks(Category.NAMES):
         givens = _given_names(known)
         for form, need in _name_forms(known, policy).items():
+            if need == _SHORT:
+                found[Category.NAMES] += _short_hits(text, flat, form, givens)
+                continue
             for start, end in _flat_hits(flat, form, plural=True):
                 if need == _GIVEN:
                     named = (
@@ -553,11 +716,17 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
                         or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
                     ) and not _a_date(text, start, end)
                 elif need == _CAPITAL:
-                    named = text[start].isupper() or _named_before(text, start, givens)
+                    named = (
+                        text[start].isupper()
+                        or _named_before(text, start, givens)
+                        or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
+                    )
+
                 else:
                     named = True
                 if named:
                     found[Category.NAMES].append((start, end))
+        found[Category.NAMES] += _birth_dates(text)
     if policy.masks(Category.ADDRESSES):
         parts = [
             part.strip()
@@ -566,6 +735,7 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
             if any(char.isdigit() for char in part)
         ]
         found[Category.ADDRESSES] += _known_hits(flat, parts)
+        found[Category.ADDRESSES] += _cut_postcodes(outgoing_text)
     known_numbers = _known_hits(flat, [*known.ibans, *known.customer_numbers])
     if policy.masks(Category.NUMBERS):
         found[Category.NUMBERS] += known_numbers

@@ -6,11 +6,13 @@ The letter is `energy_bill` of `fixtures/ai_privacy_letters.json` (all invented)
 BSN added; the workspace knows its addressee as a person."""
 
 import json
+import logging
 import re
 from pathlib import Path
 from typing import Final
 
 import pytest
+from django.contrib.auth import get_user_model
 from django.utils import timezone
 
 from apps.documents.models import Document, DocumentAddressee, DocumentSuggestion, Extraction
@@ -26,6 +28,7 @@ from apps.rules.engine import Condition
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 from tests.ai_privacy_support import choose_privacy, external_with_consent
+from tests.factories import UserFactory
 from tests.rules_support import add_label, make_rule, text_word
 from tests.test_pipeline_steps import FakeProvider, make_document, run
 
@@ -545,8 +548,61 @@ def test_a_preset_changed_between_attempts_masks_again(ws_a: Workspace) -> None:
     assert "S. Verbeek" in user_message(first)
     assert "Verbeek" not in user_message(second)
     assert second.labels == ()
-    [row] = _log(ws_a)
-    assert (row.outcome, row.preset) == ("sent", "strict")
+    # Each request as it left: the first unmasked under `full`, the second under `strict`.
+    first_row, second_row = _log(ws_a)
+    assert (first_row.outcome, first_row.preset, first_row.masked_counts) == (
+        "failed",
+        "full",
+        {"bsn": 1},
+    )
+    assert (second_row.outcome, second_row.preset) == ("sent", "strict")
+
+
+def test_the_first_try_logs_the_notice_it_left_under(ws_a: Workspace) -> None:
+    """The preset and the consent's notice change between the tries: the first row keeps
+    the notice its own request left under."""
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "full")
+    _sanne(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        before = AISettings.objects.get(workspace=ws_a).external_notice_version
+
+    def change() -> None:
+        choose_privacy(ws_a, "strict")
+        with workspace_context(ws_a.id, actor=SYSTEM):
+            AISettings.objects.filter(workspace=ws_a).update(external_notice_version=before + 1)
+
+    provider = FakeProvider("geen JSON", _quiet)
+    provider.during_call = change
+
+    run(ws_a, _letter(ws_a), provider)
+
+    first_row, second_row = _log(ws_a)
+    assert (first_row.preset, first_row.notice_version) == ("full", before)
+    assert (second_row.preset, second_row.notice_version) == ("strict", before + 1)
+
+
+def test_strict_masks_a_sender_known_only_from_a_private_letter(ws_a: Workspace) -> None:
+    """A sender known only from a private letter (the most sensitive kind) is masked in
+    every other letter too; the list reaches no member."""
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "strict")
+    make_document(
+        ws_a,
+        text=f"Een eerdere brief van {SENDER}.",
+        status="done",
+        sender=SENDER,
+        confirmed_at=timezone.now(),
+        scanned_by_id=_admin_id(ws_a),
+        visibility=Document.Visibility.RESTRICTED,
+    )
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    [request] = provider.requests
+    assert "[AFZENDER]" in request.text
+    assert "Stroomlijn" not in _sent(provider)
 
 
 def test_the_guard_also_reads_the_lists(ws_a: Workspace, monkeypatch: pytest.MonkeyPatch) -> None:
@@ -579,3 +635,120 @@ def test_a_rule_on_an_addressee_that_name_matching_finds_keeps_the_letter_back(
 
     assert provider.requests == []
     assert [row.outcome for row in _log(ws_a)] == ["excluded_label"]
+
+
+# --- Pre-release review of 21-12 ------------------------------------------------------------
+
+
+@pytest.mark.parametrize("scanner", ["scan_folder", "inactive"])
+def test_strict_masks_a_known_sender_also_without_a_scanner_who_knows_it(
+    ws_a: Workspace, scanner: str
+) -> None:
+    """A letter from the scan folder has no scanner, and a scanner who left reads no
+    letters: the senders `strict` masks are the workspace's, read as the system."""
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "strict")
+    _known_sender(ws_a)
+    if scanner == "scan_folder":
+        document = make_document(ws_a, text=LETTER, scanned_by_id=None)
+    else:
+        user = UserFactory.create()
+        Membership.objects.create(user=user, workspace=ws_a, role=Membership.Role.MEMBER)
+        document = make_document(ws_a, text=LETTER, scanned_by_id=user.id)
+        get_user_model().objects.filter(id=user.id).update(is_active=False)
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, document, provider)
+
+    [request] = provider.requests
+    assert "[AFZENDER]" in request.text
+    assert "Stroomlijn" not in _sent(provider)
+
+
+def test_the_senders_to_mask_are_not_read_outside_a_workspace_context(ws_a: Workspace) -> None:
+    _known_sender(ws_a)
+    with pytest.raises(RuntimeError):
+        steps.senders_to_mask(today=timezone.localdate())
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert steps.senders_to_mask(today=timezone.localdate()) == ([SENDER], [])
+
+
+def test_a_masker_that_fails_sends_nothing_and_logs_no_text(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch, caplog: pytest.LogCaptureFixture
+) -> None:
+    def fails(*_args: object) -> outgoing.Outgoing:
+        raise ValueError("Sanne Verbeek")
+
+    monkeypatch.setattr(steps, "prepare", fails)
+    external_with_consent(ws_a)
+    _sanne(ws_a)
+    provider = FakeProvider(_quiet)
+
+    with caplog.at_level(logging.DEBUG):
+        run(ws_a, _letter(ws_a), provider)
+
+    assert provider.requests == []
+    [row] = _log(ws_a)
+    assert (row.outcome, row.masked_counts) == ("blocked_by_guard", {})
+    assert "Verbeek" not in caplog.text
+    assert "ValueError" in caplog.text
+
+
+def _ai_off(workspace: Workspace) -> None:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        settings_service.configure(
+            workspace_id=workspace.id, mode="off", base_url="", model="", api_key=None
+        )
+
+
+def test_ai_switched_off_after_the_first_try_left_logs_it_as_failed(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    _sanne(ws_a)
+    provider = FakeProvider("geen JSON", _quiet)
+    provider.during_call = lambda: _ai_off(ws_a)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    assert len(provider.requests) == 1
+    assert [row.outcome for row in _log(ws_a)] == ["failed"]
+
+
+def test_a_second_try_the_guard_stops_logs_the_first_as_failed(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The first try left under `full`; then `masked` is chosen and the masker misses the
+    name: the guard stops the second try, and the row says what did leave."""
+    monkeypatch.setattr(
+        outgoing,
+        "mask_text",
+        lambda text, known, policy: mask_text(text, known, MaskPolicy.bsn_only()),
+    )
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "full")
+    _sanne(ws_a)
+    provider = FakeProvider("geen JSON", _quiet)
+    provider.during_call = lambda: choose_privacy(ws_a, "masked")
+
+    run(ws_a, _letter(ws_a), provider)
+
+    assert len(provider.requests) == 1
+    assert [(row.outcome, row.preset) for row in _log(ws_a)] == [("failed", "full")]
+
+
+def test_an_unknown_stored_preset_and_categories_mask_as_masked_with_everything(
+    ws_a: Workspace,
+) -> None:
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.filter(workspace=ws_a).update(
+            privacy_preset="xx", privacy_categories={"a": 1}
+        )
+    _sanne(ws_a)
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    assert [value for value in NEVER_UNDER_MASKED if value in _sent(provider)] == []
+    [row] = _log(ws_a)
+    assert row.preset == "masked"
+    assert set(row.masked_counts) == {"names", "addresses", "contact", "numbers", "bsn"}
