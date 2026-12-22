@@ -677,13 +677,68 @@ def _named_after(text: str, end: int, givens: frozenset[str]) -> bool:
     return word is None or (word[:1].isupper() and _flat_needle(word) in givens)
 
 
+# The two halves of a name beside each other: past spaces, line breaks and marks (six at
+# most) and up to three particles, read in one go.
+_HALF = r"[^\W\d_](?:[^\W\d_]|[\u0300-\u036f'\u2019\-]){0,40}"
+_HALVES = re.compile(
+    rf"(?<![^\W_])({_HALF})"
+    rf"(?=[\s,;:()\[\]/|.\-\u2013]{{1,6}}(?i:{_PARTICLE_RUN})({_HALF})(?![^\W_]))"
+)
+
+
+# Never half of a name: "jan t/m mrt" is no "Jan van 't Hof", "van de berg" no person.
+_NEVER_HALF = _PARTICLES | {"vande", "vander"}
+# As the first word these are a given name ("Al Bakker", "Le Nguyen"), as is an initial.
+_GIVEN_TOO = frozenset({"la", "le", "du", "von", "da", "di", "el", "al"})
+
+
+def _is_half(place: int, word: str, part: str) -> bool:
+    """Whether `part` of the word at `place` names the person beside another word."""
+    if place == 0 and not word.startswith(("'", "\u2019")):
+        return part != "" and part not in _NEVER_HALF - _GIVEN_TOO
+    return len(part) > 1 and part not in _NEVER_HALF
+
+
+# The same without particles between: "le" of "nguyen, le" is a given name, no particle.
+_HALVES_NEXT = re.compile(
+    rf"(?<![^\W_])({_HALF})(?=[\s,;:()\[\]/|.\-\u2013]{{1,6}}({_HALF})(?![^\W_]))"
+)
+
+
+def _halves_beside(text: str, known: KnownEntities) -> frozenset[int]:
+    """Where a word starts that names a person together with the word beside it, either way
+    round, in any case and across a comma or the like ("verbeek, sanne", "verbeek/sanne",
+    "jan, de vries"): the starts of both words."""
+    pairs: set[tuple[str, str]] = set()
+    for person in known.persons:
+        for phrase in (person.display_name, *person.variants):
+            told = [
+                (place, needle)
+                for place, word in enumerate(phrase.split())
+                for part in {word, *word.split("-")}
+                if _is_half(place, word, needle := _flat_needle(part))
+            ]
+            pairs |= {(one, two) for at, one in told for place, two in told if at != place}
+    starts: set[int] = set()
+    for reading in (_HALVES, _HALVES_NEXT):
+        for match in reading.finditer(text):
+            if (_flat_needle(match.group(1)), _flat_needle(match.group(2))) in pairs:
+                starts |= {match.start(1), match.start(2)}
+    return frozenset(starts)
+
+
 def _short_hits(
-    text: str, flat: _Flat, form: str, givens: frozenset[str]
+    text: str, flat: _Flat, form: str, givens: frozenset[str], halves: frozenset[int]
 ) -> Iterator[tuple[int, int]]:
     """A name word of two letters, written whole with a capital, right after a salutation,
     a title, initials or a known given name, or in a line that opens with a salutation."""
     for start, end in _flat_hits(flat, form, min_length=_SHORT_LENGTH):
-        if end - start != _SHORT_LENGTH or not text[start].isupper():
+        if end - start != _SHORT_LENGTH:
+            continue
+        if start in halves:
+            yield start, end
+            continue
+        if not text[start].isupper():
             continue
         if (
             _named_before(text, start, givens)
@@ -704,20 +759,23 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
     found: dict[Category, list[tuple[int, int]]] = {category: [] for category in Category}
     if policy.masks(Category.NAMES):
         givens = _given_names(known)
+        halves = _halves_beside(text, known)
         for form, need in _name_forms(known, policy).items():
             if need == _SHORT:
-                found[Category.NAMES] += _short_hits(text, flat, form, givens)
+                found[Category.NAMES] += _short_hits(text, flat, form, givens, halves)
                 continue
             for start, end in _flat_hits(flat, form, plural=True):
                 if need == _GIVEN:
                     named = (
                         text[start].isupper()
+                        or start in halves
                         or _named_before(text, start, frozenset())
                         or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
                     ) and not _a_date(text, start, end)
                 elif need == _CAPITAL:
                     named = (
                         text[start].isupper()
+                        or start in halves
                         or _named_before(text, start, givens)
                         or _GREETING_LINE.search(text, max(0, start - 100), start) is not None
                     )

@@ -7237,3 +7237,26 @@ masker catches up, and both learn the missed forms, each with its own code.
   (`backend`, `audit-python`) only; `test_ci_schedule.py` fails when anything else is ignored.
 - **Removal.** As soon as a fixed Pillow is on PyPI: bump Pillow (`pyproject.toml`, `uv.lock`,
   `tools/ocr-gate/requirements.txt`), drop the flag and empty `ACCEPTED_PYTHON_ADVISORIES`.
+
+## 2026-12-22: AI privacy: a given name beside its surname counts in any case
+
+The browser test before 0.10.0 found a known name that left in lower case: "verbeek, sanne"
+(also on 25d67c0) and the "sanne" of "sanne, verbeek". The second was new: main's guard
+stopped that letter, and the masker of PR 192 masked "verbeek" alone, after which the guard
+no longer saw a whole name. So "no category main flagged now passes" held for the guard on
+one text, not for the masker and the guard together.
+
+- **The rule, in both layers with their own code.** Two words of one person's name (a
+  middle name too, never a particle or a single letter: "jan t/m mrt" is no "Jan van 't
+  Hof") right beside each other name that person in any case and either way round,
+  past at most six spaces, line breaks and marks and up to three particles ("verbeek sanne",
+  "verbeek/sanne", "vries, jan de", "jan, de vries"). Each gets its own tag, so two persons
+  on two lines are never read as one. The given name of one person beside the surname of
+  another stays a word. It only adds to what the guard flags.
+- The first word is a given name also where it looks like a particle ("Al Bakker", "Le
+  Nguyen") or is an initial ("D. Verbeek"), but not a Dutch particle ("Van der Meer").
+- **A whole name across a comma or a bracket** is masked piece by piece where the guard
+  reads it as one, also when a masked name stands between the two halves.
+- An initial after a surname is never the first letter of a name with a decomposed accent
+  or an apostrophe ("bakker, D'Arcy" kept "'Arcy"; also on 25d67c0 with a capital).
+- The cost: "een groot, mark" is masked when Mark Groot is a person.
