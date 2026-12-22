@@ -330,17 +330,27 @@ _ACROSS = (
 )
 _WORD_ACROSS_BEFORE = re.compile(rf"(?<![^\W_])({_NAME_WORD}){_ACROSS}$")
 _WORD_ACROSS_AFTER = re.compile(rf"{_ACROSS}({_NAME_WORD})(?![^\W_])")
+_WORD_NEXT = re.compile(rf"[\s,;:()\[\]/|.\-\u2013]{{1,6}}({_NAME_WORD})(?![^\W_])")
 _ACROSS_REACH = 68
 
 Partners = Mapping[str, frozenset[str]]
 
 
 # Words of a name that say nothing beside another word ("van de berg", "jan t/m mrt" for
-# "Jan van 't Hof"), without their apostrophes; nor does a single letter.
-_NO_PARTNER = frozenset(
-    {"van", "de", "der", "den", "ter", "ten", "te", "het", "in", "op", "la", "le", "du",
-     "von", "vande", "vander", "da", "di", "el", "al"}
+# "Jan van 't Hof"), without their apostrophes; nor does a single letter. The first word
+# is a given name ("Al Bakker", "Le Nguyen") or an initial ("D. Verbeek"), unless it is a
+# Dutch particle itself ("Van der Meer", "'t Hart").
+_NEVER_PARTNER = frozenset(
+    {"van", "de", "der", "den", "ter", "ten", "te", "het", "in", "op", "vande", "vander"}
 )  # fmt: skip
+_NO_PARTNER = _NEVER_PARTNER | {"la", "le", "du", "von", "da", "di", "el", "al"}
+
+
+def _partner_forms(word: str, *, first: bool) -> set[str]:
+    folded = {_letters(part) for part in (word, *word.split("-"))} - {""}
+    if first and word[:1] not in ("'", "\u2019"):
+        return folded - _NEVER_PARTNER
+    return {part for part in folded if len(part) > 1} - _NO_PARTNER
 
 
 def partner_words(persons: Sequence[KnownPerson]) -> Partners:
@@ -350,12 +360,7 @@ def partner_words(persons: Sequence[KnownPerson]) -> Partners:
     for person in persons:
         for phrase in (person.display_name, *person.variants):
             words = [
-                {
-                    folded
-                    for part in (word, *word.split("-"))
-                    if len(folded := _letters(part)) > 1 and folded not in _NO_PARTNER
-                }
-                for word in phrase.split()
+                _partner_forms(word, first=place == 0) for place, word in enumerate(phrase.split())
             ]
             for index, forms in enumerate(words):
                 others = frozenset().union(*words[:index], *words[index + 1 :])
@@ -374,7 +379,11 @@ def beside_partner(text: str, start: int, end: int, partners: Partners) -> bool:
     if before is not None and _letters(before.group(1)) in others:
         return True
     after = _WORD_ACROSS_AFTER.match(text, end)
-    return after is not None and _letters(after.group(1)) in others
+    if after is not None and _letters(after.group(1)) in others:
+        return True
+    # "Le" of "nguyen, le" reads as a particle above: the very next word counts too.
+    following = _WORD_NEXT.match(text, end)
+    return following is not None and _letters(following.group(1)) in others
 
 
 _NEXT_WORD = re.compile(r"[^\W\d_]{2,40}(?![^\W_])")

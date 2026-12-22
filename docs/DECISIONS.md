@@ -7253,6 +7253,8 @@ one text, not for the masker and the guard together.
   "verbeek/sanne", "vries, jan de", "jan, de vries"). Each gets its own tag, so two persons
   on two lines are never read as one. The given name of one person beside the surname of
   another stays a word. It only adds to what the guard flags.
+- The first word is a given name also where it looks like a particle ("Al Bakker", "Le
+  Nguyen") or is an initial ("D. Verbeek"), but not a Dutch particle ("Van der Meer").
 - **A whole name across a comma or a bracket** is masked piece by piece where the guard
   reads it as one, also when a masked name stands between the two halves.
 - An initial after a surname is never the first letter of a name with a decomposed accent

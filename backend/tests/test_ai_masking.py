@@ -251,6 +251,7 @@ def test_a_variant_without_a_surname_changes_nothing(variant: str) -> None:
         ("Jan van 't Hof", "De periode jan t/m dec telt mee."),
         ("Jan van \u2019t Hof", "Openingstijden jan. t/m mrt."),
         ("Mei 't Hart", "mei t/m sept"),
+        ("'t Hart", "met hart t/m vrijdag"),
         ("Jan van 't Hof", "jan t.a.v. de"),
         ("Van der Meer", "aan de oever van het meer"),
         ("Van den Berg", "van de berg"),
@@ -280,6 +281,25 @@ def test_no_part_of_a_name_beside_another_is_left(name: str, text: str) -> None:
     result = masked(text, known)
 
     assert re.sub(r"\[PERSOON_1\]|[ ,]", "", result) == "vannaar"
+    assert guard_scan(result, known, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "gone"),
+    [
+        ("Al Bakker", "van bakker, al naar", "bakker"),
+        ("Le Nguyen", "van nguyen, le naar", "nguyen"),
+        ("Di Jansen", "van di / jansen naar", "jansen"),
+        ("D. Verbeek", "van verbeek, d. naar", "verbeek"),
+        ("Al Bakker", "van al, bakker naar", "al"),
+    ],
+)
+def test_a_given_name_that_looks_like_a_particle_counts(name: str, text: str, gone: str) -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, name),))
+    result = masked(text, known)
+
+    assert re.search(rf"\b{gone}\b", result) is None
+    assert guard_scan(text, known, MASKED).names > 0
     assert guard_scan(result, known, MASKED).total == 0
 
 
