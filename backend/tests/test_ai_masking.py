@@ -303,6 +303,29 @@ def test_a_given_name_that_looks_like_a_particle_counts(name: str, text: str, go
     assert guard_scan(result, known, MASKED).total == 0
 
 
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("Jan Os", "Os, E-mail: x"),
+        ("Jan Os", "in Os, A-weg 3"),
+        ("Jan Os", "Gemeente Os, A'dam"),
+        ("Ed Ng", "Ng, J-L. Bakker"),
+        ("\u00c9lodie Ng", "Ng, E\u0301."),
+        ("Marie Ng", "Ng, Marie\nBeste Marie (Ng),"),
+        ("Marie Ng", "Ng, Marie. Zie ook Marie, Ng."),
+    ],
+)
+def test_a_surname_of_two_letters_before_a_comma_is_masked(
+    name: str, text: str, policy: MaskPolicy
+) -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, name),))
+    result = mask_text(text, known, policy).text
+
+    assert re.search(r"\b(?:Os|Ng)\b", result) is None
+    assert guard_scan(result, known, policy).total == 0
+
+
 def test_vander_after_the_given_name_does_not_stop_the_letter() -> None:
     known = KnownEntities(persons=(KnownPerson(JAN_ID, "Jan vander Meer"),))
 

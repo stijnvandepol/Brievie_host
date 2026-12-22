@@ -205,6 +205,7 @@ _INITIALS_AFTER = re.compile(
     # No initial but the start of a name: "É" (decomposed), "D'Arcy", "A-lin".
     r"(?![\w.\u0300-\u036f'\u2019\-])"
 )
+_CAPITAL_AFTER = re.compile(r",[ \u00a0]{1,2}[A-Z](?![^\W\d_])")
 _COMMA_GAP = re.compile(r",[ \u00a0]{1,2}")
 
 
@@ -409,7 +410,13 @@ def _accepted_span(
         # Two letters are a word as often as a name ("Ma", "Ad"): only with a capital
         # right after a salutation, a title or initials, or in a salutation line.
         after = name_after(text, end, givens)
-        named = name_context(text, start, givens) or in_salutation(text, start)
+        # A comma and any capital on its own is proof too, as for the guard ("Os, E-mail"):
+        # then the two letters alone are masked.
+        named = (
+            name_context(text, start, givens)
+            or in_salutation(text, start)
+            or _CAPITAL_AFTER.match(text, end) is not None
+        )
         if not (
             _capitalised(text, start, end, last_word=False) and (named or after)
         ) and not beside_partner(text, start, end, partners):
@@ -533,6 +540,10 @@ def person_spans(
             accepted = _accepted_span(text, form, span, given, every_given, partners)
             if accepted is not None:
                 yield replace(accepted, key=key, primary=primary)
+                if form.shape is Shape.SHORT and (accepted.start, accepted.end) != span:
+                    # The two letters alone as well: "Ng, Marie" may lose to another span
+                    # over "Marie", and no other form covers "Ng".
+                    yield replace(accepted, start=span[0], end=span[1], key=key, primary=primary)
 
 
 def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Span]:
