@@ -110,7 +110,8 @@ bij; je eigen compose-bestand blijft werken.
   code die Brievie niet kent, dan viel die actie weg en kon de brief toch vanzelf bevestigd
   worden. Nu blijft hij staan om na te kijken.
 - **Meer namen, adressen en datums worden een code.** Korte namen van twee letters, de helft van
-  een dubbele achternaam en meer vormen van een geboortedatum. Streng maskeert een bekende
+  een dubbele achternaam, een bekende naam in kleine letters met de achternaam voorop
+  ("verbeek, sanne") en meer vormen van een geboortedatum. Streng maskeert een bekende
   afzender nu ook bij brieven uit de scanmap. Een straat met een nummer vóór een maand
   ("Kerstmarkt 14 december") wordt ook een code; de dag van zo'n datum gaat dan niet mee.
 - **Minder brieven blijven onnodig hangen op de laatste controle.** Het maskeren en de laatste
