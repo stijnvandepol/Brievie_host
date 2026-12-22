@@ -7,7 +7,7 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
-## [0.10.0] - 2026-12-21
+## [0.10.0] - 2026-12-22
 
 Privacy bij AI: minder van je brief gaat naar een AI-dienst op internet. Werk de regel `image:`
 bij; je eigen compose-bestand blijft werken.
@@ -32,7 +32,7 @@ bij; je eigen compose-bestand blijft werken.
   webinterface). Regels ouder dan 180 dagen verdwijnen vanzelf.
 - **Niet naar AI in de webinterface.** Bij Brief toevoegen kies je "Niet naar AI" voor de
   brieven die je toevoegt. Op de pagina van een brief zet je het aan of uit; wie het niet mag
-  uitzetten, ziet waarom. Een privébrief krijgt het kenmerk "Privé: niet naar externe AI"
+  uitzetten, ziet waarom. Een privébrief krijgt het kenmerk "Privé: niet naar AI op internet"
   zolang de werkruimte een AI-dienst op internet gebruikt. Bij Labels staat "Nooit naar AI" in
   het venster van een label en als kenmerk in de lijst. Het veld `can_switch_off_never_to_ai`
   bij de brief (standaard `false`) zegt of jij het weer mag uitzetten.
@@ -40,14 +40,16 @@ bij; je eigen compose-bestand blijft werken.
   verzendlogboek per brief: tijdstip, dienst, model, instelling, wat er gebeurde en hoeveel er
   gemaskeerd was. Gebruikt de werkruimte een AI-dienst op internet, dan stelt Brievie voor om
   labels over zorg, schulden of justitie op "Nooit naar AI" te zetten, met één klik per label.
-- **Privacy-instelling voor AI.** Een beheerder kiest hoeveel van een brief naar een externe
-  AI-dienst gaat. **Gemaskeerd** (standaard, ook voor bestaande werkruimtes): namen van je
-  personen, adressen, postcodes, telefoonnummers, e-mailadressen en nummers zoals een IBAN worden
-  een code, zoals `[PERSOON_1]`. Datums, bedragen en de afzender blijven staan. **Streng**: ook
-  een bekende afzender en wie de brief krijgt worden een code, en de namen van labels gaan niet
-  mee. **Volledig**: de hele tekst, alleen het BSN gemaskeerd, zoals tot nu toe; daarvoor geef je
-  apart akkoord. Gemaskeerd is niet anoniem: een naam die Brievie niet kent, kan blijven staan. Namen gaan
-  bij Gemaskeerd en Streng nooit mee; labels die op "Nooit naar AI" staan ook niet.
+- **Privacy-instelling voor AI.** Een beheerder kiest hoeveel van een brief naar een
+  AI-dienst op internet gaat. **Gemaskeerd** (standaard, ook voor bestaande werkruimtes): namen
+  van je personen, adressen, postcodes, telefoonnummers, e-mailadressen en nummers zoals een IBAN
+  worden een code, zoals `[PERSOON_1]`. De afzender, bedragen en de meeste datums blijven staan, net
+  als namen die Brievie niet kent. **Streng**: ook een naam na meneer, mevrouw of Geachte, een
+  bekende afzender en wie de brief krijgt worden een code. De namen van labels gaan dan niet
+  mee, dus de AI stelt geen labels voor. **Volledig**: de hele tekst, alleen een BSN dat Brievie
+  herkent gemaskeerd, zoals tot nu toe; daarvoor geef je apart akkoord. Gemaskeerd is niet
+  anoniem. Namen van je personen gaan bij Gemaskeerd en Streng alleen als code mee, als Brievie
+  ze herkent. Labels die op "Nooit naar AI" staan, gaan niet mee.
   Elke wijziging staat in het logboek. API: `getAiPrivacy`, `updateAiPrivacy`; op de server
   `configure_ai --privacy`. Een AI op je eigen netwerk leest de hele tekst, zoals eerder.
 - **Laatste controle.** Vindt Brievie na het maskeren nog iets wat weg moest, dan gaat de brief
@@ -68,15 +70,17 @@ bij; je eigen compose-bestand blijft werken.
 
 ### Gewijzigd
 
-- **Een privébrief gaat niet meer naar een externe AI-dienst.** Tot nu toe ging hij mee zoals
+- **Een privébrief gaat niet meer naar een AI-dienst op internet.** Tot nu toe ging hij mee zoals
   elke brief. Een AI op je eigen netwerk mag hem nog wel lezen.
 - **Nieuwe brieven worden eerst zonder AI bekeken.** Zou een regel de brief een label "nooit
   naar AI" geven of privé maken (ook Zorg in een thuiswerkruimte), dan gaat hij niet naar de
   AI-dienst. Tot nu toe gebeurde dat pas bij een volgende keer lezen.
 - **Nieuwe melding bij AI aanzetten (versie 2).** Ze zegt welke privacy-instelling geldt, en dat
-  gemaskeerd niet anoniem is. Ze zegt dat de dienst verwerker is en waar hij de tekst verwerkt:
-  Claude in de Verenigde Staten of elders in de wereld, niet alleen in de EU. De dienst bewaart
-  de tekst meestal ongeveer 30 dagen, en traint er volgens zijn voorwaarden niet mee. Je eerdere
+  gemaskeerd niet anoniem is. Ze zegt dat een bekende dienst volgens zijn voorwaarden voor de
+  API verwerker is, en dat je voor je eigen abonnement die voorwaarden naleest. Ze zegt waar hij
+  de tekst verwerkt: Claude in de Verenigde Staten of elders in de wereld, niet alleen in de EU.
+  De dienst bewaart de tekst meestal ongeveer 30 dagen. Of hij er zijn AI mee traint, staat in
+  zijn voorwaarden. Je eerdere
   akkoord blijft gelden voor Gemaskeerd en Streng; voor Volledig vraagt Brievie opnieuw.
 - **Verzendlogboek.** Het telt nu per soort wat gemaskeerd is en noemt de privacy-instelling.
   Stopt een tweede poging nadat de eerste al verstuurd was, dan staat er `failed`: de tekst
@@ -102,6 +106,21 @@ bij; je eigen compose-bestand blijft werken.
   "Eigen adres" nu gekozen bij "Welke dienst?" en vraagt het scherm dat adres opnieuw. Opslaan
   zet de werkruimte niet meer stil over naar Mistral; dat gebeurt alleen als je zelf een andere
   dienst kiest.
+- **De autopilot bevestigt geen brief waarvan een actie wegviel.** Noemde de AI in een actie een
+  code die Brievie niet kent, dan viel die actie weg en kon de brief toch vanzelf bevestigd
+  worden. Nu blijft hij staan om na te kijken.
+- **Meer namen, adressen en datums worden een code.** Korte namen van twee letters, de helft van
+  een dubbele achternaam en meer vormen van een geboortedatum. Streng maskeert een bekende
+  afzender nu ook bij brieven uit de scanmap. Een straat met een nummer vóór een maand
+  ("Kerstmarkt 14 december") wordt ook een code; de dag van zo'n datum gaat dan niet mee.
+- **Minder brieven blijven onnodig hangen op de laatste controle.** Het maskeren en de laatste
+  controle lezen namen, datums en nummers nu op dezelfde manier.
+- **Uitleg klopt met wat er gebeurt.** De meldingen op Personen en Labels volgen de
+  privacy-instelling. Bij "Nooit naar AI" staat dat een nieuwe brief vaak pas een label krijgt
+  nadat de AI hem las. "Wat ziet de AI?" noemt een brief niet meer privé als hij dat niet is.
+- **De pagina AI past op een telefoon,** ook met een gevuld verzendlogboek.
+- **Logboek.** Je kunt filteren op een gewijzigde privacy-instelling en ziet waarnaar hij
+  veranderde.
 
 ### Voor je bijwerkt
 
