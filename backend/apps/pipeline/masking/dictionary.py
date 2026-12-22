@@ -260,8 +260,14 @@ _CONTEXT_REACH = 48
 
 # A salutation at the start of the line, and no punctuation after it up to the name.
 _SALUTATION_LINE = re.compile(
-    r"(?:^|\n|[.!?][ \t]{1,3})[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen"
-    r"|goedemiddag|goedenavond|hi|hey)(?![A-Za-z])[^\n.;:!?]{0,80}$",
+    r"(?:(?:^|\n|[.!?][ \t]{1,3})[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen"
+    r"|goedemiddag|goedenavond|hi|hey)"
+    # Mid-line, a greeting word with a capital ("... nl Beste Sanne, Ed en Jo,").
+    r"|(?<=[ \t])(?-i:Beste|Lieve|Geachte|Hallo|Hoi|Dag|Goedemorgen|Goedemiddag|Goedenavond"
+    r"|Hi|Hey))(?![A-Za-z])[^\n.;:!?]{0,80}$"
+    # The line after a closing ("Met vriendelijke groet,\nJo"), up to two empty lines on.
+    r"|(?<![A-Za-z])(?:groet|groeten|groetjes|liefs|mvg|bedankt)[ \t]{0,3}[,.!]?[ \t]{0,3}"
+    r"(?:\n[ \t]{0,3}){1,3}$",
     re.IGNORECASE,
 )
 
@@ -269,7 +275,8 @@ _SALUTATION_LINE = re.compile(
 def in_salutation(text: str, start: int) -> bool:
     """Whether `start` is in a salutation that opens a line or a sentence, before a full
     stop or the like (commas go on): "Beste Sanne en daan,", "Beste Sanne, Ed en Jo,",
-    "Dank. Beste Mei en Jo,"."""
+    "Dank. Beste Mei en Jo,"; mid-line after a greeting word with a capital; or on the
+    line after a closing ("Met vriendelijke groet,\nJo"). The guard reads the same."""
     return _SALUTATION_LINE.search(text, max(0, start - 100), start) is not None
 
 
@@ -444,9 +451,12 @@ def sender_spans(prepared: Prepared, sender_names: Sequence[str]) -> Iterator[Sp
         needle = normalise(name)
         if len(needle) < MIN_FORM_LENGTH:
             continue
-        found = set(find_all_phrases(prepared, name, whole_words=True))
-        # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": what the guard reads.
-        found.update(_split_spans(prepared.original, letters, name))
+        found: set[tuple[int, int]] = set()
+        # With an "s" too ("Rabobanks"), as for persons: the guard reads it so.
+        for phrase in (name, name + "s"):
+            found.update(find_all_phrases(prepared, phrase, whole_words=True))
+            # "Stroomlijn Energie BV" for "B.V.", "stroomlijnenergiebv.nl": as the guard.
+            found.update(_split_spans(prepared.original, letters, phrase))
         for start, end in sorted(found):
             yield Span(start, end, TagKind.SENDER, f"sender:{needle}", Rank.DICTIONARY)
 

@@ -735,8 +735,17 @@ FAMILY = KnownEntities(persons=(JO, MEI, ED, SANNE, *ANNE_MARIE.persons))
         ("Tekst, hoi Jo", "Tekst, hoi [PERSOON_1]"),
         (
             "Gemeente Utrecht Lieve Mei en Jo, Li",
-            "Gemeente Utrecht Lieve [PERSOON_1] en Jo, [PERSOON_1]",
+            "Gemeente Utrecht Lieve [PERSOON_1] en [PERSOON_2], [PERSOON_1]",
         ),
+        # Re-review of PR 192, item 3: a salutation mid-line (a greeting word with a
+        # capital), and a name alone on the line after a closing.
+        (
+            "j.de.vries@example.nl Beste Sanne, Ed en Jo,",
+            "[EMAIL_1] Beste [PERSOON_1], [PERSOON_2] en [PERSOON_3],",
+        ),
+        ("Met vriendelijke groet,\nJo", "Met vriendelijke groet,\n[PERSOON_1]"),
+        ("Met vriendelijke groet,\n\nJo\n", "Met vriendelijke groet,\n\n[PERSOON_1]\n"),
+        ("Hartelijke groeten\nEd", "Hartelijke groeten\n[PERSOON_1]"),
         # F2: what both missed.
         ("Beste Sanne, Ed en Jo,", "Beste [PERSOON_1], [PERSOON_2] en [PERSOON_3],"),
         ("Dank. Beste Mei en Jo,", "Dank. Beste [PERSOON_1] en [PERSOON_2],"),

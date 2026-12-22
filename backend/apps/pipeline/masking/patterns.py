@@ -245,18 +245,35 @@ def phone_spans(text: str) -> Iterator[Span]:
 
 
 def postcode_spans(text: str) -> Iterator[Span]:
+    """Each postcode whole. Unless its digits may be the year of a date before it
+    (`year_only`), it is masked even where it cuts that date ("14 december 3511 AB",
+    "14 december 2026 AB"): the date's year is the cost, the postcode never half-read."""
     for match in POSTCODE.finditer(text):
         if postcode_counts(text, match):
             key = f"postcode:{match.group(1)}{match.group(2).upper()}"
-            yield Span(match.start(), match.end(), TagKind.POSTCODE, key, Rank.PATTERN)
+            yield Span(
+                match.start(),
+                match.end(),
+                TagKind.POSTCODE,
+                key,
+                Rank.PATTERN,
+                covers_protected=not year_only(match),
+            )
+
+
+def year_only(match: re.Match[str]) -> bool:
+    """Whether a `POSTCODE` match may be a year and a word: a credible year (1900-2099)
+    before two letters that are not both capitals ("12-08-2026 Ng"). The guard reads the
+    same: four other digits before a postcode tag it flags."""
+    return 1900 <= int(match.group(1)) <= 2099 and not match.group(2).isupper()
 
 
 def postcode_letter_spans(text: str) -> Iterator[Span]:
-    """The two letters of each postcode alone: where its digits are the year of a date
-    ("12-08-2026 Ng"), the date wins over the postcode, and its letters masked alone leave
+    """The two letters of a postcode alone, where its digits may be the year of a date
+    (`year_only`): the date wins over the postcode, and its letters masked alone leave
     the guard no postcode to read."""
     for match in POSTCODE.finditer(text):
-        if postcode_counts(text, match):
+        if year_only(match) and postcode_counts(text, match):
             key = f"postcode:{match.group(1)}{match.group(2).upper()}"
             yield Span(match.start(2), match.end(), TagKind.POSTCODE, key, Rank.PATTERN)
 
@@ -330,6 +347,14 @@ def _whole_date_from(text: str, start: int) -> int:
     return date.end() if date is not None and plausible_date(date) else 0
 
 
+def _in_postcode(text: str, start: int, street: int) -> bool:
+    """Whether a postcode (`postcode_counts`) reaches into `start:street`."""
+    return any(
+        match.end() > start and postcode_counts(text, match)
+        for match in POSTCODE.finditer(text, max(0, start - 8), street)
+    )
+
+
 def prose_street_spans(text: str) -> Iterator[Span]:
     """A street and house number wherever the letter writes it, in any case: a word
     ending in a Dutch street word, up to two capitalised words before it, and a number
@@ -352,7 +377,10 @@ def prose_street_spans(text: str) -> Iterator[Span]:
             end, covers = match.end(), match["addition"] is None
         # With the capitalised words before it, and without them: where those words belong
         # to a span that wins ("3511 AB Utrecht Kerkweg 12"), the street still is masked.
-        for start in dict.fromkeys((match.start(), match.start("street"))):
+        # Never from the letters of a postcode ("3511 AB Kerstmarkt 14"): that would leave
+        # its digits behind.
+        starts = (match.start(), match.start("street"))
+        for start in dict.fromkeys(s for s in starts if not _in_postcode(text, s, starts[1])):
             key = "address:" + " ".join(text[start:end].casefold().split())
             yield Span(start, end, TagKind.ADDRESS, key, Rank.PATTERN, covers_protected=covers)
 

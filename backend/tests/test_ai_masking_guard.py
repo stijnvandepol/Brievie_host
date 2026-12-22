@@ -439,3 +439,68 @@ def test_digits_beside_two_years_in_a_row_still_count(text: str) -> None:
     """Two years in a row are no exception: digits beside them make a long number."""
     assert guard_scan(text, KNOWN, MASKED).total >= 1
     assert guard_scan(mask_text(text, KNOWN, MASKED).text, KNOWN, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected", "with_own_address"),
+    [
+        # Four digits after a month that are no credible year are no year: the postcode is
+        # masked whole (re-review of PR 192, item 1). With the workspace's own address the
+        # dictionary may take the city too.
+        ("Datum 14 december 3511 AB", "Datum 14 december [POSTCODE_1]", None),
+        ("14 december 3511AB Utrecht", "14 december [POSTCODE_1] Utrecht", None),
+        ("1 mei 3511 ab Utrecht", "1 mei [POSTCODE_1] Utrecht", "1 mei [ADRES_1]"),
+        ("per 1 januari 9999 ZZ", "per 1 januari [POSTCODE_1]", None),
+        # A credible year before two capitals is still a postcode, masked whole: the year
+        # goes with it.
+        ("14 december 2026 AB", "14 december [POSTCODE_1]", None),
+        ("12-08-2026 AB", "12-08-[POSTCODE_1]", None),
+    ],
+)
+def test_a_postcode_after_a_date_is_masked_whole(
+    text: str, expected: str, with_own_address: str | None
+) -> None:
+    own = KnownEntities(addresses=("Kerkstraat 12, 3511 AB Utrecht",))
+    for known, wanted in ((KnownEntities(), expected), (own, with_own_address or expected)):
+        for policy in (MASKED, STRICT):
+            assert guard_scan(text, known, policy).addresses >= 1
+
+            result = mask_text(text, known, policy).text
+
+            assert result == wanted
+            assert guard_scan(result, known, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "Datum 14 december 3511 [POSTCODE_1]",
+        "14 december 3511[POSTCODE_1] Utrecht",
+        "per 1 januari 9999 [POSTCODE_1]",
+    ],
+)
+def test_the_guard_reads_postcode_digits_before_a_postcode_tag(text: str) -> None:
+    assert guard_scan(text, KnownEntities(), MASKED).addresses >= 1
+
+
+def test_the_year_of_a_date_before_the_letters_of_a_postcode_passes() -> None:
+    assert guard_scan("12-08-2026 [POSTCODE_1]", KnownEntities(), MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        # A street read from the letters of a postcode left its digits (re-review of PR 192).
+        ("3511 AB Kerstmarkt 14 december", "[POSTCODE_1] [ADRES_1] december"),
+        ("3511 AB Utrecht Kerkweg 12", "[POSTCODE_1] Utrecht [ADRES_1]"),
+        ("2584 CD Kerkweg 12", "[POSTCODE_1] [ADRES_1]"),
+    ],
+)
+def test_a_street_never_takes_the_letters_of_a_postcode(text: str, expected: str) -> None:
+    known = KnownEntities()
+    assert guard_scan(text, known, MASKED).addresses >= 1
+
+    result = mask_text(text, known, MASKED).text
+
+    assert result == expected
+    assert guard_scan(result, known, MASKED).total == 0

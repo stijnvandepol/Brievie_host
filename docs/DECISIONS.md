@@ -7169,6 +7169,31 @@ masker catches up, and both learn the missed forms, each with its own code.
 - `tests/test_ai_masking_property.py` generates 9000 letters from these shapes over every
   preset and choice of categories: none may stop at the guard, and each planted value is
   gone under every choice that masks it.
+- **A postcode is never half masked.** Four digits after a date's day and month are its
+  year only when they are a credible year (1900-2099) and the two letters after them are
+  not both capitals ("12-08-2026 Ng"): then the letters alone are masked. Otherwise the
+  postcode is masked whole, also where it cuts the date ("14 december 2026 AB" becomes
+  "14 december [POSTCODE_1]"; the year is the cost). A street read from a postcode's
+  letters ("3511 AB Kerstmarkt 14") starts after them. The guard flags four digits that are
+  no credible year between a date's day and month and a postcode tag.
+- **A sender with an "s"** ("Rabobanks", "Reclassering Nederlands") is masked as the guard
+  reads it, so neither the outcome nor the counts of a letter tell of a private letter's
+  sender, and a shared sender so written no longer stops a letter for good.
+- **Salutations and closings.** A greeting word with a capital mid-line opens a salutation
+  ("... nl Beste Sanne, Ed en Jo,"), and the line after a closing ("Met vriendelijke
+  groet,\nJo") is name context, in both layers.
+- **Known limits.**
+  - The member's preview reads the member's own senders, so where a private letter's
+    sender occurs it can differ from the real request: always to the safe side (the real
+    request masks more), but the kind and numbering of tags can shift ("Mr. [AFZENDER]"
+    against "Mr. [PERSOON_1]"). For that reason the AI's result can differ slightly too (a
+    person tagged as sender gets no proposal).
+  - A date within reach of the word BSN can be masked as `[BSN]` after other masking
+    (`_bsns_through_tags`). A term the AI then cites from it is not in the stored text, gets
+    confidence 0 and is never auto-confirmed; the term is lost, nothing false is stored.
+  - Masking with thousands of senders (two runs where private senders exist) is about 4x
+    slower than main at 480,000 characters (10-13 s); still linear, one letter in a
+    background job.
 
 ## 2026-12-21: AI privacy texts before 0.10.0 (notice v2 stays v2)
 

@@ -54,6 +54,48 @@ def test_counts_are_those_of_the_letter_without_the_private_letter(
     assert with_private.found_counts() == without.found_counts()
 
 
+POSSESSIVES = [
+    # The sender with an "s" glued on: the guard reads it, so the masker must too, or only
+    # the real request (with the private letter) is stopped (re-review of PR 192, item 2).
+    ("Reclassering Nederland", "Reclassering Nederlands rapport"),
+    ("Rabobank", "Rabobanks klantenservice"),
+    ("Zorg", "Zorgs"),
+    ("Schuldhulp Utrecht", "Schuldhulp Utrechts"),
+]
+
+
+@pytest.mark.parametrize(("sender", "text"), POSSESSIVES)
+@pytest.mark.parametrize(
+    "policy",
+    [STRICT, MaskPolicy(Preset.STRICT, frozenset({Category.NAMES}))],
+    ids=["all", "names"],
+)
+def test_a_private_sender_with_an_s_changes_neither_outcome_nor_counts(
+    sender: str, text: str, policy: MaskPolicy
+) -> None:
+    request = ExtractionRequest(text=text)
+    without = prepare(Letter(request, KnownEntities()), "strict", policy)
+    with_private = prepare(
+        Letter(request, KnownEntities(uncounted_senders=(sender,))), "strict", policy
+    )
+
+    assert "[AFZENDER]" in with_private.request.text
+    assert with_private.blocked == without.blocked
+    assert not with_private.blocked
+    assert with_private.masked_counts() == without.masked_counts()
+    assert with_private.found_counts() == without.found_counts()
+
+
+@pytest.mark.parametrize(("sender", "text"), POSSESSIVES)
+def test_a_shared_sender_with_an_s_is_masked_and_sent(sender: str, text: str) -> None:
+    request = ExtractionRequest(text=text)
+
+    shared = prepare(Letter(request, KnownEntities(sender_names=(sender,))), "strict", STRICT)
+
+    assert not shared.blocked
+    assert shared.request.text.startswith("[AFZENDER]")
+
+
 def test_a_stop_only_a_private_sender_causes_shows_no_counts(
     monkeypatch: pytest.MonkeyPatch,
 ) -> None:

@@ -447,6 +447,31 @@ def _postcodes(text: str) -> Iterator[tuple[int, int]]:
             yield match.span()
 
 
+# Four digits right before one of our postcode tags, right after a date's day and month:
+# where a date protects its year, the postcode's letters alone may have gone.
+_DIGITS_BEFORE_TAG = re.compile(
+    rf"(?:(?<![A-Za-z])(?:{_MONTHS})\.?[ \u00a0]{{1,3}}|(?<!\d)\d{{1,2}}[-/.]\d{{1,2}}[-/.])"
+    r"([1-9][0-9]{3})[ \u00a0]{0,2}\Z",
+    re.IGNORECASE,
+)
+_CUT_REACH = 24
+
+
+def _cut_postcodes(outgoing_text: str) -> Iterator[tuple[int, int]]:
+    """Postcode digits before a postcode tag after a date's day and month, where they are
+    no credible year (a year before the letters of a name is the masker's `year_only`):
+    positions in the text with every tag one blank."""
+    shift = 0
+    for start, end, tag in tag_spans(outgoing_text):
+        if tag.startswith("[POSTCODE"):
+            window = outgoing_text[max(0, start - _CUT_REACH) : start]
+            match = _DIGITS_BEFORE_TAG.search(window)
+            if match is not None and not 1900 <= int(match.group(1)) <= 2099:
+                head = start - shift
+                yield head - (len(window) - match.start(1)), head + 1
+        shift += end - start - 1
+
+
 def _ibans(text: str) -> Iterator[tuple[int, int]]:
     for match in _IBAN_WHOLE.finditer(text):
         if sum(char.isdigit() for char in match.group()) >= 8:
@@ -625,8 +650,14 @@ def _joined(text: str) -> tuple[str, tuple[int, ...]] | None:
 
 # A salutation opening the line, with no punctuation between it and the name.
 _GREETING_LINE = re.compile(
-    r"(?:^|\n|[.!?][ \t]{1,3})[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen"
-    r"|goedemiddag|goedenavond|hi|hey)(?![A-Za-z])[^\n.;:!?]{0,80}$",
+    r"(?:(?:^|\n|[.!?][ \t]{1,3})[ \t]*(?:beste|lieve|geachte|hallo|hoi|dag|goedemorgen"
+    r"|goedemiddag|goedenavond|hi|hey)"
+    # Mid-line, a greeting word with a capital ("... nl Beste Sanne, Ed en Jo,").
+    r"|(?<=[ \t])(?-i:Beste|Lieve|Geachte|Hallo|Hoi|Dag|Goedemorgen|Goedemiddag|Goedenavond"
+    r"|Hi|Hey))(?![A-Za-z])[^\n.;:!?]{0,80}$"
+    # The line after a closing ("Met vriendelijke groet,\nJo"), up to two empty lines on.
+    r"|(?<![A-Za-z])(?:groet|groeten|groetjes|liefs|mvg|bedankt)[ \t]{0,3}[,.!]?[ \t]{0,3}"
+    r"(?:\n[ \t]{0,3}){1,3}$",
     re.IGNORECASE,
 )
 
@@ -704,6 +735,7 @@ def guard_scan(outgoing_text: str, known: KnownEntities, policy: MaskPolicy) -> 
             if any(char.isdigit() for char in part)
         ]
         found[Category.ADDRESSES] += _known_hits(flat, parts)
+        found[Category.ADDRESSES] += _cut_postcodes(outgoing_text)
     known_numbers = _known_hits(flat, [*known.ibans, *known.customer_numbers])
     if policy.masks(Category.NUMBERS):
         found[Category.NUMBERS] += known_numbers
