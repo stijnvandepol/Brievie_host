@@ -1,5 +1,6 @@
 """`apps.pipeline.masking.mask_text`: what is masked, what is kept, and which tag it gets."""
 
+import re
 import uuid
 
 import pytest
@@ -209,6 +210,140 @@ def test_a_person_named_in_full_makes_the_short_forms_count_everywhere() -> None
     assert masked(text, KnownEntities(persons=(LOTTE,))) == (
         "Aan de ouders van [PERSOON_1]\n\nBeste ouders van [PERSOON_1], [PERSOON_1] wint."
     )
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("van hoekstra, lotte naar elders", "van [PERSOON_1], [PERSOON_1] naar elders"),
+        ("van lotte, hoekstra naar elders", "van [PERSOON_1], [PERSOON_1] naar elders"),
+        ("hoekstra lotte", "[PERSOON_1] [PERSOON_1]"),
+        ("hoekstra/lotte", "[PERSOON_1]/[PERSOON_1]"),
+        ("hoekstra (lotte)", "[PERSOON_1] ([PERSOON_1])"),
+    ],
+)
+def test_a_given_name_beside_its_surname_is_masked_in_any_case(
+    text: str, expected: str, policy: MaskPolicy
+) -> None:
+    known = KnownEntities(persons=(LOTTE,))
+    result = mask_text(text, known, policy)
+
+    # Under strict a child is a role: [KIND_1].
+    assert result.text.replace("[KIND_1]", "[PERSOON_1]") == expected
+    assert guard_scan(text, known, policy).names > 0
+    assert guard_scan(result.text, known, policy).total == 0
+
+
+@pytest.mark.parametrize("variant", ["", " ", "-", ".", "Lotte"])
+def test_a_variant_without_a_surname_changes_nothing(variant: str) -> None:
+    person = KnownPerson(JAN_ID, "Lotte Hoekstra", (variant,))
+    known = KnownEntities(persons=(person,))
+
+    assert masked("hoekstra, lotte", known) == "[PERSOON_1], [PERSOON_1]"
+    assert guard_scan("[PERSOON_1], [PERSOON_1] - . niets", known, MASKED).total == 0
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("Jan van 't Hof", "De periode jan t/m dec telt mee."),
+        ("Jan van \u2019t Hof", "Openingstijden jan. t/m mrt."),
+        ("Mei 't Hart", "mei t/m sept"),
+        ("'t Hart", "met hart t/m vrijdag"),
+        ("Jan van 't Hof", "jan t.a.v. de"),
+        ("Van der Meer", "aan de oever van het meer"),
+        ("Van den Berg", "van de berg"),
+        ("De Ng", "Jo de la Ng"),
+    ],
+)
+def test_a_particle_is_no_half_of_a_name(name: str, text: str, policy: MaskPolicy) -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, name),))
+
+    assert mask_text(text, known, policy).text == text
+    assert guard_scan(text, known, policy).total == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("\u00c9mile Bakker", "van bakker, E\u0301mile naar"),
+        ("\u00c9mile Bakker", "van BAKKER, E\u0301MILE naar"),
+        ("D'Arcy Bakker", "van bakker, D'Arcy naar"),
+        ("Anna Maria Bakker", "van maria, bakker, anna naar"),
+        ("Anna Maria Bakker", "van maria, bakker naar"),
+        ("Anna Maria Bakker", "van bakker maria naar"),
+    ],
+)
+def test_no_part_of_a_name_beside_another_is_left(name: str, text: str) -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, name),))
+    result = masked(text, known)
+
+    assert re.sub(r"\[PERSOON_1\]|[ ,]", "", result) == "vannaar"
+    assert guard_scan(result, known, MASKED).total == 0
+
+
+@pytest.mark.parametrize(
+    ("name", "text", "gone"),
+    [
+        ("Al Bakker", "van bakker, al naar", "bakker"),
+        ("Le Nguyen", "van nguyen, le naar", "nguyen"),
+        ("Di Jansen", "van di / jansen naar", "jansen"),
+        ("D. Verbeek", "van verbeek, d. naar", "verbeek"),
+        ("Al Bakker", "van al, bakker naar", "al"),
+    ],
+)
+def test_a_given_name_that_looks_like_a_particle_counts(name: str, text: str, gone: str) -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, name),))
+    result = masked(text, known)
+
+    assert re.search(rf"\b{gone}\b", result) is None
+    assert guard_scan(text, known, MASKED).names > 0
+    assert guard_scan(result, known, MASKED).total == 0
+
+
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("name", "text"),
+    [
+        ("Jan Os", "Os, E-mail: x"),
+        ("Jan Os", "in Os, A-weg 3"),
+        ("Jan Os", "Gemeente Os, A'dam"),
+        ("Ed Ng", "Ng, J-L. Bakker"),
+        ("\u00c9lodie Ng", "Ng, E\u0301."),
+        ("Marie Ng", "Ng, Marie\nBeste Marie (Ng),"),
+        ("Marie Ng", "Ng, Marie. Zie ook Marie, Ng."),
+    ],
+)
+def test_a_surname_of_two_letters_before_a_comma_is_masked(
+    name: str, text: str, policy: MaskPolicy
+) -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, name),))
+    result = mask_text(text, known, policy).text
+
+    assert re.search(r"\b(?:Os|Ng)\b", result) is None
+    assert guard_scan(result, known, policy).total == 0
+
+
+def test_the_s_of_the_next_word_is_no_plural() -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, "Wil \u015eahin"),))
+    text = "dhr. S\u0327ahin\nS\u0327ahin, A-weg 3"
+
+    assert "ahin" not in masked(text, known)
+    assert "ahin" not in masked("Wil S\u0327ahins fiets", known)
+
+
+def test_vander_after_the_given_name_does_not_stop_the_letter() -> None:
+    known = KnownEntities(persons=(KnownPerson(JAN_ID, "Jan vander Meer"),))
+
+    assert guard_scan(masked("in jan vander", known), known, MASKED).total == 0
+
+
+def test_a_given_name_beside_another_persons_surname_stays_a_word() -> None:
+    known = KnownEntities(persons=(KEES, LOTTE))
+
+    assert masked("een bakker, lotte en hoekstra/kees", known).count("[PERSOON") == 0
 
 
 def test_a_surname_of_two_persons_gets_a_tag_of_its_own() -> None:

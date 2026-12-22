@@ -201,7 +201,9 @@ def _detect_once(text: str, known: KnownEntities, policy: MaskPolicy) -> list[Sp
             for span in _shape_spans(view, known, policy, Protected(view))
         ]
     settled = resolve(found, protected)
-    return resolve([*settled, *repeated_spans(text, settled)], protected)
+    # From everything found, not only what settled: where a repeated "Marie" displaces "Ng,
+    # Marie", the span of "Ng" alone must still be there.
+    return resolve([*found, *repeated_spans(text, settled)], protected)
 
 
 # A word of the letter: what stands between spaces. Punctuation is cut off only at the
