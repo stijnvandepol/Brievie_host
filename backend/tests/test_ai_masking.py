@@ -211,6 +211,35 @@ def test_a_person_named_in_full_makes_the_short_forms_count_everywhere() -> None
     )
 
 
+@pytest.mark.parametrize("policy", [MASKED, STRICT])
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("van hoekstra, lotte naar elders", "van [PERSOON_1], [PERSOON_1] naar elders"),
+        ("van lotte, hoekstra naar elders", "van [PERSOON_1], [PERSOON_1] naar elders"),
+        ("hoekstra lotte", "[PERSOON_1] [PERSOON_1]"),
+        ("hoekstra/lotte", "[PERSOON_1]/[PERSOON_1]"),
+        ("hoekstra (lotte)", "[PERSOON_1] ([PERSOON_1])"),
+    ],
+)
+def test_a_given_name_beside_its_surname_is_masked_in_any_case(
+    text: str, expected: str, policy: MaskPolicy
+) -> None:
+    known = KnownEntities(persons=(LOTTE,))
+    result = mask_text(text, known, policy)
+
+    # Under strict a child is a role: [KIND_1].
+    assert result.text.replace("[KIND_1]", "[PERSOON_1]") == expected
+    assert guard_scan(text, known, policy).names > 0
+    assert guard_scan(result.text, known, policy).total == 0
+
+
+def test_a_given_name_beside_another_persons_surname_stays_a_word() -> None:
+    known = KnownEntities(persons=(KEES, LOTTE))
+
+    assert masked("een bakker, lotte en hoekstra/kees", known).count("[PERSOON") == 0
+
+
 def test_a_surname_of_two_persons_gets_a_tag_of_its_own() -> None:
     text = "Jan de Vries\nPetra de Vries\n\nGeachte familie De Vries,"
     result = mask_text(text, KnownEntities(persons=(JAN, PETRA)), MASKED)
