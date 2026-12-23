@@ -7260,3 +7260,30 @@ one text, not for the masker and the guard together.
 - An initial after a surname is never the first letter of a name with a decomposed accent
   or an apostrophe ("bakker, D'Arcy" kept "'Arcy"; also on 25d67c0 with a capital).
 - The cost: "een groot, mark" is masked when Mark Groot is a person.
+
+## 2026-12-23: CI: port 443 is held by GitHub's own proxy; the jobs publish on 127.0.0.1
+
+In every round one to four compose jobs failed with "failed to bind host port 0.0.0.0:443/tcp:
+address already in use", each time others (32 of 443 jobs on 21-23 December).
+
+- **The holder, measured** with a kernel trace (bpftrace on `inet_csk_get_port`) and `ss` from
+  the first step on (runs 51323085420 and 51323980529): `/opt/hca/outbound-proxy` (systemd unit
+  `egress-outbound-proxy.service`, "Actions egress proxy outbound listener") listens on
+  `127.0.0.2:443` for the whole job. GitHub has it on part of the runners only, which is why it
+  looked random: of the 16 runners that started the stack as `dast` does, the 4 with the proxy
+  failed and the 12 without it passed; on the 2 with it in the second run every start failed.
+  A port published without an address binds `0.0.0.0`, which overlaps `127.0.0.2`. Any listener
+  there gives the same error.
+- **It was not a port left by a stopped container**, as `compose-up.sh` (9 December) said: most
+  failures were the first container of the job.
+- **The retry hid it.** After a failed bind Docker 29.4.2 starts the container on the second try
+  with no published port at all (8443 is missing too) and reports success. `one-scan` and
+  `one-parser` passed that way, `one-stack` failed a minute later. The script is gone.
+- **The fix:** `.github/scripts/publish-on-loopback.sh`, a step of every job that starts a
+  stack, sets the bridge option `host_binding_ipv4` to `127.0.0.1` in the runner's Docker
+  daemon. `127.0.0.1:443` is free and the only address the checks speak to. The user's compose
+  file and those of older releases run unchanged, on the same ports.
+- **Not tested any more by the start alone:** that Docker binds the ports on every address of the
+  host. That is Docker's default, and no check used another address.
+- **Not done:** stopping GitHub's proxy (it is part of their platform), another port than 443
+  (the jobs prove the port that a moved install keeps), a retry.

@@ -708,6 +708,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: Build the backend image, then the brievie image on it
         run: |
           set -euo pipefail
@@ -720,7 +722,7 @@ jobs:
         run: |
           set -euo pipefail
           test ! -e deploy/.env
-          .github/scripts/compose-up.sh
+          $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
       - name: The start block says letters are read here, as the parser does (0.9.6)
         run: |
@@ -800,7 +802,7 @@ jobs:
           digest() { docker exec "$($COMPOSE ps -q brievie)" sh -c 'cd /vault && sha256sum *' | sha256sum; }
           before=$(digest)
           $COMPOSE down
-          .github/scripts/compose-up.sh
+          $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(digest)" = "$before"
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
@@ -812,7 +814,7 @@ jobs:
           BRIEVIE_TRUSTED_PROXIES: 192.0.2.10/32
         run: |
           set -euo pipefail
-          .github/scripts/compose-up.sh
+          $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as caddy sh -c 'echo "$BRIEVIE_TRUSTED_PROXIES"')" = 192.0.2.10/32
           .github/scripts/routes-check.sh isolation-one
@@ -823,16 +825,16 @@ jobs:
           BRIEVIE_TRUST_DOCKER_GATEWAY: "false"
         run: |
           set -euo pipefail
-          .github/scripts/compose-up.sh
+          $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           .github/scripts/routes-check.sh gateway public
           # Without the web interface outside the browser gets the closed page, which must name
           # the switch (browser test of 0.9.8, B1).
-          BRIEVIE_PUBLIC_WEB=false .github/scripts/compose-up.sh
+          BRIEVIE_PUBLIC_WEB=false $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           BRIEVIE_PUBLIC_WEB=false .github/scripts/routes-check.sh gateway public
           # The positive control: the same request, the same runner, with the switch on is home.
-          BRIEVIE_TRUST_DOCKER_GATEWAY=true .github/scripts/compose-up.sh
+          BRIEVIE_TRUST_DOCKER_GATEWAY=true $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           .github/scripts/routes-check.sh gateway home
           # Trusted together with a public name: the start says so in the log (review of PR #179).
@@ -859,7 +861,7 @@ jobs:
         run: |
           set -euo pipefail
           $COMPOSE down --volumes
-          .github/scripts/compose-up.sh
+          $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           test "$(docker exec "$($COMPOSE ps -q brievie)" /app/deploy/brievie/run-as api sh -c 'echo "$BRIEVIE_HTTPS_PORT"')" = 8443
           curl --fail --silent --show-error --insecure --retry 10 --retry-delay 3 --retry-all-errors \
@@ -919,6 +921,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: Install that Compose as the user plugin, checked by its checksum
         run: |
           set -euo pipefail
@@ -1076,6 +1080,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       # Never `compose logs | grep -q`: grep stops at the first match and compose, writing on,
       # exits 255 on the closed pipe (pipefail).
       - name: Make throwaway releases and build their images
@@ -1385,6 +1391,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: A share owned by another uid, with links that point outside it
         run: |
           set -euo pipefail
@@ -1408,7 +1416,7 @@ jobs:
       - name: Start
         run: |
           set -euo pipefail
-          .github/scripts/compose-up.sh
+          $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
       - name: Only the intake process reads the share
         run: .github/scripts/one-check.sh scan "$($COMPOSE ps -q brievie)"
@@ -1493,6 +1501,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: The file with the parser container is valid as pasted
         run: docker compose -f deploy/brievie/docker-compose.parser.yml config --quiet
       - name: The compact form in SELFHOST.md equals that file (services and volumes)
@@ -1528,7 +1538,7 @@ jobs:
       - name: Start both
         run: |
           set -euo pipefail
-          .github/scripts/compose-up.sh
+          $COMPOSE up -d
           .github/scripts/one-check.sh healthy "$($COMPOSE ps -q brievie)"
           parser=$($COMPOSE ps -q parser)
           for _ in $(seq 1 60); do
@@ -1695,6 +1705,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: The 0.6.0 form, the image of this commit as 0.7.0, a refused and a broken release
         run: |
           set -euo pipefail
@@ -1887,6 +1899,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: The published 0.6.0 form and the image of this commit as 0.7.0
         run: |
           set -euo pipefail
@@ -2004,6 +2018,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: A 0.6.0 ./brievie install with data and a back-up folder outside the stack
         run: |
           set -euo pipefail
@@ -2119,6 +2135,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: Build the backend image, then the brievie image on it
         run: |
           set -euo pipefail
@@ -2237,6 +2255,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: Build the image of this commit as 0.7.0 (an update from 0.6.0 data below)
         run: |
           set -euo pipefail
@@ -2442,6 +2462,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: Build the brievie image, and get the 0.6.0 form the back-up is made with
         run: |
           set -euo pipefail
@@ -2673,6 +2695,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - name: Publish on 127.0.0.1 (GitHub's own proxy can hold 127.0.0.2:443)
+        run: .github/scripts/publish-on-loopback.sh
       - name: Serve brievie.test on this runner
         run: echo "127.0.0.1 $ZAP_HOST" | sudo tee -a /etc/hosts
       - name: Build and start the stack
