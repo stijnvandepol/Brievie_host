@@ -500,6 +500,31 @@ describe("AI privacy presets", () => {
     expect(await screen.findByRole("alertdialog", { name: "Volledig kiezen?" })).toBeVisible();
   });
 
+  it("asks about the label names only when Volledig is in force already", async () => {
+    const state = privacyServer("external", {
+      preset: "full",
+      in_force: "full",
+      label_names: false,
+    });
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    expect(within(dialog).getByText("Namen van labels")).toBeVisible();
+    await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Akkoord" }));
+    await waitFor(() => expect(state.current.label_names).toBe(true));
+    expect(state.puts.at(-1)).toMatchObject({ preset: "full", acknowledged: true });
+  });
+
+  it("tells a member that the label names stay home", async () => {
+    privacyServer("external", { label_names: false });
+    server.use(asRole("member"));
+    renderApp(path);
+    expect(await screen.findByText(/^Een beheerder heeft uitgezet dat de namen/)).toBeVisible();
+  });
+
   it("names the sender and the labels when going from Streng to Gemaskeerd", async () => {
     const state = privacyServer("external", { preset: "strict", in_force: "strict" });
     state.asks.always = true;

@@ -385,7 +385,7 @@ def get_ai_privacy(request: HttpRequest, workspace_id: UUID) -> AiPrivacyOut:
         **BODY_ERRORS,
     },
     auth=session_auth,
-    throttle=CallerThrottle("ai_privacy", "10/10m"),
+    throttle=CallerThrottle("ai_privacy", "20/10m"),
     operation_id="updateAiPrivacy",
     description=(
         "Set the privacy preset and its categories. Web session only: a bearer token "

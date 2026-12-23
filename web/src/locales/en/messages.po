@@ -2548,6 +2548,10 @@ msgstr "An AI can read your letters and suggest what is in them. Here you see wh
 msgid "Een AI-dienst op internet"
 msgstr "An AI service on the internet"
 
+#: src/components/ai-privacy-panel.tsx
+msgid "Een beheerder heeft uitgezet dat de namen van labels meegaan."
+msgstr "An admin switched off that the names of labels go along."
+
 #: src/components/privacy-settings.tsx
 msgid "Een beheerder kan dan een uur lang post lezen die hij anders niet ziet, met een reden die in het logboek komt. Uitzetten beëindigt een noodtoegang die nog loopt."
 msgstr "An admin can then read post they otherwise do not see for one hour, with a reason that goes into the log. Switching it off ends any emergency access still running."

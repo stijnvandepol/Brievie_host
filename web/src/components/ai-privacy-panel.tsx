@@ -326,8 +326,12 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
       if (!(error instanceof ApiFailure) || error.code !== "ai_privacy_ack_required") return;
       // Another admin may have changed the setting: what is added is named against the
       // server's state of now, never against an old page.
-      await queryClient.refetchQueries({ queryKey: aiPrivacyQuery(workspaceId).queryKey });
-      setAsking((current) => current ?? (change.preset === "full" ? "choose" : "more"));
+      const { queryKey } = aiPrivacyQuery(workspaceId);
+      await queryClient.refetchQueries({ queryKey });
+      // Volledig already in force: only what is added now is asked about, not Volledig itself.
+      const inForce = queryClient.getQueryData<Privacy>(queryKey)?.in_force;
+      const choosesFull = change.preset === "full" && inForce !== "full";
+      setAsking((current) => current ?? (choosesFull ? "choose" : "more"));
     },
   });
 
@@ -596,6 +600,9 @@ function MemberView({ privacy }: { privacy: Privacy }) {
     <>
       <p>{t`Privacy-instelling: ${preset}.`}</p>
       {privacy.in_force === "full" ? null : <p>{t`Wordt een code: ${masked}.`}</p>}
+      {privacy.in_force !== "strict" && !privacy.label_names ? (
+        <p>{t`Een beheerder heeft uitgezet dat de namen van labels meegaan.`}</p>
+      ) : null}
       {privacy.notice ? <NoticeText text={privacy.notice} level={3} /> : null}
     </>
   );
@@ -613,7 +620,8 @@ export function AiPrivacyPanel({ workspaceId, admin }: { workspaceId: string; ad
   // The page shows an error of the AI status itself.
   if (!privacy.data || !status.data) return <ErrorAlert error={privacy.error} />;
   const mode = status.data.mode;
-  if (!admin && mode === "off") return null;
+  // The status line above says what is wrong with a cloud model; there is nothing to add.
+  if (!admin && (mode === "off" || status.data.cloud_model)) return null;
   return (
     <section className="panel panel-pad ai-privacy" aria-labelledby="ai-privacy-heading">
       <h2 id="ai-privacy-heading">{t`Privacy`}</h2>
