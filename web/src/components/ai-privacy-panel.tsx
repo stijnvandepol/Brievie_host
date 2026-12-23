@@ -620,7 +620,7 @@ export function AiPrivacyPanel({ workspaceId, admin }: { workspaceId: string; ad
       <p className="muted ai-privacy-intro">
         {t`Hoeveel van een brief gaat naar een AI-dienst op internet? Wat Brievie herkent, vervangt het door een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan.`}
       </p>
-      {mode === "local" ? (
+      {mode === "local" && !status.data.cloud_model ? (
         <MessageBar intent="info">
           {admin
             ? t`Je AI draait op je eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN dat Brievie herkent, wordt vervangen. Wat je hier kiest, geldt pas als je overstapt op een AI-dienst op internet.`

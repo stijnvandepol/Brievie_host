@@ -3297,6 +3297,10 @@ msgstr "Het document gaat naar de prullenbak. Daar blijft het 30 dagen. Zo lang 
 msgid "Het geheim ontbreekt. Maak een nieuw geheim."
 msgstr "Het geheim ontbreekt. Maak een nieuw geheim."
 
+#: src/components/ai-status-line.tsx
+msgid "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen."
+msgstr "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen."
+
 #: src/routes/recovery-sheet.tsx
 msgid "Het herstelblad is gedownload."
 msgstr "Het herstelblad is gedownload."
@@ -4041,8 +4045,8 @@ msgid "Kies een label"
 msgstr "Kies een label"
 
 #: src/routes/ai.tsx
-msgid "Kies een model dat je zelf hebt gedownload. Een Ollama-model met cloud in de naam draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam."
-msgstr "Kies een model dat je zelf hebt gedownload. Een Ollama-model met cloud in de naam draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam."
+msgid "Kies een model dat je zelf hebt gedownload. Een Ollama-model met :cloud of -cloud aan het eind draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam."
+msgstr "Kies een model dat je zelf hebt gedownload. Een Ollama-model met :cloud of -cloud aan het eind draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam."
 
 #: src/routes/rule-editor.tsx
 msgid "Kies een persoon"

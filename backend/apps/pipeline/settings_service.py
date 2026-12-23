@@ -176,6 +176,8 @@ class AiStatus:
     since: datetime | None = None
     has_api_key: bool = False
     model: str | None = None
+    # `local` with a model that runs on the internet: nothing is sent, no letter is read.
+    cloud_model: bool = False
 
 
 @dataclass(frozen=True)
@@ -812,7 +814,13 @@ def status(workspace_id: UUID) -> AiStatus:
     if settings.mode == AISettings.Mode.LOCAL:
         latest = events.first()
         since = latest.created_at if latest and latest.mode == AISettings.Mode.LOCAL else None
-        return AiStatus(mode=settings.mode, since=since, has_api_key=has_key, model=settings.model)
+        return AiStatus(
+            mode=settings.mode,
+            since=since,
+            has_api_key=has_key,
+            model=settings.model,
+            cloud_model=is_cloud_model(settings.model),
+        )
     host = _host(settings.base_url)
     granted = None
     if settings.consented_base_url == settings.base_url:
@@ -974,7 +982,9 @@ def presets_notice() -> str:
         "of [IBAN_1]. Andere namen blijven staan. De afzender, bedragen en de meeste datums "
         "blijven staan. De namen van de labels gaan mee, behalve van labels die op "
         '"Nooit naar AI" staan. Een beheerder kan adressen, telefoonnummers en '
-        "e-mailadressen, of nummers ook laten staan. Die gaan dan gewoon mee.\n"
+        "e-mailadressen, of nummers ook laten staan. Die gaan dan gewoon mee. Een "
+        "telefoonnummer of IBAN kan ook dan nog een code worden: Brievie verbergt liever te "
+        "veel dan te weinig.\n"
         "- Streng: zoals Gemaskeerd. Ook een naam na meneer, mevrouw of Geachte wordt een "
         "code, en een afzender die Brievie al kent: [AFZENDER]. Wie de brief krijgt, heet "
         "[ONTVANGER]. De namen van de labels gaan niet mee: de AI stelt dan geen labels "

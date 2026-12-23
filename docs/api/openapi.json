@@ -541,6 +541,11 @@
             "title": "Autopilot Allowed",
             "type": "boolean"
           },
+          "cloud_model": {
+            "default": false,
+            "title": "Cloud Model",
+            "type": "boolean"
+          },
           "has_api_key": {
             "default": false,
             "title": "Has Api Key",

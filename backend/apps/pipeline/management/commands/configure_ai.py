@@ -120,9 +120,19 @@ class Command(BaseCommand):
             elif more:
                 # Sending more asks for agreement to what goes then, as the web does.
                 self.stdout.write(change_notice)
-                self._confirm(
-                    accepted=accept_external_ai, choosing=settings_service.preset_name(preset)
-                )
+                try:
+                    self._confirm(
+                        accepted=accept_external_ai, choosing=settings_service.preset_name(preset)
+                    )
+                except CommandError:
+                    if target.mode != AISettings.Mode.OFF:
+                        raise
+                    raise CommandError(
+                        _(
+                            "AI staat uit. De privacy-instelling is niet veranderd, want je hebt "
+                            "geen akkoord gegeven."
+                        )
+                    ) from None
             elif target.mode == AISettings.Mode.LOCAL:
                 self.stdout.write(
                     _(

@@ -543,7 +543,7 @@ def test_the_command_switches_ai_off_before_it_asks_about_privacy(ws_a: Workspac
     external_with_consent(ws_a)
     choose_privacy(ws_a, "strict")
 
-    with pytest.raises(CommandError):
+    with pytest.raises(CommandError, match=r"AI staat uit\. De privacy-instelling is niet"):
         _command("--workspace", str(ws_a.id), "--mode", "off", "--privacy", "masked")
 
     assert _settings(ws_a).mode == "off"
@@ -560,6 +560,9 @@ def test_a_cloud_model_stored_before_shows_that_nothing_goes(ws_a: Workspace) ->
     body = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id)).json()
 
     assert (body["sends"], body["kept"], body["text"]) == (False, "cloud_model", "")
+    # Every member is told: the letters are not read, and it is no AI on the own network.
+    status = _client(_member(ws_a)).get(f"/api/v1/workspaces/{ws_a.id}/ai").json()
+    assert (status["mode"], status["cloud_model"], status["model"]) == ("local", True, None)
 
 
 def test_the_command_says_a_privacy_refusal_in_a_sentence(

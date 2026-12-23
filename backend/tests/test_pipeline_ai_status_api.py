@@ -21,6 +21,7 @@ def test_ai_status_is_off_without_settings(client: Client, ws_a: Workspace) -> N
     assert r.json() == {
         "mode": "off", "supplier": None, "host": None, "since": None, "has_api_key": False,
         "model": None, "auto_organise": False, "auto_confirm": False, "autopilot_allowed": True,
+        "cloud_model": False,
     }  # fmt: skip
 
 

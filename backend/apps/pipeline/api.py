@@ -274,7 +274,7 @@ def _invalid(error: AiSettingsError) -> ApiError:
         "address_invalid": _("Dit adres van de AI-dienst klopt niet."),
         "cloud_model": _(
             "Dit model draait bij Ollama op internet, niet op je eigen netwerk. Kies een "
-            "model dat je zelf hebt gedownload, zonder cloud in de naam."
+            "model dat je zelf hebt gedownload, zonder :cloud of -cloud aan het eind."
         ),
     }
     message = messages.get(error.reason, _("Deze AI-instelling klopt niet."))

@@ -30,6 +30,9 @@ class AiStatusOut(Schema):
     auto_organise: bool = False
     auto_confirm: bool = False
     autopilot_allowed: bool = True
+    # `local`, but with a model that runs on the internet (stored before Brievie refused
+    # those): nothing is sent and no letter is read until an administrator picks another.
+    cloud_model: bool = False
 
     @classmethod
     def from_status(
@@ -59,6 +62,7 @@ class AiStatusOut(Schema):
             since=status.since,
             has_api_key=status.has_api_key,
             model=status.model if with_model else None,
+            cloud_model=status.cloud_model,
             **extra,
         )
 

@@ -3402,6 +3402,11 @@ export interface components {
              */
             autopilot_allowed: boolean;
             /**
+             * Cloud Model
+             * @default false
+             */
+            cloud_model: boolean;
+            /**
              * Has Api Key
              * @default false
              */

@@ -16,7 +16,7 @@ Zes verbeteringen voor privacy bij AI.
   uitleg leest en akkoord geeft.
 - Gebruik je AI op je eigen netwerk met een Ollama-model met `cloud` in de naam, zoals
   `glm-4.6:cloud`? Zo'n model draait op internet. Brievie weigert het nu: nieuwe brieven worden
-  niet gelezen tot je een model kiest dat je zelf hebt gedownload.
+  niet gelezen tot je een model kiest dat je zelf hebt gedownload. De webinterface zegt dat dan.
 
 ### Toegevoegd
 

@@ -7283,7 +7283,9 @@ Found by the research into making AI use configurable (22 December). No new depe
   would miss most).
 - **`local` refuses an Ollama cloud model** by its tag (`is_cloud_model`), when saving and in
   `provider_for`. Not checked: a copy under another name (`ollama cp`); asking Ollama's own API
-  would tie `local` to one product. The model field and PRIVACY say so.
+  would tie `local` to one product. The model field and PRIVACY say so. A workspace that had such
+  a model before the update keeps it stored, and every page with the AI line warns
+  (`AiStatusOut.cloud_model`).
 - **One send log row per request**, instead of one per reading: a second try sends the text again.
   A second try that may not go adds no row. Supersedes "One row per reading" of 21 December.
 - **"Niet naar AI" on a letter that was read** names the service, from the letter's own proposals:

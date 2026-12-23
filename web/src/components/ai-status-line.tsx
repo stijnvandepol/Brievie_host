@@ -35,6 +35,9 @@ export function AiStatusSentence({ status: data }: { status: AiStatus }) {
   } else if (data.mode === "external") {
     warning = true;
     sentence = t`AI is ingesteld, maar niemand heeft daar akkoord voor gegeven. De AI leest daarom geen brieven. De beheerder kan AI opnieuw instellen.`;
+  } else if (data.mode === "local" && data.cloud_model) {
+    warning = true;
+    sentence = t`Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen.`;
   } else if (data.mode === "local") {
     sentence = t`AI aan op je eigen netwerk: de tekst van brieven gaat niet naar een dienst daarbuiten.`;
   } else {

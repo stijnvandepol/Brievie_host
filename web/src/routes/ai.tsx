@@ -386,7 +386,7 @@ function AiForm({
             >
               <Label>{t`Model`}</Label>
               <Text slot="description">
-                {t`Kies een model dat je zelf hebt gedownload. Een Ollama-model met cloud in de naam draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam.`}
+                {t`Kies een model dat je zelf hebt gedownload. Een Ollama-model met :cloud of -cloud aan het eind draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam.`}
               </Text>
               <Input autoCapitalize="none" autoCorrect="off" spellCheck={false} />
               <FieldError />
