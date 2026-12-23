@@ -136,7 +136,9 @@ SAMPLE_LETTER = (
 )
 
 
-def sample_preview(workspace_id: UUID, *, preset: str, categories: Iterable[str]) -> RequestPreview:
+def sample_preview(
+    workspace_id: UUID, *, preset: str, categories: Iterable[str], label_names: bool = True
+) -> RequestPreview:
     """The sample letter as it would go to an external service under `preset` and
     `categories` (not stored: the settings screen shows a choice before it is saved).
     Addressed to the workspace's first person by name, with the workspace's own person and
@@ -160,7 +162,7 @@ def sample_preview(workspace_id: UUID, *, preset: str, categories: Iterable[str]
         dictionary = [SAMPLE_PERSON, *dictionary]
     known = known_entities(text, dictionary, (SAMPLE_SENDER,))
     letter = Letter(_request(text, persons, workspace_id), known)
-    outgoing = prepare(letter, preset, mask_policy(preset, chosen))
+    outgoing = prepare(letter, preset, mask_policy(preset, chosen, label_names=label_names))
     return RequestPreview(
         mode=AISettings.Mode.EXTERNAL, preset=preset, kept=_blocked(outgoing), outgoing=outgoing
     )

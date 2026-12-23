@@ -370,8 +370,9 @@ def test_two_answers_of_no_use_are_logged_as_failed(ws_a: Workspace) -> None:
     with pytest.raises(PermanentError):
         run(ws_a, document, provider)
 
+    # One row per request that left.
     assert len(provider.requests) == 2
-    assert outcomes(ws_a) == ["failed"]
+    assert outcomes(ws_a) == ["failed", "failed"]
 
 
 def test_ai_switched_off_before_the_request_sends_nothing(

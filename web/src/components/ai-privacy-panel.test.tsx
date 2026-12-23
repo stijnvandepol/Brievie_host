@@ -33,6 +33,11 @@ const FULL_NOTICE =
   "Let op:\n" +
   "- Je kunt AI altijd weer uitzetten. Wat al verstuurd is, haal je daarmee niet terug.\n";
 
+/** The notice before any other choice that sends more (shortened). */
+const MORE_NOTICE =
+  "Je laat meer meesturen naar de AI-dienst voor werkruimte Thuis. Lees dit eerst.\n" +
+  "Wat je nu kiest, geldt zodra je akkoord geeft.\n";
+
 /** What each preset sends, as a member gets it (shortened). */
 const PRESETS_NOTICE =
   "Wat er bij elke brief naar de AI-dienst gaat, hangt af van de privacy-instelling:\n" +
@@ -84,19 +89,25 @@ function sampleFor(preset: string, categories: string[]): Preview {
  * samples. `fullWaits`: Volledig is stored but not in force (no consent under notice 2 yet).
  */
 function privacyServer(mode: string, initial: Partial<Privacy> = {}, fullWaits = false) {
+  /** A server that refuses every choice without a yes, as the real one does when it sends more. */
+  const asks = { always: false };
   const state = {
     current: {
       preset: "masked",
       categories: ALL,
       in_force: "masked",
       applies: mode === "external",
+      categories_in_force: ALL,
+      label_names: true,
       notice: FULL_NOTICE,
+      more_notice: MORE_NOTICE,
       notice_outdated: false,
-      notice_version: 2,
+      notice_version: 3,
       ...initial,
     } as Privacy,
     puts: [] as Body[],
     samples: [] as Body[],
+    asks,
   };
   server.use(
     ...loggedInHandlers(),
@@ -110,7 +121,7 @@ function privacyServer(mode: string, initial: Partial<Privacy> = {}, fullWaits =
       const body = (await request.json()) as Body;
       state.puts.push(body);
       const preset = String(body.preset);
-      if (preset === "full" && body.acknowledged !== true) {
+      if ((preset === "full" || asks.always) && body.acknowledged !== true) {
         return HttpResponse.json(
           errorBody("ai_privacy_ack_required", "Lees eerst wat er bij Volledig naar de AI gaat."),
           { status: 409 },
@@ -122,6 +133,8 @@ function privacyServer(mode: string, initial: Partial<Privacy> = {}, fullWaits =
         preset,
         in_force: waits ? "masked" : preset,
         categories: body.categories as string[],
+        categories_in_force: body.categories as string[],
+        label_names: body.label_names === true,
         notice_outdated: waits,
       };
       return HttpResponse.json(state.current);
@@ -174,7 +187,7 @@ describe("AI privacy presets", () => {
     // The person and label lists as they go along.
     expect(screen.getByText("P1")).toBeVisible();
     expect(screen.getByText("Belasting")).toBeVisible();
-    expect(state.samples[0]).toEqual({ preset: "masked", categories: ALL });
+    expect(state.samples[0]).toEqual({ preset: "masked", categories: ALL, label_names: true });
   });
 
   it("switches to Streng: a new sample, no label names, and one save", async () => {
@@ -184,12 +197,14 @@ describe("AI privacy presets", () => {
     await user.click(await screen.findByRole("radio", { name: /^Streng/ }));
     expect(await sampleText("[AFZENDER]")).toHaveClass("ai-tag-role");
     expect(screen.getByText("Bij Streng gaan de namen van labels niet mee.")).toBeVisible();
-    expect(state.samples.at(-1)).toEqual({ preset: "strict", categories: ALL });
+    expect(state.samples.at(-1)).toEqual({ preset: "strict", categories: ALL, label_names: true });
     expect(state.puts).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
     expect(await screen.findByText("Privacy-instelling opgeslagen.")).toBeVisible();
-    expect(state.puts).toEqual([{ preset: "strict", categories: ALL, acknowledged: false }]);
+    expect(state.puts).toEqual([
+      { preset: "strict", categories: ALL, label_names: true, acknowledged: false },
+    ]);
     expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
   });
 
@@ -214,6 +229,7 @@ describe("AI privacy presets", () => {
       expect(state.samples.at(-1)).toEqual({
         preset: "masked",
         categories: ["names", "contact", "numbers"],
+        label_names: true,
       }),
     );
     expect(
@@ -224,6 +240,7 @@ describe("AI privacy presets", () => {
     expect(state.puts[0]).toEqual({
       preset: "masked",
       categories: ["names", "contact", "numbers"],
+      label_names: true,
       acknowledged: false,
     });
   });
@@ -272,7 +289,9 @@ describe("AI privacy presets", () => {
 
     expect(await screen.findByText("Privacy-instelling opgeslagen.")).toBeVisible();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(state.puts).toEqual([{ preset: "full", categories: ALL, acknowledged: true }]);
+    expect(state.puts).toEqual([
+      { preset: "full", categories: ALL, label_names: true, acknowledged: true },
+    ]);
   });
 
   it("changes nothing when the administrator does not agree to Volledig", async () => {
@@ -309,6 +328,7 @@ describe("AI privacy presets", () => {
     expect(state.puts[0]).toEqual({
       preset: "full",
       categories: ["addresses"],
+      label_names: true,
       acknowledged: true,
     });
   });
@@ -425,6 +445,97 @@ describe("AI privacy presets", () => {
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Even wachten en dan opnieuw proberen.",
     );
+  });
+
+  it("asks for the notice and a yes when the server says a choice sends more", async () => {
+    const state = privacyServer("external");
+    state.asks.always = true;
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Nummers" }));
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    // What goes along then, by name, and nothing else.
+    expect(within(dialog).getByText("Nummers, zoals een IBAN")).toBeVisible();
+    expect(within(dialog).queryByText("Adressen en postcodes")).not.toBeInTheDocument();
+    expect(within(dialog).queryByText("Namen van labels")).not.toBeInTheDocument();
+    expect(within(dialog).getByText(/^Je laat meer meesturen/)).toBeVisible();
+    // The refusal is the question, no error.
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    const agree = within(dialog).getByRole("button", { name: "Akkoord" });
+    expect(agree).toBeDisabled();
+    await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
+    await user.click(agree);
+
+    expect(await screen.findByText("Privacy-instelling opgeslagen.")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.puts.at(-1)).toEqual({
+      preset: "masked",
+      categories: ["names", "addresses", "contact"],
+      label_names: true,
+      acknowledged: true,
+    });
+  });
+
+  it("names the sender and the labels when going from Streng to Gemaskeerd", async () => {
+    const state = privacyServer("external", { preset: "strict", in_force: "strict" });
+    state.asks.always = true;
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("radio", { name: /^Gemaskeerd/ }));
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    expect(within(dialog).getByText(/^Bekende afzenders/)).toBeVisible();
+    expect(within(dialog).getByText("Namen van labels")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.current.preset).toBe("strict");
+  });
+
+  it("switches the label names off with one save, and has no such switch under Streng", async () => {
+    const state = privacyServer("external");
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
+    await waitFor(() => expect(state.samples.at(-1)).toMatchObject({ label_names: false }));
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
+    await waitFor(() => expect(state.puts).toHaveLength(1));
+    expect(state.puts[0]).toMatchObject({ label_names: false, acknowledged: false });
+    await user.click(screen.getByRole("radio", { name: /^Streng/ }));
+    expect(
+      screen.queryByRole("switch", { name: "Namen van labels meesturen" }),
+    ).not.toBeInTheDocument();
+  });
+
+  it("says a switched-off kind is a code until the new notice is agreed to", async () => {
+    const state = privacyServer("external", {
+      categories: ["names", "addresses", "contact"],
+      categories_in_force: ALL,
+      notice_outdated: true,
+    });
+    state.asks.always = true;
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("button", { name: "Nieuwe uitleg lezen" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    expect(within(dialog).getByText("Nummers, zoals een IBAN")).toBeVisible();
+    await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
+    await user.click(within(dialog).getByRole("button", { name: "Akkoord" }));
+    await waitFor(() => expect(state.puts).toHaveLength(1));
+    expect(state.puts[0]).toMatchObject({
+      preset: "masked",
+      categories: ["names", "addresses", "contact"],
+      acknowledged: true,
+    });
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Nieuwe uitleg lezen" })).not.toBeInTheDocument(),
+    );
+  });
+
+  it("says that health and money go along whatever is chosen", async () => {
+    privacyServer("external");
+    renderApp(path);
+    expect(await screen.findByText(/^Bij elke keuze, ook bij Streng/)).toBeVisible();
   });
 
   it("explains that with AI on the own network nothing leaves", async () => {

@@ -273,6 +273,34 @@ def test_local_refuses_addresses_outside_the_own_network(ws_a: Workspace, url: s
         )
 
 
+CLOUD_MODELS = ["glm-4.6:cloud", "gpt-oss:120b-cloud", " Qwen3-Coder:480B-Cloud "]
+
+
+@pytest.mark.parametrize("model", CLOUD_MODELS)
+def test_local_refuses_a_model_that_runs_at_ollama(ws_a: Workspace, model: str) -> None:
+    """An Ollama on the own network passes such a model's text on to the internet."""
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        with pytest.raises(settings_service.AiSettingsError) as refused:
+            settings_service.configure(
+                workspace_id=ws_a.id, mode="local", base_url="http://ollama:11434/v1",
+                model=model, api_key=None,
+            )  # fmt: skip
+        assert refused.value.reason == "cloud_model"
+        # Also one stored before Brievie refused them.
+        AISettings.objects.create(
+            workspace=ws_a, mode="local", base_url="http://ollama:11434/v1", model=model
+        )
+        with pytest.raises(PermanentError):
+            settings_service.provider_for(ws_a.id)
+
+
+@pytest.mark.parametrize(
+    "model", ["qwen3:8b", "mistral-small", "cloud", "cloudy:7b", "x:cloudless", "nextcloud:latest"]
+)
+def test_a_model_on_the_own_network_is_no_cloud_model(model: str) -> None:
+    assert not settings_service.is_cloud_model(model)
+
+
 def test_local_is_checked_again_before_use(ws_a: Workspace) -> None:
     with workspace_context(ws_a.id, actor=SYSTEM):
         AISettings.objects.create(

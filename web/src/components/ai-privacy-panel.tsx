@@ -41,6 +41,37 @@ function withNames(categories: readonly string[]): string[] {
   return CATEGORIES.filter((name) => name === "names" || categories.includes(name));
 }
 
+/**
+ * What this choice lets go to the AI service that is held back now, in words: the server
+ * decides that an agreement is needed (409), this names what it is about.
+ */
+function addedKinds(
+  privacy: Privacy,
+  preset: Preset,
+  categories: readonly string[],
+  labelNames: boolean,
+): string[] {
+  const masked = privacy.categories_in_force?.length
+    ? privacy.categories_in_force
+    : privacy.categories;
+  const kinds = [
+    { name: "addresses", text: t`Adressen en postcodes` },
+    { name: "contact", text: t`Telefoonnummers en e-mailadressen` },
+    { name: "numbers", text: t`Nummers, zoals een IBAN` },
+  ];
+  const added = kinds
+    .filter(({ name }) => !categories.includes(name) && masked.includes(name))
+    .map(({ text }) => text);
+  const fromStrict = privacy.in_force === "strict" && preset === "masked";
+  if (fromStrict) {
+    added.push(t`Bekende afzenders, en namen na meneer, mevrouw of Geachte`);
+  }
+  if (preset !== "strict" && labelNames && (fromStrict || !privacy.label_names)) {
+    added.push(t`Namen van labels`);
+  }
+  return added;
+}
+
 /** `value`, once it has not changed for `delay` ms. The timer stops when the view goes. */
 function useSettled(value: string, delay: number): string {
   const [settled, setSettled] = useState(value);
@@ -97,19 +128,21 @@ function SamplePreview({
   workspaceId,
   preset,
   categories,
+  labelNames,
 }: {
   workspaceId: string;
   preset: Preset;
   categories: string[];
+  labelNames: boolean;
 }) {
   const headingId = useId();
-  const choice = useSettled(`${preset}:${categories.join(",")}`, SAMPLE_DELAY_MS);
+  const choice = useSettled(`${preset}:${categories.join(",")}:${labelNames}`, SAMPLE_DELAY_MS);
   const sample = useQuery({
     // Its own key, outside the workspace's: invalidating the workspace must not ask the
     // server again (the sample is throttled).
     queryKey: ["ai-privacy-sample", workspaceId, choice],
     queryFn: async () => {
-      const [shownPreset = "masked", shownCategories = ""] = choice.split(":");
+      const [shownPreset = "masked", shownCategories = "", shownLabels] = choice.split(":");
       const { data, error } = await api.POST(
         "/api/v1/workspaces/{workspace_id}/ai/privacy/sample",
         {
@@ -117,6 +150,7 @@ function SamplePreview({
           body: {
             preset: shownPreset,
             categories: shownCategories === "" ? [] : shownCategories.split(","),
+            label_names: shownLabels !== "false",
           },
         },
       );
@@ -187,10 +221,58 @@ function FullDialog({
   );
 }
 
+/** The notice and an explicit yes before any other choice that sends more than now. */
+function MoreDialog({
+  notice,
+  added,
+  isPending,
+  error,
+  onAgree,
+  onClose,
+}: {
+  notice: string;
+  added: string[];
+  isPending: boolean;
+  error: unknown;
+  onAgree: () => void;
+  onClose: () => void;
+}) {
+  const [agreed, setAgreed] = useState(false);
+  return (
+    <Dialog role="alertdialog" className="dialog">
+      <Heading slot="title" level={2} className="dialog-title">
+        {t`Meer laten meesturen?`}
+      </Heading>
+      <MessageBar intent="warning">
+        <p>{t`Met deze keuze gaat er bij elke brief meer naar de AI-dienst. Dit gaat dan gewoon mee:`}</p>
+        <ul>
+          {added.map((kind) => (
+            <li key={kind}>{kind}</li>
+          ))}
+        </ul>
+      </MessageBar>
+      <NoticeText text={notice} level={3} />
+      <CheckRow checked={agreed} onChange={setAgreed}>
+        {t`Ik heb dit gelezen en ga akkoord, ook voor iedereen van wie post in deze werkruimte staat.`}
+      </CheckRow>
+      <ErrorAlert error={error} />
+      <div className="dialog-actions">
+        <Button className="button secondary" onPress={onClose}>
+          {t`Annuleren`}
+        </Button>
+        <Button className="button" isDisabled={!agreed} isPending={isPending} onPress={onAgree}>
+          {t`Akkoord`}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
 /**
  * The administrator's choice: the three presets as cards, the categories under Gemaskeerd
- * and Streng, and one save. Volledig, or keeping it under an older notice, asks for the
- * notice and a yes first; the server refuses it otherwise (409).
+ * and Streng, whether label names go along, and one save. Volledig, or keeping it under an
+ * older notice, asks for the notice and a yes first. Any other choice is just saved: when it
+ * sends more than now the server refuses it (409), and then the notice and a yes follow.
  */
 function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: Privacy }) {
   const queryClient = useQueryClient();
@@ -198,8 +280,10 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
   const storedCategories = withNames(privacy.categories);
   const [preset, setPreset] = useState<Preset>(stored);
   const [categories, setCategories] = useState<string[]>(storedCategories);
-  // "choose": Volledig is chosen now; "again": agree to the newer notice, Volledig stays.
-  const [asking, setAsking] = useState<"choose" | "again" | null>(null);
+  const [labelNames, setLabelNames] = useState(privacy.label_names);
+  // "choose": Volledig is chosen now; "again": agree to the newer notice, Volledig stays;
+  // "more": another choice that sends more than now.
+  const [asking, setAsking] = useState<"choose" | "again" | "more" | null>(null);
   // "done": saved and in force; "waiting": saved, but Volledig waits for an agreement.
   const [saved, setSaved] = useState<"done" | "waiting" | null>(null);
   // The admin changed something since the form last took the server's state.
@@ -208,12 +292,13 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
   const hintIds = { masked: useId(), strict: useId(), full: useId() };
 
   // Another admin, or a refetch, changed the setting: an untouched form follows it.
-  const serverState = `${stored}|${privacy.categories.join(",")}`;
+  const serverState = `${stored}|${privacy.categories.join(",")}|${privacy.label_names}`;
   // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when the server's state changes
   useEffect(() => {
     if (touched) return;
     setPreset(stored);
     setCategories(withNames(privacy.categories));
+    setLabelNames(privacy.label_names);
   }, [serverState]);
 
   const save = useMutation({
@@ -224,6 +309,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
         body: {
           preset: change.preset,
           categories: change.preset === "full" ? privacy.categories : categories,
+          label_names: labelNames,
           acknowledged: change.acknowledged,
         },
       });
@@ -236,10 +322,17 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
       setTouched(false);
       setSaved(data.notice_outdated || data.in_force !== data.preset ? "waiting" : "done");
     },
+    onError: (error) => {
+      if (error instanceof ApiFailure && error.code === "ai_privacy_ack_required") {
+        setAsking((current) => current ?? "more");
+      }
+    },
   });
 
   const changed =
-    preset !== stored || (preset !== "full" && categories.join(",") !== storedCategories.join(","));
+    preset !== stored ||
+    labelNames !== privacy.label_names ||
+    (preset !== "full" && categories.join(",") !== storedCategories.join(","));
   const needsYes = preset === "full" && (stored !== "full" || privacy.notice_outdated);
 
   function choose(value: string) {
@@ -259,6 +352,13 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
     save.reset();
   }
 
+  function toggleLabelNames(on: boolean) {
+    setLabelNames(on);
+    setTouched(true);
+    setSaved(null);
+    save.reset();
+  }
+
   function submit() {
     if (!changed || save.isPending) return;
     if (needsYes) setAsking("choose");
@@ -268,7 +368,26 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
   return (
     <div className="privacy-layout">
       <div className="privacy-choice">
-        {privacy.notice_outdated ? (
+        {privacy.notice_outdated && stored !== "full" ? (
+          <MessageBar intent="warning">
+            <p className="outdated-text">{t`Een soort gegevens staat uit, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, maakt Brievie van alle soorten een code.`}</p>
+            <Button
+              className="button secondary"
+              isDisabled={save.isPending}
+              onPress={() => {
+                save.reset();
+                setSaved(null);
+                setPreset(stored);
+                setCategories(storedCategories);
+                setLabelNames(privacy.label_names);
+                setAsking("more");
+              }}
+            >
+              {t`Nieuwe uitleg lezen`}
+            </Button>
+          </MessageBar>
+        ) : null}
+        {privacy.notice_outdated && stored === "full" ? (
           <MessageBar intent="warning">
             <p className="outdated-text">{t`Volledig is gekozen, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat elke brief Gemaskeerd naar de AI-dienst.`}</p>
             <Button
@@ -335,6 +454,9 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
           </div>
         </RadioGroup>
 
+        <MessageBar intent="info">
+          {t`Bij elke keuze, ook bij Streng, leest de AI-dienst waar de brief over gaat. Gegevens over gezondheid, geld of schulden gaan dus gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`}
+        </MessageBar>
         {preset === "full" ? (
           <MessageBar intent="warning">
             {t`Bij Volledig leest de AI-dienst alles wat in de brief staat. Je geeft daar eerst apart akkoord voor.`}
@@ -372,9 +494,22 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
             />
           </fieldset>
         )}
+        {preset === "strict" ? null : (
+          <CategorySwitch
+            label={t`Namen van labels meesturen`}
+            hint={t`Bij elke brief gaan de namen van al je labels mee, ook als ze niets met de brief te maken hebben. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken.`}
+            isSelected={labelNames}
+            onChange={toggleLabelNames}
+          />
+        )}
       </div>
 
-      <SamplePreview workspaceId={workspaceId} preset={preset} categories={categories} />
+      <SamplePreview
+        workspaceId={workspaceId}
+        preset={preset}
+        categories={categories}
+        labelNames={labelNames}
+      />
 
       <div className="privacy-save">
         <ErrorAlert error={asking === null ? save.error : null} />
@@ -385,7 +520,9 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
         ) : null}
         {saved === "waiting" ? (
           <MessageBar intent="warning" role="status">
-            {t`Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst.`}
+            {preset !== "full"
+              ? t`Opgeslagen, maar dit geldt pas na akkoord voor de AI-dienst. Tot dan maakt Brievie van alle soorten gegevens een code.`
+              : t`Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst.`}
           </MessageBar>
         ) : null}
         <div className="form-actions">
@@ -412,7 +549,19 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
         className="overlay"
       >
         <Modal className="modal modal-wide">
-          {asking !== null ? (
+          {asking === "more" ? (
+            <MoreDialog
+              notice={privacy.more_notice}
+              added={addedKinds(privacy, preset, categories, labelNames)}
+              isPending={save.isPending}
+              error={save.variables?.acknowledged ? save.error : null}
+              onAgree={() => save.mutate({ preset, acknowledged: true })}
+              onClose={() => {
+                setAsking(null);
+                save.reset();
+              }}
+            />
+          ) : asking !== null ? (
             <FullDialog
               notice={privacy.notice}
               again={asking === "again"}
@@ -436,9 +585,10 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
 /** What applies, for a member: the preset in force and what each preset sends. */
 function MemberView({ privacy }: { privacy: Privacy }) {
   const preset = presetName(privacy.in_force);
-  const masked = [...withNames(privacy.categories).map(categoryLabel), categoryLabel("bsn")].join(
-    ", ",
-  );
+  const inForce = privacy.categories_in_force?.length
+    ? privacy.categories_in_force
+    : privacy.categories;
+  const masked = [...withNames(inForce).map(categoryLabel), categoryLabel("bsn")].join(", ");
   return (
     <>
       <p>{t`Privacy-instelling: ${preset}.`}</p>

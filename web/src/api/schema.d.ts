@@ -955,12 +955,12 @@ export interface paths {
         };
         /**
          * Get Ai Privacy
-         * @description How much of a letter goes to an external AI service: the privacy `preset` (`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask (`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` and whether it `applies` (only to an external service). `notice` is what to agree to before choosing `full`: for an administrator with an external service whose consent is in force the whole external notice (version `notice_version`) for that service, else what each preset sends (never the model or full address to a member who is no administrator). Any member (everybody whose post is read may know this), web session only: a bearer token answers 401 not_authenticated.
+         * @description How much of a letter goes to an external AI service: the privacy `preset` (`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask (`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` and whether it `applies` (only to an external service). `label_names`: whether the names of the labels go along (never under `strict`). `more_notice` is what to agree to before another choice than `full` that sends more. `notice` is what to agree to before choosing `full`: for an administrator with an external service whose consent is in force the whole external notice (version `notice_version`) for that service, else what each preset sends (never the model or full address to a member who is no administrator). Any member (everybody whose post is read may know this), web session only: a bearer token answers 401 not_authenticated.
          */
         get: operations["getAiPrivacy"];
         /**
          * Update Ai Privacy
-         * @description Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. `full` (the whole text with only the BSN masked) needs `acknowledged` of `notice` (409 `ai_privacy_ack_required`), also to keep `full` when `notice_outdated`. An unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` without `names` 422 `ai_privacy_names_required` (names are always masked there). Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local; it applies to an external service only.
+         * @description Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. A choice that sends more than what is in force needs `acknowledged` (409 `ai_privacy_ack_required`): `full` (the whole text with only the BSN masked) after `notice`; `masked` after `strict`, a category switched off or `label_names` switched on after `more_notice`; also to keep a choice when `notice_outdated`. A choice that sends less never asks. An unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` without `names` 422 `ai_privacy_names_required` (names are always masked there). Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local; it applies to an external service only.
          */
         put: operations["updateAiPrivacy"];
         post?: never;
@@ -999,7 +999,7 @@ export interface paths {
         };
         /**
          * List Ai Request Log
-         * @description The AI send log: one row per letter read with AI on, sent to the service or kept from it and why, with counts of what was masked; never text or names. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.
+         * @description The AI send log: one row per request to the service (a second try for the same letter is a row of its own), or per letter kept from it and why, with counts of what was masked; never text or names. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.
          */
         get: operations["listAiRequestLog"];
         put?: never;
@@ -3187,6 +3187,8 @@ export interface components {
             acknowledged: boolean;
             /** Categories */
             categories?: string[];
+            /** Label Names */
+            label_names?: boolean | null;
             /** Preset */
             preset: string;
         };
@@ -3199,8 +3201,20 @@ export interface components {
             applies: boolean;
             /** Categories */
             categories: string[];
+            /** Categories In Force */
+            categories_in_force?: string[];
             /** In Force */
             in_force: string;
+            /**
+             * Label Names
+             * @default true
+             */
+            label_names: boolean;
+            /**
+             * More Notice
+             * @default
+             */
+            more_notice: string;
             /**
              * Notice
              * @default
@@ -3223,6 +3237,11 @@ export interface components {
         AiPrivacySampleIn: {
             /** Categories */
             categories?: string[];
+            /**
+             * Label Names
+             * @default true
+             */
+            label_names: boolean;
             /** Preset */
             preset: string;
         };
@@ -3241,7 +3260,8 @@ export interface components {
         };
         /**
          * AiRequestLogEntryOut
-         * @description One row of the AI send log: a letter read with AI on. Never its text or a name.
+         * @description One row of the AI send log: a request to the AI service for a letter, or a letter kept
+         *     from it. Never its text or a name.
          */
         AiRequestLogEntryOut: {
             /**

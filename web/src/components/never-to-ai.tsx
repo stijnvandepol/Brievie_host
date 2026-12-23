@@ -5,7 +5,7 @@ import { aiStatusQuery, labelsQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { AiLetterPreview } from "./ai-letter-preview";
 import { ErrorAlert } from "./page";
-import { Badge, CheckRow } from "./ui";
+import { Badge, CheckRow, MessageBar } from "./ui";
 
 type Document = components["schemas"]["DocumentOut"];
 type DetailsIn = components["schemas"]["DocumentDetailsIn"];
@@ -49,11 +49,19 @@ export function AiExclusionBadge({
   return null;
 }
 
+/** The services on the internet that read this letter, by the letter's own proposals: not plain
+ * reading ("plain") and not an AI on the own network ("local"). */
+export function outsideReaders(document: Pick<Document, "proposals">): string[] {
+  const names = (document.proposals ?? []).map((proposal) => proposal.provider);
+  return [...new Set(names)].filter((name) => name !== "" && name !== "plain" && name !== "local");
+}
+
 /**
  * "Niet naar AI" of a letter, saved at once. Anyone who may change the letter switches it
  * on; off only who switched it on or an admin (`can_switch_off_never_to_ai`), so for anyone
  * else the box is locked and says why. The server decides either way. Below it, while AI is
- * on, "Wat ziet de AI?" shows what would go to the AI for this letter now.
+ * on, "Wat ziet de AI?" shows what would go to the AI for this letter now. A letter that a
+ * service on the internet already read says so: the switch works from the next reading on.
  */
 export function NeverToAiSwitch({
   workspaceId,
@@ -86,12 +94,13 @@ export function NeverToAiSwitch({
   if (document.kind === "document") return null;
   const on = document.never_to_ai;
   const locked = on && !document.can_switch_off_never_to_ai;
-  let hint = t`Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan.`;
+  let hint = t`Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Dat geldt vanaf nu: wat al verstuurd is, haal je niet terug. Wat de AI al voorstelde, blijft staan.`;
   if (!canEdit) {
     hint = t`Je kunt dit niet veranderen.`;
   } else if (locked) {
     hint = t`Alleen wie dit aanzette of een beheerder kan het weer uitzetten.`;
   }
+  const readers = outsideReaders(document).join(", ");
   return (
     <section className="panel panel-pad" aria-label={t`AI`}>
       <CheckRow
@@ -103,6 +112,11 @@ export function NeverToAiSwitch({
         {t`Niet naar AI`}
       </CheckRow>
       <ErrorAlert error={save.error} />
+      {readers ? (
+        <MessageBar intent="info">
+          {t`Deze brief is al gelezen door een AI-dienst op internet (${readers}). Niet naar AI haalt die tekst daar niet weg.`}
+        </MessageBar>
+      ) : null}
       <AiLetterPreview
         workspaceId={workspaceId}
         documentId={document.id}

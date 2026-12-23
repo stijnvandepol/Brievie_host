@@ -1016,8 +1016,8 @@ msgid "Als dit aan staat, stuurt Brievie de brieven die je daarna toevoegt niet 
 msgstr "Als dit aan staat, stuurt Brievie de brieven die je daarna toevoegt niet naar een AI, ook niet naar een AI op je eigen netwerk. Je vult dan zelf in wat erin staat."
 
 #: src/components/never-to-ai.tsx
-msgid "Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan."
-msgstr "Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Wat de AI al voorstelde, blijft staan."
+msgid "Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Dat geldt vanaf nu: wat al verstuurd is, haal je niet terug. Wat de AI al voorstelde, blijft staan."
+msgstr "Als dit aan staat, stuurt Brievie deze brief niet naar een AI, ook niet naar een AI op je eigen netwerk. Dat geldt vanaf nu: wat al verstuurd is, haal je niet terug. Wat de AI al voorstelde, blijft staan."
 
 #: src/components/document-history.tsx
 msgid "Als dubbele brief naar de prullenbak verplaatst door {by}"
@@ -1292,6 +1292,10 @@ msgstr "Beheerder"
 msgid "Beheerders lezen alle post"
 msgstr "Beheerders lezen alle post"
 
+#: src/components/ai-privacy-panel.tsx
+msgid "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
+msgstr "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
+
 #: src/routes/search.tsx
 msgid "Bekijk het archief"
 msgstr "Bekijk het archief"
@@ -1487,6 +1491,14 @@ msgstr "Bezwaar maken kan tot en met {until}. Dat is zes weken na de datum van d
 #: src/task-time.ts
 msgid "Bij {0}"
 msgstr "Bij {0}"
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Bij elke brief gaan de namen van al je labels mee, ook als ze niets met de brief te maken hebben. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken."
+msgstr "Bij elke brief gaan de namen van al je labels mee, ook als ze niets met de brief te maken hebben. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken."
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Bij elke keuze, ook bij Streng, leest de AI-dienst waar de brief over gaat. Gegevens over gezondheid, geld of schulden gaan dus gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI."
+msgstr "Bij elke keuze, ook bij Streng, leest de AI-dienst waar de brief over gaat. Gegevens over gezondheid, geld of schulden gaan dus gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI."
 
 #: src/components/rule-templates.tsx
 msgid "Bij nieuwe post en als je een brief bevestigt. Bestaande post alleen als je daarom vraagt."
@@ -2287,6 +2299,10 @@ msgstr "Deze brief houden"
 msgid "Deze brief houden: brief {position}"
 msgstr "Deze brief houden: brief {position}"
 
+#: src/components/never-to-ai.tsx
+msgid "Deze brief is al gelezen door een AI-dienst op internet ({readers}). Niet naar AI haalt die tekst daar niet weg."
+msgstr "Deze brief is al gelezen door een AI-dienst op internet ({readers}). Niet naar AI haalt die tekst daar niet weg."
+
 #: src/components/ai-outgoing.tsx
 msgid "Deze brief is nu niet privé. Een regel maakt hem waarschijnlijk privé, bijvoorbeeld omdat hij het label Zorg krijgt. Daarom stuurt Brievie hem niet naar een AI-dienst op internet. Er gaat niets weg."
 msgstr "Deze brief is nu niet privé. Een regel maakt hem waarschijnlijk privé, bijvoorbeeld omdat hij het label Zorg krijgt. Daarom stuurt Brievie hem niet naar een AI-dienst op internet. Er gaat niets weg."
@@ -2588,6 +2604,10 @@ msgstr "Een plek op afstand"
 msgid "Een regel zet labels of een naam op nieuwe post. De regels draaien van boven naar beneden."
 msgstr "Een regel zet labels of een naam op nieuwe post. De regels draaien van boven naar beneden."
 
+#: src/components/ai-privacy-panel.tsx
+msgid "Een soort gegevens staat uit, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, maakt Brievie van alle soorten een code."
+msgstr "Een soort gegevens staat uit, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, maakt Brievie van alle soorten een code."
+
 #: src/routes/rule-editor.tsx
 msgid "een van"
 msgstr "een van"
@@ -2659,6 +2679,10 @@ msgstr "Elke code werkt één keer."
 #: src/routes/archive.tsx
 msgid "Elke gecontroleerde brief en elk eigen document, om terug te vinden. Wat nog op jou wacht, staat in de Inbox."
 msgstr "Elke gecontroleerde brief en elk eigen document, om terug te vinden. Wat nog op jou wacht, staat in de Inbox."
+
+#: src/components/ai-send-log.tsx
+msgid "Elke keer dat Brievie een brief met AI las: wanneer, naar welke dienst, en of de tekst wegging. Vraagt Brievie het nog een keer, dan staat de brief er twee keer. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen."
+msgstr "Elke keer dat Brievie een brief met AI las: wanneer, naar welke dienst, en of de tekst wegging. Vraagt Brievie het nog een keer, dan staat de brief er twee keer. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen."
 
 #: src/components/rule-sentence.ts
 msgid "en"
@@ -2865,6 +2889,10 @@ msgstr "Gebruik dit voorbeeld: {title}"
 msgid "Gebruik het account van deze server."
 msgstr "Gebruik het account van deze server."
 
+#: src/routes/ai.tsx
+msgid "Gebruik je een gratis sleutel? Dan mag een dienst je tekst soms gebruiken om zijn AI te trainen. Kijk in je account bij de dienst of je dat kunt uitzetten."
+msgstr "Gebruik je een gratis sleutel? Dan mag een dienst je tekst soms gebruiken om zijn AI te trainen. Kijk in je account bij de dienst of je dat kunt uitzetten."
+
 #: src/routes/search.tsx
 msgid "Gebruik minder woorden."
 msgstr "Gebruik minder woorden."
@@ -2914,6 +2942,10 @@ msgstr "Geen AI"
 #: src/routes/rule-editor.tsx
 msgid "Geen brieven passen."
 msgstr "Geen brieven passen."
+
+#: src/components/ai-send-log.tsx
+msgid "Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn."
+msgstr "Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn."
 
 #: src/components/document-details-form.tsx
 msgid "Geen datum"
@@ -3436,6 +3468,7 @@ msgstr "Ik heb al een account"
 msgid "Ik heb dit gelezen en ga akkoord dat de hele tekst van elke brief naar de AI-dienst gaat, ook voor iedereen van wie post in deze werkruimte staat."
 msgstr "Ik heb dit gelezen en ga akkoord dat de hele tekst van elke brief naar de AI-dienst gaat, ook voor iedereen van wie post in deze werkruimte staat."
 
+#: src/components/ai-privacy-panel.tsx
 #: src/routes/ai.tsx
 msgid "Ik heb dit gelezen en ga akkoord, ook voor iedereen van wie post in deze werkruimte staat."
 msgstr "Ik heb dit gelezen en ga akkoord, ook voor iedereen van wie post in deze werkruimte staat."
@@ -3738,6 +3771,10 @@ msgid "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met e
 msgstr "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI."
 
 #: src/components/external-ai-notice.tsx
+msgid "Je gebruikt een AI-dienst op internet. De namen van labels gaan niet mee: een beheerder heeft dat uitgezet."
+msgstr "Je gebruikt een AI-dienst op internet. De namen van labels gaan niet mee: een beheerder heeft dat uitgezet."
+
+#: src/components/external-ai-notice.tsx
 msgid "Je gebruikt een AI-dienst op internet. Namen van personen gaan als code mee, zoals [PERSOON_1], als Brievie ze herkent."
 msgstr "Je gebruikt een AI-dienst op internet. Namen van personen gaan als code mee, zoals [PERSOON_1], als Brievie ze herkent."
 
@@ -3998,6 +4035,10 @@ msgstr "Kies een koppeling"
 #: src/routes/rule-editor.tsx
 msgid "Kies een label"
 msgstr "Kies een label"
+
+#: src/routes/ai.tsx
+msgid "Kies een model dat je zelf hebt gedownload. Een Ollama-model met cloud in de naam draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam."
+msgstr "Kies een model dat je zelf hebt gedownload. Een Ollama-model met cloud in de naam draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam."
 
 #: src/routes/rule-editor.tsx
 msgid "Kies een persoon"
@@ -4433,6 +4474,10 @@ msgstr "Meekijken"
 msgid "Meer laden"
 msgstr "Meer laden"
 
+#: src/components/ai-privacy-panel.tsx
+msgid "Meer laten meesturen?"
+msgstr "Meer laten meesturen?"
+
 #: src/components/invite-dialog.tsx
 msgid "Meer opties"
 msgstr "Meer opties"
@@ -4475,6 +4520,10 @@ msgstr "Menu"
 #: src/components/reset-link-dialog.tsx
 msgid "Met de link kiest {name} een nieuw wachtwoord. Daarna moet {name} opnieuw inloggen en de telefoon opnieuw koppelen. Een eerdere herstellink van {name} werkt daarna niet meer."
 msgstr "Met de link kiest {name} een nieuw wachtwoord. Daarna moet {name} opnieuw inloggen en de telefoon opnieuw koppelen. Een eerdere herstellink van {name} werkt daarna niet meer."
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Met deze keuze gaat er bij elke brief meer naar de AI-dienst. Dit gaat dan gewoon mee:"
+msgstr "Met deze keuze gaat er bij elke brief meer naar de AI-dienst. Dit gaat dan gewoon mee:"
 
 #: src/routes/server-external-access.tsx
 msgid "Met een VPN (Tailscale, WireGuard) is de verbinding versleuteld van je telefoon tot deze server. Niemand onderweg kan meelezen. Een VPN naar je router werkt zonder instelling hier; draait de VPN op deze server, zet dan BRIEVIE_VPN_HOSTNAME."
@@ -4525,10 +4574,6 @@ msgstr "Mijn taken, {mine} open, waarvan {late} te laat"
 #: src/routes/scan-folder.tsx
 msgid "Mislukt"
 msgstr "Mislukt"
-
-#: src/components/ai-send-log.tsx
-msgid "Mislukt. De tekst kan wel verstuurd zijn."
-msgstr "Mislukt. De tekst kan wel verstuurd zijn."
 
 #: src/components/ai-status-line.tsx
 msgid "Mistral in Frankrijk ({host})"
@@ -4656,6 +4701,15 @@ msgstr "namen"
 #: src/routes/labels.tsx
 msgid "Namen"
 msgstr "Namen"
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Namen van labels"
+msgstr "Namen van labels"
+
+#: src/components/ai-privacy-panel.tsx
+#: src/components/audit-codes.ts
+msgid "Namen van labels meesturen"
+msgstr "Namen van labels meesturen"
 
 #: src/routes/server-external-access.tsx
 msgid "Nee"
@@ -4861,6 +4915,7 @@ msgstr "Nieuwe uitleg bij Volledig"
 msgid "Nieuwe uitleg bij Volledig lezen"
 msgstr "Nieuwe uitleg bij Volledig lezen"
 
+#: src/components/ai-privacy-panel.tsx
 #: src/components/autopilot-panel.tsx
 msgid "Nieuwe uitleg lezen"
 msgstr "Nieuwe uitleg lezen"
@@ -4989,6 +5044,10 @@ msgstr "nummers"
 #: src/components/audit-codes.ts
 msgid "Nummers"
 msgstr "Nummers"
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Nummers, zoals een IBAN"
+msgstr "Nummers, zoals een IBAN"
 
 #: src/components/rule-sentence.ts
 msgid "of"
@@ -5210,6 +5269,10 @@ msgid "Opgeslagen"
 msgstr "Opgeslagen"
 
 #: src/components/ai-privacy-panel.tsx
+msgid "Opgeslagen, maar dit geldt pas na akkoord voor de AI-dienst. Tot dan maakt Brievie van alle soorten gegevens een code."
+msgstr "Opgeslagen, maar dit geldt pas na akkoord voor de AI-dienst. Tot dan maakt Brievie van alle soorten gegevens een code."
+
+#: src/components/ai-privacy-panel.tsx
 msgid "Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst."
 msgstr "Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst."
 
@@ -5361,10 +5424,6 @@ msgstr "Paperless-ngx bewaart je brieven als archief. Een lid stuurt een brief m
 #: src/components/audit-table.tsx
 msgid "Pas de filters aan om andere gebeurtenissen te zien."
 msgstr "Pas de filters aan om andere gebeurtenissen te zien."
-
-#: src/components/ai-send-log.tsx
-msgid "Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen."
-msgstr "Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen."
 
 #: src/routes/search.tsx
 msgid "Periode"

@@ -21,7 +21,7 @@ export function outcomeLabel(outcome: string): string {
     case "sent":
       return t`Verstuurd`;
     case "failed":
-      return t`Mislukt. De tekst kan wel verstuurd zijn.`;
+      return t`Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.`;
     case "excluded_private":
       return t`Niet verstuurd: privébrief`;
     case "excluded_flag":
@@ -118,7 +118,7 @@ function Row({ workspaceId, entry }: { workspaceId: string; entry: Entry }) {
 }
 
 /**
- * "Verzendlogboek AI" (admins): per letter read with AI on, when, which service and model,
+ * "Verzendlogboek AI" (admins): per request to the AI, or letter kept from it, when, which service and model,
  * what was sent or why not, and how many values were masked. Never text, names or a key:
  * the server keeps none of that. Newest first, "Meer laden" for the next page (keyset: the
  * last row's time and id).
@@ -148,7 +148,7 @@ export function AiSendLog({ workspaceId }: { workspaceId: string }) {
   return (
     <section className="panel panel-pad">
       <h2>{t`Verzendlogboek AI`}</h2>
-      <p className="muted">{t`Per brief die Brievie met AI las: wanneer, naar welke dienst, en of de tekst wegging. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen.`}</p>
+      <p className="muted">{t`Elke keer dat Brievie een brief met AI las: wanneer, naar welke dienst, en of de tekst wegging. Vraagt Brievie het nog een keer, dan staat de brief er twee keer. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen.`}</p>
       {log.isPending ? <Loading /> : null}
       <ErrorAlert error={log.error} />
       {log.data && entries.length === 0 ? (

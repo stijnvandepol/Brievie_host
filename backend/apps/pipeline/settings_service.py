@@ -4,7 +4,7 @@ import ipaddress
 import re
 import socket
 from collections.abc import Iterable
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from datetime import date, datetime
 from urllib.parse import urlsplit
 from uuid import UUID
@@ -94,8 +94,8 @@ class ConsentRequiredError(ValueError):
 class PrivacyError(ValueError):
     """The privacy preset cannot be saved; `reason` says why in a word.
 
-    `unknown_preset`, `unknown_category`: not one of ours. `ack_required`: `full` without
-    the administrator agreeing to the notice that says what it sends. `names_required`:
+    `unknown_preset`, `unknown_category`: not one of ours. `ack_required`: a choice that
+    sends more than now without the administrator agreeing to the notice. `names_required`:
     `masked` or `strict` without the category `names` (that is what `full` sends; choose
     `full`, which asks for the notice).
     """
@@ -108,7 +108,7 @@ class PrivacyError(ValueError):
 def privacy_error_message(reason: str) -> str:
     """The Dutch sentence for a `PrivacyError` reason: the API's answer and the command's."""
     if reason == "ack_required":
-        return gettext("Lees eerst wat er bij Volledig naar de AI-dienst gaat en geef akkoord.")
+        return gettext("Lees eerst wat er dan naar de AI-dienst gaat en geef akkoord.")
     if reason == "names_required":
         return gettext(
             "Bij Gemaskeerd en Streng kun je namen niet uitzetten: namen die Brievie herkent, "
@@ -263,6 +263,8 @@ def resolve(*, mode: str, base_url: str, model: str, supplier: str = DEFAULT_SUP
         raise AiSettingsError("not_local", "A local AI service must be on the own network.")
     if not model:
         raise AiSettingsError("model_required", "A local AI service needs a model name.")
+    if is_cloud_model(model):
+        raise AiSettingsError("cloud_model", "This model runs at Ollama, not on the own network.")
     return Target(mode, api, "", base_url, model, host)
 
 
@@ -366,6 +368,11 @@ def configure(
                 ),
                 preset=(
                     _privacy_of(settings).preset if event == AIConsentEvent.Event.GRANTED else ""
+                ),
+                shared=(
+                    sorted(_privacy_of(settings).shared())
+                    if event == AIConsentEvent.Event.GRANTED
+                    else []
                 ),
                 actor_id=actor.user_id,
                 actor_label=actor.label,
@@ -538,9 +545,11 @@ class Privacy:
     """The privacy preset as stored, and what the pipeline applies to an external service.
 
     `in_force` is the stored preset, except `full` agreed to under a notice older than
-    `FULL_FROM_NOTICE` (`notice_outdated`): that runs as `masked` until an administrator
-    agrees again. `applies`: the workspace sends to an external service now; a service on
-    the own network reads the whole BSN-masked text whatever is stored.
+    `FULL_FROM_NOTICE`: that runs as `masked`. A category switched off under a notice older
+    than `LESS_MASKED_FROM_NOTICE` is masked all the same (`categories_in_force`). Both
+    until an administrator agrees again (`notice_outdated`). `applies`: the workspace
+    sends to an external service now; a service on the own network reads the whole BSN-masked
+    text whatever is stored.
     """
 
     preset: str
@@ -548,29 +557,66 @@ class Privacy:
     in_force: str
     applies: bool
     notice_outdated: bool = False
+    label_names: bool = True
+
+    @property
+    def categories_in_force(self) -> tuple[str, ...]:
+        return PRIVACY_CATEGORIES if self.notice_outdated else self.categories
 
     def policy(self) -> MaskPolicy:
         """What the masker masks for an external service under this privacy."""
-        return mask_policy(self.in_force, self.categories)
+        return mask_policy(self.in_force, self.categories_in_force, label_names=self.label_names)
+
+    def shared(self) -> frozenset[str]:
+        """What goes along now that the narrowest choice holds back (`shared_items`)."""
+        return shared_items(self.in_force, self.categories_in_force, self.label_names)
 
 
 # From this external notice version on, `full` may be chosen: version 2 says what each preset
 # sends. A consent under version 1 stays valid for `masked` and `strict`, which send less.
 FULL_FROM_NOTICE = 2
+# From this external notice version on, a category may be left unmasked under `masked` and
+# `strict`: the notices before it said that addresses, contact details and numbers become codes.
+LESS_MASKED_FROM_NOTICE = 3
 
 
-def mask_policy(preset: str, categories: Iterable[str]) -> MaskPolicy:
+def shared_items(preset: str, categories: Iterable[str], label_names: bool) -> frozenset[str]:
+    """What a choice lets go to an external service that `strict` with everything masked
+    holds back, as codes: a category that is not masked, `sender` (a known sender and the
+    names after a title) and `label_names`. A choice that adds a code sends more."""
+    if preset == AISettings.Privacy.FULL:
+        items = {*PRIVACY_CATEGORIES, "sender"}
+    else:
+        items = set(PRIVACY_CATEGORIES) - {*categories, "names"}
+        if preset != AISettings.Privacy.STRICT:
+            items.add("sender")
+    if label_names and preset != AISettings.Privacy.STRICT:
+        items.add("label_names")
+    return frozenset(items)
+
+
+def _outdated(preset: str, categories: Iterable[str], version: int) -> bool:
+    """Whether the notice of `version` did not say yet what this choice sends."""
+    if preset == AISettings.Privacy.FULL:
+        return version < FULL_FROM_NOTICE
+    return version < LESS_MASKED_FROM_NOTICE and not set(PRIVACY_CATEGORIES) <= {
+        *categories,
+        "names",
+    }
+
+
+def mask_policy(preset: str, categories: Iterable[str], *, label_names: bool = True) -> MaskPolicy:
     """The masker's policy for a stored preset; `full` masks the BSN only. An unknown
     preset counts as `masked` (fail closed)."""
     if preset == AISettings.Privacy.FULL:
-        return MaskPolicy.bsn_only()
+        return replace(MaskPolicy.bsn_only(), label_names=label_names)
     # Names are always masked under `masked` and `strict`: without them the letter goes as
     # `full` would send it, which needs its own agreement (`configure_privacy` refuses it).
     chosen = frozenset(
         Category(name) for name in (*categories, "names") if name in PRIVACY_CATEGORIES
     )
     kind = MaskPreset.STRICT if preset == AISettings.Privacy.STRICT else MaskPreset.MASKED
-    return MaskPolicy(kind, chosen)
+    return MaskPolicy(kind, chosen, label_names)
 
 
 def _privacy_of(row: AISettings | None) -> Privacy:
@@ -591,17 +637,15 @@ def _privacy_of(row: AISettings | None) -> Privacy:
         stored_categories.add("names")
     categories = tuple(name for name in PRIVACY_CATEGORIES if name in stored_categories)
     external = row.mode == AISettings.Mode.EXTERNAL
-    outdated = (
-        stored == AISettings.Privacy.FULL
-        and external
-        and row.external_notice_version < FULL_FROM_NOTICE
-    )
+    outdated = external and _outdated(stored, categories, row.external_notice_version)
+    full = stored == AISettings.Privacy.FULL
     return Privacy(
         preset=stored,
         categories=categories,
-        in_force=AISettings.Privacy.MASKED if outdated else stored,
+        in_force=AISettings.Privacy.MASKED if outdated and full else stored,
         applies=external,
         notice_outdated=outdated,
+        label_names=row.privacy_label_names,
     )
 
 
@@ -619,6 +663,16 @@ def privacy(workspace_id: UUID) -> Privacy:
     return _privacy_of(AISettings.objects.filter(workspace_id=workspace_id).first())
 
 
+def sends_more(
+    before: Privacy, preset: str, categories: Iterable[str], label_names: bool | None = None
+) -> bool:
+    """Whether choosing this needs somebody's agreement: it lets more go to the service than
+    what is in force (`before`), or keeps what an older notice did not say."""
+    chosen = tuple(categories)
+    names = before.label_names if label_names is None else label_names
+    return not shared_items(preset, chosen, names) <= before.shared()
+
+
 def configure_privacy(
     *,
     workspace_id: UUID,
@@ -626,15 +680,17 @@ def configure_privacy(
     categories: Iterable[str],
     acknowledged: bool,
     actor: Actor,
+    label_names: bool | None = None,
 ) -> Privacy:
-    """Set the privacy preset and its categories, one audit row per change.
+    """Set the privacy preset, its categories and whether label names go along (None: as
+    stored), one audit row per change.
 
-    Raises `PrivacyError`: `unknown_preset`, `unknown_category`, or `ack_required` when
-    `full` is chosen (or kept while agreed to under an older notice) without `acknowledged`.
-    Agreeing with an external service whose consent is in force stores the current notice
-    version with that consent (`external_notice_version`): the notice that says what `full`
-    sends is then agreed to. With AI off or local the choice is stored for later; it applies
-    only to an external service, whose consent (`configure`) shows the current notice.
+    Raises `PrivacyError`: `unknown_preset`, `unknown_category`, or `ack_required` when the
+    choice sends more than what is in force (`sends_more`) without `acknowledged`; sending
+    less never asks. Agreeing with an external service whose consent is in force is a row of
+    the consent history and stores the current notice version with that consent
+    (`external_notice_version`). With AI off or local the choice is stored for later; it
+    applies only to an external service, whose consent (`configure`) shows the current notice.
     Needs the workspace's RLS context.
     """
     if preset not in AISettings.Privacy.values:
@@ -648,20 +704,24 @@ def configure_privacy(
     with transaction.atomic():
         row = AISettings.objects.select_for_update().filter(workspace_id=workspace_id).first()
         before = _privacy_of(row)
-        full = preset == AISettings.Privacy.FULL
-        if full and not acknowledged and (before.preset != preset or before.notice_outdated):
+        names = before.label_names if label_names is None else label_names
+        external = row is not None and row.mode == AISettings.Mode.EXTERNAL
+        # Less than before, but an older notice did not say it (`full` to `masked` without
+        # numbers under notice 2): it would not come into force, so it asks too.
+        unsaid = row is not None and _outdated(preset, new_categories, row.external_notice_version)
+        needs_yes = sends_more(before, preset, new_categories, names) or (external and unsaid)
+        if needs_yes and not acknowledged:
             raise PrivacyError("ack_required")
         if row is None:
             row = AISettings.objects.create(workspace_id=workspace_id)
-        fields = ["privacy_preset", "privacy_categories", "updated_at"]
+        fields = ["privacy_preset", "privacy_categories", "privacy_label_names", "updated_at"]
         row.privacy_preset = preset
         row.privacy_categories = new_categories
+        row.privacy_label_names = names
         agreed = (
-            full
-            and acknowledged
+            needs_yes
             and row.mode == AISettings.Mode.EXTERNAL
             and row.consented_base_url == row.base_url
-            and row.external_notice_version < EXTERNAL_NOTICE_VERSION
         )
         if agreed:
             row.external_notice_version = EXTERNAL_NOTICE_VERSION
@@ -679,6 +739,7 @@ def configure_privacy(
                 model=row.model,
                 notice_version=EXTERNAL_NOTICE_VERSION,
                 preset=preset,
+                shared=sorted(shared_items(preset, new_categories, names)),
                 actor_id=actor.user_id,
                 actor_label=actor.label,
             )
@@ -704,6 +765,14 @@ def configure_privacy(
                     workspace_id=workspace_id,
                     values={"category": name, "on": on},
                 )
+        if names != before.label_names:
+            record(
+                AuditCode.AI_PRIVACY_CHANGED,
+                actor=_audit_actor(actor),
+                target=target,
+                workspace_id=workspace_id,
+                values={"category": "label_names", "on": names},
+            )
     return privacy(workspace_id)
 
 
@@ -785,7 +854,7 @@ def preview(
         return Preview(needs_consent=False, notice="", address=target.base_url)
     return Preview(
         needs_consent=True,
-        notice=external_notice(workspace_name, target, privacy(workspace_id).preset),
+        notice=external_notice(workspace_name, target, chosen=_stored_choice(workspace_id)),
         address=target.base_url,
     )
 
@@ -795,8 +864,10 @@ def preview(
 # and the send log records that stored one. Version 2 (AI privacy, PR B2) names the
 # privacy presets and what each one sends, the processor role under a known service's terms,
 # where the text is processed, how long the service keeps it, and that whether it trains on
-# the text is in its own terms. Clearer wording that sends nothing more keeps the version.
-EXTERNAL_NOTICE_VERSION = 2
+# the text is in its own terms. Version 3 (0.10.1) says that a kind of data can be left
+# unmasked, that label names can be kept back, and that under every preset the service reads
+# what the letter is about, health too. Clearer wording that sends nothing more keeps the version.
+EXTERNAL_NOTICE_VERSION = 3
 # When Brievie last read the known services' terms (retention, processor): told in the notice.
 TERMS_CHECKED_ON = date(2026, 12, 21)
 
@@ -810,6 +881,44 @@ def preset_name(preset: str) -> str:
     return gettext("Gemaskeerd")
 
 
+@dataclass(frozen=True)
+class Choice:
+    """A privacy choice as the notice names it."""
+
+    preset: str = AISettings.Privacy.MASKED
+    categories: tuple[str, ...] = PRIVACY_CATEGORIES
+    label_names: bool = True
+
+    def sentence(self) -> str:
+        """The choice in words, with every kind of data that stays readable."""
+        text = gettext("Nu gekozen: %(preset)s.") % {"preset": preset_name(self.preset)}
+        if self.preset != AISettings.Privacy.FULL:
+            kinds = {
+                "addresses": gettext("adressen en postcodes"),
+                "contact": gettext("telefoonnummers en e-mailadressen"),
+                "numbers": gettext("nummers, zoals een IBAN"),
+            }
+            stay = [text for name, text in kinds.items() if name not in self.categories]
+            if stay:
+                text += " " + gettext("Dit wordt geen code en gaat gewoon mee: %(kinds)s.") % {
+                    "kinds": "; ".join(stay)
+                }
+        if not self.label_names and self.preset != AISettings.Privacy.STRICT:
+            text += " " + gettext("De namen van labels gaan niet mee.")
+        return text
+
+
+def _stored_choice(workspace_id: UUID) -> Choice:
+    stored = privacy(workspace_id)
+    return Choice(stored.preset, stored.categories, stored.label_names)
+
+
+def more_notice(workspace_id: UUID, workspace_name: str) -> str:
+    """What an administrator agrees to for any other choice that sends more than now
+    (`sends_more`): as `privacy_notice`, without naming one preset."""
+    return _notice_for_change(workspace_id, workspace_name, full=False)
+
+
 def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
     """What an administrator agrees to when choosing `full` (`configure_privacy` with
     `acknowledged`). With an external service whose consent is in force: the whole external
@@ -817,6 +926,10 @@ def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
     agreeing stores that version with the consent. Otherwise what each preset sends: the
     external notice itself is shown when consent is asked. Needs the workspace's RLS
     context."""
+    return _notice_for_change(workspace_id, workspace_name, full=True)
+
+
+def _notice_for_change(workspace_id: UUID, workspace_name: str, *, full: bool) -> str:
     row = AISettings.objects.filter(workspace_id=workspace_id).first()
     if (
         row is None
@@ -824,9 +937,10 @@ def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
         or row.consented_base_url != row.base_url
     ):
         return presets_notice()
-    return external_notice(
-        workspace_name, _stored_target(row), AISettings.Privacy.FULL, choosing_full=True
-    )
+    if full:
+        chosen = Choice(AISettings.Privacy.FULL, label_names=row.privacy_label_names)
+        return external_notice(workspace_name, _stored_target(row), chosen=chosen, change="full")
+    return external_notice(workspace_name, _stored_target(row), change="more")
 
 
 def _stored_target(row: AISettings) -> Target:
@@ -855,15 +969,18 @@ def presets_notice() -> str:
         "klantnummer) die Brievie herkent, zijn vervangen door een code, zoals [PERSOON_1] "
         "of [IBAN_1]. Andere namen blijven staan. De afzender, bedragen en de meeste datums "
         "blijven staan. De namen van de labels gaan mee, behalve van labels die op "
-        '"Nooit naar AI" staan.\n'
+        '"Nooit naar AI" staan. Een beheerder kan adressen, telefoonnummers en '
+        "e-mailadressen, of nummers ook laten staan. Die gaan dan gewoon mee.\n"
         "- Streng: zoals Gemaskeerd. Ook een naam na meneer, mevrouw of Geachte wordt een "
         "code, en een afzender die Brievie al kent: [AFZENDER]. Wie de brief krijgt, heet "
         "[ONTVANGER]. De namen van de labels gaan niet mee: de AI stelt dan geen labels "
         "voor.\n"
         "- Volledig: de hele tekst van de brief. Alleen een BSN dat Brievie herkent, is "
         "vervangen door [BSN]. Ook de namen van de labels en van de personen in deze "
-        "werkruimte gaan mee. Daarin staan ook gegevens over geld, gezondheid en andere "
-        "mensen.\n"
+        "werkruimte gaan mee.\n"
+        "Een beheerder kan ook kiezen dat de namen van labels nooit meegaan.\n"
+        "Bij elke instelling, ook bij Streng, leest de AI-dienst waar de brief over gaat. "
+        "Gegevens over gezondheid, geld, schulden of een rechtszaak gaan dus gewoon mee.\n"
         "Een BSN dat Brievie herkent, gaat nooit mee. Gemaskeerd is niet anoniem: Brievie "
         "herkent niet alles. "
         "Een naam die Brievie niet kent, kan blijven staan. En uit de rest van de brief kan "
@@ -874,14 +991,15 @@ def presets_notice() -> str:
 def external_notice(
     workspace_name: str,
     target: Target,
-    preset: str = AISettings.Privacy.MASKED,
     *,
-    choosing_full: bool = False,
+    chosen: Choice | None = None,
+    change: str = "",
 ) -> str:
     """What whoever decides must know before letters go to an external AI service
-    (version `EXTERNAL_NOTICE_VERSION`). `preset`: the privacy preset that will apply.
-    `choosing_full`: AI is on already and only `full` is agreed to, so the first sentence
-    names that act instead of switching AI on.
+    (version `EXTERNAL_NOTICE_VERSION`). `chosen`: the privacy choice that will apply (by
+    default `masked` with everything on). `change`: AI is on already and only another
+    privacy choice is agreed to, so the first sentence names that act instead of switching
+    AI on: `full`, or `more` for any other choice that sends more (the screen names it).
 
     The command and the web interface show this same text.
     """
@@ -918,23 +1036,34 @@ def external_notice(
             "sporen. Korter of helemaal niet kan alleen met een aparte afspraak met de dienst "
             "(zero data retention). Brievie kan dat niet regelen of controleren.\n"
             "- Of de dienst de tekst gebruikt om zijn AI te trainen, staat in de voorwaarden "
-            "van de dienst. Kijk het daar na.\n"
+            "van de dienst. Kijk het daar na. Let extra op bij een gratis sleutel: dan mag een "
+            "dienst je tekst soms wel gebruiken om te trainen.\n"
             "- Brievie las de voorwaarden van de dienst op %(checked)s. Ze kunnen veranderen; "
             "Brievie heeft daar geen invloed op.\n"
         ) % {"checked": formats.date_format(TERMS_CHECKED_ON, "j F Y")}
-    opening = (
-        gettext("Je kiest Volledig voor werkruimte %(workspace)s. Lees dit eerst.")
-        if choosing_full
-        else gettext("Je zet AI aan voor werkruimte %(workspace)s. Lees dit eerst.")
-    ) % {"workspace": workspace_name}
+    if change == "full":
+        opening = gettext("Je kiest Volledig voor werkruimte %(workspace)s. Lees dit eerst.")
+    elif change:
+        opening = gettext(
+            "Je laat meer meesturen naar de AI-dienst voor werkruimte %(workspace)s. "
+            "Lees dit eerst."
+        )
+    else:
+        opening = gettext("Je zet AI aan voor werkruimte %(workspace)s. Lees dit eerst.")
+    opening %= {"workspace": workspace_name}
+    choice = (
+        gettext("Wat je nu kiest, geldt zodra je akkoord geeft.")
+        if change == "more"
+        else (chosen or Choice()).sentence()
+    )
     return gettext(
         "%(opening)s\n"
         "\n"
         "Een AI-dienst leest je brieven voor Brievie. %(role)s\n"
         "\n"
         "%(presets)s"
-        "Nu gekozen: %(preset)s. Een beheerder kan dit later veranderen. Wie later "
-        "Volledig kiest, geeft daar eerst apart akkoord voor.\n"
+        "%(choice)s Een beheerder kan dit later veranderen. Wie later meer laat meesturen "
+        "dan nu, geeft daar eerst apart akkoord voor.\n"
         "\n"
         "Dit gaat er nooit naartoe:\n"
         "- De foto's of scans van de pagina's.\n"
@@ -962,7 +1091,7 @@ def external_notice(
         "opening": opening,
         "role": role,
         "presets": presets_notice(),
-        "preset": preset_name(preset),
+        "choice": choice,
         "service": service,
         "model": target.model,
         "country": country,
@@ -1047,6 +1176,9 @@ def provider_for(workspace_id: UUID) -> LLMProvider | None:
     if settings.mode == AISettings.Mode.LOCAL and not is_on_own_network(settings.base_url):
         # Checked again here: a row changed behind our back must not send text outside.
         raise PermanentError("ai_not_configured")
+    if settings.mode == AISettings.Mode.LOCAL and is_cloud_model(settings.model):
+        # Also a workspace that chose such a model before 0.10.1.
+        raise PermanentError("ai_not_configured")
     if settings.mode == AISettings.Mode.EXTERNAL and (
         settings.consented_base_url != settings.base_url
     ):
@@ -1124,6 +1256,15 @@ def _is_ip_literal(host: str) -> bool:
     except ValueError:
         return False
     return True
+
+
+def is_cloud_model(model: str) -> bool:
+    """Whether `model` is an Ollama model that runs on Ollama's own servers: its tag is
+    `cloud` or ends in `-cloud` (`glm-4.6:cloud`, `gpt-oss:120b-cloud`). An Ollama on the own
+    network passes the text of such a model on to the internet, so it is no local AI. A name
+    is all Brievie sees here: a copy of such a model under another name is not recognised."""
+    _name, colon, tag = model.strip().lower().rpartition(":")
+    return bool(colon) and (tag == "cloud" or tag.endswith("-cloud"))
 
 
 def is_on_own_network(url: str) -> bool:

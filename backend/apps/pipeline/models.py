@@ -69,6 +69,9 @@ class AISettings(WorkspaceModel):
         max_length=10, choices=Privacy.choices, default=Privacy.MASKED
     )
     privacy_categories = models.JSONField(default=all_privacy_categories)
+    # Whether the names of the workspace's labels go along under `masked` and `full` (never
+    # under `strict`, always to a service on the own network). Written with the preset.
+    privacy_label_names = models.BooleanField(default=True)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -95,8 +98,8 @@ class AIConsentEvent(WorkspaceModel):
         # or a service on the own network.
         CHANGED = "changed"
         SWITCHED_OFF = "switched_off"
-        # The administrator agreed to a newer external notice for the service in force,
-        # choosing the privacy preset `full` (AI privacy, PR B2).
+        # The administrator read the external notice again and agreed that more goes to the
+        # service in force: a wider privacy preset, a category no longer masked, label names.
         NOTICE_AGREED = "notice_agreed"
 
     event = models.CharField(max_length=20, choices=Event.choices)
@@ -111,6 +114,9 @@ class AIConsentEvent(WorkspaceModel):
     # "" otherwise, and for every row from before presets existed.
     notice_version = models.PositiveSmallIntegerField(default=0)
     preset = models.CharField(max_length=10, blank=True, default="")
+    # What the choice agreed to lets through that a narrower one holds back: codes of
+    # `settings_service.shared_items`. Empty otherwise, and for rows from before 0.10.1.
+    shared = models.JSONField(default=list, blank=True)
     # Null for the command line.
     actor = models.ForeignKey(
         settings.AUTH_USER_MODEL, null=True, blank=True, on_delete=models.SET_NULL, related_name="+"
@@ -127,7 +133,8 @@ class AIConsentEvent(WorkspaceModel):
 
 
 class AIRequestLog(WorkspaceModel):
-    """One letter's reading with AI on: sent to the AI service, or kept from it and why.
+    """One request to the AI service for a letter, or a letter kept from it and why. A letter
+    asked about twice has two rows.
 
     The send log an administrator reads (`listAiRequestLog`). Counts and codes only: never
     the letter's text, the prompt, the key, a name or the full address. Append-only for
