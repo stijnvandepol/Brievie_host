@@ -48,22 +48,39 @@ def test_gitleaks_binary_is_pinned_by_checksum_and_the_job_stays_read_only() -> 
 
 # --- the published port ---
 
-UP = (ROOT / ".github" / "scripts" / "compose-up.sh").read_text()
+LOOPBACK = ".github/scripts/publish-on-loopback.sh"
+# A start that publishes ports: the jobs' own command lines ($COMPOSE, $OLD, $NEW), the shell
+# function old_up and the 0.6.0 command `./brievie start`.
+START = re.compile(r"\bup -d\b|\bold_up\b|\./brievie start\b")
 
 
-def test_one_stack_and_one_scan_start_through_the_retrying_wrapper() -> None:
-    for name in ("one-stack", "one-scan"):
+def test_every_job_that_starts_a_stack_publishes_on_loopback_first() -> None:
+    """GitHub's egress proxy holds 127.0.0.2:443 on part of the runners (DECISIONS 2026-12-23)."""
+    names = re.findall(r"^  ([\w-]+):$", CI.split("\njobs:\n", 1)[1], re.M)
+    starting = [name for name in names if START.search(code(job(CI, name)))]
+    assert {"one-stack", "one-adopt", "one-switch", "one-restore", "dast"} <= set(starting)
+    for name in starting:
         body = code(job(CI, name))
-        assert ".github/scripts/compose-up.sh" in body, name
-        assert "$COMPOSE up -d" not in body, name
+        assert f"run: {LOOPBACK}\n" in body, name
+        first = START.search(body)
+        assert first is not None
+        assert body.index(LOOPBACK) < first.start(), name
 
 
-def test_the_wrapper_retries_only_a_port_in_use_and_only_a_bounded_number_of_times() -> None:
-    assert "attempts=6" in UP
-    assert "address already in use" in UP
-    assert "$COMPOSE up -d" in UP
-    assert "exit 1" in UP  # any other failure, and the last attempt, fails the step
-    assert (ROOT / ".github" / "scripts" / "compose-up.sh").stat().st_mode & 0o111
+def test_a_start_that_failed_on_a_port_is_not_retried() -> None:
+    """Docker starts the container without any published port on the second try."""
+    assert not (ROOT / ".github" / "scripts" / "compose-up.sh").exists()
+    assert "compose-up.sh" not in CI
+
+
+def test_the_loopback_script_leaves_the_proxy_alone_and_checks_the_daemon() -> None:
+    path = ROOT / LOOPBACK
+    text = code(path.read_text())
+    assert path.stat().st_mode & 0o111
+    assert 'test "${RUNNER_ENVIRONMENT:-}" = github-hosted' in text
+    assert "host_binding_ipv4" in text
+    assert 'test "$address" = 127.0.0.1' in text
+    assert not re.search(r"\b(kill|pkill|systemctl (stop|disable|mask))\b", text)
 
 
 def test_ci_still_publishes_443_next_to_the_files_own_8443() -> None:
