@@ -201,8 +201,8 @@ uses a model on your own network (for example Ollama), and `--mode off` switches
 `--privacy masked|strict|full` sets how much of a letter an external service gets: `masked`
 (the default) replaces the names of your persons, addresses, contact details and numbers
 that Brievie recognizes with codes, `strict` also a name after a title, a known sender and
-the label names, and `full` sends the whole text with only a recognized BSN masked; `full`
-asks for its own agreement. Every change of decision is recorded.
+the label names, and `full` sends the whole text with only a recognized BSN masked; sending
+more than now asks for agreement first. Every change of decision is recorded.
 
 ## Back-up and restore
 

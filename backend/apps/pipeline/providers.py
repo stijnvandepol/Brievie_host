@@ -146,6 +146,7 @@ class OpenAICompatibleProvider:
         self._transport = transport
         self.name = urlsplit(base_url).hostname or "unknown"
         self.model = model
+        self.base_url = base_url
 
     def extract(self, request: ExtractionRequest) -> str:
         body = {
@@ -224,6 +225,7 @@ class AnthropicProvider:
         )
         self.name = urlsplit(base_url).hostname or "unknown"
         self.model = model
+        self.base_url = base_url
 
     def extract(self, request: ExtractionRequest) -> str:
         # The error is built inside the handler but raised outside it, `from None`: the

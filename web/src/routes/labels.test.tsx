@@ -291,14 +291,39 @@ describe("labels", () => {
           categories: ["names", "addresses", "contact", "numbers"],
           in_force: preset,
           applies: true,
+          label_names: true,
           notice: "",
           notice_outdated: false,
-          notice_version: 2,
+          notice_version: 3,
         }),
       ),
     );
     renderApp(path);
     expect(await screen.findByText(text)).toBeInTheDocument();
+  });
+
+  it("says that no label names go along when the admin switched them off", async () => {
+    server.use(
+      ...aiHandlers("external"),
+      ...loggedInHandlers(),
+      ...labelHandlers(),
+      http.get(`*${API}/workspaces/${workspace.id}/ai/privacy`, () =>
+        HttpResponse.json({
+          preset: "masked",
+          categories: ["names", "addresses", "contact", "numbers"],
+          in_force: "masked",
+          applies: true,
+          label_names: false,
+          notice: "",
+          notice_outdated: false,
+          notice_version: 3,
+        }),
+      ),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(/De namen van labels gaan niet mee: een beheerder/),
+    ).toBeInTheDocument();
   });
 
   it("says what Volledig sends when the privacy setting cannot be read", async () => {

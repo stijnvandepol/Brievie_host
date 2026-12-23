@@ -4,7 +4,10 @@ import { aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import { MessageBar } from "./ui";
 
 /** What goes along of the names on Personen or Labels, under the privacy setting in force. */
-function noticeText(page: "persons" | "labels", preset: string): string {
+function noticeText(page: "persons" | "labels", preset: string, labelNames = true): string {
+  if (page === "labels" && preset !== "strict" && !labelNames) {
+    return t`Je gebruikt een AI-dienst op internet. De namen van labels gaan niet mee: een beheerder heeft dat uitgezet.`;
+  }
   if (preset === "full") {
     return page === "labels"
       ? t`Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.`
@@ -39,5 +42,9 @@ export function ExternalAiNotice({
   // loads, nothing.
   if (privacy.isError) return <MessageBar intent="info">{noticeText(page, "full")}</MessageBar>;
   if (!privacy.data) return null;
-  return <MessageBar intent="info">{noticeText(page, privacy.data.in_force)}</MessageBar>;
+  return (
+    <MessageBar intent="info">
+      {noticeText(page, privacy.data.in_force, privacy.data.label_names)}
+    </MessageBar>
+  );
 }

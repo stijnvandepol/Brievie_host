@@ -21,7 +21,7 @@ from apps.people.models import Person
 from apps.pipeline import outgoing, persons, settings_service, steps
 from apps.pipeline.choices import ExtractionRequest
 from apps.pipeline.masking import Category, MaskPolicy, mask_text
-from apps.pipeline.models import AIRequestLog, AISettings
+from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
 from apps.pipeline.providers import user_message
 from apps.rules import presets as rule_presets
 from apps.rules.engine import Condition
@@ -170,6 +170,41 @@ def test_a_category_switched_off_goes_along(ws_a: Workspace) -> None:
     assert BSN not in sent
     [row] = _log(ws_a)
     assert "addresses" not in row.masked_counts
+
+
+def test_a_category_switched_off_under_notice_2_is_masked_all_the_same(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "masked", ["names"])
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(external_notice_version=2)
+    _sanne(ws_a)
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    assert [value for value in NEVER_UNDER_MASKED if value in _sent(provider)] == []
+
+
+@pytest.mark.parametrize("preset", ["masked", "full"])
+def test_label_names_switched_off_do_not_go_along(ws_a: Workspace, preset: str) -> None:
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Label.objects.create(workspace=ws_a, name="Scheiding")
+        settings_service.configure_privacy(
+            workspace_id=ws_a.id,
+            preset=preset,
+            categories=PRIVACY_CATEGORIES,
+            acknowledged=True,
+            actor=settings_service.Actor(),
+            label_names=False,
+        )
+    provider = FakeProvider(_quiet)
+
+    run(ws_a, _letter(ws_a), provider)
+
+    [request] = provider.requests
+    assert request.labels == ()
+    assert "Scheiding" not in _sent(provider)
 
 
 def test_strict_sends_roles_no_sender_and_no_label_names(ws_a: Workspace) -> None:
@@ -532,7 +567,8 @@ def test_the_second_attempt_is_masked_too(ws_a: Workspace) -> None:
     assert len(provider.requests) == 2
     for request in provider.requests:
         assert "Verbeek" not in user_message(request)
-    assert [row.outcome for row in _log(ws_a)] == ["sent"]
+    # Two requests left, so two rows.
+    assert [row.outcome for row in _log(ws_a)] == ["failed", "sent"]
 
 
 def test_a_preset_changed_between_attempts_masks_again(ws_a: Workspace) -> None:

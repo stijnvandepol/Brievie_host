@@ -21,6 +21,7 @@ def test_ai_status_is_off_without_settings(client: Client, ws_a: Workspace) -> N
     assert r.json() == {
         "mode": "off", "supplier": None, "host": None, "since": None, "has_api_key": False,
         "model": None, "auto_organise": False, "auto_confirm": False, "autopilot_allowed": True,
+        "cloud_model": False,
     }  # fmt: skip
 
 
@@ -46,7 +47,7 @@ def test_ai_status_has_no_address_model_or_key(client: Client, ws_a: Workspace, 
     assert r.status_code == 200
     assert set(r.json()) == {
         "mode", "supplier", "host", "since", "has_api_key", "model",
-        "auto_organise", "auto_confirm", "autopilot_allowed",
+        "auto_organise", "auto_confirm", "autopilot_allowed", "cloud_model",
     }  # fmt: skip
     assert (r.json()["mode"], r.json()["host"]) == ("external", "api.mistral.ai")
     for hidden in ("/v1", "sk-geheim"):

@@ -30,6 +30,9 @@ class AiStatusOut(Schema):
     auto_organise: bool = False
     auto_confirm: bool = False
     autopilot_allowed: bool = True
+    # `local`, but with a model that runs on the internet (stored before Brievie refused
+    # those): nothing is sent and no letter is read until an administrator picks another.
+    cloud_model: bool = False
 
     @classmethod
     def from_status(
@@ -59,6 +62,7 @@ class AiStatusOut(Schema):
             since=status.since,
             has_api_key=status.has_api_key,
             model=status.model if with_model else None,
+            cloud_model=status.cloud_model,
             **extra,
         )
 
@@ -118,7 +122,8 @@ class AiAutopilotIn(InputSchema):
 
 
 class AiRequestLogEntryOut(Schema):
-    """One row of the AI send log: a letter read with AI on. Never its text or a name."""
+    """One row of the AI send log: a request to the AI service for a letter, or a letter kept
+    from it. Never its text or a name."""
 
     id: UUID
     # When the letter was read.
@@ -157,31 +162,41 @@ class AiPrivacyOut(Schema):
     categories: list[str]
     # The preset the AI service gets now: the stored one, except `full` agreed to under an
     # older notice (`notice_outdated`), which runs as `masked` until agreed to again.
+    # `categories_in_force`: what is masked now; every category while `notice_outdated`.
     in_force: str
     # Whether the preset applies now: only an external service gets a masked letter; a
     # service on the own network reads the whole (BSN-masked) text.
     applies: bool
-    # `full` is stored but was agreed to under an older notice: show `notice` and send the
-    # same preset with `acknowledged`.
+    # What is stored was agreed to under an older notice that did not say so (`full`, or a
+    # category switched off): show `notice` (for `full`) or `more_notice` and send the same
+    # choice with `acknowledged`.
     notice_outdated: bool = False
     # What to agree to before choosing `full` (B1 Dutch): with an external service whose
     # consent is in force the whole external notice for it, else what each preset sends.
     notice: str = ""
-    # The version of the external notice; `full` needs consent under this one.
+    # What to agree to before any other choice that sends more than what is in force.
+    more_notice: str = ""
+    # The version of the external notice.
     notice_version: int = 0
+    categories_in_force: list[str] = Field(default_factory=list)
+    # Whether the names of the workspace's labels go along (never under `strict`).
+    label_names: bool = True
 
 
 class AiPrivacyIn(InputSchema):
     preset: str = Field(max_length=10)
     # Default: every category on.
     categories: list[str] = Field(default_factory=_all_categories, max_length=4)
-    # Whether the administrator read `notice`; needed to choose `full`.
+    # Whether the label names go along; left out: as stored.
+    label_names: bool | None = None
+    # Whether the administrator read the notice; needed when the choice sends more than now.
     acknowledged: bool = False
 
 
 class AiPrivacySampleIn(InputSchema):
     preset: str = Field(max_length=10)
     categories: list[str] = Field(default_factory=_all_categories, max_length=4)
+    label_names: bool = True
 
 
 class AiRequestChoiceOut(Schema):
@@ -204,7 +219,7 @@ class AiRequestPreviewOut(Schema):
     preset: str
     # Whether the letter would go to the AI service now.
     sends: bool
-    # Why not ("" when it would): `ai_off`, `no_consent`, `own_document`,
+    # Why not ("" when it would): `ai_off`, `no_consent`, `own_document`, `cloud_model`,
     # `excluded_private`, `excluded_flag`, `excluded_label` or `blocked_by_guard`.
     kept: str = ""
     # The letter's text exactly as it is sent (masked, cut to size). Empty when the letter

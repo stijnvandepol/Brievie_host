@@ -131,16 +131,42 @@ def test_a_private_letter_is_read_by_a_local_service(ws_a: Workspace) -> None:
 
 def test_local_needs_both_the_mode_and_the_provider(ws_a: Workspace) -> None:
     """The mode says `local`, the provider was made for another address (the mode changed
-    in between): the private letter stays in."""
+    in between): nothing goes to the old service, and the letter is read as with AI off."""
     local(ws_a)
     document = make_document(ws_a)
-    private(document)
     provider = FakeProvider(answer())
 
     run(ws_a, document, provider)
 
     assert provider.requests == []
-    assert outcomes(ws_a) == ["excluded_private"]
+    assert read_by(ws_a, document) == {plain_reading.PROVIDER}
+    assert log(ws_a) == []
+
+
+@pytest.mark.parametrize("moved_to", ["local", "another address"])
+def test_a_service_left_during_the_first_try_gets_no_second(ws_a: Workspace, moved_to: str) -> None:
+    """The consent in force is no longer for the service the reading started with."""
+    external(ws_a)
+    document = make_document(ws_a)
+    provider = FakeProvider("geen JSON", answer())
+    provider.base_url = settings_service.DEFAULT_EXTERNAL_URL
+
+    def moved() -> None:
+        if moved_to == "local":
+            local(ws_a)
+            return
+        with workspace_context(ws_a.id, actor=SYSTEM):
+            settings_service.configure(
+                workspace_id=ws_a.id, mode="external", base_url="https://llm.example.com/v1",
+                model="m", api_key="nep-sleutel-voor-tests", consent=True,
+            )  # fmt: skip
+
+    provider.during_call = moved
+
+    run(ws_a, document, provider)
+
+    assert len(provider.requests) == 1
+    assert outcomes(ws_a) == ["failed"]
 
 
 def test_without_a_known_mode_a_private_letter_counts_as_going_outside(ws_a: Workspace) -> None:
@@ -370,8 +396,9 @@ def test_two_answers_of_no_use_are_logged_as_failed(ws_a: Workspace) -> None:
     with pytest.raises(PermanentError):
         run(ws_a, document, provider)
 
+    # One row per request that left.
     assert len(provider.requests) == 2
-    assert outcomes(ws_a) == ["failed"]
+    assert outcomes(ws_a) == ["failed", "failed"]
 
 
 def test_ai_switched_off_before_the_request_sends_nothing(

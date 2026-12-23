@@ -25,8 +25,8 @@ class Command(BaseCommand):
         "override it, e.g. for another OpenAI-compatible service) or local (a service on "
         "the own network). Switching to an external service shows what leaves the server "
         f"and asks to type '{ACCEPT_WORD}'; a script passes {ACCEPT_FLAG}. --privacy sets "
-        "how much of a letter an external service gets (masked, strict or full; full asks "
-        "for agreement too). The API key is "
+        "how much of a letter an external service gets (masked, strict or full; sending more "
+        "than now asks for agreement too). The API key is "
         f"read from {KEY_VARIABLE} or asked for; it is never a command-line argument."
     )
 
@@ -91,16 +91,48 @@ class Command(BaseCommand):
                     settings_service.consent_in_force(workspace, target.base_url)
                 )
                 stored = settings_service.privacy(workspace)
-                full_notice = settings_service.privacy_notice(workspace, found.name)
+                change_notice = (
+                    settings_service.privacy_notice(workspace, found.name)
+                    if privacy == AISettings.Privacy.FULL
+                    else settings_service.more_notice(
+                        workspace,
+                        found.name,
+                        settings_service.Choice(
+                            privacy or stored.preset, stored.categories, stored.label_names
+                        ),
+                    )
+                )
+                if target.mode == AISettings.Mode.OFF:
+                    # First: an agreement about the privacy setting never keeps AI on.
+                    settings_service.configure(
+                        workspace_id=workspace, mode=mode, base_url="", model="", api_key=None
+                    )
             preset = privacy or stored.preset
-            full = privacy == AISettings.Privacy.FULL
+            more = privacy is not None and settings_service.sends_more(
+                stored, privacy, stored.categories
+            )
             if asks:
-                self.stdout.write(settings_service.external_notice(found.name, target, preset))
+                chosen = settings_service.Choice(preset, stored.categories, stored.label_names)
+                self.stdout.write(
+                    settings_service.external_notice(found.name, target, chosen=chosen)
+                )
                 self._confirm(accepted=accept_external_ai)
-            elif full and (stored.preset != preset or stored.notice_outdated):
-                # Choosing `full` asks for agreement to what it sends, as the web does.
-                self.stdout.write(full_notice)
-                self._confirm(accepted=accept_external_ai, about_privacy=True)
+            elif more:
+                # Sending more asks for agreement to what goes then, as the web does.
+                self.stdout.write(change_notice)
+                try:
+                    self._confirm(
+                        accepted=accept_external_ai, choosing=settings_service.preset_name(preset)
+                    )
+                except CommandError:
+                    if target.mode != AISettings.Mode.OFF:
+                        raise
+                    raise CommandError(
+                        _(
+                            "AI staat uit. De privacy-instelling is niet veranderd, want je hebt "
+                            "geen akkoord gegeven."
+                        )
+                    ) from None
             elif target.mode == AISettings.Mode.LOCAL:
                 self.stdout.write(
                     _(
@@ -128,7 +160,7 @@ class Command(BaseCommand):
                         workspace_id=workspace,
                         preset=privacy,
                         categories=stored.categories,
-                        acknowledged=full,
+                        acknowledged=asks or more,
                         actor=settings_service.Actor(),
                     )
         except settings_service.PrivacyError as exc:
@@ -155,9 +187,10 @@ class Command(BaseCommand):
                 % {"variable": KEY_VARIABLE}
             ) from None
 
-    def _confirm(self, *, accepted: bool, about_privacy: bool = False) -> None:
+    def _confirm(self, *, accepted: bool, choosing: str = "") -> None:
         """Stop unless the administrator agrees: with the flag, or by typing the word.
-        `about_privacy`: only the preset `full` is asked about (AI may already be on)."""
+        `choosing`: only the privacy preset of this name is asked about (AI may already be
+        on)."""
         if accepted:
             self.stdout.write(
                 _("Je hebt %(flag)s meegegeven: daarmee ga je hiermee akkoord.")
@@ -165,13 +198,13 @@ class Command(BaseCommand):
             )
             return
         if not sys.stdin.isatty():
-            if about_privacy:
+            if choosing:
                 raise CommandError(
                     _(
                         "Er is niets veranderd. Er is geen toetsenbord om akkoord te geven "
-                        "voor Volledig. Geef in een script %(flag)s mee als je akkoord gaat."
+                        "voor %(preset)s. Geef in een script %(flag)s mee als je akkoord gaat."
                     )
-                    % {"flag": ACCEPT_FLAG}
+                    % {"flag": ACCEPT_FLAG, "preset": choosing}
                 )
             raise CommandError(
                 _(
@@ -181,13 +214,13 @@ class Command(BaseCommand):
                 % {"flag": ACCEPT_FLAG}
             )
         prompt = (
-            _('Typ "%(word)s" om Volledig te kiezen: ')
-            if about_privacy
+            _('Typ "%(word)s" om %(preset)s te kiezen: ')
+            if choosing
             else _('Typ "%(word)s" om AI aan te zetten: ')
         )
-        self.stdout.write(prompt % {"word": ACCEPT_WORD}, ending="")
+        self.stdout.write(prompt % {"word": ACCEPT_WORD, "preset": choosing}, ending="")
         self.stdout.flush()
         if sys.stdin.readline().strip().lower() != ACCEPT_WORD:
-            if about_privacy:
+            if choosing:
                 raise CommandError(_("Er is niets veranderd. Je hebt geen akkoord gegeven."))
             raise CommandError(_("AI is niet aangezet. Je hebt geen akkoord gegeven."))
