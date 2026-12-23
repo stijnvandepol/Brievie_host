@@ -7,7 +7,10 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
-Zes verbeteringen voor privacy bij AI.
+## [0.10.1] - 2026-12-23
+
+Zes verbeteringen voor privacy bij AI. Gebruik je een AI-dienst op internet? Werk dan snel bij.
+Werk de regel `image:` bij; je eigen compose-bestand blijft werken.
 
 **Voor je bijwerkt**
 
