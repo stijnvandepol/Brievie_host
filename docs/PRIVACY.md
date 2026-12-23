@@ -142,8 +142,8 @@ Some letters are never sent, whatever the setting; they are read as with `off`:
 label. Off lets text go out again: a letter's only by whoever switched it on or an admin, a
 label's only by an admin, both only in the web interface. The letter's history says which
 way it went; a label's change is in the workspace's log. It holds from the next reading on: text
-that was sent before is not taken back, and the letter's page says so when a service on the
-internet read it.
+that was sent before is not taken back. The letter's page names the service on the internet
+whose proposals it holds; a request without a usable answer shows in the send log only.
 
 Each request to the AI service leaves one row in the send log (`listAiRequestLog`, admins,
 web session only), and so does each letter kept from it. When an answer is of no use Brievie

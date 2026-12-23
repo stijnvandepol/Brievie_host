@@ -322,10 +322,12 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
       setTouched(false);
       setSaved(data.notice_outdated || data.in_force !== data.preset ? "waiting" : "done");
     },
-    onError: (error) => {
-      if (error instanceof ApiFailure && error.code === "ai_privacy_ack_required") {
-        setAsking((current) => current ?? "more");
-      }
+    onError: async (error, change) => {
+      if (!(error instanceof ApiFailure) || error.code !== "ai_privacy_ack_required") return;
+      // Another admin may have changed the setting: what is added is named against the
+      // server's state of now, never against an old page.
+      await queryClient.refetchQueries({ queryKey: aiPrivacyQuery(workspaceId).queryKey });
+      setAsking((current) => current ?? (change.preset === "full" ? "choose" : "more"));
     },
   });
 
@@ -397,6 +399,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
                 save.reset();
                 setSaved(null);
                 setPreset("full");
+                setLabelNames(privacy.label_names);
                 setAsking("again");
               }}
             >
@@ -497,7 +500,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
         {preset === "strict" ? null : (
           <CategorySwitch
             label={t`Namen van labels meesturen`}
-            hint={t`Bij elke brief gaan de namen van al je labels mee, ook als ze niets met de brief te maken hebben. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken.`}
+            hint={t`Bij elke brief gaan de namen van je labels mee, ook als ze niets met de brief te maken hebben. Labels op Nooit naar AI gaan niet mee. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken.`}
             isSelected={labelNames}
             onChange={toggleLabelNames}
           />
@@ -566,7 +569,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
               notice={privacy.notice}
               again={asking === "again"}
               isPending={save.isPending}
-              error={save.error}
+              error={save.variables?.acknowledged ? save.error : null}
               onAgree={() => save.mutate({ preset: "full", acknowledged: true })}
               onClose={() => {
                 // Not chosen after all: the choice goes back to what is stored.

@@ -1493,8 +1493,8 @@ msgid "Bij {0}"
 msgstr "Bij {0}"
 
 #: src/components/ai-privacy-panel.tsx
-msgid "Bij elke brief gaan de namen van al je labels mee, ook als ze niets met de brief te maken hebben. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken."
-msgstr "Bij elke brief gaan de namen van al je labels mee, ook als ze niets met de brief te maken hebben. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken."
+msgid "Bij elke brief gaan de namen van je labels mee, ook als ze niets met de brief te maken hebben. Labels op Nooit naar AI gaan niet mee. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken."
+msgstr "Bij elke brief gaan de namen van je labels mee, ook als ze niets met de brief te maken hebben. Labels op Nooit naar AI gaan niet mee. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken."
 
 #: src/components/ai-privacy-panel.tsx
 msgid "Bij elke keuze, ook bij Streng, leest de AI-dienst waar de brief over gaat. Gegevens over gezondheid, geld of schulden gaan dus gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI."
@@ -3304,6 +3304,10 @@ msgstr "Het herstelblad is gedownload."
 #: src/routes/duplicate.tsx
 msgid "Het is dezelfde brief"
 msgstr "Het is dezelfde brief"
+
+#: src/components/ai-outgoing.tsx
+msgid "Het model dat bij AI is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen."
+msgstr "Het model dat bij AI is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen."
 
 #: src/routes/integrations.tsx
 msgid "Het oude geheim werkt meteen niet meer. Zet het nieuwe geheim daarna in je ontvanger."

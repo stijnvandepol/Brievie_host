@@ -68,6 +68,9 @@ class FakeProvider:
         self.in_transaction: list[bool] = []
         self.during_call: Callable[[], None] = lambda: None
 
+    # Only set by a test about another address; else as the settings say.
+    base_url: str
+
     def extract(self, request: ExtractionRequest) -> str:
         text = request.text
         self.texts.append(text)

@@ -477,6 +477,29 @@ describe("AI privacy presets", () => {
     });
   });
 
+  it("names what is added against the setting of now, not of an old page", async () => {
+    const state = privacyServer("external");
+    state.asks.always = true;
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
+    // Meanwhile another admin chose Streng.
+    state.current = { ...state.current, preset: "strict", in_force: "strict" };
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    expect(within(dialog).getByText(/^Bekende afzenders/)).toBeVisible();
+  });
+
+  it("asks for Volledig by its own dialog when another admin left Volledig", async () => {
+    const state = privacyServer("external", { preset: "full", in_force: "full" });
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
+    state.current = { ...state.current, preset: "strict", in_force: "strict" };
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
+    expect(await screen.findByRole("alertdialog", { name: "Volledig kiezen?" })).toBeVisible();
+  });
+
   it("names the sender and the labels when going from Streng to Gemaskeerd", async () => {
     const state = privacyServer("external", { preset: "strict", in_force: "strict" });
     state.asks.always = true;

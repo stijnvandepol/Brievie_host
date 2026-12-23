@@ -215,7 +215,7 @@ class AiRequestPreviewOut(Schema):
     preset: str
     # Whether the letter would go to the AI service now.
     sends: bool
-    # Why not ("" when it would): `ai_off`, `no_consent`, `own_document`,
+    # Why not ("" when it would): `ai_off`, `no_consent`, `own_document`, `cloud_model`,
     # `excluded_private`, `excluded_flag`, `excluded_label` or `blocked_by_guard`.
     kept: str = ""
     # The letter's text exactly as it is sent (masked, cut to size). Empty when the letter

@@ -7288,5 +7288,14 @@ Found by the research into making AI use configurable (22 December). No new depe
   A second try that may not go adds no row. Supersedes "One row per reading" of 21 December.
 - **"Niet naar AI" on a letter that was read** names the service, from the letter's own proposals:
   every member who reads the letter sees those already; the send log is for administrators.
+- **A request goes only to the service in force.** `send_state` compares the provider's address
+  and kind with the stored settings just before each request. Before, a workspace that moved from
+  an external service to `local` (or to another address) while a letter was read could still
+  send that letter to the old service, without consent in force.
+- **A category left readable that the notice in force did not name** (from `full` under notice 2
+  to `masked` without numbers) is stored without a question, since it sends less, and masked until
+  the notice is agreed to.
+- **Known limit.** `configure` checks the address of a consent, not the privacy choice shown with
+  it: another administrator who changes that in between gets a row with the newer choice.
 - **More care words** in the start set, for new labels only. "Diagnose" is left out: a garage
   writes it too.

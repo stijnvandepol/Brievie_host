@@ -94,8 +94,19 @@ class Command(BaseCommand):
                 change_notice = (
                     settings_service.privacy_notice(workspace, found.name)
                     if privacy == AISettings.Privacy.FULL
-                    else settings_service.more_notice(workspace, found.name)
+                    else settings_service.more_notice(
+                        workspace,
+                        found.name,
+                        settings_service.Choice(
+                            privacy or stored.preset, stored.categories, stored.label_names
+                        ),
+                    )
                 )
+                if target.mode == AISettings.Mode.OFF:
+                    # First: an agreement about the privacy setting never keeps AI on.
+                    settings_service.configure(
+                        workspace_id=workspace, mode=mode, base_url="", model="", api_key=None
+                    )
             preset = privacy or stored.preset
             more = privacy is not None and settings_service.sends_more(
                 stored, privacy, stored.categories

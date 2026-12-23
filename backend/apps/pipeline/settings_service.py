@@ -687,11 +687,12 @@ def configure_privacy(
 
     Raises `PrivacyError`: `unknown_preset`, `unknown_category`, or `ack_required` when the
     choice sends more than what is in force (`sends_more`) without `acknowledged`; sending
-    less never asks. Agreeing with an external service whose consent is in force is a row of
-    the consent history and stores the current notice version with that consent
-    (`external_notice_version`). With AI off or local the choice is stored for later; it
-    applies only to an external service, whose consent (`configure`) shows the current notice.
-    Needs the workspace's RLS context.
+    less never asks (a category left readable that an older notice did not name is stored,
+    and masked until agreed to: `notice_outdated`). Agreeing with an external service whose
+    consent is in force is a row of the consent history and stores the current notice version
+    with that consent (`external_notice_version`). With AI off or local the choice is
+    stored for later; it applies only to an external service, whose consent
+    (`configure`) shows the current notice. Needs the workspace's RLS context.
     """
     if preset not in AISettings.Privacy.values:
         raise PrivacyError("unknown_preset")
@@ -705,11 +706,7 @@ def configure_privacy(
         row = AISettings.objects.select_for_update().filter(workspace_id=workspace_id).first()
         before = _privacy_of(row)
         names = before.label_names if label_names is None else label_names
-        external = row is not None and row.mode == AISettings.Mode.EXTERNAL
-        # Less than before, but an older notice did not say it (`full` to `masked` without
-        # numbers under notice 2): it would not come into force, so it asks too.
-        unsaid = row is not None and _outdated(preset, new_categories, row.external_notice_version)
-        needs_yes = sends_more(before, preset, new_categories, names) or (external and unsaid)
+        needs_yes = sends_more(before, preset, new_categories, names)
         if needs_yes and not acknowledged:
             raise PrivacyError("ack_required")
         if row is None:
@@ -913,10 +910,14 @@ def _stored_choice(workspace_id: UUID) -> Choice:
     return Choice(stored.preset, stored.categories, stored.label_names)
 
 
-def more_notice(workspace_id: UUID, workspace_name: str) -> str:
+def more_notice(workspace_id: UUID, workspace_name: str, chosen: Choice | None = None) -> str:
     """What an administrator agrees to for any other choice that sends more than now
-    (`sends_more`): as `privacy_notice`, without naming one preset."""
-    return _notice_for_change(workspace_id, workspace_name, full=False)
+    (`sends_more`): as `privacy_notice`, with `chosen` in words, or without naming a choice
+    where the screen does."""
+    notice = _notice_for_change(workspace_id, workspace_name, full=False, chosen=chosen)
+    if chosen is not None and chosen.sentence() not in notice:
+        notice += chosen.sentence() + "\n"
+    return notice
 
 
 def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
@@ -929,7 +930,9 @@ def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
     return _notice_for_change(workspace_id, workspace_name, full=True)
 
 
-def _notice_for_change(workspace_id: UUID, workspace_name: str, *, full: bool) -> str:
+def _notice_for_change(
+    workspace_id: UUID, workspace_name: str, *, full: bool, chosen: Choice | None = None
+) -> str:
     row = AISettings.objects.filter(workspace_id=workspace_id).first()
     if (
         row is None
@@ -938,9 +941,10 @@ def _notice_for_change(workspace_id: UUID, workspace_name: str, *, full: bool) -
     ):
         return presets_notice()
     if full:
-        chosen = Choice(AISettings.Privacy.FULL, label_names=row.privacy_label_names)
+        # Never "label names stay": the switch can go on in the same save.
+        chosen = Choice(AISettings.Privacy.FULL)
         return external_notice(workspace_name, _stored_target(row), chosen=chosen, change="full")
-    return external_notice(workspace_name, _stored_target(row), change="more")
+    return external_notice(workspace_name, _stored_target(row), chosen=chosen, change="more")
 
 
 def _stored_target(row: AISettings) -> Target:
@@ -1053,7 +1057,7 @@ def external_notice(
     opening %= {"workspace": workspace_name}
     choice = (
         gettext("Wat je nu kiest, geldt zodra je akkoord geeft.")
-        if change == "more"
+        if change == "more" and chosen is None
         else (chosen or Choice()).sentence()
     )
     return gettext(
@@ -1134,10 +1138,10 @@ class SendState:
 def send_state(workspace_id: UUID, provider: LLMProvider) -> SendState | None:
     """Whether a letter may go to `provider` (the workspace's, from `provider_for`) now:
     None when the stored settings say AI is off or an external address has no consent in
-    force (changed since the provider was made). Inside the own network only when both
-    the provider and the stored mode say `local`: the two are read apart, and a mode
-    changed in between, or any state nobody expects (no settings row), must never let a
-    private letter out. Outside, the stored privacy preset applies (`masked` in a state
+    force, or that the workspace moved to another mode or address since the provider was
+    made: its consent is not for `provider`. Inside the own network only when both the
+    provider and the stored mode say `local`; a state nobody expects (no settings row) must
+    never let a private letter out. Outside, the stored privacy preset applies (`masked` in a state
     nobody expects); inside, the whole BSN-masked text. Needs the workspace's RLS
     context."""
     settings = AISettings.objects.filter(workspace_id=workspace_id).first()
@@ -1148,6 +1152,11 @@ def send_state(workspace_id: UUID, provider: LLMProvider) -> SendState | None:
         )
     if settings.mode == AISettings.Mode.OFF:
         return None
+    # A provider made by `provider_for` says its address.
+    address: object = getattr(provider, "base_url", settings.base_url)
+    is_local = provider.name == LOCAL_PROVIDER_NAME
+    if address != settings.base_url or is_local != (settings.mode == AISettings.Mode.LOCAL):
+        return None
     if settings.mode == AISettings.Mode.EXTERNAL:
         if settings.consented_base_url != settings.base_url:
             return None
@@ -1157,13 +1166,6 @@ def send_state(workspace_id: UUID, provider: LLMProvider) -> SendState | None:
             notice_version=settings.external_notice_version,
             preset=found.in_force,
             policy=found.policy(),
-        )
-    if provider.name != LOCAL_PROVIDER_NAME:
-        # The stored mode says local, the provider does not: judged as outside, masked
-        # as with no settings at all (fail closed).
-        masked = _privacy_of(None)
-        return SendState(
-            outside=True, notice_version=0, preset=masked.in_force, policy=masked.policy()
         )
     return SendState(outside=False, notice_version=0)
 

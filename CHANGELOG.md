@@ -40,6 +40,8 @@ Zes verbeteringen voor privacy bij AI.
 ### Opgelost
 
 - **Eigen netwerk is echt eigen netwerk.** Brievie weigert Ollama-modellen die op internet draaien.
+- **Wisselen van AI-dienst werkt meteen.** Stapte je over naar je eigen netwerk of een andere dienst
+  terwijl Brievie een brief las, dan kon die brief nog naar de oude dienst gaan. Dat kan niet meer.
 
 ## [0.10.0] - 2026-12-22
 
