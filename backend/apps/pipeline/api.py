@@ -272,6 +272,10 @@ def _invalid(error: AiSettingsError) -> ApiError:
         ),
         "not_local": _("Dit adres ligt niet op je eigen netwerk."),
         "address_invalid": _("Dit adres van de AI-dienst klopt niet."),
+        "cloud_model": _(
+            "Dit model draait bij Ollama op internet, niet op je eigen netwerk. Kies een "
+            "model dat je zelf hebt gedownload, zonder :cloud of -cloud aan het eind."
+        ),
     }
     message = messages.get(error.reason, _("Deze AI-instelling klopt niet."))
     code = "ai_address_not_public" if error.reason == "not_public" else "ai_settings_invalid"
@@ -290,8 +294,9 @@ def _invalid(error: AiSettingsError) -> ApiError:
     auth=session_auth,
     operation_id="listAiRequestLog",
     description=(
-        "The AI send log: one row per letter read with AI on, sent to the service or kept "
-        "from it and why, with counts of what was masked; never text or names. Web session "
+        "The AI send log: one row per request to the service (a second try for the same "
+        "letter is a row of its own), or per letter kept from it and why, with counts of what "
+        "was masked; never text or names. Web session "
         "only: a bearer token answers 401 not_authenticated. Administrators only (403 "
         f"forbidden). Newest first, at most `limit` rows (1 to {send_log.MAX_LIMIT}, default "
         f"{send_log.DEFAULT_LIMIT}; else 422 `validation_error`). Next page: pass the last "
@@ -325,14 +330,12 @@ def _privacy_out(workspace_id: UUID, *, admin: bool) -> AiPrivacyOut:
     who may choose `full`; what each preset sends for anybody else (the model and the full
     address are an administrator's, as in `getAiSettings`)."""
     found = settings_service.privacy(workspace_id)
-    notice = (
-        settings_service.privacy_notice(
-            workspace_id,
-            str(Workspace.objects.values_list("name", flat=True).get(id=workspace_id)),
-        )
-        if admin
-        else settings_service.presets_notice()
-    )
+    if admin:
+        name = str(Workspace.objects.values_list("name", flat=True).get(id=workspace_id))
+        notice = settings_service.privacy_notice(workspace_id, name)
+        more_notice = settings_service.more_notice(workspace_id, name)
+    else:
+        notice = more_notice = settings_service.presets_notice()
     return AiPrivacyOut(
         preset=found.preset,
         categories=list(found.categories),
@@ -340,7 +343,10 @@ def _privacy_out(workspace_id: UUID, *, admin: bool) -> AiPrivacyOut:
         applies=found.applies,
         notice_outdated=found.notice_outdated,
         notice=notice,
+        more_notice=more_notice,
         notice_version=settings_service.EXTERNAL_NOTICE_VERSION,
+        categories_in_force=list(found.categories_in_force),
+        label_names=found.label_names,
     )
 
 
@@ -353,7 +359,9 @@ def _privacy_out(workspace_id: UUID, *, admin: bool) -> AiPrivacyOut:
         "How much of a letter goes to an external AI service: the privacy `preset` "
         "(`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask "
         "(`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` "
-        "and whether it `applies` (only to an external service). `notice` is what to "
+        "and whether it `applies` (only to an external service). `label_names`: whether the "
+        "names of the labels go along (never under `strict`). `more_notice` is what to agree "
+        "to before another choice than `full` that sends more. `notice` is what to "
         "agree to before choosing `full`: for an administrator with an external service whose "
         "consent is in force the whole external notice (version `notice_version`) for that "
         "service, else what each preset sends (never the model or full address to a member "
@@ -377,13 +385,15 @@ def get_ai_privacy(request: HttpRequest, workspace_id: UUID) -> AiPrivacyOut:
         **BODY_ERRORS,
     },
     auth=session_auth,
-    throttle=CallerThrottle("ai_privacy", "10/10m"),
+    throttle=CallerThrottle("ai_privacy", "20/10m"),
     operation_id="updateAiPrivacy",
     description=(
         "Set the privacy preset and its categories. Web session only: a bearer token "
-        "answers 401 not_authenticated. Administrators only. `full` (the whole text with "
-        "only the BSN masked) needs `acknowledged` of `notice` (409 "
-        "`ai_privacy_ack_required`), also to keep `full` when `notice_outdated`. An "
+        "answers 401 not_authenticated. Administrators only. A choice that sends more than "
+        "what is in force needs `acknowledged` (409 `ai_privacy_ack_required`): `full` (the "
+        "whole text with only the BSN masked) after `notice`; `masked` after `strict`, a "
+        "category switched off or `label_names` switched on after `more_notice`; also to keep "
+        "a choice when `notice_outdated`. A choice that sends less never asks. An "
         "unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` "
         "without `names` 422 `ai_privacy_names_required` (names are always masked there). "
         "Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is "
@@ -399,6 +409,7 @@ def update_ai_privacy(
             workspace_id=workspace_id,
             preset=payload.preset,
             categories=payload.categories,
+            label_names=payload.label_names,
             acknowledged=payload.acknowledged,
             actor=Actor(
                 user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
@@ -467,7 +478,10 @@ def preview_ai_privacy_sample(
     response["Cache-Control"] = "no-store"
     try:
         found = preview.sample_preview(
-            workspace_id, preset=payload.preset, categories=payload.categories
+            workspace_id,
+            preset=payload.preset,
+            categories=payload.categories,
+            label_names=payload.label_names,
         )
     except PrivacyError as exc:
         raise _privacy_invalid(exc) from exc

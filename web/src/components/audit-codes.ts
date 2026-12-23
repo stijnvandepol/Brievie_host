@@ -239,6 +239,8 @@ function privacyCategoryLabel(category: string): string {
       return t`Telefoonnummers en e-mailadressen`;
     case "numbers":
       return t`Nummers`;
+    case "label_names":
+      return t`Namen van labels meesturen`;
     default:
       return category;
   }

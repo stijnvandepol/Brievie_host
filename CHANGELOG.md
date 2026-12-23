@@ -7,6 +7,42 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+Zes verbeteringen voor privacy bij AI.
+
+**Voor je bijwerkt**
+
+- Heb je bij Gemaskeerd of Streng adressen, contactgegevens of nummers uitgezet? Dan maakt
+  Brievie daar na het bijwerken weer een code van, tot een beheerder op de pagina AI de nieuwe
+  uitleg leest en akkoord geeft.
+- Gebruik je AI op je eigen netwerk met een Ollama-model met `cloud` in de naam, zoals
+  `glm-4.6:cloud`? Zo'n model draait op internet. Brievie weigert het nu: nieuwe brieven worden
+  niet gelezen tot je een model kiest dat je zelf hebt gedownload. De webinterface zegt dat dan.
+
+### Toegevoegd
+
+- **Namen van labels thuishouden.** Op de pagina AI zet een beheerder "Namen van labels
+  meesturen" uit. De AI stelt dan geen labels voor; je regels blijven werken. API: `label_names`
+  bij `getAiPrivacy`, `updateAiPrivacy` en `previewAiPrivacySample`.
+- **Meer woorden voor zorg.** Het label Zorg in een nieuwe werkruimte (Thuis) herkent nu ook onder
+  meer GGZ, psycholoog, psychiater, fysiotherapeut, polikliniek en patiënt. Bestaande regels
+  veranderen niet: vul ze zelf aan bij Regels.
+
+### Gewijzigd
+
+- **Meer meesturen vraagt altijd eerst akkoord.** Ook als je van Streng naar Gemaskeerd gaat, een
+  soort gegevens uitzet of de namen van labels weer meestuurt. Minder meesturen kan direct.
+- **Eerlijker uitleg.** De uitleg zegt nu dat gegevens over gezondheid, geld en schulden bij elke
+  instelling meegaan, ook bij Streng, en waarschuwt voor gratis sleutels.
+- **Niet naar AI.** Bij een brief die een AI-dienst op internet al las, staat dat er nu bij.
+- **Verzendlogboek AI.** Elke verzending heeft een eigen regel, ook een tweede poging voor dezelfde
+  brief.
+
+### Opgelost
+
+- **Eigen netwerk is echt eigen netwerk.** Brievie weigert Ollama-modellen die op internet draaien.
+- **Wisselen van AI-dienst werkt meteen.** Stapte je over naar je eigen netwerk of een andere dienst
+  terwijl Brievie een brief las, dan kon die brief nog naar de oude dienst gaan. Dat kan niet meer.
+
 ## [0.10.0] - 2026-12-22
 
 Privacy bij AI: minder van je brief gaat naar een AI-dienst op internet. Werk de regel `image:`

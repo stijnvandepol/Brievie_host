@@ -18,9 +18,12 @@ export const server = setupServer(
       categories: ["names", "addresses", "contact", "numbers"],
       in_force: "masked",
       applies: false,
+      categories_in_force: ["names", "addresses", "contact", "numbers"],
+      label_names: true,
       notice: "",
+      more_notice: "",
       notice_outdated: false,
-      notice_version: 2,
+      notice_version: 3,
     }),
   ),
   http.post("*/api/v1/workspaces/:workspaceId/ai/privacy/sample", () =>

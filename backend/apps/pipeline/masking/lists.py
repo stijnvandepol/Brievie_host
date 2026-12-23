@@ -7,10 +7,10 @@ name the letter is; a person the letter does not name is left out (the AI could 
 quote them anyway). With names not masked the list goes as it is. The aliases (`P1`)
 stay as `choices.aliased` gave them, so the answer maps back unchanged.
 
-Labels: `strict` sends none (the AI makes no label picks; rules still do). `masked`
-sends them, except a label whose name holds something the guard (`guard.guard_scan`)
-would stop (a person's name, an IBAN), so the guard does not block the letter on the
-list.
+Labels: `strict` sends none, nor does a policy with `label_names` off (the AI makes no
+label picks; rules still do). `masked` sends them, except a label whose name holds
+something the guard (`guard.guard_scan`) would stop (a person's name, an IBAN), so the
+guard does not block the letter on the list.
 """
 
 from collections.abc import Sequence
@@ -36,7 +36,8 @@ def mask_people_list(
 def mask_label_list(
     labels: Sequence[Choice], known: KnownEntities, policy: MaskPolicy
 ) -> tuple[Choice, ...]:
-    """The label list to send: none under `strict`, else those the guard lets through."""
-    if policy.strict:
+    """The label list to send: none under `strict` or with label names off, else those the
+    guard lets through."""
+    if policy.strict or not policy.label_names:
         return ()
     return tuple(label for label in labels if guard_scan(label.name, known, policy).total == 0)

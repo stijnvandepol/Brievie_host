@@ -56,6 +56,8 @@ class MaskPolicy:
 
     preset: Preset = Preset.MASKED
     categories: frozenset[Category] = ALL_CATEGORIES
+    # Whether the label names go along (never under `strict`).
+    label_names: bool = True
 
     @classmethod
     def bsn_only(cls) -> "MaskPolicy":

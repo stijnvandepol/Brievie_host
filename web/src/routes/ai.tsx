@@ -357,6 +357,12 @@ function AiForm({
           </>
         ) : null}
 
+        {mode === "external" ? (
+          <MessageBar intent="info">
+            {t`Gebruik je een gratis sleutel? Dan mag een dienst je tekst soms gebruiken om zijn AI te trainen. Kijk in je account bij de dienst of je dat kunt uitzetten.`}
+          </MessageBar>
+        ) : null}
+
         {mode === "local" ? (
           <>
             <TextField
@@ -379,6 +385,9 @@ function AiForm({
               maxLength={100}
             >
               <Label>{t`Model`}</Label>
+              <Text slot="description">
+                {t`Kies een model dat je zelf hebt gedownload. Een Ollama-model met :cloud of -cloud aan het eind draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam.`}
+              </Text>
               <Input autoCapitalize="none" autoCorrect="off" spellCheck={false} />
               <FieldError />
             </TextField>

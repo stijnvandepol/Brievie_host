@@ -110,7 +110,8 @@ def test_an_admin_chooses_strict_and_every_change_is_audited(ws_a: Workspace) ->
     external_with_consent(ws_a)
     client = _client(admin_of(ws_a))
 
-    response = _put(client, ws_a, {"preset": "strict", "categories": ["names", "numbers"]})
+    choice: dict[str, object] = {"preset": "strict", "categories": ["names", "numbers"]}
+    response = _put(client, ws_a, {**choice, "acknowledged": True})
 
     assert response.status_code == 200, response.json()
     body = response.json()
@@ -118,7 +119,8 @@ def test_an_admin_chooses_strict_and_every_change_is_audited(ws_a: Workspace) ->
     assert body["categories"] == ["names", "numbers"]
     rows = _audit(ws_a)
     assert len(rows) == 3
-    assert {"preset": "strict"} in rows
+    version = settings_service.EXTERNAL_NOTICE_VERSION
+    assert {"preset": "strict", "notice_version": version} in rows
     assert sorted((str(r.get("category")), r.get("on")) for r in rows if "category" in r) == [
         ("addresses", False),
         ("contact", False),
@@ -177,6 +179,145 @@ def test_agreeing_to_full_under_a_newer_notice_is_in_the_consent_history(
         "api.mistral.ai",
         admin.id,
     )
+
+
+@pytest.mark.parametrize(
+    ("start", "choice", "item"),
+    [
+        ({}, {"preset": "masked", "categories": ["names", "addresses", "contact"]}, "numbers"),
+        ({"preset": "strict"}, {"preset": "masked"}, "sender"),
+        ({"preset": "masked", "label_names": False}, {"preset": "masked", "label_names": True},
+         "label_names"),
+        ({"preset": "strict"}, {"preset": "strict", "categories": ["names"]}, "contact"),
+    ],
+)  # fmt: skip
+def test_a_choice_that_sends_more_needs_agreement_and_is_in_the_history(
+    ws_a: Workspace, start: dict[str, object], choice: dict[str, object], item: str
+) -> None:
+    """The notice says what becomes a code: letting more through asks again (0.10.1)."""
+    external_with_consent(ws_a)
+    admin = admin_of(ws_a)
+    client = _client(admin)
+    if start:
+        assert _put(client, ws_a, start).status_code == 200  # sends less: never asks
+    before = client.get(_url(ws_a)).json()
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        events = AIConsentEvent.objects.count()
+
+    refused = _put(client, ws_a, choice)
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "ai_privacy_ack_required")
+    assert client.get(_url(ws_a)).json() == before
+    assert "Je laat meer meesturen" in before["more_notice"]
+    assert "Nu gekozen" not in before["more_notice"]
+
+    agreed = _put(client, ws_a, {**choice, "acknowledged": True})
+
+    assert agreed.status_code == 200, agreed.json()
+    assert agreed.json()["notice_outdated"] is False
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        rows = list(AIConsentEvent.objects.order_by("created_at"))
+    assert len(rows) == events + 1
+    assert (rows[-1].event, rows[-1].actor_id) == ("notice_agreed", admin.id)
+    assert rows[-1].notice_version == settings_service.EXTERNAL_NOTICE_VERSION
+    assert item in rows[-1].shared
+
+
+def test_a_choice_that_sends_less_never_asks(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "full")
+    client = _client(admin_of(ws_a))
+
+    choices: list[dict[str, object]] = [
+        {"preset": "full", "label_names": False},
+        {"preset": "masked", "categories": ["names", "contact"]},
+        {"preset": "masked"},
+        {"preset": "strict"},
+    ]
+    for choice in choices:
+        assert _put(client, ws_a, choice).status_code == 200, choice
+
+
+def test_a_category_switched_off_under_notice_2_is_masked_until_agreed_again(
+    ws_a: Workspace,
+) -> None:
+    """Notice 2 said that addresses, contact details and numbers become codes."""
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "strict", ["names", "contact"])
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(external_notice_version=2)
+    client = _client(admin_of(ws_a))
+
+    body = client.get(_url(ws_a)).json()
+
+    assert (body["in_force"], body["notice_outdated"]) == ("strict", True)
+    assert body["categories"] == ["contact", "names"]
+    assert body["categories_in_force"] == ["addresses", "contact", "names", "numbers"]
+    same: dict[str, object] = {"preset": "strict", "categories": ["names", "contact"]}
+    assert _put(client, ws_a, same).status_code == 409
+    agreed = _put(client, ws_a, {**same, "acknowledged": True}).json()
+    assert agreed["notice_outdated"] is False
+    assert agreed["categories_in_force"] == ["contact", "names"]
+
+
+def test_less_than_full_under_notice_2_is_saved_and_masked_until_agreed(ws_a: Workspace) -> None:
+    """From `full` under notice 2 to `masked` without numbers sends less: no question. Notice
+    2 did not say that numbers can stay, so they are masked until somebody agrees."""
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "full")
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(external_notice_version=2)
+    client = _client(admin_of(ws_a))
+    choice: dict[str, object] = {"preset": "masked", "categories": ["names"]}
+
+    assert client.get(_url(ws_a)).json()["notice_outdated"] is False
+    saved = _put(client, ws_a, choice)
+
+    assert saved.status_code == 200, saved.json()
+    assert saved.json()["notice_outdated"] is True
+    assert "numbers" in saved.json()["categories_in_force"]
+    assert _put(client, ws_a, {**choice, "acknowledged": True}).json()["notice_outdated"] is False
+
+
+def test_the_notice_of_full_never_says_label_names_stay(ws_a: Workspace) -> None:
+    """The switch can go on in the save that chooses `full`."""
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+    _put(client, ws_a, {"preset": "masked", "label_names": False})
+
+    notice = client.get(_url(ws_a)).json()["notice"]
+
+    assert "Nu gekozen: Volledig." in notice
+    assert "De namen van labels gaan niet mee." not in notice
+
+
+def test_label_names_left_out_stay_as_stored(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+
+    assert client.get(_url(ws_a)).json()["label_names"] is True
+    assert _put(client, ws_a, {"preset": "masked", "label_names": False}).status_code == 200
+    body = _put(client, ws_a, {"preset": "masked"}).json()
+
+    assert body["label_names"] is False
+    assert _audit(ws_a) == [{"category": "label_names", "on": False}]
+
+
+def test_the_consent_notice_names_what_stays_readable(ws_a: Workspace) -> None:
+    choose_privacy(ws_a, "masked", ["names", "contact"])
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        notice = settings_service.preview(
+            workspace_id=ws_a.id, workspace_name="Thuis", mode="external", base_url="", model=""
+        ).notice
+
+    assert "Nu gekozen: Gemaskeerd. Dit wordt geen code" in notice
+    assert "adressen en postcodes; nummers, zoals een IBAN." in notice
+    # Health goes along whatever is chosen, and the notice says so.
+    assert "ook bij Streng, leest de AI-dienst waar de brief over gaat" in notice
+    external_with_consent(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        granted = AIConsentEvent.objects.get(event="granted")
+    assert granted.shared == ["addresses", "label_names", "numbers", "sender"]
 
 
 def test_a_grant_records_its_notice_version_and_preset(ws_a: Workspace) -> None:
@@ -365,6 +506,65 @@ def test_the_command_asks_to_type_the_word_for_full_not_to_switch_ai_on(
     assert _settings(ws_a).privacy_preset == "full"
 
 
+def test_the_command_asks_agreement_from_strict_to_masked(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BRIEVIE_AI_API_KEY", "nep-sleutel-voor-tests")
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "strict")
+    monkeypatch.setattr("sys.stdin", _Terminal("akkoord\n"))
+
+    output = _command("--workspace", str(ws_a.id), "--mode", "external", "--privacy", "masked")
+
+    assert output.startswith("Je laat meer meesturen naar de AI-dienst")
+    assert 'Typ "akkoord" om Gemaskeerd te kiezen:' in output
+    assert _settings(ws_a).privacy_preset == "masked"
+
+
+def test_the_command_names_what_stays_readable(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    monkeypatch.setenv("BRIEVIE_AI_API_KEY", "nep-sleutel-voor-tests")
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "masked", ["names", "addresses", "contact"])
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(external_notice_version=2)
+
+    output = _command(
+        "--workspace", str(ws_a.id), "--mode", "external", "--privacy", "masked",
+        "--accept-external-ai",
+    )  # fmt: skip
+
+    assert "gaat gewoon mee: nummers, zoals een IBAN." in output
+    assert _settings(ws_a).external_notice_version == settings_service.EXTERNAL_NOTICE_VERSION
+
+
+def test_the_command_switches_ai_off_before_it_asks_about_privacy(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    choose_privacy(ws_a, "strict")
+
+    with pytest.raises(CommandError, match=r"AI staat uit\. De privacy-instelling is niet"):
+        _command("--workspace", str(ws_a.id), "--mode", "off", "--privacy", "masked")
+
+    assert _settings(ws_a).mode == "off"
+    assert _settings(ws_a).privacy_preset == "strict"
+
+
+def test_a_cloud_model_stored_before_shows_that_nothing_goes(ws_a: Workspace) -> None:
+    document = _letter(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.create(
+            workspace=ws_a, mode="local", base_url="http://ollama:11434/v1", model="glm-4.6:cloud"
+        )
+
+    body = _client(admin_of(ws_a)).get(_preview_url(ws_a, document.id)).json()
+
+    assert (body["sends"], body["kept"], body["text"]) == (False, "cloud_model", "")
+    # Every member is told: the letters are not read, and it is no AI on the own network.
+    status = _client(_member(ws_a)).get(f"/api/v1/workspaces/{ws_a.id}/ai").json()
+    assert (status["mode"], status["cloud_model"], status["model"]) == ("local", True, None)
+
+
 def test_the_command_says_a_privacy_refusal_in_a_sentence(
     ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
 ) -> None:
@@ -531,6 +731,8 @@ def test_the_sample_shows_each_preset_before_it_is_saved(ws_a: Workspace) -> Non
     assert "€ 312,40" in body["text"]
     assert "[AFZENDER]" in strict["text"]
     assert strict["labels"] == []
+    assert body["labels"]
+    assert _sample(client, ws_a, {"preset": "masked", "label_names": False}).json()["labels"] == []
     assert "Aad Aalbers" in full["text"]
     assert "111222333" not in full["text"]
     # Nothing was saved.

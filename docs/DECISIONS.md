@@ -7260,3 +7260,44 @@ one text, not for the masker and the guard together.
 - An initial after a surname is never the first letter of a name with a decomposed accent
   or an apostrophe ("bakker, D'Arcy" kept "'Arcy"; also on 25d67c0 with a capital).
 - The cost: "een groot, mark" is masked when Mark Groot is a person.
+
+## 2026-12-23: AI privacy: six weak spots of 0.10.0
+
+Found by the research into making AI use configurable (22 December). No new dependency.
+
+- **Sending more needs an agreement, sending less never does.** 0.10.0 asked only for `full`: an
+  administrator could leave addresses, contact details or numbers readable while the notice
+  agreed to said they become codes. `settings_service.shared_items` names what a choice lets
+  through beyond `strict` with everything masked; a choice that adds an item to what is in force
+  asks (`sends_more`), so `strict` to `masked` asks too. The agreement is a `notice_agreed` row
+  with `shared`.
+- **Notice version 3** says a category can stay readable, that label names can be kept back, and
+  that what the letter is about (health, money, debts) goes along under every preset. A category
+  switched off under an older notice is masked until agreed again (`LESS_MASKED_FROM_NOTICE`), as
+  `full` is under notice 1. `full` agreed to under notice 2 stays valid: that notice said it all.
+- **The screen lets the server decide.** It saves, and opens the notice on a 409
+  `ai_privacy_ack_required`; `more_notice` is the text. The client names what is added.
+- **Label names are a switch** (`AISettings.privacy_label_names`, on: as the notice said until
+  now). Off, the AI makes no label picks; rules still do. Not chosen: off by default (every
+  workspace would lose its label suggestions with an update) and a list of sensitive names (it
+  would miss most).
+- **`local` refuses an Ollama cloud model** by its tag (`is_cloud_model`), when saving and in
+  `provider_for`. Not checked: a copy under another name (`ollama cp`); asking Ollama's own API
+  would tie `local` to one product. The model field and PRIVACY say so. A workspace that had such
+  a model before the update keeps it stored, and every page with the AI line warns
+  (`AiStatusOut.cloud_model`).
+- **One send log row per request**, instead of one per reading: a second try sends the text again.
+  A second try that may not go adds no row. Supersedes "One row per reading" of 21 December.
+- **"Niet naar AI" on a letter that was read** names the service, from the letter's own proposals:
+  every member who reads the letter sees those already; the send log is for administrators.
+- **A request goes only to the service in force.** `send_state` compares the provider's address
+  and kind with the stored settings just before each request. Before, a workspace that moved from
+  an external service to `local` (or to another address) while a letter was read could still
+  send that letter to the old service, without consent in force.
+- **A category left readable that the notice in force did not name** (from `full` under notice 2
+  to `masked` without numbers) is stored without a question, since it sends less, and masked until
+  the notice is agreed to.
+- **Known limit.** `configure` checks the address of a consent, not the privacy choice shown with
+  it: another administrator who changes that in between gets a row with the newer choice.
+- **More care words** in the start set, for new labels only. "Diagnose" is left out: a garage
+  writes it too.

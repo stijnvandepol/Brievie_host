@@ -45,6 +45,18 @@ function letterPage(letter: Document, answer: (body: DetailsIn) => Document = ()
   return sent;
 }
 
+const proposal: Document["proposals"][number] = {
+  group: 0,
+  field: "sender",
+  value: "Gemeente",
+  quote: "",
+  confidence: "0.900",
+  model: "m",
+  needs_attention: false,
+  deadline_rule: "",
+  provider: "",
+};
+
 const flagged: Document = { ...documentDetail, never_to_ai: true };
 
 describe("Niet naar AI on a letter", () => {
@@ -70,6 +82,26 @@ describe("Niet naar AI on a letter", () => {
     const status = screen.getByText("Status").closest("div") as HTMLElement;
     expect(await within(status).findByText("Niet naar AI")).toBeVisible();
   });
+
+  it("says that a service on the internet already read the letter", async () => {
+    server.use(...loggedInHandlers(), ...documentHandlers());
+    letterPage({ ...flagged, proposals: [{ ...proposal, provider: "api.mistral.ai" }] });
+    renderApp(path);
+    expect(
+      await screen.findByText(/al gelezen door een AI-dienst op internet \(api\.mistral\.ai\)/),
+    ).toBeVisible();
+  });
+
+  it.each(["plain", "local"])(
+    "says nothing of the kind for a letter read by %s",
+    async (provider) => {
+      server.use(...loggedInHandlers(), ...documentHandlers());
+      letterPage({ ...documentDetail, proposals: [{ ...proposal, provider }] });
+      renderApp(path);
+      await screen.findByRole("checkbox", { name: "Niet naar AI" });
+      expect(screen.queryByText(/al gelezen door een AI-dienst/)).not.toBeInTheDocument();
+    },
+  );
 
   it("is locked, with the reason, for a member who did not switch it on", async () => {
     server.use(asRole("member"), ...loggedInHandlers(), ...documentHandlers());

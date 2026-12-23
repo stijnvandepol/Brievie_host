@@ -214,6 +214,7 @@ the request that creates the workspace and keep that name.
 | Gemaskeerd | Masked | Preset `masked` (default): the names of the workspace's persons, addresses, contact details and numbers that Brievie recognizes become codes; other names stay. Never "anoniem"/"anonymous". |
 | Streng | Strict | Preset `strict`: as Masked, also a name after a title or salutation, a known sender (`[AFZENDER]`), roles (`[ONTVANGER]`) and no label names (so no label suggestions). |
 | Volledig | Full | Preset `full`: the whole text, only a BSN that Brievie recognizes masked; needs its own agreement. |
+| Namen van labels meesturen | Send the names of labels | `AISettings.privacy_label_names`: whether the label names go along under Gemaskeerd and Volledig. |
 | Code (in de tekst) | Code | A tag such as `[PERSOON_1]` that stands for what was masked. |
 | AI-dienst op internet | AI service on the internet | `mode` `external`. On screens never "externe AI(-dienst)"; the counterpart is "AI op je eigen netwerk" (`local`). |
 | Wat ziet de AI? | What does the AI see? | `previewAiRequest` / `previewAiPrivacySample`: the exact request, computed now, never stored. |

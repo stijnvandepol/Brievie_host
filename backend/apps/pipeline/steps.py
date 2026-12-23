@@ -436,61 +436,44 @@ def _ask(
     Before each try `_may_send` checks again (no transaction is open during the request),
     and the letter is masked under the privacy preset in force then (`outgoing.prepare`):
     when the last guard still finds something, nothing is sent (`blocked_by_guard`). The
-    answer's tags are restored before the schema is checked. One send log row: `sent`;
-    the reason when the letter is kept; `failed` when text left and no usable answer came,
-    also when the second try is stopped after the first left; the error is raised again
-    for the job. Two rows only when both tries left under another privacy: the first is
-    `failed` with its own preset and counts."""
-    sending: SendState | None = None
+    answer's tags are restored before the schema is checked. One send log row per request
+    that left, with the preset, counts and notice of that request: `sent`, or `failed` when
+    no usable answer came (also for the first of two tries); the error is raised again for
+    the job. A letter kept before anything left gets one row with the reason; a second try
+    that may not go adds none, since the first row says the text did leave."""
     outgoing: Outgoing | None = None
-    # The last request that left: text went out with it, under the settings of then.
-    sent: Outgoing | None = None
-    sent_under: SendState | None = None
+    left = False
     for _attempt in range(2):
         allowed = _may_send(workspace_id, document_id, provider)
         if allowed is None:
-            if sent_under is not None and sent is not None:
-                _record(workspace_id, document_id, provider, sent_under, sent, failed=True)
             return None
         sending, kept = allowed
-        if kept is None and (
-            outgoing is None
-            or (outgoing.preset, outgoing.policy) != (sending.preset, sending.policy)
+        if kept is not None:
+            if not left:
+                _record_kept(workspace_id, document_id, provider, sending, kept)
+            return None
+        if outgoing is None or (outgoing.preset, outgoing.policy) != (
+            sending.preset,
+            sending.policy,
         ):
             outgoing = _prepare_guarded(letter, sending)
-        if (
-            sent_under is not None
-            and sent is not None
-            and (kept is not None or outgoing is None or outgoing.blocked)
-        ):
-            # The first try left with an unusable answer; the second may not go. The text
-            # did leave: logged as `failed`, never as kept.
-            _record(workspace_id, document_id, provider, sent_under, sent, failed=True)
-            return None
-        if kept is not None:
-            _record_kept(workspace_id, document_id, provider, sending, kept)
-            return None
         if outgoing is None or outgoing.blocked:
-            found = outgoing.found_counts() if outgoing is not None else {}
-            _record_kept(
-                workspace_id, document_id, provider, sending, Outcome.BLOCKED_BY_GUARD, found
-            )
+            if not left:
+                found = outgoing.found_counts() if outgoing is not None else {}
+                _record_kept(
+                    workspace_id, document_id, provider, sending, Outcome.BLOCKED_BY_GUARD, found
+                )
             return None
-        if sent_under is not None and sent is not None and sent is not outgoing:
-            # The privacy changed between the tries: the first request left masked as it
-            # was then. It gets its own `failed` row with its own preset, counts and notice,
-            # so the log never says a letter went more masked than it did.
-            _record(workspace_id, document_id, provider, sent_under, sent, failed=True)
-            sent = None
         try:
             raw = provider.extract(outgoing.request)
         except Exception:
             _record(workspace_id, document_id, provider, sending, outgoing, failed=True)
             raise
-        sent, sent_under = outgoing, sending
+        left = True
         parsed = parse_answer(raw, outgoing.tag_map)
+        # An unusable answer repeats the letter, so it is neither logged nor passed on.
+        _record(workspace_id, document_id, provider, sending, outgoing, failed=parsed is None)
         if parsed is None:
-            # Its text repeats the input, so it is neither logged nor passed on.
             continue
         if parsed.dropped:
             logger.info(
@@ -498,10 +481,7 @@ def _ask(
                 document_id,
                 parsed.dropped,
             )
-        _record(workspace_id, document_id, provider, sending, outgoing, failed=False)
         return _Answer(parsed.payload, outgoing.request, parsed.dropped)
-    if sent_under is not None and sent is not None:
-        _record(workspace_id, document_id, provider, sent_under, sent, failed=True)
     raise PermanentError("ai_invalid_output") from None
 
 

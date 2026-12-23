@@ -1370,7 +1370,7 @@ tab with the command `brievie-manage ...` (**Niet getest**).
 | `brievie-manage reset_password --email <address>` | `api` | a new password for an account (asks twice), ends every session and unpairs every phone |
 | `brievie-manage prepare_setup_token --new` | `api` | a new installation code before the first set-up (the old one stops working); prints nothing once an account exists |
 | `brievie-manage set_server_admin --email <address> [--remove]` | `api` | appoints or removes a server admin |
-| `brievie-manage configure_ai --workspace <id> --mode off\|external\|local [--privacy masked\|strict\|full]` | `api` | the AI of a workspace (README, "AI"); `--privacy` sets how much of a letter an AI service on the internet gets (`full` asks to type `akkoord` too) |
+| `brievie-manage configure_ai --workspace <id> --mode off\|external\|local [--privacy masked\|strict\|full]` | `api` | the AI of a workspace (README, "AI"); `--privacy` sets how much of a letter an AI service on the internet gets (sending more than now asks to type `akkoord` too) |
 | `brievie-manage backup_init [--allow-same-disk] [--new-disk]` | `keeper` | prepares the back-up destination once (`--new-disk`: a new, empty disk after an earlier destination) |
 | `brievie-manage backup_status [--list]` | `keeper` | the back-up state; the back-ups on the destination |
 | `brievie-manage sweep_storage [--delete]` | `keeper` | lists or removes loose document files (section 9) |

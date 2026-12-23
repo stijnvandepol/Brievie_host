@@ -70,6 +70,13 @@ describe("AI status line", () => {
     expect(await screen.findByText(/AI aan op je eigen netwerk/)).toBeInTheDocument();
   });
 
+  it("warns when the model of the own network runs on the internet", async () => {
+    server.use(...aiHandlers("local", { cloud_model: true }), ...post());
+    renderApp(`/w/${workspace.id}/post`);
+    expect(await screen.findByText(/^Het gekozen AI-model draait op internet/)).toBeInTheDocument();
+    expect(screen.queryByText(/AI aan op je eigen netwerk/)).not.toBeInTheDocument();
+  });
+
   it("says that the AI is off, also for a server that only knows the mode", async () => {
     server.use(...aiHandlers("off"), ...post());
     renderApp(`/w/${workspace.id}/post`);
@@ -92,6 +99,7 @@ describe("AiStatusSentence", () => {
           auto_confirm: false,
           auto_organise: false,
           autopilot_allowed: true,
+          cloud_model: false,
         }}
       />,
     );
@@ -112,6 +120,7 @@ describe("AiStatusSentence", () => {
           auto_confirm: false,
           auto_organise: false,
           autopilot_allowed: true,
+          cloud_model: false,
         }}
       />,
     );
@@ -127,6 +136,7 @@ describe("AiStatusSentence", () => {
           auto_confirm: false,
           auto_organise: false,
           autopilot_allowed: true,
+          cloud_model: false,
         }}
       />,
     );

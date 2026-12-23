@@ -70,7 +70,9 @@ describe("the words of the send log", () => {
     expect(outcomeLabel("blocked_by_guard")).toBe(
       "Niet verstuurd: de laatste controle vond persoonsgegevens",
     );
-    expect(outcomeLabel("failed")).toBe("Mislukt. De tekst kan wel verstuurd zijn.");
+    expect(outcomeLabel("failed")).toBe(
+      "Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn.",
+    );
     expect(outcomeLabel("later_code")).toBe("later_code");
   });
 
@@ -140,7 +142,9 @@ describe("Verzendlogboek AI", () => {
     const user = userEvent.setup();
     renderApp(path);
     await user.click(await screen.findByRole("button", { name: "Meer laden" }));
-    expect(await screen.findByText("Mislukt. De tekst kan wel verstuurd zijn.")).toBeVisible();
+    expect(
+      await screen.findByText("Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn."),
+    ).toBeVisible();
     const last = first[first.length - 1] as Entry;
     expect(asked[0]?.get("before")).toBeNull();
     expect(asked[1]?.get("before")).toBe(last.created_at);

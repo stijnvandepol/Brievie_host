@@ -36,12 +36,14 @@ from apps.workspaces.models import Membership, Workspace
 AI_OFF = "ai_off"
 NO_CONSENT = "no_consent"
 OWN_DOCUMENT = "own_document"
+CLOUD_MODEL = "cloud_model"
 
 
 @dataclass(frozen=True)
 class RequestPreview:
     """What the AI service would get. `kept` says why nothing would go ("" when it would):
-    `ai_off`, `no_consent` (external without consent in force), `own_document`, or a reason
+    `ai_off`, `no_consent` (external without consent in force), `own_document`,
+    `cloud_model` (local with a model that runs on the internet), or a reason
     of the send log (`excluded_private`, `excluded_flag`, `excluded_label`,
     `blocked_by_guard`). `outgoing` is the request, also when the guard would stop it (so
     the screen can show what it found); None when the letter is kept for another reason:
@@ -89,6 +91,8 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
         return RequestPreview(mode=AISettings.Mode.OFF, preset=preset, kept=AI_OFF)
     if mode == AISettings.Mode.EXTERNAL and row.consented_base_url != row.base_url:
         return RequestPreview(mode=mode, preset=preset, kept=NO_CONSENT)
+    if mode == AISettings.Mode.LOCAL and settings_service.is_cloud_model(row.model):
+        return RequestPreview(mode=mode, preset=preset, kept=CLOUD_MODEL)
     if document.kind != Document.Kind.LETTER:
         return RequestPreview(mode=mode, preset=preset, kept=OWN_DOCUMENT)
     kept = exclusion(document, outside=mode == AISettings.Mode.EXTERNAL)
@@ -136,7 +140,9 @@ SAMPLE_LETTER = (
 )
 
 
-def sample_preview(workspace_id: UUID, *, preset: str, categories: Iterable[str]) -> RequestPreview:
+def sample_preview(
+    workspace_id: UUID, *, preset: str, categories: Iterable[str], label_names: bool = True
+) -> RequestPreview:
     """The sample letter as it would go to an external service under `preset` and
     `categories` (not stored: the settings screen shows a choice before it is saved).
     Addressed to the workspace's first person by name, with the workspace's own person and
@@ -160,7 +166,7 @@ def sample_preview(workspace_id: UUID, *, preset: str, categories: Iterable[str]
         dictionary = [SAMPLE_PERSON, *dictionary]
     known = known_entities(text, dictionary, (SAMPLE_SENDER,))
     letter = Letter(_request(text, persons, workspace_id), known)
-    outgoing = prepare(letter, preset, mask_policy(preset, chosen))
+    outgoing = prepare(letter, preset, mask_policy(preset, chosen, label_names=label_names))
     return RequestPreview(
         mode=AISettings.Mode.EXTERNAL, preset=preset, kept=_blocked(outgoing), outgoing=outgoing
     )
