@@ -7283,7 +7283,9 @@ address already in use", each time others (32 of 443 jobs on 21-23 December).
   stack, sets the bridge option `host_binding_ipv4` to `127.0.0.1` in the runner's Docker
   daemon. `127.0.0.1:443` is free and the only address the checks speak to. The user's compose
   file and those of older releases run unchanged, on the same ports.
+- **Proved** in run 51324550213, where a temporary step held `127.0.0.2:443` on every runner: all
+  14 jobs that start a stack passed, with the same steps as on `main` plus this one.
 - **Not tested any more by the start alone:** that Docker binds the ports on every address of the
-  host. That is Docker's default, and no check used another address.
+  host, IPv6 (`::`) included. That is Docker's default, and no check used another address.
 - **Not done:** stopping GitHub's proxy (it is part of their platform), another port than 443
   (the jobs prove the port that a moved install keeps), a retry.
