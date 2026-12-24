@@ -43,8 +43,8 @@ The owner can correct these when reading the plan.
 1. **The AI leaves out a field that was asked** (`acties` missing). It must stay an unusable answer, never "no tasks", or the autopilot confirms a letter whose deadline nobody saw. Task 1.
 2. **The AI returns something that was switched off.** It is dropped and stored nowhere. Task 1.
 3. **A setting changes between two tries.** The second request follows the new choice, also when only a task changed. Task 3.
-4. **Pause with a broken key, or pressed while a letter is read.** The letter does not fail; it is read without AI. Task 5.
-5. **A letter the caller may not see, or one in the trash, in the per-letter list.** 404, as for a letter that does not exist. Task 6.
+4. **Pause with a broken key, or pressed while a letter is read.** The letter does not fail; it is read without AI. Task 6.
+5. **A letter the caller may not see, or one in the trash, in the per-letter list.** 404, as for a letter that does not exist. Task 7.
 
 ## File Map
 
@@ -55,13 +55,13 @@ The owner can correct these when reading the plan.
 | `backend/apps/pipeline/outgoing.py` | `parse_answer` and `prepare` with tasks | 1, 2 |
 | `backend/apps/pipeline/masking/values.py`, `lists.py` | `named_persons_only`; labels follow only `label_names` | 2 |
 | `backend/apps/pipeline/models.py`, migration `0011_ai_tasks_pause.py` | `tasks`, `paused`, log `shared`, index | 3 |
-| `backend/apps/pipeline/settings_service.py` | state in force, notice 4, writers | 3, 4, 5 |
-| `backend/apps/pipeline/steps.py`, `preview.py` | one state for sending and previews | 3, 4, 5, 6 |
-| `backend/apps/documents/models.py`, `schemas.py`, migration `0044` | `ai_kept_reason` | 5 |
-| `backend/apps/pipeline/send_log.py` | `shared`, `letter_entries` | 6 |
-| `backend/apps/pipeline/api.py`, `schemas.py` | four endpoints, added fields | 3 to 6 |
-| `web/src/components/ai-*.tsx`, `web/src/routes/ai.tsx` | the page | 7, 8, 9 |
-| `docs/PRIVACY.md`, `DECISIONS.md`, `GLOSSARY.md`, `CLAUDE.md`, `CHANGELOG.md` | text | 10 |
+| `backend/apps/pipeline/settings_service.py` | state in force, notice 4, writers | 3, 4, 5, 6 |
+| `backend/apps/pipeline/steps.py`, `preview.py` | one state for sending and previews | 3, 5, 6, 7 |
+| `backend/apps/documents/models.py`, `schemas.py`, migration `0044` | `ai_kept_reason` | 6 |
+| `backend/apps/pipeline/send_log.py` | `shared`, `letter_entries` | 7 |
+| `backend/apps/pipeline/api.py`, `schemas.py` | four endpoints, added fields | 3 to 7 |
+| `web/src/components/ai-*.tsx`, `web/src/routes/ai.tsx` | the page | 8, 9, 10 |
+| `docs/PRIVACY.md`, `DECISIONS.md`, `GLOSSARY.md`, `CLAUDE.md`, `CHANGELOG.md` | text | 11 |
 
 ---
 
@@ -116,17 +116,19 @@ def test_what_was_not_asked_is_dropped(task: str) -> None:
     assert payload.sender.name == ANSWER["afzender"]["naam"]
 ```
 
-- [ ] **Step 3: See them fail.** Call the functions from plain Python with these inputs. Expected: `TypeError` for the new arguments.
+- [ ] **Step 3: Test the real request body per provider.** In `test_pipeline_providers.py` and `test_pipeline_anthropic.py`, through the existing `MockTransport`, once per task: `test_the_body_leaves_out_a_task_that_is_off`. The instruction and the schema in the captured JSON body hold none of `FIELDS[task]`.
 
-- [ ] **Step 4: Implement.**
+- [ ] **Step 4: See them fail.** Call the functions from plain Python with these inputs. Expected: `TypeError` for the new arguments.
+
+- [ ] **Step 5: Implement.**
   - `ExtractionPayload`: `summary` default `""`, `actions` default empty list, `invoice` default `None`.
   - `json_schema(request)`: drop the properties of tasks that are off, and every `default` at every level.
   - `system_prompt`: keep `extract_nl.txt` as one file. Lines that start with these belong to a task: `- "samenvatting_b1"` (summary), `- "acties"` (actions), `- "factuur"` and `- In "factuur"` (payment), `- "op_naam_van"` and `- "nieuwe_personen"` (persons). With persons off the line `- Kies bij "op_naam_van" en "labels"` becomes `- Kies bij "labels" nooit een label dat niet in de lijst staat.` The cache key includes the tasks.
   - `parse_answer`: after validation every asked field must be in `model_fields_set`, else `None`. `op_naam_van`, `nieuwe_personen` and `labels` may still be missing, as now. Then empty the fields that were not asked.
   - `steps._ask` passes `outgoing.request.tasks`; both providers pass `request.tasks` to `system_prompt`.
 
-- [ ] **Step 5: Verify.** The plain Python calls give the asserted values. CI `backend-tests` is green, `test_pipeline_validation.py` and `test_pipeline_summary_language.py` included.
-- [ ] **Step 6: Commit** `feat(pipeline): ask the AI only for the tasks that are on`
+- [ ] **Step 6: Verify.** The plain Python calls give the asserted values. CI `backend-tests` is green, `test_pipeline_validation.py` and `test_pipeline_summary_language.py` included.
+- [ ] **Step 7: Commit** `feat(pipeline): ask the AI only for the tasks that are on`
 
 ---
 
@@ -165,7 +167,7 @@ def test_a_name_variant_counts_as_named() -> None: ...   # "J. Smit" in the lett
 def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names True: the list; False: ()
 ```
 
-- [ ] **Step 2: Implement.** Persons under `named_persons_only`: the keys of `person_tags` of `mask_text(text, known, MaskPolicy(Preset.MASKED, frozenset({Category.NAMES})))`, so Volledig recognises exactly whom Gemaskeerd recognises. `mask_policy` gives `label_names=False` for `strict` until Task 3 stores the choice, so no commit in between sends labels under Streng. (`person_tags` is empty when names are not masked, so the result at hand cannot be used.) The guard's check for unknown persons keeps reading the unfiltered `letter.request.persons`.
+- [ ] **Step 2: Implement.** Persons under `named_persons_only`: the keys of `person_tags` of `mask_text(text, known, MaskPolicy(Preset.MASKED, frozenset({Category.NAMES})))`, so Volledig recognises exactly whom Gemaskeerd recognises. `mask_policy` gives `label_names=False` for `strict` until Task 4 brings the notice for it, so no commit in between sends labels under Streng. (`person_tags` is empty when names are not masked, so the result at hand cannot be used.) The guard's check for unknown persons keeps reading the unfiltered `letter.request.persons`.
 - [ ] **Step 3: Verify** in plain Python, then CI: `test_ai_masking_guard.py`, `test_ai_masking_fixture.py` and `test_pipeline_outgoing_private_senders.py` stay green.
 - [ ] **Step 4: Commit** `feat(pipeline): one builder applies tasks, labels and named persons`
 
@@ -174,7 +176,7 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 ### Task 3: Store the tasks and use one state for sending and previews
 
 **Files:**
-- Modify: `backend/apps/pipeline/models.py`, `settings_service.py`, `steps.py`, `preview.py`, `schemas.py`, `api.py`, `management/commands/configure_ai.py`
+- Modify: `backend/apps/pipeline/models.py`, `settings_service.py`, `steps.py`, `preview.py`, `schemas.py`, `api.py`
 - Create: `backend/apps/pipeline/migrations/0011_ai_tasks_pause.py`
 - Test: create `backend/tests/test_pipeline_ai_choices.py`; modify `test_pipeline_ai_privacy_api.py`
 
@@ -184,7 +186,6 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
   - `AISettings.tasks` (JSON list, default all four), `AISettings.paused` (False), `AIRequestLog.shared` (JSON list, default `[]`), index `(workspace, document_id, -created_at)` named `pipeline_airequest_letter`.
   - `Privacy.tasks: frozenset[str]`, `Privacy.label_names_in_force: bool`, `SendState.tasks: frozenset[str]`, `SendState.shared: tuple[str, ...]`.
   - `applied(row: AISettings | None) -> Applied(preset, policy, tasks, shared)`: used by `send_state` **and** `preview.letter_preview`.
-  - `default_label_names(preset: str) -> bool` (False for `strict`), `choose_label_names(before: Privacy, preset: str, given: bool | None) -> bool`.
   - `configure_tasks(*, workspace_id: UUID, changes: Mapping[str, bool], acknowledged: bool, actor: Actor) -> Privacy`, with `labels` as fifth key.
   - `deviations(found: Privacy) -> tuple[str, ...]`: codes `addresses_shown`, `contact_shown`, `numbers_shown`, `label_names_off`, `label_names_on`, `summary_off`, `actions_off`, `payment_off`, `persons_off`.
   - `getAiChoices` (any member) and `updateAiChoices` (admin) on `/ai/choices`.
@@ -194,7 +195,6 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 | Test | Asserts |
 |---|---|
 | `test_every_existing_workspace_keeps_every_task` | after the migration: `tasks == list(AI_TASKS)`, `paused is False`, also for a raw INSERT |
-| `test_the_migration_switches_labels_off_under_strict_only` | strict and external, strict and off: False; strict and local, masked, full: unchanged |
 | `test_a_task_switched_off_changes_the_real_request` | per task, external and local: run `run_pipeline` with a recording provider and read its request; the field is not asked |
 | `test_labels_off_holds_on_the_own_network_too` | the recorded request has no labels |
 | `test_a_task_changed_between_two_tries_counts_for_the_second` | the first answer is unusable and `persons` goes off during it: the second request has no person list |
@@ -204,22 +204,17 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 | `test_persons_or_labels_on_asks` | with an external service: 409 `ai_privacy_ack_required`; with `acknowledged` 200 and one `notice_agreed` row whose `shared` holds `persons` or `label_names` |
 | `test_the_own_network_never_asks` | local or off: persons and labels on give 200 without `acknowledged`; switching to an external service later asks for consent to the whole notice, which names both |
 | `test_summary_actions_and_payment_on_never_ask` | 200 without `acknowledged` |
+| `test_persons_as_codes_are_not_called_readable` | `SendState.shared` holds `persons` under full, not under masked or strict |
 | `test_only_the_switches_sent_change` | `{"summary": false}` leaves a `payment` that another admin just switched off |
-| `test_another_preset_sets_labels_to_its_default` | without `label_names`: masked to strict gives False, strict to masked gives True and asks; the same preset keeps what is stored; a given value always wins |
-| `test_labels_under_strict_wait_for_notice_4` | stored on under notice 3: `notice_outdated`, no labels in the request, categories stay as agreed |
-| `test_the_notice_says_it` | the notice names the switch for persons, that Volledig sends only persons Brievie recognises in the letter, and that labels can be switched on under Streng |
-| `test_the_command_asks_about_what_it_will_store` | `configure_ai --privacy masked` from strict shows and stores the label default |
 | `test_a_member_reads_the_choices_and_changes_nothing` | GET 200, PUT 403, a device token 401 on both |
 
 - [ ] **Step 2: Implement.**
-  - Migration: `AddField` with database defaults (as `0010`), then per workspace under `workspace_context(..., actor=SYSTEM)` (as `0007`; forced RLS binds the owner too): `UPDATE pipeline_aisettings SET privacy_label_names = false WHERE workspace_id = %s AND privacy_preset = 'strict' AND mode <> 'local'`.
-  - The `UPDATE` comes last: PostgreSQL refuses an `ALTER TABLE` after it in the same transaction.
+  - Migration `0011`: `AddField` with database defaults, as `0010`.
   - Reading `tasks`: a list of strings, unknown codes skipped; anything else counts as empty.
   - `applied`: external gives the preset in force, its policy (`named_persons_only=True` for `full`) and the tasks; local gives `full`, `bsn_only()` with the stored `label_names`, and the tasks.
   - `send_state` and `letter_preview` both call `applied`. `_ask` compares `(preset, policy, tasks)` before it reuses a request.
   - `sample_preview` uses the stored tasks.
-  - `shared_items` gets the tasks: `persons` when that task is on, under every preset; `label_names` now also under `strict`.
-  - `EXTERNAL_NOTICE_VERSION = 4`, `STRICT_LABELS_FROM_NOTICE = 4`. Outdated categories and outdated labels are two checks; `notice_outdated` is either one. `Choice.sentence()` names labels on under Streng and persons off.
+  - `shared_items` gets the tasks: `persons` when that task is on, under every preset (this set is what agreement is asked for). `SendState.shared` is what goes along **readable**: the same set, but `persons` only when names are not masked.
   - Move the agreement step (version, `AIConsentEvent`, audit) out of `configure_privacy` into one helper that `configure_tasks` uses too.
   - Audit: tasks as `workspace_setting_changed` with `setting` `ai_task_summary`, `ai_task_actions`, `ai_task_payment` or `ai_task_persons`; labels as now (`ai_privacy_changed`).
   - `AiChoicesOut`: `summary`, `actions`, `payment`, `labels`, `persons`, `paused` (bool), `differs` (list of the codes). `AiChoicesIn`: the first five as `bool | None = None`, and `acknowledged: bool = False`.
@@ -228,7 +223,39 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 
 ---
 
-### Task 4: The autopilot confirms only what the AI read in full
+### Task 4: Labels follow the stand, with notice version 4
+
+This task holds decisions 1 and 4 and can be left out as a whole: labels then stay off under Streng, and Task 10 locks that switch there.
+
+**Files:**
+- Modify: `backend/apps/pipeline/settings_service.py`, `api.py`, `management/commands/configure_ai.py`
+- Create: `backend/apps/pipeline/migrations/0012_strict_label_names.py`
+- Test: `backend/tests/test_pipeline_ai_privacy_api.py`, `test_pipeline_privacy_presets.py`, `test_pipeline_configure_ai.py`
+
+**Interfaces:**
+- Consumes: Task 3.
+- Produces: `default_label_names(preset: str) -> bool` (False for `strict`); `choose_label_names(before: Privacy, preset: str, given: bool | None) -> bool`, used by `configure_privacy`, `sends_more` and the command.
+
+- [ ] **Step 1: Write the failing tests**
+
+| Test | Asserts |
+|---|---|
+| `test_the_migration_switches_labels_off_under_strict_only` | strict and external, strict and off: False; strict and local, masked, full: unchanged |
+| `test_another_preset_sets_labels_to_its_default` | without `label_names`: masked to strict gives False, strict to masked gives True and asks; the same preset keeps what is stored; a given value always wins |
+| `test_labels_under_strict_wait_for_notice_4` | stored on under notice 3: `notice_outdated`, no labels in the request, categories stay as agreed |
+| `test_the_notice_says_it` | the notice names the switch for persons, that Volledig sends only persons Brievie recognises in the letter, and that labels can be switched on under Streng |
+| `test_the_command_asks_about_what_it_will_store` | `configure_ai --privacy masked` from strict shows and stores the label default |
+
+- [ ] **Step 2: Implement.**
+  - Migration, per workspace under `workspace_context(..., actor=SYSTEM)` (as `0007`; forced RLS binds the owner too): `UPDATE pipeline_aisettings SET privacy_label_names = false WHERE workspace_id = %s AND privacy_preset = 'strict' AND mode <> 'local'`.
+  - `mask_policy` passes the stored label choice for `strict` too, and `shared_items` counts `label_names` under `strict`.
+  - `EXTERNAL_NOTICE_VERSION = 4`, `STRICT_LABELS_FROM_NOTICE = 4`. Outdated categories and outdated labels are two checks; `notice_outdated` is either one. `Choice.sentence()` names labels on under Streng and persons off.
+- [ ] **Step 3: Verify** with `check.sh`, then CI `backend-tests` and the migration jobs.
+- [ ] **Step 4: Commit** `feat(pipeline): labels follow the stand, with a new notice`
+
+---
+
+### Task 5: The autopilot confirms only what the AI read in full
 
 **Files:**
 - Modify: `backend/apps/pipeline/steps.py`, `settings_service.py`, `api.py`, `schemas.py`
@@ -255,7 +282,7 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 
 ---
 
-### Task 5: Pause
+### Task 6: Pause
 
 **Files:**
 - Modify: `backend/apps/pipeline/settings_service.py`, `steps.py`, `preview.py`, `api.py`, `schemas.py`, `backend/apps/documents/models.py`, `backend/apps/documents/schemas.py`
@@ -286,7 +313,7 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 
 ---
 
-### Task 6: What was sent, per letter
+### Task 7: What was sent, per letter
 
 **Files:**
 - Modify: `backend/apps/pipeline/send_log.py`, `steps.py`, `api.py`, `schemas.py`
@@ -300,7 +327,7 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 
 | Test | Asserts |
 |---|---|
-| `test_a_row_says_what_went_readable` | masked without numbers: `["label_names", "numbers", "persons", "sender"]`; local: `[]` |
+| `test_a_row_says_what_went_readable` | masked without numbers: `["label_names", "numbers", "sender"]`, no `persons`, since they went as codes; full: `persons` too; local: `[]` |
 | `test_shared_holds_known_codes_only` | another string raises `ValueError` and writes no row |
 | `test_a_reader_sees_every_request_that_left` | `failed` and `sent` of one letter, newest first; no row of another letter |
 | `test_a_kept_letter_tells_no_reason` | for `excluded_private`, `excluded_flag`, `excluded_label` and `blocked_by_guard`: `[]` |
@@ -313,14 +340,14 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 
 ---
 
-### Task 7: Status line and letter page
+### Task 8: Status line and letter page
 
 **Files:**
 - Modify: `web/src/api/queries.ts`, `web/src/test-server.ts`, `web/src/components/ai-status-line.tsx`, `ai-outgoing.tsx`, `never-to-ai.tsx`, `audit-codes.ts`, `external-ai-notice.tsx`
 - Create: `web/src/components/ai-letter-requests.tsx` with its test
 
 **Interfaces:**
-- Consumes: the endpoints of Tasks 3, 5 and 6 (`make openapi` and `gen:api` first).
+- Consumes: the endpoints of Tasks 3, 6 and 7 (`make openapi` and `gen:api` first).
 - Produces: `aiChoicesQuery(workspaceId)` with key `["workspaces", workspaceId, "ai", "choices"]`; `<AiLetterRequests workspaceId documentId />`.
 
 - [ ] **Step 1: Write the failing tests** (Vitest, by role)
@@ -337,7 +364,7 @@ def test_strict_sends_labels_only_when_they_are_on() -> None: ...  # label_names
 
 ---
 
-### Task 8: The frame of the page: stand, pause and service
+### Task 9: The frame of the page: stand, pause and service
 
 **Files:**
 - Create: `web/src/components/ai-section.tsx`, `ai-stand.tsx`, `ai-service-form.tsx`, `ai-agreement.tsx`, with tests
@@ -371,7 +398,7 @@ The stand follows this table; each row is one test:
 
 ---
 
-### Task 9: The four blocks and what is always on
+### Task 10: The four blocks and what is always on
 
 **Files:**
 - Create: `web/src/components/ai-tasks-panel.tsx`, `ai-shares-panel.tsx`, `ai-kept-panel.tsx`, `ai-always.tsx`, with tests
@@ -399,7 +426,7 @@ The stand follows this table; each row is one test:
 
 ---
 
-### Task 10: Documents and the proof in a real browser
+### Task 11: Documents and the proof in a real browser
 
 **Files:**
 - Modify: `docs/PRIVACY.md`, `docs/DECISIONS.md`, `docs/GLOSSARY.md`, `CLAUDE.md`, `CHANGELOG.md`
@@ -415,7 +442,7 @@ The stand follows this table; each row is one test:
   - Each task off: read the request the fake service received.
   - Pause, a letter, resume, a letter.
   - Streng with labels on: agreement, then labels in the request.
-  - The page and the letter page in Dutch and English, at 1280 and 375 pixels, by keyboard alone, axe without findings.
+  - The page and the letter page in Dutch and English, at 1280 and 375 pixels, by keyboard alone, axe without findings (by hand; CI has no axe check).
   - A member's view: search the answers of all AI endpoints for what only an administrator may see (the model in `getAiStatus`, the full address).
 - [ ] **Step 3: Review.** One independent review of the whole branch, and one security review of what leaves the server, by reviewers who did not build it. Fix, and check each fix.
 - [ ] **Step 4: Commit** `docs: tasks, pause and the page AI and privacy`
@@ -424,13 +451,13 @@ The stand follows this table; each row is one test:
 
 | Spec, part A | Task |
 |---|---|
-| S 3 stand, Aangepast, Waar, four blocks, fixed list, member view | 3, 8, 9 |
-| S 5 tasks and their effect on "zelf bevestigen" | 1, 3, 4, 9 |
-| S 5 pause | 5, 8 |
-| S 5 labels by stand; persons under Volledig | 2, 3 |
-| S 6 per letter "verstuurd op"; every row says what went readable | 6, 7 |
-| S 2 the six fixed points | 3, 9 |
-| S 7 one state, additive columns, notice version per part | 3 |
-| S 8 a test on the real outgoing request per choice; preview equals request; phone, keyboard, axe, both languages | 3, 10 |
+| S 3 stand, Aangepast, Waar, four blocks, fixed list, member view | 3, 9, 10 |
+| S 5 tasks and their effect on "zelf bevestigen" | 1, 3, 5, 10 |
+| S 5 pause | 6, 9 |
+| S 5 labels by stand; persons under Volledig | 2, 4 |
+| S 6 per letter "verstuurd op"; every row says what went readable | 7, 8 |
+| S 2 the six fixed points | 3, 10 |
+| S 7 one state, additive columns, notice version per part | 3, 4 |
+| S 8 a test on the real outgoing request per choice; preview equals request; phone, keyboard, axe, both languages | 1, 3, 11 |
 
 Not in part A: exclusions (B), "Eerst vragen" and release (C), own words (D), retention, export and the message to members (E). The page shows nothing that points at them.
