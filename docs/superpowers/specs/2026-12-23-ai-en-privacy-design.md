@@ -1,7 +1,7 @@
 # Eén pagina "AI en privacy": ontwerp
 
-Datum: 23 december 2026. Gebaseerd op `main` na 0.10.1. Status: wacht op akkoord van de eigenaar.
-Er wordt niets gebouwd voordat dit akkoord is.
+Datum: 23 december 2026. Gebaseerd op `main` na 0.10.1. Status: akkoord van de eigenaar op
+24 december 2026. Plan voor deel A: `docs/superpowers/plans/2026-12-24-ai-en-privacy-deel-a.md`.
 
 ## 1. Bedoeling
 
