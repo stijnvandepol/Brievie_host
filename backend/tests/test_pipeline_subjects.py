@@ -33,15 +33,18 @@ def _letters(name: str) -> list[Letter]:
 def test_most_letters_of_a_subject_are_found(name: str, subject: str) -> None:
     about = [letter for letter in _letters(name) if subject in letter["subjects"]]
     found = [letter for letter in about if subject in subjects_in(letter["text"])]
-    assert len(about) == 8
-    assert len(found) >= 7
+    assert len(about) >= 16
+    # At least 7 in 8.
+    assert 8 * len(found) >= 7 * len(about)
 
 
 @pytest.mark.parametrize("name", LETTER_FILES)
 def test_other_letters_are_mostly_left_alone(name: str) -> None:
     others = [letter for letter in _letters(name) if not letter["subjects"]]
-    assert len(others) == 12
-    assert sum(1 for letter in others if subjects_in(letter["text"])) <= 1
+    kept = [letter for letter in others if subjects_in(letter["text"])]
+    assert len(others) >= 24
+    # At most 1 in 12.
+    assert 12 * len(kept) <= len(others)
 
 
 @pytest.mark.parametrize(
@@ -110,6 +113,9 @@ def test_a_weak_word_counts_beside_another_of_its_subject(text: str, found: set[
         ("Anders schakelen wij een incassobureau in", set()),
         ("Wij zijn het incassobureau van uw verhuurder", {"debt"}),
         ("Centraal Justitieel Incassobureau", {"justice"}),
+        ("De in beslag genomen auto staat klaar", {"justice"}),
+        ("Zoek een huisarts en een apotheek in uw buurt", set()),
+        ("Beroep bij de rechtbank, daarna hoger beroep bij het gerechtshof", set()),
         ("Het feest is afgestemd met politie en brandweer", set()),
         ("De politie en brandweer waren er; de politie belt u", {"justice"}),
     ],
@@ -119,17 +125,23 @@ def test_everyday_phrases_do_not_count(text: str, found: set[str]) -> None:
 
 
 @pytest.mark.parametrize("subject", SUBJECTS)
-def test_the_words_shown_are_the_words_used(subject: str) -> None:
+def test_the_words_shown_do_what_they_are_shown_for(subject: str) -> None:
     words = subject_words(subject)
-    assert len(set(words)) == len(words)
-    assert subject in subjects_in("\n".join(word.removesuffix("…") for word in words))
+    listed = words.alone + words.together
+    assert len(set(listed)) == len(listed)
+    for word in words.alone:
+        assert subjects_in(word.removesuffix("…")) == {subject}, word
+    for word in words.together:
+        assert subjects_in(word.removesuffix("…")) == set(), word
 
 
 def test_the_words_shown_are_readable() -> None:
-    assert {"CAK", "patiënt…", "psychiat…"} <= set(subject_words("health"))
-    assert {"Wsnp", "incasso"} <= set(subject_words("debt"))
+    health = subject_words("health")
+    assert {"CAK", "patiënt", "psychiat…"} <= set(health.alone)
+    assert "huisarts…" in health.together
+    assert "incasso" in subject_words("debt").together
     # In the order of a dictionary: capitals and accents do not matter.
-    justice = subject_words("justice")
+    justice = subject_words("justice").alone
     assert justice.index("CJIB") < justice.index("dagvaarding…") < justice.index("politie")
 
 
