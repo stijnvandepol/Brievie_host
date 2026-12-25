@@ -119,7 +119,7 @@ function Checklist({
             ) : null}
             <li>
               <Link to="/w/$workspaceId/ai" params={params}>
-                {t`AI`}
+                {t`AI en privacy`}
               </Link>{" "}
               <span className="muted">{aiModeText(checklist.ai_mode, checklist.ai_paused)}</span>
             </li>

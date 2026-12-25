@@ -30,7 +30,12 @@ from apps.pipeline.settings_service import (
 )
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
-from tests.ai_privacy_support import choose_privacy, external_with_consent, own_network
+from tests.ai_privacy_support import (
+    agree_to_choices,
+    choose_privacy,
+    external_with_consent,
+    own_network,
+)
 from tests.documents_support import admin_of, bearer_for
 from tests.factories import UserFactory
 from tests.helpers import post_json
@@ -323,7 +328,7 @@ def test_persons_or_labels_on_asks(ws_a: Workspace, preset: str, name: str, code
     assert client.get(_url(ws_a)).json()[name] is False
     assert len(_audit(ws_a)) == rows
 
-    agreed = _put(client, ws_a, {name: True, "acknowledged": True})
+    agreed = agree_to_choices(client, ws_a, {name: True})
 
     assert agreed.status_code == 200, agreed.json()
     assert agreed.json()[name] is True
@@ -425,7 +430,7 @@ def test_an_agreement_covers_everything_that_waits(ws_a: Workspace) -> None:
     assert asked["notice"].startswith("Je kiest Volledig voor werkruimte")
     assert "Nu gekozen: Volledig. De namen van labels gaan mee." in asked["notice"]
     assert "De lijst van personen gaat mee, met hun namen." in asked["notice"]
-    assert _put(client, ws_a, {"persons": True, "acknowledged": True}).status_code == 200
+    assert agree_to_choices(client, ws_a, {"persons": True}).status_code == 200
     with workspace_context(ws_a.id, actor=SYSTEM):
         found = settings_service.privacy(ws_a.id)
     assert (found.in_force, found.notice_outdated) == ("full", False)
@@ -462,7 +467,10 @@ def test_persons_on_without_consent_sends_nothing(ws_a: Workspace, acknowledged:
     with workspace_context(ws_a.id, actor=SYSTEM):
         AISettings.objects.update(consented_base_url="")
 
-    response = _put(_client(admin_of(ws_a)), ws_a, {"persons": True, "acknowledged": acknowledged})
+    client = _client(admin_of(ws_a))
+    save = agree_to_choices if acknowledged else _put
+
+    response = save(client, ws_a, {"persons": True})
 
     assert response.status_code == (200 if acknowledged else 409)
     assert ("persons" in _settings(ws_a).tasks) is acknowledged
@@ -498,6 +506,21 @@ def test_an_agreement_to_something_else_stores_nothing(ws_a: Workspace) -> None:
     assert _put(client, ws_a, agreed).status_code == 200
 
 
+def test_a_yes_that_names_no_notice_stores_nothing(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    _switch(ws_a, "persons", False)
+    client = _client(admin_of(ws_a))
+
+    refused = _put(client, ws_a, {"persons": True, "summary": False, "acknowledged": True})
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
+    assert "persons" not in _settings(ws_a).tasks
+    assert "summary" in _settings(ws_a).tasks
+    assert _agreements(ws_a) == []
+    # A switch that needs no yes is saved without one.
+    assert _put(client, ws_a, {"summary": False, "acknowledged": True}).status_code == 200
+
+
 def test_the_first_change_makes_the_row_and_a_no_op_writes_no_audit(ws_a: Workspace) -> None:
     client = _client(admin_of(ws_a))
 
@@ -513,7 +536,7 @@ def test_agreeing_under_an_older_notice_stores_the_current_version(ws_a: Workspa
     with workspace_context(ws_a.id, actor=SYSTEM):
         AISettings.objects.update(external_notice_version=1)
 
-    _put(_client(admin_of(ws_a)), ws_a, {"persons": True, "acknowledged": True})
+    agree_to_choices(_client(admin_of(ws_a)), ws_a, {"persons": True})
 
     assert _settings(ws_a).external_notice_version == EXTERNAL_NOTICE_VERSION
 

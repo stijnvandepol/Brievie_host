@@ -103,11 +103,11 @@ function SettingsPage() {
       </Entry>
       <Entry
         id="settings-ai"
-        title={t`AI`}
+        title={t`AI en privacy`}
         text={t`Of AI je brieven leest, en welke dienst dat doet.`}
       >
         <Link to="/w/$workspaceId/ai" params={params} className="button secondary">
-          {t`AI`}
+          {t`AI en privacy`}
         </Link>
       </Entry>
       {admin ? <ScanFolderEntry workspaceId={workspace.id} /> : null}

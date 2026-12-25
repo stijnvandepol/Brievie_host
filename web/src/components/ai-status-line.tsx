@@ -10,7 +10,7 @@ type AiStatus = components["schemas"]["AiStatusOut"];
 const day = dateFormat({ dateStyle: "long" });
 
 /** The service as a member knows it: its name and country, or else only its address. */
-function serviceName(supplier: string | null | undefined, host: string): string {
+export function serviceName(supplier: string | null | undefined, host: string): string {
   switch (supplier) {
     case "mistral":
       return t`Mistral in Frankrijk (${host})`;
@@ -21,6 +21,25 @@ function serviceName(supplier: string | null | undefined, host: string): string 
     default:
       return host;
   }
+}
+
+/** The same service in two words, for a sentence that says more: "Mistral (Frankrijk)". */
+export function serviceLabel(supplier: string | null | undefined, host: string): string {
+  switch (supplier) {
+    case "mistral":
+      return t`Mistral (Frankrijk)`;
+    case "openai":
+      return t`OpenAI (Verenigde Staten)`;
+    case "claude":
+      return t`Claude van Anthropic (Verenigde Staten)`;
+    default:
+      return host;
+  }
+}
+
+/** Why nothing goes out with a model in the cloud under "Eigen netwerk". */
+export function cloudModelWarning(): string {
+  return t`Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen.`;
 }
 
 /** The line itself, for a status that is already known (also one an invitee gets before
@@ -40,7 +59,7 @@ export function AiStatusSentence({ status: data }: { status: AiStatus }) {
     sentence = t`AI is ingesteld, maar niemand heeft daar akkoord voor gegeven. De AI leest daarom geen brieven. De beheerder kan AI opnieuw instellen.`;
   } else if (data.mode === "local" && data.cloud_model) {
     warning = true;
-    sentence = t`Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen.`;
+    sentence = cloudModelWarning();
   } else if (data.mode === "local") {
     sentence = t`AI aan op je eigen netwerk: de tekst van brieven gaat niet naar een dienst daarbuiten.`;
   } else {

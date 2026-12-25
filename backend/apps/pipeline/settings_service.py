@@ -304,7 +304,7 @@ def configure(
     actor: Actor | None = None,
     consent: bool = False,
     consent_address: str | None = None,
-    consent_fingerprint: str = "",
+    consent_fingerprint: str | None = None,
 ) -> AISettings:
     """Set the workspace's AI mode and record the decision. Needs the workspace's RLS context.
 
@@ -314,7 +314,8 @@ def configure(
     settings itself (the command), `consent_address` when the caller only knows which
     address the actor agreed to (the API); that counts for exactly that address.
     `consent_fingerprint` (of the notice that was read) that no longer fits what would be
-    agreed to raises `ConsentRequiredError` too.
+    agreed to raises `ConsentRequiredError` too, and so does a consent with "" (see
+    `_check_fingerprint`).
 
     Leaving the own network, also by switching AI off, with `strict` stored switches the
     label names off (`moved_to`). Switching AI off ends a pause; another service or model
@@ -335,9 +336,12 @@ def configure(
         event: str | None = AIConsentEvent.Event.CHANGED
         consented = ""
         if target.mode == AISettings.Mode.EXTERNAL:
-            _check_fingerprint(consent_fingerprint, target.base_url, chosen)
+            asks = current.consented_base_url != target.base_url
+            _check_fingerprint(
+                consent_fingerprint, target.base_url, chosen, agrees=asks and consent
+            )
             consented = target.base_url
-            if current.consented_base_url != target.base_url:
+            if asks:
                 if not consent:
                     raise ConsentRequiredError("An external AI service needs explicit consent.")
                 event = AIConsentEvent.Event.GRANTED
@@ -934,11 +938,15 @@ def fingerprint(address: str, chosen: "Choice") -> str:
     return hashlib.sha256(json.dumps(about).encode()).hexdigest()
 
 
-def _check_fingerprint(given: str, address: str, chosen: "Choice") -> None:
+def _check_fingerprint(given: str | None, address: str, chosen: "Choice", *, agrees: bool) -> None:
     """Refuse an agreement to something else than what would be stored now: somebody changed
-    the service or a choice after the notice was read. "": not checked."""
-    if given and given != fingerprint(address, chosen):
-        raise ConsentRequiredError("This is not what was agreed to any more.")
+    the service or a choice after the notice was read. "" says that the yes names no notice:
+    refused when the change `agrees` to something, since then nobody can tell what was read.
+    None: not checked, for a caller that showed the notice for this very change itself."""
+    if given is None or (given == "" and not agrees):
+        return
+    if given != fingerprint(address, chosen):
+        raise ConsentRequiredError("This is not what was agreed to (any more).")
 
 
 def _agree(row: AISettings, actor: Actor) -> None:
@@ -1022,7 +1030,7 @@ def configure_privacy(
     acknowledged: bool,
     actor: Actor,
     label_names: bool | None = None,
-    consent_fingerprint: str = "",
+    consent_fingerprint: str | None = None,
 ) -> Privacy:
     """Set the privacy preset, its categories and whether label names go along (None: as
     `choose_label_names`), one audit row per change.
@@ -1035,17 +1043,21 @@ def configure_privacy(
     stored for later, and applies only to an external service, whose consent (`configure`)
     shows the current notice with everything that is on then. `ConsentRequiredError` when
     `consent_fingerprint`, of the notice that was read (`preview_change`), is not that of
-    what would be stored now. Needs the workspace's RLS context.
+    what would be stored now, or is "" where an agreement is needed (`_check_fingerprint`).
+    Needs the workspace's RLS context.
     """
     chosen = _checked_categories(preset, categories)
     with transaction.atomic():
         row = _locked_row(workspace_id)
         before = _privacy_of(row)
         names = choose_label_names(before, preset, label_names)
-        _check_fingerprint(
-            consent_fingerprint, _address(row), Choice(preset, chosen, names, before.tasks)
-        )
         needs_yes = sends_more(before, preset, chosen, names)
+        _check_fingerprint(
+            consent_fingerprint,
+            _address(row),
+            Choice(preset, chosen, names, before.tasks),
+            agrees=needs_yes and acknowledged,
+        )
         if needs_yes and not acknowledged:
             raise PrivacyError("ack_required")
         row.privacy_preset = preset
@@ -1092,7 +1104,7 @@ def configure_with_privacy(
     with transaction.atomic():
         before = _privacy_of(_locked_row(workspace_id))
 
-        def choose(acknowledged: bool, consent_fingerprint: str) -> None:
+        def choose(acknowledged: bool, consent_fingerprint: str | None) -> None:
             configure_privacy(
                 workspace_id=workspace_id,
                 preset=preset,
@@ -1105,7 +1117,7 @@ def configure_with_privacy(
         # The fingerprint is of the end state, so the last step checks it.
         choice_last = bool(preset) and (before.applies or mode != AISettings.Mode.EXTERNAL)
         if preset and not choice_last:
-            choose(False, "")
+            choose(False, None)
         configure(
             workspace_id=workspace_id,
             mode=mode,
@@ -1115,7 +1127,7 @@ def configure_with_privacy(
             api_key=api_key,
             actor=actor,
             consent=asked.needs_consent and not asked.choice_only,
-            consent_fingerprint="" if choice_last else asked.fingerprint,
+            consent_fingerprint=None if choice_last else asked.fingerprint,
         )
         if choice_last:
             choose(asked.needs_consent, asked.fingerprint)
@@ -1128,7 +1140,7 @@ def configure_tasks(
     changes: Mapping[str, bool],
     acknowledged: bool,
     actor: Actor,
-    consent_fingerprint: str = "",
+    consent_fingerprint: str | None = None,
 ) -> Privacy:
     """Switch what the AI does on or off: tasks (`choices.AI_TASKS`) and `labels`. Only what is
     in `changes` changes; every switch that really changes is one audit row. Without all of
@@ -1149,8 +1161,10 @@ def configure_tasks(
         before = _privacy_of(row)
         after = _switched(before.chosen(), changes)
         tasks, names = after.tasks, after.label_names
-        _check_fingerprint(consent_fingerprint, _address(row), after)
         needs_yes = switches_on_more(before, changes)
+        _check_fingerprint(
+            consent_fingerprint, _address(row), after, agrees=needs_yes and acknowledged
+        )
         if needs_yes and not acknowledged:
             raise PrivacyError("ack_required")
         fields = []

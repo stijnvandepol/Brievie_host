@@ -1,0 +1,499 @@
+/** The top of "AI en privacy": the sentence, the pause, the stand and Uit. */
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import {
+  ALL,
+  agree,
+  aiBase,
+  aiPageServer,
+  aiPath,
+  external,
+  local,
+  type Status,
+  whereBlock,
+} from "../test-ai";
+import { asRole, errorBody, HttpResponse, http, renderApp, server } from "../test-utils";
+
+type Setup = Parameters<typeof aiPageServer>[0];
+
+const PAUSE_NOTE =
+  "Brieven die nu binnenkomen, leest Brievie zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dit moment gelezen wordt, kan nog weggaan.";
+const PAUSED =
+  "Gepauzeerd: er gaat niets naar de AI. Je dienst, akkoord en keuzes blijven bewaard.";
+const PRESETS = ["Uit", "Streng", "Gemaskeerd Aanbevolen", "Volledig"];
+const asleep: Status = { ...external, since: null };
+const cloud: Status = { ...local, cloud_model: true };
+const paused: Status = { ...external, paused: true };
+
+const stand = () => screen.findByRole("region", { name: "Stand" });
+
+describe("the stand of each workspace", () => {
+  it.each<[string, Setup, string | RegExp, string | null, string[], boolean]>([
+    [
+      "off",
+      { status: { mode: "off" } },
+      "AI staat uit. Er gaat niets naar een AI.",
+      null,
+      [],
+      true,
+    ],
+    ["external", {}, "Gemaskeerd, naar Mistral (Frankrijk).", "Pauze", PRESETS, false],
+    [
+      "external with something else than the standard",
+      { choices: { differs: ["addresses_shown", "payment_off", "iets_nieuws"] } },
+      "Gemaskeerd, aangepast, naar Mistral (Frankrijk).",
+      "Pauze",
+      PRESETS,
+      false,
+    ],
+    [
+      "external without consent",
+      { status: asleep },
+      "AI is ingesteld, maar niemand gaf akkoord.",
+      null,
+      PRESETS,
+      true,
+    ],
+    [
+      "external with an outdated notice",
+      { privacy: { preset: "full", in_force: "masked", notice_outdated: true } },
+      "Gemaskeerd, naar Mistral (Frankrijk).",
+      "Pauze",
+      PRESETS,
+      false,
+    ],
+    [
+      "the own network",
+      { status: local },
+      "AI op je eigen netwerk leest de hele tekst.",
+      "Pauze",
+      ["Uit"],
+      false,
+    ],
+    [
+      "a stored cloud model",
+      { status: cloud },
+      /^Het gekozen AI-model draait op internet/,
+      null,
+      ["Uit"],
+      true,
+    ],
+    ["paused", { status: paused }, PAUSED, "Hervatten", PRESETS, false],
+    // A pause wins, or nobody could end it.
+    [
+      "paused without consent",
+      { status: { ...asleep, paused: true } },
+      PAUSED,
+      "Hervatten",
+      PRESETS,
+      false,
+    ],
+  ])("%s", async (_, setup, sentence, button, radios, open) => {
+    aiPageServer(setup);
+    renderApp(aiPath);
+    const top = await stand();
+    expect(within(top).getByText(sentence)).toBeVisible();
+    expect(within(top).queryAllByRole("radio")).toHaveLength(radios.length);
+    for (const name of radios) expect(within(top).getByRole("radio", { name })).toBeEnabled();
+    for (const name of ["Pauze", "Hervatten"]) {
+      expect(within(top).queryAllByRole("button", { name })).toHaveLength(name === button ? 1 : 0);
+    }
+    expect((await whereBlock()).open).toBe(open);
+  });
+
+  it("tells where to begin while AI is off", async () => {
+    aiPageServer({ status: { mode: "off" } });
+    renderApp(aiPath);
+    expect(await screen.findByText("Kies eerst bij Waar wie je brieven leest.")).toBeVisible();
+  });
+
+  it("says in words what differs from the standard, also a code it does not know", async () => {
+    aiPageServer({ choices: { differs: ["addresses_shown", "payment_off", "iets_nieuws"] } });
+    renderApp(aiPath);
+    expect(
+      await screen.findByText(
+        "Anders dan standaard: adressen gaan mee, geen betaalgegevens, iets_nieuws.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("shows no internet notice for the own network", async () => {
+    aiPageServer({ status: local });
+    renderApp(aiPath);
+    await stand();
+    expect(screen.queryByText(/^Bij elke keuze, ook bij Streng/)).not.toBeInTheDocument();
+  });
+
+  it("says that health and money go along whatever is chosen", async () => {
+    aiPageServer();
+    renderApp(aiPath);
+    expect(await screen.findByText(/^Bij elke keuze, ook bij Streng/)).toBeVisible();
+  });
+
+  it("describes each stand, Gemaskeerd recommended and chosen", async () => {
+    aiPageServer();
+    renderApp(aiPath);
+    const masked = await screen.findByRole("radio", { name: "Gemaskeerd Aanbevolen" });
+    expect(masked).toBeChecked();
+    expect(masked).toHaveAccessibleDescription(
+      "Namen, adressen en nummers die Brievie herkent, worden een code.",
+    );
+    expect(screen.getByRole("radio", { name: "Volledig" })).toHaveAccessibleDescription(
+      "Namen en gegevens gaan gewoon mee. Alleen een BSN dat Brievie herkent, wordt een code.",
+    );
+  });
+
+  it("gives a member the sentence and nothing to change", async () => {
+    aiPageServer({ choices: { differs: ["persons_off"] } });
+    server.use(asRole("member"));
+    renderApp(aiPath);
+    const top = await stand();
+    expect(within(top).getByText("Gemaskeerd, aangepast, naar Mistral (Frankrijk).")).toBeVisible();
+    expect(within(top).getByText(/^Anders dan standaard: de AI kiest geen persoon/)).toBeVisible();
+    expect(screen.queryByRole("radio")).not.toBeInTheDocument();
+    expect(within(top).queryByRole("button")).not.toBeInTheDocument();
+    expect(screen.queryByRole("button", { name: "Opslaan" })).not.toBeInTheDocument();
+  });
+
+  it("can still be paused and switched off when the privacy setting cannot be read", async () => {
+    aiPageServer();
+    server.use(
+      http.get(`${aiBase}/privacy`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
+    renderApp(aiPath);
+    const top = await stand();
+    expect(within(top).getByText("Tekst van brieven gaat naar Mistral (Frankrijk).")).toBeVisible();
+    expect(within(top).getByRole("button", { name: "Pauze" })).toBeEnabled();
+    expect(within(top).getAllByRole("radio")).toHaveLength(1);
+  });
+});
+
+describe("the pause", () => {
+  it("starts at once, says what it does, and keeps the focus on the button", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const button = await screen.findByRole("button", { name: "Pauze" });
+    expect(button).toHaveAccessibleDescription(PAUSE_NOTE);
+    await user.click(button);
+    expect(await screen.findByText(PAUSED)).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.puts).toEqual([{ to: "pause", body: { paused: true } }]);
+    expect(screen.getByRole("button", { name: "Hervatten" })).toHaveFocus();
+  });
+
+  it.each([
+    [paused, "Nieuwe brieven gaan weer naar Mistral (Frankrijk)."],
+    [{ ...local, paused: true }, "Nieuwe brieven gaan weer naar de AI op je eigen netwerk."],
+    [{ ...asleep, paused: true }, /^De pauze stopt, maar er gaat nog niets naar de AI\./],
+  ])("asks before it ends (%#)", async (status, sentence) => {
+    const state = aiPageServer({ status });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("button", { name: "Hervatten" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "AI hervatten?" });
+    expect(within(dialog).getByText(sentence)).toBeVisible();
+    expect(state.puts).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Hervatten" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.puts).toEqual([{ to: "pause", body: { paused: false } }]);
+    expect(screen.queryByText(PAUSED)).not.toBeInTheDocument();
+  });
+
+  it("goes on when Hervatten is cancelled, with the focus back on the button", async () => {
+    const state = aiPageServer({ status: paused });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("button", { name: "Hervatten" }));
+    await user.click(await screen.findByRole("button", { name: "Annuleren" }));
+    await waitFor(() => expect(screen.getByRole("button", { name: "Hervatten" })).toHaveFocus());
+    expect(state.puts).toEqual([]);
+  });
+
+  it("shows why it could not start", async () => {
+    aiPageServer();
+    server.use(
+      http.put(`${aiBase}/pause`, () =>
+        HttpResponse.json(errorBody("ai_pause_needs_ai", "Zet eerst AI aan."), { status: 409 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("button", { name: "Pauze" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent("Zet eerst AI aan.");
+  });
+
+  it("lets the stand be changed", async () => {
+    const state = aiPageServer({ status: paused });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Streng" }));
+    await waitFor(() => expect(state.privacy.preset).toBe("strict"));
+    expect(screen.getByText(PAUSED)).toBeVisible();
+  });
+});
+
+describe("Uit", () => {
+  it("asks first, tells what is erased and that Pauze keeps it, and opens Waar", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Uit" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "AI uitzetten?" });
+    expect(within(dialog).getByText(/^Brievie wist je sleutel en je akkoord\./)).toBeVisible();
+    expect(within(dialog).getByText(/Kies dan Pauze\. Dan blijft alles bewaard\./)).toBeVisible();
+    expect(state.puts).toEqual([]);
+
+    await user.click(within(dialog).getByRole("button", { name: "AI uitzetten" }));
+    expect(await screen.findByText("AI staat uit. Er gaat niets naar een AI.")).toBeVisible();
+    expect(state.puts).toEqual([
+      {
+        to: "service",
+        body: {
+          mode: "off",
+          supplier: "mistral",
+          base_url: "",
+          model: "",
+          consent_address: null,
+          consent_fingerprint: "",
+        },
+      },
+    ]);
+    // The radio that had the focus is gone, so the stand itself has it.
+    await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
+    expect((await whereBlock()).open).toBe(true);
+    expect(screen.getByRole("radio", { name: /Een AI-dienst op internet/ })).not.toBeChecked();
+  });
+
+  it("puts the choice and the focus back when it is cancelled", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Uit" }));
+    await user.click(await screen.findByRole("button", { name: "Annuleren" }));
+    expect(screen.getByRole("radio", { name: "Gemaskeerd Aanbevolen" })).toBeChecked();
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Uit" })).toHaveFocus());
+    expect(state.puts).toEqual([]);
+  });
+
+  it("speaks of the address, not of a key, on the own network", async () => {
+    aiPageServer({ status: local });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Uit" }));
+    expect(await screen.findByText(/^Brievie wist het adres en het model/)).toBeVisible();
+  });
+});
+
+describe("another stand", () => {
+  it("saves Streng at once, keeps the switches and leaves the label names to the server", async () => {
+    const state = aiPageServer({ privacy: { categories: ["names", "numbers"] } });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Streng" }));
+    expect(await screen.findByText("Streng, naar Mistral (Frankrijk).")).toBeVisible();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.puts).toEqual([
+      {
+        to: "privacy",
+        body: {
+          preset: "strict",
+          categories: ["names", "numbers"],
+          acknowledged: false,
+          consent_fingerprint: "",
+        },
+      },
+    ]);
+    expect(screen.getByRole("radio", { name: "Streng" })).toBeChecked();
+    expect(screen.getByRole("radio", { name: "Streng" })).toHaveFocus();
+  });
+
+  it("puts names back on when it leaves a Volledig stored without them", async () => {
+    const state = aiPageServer({
+      privacy: { preset: "full", in_force: "full", categories: ["addresses"] },
+    });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Gemaskeerd Aanbevolen" }));
+    await waitFor(() => expect(state.puts).toHaveLength(1));
+    expect(state.puts[0]?.body).toMatchObject({ categories: ["names", "addresses"] });
+  });
+
+  it("shows the whole notice before Volledig is saved, and saves with its fingerprint", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Volledig" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });
+    expect(
+      within(dialog).getByRole("heading", { name: "Dit gaat er nooit naartoe" }),
+    ).toBeVisible();
+    expect(within(dialog).getByText("De foto's of scans van de pagina's.")).toBeVisible();
+    expect(within(dialog).getByText("Namen van personen")).toBeVisible();
+    expect(
+      within(dialog).getByText("Volledig: alleen een BSN dat Brievie herkent, wordt een code."),
+    ).toBeVisible();
+    // The refusal is the question, no error; nothing is stored.
+    expect(within(dialog).queryByRole("alert")).not.toBeInTheDocument();
+    expect(state.privacy.preset).toBe("masked");
+    // The notice is of exactly what is saved.
+    expect(state.previews).toEqual([{ preset: "full", categories: ALL }]);
+    await waitFor(() =>
+      expect(state.samples).toContainEqual({
+        preset: "full",
+        categories: ALL,
+        label_names: true,
+        persons: true,
+      }),
+    );
+    const choose = within(dialog).getByRole("button", { name: "Volledig kiezen" });
+    expect(choose).toBeDisabled();
+    await agree(user, "Volledig kiezen");
+
+    expect(await screen.findByText("Volledig, naar Mistral (Frankrijk).")).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.puts.at(-1)).toEqual({
+      to: "privacy",
+      body: { preset: "full", categories: ALL, acknowledged: true, consent_fingerprint: "f1" },
+    });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Volledig" })).toHaveFocus());
+  });
+
+  it("puts the choice and the focus back when Volledig is cancelled", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Volledig" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("radio", { name: "Gemaskeerd Aanbevolen" })).toBeChecked();
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Volledig" })).toHaveFocus());
+    expect(state.privacy.preset).toBe("masked");
+  });
+
+  it("names the sender and the labels when going from Streng to Gemaskeerd", async () => {
+    const state = aiPageServer({
+      privacy: { preset: "strict", in_force: "strict", label_names: false },
+      choices: { labels: false },
+    });
+    state.asks = (body) => body.preset === "masked";
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Gemaskeerd Aanbevolen" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    expect(within(dialog).getByText(/^Bekende afzenders/)).toBeVisible();
+    expect(within(dialog).getByText("Namen van labels")).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    expect(state.privacy.preset).toBe("strict");
+  });
+
+  it("shows the server's refusal and puts the choice back", async () => {
+    aiPageServer();
+    server.use(
+      http.put(`${aiBase}/privacy`, () =>
+        HttpResponse.json(
+          errorBody("ai_privacy_invalid", "Deze privacy-instelling bestaat niet."),
+          { status: 422 },
+        ),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Streng" }));
+    expect(await screen.findByRole("alert")).toHaveTextContent(
+      "Deze privacy-instelling bestaat niet.",
+    );
+    expect(screen.getByRole("radio", { name: "Gemaskeerd Aanbevolen" })).toBeChecked();
+  });
+
+  it("follows a change on the server", async () => {
+    const state = aiPageServer();
+    const { queryClient } = renderApp(aiPath);
+    expect(await screen.findByRole("radio", { name: "Gemaskeerd Aanbevolen" })).toBeChecked();
+    state.privacy = { ...state.privacy, preset: "strict", in_force: "strict" };
+    await queryClient.invalidateQueries({ queryKey: ["workspaces"] });
+    await waitFor(() => expect(screen.getByRole("radio", { name: "Streng" })).toBeChecked());
+  });
+});
+
+describe("a notice that changed", () => {
+  it("asks to agree to Volledig again, with its categories as stored", async () => {
+    const state = aiPageServer({
+      privacy: {
+        preset: "full",
+        categories: ["addresses"],
+        in_force: "masked",
+        categories_in_force: ALL,
+        notice_outdated: true,
+      },
+    });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    expect(await screen.findByText(/^Volledig is gekozen, maar de uitleg/)).toBeVisible();
+    expect(screen.getByRole("radio", { name: "Volledig" })).toBeChecked();
+    await user.click(screen.getByRole("button", { name: "Nieuwe uitleg lezen" }));
+    await screen.findByRole("alertdialog", { name: "Nieuwe uitleg over wat er meegaat" });
+    // The notice comes first: nothing was saved to get it.
+    expect(state.puts).toEqual([]);
+    await agree(user, "Akkoord");
+    await waitFor(() =>
+      expect(screen.queryByRole("button", { name: "Nieuwe uitleg lezen" })).not.toBeInTheDocument(),
+    );
+    expect(state.puts).toEqual([
+      {
+        to: "privacy",
+        body: {
+          preset: "full",
+          categories: ["addresses"],
+          acknowledged: true,
+          consent_fingerprint: "f1",
+        },
+      },
+    ]);
+    // The button is gone with its bar.
+    await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
+  });
+
+  it("lists everything that waits, labels under Streng too", async () => {
+    const state = aiPageServer({
+      privacy: {
+        preset: "strict",
+        in_force: "strict",
+        categories: ["names", "addresses", "contact"],
+        categories_in_force: ALL,
+        label_names: true,
+        notice_outdated: true,
+      },
+      choices: { labels: false },
+    });
+    state.asks = () => true;
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const top = await stand();
+    expect(within(top).getByText("Nummers, zoals een IBAN")).toBeVisible();
+    expect(within(top).getByText("Namen van labels")).toBeVisible();
+    await user.click(within(top).getByRole("button", { name: "Nieuwe uitleg lezen" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Nummers, zoals een IBAN")).toBeVisible();
+    expect(within(dialog).getByText("Namen van labels")).toBeVisible();
+    expect(within(dialog).queryByText("Adressen en postcodes")).not.toBeInTheDocument();
+  });
+
+  it("saves nothing when somebody else agreed meanwhile", async () => {
+    const state = aiPageServer({
+      privacy: { preset: "full", in_force: "masked", notice_outdated: true },
+    });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const button = await screen.findByRole("button", { name: "Nieuwe uitleg lezen" });
+    state.privacy = { ...state.privacy, in_force: "full", notice_outdated: false };
+    await user.click(button);
+    expect(await screen.findByText("Volledig, naar Mistral (Frankrijk).")).toBeVisible();
+    expect(state.puts).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+});

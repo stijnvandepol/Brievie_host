@@ -95,8 +95,8 @@ class AiSettingsIn(AiSettingsPreviewIn):
     api_key: str | None = Field(default=None, max_length=500)
     # The `address` of the preview whose notice the administrator agreed to.
     consent_address: str | None = Field(default=None, max_length=300)
-    # The `fingerprint` of that preview: when the service or a privacy choice changed since,
-    # nothing is stored. "" = not checked.
+    # The `fingerprint` of that preview, needed with a yes that is needed: when the service or
+    # a privacy choice changed since, nothing is stored.
     consent_fingerprint: str = Field(default="", max_length=64)
 
 
@@ -289,8 +289,8 @@ class AiPrivacyIn(InputSchema):
     label_names: bool | None = None
     # Whether the administrator read the notice; needed when the choice sends more than now.
     acknowledged: bool = False
-    # The `fingerprint` of the preview whose notice was read: when something else would be
-    # agreed to now, nothing is stored. "" = not checked.
+    # The `fingerprint` of the preview whose notice was read, needed with a yes that is needed:
+    # when something else would be agreed to now, nothing is stored.
     consent_fingerprint: str = Field(default="", max_length=64)
 
 

@@ -128,7 +128,7 @@ describe("the setup checklist on the summary page", () => {
       "href",
       `/w/${workspace.id}/instellingen/scanmap`,
     );
-    expect(optional.getByRole("link", { name: "AI" })).toHaveAttribute(
+    expect(optional.getByRole("link", { name: "AI en privacy" })).toHaveAttribute(
       "href",
       `/w/${workspace.id}/ai`,
     );

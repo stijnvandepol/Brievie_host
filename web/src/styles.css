@@ -4032,3 +4032,103 @@ tr.unread th,
     transition: none;
   }
 }
+
+/* AI en privacy: the stand on top, then blocks that open (`AiSection`). */
+.ai-stand {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-l);
+}
+
+/* It takes the focus only when what had it is gone; the ring is for controls. */
+.ai-stand:focus {
+  outline: none;
+}
+
+.ai-stand-top {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: var(--s-m);
+}
+
+.ai-stand-now {
+  flex: 1 1 240px;
+  min-width: 0;
+}
+
+.ai-stand-now p,
+.ai-stand-note {
+  margin: 0;
+}
+
+.ai-stand-sentence {
+  display: flex;
+  gap: var(--s-s);
+  font-size: var(--title-size);
+  line-height: var(--title-line);
+}
+
+/* Four in a row, two on a phone. */
+.ai-stand-cards {
+  grid-template-columns: repeat(auto-fit, minmax(min(140px, 100%), 1fr));
+}
+
+.ai-section {
+  padding: 0;
+}
+
+.ai-section-summary {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--s-xs) var(--s-s);
+  min-height: 44px;
+  padding: var(--s-m) var(--s-l);
+  cursor: pointer;
+  list-style: none;
+}
+
+.ai-section-summary::-webkit-details-marker {
+  display: none;
+}
+
+.ai-section-summary::before {
+  content: "";
+  flex: none;
+  width: 8px;
+  height: 8px;
+  border-right: 1.5px solid currentColor;
+  border-bottom: 1.5px solid currentColor;
+  transform: rotate(-45deg);
+}
+
+.ai-section[open] .ai-section-summary::before {
+  transform: rotate(45deg);
+}
+
+.ai-section[open] .ai-section-summary {
+  border-bottom: 1px solid var(--neutral-stroke2);
+}
+
+.ai-section-summary h2 {
+  margin: 0;
+}
+
+.ai-section-now {
+  min-width: 0;
+  color: var(--neutral-fg2);
+  overflow-wrap: anywhere;
+}
+
+.ai-section-body {
+  display: flex;
+  flex-direction: column;
+  gap: var(--s-l);
+  padding: var(--s-l);
+}
+
+.ai-section-body > p {
+  margin: 0;
+}

@@ -1,4 +1,5 @@
-/** "Privacy" on the AI page: the presets, the categories, Volledig's yes and the sample. */
+/** "Privacy" on the AI page: the kinds that become a code, label names and the sample. The
+ * stand itself is `AiStand`. */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
@@ -21,6 +22,7 @@ type Body = Record<string, unknown>;
 
 const path = `/w/${workspace.id}/ai`;
 const base = `*${API}/workspaces/${workspace.id}`;
+const FINGERPRINT = "f".repeat(64);
 const ALL = ["names", "addresses", "contact", "numbers"];
 
 /** The whole external notice, as an admin with consent in force gets it (shortened). */
@@ -86,9 +88,9 @@ function sampleFor(preset: string, categories: string[]): Preview {
 
 /**
  * A server with AI in `mode` and the privacy setting `initial`; it records the PUTs and
- * samples. `fullWaits`: Volledig is stored but not in force (no consent under notice 2 yet).
+ * samples. `waits`: what is saved is stored but not in force (nobody agreed to it yet).
  */
-function privacyServer(mode: string, initial: Partial<Privacy> = {}, fullWaits = false) {
+function privacyServer(mode: string, initial: Partial<Privacy> = {}, waits = false) {
   /** A server that refuses every choice without a yes, as the real one does when it sends more. */
   const asks = { always: false };
   const state = {
@@ -111,7 +113,37 @@ function privacyServer(mode: string, initial: Partial<Privacy> = {}, fullWaits =
   };
   server.use(
     ...loggedInHandlers(),
-    http.get(`${base}/ai`, () => HttpResponse.json({ mode, has_api_key: mode === "external" })),
+    http.get(`${base}/ai`, () =>
+      HttpResponse.json({
+        mode,
+        supplier: "mistral",
+        host: "api.mistral.ai",
+        since: "2026-11-17T14:39:59.238Z",
+        has_api_key: mode === "external",
+      }),
+    ),
+    // What is applied: label names under Streng stay back while the notice is outdated.
+    http.get(`${base}/ai/choices`, () => {
+      const { in_force, label_names, notice_outdated } = state.current;
+      const labels = label_names && !(in_force === "strict" && notice_outdated);
+      return HttpResponse.json({
+        summary: true,
+        actions: true,
+        payment: true,
+        labels,
+        persons: true,
+        paused: false,
+        differs: [],
+      });
+    }),
+    http.post(`${base}/ai/privacy/preview`, () =>
+      HttpResponse.json({
+        needs_consent: true,
+        notice: MORE_NOTICE,
+        address: "https://api.mistral.ai/v1",
+        fingerprint: FINGERPRINT,
+      }),
+    ),
     http.get(`${base}/ai/suppliers`, () => HttpResponse.json([])),
     http.get(`${base}/ai/autopilot`, () =>
       HttpResponse.json({ allowed: true, auto_organise: false, auto_confirm: false, notice: "" }),
@@ -121,20 +153,22 @@ function privacyServer(mode: string, initial: Partial<Privacy> = {}, fullWaits =
       const body = (await request.json()) as Body;
       state.puts.push(body);
       const preset = String(body.preset);
-      if ((preset === "full" || asks.always) && body.acknowledged !== true) {
+      const toFull = preset === "full" && state.current.in_force !== "full";
+      if ((toFull || asks.always) && body.acknowledged !== true) {
         return HttpResponse.json(
           errorBody("ai_privacy_ack_required", "Lees eerst wat er bij Volledig naar de AI gaat."),
           { status: 409 },
         );
       }
-      const waits = fullWaits && preset === "full";
       state.current = {
         ...state.current,
         preset,
-        in_force: waits ? "masked" : preset,
+        in_force: preset,
         categories: body.categories as string[],
-        categories_in_force: body.categories as string[],
-        label_names: body.label_names === true,
+        categories_in_force: waits ? ALL : (body.categories as string[]),
+        // Left out: as stored.
+        label_names:
+          typeof body.label_names === "boolean" ? body.label_names : state.current.label_names,
         notice_outdated: waits,
       };
       return HttpResponse.json(state.current);
@@ -154,18 +188,11 @@ async function sampleText(code: string) {
   return marks[0] as HTMLElement;
 }
 
-describe("AI privacy presets", () => {
-  it("offers the three presets, Gemaskeerd recommended, with a sample of what leaves", async () => {
+describe("what becomes a code", () => {
+  it("shows a sample of what leaves under the stored stand", async () => {
     const state = privacyServer("external");
     renderApp(path);
-    const masked = await screen.findByRole("radio", { name: /Gemaskeerd.*Aanbevolen/ });
-    expect(masked).toBeChecked();
-    // The card's title names the radio; its sentence describes it.
-    expect(masked).toHaveAccessibleName("Gemaskeerd Aanbevolen");
-    expect(masked).toHaveAccessibleDescription(/^De tekst gaat mee\. De namen van je personen/);
-    expect(screen.getByRole("radio", { name: /^Streng/ })).not.toBeChecked();
-    expect(screen.getByRole("radio", { name: /^Volledig/ })).not.toBeChecked();
-    expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
+    expect(await screen.findByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
 
     // The codes are marked per kind; brackets of the letter itself are no code.
     expect(await sampleText("[PERSOON_1]")).toHaveClass("ai-tag", "ai-tag-name");
@@ -190,28 +217,17 @@ describe("AI privacy presets", () => {
     expect(state.samples[0]).toEqual({ preset: "masked", categories: ALL, label_names: true });
   });
 
-  it("switches to Streng: a new sample, no label names, and one save", async () => {
-    const state = privacyServer("external");
-    const user = userEvent.setup();
+  it("shows the sample of Streng, without label names", async () => {
+    const state = privacyServer("external", {
+      preset: "strict",
+      in_force: "strict",
+      label_names: false,
+    });
     renderApp(path);
-    await user.click(await screen.findByRole("radio", { name: /^Streng/ }));
     expect(await sampleText("[AFZENDER]")).toHaveClass("ai-tag-role");
     expect(screen.getByText("Er gaan geen labels mee.")).toBeVisible();
     expect(state.samples.at(-1)).toEqual({ preset: "strict", categories: ALL, label_names: false });
-    expect(state.puts).toEqual([]);
-
-    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
-    expect(await screen.findByText("Privacy-instelling opgeslagen.")).toBeVisible();
-    expect(state.puts).toEqual([
-      {
-        preset: "strict",
-        categories: ALL,
-        label_names: false,
-        acknowledged: false,
-        consent_fingerprint: "",
-      },
-    ]);
-    expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
+    expect(screen.getByRole("switch", { name: "Adressen en postcodes" })).toBeChecked();
   });
 
   it("keeps names and the BSN always on and sends the categories that are switched", async () => {
@@ -243,31 +259,24 @@ describe("AI privacy presets", () => {
     ).toBeVisible();
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
     await waitFor(() => expect(state.puts).toHaveLength(1));
+    // Nobody touched the label names, so nothing is said about them.
     expect(state.puts[0]).toEqual({
       preset: "masked",
       categories: ["names", "contact", "numbers"],
-      label_names: true,
       acknowledged: false,
       consent_fingerprint: "",
     });
   });
 
-  it("asks for the notice and an explicit yes before Volledig", async () => {
-    const state = privacyServer("external");
-    const user = userEvent.setup();
+  it("has no kinds to choose under Volledig, and shows the names in the sample", async () => {
+    const state = privacyServer("external", { preset: "full", in_force: "full" });
     renderApp(path);
-    // A switch changed before Volledig is hidden under it, so it is not saved.
-    await user.click(await screen.findByRole("switch", { name: "Adressen en postcodes" }));
-    await user.click(screen.getByRole("radio", { name: /^Volledig/ }));
-    // No categories under Volledig, a warning instead; the sample shows the names as they are.
-    expect(screen.queryByRole("switch", { name: "Namen" })).not.toBeInTheDocument();
     expect(
-      screen.getByText(
-        "Bij Volledig leest de AI-dienst alles wat in de brief staat. Je geeft daar eerst apart akkoord voor.",
-      ),
+      await screen.findByText("Volledig: alleen een BSN dat Brievie herkent, wordt een code."),
     ).toBeVisible();
-    await waitFor(() => expect(state.samples.at(-1)).toMatchObject({ preset: "full" }));
+    expect(screen.queryByRole("switch", { name: "Namen" })).not.toBeInTheDocument();
     expect((await screen.findAllByText(/Jan de Vries/)).length).toBeGreaterThan(0);
+    expect(state.samples.at(-1)).toMatchObject({ preset: "full" });
     expect(screen.queryByText("[PERSOON_1]", { selector: "mark" })).not.toBeInTheDocument();
     // Under Volledig the last check looks for a BSN only: a warning, no "nothing found".
     expect(
@@ -276,89 +285,17 @@ describe("AI privacy presets", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText(/De laatste controle vond niets meer/)).not.toBeInTheDocument();
-
-    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });
-    expect(
-      within(dialog).getByText("Je kiest Volledig voor werkruimte Thuis. Lees dit eerst."),
-    ).toBeVisible();
-    // The server's notice, readable: its headings and its lists.
-    expect(
-      within(dialog).getByRole("heading", { name: "Dit gaat er nooit naartoe" }),
-    ).toBeVisible();
-    expect(within(dialog).getByRole("heading", { name: "Let op" })).toBeVisible();
-    expect(within(dialog).getByText("De foto's of scans van de pagina's.")).toBeVisible();
-    expect(state.puts).toEqual([]);
-    const choose = within(dialog).getByRole("button", { name: "Volledig kiezen" });
-    expect(choose).toBeDisabled();
-    await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
-    await user.click(choose);
-
-    expect(await screen.findByText("Privacy-instelling opgeslagen.")).toBeVisible();
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(state.puts).toEqual([
-      {
-        preset: "full",
-        categories: ALL,
-        label_names: true,
-        acknowledged: true,
-        consent_fingerprint: "",
-      },
-    ]);
   });
 
-  it("changes nothing when the administrator does not agree to Volledig", async () => {
-    const state = privacyServer("external");
+  it("says that a saved choice waits when it is stored but not in force", async () => {
+    const state = privacyServer("external", {}, true);
     const user = userEvent.setup();
     renderApp(path);
-    await user.click(await screen.findByRole("radio", { name: /^Volledig/ }));
+    await user.click(await screen.findByRole("switch", { name: "Nummers" }));
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
-    const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(state.puts).toEqual([]);
-    expect(screen.queryByText("Privacy-instelling opgeslagen.")).not.toBeInTheDocument();
-    // Not chosen after all: the choice is back on what is stored.
-    expect(screen.getByRole("radio", { name: /^Gemaskeerd/ })).toBeChecked();
-  });
-
-  it("keeps a stored Volledig's categories as they are when agreeing again", async () => {
-    const state = privacyServer("external", {
-      preset: "full",
-      categories: ["addresses"],
-      in_force: "masked",
-      notice_outdated: true,
-    });
-    const user = userEvent.setup();
-    renderApp(path);
-    await user.click(
-      await screen.findByRole("button", { name: "Nieuwe uitleg bij Volledig lezen" }),
-    );
-    const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
-    await user.click(within(dialog).getByRole("button", { name: "Akkoord" }));
-    await waitFor(() => expect(state.puts).toHaveLength(1));
-    expect(state.puts[0]).toEqual({
-      preset: "full",
-      categories: ["addresses"],
-      label_names: true,
-      acknowledged: true,
-      consent_fingerprint: "",
-    });
-  });
-
-  it("says Volledig waits for an agreement when the server stores it but it is not in force", async () => {
-    const state = privacyServer("external", { notice: "Wat er bij elke brief meegaat." }, true);
-    const user = userEvent.setup();
-    renderApp(path);
-    await user.click(await screen.findByRole("radio", { name: /^Volledig/ }));
-    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
-    const dialog = await screen.findByRole("alertdialog");
-    await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
-    await user.click(within(dialog).getByRole("button", { name: "Volledig kiezen" }));
     expect(
       await screen.findByText(
-        /^Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst\./,
+        "Opgeslagen, maar dit geldt pas na akkoord voor de AI-dienst: Nummers, zoals een IBAN.",
       ),
     ).toBeVisible();
     expect(screen.queryByText("Privacy-instelling opgeslagen.")).not.toBeInTheDocument();
@@ -368,34 +305,13 @@ describe("AI privacy presets", () => {
   it("follows a change on the server while the form is untouched", async () => {
     const state = privacyServer("external");
     const { queryClient } = renderApp(path);
-    expect(await screen.findByRole("radio", { name: /^Gemaskeerd/ })).toBeChecked();
-    state.current = { ...state.current, preset: "strict", in_force: "strict" };
+    expect(await screen.findByRole("switch", { name: "Nummers" })).toBeChecked();
+    state.current = { ...state.current, categories: ["names", "addresses", "contact"] };
     await queryClient.invalidateQueries({
       queryKey: ["workspaces", workspace.id, "ai", "privacy"],
     });
-    await waitFor(() => expect(screen.getByRole("radio", { name: /^Streng/ })).toBeChecked());
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Nummers" })).not.toBeChecked());
     expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
-  });
-
-  it("asks to agree again when Volledig was chosen under an older notice", async () => {
-    const state = privacyServer("external", {
-      preset: "full",
-      in_force: "masked",
-      notice_outdated: true,
-    });
-    const user = userEvent.setup();
-    renderApp(path);
-    expect(await screen.findByText(/de uitleg daarover is veranderd/)).toBeVisible();
-    expect(screen.getByRole("radio", { name: /^Volledig/ })).toBeChecked();
-    await user.click(screen.getByRole("button", { name: "Nieuwe uitleg bij Volledig lezen" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Nieuwe uitleg bij Volledig" });
-    await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
-    await user.click(within(dialog).getByRole("button", { name: "Akkoord" }));
-    await waitFor(() => expect(state.puts).toHaveLength(1));
-    expect(state.puts[0]).toMatchObject({ preset: "full", acknowledged: true });
-    await waitFor(() =>
-      expect(screen.queryByText(/de uitleg daarover is veranderd/)).not.toBeInTheDocument(),
-    );
   });
 
   it("shows the server's refusal and keeps the choice", async () => {
@@ -412,12 +328,12 @@ describe("AI privacy presets", () => {
     );
     const user = userEvent.setup();
     renderApp(path);
-    await user.click(await screen.findByRole("radio", { name: /^Streng/ }));
+    await user.click(await screen.findByRole("switch", { name: "Nummers" }));
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
     expect(await screen.findByRole("alert")).toHaveTextContent(
       "Deze privacy-instelling bestaat niet.",
     );
-    expect(screen.getByRole("radio", { name: /^Streng/ })).toBeChecked();
+    expect(screen.getByRole("switch", { name: "Nummers" })).not.toBeChecked();
   });
 
   it("says when the last check would stop the sample, and what it still found", async () => {
@@ -486,9 +402,8 @@ describe("AI privacy presets", () => {
     expect(state.puts.at(-1)).toEqual({
       preset: "masked",
       categories: ["names", "addresses", "contact"],
-      label_names: true,
       acknowledged: true,
-      consent_fingerprint: "",
+      consent_fingerprint: FINGERPRINT,
     });
   });
 
@@ -521,6 +436,7 @@ describe("AI privacy presets", () => {
       in_force: "full",
       label_names: false,
     });
+    state.asks.always = true;
     const user = userEvent.setup();
     renderApp(path);
     await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
@@ -540,22 +456,7 @@ describe("AI privacy presets", () => {
     expect(await screen.findByText(/^Een beheerder heeft uitgezet dat de namen/)).toBeVisible();
   });
 
-  it("names the sender and the labels when going from Streng to Gemaskeerd", async () => {
-    const state = privacyServer("external", { preset: "strict", in_force: "strict" });
-    state.asks.always = true;
-    const user = userEvent.setup();
-    renderApp(path);
-    await user.click(await screen.findByRole("radio", { name: /^Gemaskeerd/ }));
-    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
-    expect(within(dialog).getByText(/^Bekende afzenders/)).toBeVisible();
-    expect(within(dialog).getByText("Namen van labels")).toBeVisible();
-    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(state.current.preset).toBe("strict");
-  });
-
-  it("switches the label names off with one save, and has no such switch under Streng", async () => {
+  it("switches the label names off with one save", async () => {
     const state = privacyServer("external");
     const user = userEvent.setup();
     renderApp(path);
@@ -564,42 +465,44 @@ describe("AI privacy presets", () => {
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
     await waitFor(() => expect(state.puts).toHaveLength(1));
     expect(state.puts[0]).toMatchObject({ label_names: false, acknowledged: false });
-    await user.click(screen.getByRole("radio", { name: /^Streng/ }));
-    expect(
-      screen.queryByRole("switch", { name: "Namen van labels meesturen" }),
-    ).not.toBeInTheDocument();
   });
 
-  it("says a switched-off kind is a code until the new notice is agreed to", async () => {
+  it("switches the label names on under Streng, and off again", async () => {
     const state = privacyServer("external", {
-      categories: ["names", "addresses", "contact"],
-      categories_in_force: ALL,
-      notice_outdated: true,
+      preset: "strict",
+      in_force: "strict",
+      label_names: false,
     });
     state.asks.always = true;
     const user = userEvent.setup();
     renderApp(path);
-    await user.click(await screen.findByRole("button", { name: "Nieuwe uitleg lezen" }));
+    await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
     const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
-    expect(within(dialog).getByText("Nummers, zoals een IBAN")).toBeVisible();
+    expect(within(dialog).getByText("Namen van labels")).toBeVisible();
     await user.click(within(dialog).getByRole("checkbox", { name: /Ik heb dit gelezen/ }));
     await user.click(within(dialog).getByRole("button", { name: "Akkoord" }));
-    await waitFor(() => expect(state.puts).toHaveLength(1));
-    expect(state.puts[0]).toMatchObject({
-      preset: "masked",
-      categories: ["names", "addresses", "contact"],
-      acknowledged: true,
-      consent_fingerprint: "",
-    });
-    await waitFor(() =>
-      expect(screen.queryByRole("button", { name: "Nieuwe uitleg lezen" })).not.toBeInTheDocument(),
-    );
+    expect(await screen.findByText("Privacy-instelling opgeslagen.")).toBeVisible();
+    expect(state.puts.at(-1)).toMatchObject({ preset: "strict", label_names: true });
+
+    state.asks.always = false;
+    await user.click(screen.getByRole("switch", { name: "Namen van labels meesturen" }));
+    await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
+    await waitFor(() => expect(state.current.label_names).toBe(false));
   });
 
-  it("says that health and money go along whatever is chosen", async () => {
-    privacyServer("external");
+  it("drops what was not saved when another stand is chosen", async () => {
+    const state = privacyServer("external");
+    const user = userEvent.setup();
     renderApp(path);
-    expect(await screen.findByText(/^Bij elke keuze, ook bij Streng/)).toBeVisible();
+    await user.click(await screen.findByRole("switch", { name: "Nummers" }));
+    expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeEnabled();
+    await user.click(screen.getByRole("radio", { name: "Streng" }));
+    await waitFor(() => expect(state.current.preset).toBe("strict"));
+    await waitFor(() => expect(screen.getByRole("switch", { name: "Nummers" })).toBeChecked());
+    expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
+    // The stand kept the kinds as they were stored.
+    expect(state.puts.at(-1)).toMatchObject({ categories: ALL });
   });
 
   it("explains that with AI on the own network nothing leaves", async () => {
@@ -611,8 +514,8 @@ describe("AI privacy presets", () => {
     expect(
       screen.getByText(/geldt pas als je overstapt op een AI-dienst op internet/),
     ).toBeVisible();
-    // The choice can still be made for later.
-    expect(screen.getByRole("radio", { name: /^Gemaskeerd/ })).toBeChecked();
+    // The kinds can still be chosen for later.
+    expect(screen.getByRole("switch", { name: "Nummers" })).toBeEnabled();
   });
 
   it("shows a member what applies and what each preset sends, with nothing to change", async () => {

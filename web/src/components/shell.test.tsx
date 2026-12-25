@@ -222,7 +222,7 @@ describe("the menu in the owner's order", () => {
     const list = names(nav);
     expect(list[list.length - 1]).toBe("Instellingen");
     // AI and Apparaten moved under Instellingen (decision B6).
-    expect(within(nav).queryByRole("link", { name: "AI" })).not.toBeInTheDocument();
+    expect(within(nav).queryByRole("link", { name: "AI en privacy" })).not.toBeInTheDocument();
     expect(within(nav).queryByRole("link", { name: "Apparaten" })).not.toBeInTheDocument();
   });
 });

@@ -64,7 +64,7 @@ describe("automatisch verwerken", () => {
   it("is not shown while AI is off", async () => {
     autopilotServer("off");
     renderApp(path);
-    await screen.findByRole("heading", { name: "AI", level: 1 });
+    await screen.findByRole("heading", { name: "AI en privacy", level: 1 });
     expect(
       screen.queryByRole("heading", { name: "Automatisch verwerken" }),
     ).not.toBeInTheDocument();
@@ -263,7 +263,7 @@ describe("automatisch verwerken", () => {
       }),
     );
     const { queryClient } = renderApp(path);
-    await screen.findByRole("heading", { name: "AI", level: 1 });
+    await screen.findByRole("heading", { name: "AI en privacy", level: 1 });
     await waitFor(() =>
       expect(queryClient.getQueryData(aiAutopilotQuery(workspace.id).queryKey)).toBeDefined(),
     );

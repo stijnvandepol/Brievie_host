@@ -20,7 +20,12 @@ from apps.pipeline.models import AIConsentEvent, AIRequestLog, AISettings
 from apps.pipeline.settings_service import Choice
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
-from tests.ai_privacy_support import choose_privacy, external_with_consent, own_network
+from tests.ai_privacy_support import (
+    agree_to_privacy,
+    choose_privacy,
+    external_with_consent,
+    own_network,
+)
 from tests.documents_support import admin_of, bearer_for
 from tests.factories import UserFactory
 from tests.helpers import post_json
@@ -112,7 +117,7 @@ def test_an_admin_chooses_strict_and_every_change_is_audited(ws_a: Workspace) ->
     client = _client(admin_of(ws_a))
 
     choice: dict[str, object] = {"preset": "strict", "categories": ["names", "numbers"]}
-    response = _put(client, ws_a, {**choice, "acknowledged": True})
+    response = agree_to_privacy(client, ws_a, choice)
 
     assert response.status_code == 200, response.json()
     body = response.json()
@@ -153,7 +158,7 @@ def test_full_needs_the_notice_agreed_to(ws_a: Workspace) -> None:
     assert _settings(ws_a).privacy_preset == "masked"
     assert _audit(ws_a) == []
 
-    agreed = _put(client, ws_a, {"preset": "full", "acknowledged": True})
+    agreed = agree_to_privacy(client, ws_a, {"preset": "full"})
 
     assert agreed.status_code == 200, agreed.json()
     assert agreed.json()["in_force"] == "full"
@@ -168,7 +173,7 @@ def test_agreeing_to_full_under_a_newer_notice_is_in_the_consent_history(
         before = AIConsentEvent.objects.count()
     admin = admin_of(ws_a)
 
-    _put(_client(admin), ws_a, {"preset": "full", "acknowledged": True})
+    agree_to_privacy(_client(admin), ws_a, {"preset": "full"})
 
     with workspace_context(ws_a.id, actor=SYSTEM):
         rows = list(AIConsentEvent.objects.order_by("created_at"))
@@ -213,7 +218,7 @@ def test_a_choice_that_sends_more_needs_agreement_and_is_in_the_history(
     assert "Je laat meer meesturen" in before["more_notice"]
     assert "Nu gekozen" not in before["more_notice"]
 
-    agreed = _put(client, ws_a, {**choice, "acknowledged": True})
+    agreed = agree_to_privacy(client, ws_a, choice)
 
     assert agreed.status_code == 200, agreed.json()
     assert agreed.json()["notice_outdated"] is False
@@ -258,7 +263,7 @@ def test_a_category_switched_off_under_notice_2_is_masked_until_agreed_again(
     assert body["categories_in_force"] == ["addresses", "contact", "names", "numbers"]
     same: dict[str, object] = {"preset": "strict", "categories": ["names", "contact"]}
     assert _put(client, ws_a, same).status_code == 409
-    agreed = _put(client, ws_a, {**same, "acknowledged": True}).json()
+    agreed = agree_to_privacy(client, ws_a, same).json()
     assert agreed["notice_outdated"] is False
     assert agreed["categories_in_force"] == ["contact", "names"]
 
@@ -279,7 +284,7 @@ def test_less_than_full_under_notice_2_is_saved_and_masked_until_agreed(ws_a: Wo
     assert saved.status_code == 200, saved.json()
     assert saved.json()["notice_outdated"] is True
     assert "numbers" in saved.json()["categories_in_force"]
-    assert _put(client, ws_a, {**choice, "acknowledged": True}).json()["notice_outdated"] is False
+    assert agree_to_privacy(client, ws_a, choice).json()["notice_outdated"] is False
 
 
 def test_the_notice_of_full_never_says_label_names_stay(ws_a: Workspace) -> None:
@@ -314,13 +319,13 @@ def test_another_preset_sets_labels_to_its_default(ws_a: Workspace) -> None:
     assert _put(client, ws_a, {"preset": "strict"}).json()["label_names"] is False
     # Back: on, so it asks (the sender and the names of the labels go along again).
     assert _put(client, ws_a, {"preset": "masked"}).status_code == 409
-    back = _put(client, ws_a, {"preset": "masked", "acknowledged": True}).json()
+    back = agree_to_privacy(client, ws_a, {"preset": "masked"}).json()
     assert back["label_names"] is True
     # The same preset keeps what is stored, and what is given always wins.
     off: dict[str, object] = {"preset": "masked", "label_names": False}
     assert _put(client, ws_a, off).json()["label_names"] is False
     assert _put(client, ws_a, {"preset": "masked"}).json()["label_names"] is False
-    given = _put(client, ws_a, {"preset": "strict", "label_names": True, "acknowledged": True})
+    given = agree_to_privacy(client, ws_a, {"preset": "strict", "label_names": True})
     assert given.json()["label_names"] is True
     assert _put(client, ws_a, {"preset": "strict"}).json()["label_names"] is True
 
@@ -494,6 +499,25 @@ def test_an_agreement_to_something_else_stores_nothing(
     assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
     assert _settings(ws_a).privacy_preset == "masked"
     assert _audit(ws_a) == []
+
+
+@pytest.mark.parametrize("consented", [True, False])
+def test_a_yes_that_names_no_notice_stores_nothing(ws_a: Workspace, consented: bool) -> None:
+    """Without the fingerprint nobody can tell what was read. A choice that needs no yes is
+    saved without one, also when it says `acknowledged`."""
+    external_with_consent(ws_a)
+    if not consented:
+        with workspace_context(ws_a.id, actor=SYSTEM):
+            AISettings.objects.update(consented_base_url="")
+    client = _client(admin_of(ws_a))
+
+    refused = _put(client, ws_a, {"preset": "full", "acknowledged": True})
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
+    assert _settings(ws_a).privacy_preset == "masked"
+    assert _audit(ws_a) == []
+    less: dict[str, object] = {"preset": "strict", "acknowledged": True}
+    assert _put(client, ws_a, less).status_code == 200
 
 
 def test_an_agreement_is_for_the_choice_it_was_given_for(ws_a: Workspace) -> None:
@@ -673,7 +697,7 @@ def test_full_agreed_to_under_notice_1_is_outdated_until_agreed_again(ws_a: Work
     # Keeping `full` asks for the new notice too.
     assert _put(client, ws_a, {"preset": "full"}).status_code == 409
 
-    agreed = _put(client, ws_a, {"preset": "full", "acknowledged": True}).json()
+    agreed = agree_to_privacy(client, ws_a, {"preset": "full"}).json()
 
     assert (agreed["in_force"], agreed["notice_outdated"]) == ("full", False)
     assert _settings(ws_a).external_notice_version == settings_service.EXTERNAL_NOTICE_VERSION

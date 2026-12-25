@@ -1,86 +1,19 @@
 import { t } from "@lingui/core/macro";
-import { keepPreviousData, useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
-import {
-  Button,
-  Dialog,
-  Heading,
-  Label,
-  Modal,
-  ModalOverlay,
-  Radio,
-  RadioGroup,
-  Switch,
-} from "react-aria-components";
-import { ApiFailure, api } from "../api/client";
-import { aiPrivacyQuery, aiStatusQuery } from "../api/queries";
+import { useQuery } from "@tanstack/react-query";
+import { useId, useState } from "react";
+import { Button, Switch } from "react-aria-components";
+import { aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
-import { OutgoingView, presetName } from "./ai-outgoing";
+import { useAgreedSave } from "./ai-agreement";
+import { isPreset, type Preset, waitingKinds, withNames } from "./ai-choice";
+import { presetName } from "./ai-outgoing";
+import { AiSample } from "./ai-sample";
 import { categoryLabel } from "./ai-send-log";
 import { NoticeText } from "./notice-text";
 import { ErrorAlert } from "./page";
-import { Badge, CheckRow, Loading, MessageBar } from "./ui";
+import { MessageBar } from "./ui";
 
 type Privacy = components["schemas"]["AiPrivacyOut"];
-
-const PRESETS = ["masked", "strict", "full"] as const;
-type Preset = (typeof PRESETS)[number];
-
-/** The categories `masked` and `strict` can switch; names are always on there. */
-const CATEGORIES = ["names", "addresses", "contact", "numbers"] as const;
-
-/** How long the sample waits after the last change before it asks the server. */
-export const SAMPLE_DELAY_MS = 400;
-
-function isPreset(value: string): value is Preset {
-  return (PRESETS as readonly string[]).includes(value);
-}
-
-/** `categories` with names, in the server's order: names are never sent under Gemaskeerd. */
-function withNames(categories: readonly string[]): string[] {
-  return CATEGORIES.filter((name) => name === "names" || categories.includes(name));
-}
-
-/**
- * What this choice lets go to the AI service that is held back now, in words: the server
- * decides that an agreement is needed (409), this names what it is about.
- */
-function addedKinds(
-  privacy: Privacy,
-  preset: Preset,
-  categories: readonly string[],
-  labelNames: boolean,
-): string[] {
-  const masked = privacy.categories_in_force?.length
-    ? privacy.categories_in_force
-    : privacy.categories;
-  const kinds = [
-    { name: "addresses", text: t`Adressen en postcodes` },
-    { name: "contact", text: t`Telefoonnummers en e-mailadressen` },
-    { name: "numbers", text: t`Nummers, zoals een IBAN` },
-  ];
-  const added = kinds
-    .filter(({ name }) => !categories.includes(name) && masked.includes(name))
-    .map(({ text }) => text);
-  const fromStrict = privacy.in_force === "strict" && preset === "masked";
-  if (fromStrict) {
-    added.push(t`Bekende afzenders, en namen na meneer, mevrouw of Geachte`);
-  }
-  if (preset !== "strict" && labelNames && (fromStrict || !privacy.label_names)) {
-    added.push(t`Namen van labels`);
-  }
-  return added;
-}
-
-/** `value`, once it has not changed for `delay` ms. The timer stops when the view goes. */
-function useSettled(value: string, delay: number): string {
-  const [settled, setSettled] = useState(value);
-  useEffect(() => {
-    const timer = window.setTimeout(() => setSettled(value), delay);
-    return () => window.clearTimeout(timer);
-  }, [value, delay]);
-  return settled;
-}
 
 /** One category with its switch and a hint under it. */
 function CategorySwitch({
@@ -119,362 +52,76 @@ function CategorySwitch({
 }
 
 /**
- * "Wat ziet de AI?" beside the choice: a made-up letter as the AI service would get it under
- * the preset and categories chosen now, before they are saved. Asked again a moment after
- * the last change; the previous answer stays in view meanwhile. Nothing is kept once the
- * page is left (`gcTime: 0`), nothing is stored on the server.
- */
-function SamplePreview({
-  workspaceId,
-  preset,
-  categories,
-  labelNames,
-}: {
-  workspaceId: string;
-  preset: Preset;
-  categories: string[];
-  labelNames: boolean;
-}) {
-  const headingId = useId();
-  const choice = useSettled(`${preset}:${categories.join(",")}:${labelNames}`, SAMPLE_DELAY_MS);
-  const sample = useQuery({
-    // Its own key, outside the workspace's: invalidating the workspace must not ask the
-    // server again (the sample is throttled).
-    queryKey: ["ai-privacy-sample", workspaceId, choice],
-    queryFn: async () => {
-      const [shownPreset = "masked", shownCategories = "", shownLabels] = choice.split(":");
-      const { data, error } = await api.POST(
-        "/api/v1/workspaces/{workspace_id}/ai/privacy/sample",
-        {
-          params: { path: { workspace_id: workspaceId } },
-          body: {
-            preset: shownPreset,
-            categories: shownCategories === "" ? [] : shownCategories.split(","),
-            label_names: shownLabels !== "false",
-          },
-        },
-      );
-      if (error !== undefined || !data) throw new ApiFailure(error);
-      return data;
-    },
-    gcTime: 0,
-    staleTime: Number.POSITIVE_INFINITY,
-    placeholderData: keepPreviousData,
-    retry: false,
-  });
-  return (
-    <section
-      className="ai-sample"
-      aria-labelledby={headingId}
-      aria-busy={sample.isFetching || undefined}
-    >
-      <h3 id={headingId} className="ai-sample-title">{t`Wat ziet de AI?`}</h3>
-      <p className="muted small ai-sample-note">
-        {t`Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt met wat je nu kiest. Er wordt niets opgeslagen of verstuurd.`}
-      </p>
-      <ErrorAlert error={sample.error} />
-      {sample.data ? <OutgoingView preview={sample.data} level={4} /> : null}
-      {!sample.data && !sample.error ? <Loading /> : null}
-    </section>
-  );
-}
-
-/** The notice and an explicit yes before Volledig (or to agree again to a newer notice). */
-function FullDialog({
-  notice,
-  again,
-  isPending,
-  error,
-  onAgree,
-  onClose,
-}: {
-  notice: string;
-  again: boolean;
-  isPending: boolean;
-  error: unknown;
-  onAgree: () => void;
-  onClose: () => void;
-}) {
-  const [agreed, setAgreed] = useState(false);
-  return (
-    <Dialog role="alertdialog" className="dialog">
-      <Heading slot="title" level={2} className="dialog-title">
-        {again ? t`Nieuwe uitleg bij Volledig` : t`Volledig kiezen?`}
-      </Heading>
-      <MessageBar intent="warning">
-        {t`Bij Volledig gaat de hele tekst van elke brief naar de AI-dienst, met namen, adressen en nummers. Alleen een BSN dat Brievie herkent, wordt vervangen door een code.`}
-      </MessageBar>
-      <NoticeText text={notice} level={3} />
-      <CheckRow checked={agreed} onChange={setAgreed}>
-        {t`Ik heb dit gelezen en ga akkoord dat de hele tekst van elke brief naar de AI-dienst gaat, ook voor iedereen van wie post in deze werkruimte staat.`}
-      </CheckRow>
-      <ErrorAlert error={error} />
-      <div className="dialog-actions">
-        <Button className="button secondary" onPress={onClose}>
-          {t`Annuleren`}
-        </Button>
-        <Button className="button" isDisabled={!agreed} isPending={isPending} onPress={onAgree}>
-          {again ? t`Akkoord` : t`Volledig kiezen`}
-        </Button>
-      </div>
-    </Dialog>
-  );
-}
-
-/** The notice and an explicit yes before any other choice that sends more than now. */
-function MoreDialog({
-  notice,
-  added,
-  isPending,
-  error,
-  onAgree,
-  onClose,
-}: {
-  notice: string;
-  added: string[];
-  isPending: boolean;
-  error: unknown;
-  onAgree: () => void;
-  onClose: () => void;
-}) {
-  const [agreed, setAgreed] = useState(false);
-  return (
-    <Dialog role="alertdialog" className="dialog">
-      <Heading slot="title" level={2} className="dialog-title">
-        {t`Meer laten meesturen?`}
-      </Heading>
-      <MessageBar intent="warning">
-        <p>{t`Met deze keuze gaat er bij elke brief meer naar de AI-dienst. Dit gaat dan gewoon mee:`}</p>
-        <ul>
-          {added.map((kind) => (
-            <li key={kind}>{kind}</li>
-          ))}
-        </ul>
-      </MessageBar>
-      <NoticeText text={notice} level={3} />
-      <CheckRow checked={agreed} onChange={setAgreed}>
-        {t`Ik heb dit gelezen en ga akkoord, ook voor iedereen van wie post in deze werkruimte staat.`}
-      </CheckRow>
-      <ErrorAlert error={error} />
-      <div className="dialog-actions">
-        <Button className="button secondary" onPress={onClose}>
-          {t`Annuleren`}
-        </Button>
-        <Button className="button" isDisabled={!agreed} isPending={isPending} onPress={onAgree}>
-          {t`Akkoord`}
-        </Button>
-      </div>
-    </Dialog>
-  );
-}
-
-/**
- * The administrator's choice: the three presets as cards, the categories under Gemaskeerd
- * and Streng, whether label names go along, and one save. Volledig, or keeping it under an
- * older notice, asks for the notice and a yes first. Any other choice is just saved: when it
- * sends more than now the server refuses it (409), and then the notice and a yes follow.
+ * Which kinds become a code and whether label names go along, under the stored stand. Only
+ * what the administrator changed here differs from the server; the rest follows it. One save
+ * for both, which asks when it sends more (`useAgreedSave`).
  */
 function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: Privacy }) {
-  const queryClient = useQueryClient();
-  const stored: Preset = isPreset(privacy.preset) ? privacy.preset : "masked";
+  const choices = useQuery(aiChoicesQuery(workspaceId));
+  const preset: Preset = isPreset(privacy.preset) ? privacy.preset : "masked";
   const storedCategories = withNames(privacy.categories);
-  const [preset, setPreset] = useState<Preset>(stored);
-  const [categories, setCategories] = useState<string[]>(storedCategories);
-  const [labelNames, setLabelNames] = useState(privacy.label_names);
-  // "choose": Volledig is chosen now; "again": agree to the newer notice, Volledig stays;
-  // "more": another choice that sends more than now.
-  const [asking, setAsking] = useState<"choose" | "again" | "more" | null>(null);
-  // "done": saved and in force; "waiting": saved, but Volledig waits for an agreement.
-  const [saved, setSaved] = useState<"done" | "waiting" | null>(null);
-  // The admin changed something since the form last took the server's state.
-  const [touched, setTouched] = useState(false);
-  const titleIds = { masked: useId(), strict: useId(), full: useId() };
-  const hintIds = { masked: useId(), strict: useId(), full: useId() };
-
-  // Another admin, or a refetch, changed the setting: an untouched form follows it.
-  const serverState = `${stored}|${privacy.categories.join(",")}|${privacy.label_names}`;
-  // biome-ignore lint/correctness/useExhaustiveDependencies: runs only when the server's state changes
-  useEffect(() => {
-    if (touched) return;
-    setPreset(stored);
-    setCategories(withNames(privacy.categories));
-    setLabelNames(privacy.label_names);
-  }, [serverState]);
-
-  const save = useMutation({
-    mutationFn: async (change: { preset: Preset; acknowledged: boolean }) => {
-      const { data, error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai/privacy", {
-        params: { path: { workspace_id: workspaceId } },
-        // Under Volledig the switches are hidden: the categories stay exactly as stored.
-        body: {
-          preset: change.preset,
-          categories: change.preset === "full" ? privacy.categories : categories,
-          label_names: labelNames,
-          acknowledged: change.acknowledged,
-          consent_fingerprint: "",
-        },
-      });
-      if (error !== undefined || !data) throw new ApiFailure(error);
-      return data;
-    },
-    onSuccess: (data) => {
-      queryClient.setQueryData(aiPrivacyQuery(workspaceId).queryKey, data);
-      setAsking(null);
-      setTouched(false);
-      setSaved(data.notice_outdated || data.in_force !== data.preset ? "waiting" : "done");
-    },
-    onError: async (error, change) => {
-      if (!(error instanceof ApiFailure) || error.code !== "ai_privacy_ack_required") return;
-      // Another admin may have changed the setting: what is added is named against the
-      // server's state of now, never against an old page.
-      const { queryKey } = aiPrivacyQuery(workspaceId);
-      await queryClient.refetchQueries({ queryKey });
-      // Volledig already in force: only what is added now is asked about, not Volledig itself.
-      const inForce = queryClient.getQueryData<Privacy>(queryKey)?.in_force;
-      const choosesFull = change.preset === "full" && inForce !== "full";
-      setAsking((current) => current ?? (choosesFull ? "choose" : "more"));
+  const [edited, setEdited] = useState<{ categories?: string[]; labelNames?: boolean }>({});
+  const [saved, setSaved] = useState(false);
+  const agreed = useAgreedSave(workspaceId, {
+    onSaved: () => {
+      setEdited({});
+      setSaved(true);
     },
   });
 
-  const changed =
-    preset !== stored ||
-    labelNames !== privacy.label_names ||
-    (preset !== "full" && categories.join(",") !== storedCategories.join(","));
-  const needsYes = preset === "full" && (stored !== "full" || privacy.notice_outdated);
-
-  /** Another preset sets the label names to its default, as the server does; back to the stored
-   * one, they are as stored. */
-  function selectPreset(value: Preset) {
-    setPreset(value);
-    setLabelNames(value === stored ? privacy.label_names : value !== "strict");
+  // Another stand: what was not saved belonged to the old one. Not while a question is open,
+  // which reads the server's newest state itself.
+  const [shownPreset, setShownPreset] = useState(preset);
+  if (preset !== shownPreset && !agreed.isPending && !agreed.isAsking) {
+    setShownPreset(preset);
+    setEdited({});
+    setSaved(false);
   }
 
-  function choose(value: string) {
-    if (!isPreset(value)) return;
-    selectPreset(value);
-    setTouched(true);
-    setSaved(null);
-    save.reset();
+  const categories = edited.categories ?? storedCategories;
+  const labelNames = edited.labelNames ?? privacy.label_names ?? true;
+  const changed =
+    labelNames !== (privacy.label_names ?? true) ||
+    (preset !== "full" && categories.join(",") !== storedCategories.join(","));
+
+  function edit(change: typeof edited) {
+    if (agreed.isPending) return;
+    setEdited((current) => ({ ...current, ...change }));
+    setSaved(false);
+    agreed.reset();
   }
 
   function toggle(name: string, on: boolean) {
-    setCategories((current) =>
-      withNames(on ? [...current, name] : current.filter((other) => other !== name)),
-    );
-    setTouched(true);
-    setSaved(null);
-    save.reset();
-  }
-
-  function toggleLabelNames(on: boolean) {
-    setLabelNames(on);
-    setTouched(true);
-    setSaved(null);
-    save.reset();
+    edit({
+      categories: withNames(on ? [...categories, name] : categories.filter((one) => one !== name)),
+    });
   }
 
   function submit() {
-    if (!changed || save.isPending) return;
-    if (needsYes) setAsking("choose");
-    else save.mutate({ preset, acknowledged: false });
+    if (!changed || agreed.isPending) return;
+    agreed.start(
+      {
+        privacy: {
+          preset,
+          // Under Volledig the switches are hidden: the categories stay exactly as stored.
+          categories: preset === "full" ? privacy.categories : categories,
+          ...(edited.labelNames === undefined ? {} : { label_names: edited.labelNames }),
+        },
+      },
+      "save",
+    );
   }
 
+  // Saved, but not in force: an older agreement does not cover it, or there is none.
+  const waiting =
+    saved && privacy.notice_outdated && choices.data ? waitingKinds(privacy, choices.data) : [];
+  const waits = waiting.join("; ");
   return (
     <div className="privacy-layout">
       <div className="privacy-choice">
-        {privacy.notice_outdated && stored !== "full" ? (
-          <MessageBar intent="warning">
-            <p className="outdated-text">{t`Een soort gegevens staat uit, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, maakt Brievie van alle soorten een code.`}</p>
-            <Button
-              className="button secondary"
-              isDisabled={save.isPending}
-              onPress={() => {
-                save.reset();
-                setSaved(null);
-                setPreset(stored);
-                setCategories(storedCategories);
-                setLabelNames(privacy.label_names);
-                setAsking("more");
-              }}
-            >
-              {t`Nieuwe uitleg lezen`}
-            </Button>
-          </MessageBar>
-        ) : null}
-        {privacy.notice_outdated && stored === "full" ? (
-          <MessageBar intent="warning">
-            <p className="outdated-text">{t`Volledig is gekozen, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat elke brief Gemaskeerd naar de AI-dienst.`}</p>
-            <Button
-              className="button secondary"
-              isDisabled={save.isPending}
-              onPress={() => {
-                save.reset();
-                setSaved(null);
-                setPreset("full");
-                setLabelNames(privacy.label_names);
-                setAsking("again");
-              }}
-            >
-              {t`Nieuwe uitleg bij Volledig lezen`}
-            </Button>
-          </MessageBar>
-        ) : null}
-        <RadioGroup className="choice" value={preset} onChange={choose}>
-          <Label className="choice-label">{t`Hoeveel van een brief gaat naar de AI-dienst?`}</Label>
-          <div className="cards cards-stack">
-            <Radio
-              value="masked"
-              className="card"
-              aria-labelledby={titleIds.masked}
-              aria-describedby={hintIds.masked}
-            >
-              <span className="card-top" aria-hidden="true">
-                <span className="radio-indicator" />
-              </span>
-              <strong id={titleIds.masked} className="card-title">
-                {t`Gemaskeerd`} <Badge intent="brand">{t`Aanbevolen`}</Badge>
-              </strong>
-              <span
-                id={hintIds.masked}
-              >{t`De tekst gaat mee. De namen van je personen, adressen, telefoonnummers, e-mailadressen en nummers die Brievie herkent, worden een code. Andere namen blijven staan, net als de afzender, bedragen en de meeste datums.`}</span>
-            </Radio>
-            <Radio
-              value="strict"
-              className="card"
-              aria-labelledby={titleIds.strict}
-              aria-describedby={hintIds.strict}
-            >
-              <span className="card-top" aria-hidden="true">
-                <span className="radio-indicator" />
-              </span>
-              <strong id={titleIds.strict}>{t`Streng`}</strong>
-              <span
-                id={hintIds.strict}
-              >{t`Zoals Gemaskeerd. Ook een naam na meneer, mevrouw of Geachte en een afzender die Brievie kent, worden een code. Labels gaan niet mee: de AI stelt dan geen labels voor.`}</span>
-            </Radio>
-            <Radio
-              value="full"
-              className="card"
-              aria-labelledby={titleIds.full}
-              aria-describedby={hintIds.full}
-            >
-              <span className="card-top" aria-hidden="true">
-                <span className="radio-indicator" />
-              </span>
-              <strong id={titleIds.full}>{t`Volledig`}</strong>
-              <span
-                id={hintIds.full}
-              >{t`De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN dat Brievie herkent, wordt een code.`}</span>
-            </Radio>
-          </div>
-        </RadioGroup>
-
-        <MessageBar intent="info">
-          {t`Bij elke keuze, ook bij Streng, leest de AI-dienst waar de brief over gaat. Gegevens over gezondheid, geld of schulden gaan dus gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`}
-        </MessageBar>
         {preset === "full" ? (
           <MessageBar intent="warning">
-            {t`Bij Volledig leest de AI-dienst alles wat in de brief staat. Je geeft daar eerst apart akkoord voor.`}
+            {t`Volledig: alleen een BSN dat Brievie herkent, wordt een code.`}
           </MessageBar>
         ) : (
           <fieldset className="privacy-categories">
@@ -509,17 +156,15 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
             />
           </fieldset>
         )}
-        {preset === "strict" ? null : (
-          <CategorySwitch
-            label={t`Namen van labels meesturen`}
-            hint={t`Bij elke brief gaan de namen van je labels mee, ook als ze niets met de brief te maken hebben. Labels op Nooit naar AI gaan niet mee. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken.`}
-            isSelected={labelNames}
-            onChange={toggleLabelNames}
-          />
-        )}
+        <CategorySwitch
+          label={t`Namen van labels meesturen`}
+          hint={t`Bij elke brief gaan de namen van je labels mee, ook als ze niets met de brief te maken hebben. Labels op Nooit naar AI gaan niet mee. Zet je dit uit, dan stelt de AI geen labels voor. Je regels blijven werken.`}
+          isSelected={labelNames}
+          onChange={(on) => edit({ labelNames: on })}
+        />
       </div>
 
-      <SamplePreview
+      <AiSample
         workspaceId={workspaceId}
         preset={preset}
         categories={categories}
@@ -527,72 +172,29 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
       />
 
       <div className="privacy-save">
-        <ErrorAlert error={asking === null ? save.error : null} />
-        {saved === "done" ? (
+        <ErrorAlert error={agreed.error} />
+        {saved && waits === "" ? (
           <MessageBar intent="success" role="status">
             {t`Privacy-instelling opgeslagen.`}
           </MessageBar>
         ) : null}
-        {saved === "waiting" ? (
+        {waits === "" ? null : (
           <MessageBar intent="warning" role="status">
-            {preset !== "full"
-              ? t`Opgeslagen, maar dit geldt pas na akkoord voor de AI-dienst. Tot dan maakt Brievie van alle soorten gegevens een code.`
-              : t`Opgeslagen, maar Volledig geldt pas na akkoord voor de AI-dienst. Tot dan gaat elke brief Gemaskeerd naar de AI-dienst.`}
+            {t`Opgeslagen, maar dit geldt pas na akkoord voor de AI-dienst: ${waits}.`}
           </MessageBar>
-        ) : null}
+        )}
         <div className="form-actions">
           <Button
             className="button"
             isDisabled={!changed}
-            isPending={save.isPending && asking === null}
+            isPending={agreed.isPending && !agreed.isAsking}
             onPress={submit}
           >
             {t`Privacy opslaan`}
           </Button>
         </div>
       </div>
-
-      <ModalOverlay
-        isOpen={asking !== null}
-        onOpenChange={(open) => {
-          if (!open) {
-            if (asking === "choose") selectPreset(stored);
-            setAsking(null);
-            save.reset();
-          }
-        }}
-        className="overlay"
-      >
-        <Modal className="modal modal-wide">
-          {asking === "more" ? (
-            <MoreDialog
-              notice={privacy.more_notice}
-              added={addedKinds(privacy, preset, categories, labelNames)}
-              isPending={save.isPending}
-              error={save.variables?.acknowledged ? save.error : null}
-              onAgree={() => save.mutate({ preset, acknowledged: true })}
-              onClose={() => {
-                setAsking(null);
-                save.reset();
-              }}
-            />
-          ) : asking !== null ? (
-            <FullDialog
-              notice={privacy.notice}
-              again={asking === "again"}
-              isPending={save.isPending}
-              error={save.variables?.acknowledged ? save.error : null}
-              onAgree={() => save.mutate({ preset: "full", acknowledged: true })}
-              onClose={() => {
-                // Not chosen after all: the choice goes back to what is stored.
-                if (asking === "choose") selectPreset(stored);
-                setAsking(null);
-                save.reset();
-              }}
-            />
-          ) : null}
-        </Modal>
-      </ModalOverlay>
+      {agreed.dialog}
     </div>
   );
 }
@@ -618,9 +220,9 @@ function MemberView({ privacy }: { privacy: Privacy }) {
 
 /**
  * "Privacy" on the AI page: how much of a letter goes to an AI service on the internet.
- * An administrator chooses (and sees a sample of what leaves); a member reads what applies.
- * With AI on the own network nothing goes to the internet, and the choice waits for the day
- * the workspace moves to a service on the internet.
+ * An administrator chooses which kinds become a code, for the stand of `AiStand` (and sees a
+ * sample of what leaves); a member reads what applies. With AI on the own network nothing goes
+ * to the internet, and the choice waits for the day the workspace moves to such a service.
  */
 export function AiPrivacyPanel({ workspaceId, admin }: { workspaceId: string; admin: boolean }) {
   const privacy = useQuery(aiPrivacyQuery(workspaceId));
