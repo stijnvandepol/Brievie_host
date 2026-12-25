@@ -337,7 +337,9 @@ class DocumentOut(DocumentSummaryOut):
     # session (always false for a device token). False while it is off.
     can_switch_off_never_to_ai: bool = False
     # Why the letter was read without the AI: `paused` when the workspace's AI was paused then
-    # (`pauseAi`), else "". Such a letter is not sent later by itself.
+    # (`pauseAi`), or the workspace's choice that kept it (`person`, `sender`,
+    # `subject_health`, `subject_debt`, `subject_justice`, `scan_folder`), else "".
+    # Such a letter is not sent later by itself.
     ai_kept_reason: str = ""
 
 

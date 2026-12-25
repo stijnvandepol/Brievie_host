@@ -23,7 +23,12 @@ from apps.workspaces import visibility_settings
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 from apps.workspaces.policy_text import describe
-from tests.ai_privacy_support import choose_privacy, external_with_consent, own_network
+from tests.ai_privacy_support import (
+    choose_privacy,
+    external_with_consent,
+    keep_from_ai,
+    own_network,
+)
 from tests.documents_support import admin_of, bearer_for, documents_url
 from tests.factories import UserFactory
 from tests.test_autopilot_confirm import Answering, new_document, switch_on
@@ -167,6 +172,40 @@ def test_a_pause_during_the_first_try_stops_the_second(ws_a: Workspace, mode: st
     assert _outcomes(ws_a) == ["failed"]
     assert _read_plainly(ws_a, document)
     assert _reason(ws_a, document) == "paused"
+
+
+@pytest.mark.parametrize("mode", ["external", "local"])
+def test_a_pause_and_a_choice_that_both_hold_give_no_reason(ws_a: Workspace, mode: str) -> None:
+    """As with a flag: the letter would not have gone without the pause either."""
+    provider = _service(ws_a, mode)
+    keep_from_ai(ws_a, "sender", sender="Belastingdienst")
+    _pause(ws_a)
+    document = make_document(ws_a)
+
+    run(ws_a, document, provider)
+
+    assert provider.requests == []
+    assert _read_plainly(ws_a, document)
+    assert _reason(ws_a, document) == ""
+    assert _outcomes(ws_a) == []
+
+
+def test_a_pause_and_a_choice_after_a_failed_first_try_give_no_reason(ws_a: Workspace) -> None:
+    provider = _service(ws_a, "external", "geen json", answer())
+
+    def both() -> None:
+        keep_from_ai(ws_a, "sender", sender="Belastingdienst")
+        _pause(ws_a)
+
+    provider.during_call = both
+    document = make_document(ws_a)
+
+    run(ws_a, document, provider)
+
+    assert len(provider.requests) == 1
+    assert _outcomes(ws_a) == ["failed"]
+    assert _read_plainly(ws_a, document)
+    assert _reason(ws_a, document) == ""
 
 
 def test_an_answer_that_was_on_its_way_is_kept(ws_a: Workspace) -> None:

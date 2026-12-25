@@ -23,7 +23,7 @@ from apps.documents.services import get_document
 from apps.people.matching import PersonNames
 from apps.pipeline import settings_service
 from apps.pipeline.choices import ExtractionRequest, aliased
-from apps.pipeline.exclusions import exclusion
+from apps.pipeline.exclusions import NameReader, exclusion
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, prepare
 from apps.pipeline.persons import active_persons, every_person
@@ -40,13 +40,14 @@ CLOUD_MODEL = "cloud_model"
 
 @dataclass(frozen=True)
 class RequestPreview:
-    """What the AI service would get. `kept` says why nothing would go ("" when it would):
-    `ai_off`, `paused`, `no_consent` (external without consent in force), `own_document`,
-    `cloud_model` (local with a model that runs on the internet), or a reason
-    of the send log (`excluded_private`, `excluded_flag`, `excluded_label`,
-    `blocked_by_guard`). `outgoing` is the request, also when the guard would stop it (so
-    the screen can show what it found); None when the letter is kept for another reason:
-    then nothing of it is shown."""
+    """What the AI service would get. `kept` says why nothing would go ("" when it would): `ai_off`,
+    `paused`, `no_consent` (external without consent in force), `own_document`, `cloud_model` (local
+    with a model that runs on the internet), or a reason of the send log (`excluded_private`,
+    `excluded_flag`, `excluded_label`, `blocked_by_guard`), or the choice of the workspace that
+    keeps it (`person`, `sender`, `subject_health`, `subject_debt`, `subject_justice`,
+    `scan_folder`). `outgoing` is the request, also when the guard would stop it (so the screen can
+    show what it found); None when the letter is kept for another reason: then nothing of it is
+    shown."""
 
     mode: str
     preset: str
@@ -90,9 +91,9 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
         return RequestPreview(mode=mode, preset=preset, kept=CLOUD_MODEL)
     if document.kind != Document.Kind.LETTER:
         return RequestPreview(mode=mode, preset=preset, kept=OWN_DOCUMENT)
-    kept = exclusion(document, outside=mode == AISettings.Mode.EXTERNAL)
+    kept = exclusion(document, outside=mode == AISettings.Mode.EXTERNAL, names=NameReader())
     if kept is not None:
-        return RequestPreview(mode=mode, preset=preset, kept=str(kept))
+        return RequestPreview(mode=mode, preset=preset, kept=kept.reason or str(kept.logged))
     if row.paused:
         # Last: a letter that would not go without the pause either keeps its own reason.
         return RequestPreview(mode=mode, preset=preset, kept=PAUSED)

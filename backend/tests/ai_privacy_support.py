@@ -6,8 +6,9 @@ from typing import TYPE_CHECKING
 from django.test import Client
 
 from apps.audit.models import WorkspaceAuditEvent
+from apps.people.models import Person
 from apps.pipeline import settings_service
-from apps.pipeline.models import PRIVACY_CATEGORIES, AIConsentEvent, AISettings
+from apps.pipeline.models import PRIVACY_CATEGORIES, AIConsentEvent, AIExclusion, AISettings
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 from tests.helpers import post_json
@@ -52,6 +53,21 @@ def choose_privacy(
             categories=categories,
             acknowledged=True,
             actor=settings_service.Actor(),
+        )
+
+
+def keep_from_ai(
+    workspace: Workspace,
+    kind: str,
+    *,
+    person: Person | None = None,
+    sender: str = "",
+    code: str = "",
+) -> AIExclusion:
+    """The workspace puts this person, sender, subject or the scan folder on "Nooit naar AI"."""
+    with workspace_context(workspace.id, actor=SYSTEM):
+        return AIExclusion.objects.create(
+            workspace=workspace, kind=kind, person=person, sender=sender, code=code
         )
 
 

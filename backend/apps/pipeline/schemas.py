@@ -186,7 +186,7 @@ class AiRequestLogEntryOut(Schema):
     preset: str
     # `sent`, `failed` (the request was made but gave no usable answer: text may have
     # left), or why the letter was kept from the service: `excluded_private`,
-    # `excluded_flag`, `excluded_label`, `blocked_by_guard`.
+    # `excluded_flag`, `excluded_label`, `excluded_choice`, `blocked_by_guard`.
     outcome: str
     # Per category the preset masks, how many values were masked in what was sent, and
     # `bsn`; for `blocked_by_guard` what the last check found. Empty when the letter was
@@ -380,8 +380,9 @@ class AiRequestPreviewOut(Schema):
     # Whether the letter would go to the AI service now.
     sends: bool
     # Why not ("" when it would): `ai_off`, `paused`, `no_consent`, `own_document`,
-    # `cloud_model`, `excluded_private`, `excluded_flag`, `excluded_label` or
-    # `blocked_by_guard`.
+    # `cloud_model`, `excluded_private`, `excluded_flag`, `excluded_label`,
+    # `blocked_by_guard`, or the workspace's choice that keeps it: `person`, `sender`,
+    # `subject_health`, `subject_debt`, `subject_justice` or `scan_folder`.
     kept: str = ""
     # The letter's text exactly as it is sent (masked, cut to size). Empty when the letter
     # is kept back for another reason than the last guard.

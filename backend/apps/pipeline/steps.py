@@ -29,7 +29,7 @@ from apps.pipeline import plain_reading, send_log
 from apps.pipeline.autopilot import apply_open_proposals, decide_confirmation
 from apps.pipeline.choices import AI_TASKS, CONFIRM_TASKS, ExtractionRequest, aliased
 from apps.pipeline.errors import PermanentError, PipelineError, PostponedError
-from apps.pipeline.exclusions import exclusion
+from apps.pipeline.exclusions import Kept, NameReader, exclusion, stored_choices
 from apps.pipeline.models import AIRequestLog, AISettings
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, parse_answer, prepare
 from apps.pipeline.persons import active_persons, every_person
@@ -95,6 +95,8 @@ def run_pipeline(
     """
     started = time.monotonic()
     day = today()
+    names = NameReader()
+    _read_names_ahead(workspace_id, document_id, names)
     with workspace_context(workspace_id, actor=SYSTEM):
         document = _lock_processing(document_id)
         if document is None:
@@ -110,7 +112,7 @@ def run_pipeline(
         persons = active_persons()
         # What the AI service would be asked, or why the letter is kept from it; None when AI
         # is off.
-        reading = _read_for_ai(document, provider_factory, today=day)
+        reading = _read_for_ai(document, provider_factory, names, today=day)
         own_names = [name for person in persons for name in person.names]
         own_names.append(_workspace_name(workspace_id))
         scanner_id = document.scanned_by_id
@@ -123,16 +125,16 @@ def run_pipeline(
         with workspace_context(workspace_id, actor=scanner_id):
             known = known_senders(workspace_id, scanner_id, today=day)
 
-    asked: _Answer | AIRequestLog.Outcome | None = None
+    asked: _Answer | Kept | None = None
     if reading is not None:
         asked = _ask(
             workspace_id,
             document_id,
             reading,
-            lambda: _read_again(workspace_id, document_id, provider_factory, today=day),
+            lambda: _read_again(workspace_id, document_id, provider_factory, names, today=day),
         )
     answer = asked if isinstance(asked, _Answer) else None
-    kept = asked if isinstance(asked, Outcome) else None
+    kept = asked if isinstance(asked, Kept) else None
     # Who read the letter: the AI service, or nobody (plain reading), as with AI off.
     reader = answer.provider if answer is not None else None
 
@@ -161,7 +163,9 @@ def run_pipeline(
         else:
             store_proposals(document, values, plain_reading.PROVIDER, "")
         # Saved at once: what follows may reload the letter, or end in a confirm.
-        document.ai_kept_reason = _kept_reason(document, answered=reader is not None, kept=kept)
+        document.ai_kept_reason = _kept_reason(
+            document, answered=reader is not None, kept=kept, names=names
+        )
         document.save(update_fields=["ai_kept_reason", "updated_at"])
         # Before the autopilot: an open duplicate pair (or a check that failed) stops the
         # AI's confirm, so a letter scanned twice never gets its tasks twice.
@@ -405,15 +409,22 @@ def _confirmable_payload(document_id: UUID, answer: _Answer | None) -> Extractio
     return answer.payload
 
 
-def _kept_reason(document: Document, *, answered: bool, kept: AIRequestLog.Outcome | None) -> str:
-    """The letter's `ai_kept_reason`: `paused` when no answer of the AI came and the workspace
-    is paused now, else "". A letter that would not have gone without the pause either (`kept`,
-    or `exclusion` says so now) has no reason, as without a pause."""
+def _kept_reason(
+    document: Document, *, answered: bool, kept: Kept | None, names: NameReader
+) -> str:
+    """The letter's `ai_kept_reason`: the choice that kept it (`kept.reason`), or `paused` when
+    no answer of the AI came and the workspace is paused now, else "". A letter that would not
+    have gone without the pause either (`exclusion` says so now) has no reason, as without a
+    pause: which choice held is written only when it kept the letter, never worked out here."""
+    if answered:
+        return ""
+    if kept is not None:
+        return kept.reason
     workspace_id = document.workspace_id
-    if answered or kept is not None or not is_paused(workspace_id):
+    if not is_paused(workspace_id):
         return ""
     outside = ai_mode(workspace_id) != AISettings.Mode.LOCAL
-    return PAUSED if exclusion(document, outside=outside) is None else ""
+    return PAUSED if exclusion(document, outside=outside, names=names) is None else ""
 
 
 class SendersToMask(NamedTuple):
@@ -434,7 +445,7 @@ class _Reading:
     # The service as stored just before `provider` was made from it.
     service: Service | None
     sending: SendState
-    kept: AIRequestLog.Outcome | None
+    kept: Kept | None
     request: ExtractionRequest = field(repr=False)
     # Whom the masker must know (archived persons too).
     persons: frozenset[PersonNames] = field(repr=False)
@@ -470,8 +481,34 @@ class _Reading:
         )
 
 
+def _read_names_ahead(workspace_id: UUID, document_id: UUID, names: NameReader) -> None:
+    """Let `names` read whom the letter names before its row is locked: that masks the letter,
+    too slow for a lock. Only when a person stands among the workspace's choices; with AI off
+    nobody asks. `exclusion` asks again under the lock, which costs something only when the
+    text or the persons changed in between."""
+    with workspace_context(workspace_id, actor=SYSTEM):
+        if (
+            ai_mode(workspace_id) == AISettings.Mode.OFF
+            or not stored_choices(workspace_id).person_ids
+        ):
+            return
+        text = (
+            Document.objects.filter(
+                LIVE,
+                id=document_id,
+                kind=Document.Kind.LETTER,
+                status=Document.Status.PROCESSING,
+            )
+            .values_list("ocr_text", flat=True)
+            .first()
+        )
+        persons = every_person()
+    if text is not None:
+        names.named(text, persons)
+
+
 def _read_for_ai(
-    document: Document, provider_factory: ProviderFactory, *, today: date
+    document: Document, provider_factory: ProviderFactory, names: NameReader, *, today: date
 ) -> _Reading | None:
     """What the AI service would be asked about `document` now, or None when AI is off or
     paused, or has no consent in force. The caller holds the letter's row lock, as the system."""
@@ -485,7 +522,7 @@ def _read_for_ai(
         provider=provider,
         service=service,
         sending=sending,
-        kept=exclusion(document, outside=sending.outside),
+        kept=exclusion(document, outside=sending.outside, names=names),
         request=ExtractionRequest(
             load_text(document),
             *aliased(_as_choices(active_persons()), ai_labels()),
@@ -499,17 +536,23 @@ def _read_for_ai(
 
 
 def _read_again(
-    workspace_id: UUID, document_id: UUID, provider_factory: ProviderFactory, *, today: date
+    workspace_id: UUID,
+    document_id: UUID,
+    provider_factory: ProviderFactory,
+    names: NameReader,
+    *,
+    today: date,
 ) -> _Reading | None:
     """The check right before each request, in a short transaction with the letter locked: who
-    sees a letter, its flag and labels, the rules, the persons and the AI settings can all
-    change while the request is made or an earlier one runs. None: send nothing and log nothing
-    (the letter is no longer processing, or AI is off or paused now)."""
+    sees a letter, its flag and labels, the rules, the choices, the persons and the AI settings
+    can all change while the request is made or an earlier one runs. None: send nothing and log
+    nothing (the letter is no longer processing, or AI is off or paused now)."""
+    _read_names_ahead(workspace_id, document_id, names)
     with workspace_context(workspace_id, actor=SYSTEM):
         current = _lock_processing(document_id)
         if current is None:
             return None
-        return _read_for_ai(current, provider_factory, today=today)
+        return _read_for_ai(current, provider_factory, names, today=today)
 
 
 def _record_kept(
@@ -559,19 +602,21 @@ def _last_check(
     read_again: Callable[[], _Reading | None],
     *,
     left: bool,
-) -> tuple[_Reading, Outgoing] | AIRequestLog.Outcome | None:
+) -> tuple[_Reading, Outgoing] | Kept | None:
     """What may go to the service now: `outgoing` when everything it was made from is still so
     (`_Reading.still_holds`), else the request made anew from what is stored now, checked again;
     when that changed too, `PostponedError`. Or the reason the letter is kept, or None when
     nothing goes without a reason to log. `left`: its text already went out once, so it goes to
-    no other service, and being kept adds no log row (the first row says the text did leave)."""
+    no other service, and being kept adds no log row and gives the letter no reason (the first
+    row says the text did leave)."""
     for build in range(1, MAX_BUILDS + 1):
         now = read_again()
         if now is None:
             return None
         if now.kept is not None:
-            if not left:
-                _record_kept(workspace_id, document_id, now, now.kept)
+            if left:
+                return Kept(now.kept.logged)
+            _record_kept(workspace_id, document_id, now, now.kept.logged)
             return now.kept
         if reading.still_holds(now):
             if outgoing is not None and not outgoing.blocked:
@@ -579,7 +624,7 @@ def _last_check(
             if not left:
                 found = outgoing.found_counts() if outgoing is not None else {}
                 _record_kept(workspace_id, document_id, reading, Outcome.BLOCKED_BY_GUARD, found)
-            return Outcome.BLOCKED_BY_GUARD
+            return Kept(Outcome.BLOCKED_BY_GUARD)
         if left and _another_service(reading.service, now.service):
             return None
         if build < MAX_BUILDS:
@@ -593,7 +638,7 @@ def _ask(
     document_id: UUID,
     reading: _Reading,
     read_again: Callable[[], _Reading | None],
-) -> _Answer | AIRequestLog.Outcome | None:
+) -> _Answer | Kept | None:
     """Ask the AI service about the letter and parse its answer, one more try when the
     answer is unusable. Else the reason the letter was kept from it, or None when nothing
     usable comes of it without an error (AI is off or paused now, or the letter is gone).
@@ -609,7 +654,7 @@ def _ask(
     the job, unless the AI was paused meanwhile (`_paused_meanwhile`): then None. A letter
     kept before anything left gets one row with the reason."""
     if reading.kept is not None:
-        _record_kept(workspace_id, document_id, reading, reading.kept)
+        _record_kept(workspace_id, document_id, reading, reading.kept.logged)
         return reading.kept
     outgoing = _prepare_guarded(reading)
     for attempt in range(2):
