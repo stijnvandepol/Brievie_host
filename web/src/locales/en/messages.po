@@ -5628,6 +5628,10 @@ msgid "Nooit naar AI (label)"
 msgstr "Never sent to AI (label)"
 
 #: src/components/audit-codes.ts
+msgid "Nooit naar AI gewijzigd"
+msgstr "Never sent to AI changed"
+
+#: src/components/audit-codes.ts
 msgid "Nooit naar AI van een label gewijzigd"
 msgstr "Never sent to AI of a label changed"
 

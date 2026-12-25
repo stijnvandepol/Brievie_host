@@ -331,6 +331,9 @@ class AiChoicesOut(Schema):
     # `addresses_shown`, `contact_shown`, `numbers_shown`, `label_names_off`,
     # `label_names_on`, `summary_off`, `actions_off`, `payment_off`, `persons_off`.
     differs: list[str] = Field(default_factory=list)
+    # Whether some letters never go to the AI by a choice of an administrator
+    # (`listAiExclusions`, which says which; a member learns only that there are).
+    exceptions: bool = False
 
 
 class AiChoicesIn(InputSchema):
@@ -345,6 +348,56 @@ class AiChoicesIn(InputSchema):
     acknowledged: bool = False
     # As in `updateAiPrivacy`.
     consent_fingerprint: str = Field(default="", max_length=64)
+
+
+class AiExclusionPersonOut(Schema):
+    id: UUID
+    name: str
+
+
+class AiExclusionSubjectOut(Schema):
+    # `health`, `debt` or `justice`.
+    code: str
+    never: bool
+    # What the subject is recognised by, for people to read; `…` ends the start of a word.
+    # One of `words` is enough; one of `together` counts only beside another of the subject;
+    # `ignored` do not count, although a word of `together` may stand in them.
+    words: list[str]
+    together: list[str]
+    ignored: list[str]
+
+
+class AiExclusionsOut(Schema):
+    """What never goes to the AI ("Nooit naar AI")."""
+
+    # Archived persons too: the choice stays when somebody is archived.
+    persons: list[AiExclusionPersonOut]
+    senders: list[str]
+    # Every subject, also the ones that do go.
+    subjects: list[AiExclusionSubjectOut]
+    # Whether letters from the scan folder never go.
+    scan_folder: bool
+    # Senders to choose from: of confirmed letters the caller may read, never of a private
+    # letter, without those on the list.
+    known_senders: list[str]
+
+
+class AiExclusionIn(InputSchema):
+    """One choice: `kind` and exactly the field that belongs to it."""
+
+    # `person` (with `person_id`), `sender` (with `sender`), `subject` (with `code` `health`,
+    # `debt` or `justice`) or `source` (with `code` `watch_folder`).
+    kind: str
+    person_id: UUID | None = None
+    # 2 to 200 characters, as people write it. Up to three characters ("ING") count
+    # only in this spelling or in capitals.
+    sender: str = ""
+    code: str = ""
+    # True: "Nooit naar AI". False: "Naar AI".
+    never: bool
+    # Whether the administrator agreed that new letters go to the AI again; needed when
+    # `never` goes from true to false.
+    confirmed: bool = False
 
 
 class AiPauseIn(InputSchema):

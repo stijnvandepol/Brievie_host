@@ -79,6 +79,7 @@ export const WORKSPACE_CODES = [
   "document_sent",
   "label_ai_exclusion_changed",
   "ai_privacy_changed",
+  "ai_exclusion_changed",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -225,6 +226,8 @@ function knownLabel(code: AuditCodeName): string {
       return t`Nooit naar AI van een label gewijzigd`;
     case "ai_privacy_changed":
       return t`Privacy van AI gewijzigd`;
+    case "ai_exclusion_changed":
+      return t`Nooit naar AI gewijzigd`;
   }
 }
 

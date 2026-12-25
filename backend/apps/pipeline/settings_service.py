@@ -332,7 +332,7 @@ def configure(
     with transaction.atomic():
         # Locked, so a decision taken at the same moment cannot slip in between the
         # check and the write.
-        current = _locked_row(workspace_id)
+        current = locked_row(workspace_id)
         before = _privacy_of(current)
         chosen = moved_to(target.mode, before, before.chosen())
         event: str | None = AIConsentEvent.Event.CHANGED
@@ -428,7 +428,7 @@ def configure(
             # Beside the consent event, in the same transaction; never the key or address.
             record(
                 AuditCode.WORKSPACE_SETTING_CHANGED,
-                actor=_audit_actor(actor),
+                actor=audit_actor(actor),
                 target=AuditTarget(TargetKind.WORKSPACE, workspace_id),
                 workspace_id=workspace_id,
                 values={"setting": "ai", "value": target.mode},
@@ -455,7 +455,7 @@ _PAUSED = "ai_paused"
 def _record_switch(workspace_id: UUID, actor: Actor, name: str, value: bool) -> None:
     record(
         AuditCode.WORKSPACE_SETTING_CHANGED,
-        actor=_audit_actor(actor),
+        actor=audit_actor(actor),
         target=AuditTarget(TargetKind.WORKSPACE, workspace_id),
         workspace_id=workspace_id,
         values={"setting": name, "value": value},
@@ -923,7 +923,7 @@ def switches_on_more(before: Privacy, changes: Mapping[str, bool]) -> bool:
     )
 
 
-def _locked_row(workspace_id: UUID) -> AISettings:
+def locked_row(workspace_id: UUID) -> AISettings:
     """The workspace's settings row, made when there is none, and locked: two administrators
     who change something at the same moment follow each other, also the first time. Call it
     inside `transaction.atomic`."""
@@ -1010,7 +1010,7 @@ def _record_privacy(
 ) -> None:
     record(
         AuditCode.AI_PRIVACY_CHANGED,
-        actor=_audit_actor(actor),
+        actor=audit_actor(actor),
         target=AuditTarget(TargetKind.WORKSPACE, workspace_id),
         workspace_id=workspace_id,
         values=values,
@@ -1056,7 +1056,7 @@ def configure_privacy(
     """
     chosen = _checked_categories(preset, categories)
     with transaction.atomic():
-        row = _locked_row(workspace_id)
+        row = locked_row(workspace_id)
         before = _privacy_of(row)
         names = choose_label_names(before, preset, label_names)
         needs_yes = sends_more(before, preset, chosen, names)
@@ -1110,7 +1110,7 @@ def configure_with_privacy(
     the choice that was agreed to. Needs the workspace's RLS context."""
     actor = Actor()
     with transaction.atomic():
-        before = _privacy_of(_locked_row(workspace_id))
+        before = _privacy_of(locked_row(workspace_id))
 
         def choose(acknowledged: bool, consent_fingerprint: str | None) -> None:
             configure_privacy(
@@ -1174,7 +1174,7 @@ def configure_tasks(
     if not set(changes) <= {*AI_TASKS, LABELS}:
         raise ValueError("Unknown choice for the AI")
     with transaction.atomic():
-        row = _locked_row(workspace_id)
+        row = locked_row(workspace_id)
         before = _privacy_of(row)
         after = _switched(before.chosen(), changes)
         tasks, names = after.tasks, after.label_names
@@ -1249,7 +1249,7 @@ def set_paused(*, workspace_id: UUID, paused: bool, actor: Actor) -> None:
         _record_switch(workspace_id, actor, _PAUSED, paused)
 
 
-def _audit_actor(actor: Actor) -> AuditActor:
+def audit_actor(actor: Actor) -> AuditActor:
     """The audit actor: the user (their name is loaded; `Actor` holds none) or the system."""
     if actor.user_id is None:
         return AuditActor.system()

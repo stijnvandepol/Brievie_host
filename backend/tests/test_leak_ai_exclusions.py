@@ -92,12 +92,13 @@ def _shown(client: Client, o: Office) -> list[tuple[object, object, object]]:
 # --- searching with a choice --------------------------------------------------------------
 
 # What an administrator can ask that says something about the workspace's post, its AI or its
-# logs. (The endpoint that lists the choices themselves comes with its own service.)
+# logs.
 WORKSPACE_READS: Final = (
     "ai",
     "ai/privacy",
     "ai/choices",
     "ai/autopilot",
+    "ai/exclusions",
     "ai/request-log",
     "ai/request-log?limit=1",
     "audit-events",

@@ -40,6 +40,7 @@ function choices(change: Partial<Choices> = {}): Choices {
     persons: true,
     paused: false,
     differs: [],
+    exceptions: false,
     ...change,
   };
 }

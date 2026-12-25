@@ -269,6 +269,19 @@ def _member_already_linked() -> ApiError:
     return ApiError(409, "member_already_linked", _("Dit lid hoort al bij een andere persoon."))
 
 
+def _own_person_never_to_ai() -> ApiError:
+    """For an administrator only: it tells that the choice exists."""
+    return ApiError(
+        409,
+        "member_person_never_to_ai",
+        _(
+            'De persoon die nu bij dit lid hoort, staat op "Nooit naar AI" en verdwijnt door '
+            'het koppelen. Zet die eerst op "Naar AI" op de pagina "AI en privacy". Moet de post '
+            'van dit lid thuisblijven? Zet dan de nieuwe persoon op "Nooit naar AI".'
+        ),
+    )
+
+
 # At most this many persons per workspace, made by hand (security review 2026-11-20):
 # every letter's name matching walks them all on the shared worker, and the AI gets only
 # the first 50, so a flood of persons pushes the real ones out of its list.
@@ -403,6 +416,7 @@ def delete_person(
     "in use", so it never tells of a letter the caller may not see. Its open invitations
     stop with it: without the person an old link would still work, as a plain invitation
     with its role (re-review of PR #43)."""
+    from apps.pipeline import exclusion_settings
     from apps.workspaces.invitations import (
         lock_open_invitations_for_person,
         revoke_invitations_for_person,
@@ -449,6 +463,9 @@ def delete_person(
         # Open grants on the person end first, recorded (spec 2026-12-09 S 4.8): the
         # cascade below takes only ended rows.
         post_grants.end_for_person(workspace.id, person.id)
+        # "Nooit naar AI" for the person too, recorded (lock order: the person, then the
+        # workspace's AI settings).
+        exclusion_settings.forget_person(workspace.id, person.id, actor=actor)
         with system_actor():
             person.delete()
         record(
@@ -552,6 +569,7 @@ def link_member(
     themselves: the other admins are told (S 4.7). A member's rights are those of the
     locked membership; `actor_role` counts only for a call without a user, which must
     say `ACTING_AS_SYSTEM`. Lock order: every membership, then the person."""
+    from apps.pipeline import exclusion_settings
     from apps.workspaces.invitations import (
         lock_open_invitations_for_person,
         revoke_invitations_for_persons,
@@ -594,6 +612,10 @@ def link_member(
                 # and the link is refused as before.
                 if not (_made_for_member(own, user_id) and _unused(own)):
                     raise _member_already_linked()
+                # Taking it away would silently take the choice away too. Only an
+                # administrator comes here (checked above), and may know of it.
+                if exclusion_settings.holds_person(workspace.id, own.id):
+                    raise _own_person_never_to_ai()
                 unused_own = own
         if (
             person.user_id is not None
