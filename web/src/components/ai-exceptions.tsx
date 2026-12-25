@@ -157,6 +157,8 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
   const rows = useRef<Partial<Record<Kind, HTMLElement | null>>>({});
   // What asked: it is gone when its name left the list, or when the list became unknown.
   const opener = useRef<{ kind: Kind; button: Element } | null>(null);
+  // The same after a closed question: a release that was cancelled too late still removes it.
+  const waiting = useRef<{ kind: Kind; button: Element } | null>(null);
   const personsHint = useId();
   const sendersHint = useId();
 
@@ -167,7 +169,8 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
     opener.current = null;
     // After the closed question handed the focus back to what is no longer there.
     window.setTimeout(() => {
-      if (!button.isConnected) (rows.current[kind] ?? place.current)?.focus();
+      if (button.isConnected) waiting.current = { kind, button };
+      else (rows.current[kind] ?? place.current)?.focus();
     }, 0);
   }, [isAsking]);
 
@@ -180,6 +183,17 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
   useEffect(() => {
     if (follows.current && document.activeElement === document.body) place.current?.focus();
   }, [showsRows]);
+
+  // After every new list, so after what it removed is really gone from the page.
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it runs when the list changes
+  useEffect(() => {
+    if (waiting.current === null || waiting.current.button.isConnected) return;
+    const { kind } = waiting.current;
+    waiting.current = null;
+    if (document.activeElement === document.body) {
+      (rows.current[kind] ?? place.current)?.focus();
+    }
+  }, [list]);
 
   function report(kind: Kind, text: string) {
     setSaid((all) => ({ ...all, [kind]: text }));
@@ -218,6 +232,7 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
   function ask(target: Target, button = document.activeElement) {
     clear(target.kind);
     opener.current = button ? { kind: target.kind, button } : null;
+    waiting.current = null;
     setAsked({ target, status: status.data, changed: 0 });
   }
 
@@ -249,8 +264,6 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
     }
     if (closed.current !== round) {
       report(target.kind, t`Annuleren kwam te laat: je keuze is al opgeslagen.`);
-      // The focus went back to the button of a name that has just left the list.
-      if (document.activeElement === document.body) rows.current[target.kind]?.focus();
       return;
     }
     if (target.kind === "person" || target.kind === "sender") {
