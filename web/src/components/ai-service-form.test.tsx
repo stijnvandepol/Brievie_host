@@ -62,6 +62,7 @@ function aiServer(initial: Body = { mode: "off" }) {
   server.use(
     ...loggedInHandlers(),
     http.get(`${base}/ai`, () => HttpResponse.json(state.current)),
+    http.get(`${base}/labels`, () => HttpResponse.json([])),
     http.get(`${base}/ai/suppliers`, () => HttpResponse.json(suppliers)),
     http.get(`${base}/ai/autopilot`, () =>
       HttpResponse.json({ allowed: true, auto_organise: false, auto_confirm: false, notice: "" }),

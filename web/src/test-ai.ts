@@ -71,10 +71,12 @@ export function aiPageServer({
   status = external,
   privacy = {},
   choices = {},
+  labels = [],
 }: {
   status?: Status;
   privacy?: Partial<Schemas["AiPrivacyOut"]>;
   choices?: Partial<Schemas["AiChoicesOut"]>;
+  labels?: Schemas["LabelOut"][];
 } = {}) {
   const state = {
     status: { ...status } as Status,
@@ -107,6 +109,7 @@ export function aiPageServer({
       auto_confirm: false,
       notice: "",
     } as Schemas["AiAutopilotOut"],
+    labels,
     /** Whether this change needs a yes; by default Volledig that is not in force. */
     asks: (body: Body): boolean => body.preset === "full" && state.privacy.in_force !== "full",
     /** Of the newest notice; change it for "somebody changed something meanwhile". */
@@ -116,6 +119,14 @@ export function aiPageServer({
     previews: [] as Body[],
     samples: [] as Body[],
   };
+
+  /** With the tasks that confirming needs and that are off, as the server derives them. */
+  function autopilotNow() {
+    const needs = (["actions", "payment", "persons"] as const).filter(
+      (task) => !state.choices[task],
+    );
+    return { ...state.autopilot, confirm_needs: needs };
+  }
 
   function refusal(body: Body) {
     if (!state.asks(body)) return null;
@@ -136,7 +147,15 @@ export function aiPageServer({
     ...loggedInHandlers(),
     http.get(aiBase, () => HttpResponse.json(state.status)),
     http.get(`${aiBase}/suppliers`, () => HttpResponse.json(suppliers)),
-    http.get(`${aiBase}/autopilot`, () => HttpResponse.json(state.autopilot)),
+    http.get(`*${API}/workspaces/${workspace.id}/labels`, () => HttpResponse.json(state.labels)),
+    http.get(`${aiBase}/autopilot`, () => HttpResponse.json(autopilotNow())),
+    http.put(`${aiBase}/autopilot`, async ({ request }) => {
+      const body = (await request.json()) as Body;
+      state.puts.push({ to: "autopilot", body });
+      const { acknowledged: _yes, ...switches } = body;
+      state.autopilot = { ...state.autopilot, ...switches };
+      return HttpResponse.json(autopilotNow());
+    }),
     http.get(`${aiBase}/privacy`, () => HttpResponse.json(state.privacy)),
     http.get(`${aiBase}/choices`, () => HttpResponse.json(state.choices)),
     // The form in "Waar": a yes for an internet service that has none.
@@ -196,6 +215,13 @@ export function aiPageServer({
       if (refused) return refused;
       const { acknowledged: _yes, consent_fingerprint: _print, ...switches } = body;
       state.choices = { ...state.choices, ...switches };
+      if (typeof switches.labels === "boolean") {
+        state.privacy = { ...state.privacy, label_names: switches.labels };
+      }
+      // Confirming ends with a task it needs, and stays off when that task comes back.
+      if (autopilotNow().confirm_needs.length > 0) {
+        state.autopilot = { ...state.autopilot, auto_confirm: false };
+      }
       return HttpResponse.json(state.choices);
     }),
     http.post(`${aiBase}/privacy/preview`, async ({ request }) => {
@@ -229,11 +255,19 @@ export async function whereBlock(): Promise<HTMLDetailsElement> {
   return heading.closest("details") as HTMLDetailsElement;
 }
 
+/** The block with this heading, opened when it is not. */
+export async function openBlock(user: UserEvent, title: string): Promise<HTMLDetailsElement> {
+  const heading = await screen.findByRole("heading", { name: title, level: 2 });
+  const block = heading.closest("details") as HTMLDetailsElement;
+  if (!block.open) {
+    await user.click(heading);
+    await waitFor(() => expect(block.open).toBe(true));
+  }
+  return block;
+}
+
 export async function openWhere(user: UserEvent): Promise<void> {
-  const block = await whereBlock();
-  if (block.open) return;
-  await user.click(screen.getByRole("heading", { name: "Waar" }));
-  await waitFor(() => expect(block.open).toBe(true));
+  await openBlock(user, "Waar");
 }
 
 /** Ticks "Ik heb dit gelezen" and presses `button` in the open question. */

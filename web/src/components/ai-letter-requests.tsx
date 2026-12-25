@@ -4,7 +4,7 @@ import { useState } from "react";
 import { ApiFailure, api } from "../api/client";
 import type { components } from "../api/schema";
 import { dateFormat, formatList } from "../format";
-import { categoryLabel, presetLabel } from "./ai-send-log";
+import { categoryLabel, presetLabel, readableText } from "./ai-send-log";
 import { ErrorAlert } from "./page";
 import { Loading } from "./ui";
 
@@ -15,33 +15,6 @@ const clock = dateFormat({ timeStyle: "short" });
 
 /** The most rows the server gives (`send_log.LETTER_LIMIT`). */
 const LIMIT = 20;
-
-/** What `shared` can hold, in the order it is read out; a later code comes after these. */
-const SHARED_ORDER = [
-  "names",
-  "sender",
-  "addresses",
-  "contact",
-  "numbers",
-  "label_names",
-  "persons",
-];
-
-/** A kind that could go along readable; a later one shows as it comes. */
-function sharedLabel(code: string): string {
-  switch (code) {
-    case "sender":
-      return t`afzender`;
-    case "contact":
-      return t`telefoonnummers en e-mailadressen`;
-    case "label_names":
-      return t`namen van labels`;
-    case "persons":
-      return t`de lijst van personen`;
-    default:
-      return categoryLabel(code);
-  }
-}
 
 /**
  * What was a code under Streng. Never a number: the server gives none, it could tell about
@@ -74,18 +47,6 @@ function codesText({ preset, masked_counts, shared }: Request): string {
   if (preset !== "masked") return "";
   if (total === 0) return t`Brievie herkende niets dat een code moest worden.`;
   return plural(total, { one: "# gegeven was een code.", other: "# gegevens waren een code." });
-}
-
-/** Which kinds could go along readable, or "" for an empty list: that is Streng as it comes,
- * or a row from before this was recorded. The server names the list of persons only under
- * Volledig: with names masked it holds codes. */
-function readableText(shared: string[]): string {
-  const place = (code: string) => SHARED_ORDER.indexOf(code) + 1 || SHARED_ORDER.length + 1;
-  const kinds = [...shared]
-    .sort((a, b) => place(a) - place(b))
-    .map(sharedLabel)
-    .join(", ");
-  return kinds ? t`Leesbaar mee kon gaan: ${kinds}.` : "";
 }
 
 /** One request of the letter in plain words: when, to which service, and what was a code. */

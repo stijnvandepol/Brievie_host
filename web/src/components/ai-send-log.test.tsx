@@ -1,11 +1,14 @@
-/** "Verzendlogboek AI" on the AI page: admins only, plain words, keyset pages, no content. */
+/** "Wat is er verstuurd?" on the AI page: the log for admins only, plain words, keyset pages,
+ * no content. */
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import type { components } from "../api/schema";
+import { openBlock } from "../test-ai";
 import {
   API,
   asRole,
+  errorBody,
   HttpResponse,
   http,
   labelHandlers,
@@ -14,12 +17,13 @@ import {
   server,
   workspace,
 } from "../test-utils";
-import { maskedText, outcomeLabel, presetLabel, SEND_LOG_PAGE } from "./ai-send-log";
+import { maskedText, outcomeLabel, presetLabel, readableText, SEND_LOG_PAGE } from "./ai-send-log";
 
 type Entry = components["schemas"]["AiRequestLogEntryOut"];
 
 const path = `/w/${workspace.id}/ai`;
 const base = `*${API}/workspaces/${workspace.id}`;
+const TITLE = "4. Wat is er verstuurd?";
 const letterId = "0a0a0a0a-0a0a-4a0a-8a0a-0a0a0a0a0a0a";
 
 function entry(n: number, extra: Partial<Entry> = {}): Entry {
@@ -80,15 +84,22 @@ describe("the words of the send log", () => {
     expect(presetLabel("full")).toBe("Volledig");
     expect(presetLabel("masked")).toBe("Gemaskeerd");
     expect(presetLabel("strict")).toBe("Streng");
-    expect(presetLabel("full", "local")).toBe("Hele tekst (eigen netwerk)");
+    expect(presetLabel("full", "local")).toBe("Zonder codes, behalve een BSN");
     expect(presetLabel("new_preset")).toBe("new_preset");
     expect(maskedText({ bsn: 2, names: 0, phones: 1 })).toBe("BSN 2, phones 1");
     expect(maskedText({ bsn: 0 })).toBe("Geen");
     expect(maskedText(undefined)).toBe("Geen");
   });
+
+  it("names what could go along readable in a fixed order, and says nothing without it", () => {
+    expect(readableText(["persons", "later_kind", "sender", "names"])).toBe(
+      "Leesbaar mee kon gaan: namen, afzender, de lijst van personen, later_kind.",
+    );
+    expect(readableText([])).toBe("");
+  });
 });
 
-describe("Verzendlogboek AI", () => {
+describe("4. Wat is er verstuurd?", () => {
   it("shows when, which service, what happened and what was masked", async () => {
     aiPage([
       [
@@ -118,7 +129,7 @@ describe("Verzendlogboek AI", () => {
     expect(kept?.[4]).toHaveTextContent("Niet verstuurd: privébrief");
     expect(kept?.[5]).toHaveTextContent("Geen");
     expect(local?.[1]).toHaveTextContent("Eigen netwerk");
-    expect(local?.[3]).toHaveTextContent("Hele tekst (eigen netwerk)");
+    expect(local?.[3]).toHaveTextContent("Zonder codes, behalve een BSN");
     expect(local?.[4]).toHaveTextContent("Niet verstuurd: label Nooit naar AI");
     expect(blocked?.[3]).toHaveTextContent("Gemaskeerd");
     expect(blocked?.[5]).toHaveTextContent("Gevonden: namen 1");
@@ -129,9 +140,47 @@ describe("Verzendlogboek AI", () => {
     expect(within(top).getByRole("rowheader")).toHaveTextContent(/2026/);
   });
 
+  it("names under the codes what could go along readable, only where the server knows", async () => {
+    aiPage([
+      [
+        entry(1, { preset: "masked", masked_counts: { names: 2 }, shared: ["numbers", "sender"] }),
+        entry(2, { preset: "strict", masked_counts: { names: 1 }, shared: [] }),
+      ],
+    ]);
+    renderApp(path);
+    const log = await screen.findByRole("region", { name: "Verzendlogboek AI" });
+    const rows = within(log).getAllByRole("row").slice(1);
+    const [first, second] = rows.map((row) => within(row).getAllByRole("cell").at(-1));
+    expect(first).toHaveTextContent("namen 2Leesbaar mee kon gaan: afzender, nummers.");
+    expect(second?.textContent).toBe("namen 1");
+  });
+
+  it("tells in its summary line when the newest row was written, never how many went", async () => {
+    aiPage([[entry(1), entry(2)]]);
+    renderApp(path);
+    expect(await screen.findByText(/^Laatste regel: .*2026.*\. Bewaard: 180 dagen$/)).toBeVisible();
+  });
+
+  it("claims nothing in its summary line when the log cannot be read", async () => {
+    aiPage([[]]);
+    server.use(
+      http.get(`${base}/ai/request-log`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    expect(await screen.findByText("Het logboek kan nu niet worden gelezen.")).toBeVisible();
+    const block = await openBlock(user, TITLE);
+    expect(await within(block).findByRole("alert")).toHaveTextContent("Er ging iets mis.");
+    expect(within(block).queryByText(/Bewaard: 180 dagen$/)).not.toBeInTheDocument();
+  });
+
   it("says when the log is empty", async () => {
     aiPage([[]]);
+    const user = userEvent.setup();
     renderApp(path);
+    await openBlock(user, TITLE);
     expect(await screen.findByText("Er staat nog niets in het verzendlogboek.")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Meer laden" })).not.toBeInTheDocument();
   });
@@ -141,6 +190,7 @@ describe("Verzendlogboek AI", () => {
     const asked = aiPage([first, [entry(99, { outcome: "failed" })]]);
     const user = userEvent.setup();
     renderApp(path);
+    await openBlock(user, TITLE);
     await user.click(await screen.findByRole("button", { name: "Meer laden" }));
     expect(
       await screen.findByText("Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn."),
@@ -155,11 +205,18 @@ describe("Verzendlogboek AI", () => {
     );
   });
 
-  it("is not there for a member, and the page does not ask for it", async () => {
+  it("tells a member where to read it, and does not ask for the log", async () => {
     const asked = aiPage([[entry(1)]], "member");
+    const user = userEvent.setup();
     renderApp(path);
+    const block = await openBlock(user, TITLE);
+    expect(
+      within(block).getByText(
+        "Op de pagina van een brief zie je wat er van die brief is verstuurd.",
+      ),
+    ).toBeVisible();
     await screen.findByText("Alleen de beheerder van deze werkruimte kan dit veranderen.");
-    expect(screen.queryByRole("heading", { name: "Verzendlogboek AI" })).not.toBeInTheDocument();
+    expect(screen.queryByRole("region", { name: "Verzendlogboek AI" })).not.toBeInTheDocument();
     expect(asked).toHaveLength(0);
   });
 });

@@ -3,12 +3,13 @@ import { useQuery } from "@tanstack/react-query";
 import { createRoute } from "@tanstack/react-router";
 import { useState } from "react";
 import { aiStatusQuery } from "../api/queries";
-import { AiLabelSuggestion } from "../components/ai-label-suggestion";
-import { AiPrivacyPanel } from "../components/ai-privacy-panel";
-import { AiSendLog } from "../components/ai-send-log";
+import { AiAlways } from "../components/ai-always";
+import { AiKeptPanel } from "../components/ai-kept-panel";
+import { AiSentPanel } from "../components/ai-send-log";
 import { AiWhere } from "../components/ai-service-form";
+import { AiSharesPanel } from "../components/ai-shares-panel";
 import { AiStand } from "../components/ai-stand";
-import { AutopilotPanel } from "../components/autopilot-panel";
+import { AiTasksPanel } from "../components/ai-tasks-panel";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { Loading } from "../components/ui";
 import { workspaceRoute } from "./workspace";
@@ -39,10 +40,11 @@ function AiPage() {
       ) : status.error ? null : (
         <Loading />
       )}
-      <AiPrivacyPanel workspaceId={workspace.id} admin={admin} />
-      <AutopilotPanel workspaceId={workspace.id} admin={admin} />
-      {admin ? <AiLabelSuggestion workspaceId={workspace.id} /> : null}
-      {admin ? <AiSendLog workspaceId={workspace.id} /> : null}
+      <AiTasksPanel workspaceId={workspace.id} admin={admin} />
+      <AiSharesPanel workspaceId={workspace.id} admin={admin} />
+      <AiKeptPanel workspaceId={workspace.id} admin={admin} />
+      <AiSentPanel workspaceId={workspace.id} admin={admin} />
+      <AiAlways />
     </Shell>
   );
 }
