@@ -822,3 +822,67 @@ def test_the_same_answer_without_that_action_is_confirmed(ws_a: Workspace, setup
     done = stored(ws_a, document)
     assert done.status == Document.Status.DONE
     assert done.confirmed_by_ai
+
+
+# --- Only a letter the AI was asked everything about (AI and privacy, part A) ---------------
+
+
+def _set_task(workspace: Workspace, task: str, on: bool) -> None:
+    with workspace_context(workspace.id, actor=SYSTEM):
+        settings_service.configure_tasks(
+            workspace_id=workspace.id,
+            changes={task: on},
+            acknowledged=True,
+            actor=settings_service.Actor(),
+        )
+
+
+class _SwitchedOnMeanwhile(Answering):
+    """While the service reads, an administrator switches the task and confirming on."""
+
+    def __init__(self, workspace: Workspace, task: str) -> None:
+        super().__init__()
+        self.workspace = workspace
+        self.task = task
+        self.asked: list[frozenset[str]] = []
+
+    def extract(self, request: ExtractionRequest) -> str:
+        self.asked.append(request.tasks)
+        _set_task(self.workspace, self.task, True)
+        switch_on(self.workspace)
+        return super().extract(request)
+
+
+@pytest.mark.parametrize("was_off", [True, False])
+@pytest.mark.parametrize("task", ["payment", "persons"])
+def test_a_letter_asked_without_a_task_is_never_confirmed(
+    ws_a: Workspace, task: str, was_off: bool
+) -> None:
+    """Also when the task and confirming are both on again once the answer is stored. Asked in
+    full, the same letter is confirmed: only the request stops it."""
+    switch_on(ws_a)
+    if was_off:
+        _set_task(ws_a, task, False)
+    document = new_document(ws_a)
+    provider = _SwitchedOnMeanwhile(ws_a, task)
+
+    run(ws_a, document, provider)
+
+    (asked,) = provider.asked
+    assert (task not in asked) is was_off
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert settings_service.autopilot_in_force(ws_a.id).confirm is True
+    done = stored(ws_a, document)
+    assert done.confirmed_by_ai is not was_off
+    assert done.status == (Document.Status.NEEDS_REVIEW if was_off else Document.Status.DONE)
+
+
+def test_without_a_summary_a_letter_is_still_confirmed(ws_a: Workspace) -> None:
+    switch_on(ws_a)
+    _set_task(ws_a, "summary", False)
+    document = new_document(ws_a)
+
+    run(ws_a, document, Answering())
+
+    done = stored(ws_a, document)
+    assert (done.status, done.confirmed_by_ai, done.summary) == (Document.Status.DONE, True, "")

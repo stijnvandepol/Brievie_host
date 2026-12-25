@@ -63,7 +63,10 @@ def test_a_member_reads_the_autopilot_and_its_notice(ws_a: Workspace) -> None:
 
     assert r.status_code == 200
     body = r.json()
-    assert set(body) == {"auto_organise", "auto_confirm", "allowed", "notice", "notice_outdated"}
+    assert set(body) == {
+        "auto_organise", "auto_confirm", "allowed", "notice", "notice_outdated", "confirm_needs",
+    }  # fmt: skip
+    assert body["confirm_needs"] == []
     assert (body["auto_organise"], body["auto_confirm"], body["allowed"]) == (False, False, True)
     assert body["notice"] == settings_service.autopilot_notice()
 
@@ -139,6 +142,27 @@ def test_without_ai_it_is_409(admin: Client, ws_a: Workspace) -> None:
 
     assert (r.status_code, r.json()["code"]) == (409, "ai_autopilot_needs_ai")
     assert stored(ws_a) == (False, False)
+
+
+def test_confirming_without_its_tasks_is_409(admin: Client, ws_a: Workspace) -> None:
+    external(ws_a)
+    confirm = BODY | {"auto_confirm": True}
+    assert put(admin, ws_a, confirm).status_code == 200
+    choices = f"/api/v1/workspaces/{ws_a.id}/ai/choices"
+    off = {"payment": False, "actions": False}
+    assert admin.put(choices, off, content_type="application/json").status_code == 200
+
+    read = admin.get(url(ws_a)).json()
+    r = put(admin, ws_a, confirm)
+
+    assert (read["auto_organise"], read["auto_confirm"]) == (True, False)
+    assert read["confirm_needs"] == ["actions", "payment"]
+    assert (r.status_code, r.json()["code"]) == (409, "ai_autopilot_needs_tasks")
+    assert r.json()["message"] == (
+        "Zet eerst taken en termijnen, betaalgegevens en personen herkennen aan. Zonder die "
+        "drie kan Brievie een brief niet zelf bevestigen."
+    )
+    assert stored(ws_a) == (True, False)
 
 
 def test_when_the_server_forbids_it_is_409(admin: Client, ws_a: Workspace) -> None:

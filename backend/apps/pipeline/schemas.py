@@ -119,6 +119,9 @@ class AiAutopilotOut(Schema):
     # (`updateAiAutopilot` with the same switches and `acknowledged`). Until then the
     # autopilot does only what the older notice said.
     notice_outdated: bool = False
+    # The tasks (`actions`, `payment`, `persons` of `getAiChoices`) that are off and that
+    # `auto_confirm` needs: while there is one, it cannot go on.
+    confirm_needs: list[str] = Field(default_factory=list)
 
 
 class AiAutopilotIn(InputSchema):

@@ -911,12 +911,12 @@ export interface paths {
         };
         /**
          * Get Ai Autopilot
-         * @description The AI autopilot of the workspace: whether letters are put under persons and labels (`auto_organise`) and confirmed (`auto_confirm`) without anybody checking first, whether the server `allowed` it, and the `notice` to agree to. Any member.
+         * @description The AI autopilot of the workspace: whether letters are put under persons and labels (`auto_organise`) and confirmed (`auto_confirm`) without anybody checking first, whether the server `allowed` it, and the `notice` to agree to. `confirm_needs`: the tasks that are off and that confirming needs. Any member.
          */
         get: operations["getAiAutopilot"];
         /**
          * Update Ai Autopilot
-         * @description Switch the AI autopilot on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. A switch that goes on needs `acknowledged` (409 `ai_autopilot_ack_required`), AI on for the workspace (409 `ai_autopilot_needs_ai`) and the server's permission (409 `ai_autopilot_forbidden`). Switching off always works. Switching AI off or agreeing to another AI address also switches both off. `acknowledged` with a switch on records that the current `notice` was agreed to (clears `notice_outdated`), also when no switch changes.
+         * @description Switch the AI autopilot on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. A switch that goes on needs `acknowledged` (409 `ai_autopilot_ack_required`), AI on for the workspace (409 `ai_autopilot_needs_ai`) and the server's permission (409 `ai_autopilot_forbidden`). `auto_confirm` also needs the tasks `actions`, `payment` and `persons` of `updateAiChoices` (409 `ai_autopilot_needs_tasks`). Switching off always works. Switching AI off or agreeing to another AI address also switches both off. `acknowledged` with a switch on records that the current `notice` was agreed to (clears `notice_outdated`), also when no switch changes.
          */
         put: operations["updateAiAutopilot"];
         post?: never;
@@ -940,7 +940,7 @@ export interface paths {
         get: operations["getAiChoices"];
         /**
          * Update Ai Choices
-         * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`; the agreement covers the whole stored choice, and `consent_fingerprint` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). Switching off never asks, nor does any switch while AI is off or on the own network. Every change is in the audit log.
+         * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`; the agreement covers the whole stored choice, and `consent_fingerprint` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). Switching off never asks, nor does any switch while AI is off or on the own network. With `actions`, `payment` or `persons` off, `auto_confirm` of `updateAiAutopilot` goes off too, and stays off when they come back. Every change is in the audit log.
          */
         put: operations["updateAiChoices"];
         post?: never;
@@ -3214,6 +3214,8 @@ export interface components {
             auto_confirm: boolean;
             /** Auto Organise */
             auto_organise: boolean;
+            /** Confirm Needs */
+            confirm_needs?: string[];
             /** Notice */
             notice: string;
             /**

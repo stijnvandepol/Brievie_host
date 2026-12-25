@@ -27,7 +27,7 @@ from apps.people.matching import PRESELECT_FROM, PersonNames, match_addressees
 from apps.people.models import Person
 from apps.pipeline import plain_reading, send_log
 from apps.pipeline.autopilot import apply_open_proposals, decide_confirmation
-from apps.pipeline.choices import ExtractionRequest, aliased
+from apps.pipeline.choices import CONFIRM_TASKS, ExtractionRequest, aliased
 from apps.pipeline.errors import PermanentError
 from apps.pipeline.exclusions import exclusion
 from apps.pipeline.models import AIRequestLog
@@ -185,7 +185,9 @@ def run_pipeline(
             confirmed = False
             # When applying failed, nothing says the persons are right either. Nor is an
             # answer whole that lost a value on the way back (a code that was never sent):
-            # a dropped action could be the one without a date that stops the confirm.
+            # a dropped action could be the one without a date that stops the confirm. Nor is
+            # one to a request without a task that confirming needs, also when that task is on
+            # again by now.
             whole = _whole_payload(document_id, answer)
             if in_force is not None and in_force.confirm and whole is not None and applied_ok:
                 confirmed = _confirm_guarded(
@@ -364,8 +366,9 @@ class _Answer:
 
 def _whole_payload(document_id: UUID, answer: "_Answer | None") -> ExtractionPayload | None:
     """The AI's answer when it came back whole (none of its values held a code that was
-    never sent), else None. Only such an answer may be confirmed automatically."""
-    if answer is None:
+    never sent) and the request that was made asked for all of `CONFIRM_TASKS`, else None.
+    Only such an answer may be confirmed automatically."""
+    if answer is None or not answer.request.tasks >= CONFIRM_TASKS:
         return None
     if answer.left_out:
         logger.info(

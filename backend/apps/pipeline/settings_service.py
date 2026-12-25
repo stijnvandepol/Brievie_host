@@ -23,7 +23,7 @@ from apps.accounts.models import User
 from apps.audit.codes import AuditCode, TargetKind
 from apps.audit.services import AuditActor, AuditTarget, record
 from apps.common import crypto
-from apps.pipeline.choices import AI_TASKS
+from apps.pipeline.choices import AI_TASKS, CONFIRM_TASKS
 from apps.pipeline.errors import PermanentError
 from apps.pipeline.masking import Category, MaskPolicy
 from apps.pipeline.masking import Preset as MaskPreset
@@ -131,7 +131,8 @@ class AutopilotError(ValueError):
     """The autopilot switches cannot be saved; `reason` says why in a word.
 
     `forbidden`: the server does not allow it. `needs_ai`: the workspace's AI is off.
-    `ack_required`: a switch goes on without the notice being acknowledged.
+    `needs_tasks`: confirming would go on while the AI is not asked for all of
+    `CONFIRM_TASKS`. `ack_required`: a switch goes on without the notice being acknowledged.
     """
 
     def __init__(self, reason: str) -> None:
@@ -144,7 +145,8 @@ class Autopilot:
     """The autopilot switches. `allowed` is the server switch. `notice_outdated`: a switch
     is on but was agreed to under an older notice. `rule_labels`: the autopilot may apply a
     rule's label proposal (the notice that says so was agreed to). `retention`: what the
-    autopilot confirms or labels also gets the default "Bewaren tot" (notice version 3)."""
+    autopilot confirms or labels also gets the default "Bewaren tot" (notice version 3).
+    `confirm_needs`: the tasks that are off and that confirming needs (`CONFIRM_TASKS`)."""
 
     organise: bool
     confirm: bool
@@ -152,6 +154,7 @@ class Autopilot:
     notice_outdated: bool = False
     rule_labels: bool = False
     retention: bool = False
+    confirm_needs: tuple[str, ...] = ()
 
 
 @dataclass(frozen=True)
@@ -468,11 +471,18 @@ def autopilot(workspace_id: UUID) -> Autopilot:
         notice_outdated=(organise or confirm) and version < AUTOPILOT_NOTICE_VERSION,
         rule_labels=organise and version >= RULE_LABELS_FROM_NOTICE,
         retention=(organise or confirm) and version >= RETENTION_FROM_NOTICE,
+        confirm_needs=_confirm_needs(_privacy_of(row).tasks),
     )
 
 
+def _confirm_needs(tasks: frozenset[str]) -> tuple[str, ...]:
+    """The tasks an automatic confirm needs that are not in `tasks`, in our order."""
+    return tuple(task for task in AI_TASKS if task in CONFIRM_TASKS - tasks)
+
+
 def autopilot_in_force(workspace_id: UUID) -> Autopilot:
-    """What the pipeline may do now: nothing unless the server allows it and AI is on.
+    """What the pipeline may do now: nothing unless the server allows it and AI is on, and no
+    confirming while a task it needs is off (`CONFIRM_TASKS`).
 
     Checked at the moment of use, so a server switch turned off after the fact or a row
     changed behind our back stops the autopilot at once. Needs the workspace's RLS context.
@@ -480,13 +490,16 @@ def autopilot_in_force(workspace_id: UUID) -> Autopilot:
     stored = autopilot(workspace_id)
     row = AISettings.objects.filter(workspace_id=workspace_id).first()
     on = stored.allowed and row is not None and row.mode != AISettings.Mode.OFF
+    organise = on and stored.organise
+    confirm = on and stored.confirm and not stored.confirm_needs
     return Autopilot(
-        organise=on and stored.organise,
-        confirm=on and stored.confirm,
+        organise=organise,
+        confirm=confirm,
         allowed=stored.allowed,
         notice_outdated=stored.notice_outdated,
         rule_labels=on and stored.rule_labels,
-        retention=on and stored.retention,
+        retention=(organise or confirm) and stored.retention,
+        confirm_needs=stored.confirm_needs,
     )
 
 
@@ -536,8 +549,9 @@ def configure_autopilot(
     """Set the two autopilot switches and audit every one that changed.
 
     Raises `AutopilotError`: `forbidden` or `needs_ai` when a switch would go on while the
-    server forbids it or the workspace's AI is off, `ack_required` when a switch goes
-    from off to on without `acknowledged`. Switching off always works. Agreeing
+    server forbids it or the workspace's AI is off, `needs_tasks` when confirming would go on
+    while a task of `CONFIRM_TASKS` is off, `ack_required` when a switch goes from off to on
+    without `acknowledged`. Switching off always works. Agreeing
     (`acknowledged`) with a switch on stores the current notice version, also when no
     switch changes (agreeing again to a newer notice). Needs the RLS context.
     """
@@ -554,6 +568,8 @@ def configure_autopilot(
                 raise AutopilotError("forbidden")
             if row is None or row.mode == AISettings.Mode.OFF:
                 raise AutopilotError("needs_ai")
+        if _CONFIRM in turned_on and _confirm_needs(_privacy_of(row).tasks):
+            raise AutopilotError("needs_tasks")
         if turned_on and not acknowledged:
             raise AutopilotError("ack_required")
         if row is not None:
@@ -1090,7 +1106,9 @@ def configure_tasks(
     consent_fingerprint: str = "",
 ) -> Privacy:
     """Switch what the AI does on or off: tasks (`choices.AI_TASKS`) and `labels`. Only what is
-    in `changes` changes; every switch that really changes is one audit row.
+    in `changes` changes; every switch that really changes is one audit row. Without all of
+    `CONFIRM_TASKS` the autopilot may not confirm: that switch goes off too, with its own row,
+    and stays off when the tasks come back.
 
     Raises `PrivacyError("ack_required")` when an external service would get the persons or
     the label names while they do not go along now, without `acknowledged`; the agreement
@@ -1115,6 +1133,11 @@ def configure_tasks(
             fields.append("tasks")
         if names != before.label_names:
             fields.append("privacy_label_names")
+        # The row is locked, as in `configure_autopilot`: confirming cannot go on in between.
+        ends_confirm = row.auto_confirm and bool(_confirm_needs(tasks))
+        if ends_confirm:
+            row.auto_confirm = False
+            fields.append("auto_confirm")
         if fields:
             row.tasks = [task for task in AI_TASKS if task in tasks]
             row.privacy_label_names = names
@@ -1124,6 +1147,8 @@ def configure_tasks(
         for task in AI_TASKS:
             if (task in tasks) != (task in before.tasks):
                 _record_switch(workspace_id, actor, f"ai_task_{task}", task in tasks)
+        if ends_confirm:
+            _record_switch(workspace_id, actor, _CONFIRM, False)
         if names != before.label_names:
             _record_privacy(workspace_id, actor, {"category": "label_names", "on": names})
     return privacy(workspace_id)

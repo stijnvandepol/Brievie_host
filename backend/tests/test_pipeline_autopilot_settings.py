@@ -269,6 +269,78 @@ def test_in_force_is_off_when_the_mode_is_off_even_if_stored_on(ws_a: Workspace)
         )
 
 
+def set_tasks(workspace: Workspace, changes: dict[str, bool], user_id: UUID | None = None) -> None:
+    settings_service.configure_tasks(
+        workspace_id=workspace.id,
+        changes=changes,
+        acknowledged=True,
+        actor=Actor(user_id=user_id, label="api"),
+    )
+
+
+@pytest.mark.parametrize("task", ["actions", "payment", "persons"])
+def test_a_task_that_is_off_ends_confirming_itself(ws_a: Workspace, task: str) -> None:
+    admin = admin_of(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        external(ws_a)
+        set_autopilot(ws_a, organise=True, confirm=True)
+        set_tasks(ws_a, {task: False}, admin.id)
+
+        state = settings_service.autopilot(ws_a.id)
+        assert (state.organise, state.confirm, state.confirm_needs) == (True, False, (task,))
+        assert values(ws_a)[2:] == [("ai_auto_confirm", False)]
+        assert rows(ws_a)[2].actor_id == admin.id
+
+        # The task comes back; confirming only when somebody switches it on again.
+        set_tasks(ws_a, {task: True})
+        state = settings_service.autopilot(ws_a.id)
+        assert (state.confirm, state.confirm_needs) == (False, ())
+        assert len(rows(ws_a)) == 3
+        assert set_autopilot(ws_a, organise=True, confirm=True).confirm is True
+
+
+def test_summary_and_labels_leave_confirming_alone(ws_a: Workspace) -> None:
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        external(ws_a)
+        set_autopilot(ws_a, organise=True, confirm=True)
+        set_tasks(ws_a, {"summary": False, "labels": False})
+
+        assert settings_service.autopilot_in_force(ws_a.id).confirm is True
+        assert settings_service.autopilot(ws_a.id).confirm_needs == ()
+        assert len(rows(ws_a)) == 2
+
+
+@pytest.mark.parametrize("acknowledged", [True, False])
+@pytest.mark.parametrize("task", ["actions", "payment", "persons"])
+def test_confirming_cannot_go_on_without_its_tasks(
+    ws_a: Workspace, task: str, acknowledged: bool
+) -> None:
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        external(ws_a)
+        set_tasks(ws_a, {task: False})
+        with pytest.raises(AutopilotError) as error:
+            set_autopilot(ws_a, organise=True, confirm=True, acknowledged=acknowledged)
+        assert error.value.reason == "needs_tasks"
+        assert rows(ws_a) == []
+        # The other switch does not need them.
+        assert set_autopilot(ws_a, organise=True, confirm=False).organise is True
+
+
+def test_a_row_changed_behind_our_back_does_not_confirm(ws_a: Workspace) -> None:
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        external(ws_a)
+        set_autopilot(ws_a, organise=False, confirm=True)
+        AISettings.objects.filter(workspace=ws_a).update(tasks=["summary", "payment", "persons"])
+
+        assert settings_service.autopilot(ws_a.id).confirm is True
+        in_force = settings_service.autopilot_in_force(ws_a.id)
+        assert (in_force.confirm, in_force.retention) == (False, False)
+        # Switching off still works.
+        assert set_autopilot(ws_a, organise=False, confirm=False, acknowledged=False).confirm is (
+            False
+        )
+
+
 def test_the_notice_says_what_the_user_must_know() -> None:
     notice = settings_service.autopilot_notice()
     for part in (

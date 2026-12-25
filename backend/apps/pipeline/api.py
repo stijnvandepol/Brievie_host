@@ -206,6 +206,7 @@ def _autopilot_out(workspace_id: UUID) -> AiAutopilotOut:
         allowed=state.allowed,
         notice=settings_service.autopilot_notice(),
         notice_outdated=state.notice_outdated,
+        confirm_needs=list(state.confirm_needs),
     )
 
 
@@ -216,7 +217,8 @@ def _autopilot_out(workspace_id: UUID) -> AiAutopilotOut:
     description=(
         "The AI autopilot of the workspace: whether letters are put under persons and "
         "labels (`auto_organise`) and confirmed (`auto_confirm`) without anybody checking "
-        "first, whether the server `allowed` it, and the `notice` to agree to. Any member."
+        "first, whether the server `allowed` it, and the `notice` to agree to. "
+        "`confirm_needs`: the tasks that are off and that confirming needs. Any member."
     ),
 )
 def get_ai_autopilot(request: HttpRequest, workspace_id: UUID) -> AiAutopilotOut:
@@ -242,7 +244,9 @@ def get_ai_autopilot(request: HttpRequest, workspace_id: UUID) -> AiAutopilotOut
         "not_authenticated. Administrators only. A switch that goes on needs "
         "`acknowledged` (409 `ai_autopilot_ack_required`), AI on for the workspace "
         "(409 `ai_autopilot_needs_ai`) and the server's permission (409 "
-        "`ai_autopilot_forbidden`). Switching off always works. Switching AI off or "
+        "`ai_autopilot_forbidden`). `auto_confirm` also needs the tasks `actions`, `payment` "
+        "and `persons` of `updateAiChoices` (409 `ai_autopilot_needs_tasks`). "
+        "Switching off always works. Switching AI off or "
         "agreeing to another AI address also switches both off. `acknowledged` with a "
         "switch on records that the current `notice` was agreed to (clears "
         "`notice_outdated`), also when no switch changes."
@@ -267,6 +271,10 @@ def update_ai_autopilot(
             "ack_required": _("Lees eerst wat de autopilot doet en geef akkoord."),
             "needs_ai": _("Zet eerst AI aan voor deze werkruimte."),
             "forbidden": _("De beheerder van deze server staat de autopilot niet toe."),
+            "needs_tasks": _(
+                "Zet eerst taken en termijnen, betaalgegevens en personen herkennen aan. Zonder "
+                "die drie kan Brievie een brief niet zelf bevestigen."
+            ),
         }
         raise ApiError(
             409,
@@ -554,7 +562,9 @@ def get_ai_choices(request: HttpRequest, workspace_id: UUID) -> AiChoicesOut:
         "`previewAiPrivacyChange`; the agreement covers the whole stored choice, and "
         "`consent_fingerprint` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). "
         "Switching off never asks, nor does any switch while AI is off or on the own "
-        "network. Every change is in the audit log."
+        "network. With `actions`, `payment` or `persons` off, `auto_confirm` of "
+        "`updateAiAutopilot` goes off too, and stays off when they come back. "
+        "Every change is in the audit log."
     ),
 )
 def update_ai_choices(

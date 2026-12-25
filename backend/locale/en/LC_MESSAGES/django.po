@@ -3524,6 +3524,10 @@ msgid "De beheerder van deze server staat de autopilot niet toe."
 msgstr "The admin of this server does not allow the autopilot."
 
 #: apps/pipeline/api.py
+msgid "Zet eerst taken en termijnen, betaalgegevens en personen herkennen aan. Zonder die drie kan Brievie een brief niet zelf bevestigen."
+msgstr "First switch on tasks and deadlines, payment details and recognizing persons. Without those three, Brievie cannot confirm a letter automatically."
+
+#: apps/pipeline/api.py
 msgid "De autopilot kan nu niet worden aangezet."
 msgstr "The autopilot cannot be switched on right now."
 
