@@ -20,6 +20,9 @@ const base = `*${API}/workspaces/${workspace.id}`;
 const NOTICE =
   "Niemand controleert deze brieven.\n\nFouten zijn mogelijk.\nDe termijnen staan in de brief.";
 
+/** Without it nobody agreed, and nothing goes to the service. */
+const SINCE = "2026-11-17T14:39:59.238Z";
+
 type Body = Record<string, unknown>;
 
 /** A server with AI in `mode` and the autopilot in `initial`; it records every PUT. */
@@ -30,6 +33,7 @@ function autopilotServer(mode: string, initial: Body = {}, paused = false) {
       auto_organise: false,
       auto_confirm: false,
       notice: NOTICE,
+      notice_outdated: false,
       ...initial,
     },
     puts: [] as Body[],
@@ -39,12 +43,14 @@ function autopilotServer(mode: string, initial: Body = {}, paused = false) {
     http.get(`${base}/ai`, () =>
       HttpResponse.json({
         mode,
+        ...(mode === "external" ? { host: "api.mistral.ai", since: SINCE } : {}),
         has_api_key: false,
         autopilot_allowed: state.current.allowed,
         paused,
       }),
     ),
     http.get(`${base}/ai/suppliers`, () => HttpResponse.json([])),
+    http.get(`${base}/labels`, () => HttpResponse.json([])),
     http.get(`${base}/ai/autopilot`, () => HttpResponse.json(state.current)),
     http.put(`${base}/ai/autopilot`, async ({ request }) => {
       const body = (await request.json()) as Body;
@@ -259,7 +265,7 @@ describe("automatisch verwerken", () => {
       asRole("member"),
       http.get(`${base}/ai`, async () => {
         await opened;
-        return HttpResponse.json({ mode: "external", paused: false });
+        return HttpResponse.json({ mode: "external", since: SINCE, paused: false });
       }),
     );
     const { queryClient } = renderApp(path);
@@ -287,6 +293,83 @@ describe("automatisch verwerken", () => {
     });
     expect(await screen.findByText("Er ging iets mis.")).toBeVisible();
     expect(screen.queryByText("Brievie bevestigt brieven zelf.")).not.toBeInTheDocument();
+  });
+
+  it("does not tell a member that letters are confirmed while nobody agreed", async () => {
+    autopilotServer("external", { auto_confirm: true });
+    server.use(
+      asRole("member"),
+      http.get(`${base}/ai`, () => HttpResponse.json({ mode: "external", since: null })),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "Er gaat nu niets naar de AI. Daarom verwerkt Brievie nu geen brieven automatisch.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Brievie bevestigt brieven zelf/)).not.toBeInTheDocument();
+  });
+
+  it("never switches confirming on again from an older page", async () => {
+    const state = autopilotServer("external", { auto_confirm: true });
+    const user = userEvent.setup();
+    renderApp(path);
+    expect(await screen.findByRole("switch", { name: "Brieven zelf bevestigen" })).toBeChecked();
+    // Another administrator switched it off, which this page does not show yet.
+    state.current = { ...state.current, auto_confirm: false };
+    await user.click(
+      screen.getByRole("switch", { name: "Brieven zelf onder personen en labels zetten" }),
+    );
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Aanzetten" }),
+    );
+    await waitFor(() =>
+      expect(state.puts).toEqual([
+        { auto_organise: true, auto_confirm: false, acknowledged: true },
+      ]),
+    );
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "Brieven zelf bevestigen" })).not.toBeChecked(),
+    );
+  });
+
+  it("agrees to nothing when somebody else already agreed to the newer notice", async () => {
+    const state = autopilotServer("external", { auto_organise: true, notice_outdated: true });
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("button", { name: "Nieuwe uitleg lezen" }));
+    state.current = { ...state.current, notice_outdated: false };
+    await user.click(
+      within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Akkoord" }),
+    );
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.puts).toEqual([]);
+    expect(screen.queryByRole("button", { name: "Nieuwe uitleg lezen" })).not.toBeInTheDocument();
+  });
+
+  it("keeps the focus on the switch while it saves", async () => {
+    autopilotServer("external", { auto_organise: true });
+    const { opened, open } = gate();
+    server.use(
+      http.put(`${base}/ai/autopilot`, async () => {
+        await opened;
+        return HttpResponse.json(errorBody("throttled", "Even wachten."), { status: 429 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    const organise = await screen.findByRole("switch", {
+      name: "Brieven zelf onder personen en labels zetten",
+    });
+    await user.click(organise);
+    expect(organise).not.toBeChecked();
+    expect(organise).toBeEnabled();
+    expect(organise).toHaveFocus();
+    open();
+    // Refused: back to what is stored, with the reason.
+    expect(await screen.findByRole("alert")).toHaveTextContent("Even wachten.");
+    await waitFor(() => expect(organise).toBeChecked());
+    expect(organise).toHaveFocus();
   });
 
   it("tells an admin that a switch that is on does nothing during a pause", async () => {
