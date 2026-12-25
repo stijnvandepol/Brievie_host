@@ -14,6 +14,7 @@ from apps.common.net import valid_client_ip
 from apps.common.schemas import AUTH_ERRORS, BODY_ERRORS, SESSION_WRITE_ERRORS, ErrorOut
 from apps.common.throttling import CallerThrottle
 from apps.pipeline import preview, send_log, settings_service
+from apps.pipeline.choices import AI_TASKS
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.preview import RequestPreview
 from apps.pipeline.schemas import (
@@ -108,7 +109,8 @@ def list_ai_suppliers(request: HttpRequest, workspace_id: UUID) -> list[AiSuppli
         "Check AI settings without saving them. Web session only: a bearer token answers "
         "401 not_authenticated. When saving them needs consent, "
         "`notice` is the text to show (the same `configure_ai` prints) and `address` "
-        "is what to send back as `consent_address`. Administrators only."
+        "is what to send back as `consent_address`, `fingerprint` as `consent_fingerprint`. "
+        "Administrators only."
     ),
 )
 def preview_ai_settings(
@@ -127,7 +129,10 @@ def preview_ai_settings(
     except AiSettingsError as exc:
         raise _invalid(exc) from exc
     return AiSettingsPreviewOut(
-        needs_consent=preview.needs_consent, notice=preview.notice, address=preview.address
+        needs_consent=preview.needs_consent,
+        notice=preview.notice,
+        address=preview.address,
+        fingerprint=preview.fingerprint,
     )
 
 
@@ -149,7 +154,10 @@ def preview_ai_settings(
         "answers 401 not_authenticated. Administrators only. Switching to an "
         "external address without consent in force answers 409 `ai_consent_required` "
         "unless `consent_address` is exactly the address these settings lead to: first "
-        "show the notice of `previewAiSettings`. Without `api_key` the stored key stays, "
+        "show the notice of `previewAiSettings`. The same answer when `consent_fingerprint` "
+        "(optional) is given and something else would be agreed to now. Moving from the own "
+        "network with the preset `strict` switches the label names off. Without `api_key` "
+        "the stored key stays, "
         "at the same address only. The key is never returned."
     ),
 )
@@ -169,6 +177,7 @@ def update_ai_settings(
                 user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
             ),
             consent_address=payload.consent_address,
+            consent_fingerprint=payload.consent_fingerprint,
         )
     except ConsentRequiredError as exc:
         raise _consent_required() from exc
@@ -405,8 +414,9 @@ def get_ai_privacy(request: HttpRequest, workspace_id: UUID) -> AiPrivacyOut:
         "off or `label_names` switched on; also to keep a choice when `notice_outdated`. The "
         "agreement covers the whole stored choice. A choice that sends less never asks. "
         "Another preset sets `label_names` to its default (off under `strict`) unless it is "
-        "given. `consent_address` (optional): the address that notice was for; when the "
-        "workspace has another one now, 409 `ai_consent_required` and nothing is stored. An "
+        "given. `consent_fingerprint` (optional): the `fingerprint` that came with that notice; "
+        "when the service or a choice changed since, so that something else would be agreed to, "
+        "409 `ai_consent_required` and nothing is stored. An "
         "unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` "
         "without `names` 422 `ai_privacy_names_required` (names are always masked there). "
         "Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is "
@@ -428,7 +438,7 @@ def update_ai_privacy(
             actor=Actor(
                 user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
             ),
-            consent_address=payload.consent_address,
+            consent_fingerprint=payload.consent_fingerprint,
         )
     except ConsentRequiredError as exc:
         raise _consent_required() from exc
@@ -449,11 +459,14 @@ def update_ai_privacy(
     operation_id="previewAiPrivacyChange",
     description=(
         "What saving a change would ask, without saving it. With `preset`: the same body as "
-        "`updateAiPrivacy`. Without it: the switches `label_names` (`labels`) and `persons` of "
-        "`updateAiChoices`; its other switches never ask. When the change needs an agreement, "
+        "`updateAiPrivacy`. Without it: the switches of `updateAiChoices`, with `label_names` "
+        "for `labels`. When the change needs an agreement, "
         "`notice` is the text to show: it names the whole choice as it would be stored, also "
-        "what waited for a newer notice, since the agreement covers all of it. `address` is "
-        "what to send back as `consent_address` (empty when no external service applies). Web "
+        "what waited for a newer notice, since the agreement covers all of it. `fingerprint` is "
+        "what to send back as `consent_fingerprint`: it fits only a save that stores exactly "
+        "this choice, so send every switch that is saved along. With `preset` and switches "
+        "together it fits the last of the two saves. `address`: the external service (empty "
+        "when none applies). Web "
         "session only: a bearer token answers 401 not_authenticated. Administrators only. 422 "
         "as `updateAiPrivacy`."
     ),
@@ -469,12 +482,15 @@ def preview_ai_privacy_change(
             preset=payload.preset,
             categories=payload.categories,
             label_names=payload.label_names,
-            persons=payload.persons,
+            switches=payload.dict(include=set(AI_TASKS), exclude_none=True),
         )
     except PrivacyError as exc:
         raise _privacy_invalid(exc) from exc
     return AiSettingsPreviewOut(
-        needs_consent=found.needs_consent, notice=found.notice, address=found.address
+        needs_consent=found.needs_consent,
+        notice=found.notice,
+        address=found.address,
+        fingerprint=found.fingerprint,
     )
 
 
@@ -536,7 +552,7 @@ def get_ai_choices(request: HttpRequest, workspace_id: UUID) -> AiChoicesOut:
         "`labels` or `persons` on lets an external service get more: that needs "
         "`acknowledged` (409 `ai_privacy_ack_required`) after the notice of "
         "`previewAiPrivacyChange`; the agreement covers the whole stored choice, and "
-        "`consent_address` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). "
+        "`consent_fingerprint` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). "
         "Switching off never asks, nor does any switch while AI is off or on the own "
         "network. Every change is in the audit log."
     ),
@@ -548,12 +564,14 @@ def update_ai_choices(
     try:
         found = settings_service.configure_tasks(
             workspace_id=workspace_id,
-            changes=payload.dict(exclude={"acknowledged", "consent_address"}, exclude_none=True),
+            changes=payload.dict(
+                exclude={"acknowledged", "consent_fingerprint"}, exclude_none=True
+            ),
             acknowledged=payload.acknowledged,
             actor=Actor(
                 user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
             ),
-            consent_address=payload.consent_address,
+            consent_fingerprint=payload.consent_fingerprint,
         )
     except ConsentRequiredError as exc:
         raise _consent_required() from exc

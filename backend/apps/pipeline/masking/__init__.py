@@ -20,7 +20,7 @@ The flow of one request::
 
     result = mask_text(letter_text, known, policy)
     persons = mask_people_list(request_persons, result, policy)
-    labels = mask_label_list(request_labels, known, policy)
+    labels = mask_label_list(request_labels, known, policy, result)
     if guard_scan(outgoing_text, known, policy).total:   # text plus both lists
         ...  # do not send: the letter takes the route without a provider
     answer = provider.extract(...)

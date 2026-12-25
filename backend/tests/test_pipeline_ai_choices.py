@@ -448,6 +448,7 @@ def test_a_preview_of_a_switch_that_asks_nothing(ws_a: Workspace) -> None:
         "needs_consent": False,
         "notice": "",
         "address": "https://api.mistral.ai/v1",
+        "fingerprint": "",
     }
     assert _settings(ws_a).tasks == list(AI_TASKS)
 
@@ -470,21 +471,31 @@ def test_persons_on_without_consent_sends_nothing(ws_a: Workspace, acknowledged:
     assert provider.requests == []
 
 
-def test_an_agreement_to_another_address_stores_nothing(ws_a: Workspace) -> None:
-    """The workspace moved to another service after the notice was read."""
+def test_an_agreement_to_something_else_stores_nothing(ws_a: Workspace) -> None:
+    """A choice changed after the notice was read, or more is saved than was asked about."""
     external_with_consent(ws_a)
     _switch(ws_a, "persons", False)
     client = _client(admin_of(ws_a))
     body: dict[str, object] = {"persons": True, "acknowledged": True}
-    address = _preview(client, ws_a, {"persons": True}).json()["address"]
-    assert address == _settings(ws_a).base_url
+    asked = _preview(client, ws_a, {"persons": True}).json()
+    assert asked["address"] == _settings(ws_a).base_url
+    body["consent_fingerprint"] = asked["fingerprint"]
 
-    refused = _put(client, ws_a, {**body, "consent_address": "https://elders.example/v1"})
+    refused = _put(client, ws_a, {**body, "payment": False})
 
     assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
+    choose_privacy(ws_a, "strict")
+    assert _put(client, ws_a, body).status_code == 409
     assert "persons" not in _settings(ws_a).tasks
     assert _agreements(ws_a) == []
-    assert _put(client, ws_a, {**body, "consent_address": address}).status_code == 200
+    choose_privacy(ws_a, "masked")
+    assert _put(client, ws_a, body).status_code == 200
+    # A preview that names every switch of the save fits that save.
+    _switch(ws_a, "persons", False)
+    both: dict[str, object] = {"persons": True, "payment": False}
+    code = _preview(client, ws_a, both).json()["fingerprint"]
+    agreed = {**both, "acknowledged": True, "consent_fingerprint": code}
+    assert _put(client, ws_a, agreed).status_code == 200
 
 
 def test_the_first_change_makes_the_row_and_a_no_op_writes_no_audit(ws_a: Workspace) -> None:

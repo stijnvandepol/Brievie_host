@@ -47,7 +47,7 @@ MIN_FORM_LENGTH = 3
 # right after name context ("Beste Jo,", "Geachte heer Ng,", "dhr. E. Ng").
 SHORT_FORM_LENGTH = 2
 
-_PARTICLES = frozenset(
+PARTICLES = frozenset(
     {"van", "de", "der", "den", "ter", "ten", "te", "het", "'t", "in", "op", "la", "le",
      "du", "von", "vande", "vander", "d'"}
 )  # fmt: skip
@@ -89,7 +89,7 @@ def surname_of(display_name: str) -> str | None:
     if len(words) < 2:
         return None
     for index in range(1, len(words) - 1):
-        if words[index].casefold() in _PARTICLES:
+        if words[index].casefold() in PARTICLES:
             return " ".join(words[index:])
     return words[-1]
 
@@ -104,7 +104,7 @@ def given_name_of(display_name: str) -> str | None:
 
 def is_short_word(word: str) -> bool:
     """A name word of two letters that is no particle ("Jo", "Li", "Ng"; not "de")."""
-    return len(word) == SHORT_FORM_LENGTH and word.isalpha() and word.casefold() not in _PARTICLES
+    return len(word) == SHORT_FORM_LENGTH and word.isalpha() and word.casefold() not in PARTICLES
 
 
 def surname_halves(surname: str) -> list[str]:
@@ -166,7 +166,7 @@ def _word_forms(phrase: str) -> Iterator[tuple[str, Shape]]:
     for word in words[1:] if len(words) > 1 else []:
         for part in dict.fromkeys([word, *word.split("-")]):
             # "Vander" is a word of the name for the guard, so for this layer too.
-            if part.casefold() not in _PARTICLES or part.casefold() in ("vande", "vander"):
+            if part.casefold() not in PARTICLES or part.casefold() in ("vande", "vander"):
                 yield part, Shape.WORD
     for word in words:
         for part in word.split("-"):
@@ -297,7 +297,7 @@ def name_context(text: str, start: int, givens: frozenset[str]) -> bool:
     if not window[-1:].isspace():
         return False
     words = window.split()
-    while words and words[-1].casefold() in _PARTICLES:
+    while words and words[-1].casefold() in PARTICLES:
         words.pop()
     return bool(words) and _letters(words[-1]) in givens
 

@@ -1,11 +1,14 @@
 """How a workspace has its documents read: its AI settings and the provider they give."""
 
+import hashlib
 import ipaddress
+import json
 import re
 import socket
 from collections.abc import Iterable, Mapping
 from dataclasses import dataclass, replace
 from datetime import date, datetime
+from types import MappingProxyType
 from urllib.parse import urlsplit
 from uuid import UUID
 
@@ -94,7 +97,8 @@ class AiSettingsError(ValueError):
 
 
 class ConsentRequiredError(ValueError):
-    """Switching to this external service needs somebody's explicit consent first."""
+    """Switching to this external service needs somebody's explicit consent first, or what was
+    agreed to is not what would be stored now."""
 
 
 class PrivacyError(ValueError):
@@ -195,6 +199,10 @@ class Preview:
     notice: str
     # The external address the consent is about; "" when not external.
     address: str
+    # What exactly the notice is about (`fingerprint`); "" when no consent is needed.
+    fingerprint: str = ""
+    # The service has consent already: only another privacy choice is agreed to.
+    choice_only: bool = False
 
 
 # The sealed API key is bound to its workspace and to the one address it may be sent to
@@ -287,6 +295,7 @@ def configure(
     actor: Actor | None = None,
     consent: bool = False,
     consent_address: str | None = None,
+    consent_fingerprint: str = "",
 ) -> AISettings:
     """Set the workspace's AI mode and record the decision. Needs the workspace's RLS context.
 
@@ -295,6 +304,11 @@ def configure(
     the server and agreed: `consent` when the caller showed the notice for these very
     settings itself (the command), `consent_address` when the caller only knows which
     address the actor agreed to (the API); that counts for exactly that address.
+    `consent_fingerprint` (of the notice that was read) that no longer fits what would be
+    agreed to raises `ConsentRequiredError` too.
+
+    Moving from the own network with `strict` stored switches the label names off
+    (`moved_to`).
 
     Without `api_key` the stored key stays, but only at the same address: a key never
     moves to another service.
@@ -305,17 +319,20 @@ def configure(
     with transaction.atomic():
         # Locked, so a decision taken at the same moment cannot slip in between the
         # check and the write.
-        current = AISettings.objects.select_for_update().filter(workspace_id=workspace_id).first()
+        current = _locked_row(workspace_id)
+        before = _privacy_of(current)
+        chosen = moved_to(target.mode, before, before.chosen())
         event: str | None = AIConsentEvent.Event.CHANGED
         consented = ""
         if target.mode == AISettings.Mode.EXTERNAL:
+            _check_fingerprint(consent_fingerprint, target.base_url, chosen)
             consented = target.base_url
-            if current is None or current.consented_base_url != target.base_url:
+            if current.consented_base_url != target.base_url:
                 if not consent:
                     raise ConsentRequiredError("An external AI service needs explicit consent.")
                 event = AIConsentEvent.Event.GRANTED
         elif target.mode == AISettings.Mode.OFF:
-            was_on = current is not None and current.mode != AISettings.Mode.OFF
+            was_on = current.mode != AISettings.Mode.OFF
             event = AIConsentEvent.Event.SWITCHED_OFF if was_on else None
         sealed: bytes | None = None
         if api_key and target.mode != AISettings.Mode.OFF:
@@ -327,7 +344,7 @@ def configure(
         elif target.mode == AISettings.Mode.EXTERNAL:
             # Only a key that is already at this very address may stay.
             kept = None
-            if api_key is None and current is not None and current.base_url == target.base_url:
+            if api_key is None and current.base_url == target.base_url:
                 kept = current.api_key_sealed if current.mode == target.mode else None
             # A key sealed for another address (or before keys were bound) is no key.
             if kept is not None and _open_key(workspace_id, bytes(kept), target.base_url) is None:
@@ -339,13 +356,13 @@ def configure(
         # off, another mode (external <-> local: another model, often weaker), or consent
         # granted for another address. Another model in the same mode at the same address
         # does not. Both switches stay off until somebody agrees again.
-        reset = current is not None and (
+        reset = (
             target.mode == AISettings.Mode.OFF
             or target.mode != current.mode
             or event == AIConsentEvent.Event.GRANTED
         )
-        was_organise = reset and current is not None and current.auto_organise
-        was_confirm = reset and current is not None and current.auto_confirm
+        was_organise = reset and current.auto_organise
+        was_confirm = reset and current.auto_confirm
         defaults: dict[str, object] = {
             "mode": target.mode,
             "api": target.api,
@@ -354,6 +371,7 @@ def configure(
             "api_key_sealed": sealed,
             "consented_base_url": consented,
             "external_notice_version": _notice_version(target.mode, event, current),
+            "privacy_label_names": chosen.label_names,
         }
         if reset:
             defaults |= {"auto_organise": False, "auto_confirm": False}
@@ -363,6 +381,10 @@ def configure(
         for name, was in ((_ORGANISE, was_organise), (_CONFIRM, was_confirm)):
             if was:
                 _record_switch(workspace_id, actor, name, False)
+        if chosen.label_names != before.label_names:
+            _record_privacy(
+                workspace_id, actor, {"category": "label_names", "on": chosen.label_names}
+            )
         if event is not None:
             AIConsentEvent.objects.create(
                 workspace_id=workspace_id,
@@ -396,13 +418,13 @@ def configure(
     return settings
 
 
-def _notice_version(mode: str, event: str | None, current: AISettings | None) -> int:
+def _notice_version(mode: str, event: str | None, current: AISettings) -> int:
     """The external notice version of the consent in force after `configure`: the current
     one when consent is granted now, the stored one when an earlier consent stays (the same
     address), 0 without an external service."""
     if mode != AISettings.Mode.EXTERNAL:
         return 0
-    if event == AIConsentEvent.Event.GRANTED or current is None:
+    if event == AIConsentEvent.Event.GRANTED:
         return EXTERNAL_NOTICE_VERSION
     return current.external_notice_version
 
@@ -608,7 +630,24 @@ class Privacy:
 
     def chosen(self) -> "Choice":
         """What is stored, also what waits for a newer notice: what an agreement covers."""
-        return Choice(self.preset, self.categories, self.label_names, "persons" in self.tasks)
+        return Choice(self.preset, self.categories, self.label_names, self.tasks)
+
+    def waiting(self) -> str:
+        """In words, what is stored but stays back until somebody agrees to a newer notice; ""
+        when nothing waits. Whoever agrees to a change that leaves it stored agrees to it."""
+        waits = self.chosen().shared() - self.shared()
+        if not waits:
+            return ""
+        if self.preset == AISettings.Privacy.FULL:
+            kinds = [gettext("de hele tekst (Volledig)")]
+        else:
+            kinds = [text for name, text in _kinds().items() if name in waits]
+            if "label_names" in waits:
+                kinds.append(gettext("de namen van labels bij Streng"))
+        return gettext(
+            "Dit is al eerder gekozen, maar wacht nog op akkoord: %(kinds)s. Verander je dat "
+            "niet? Dan geldt het na je akkoord ook."
+        ) % {"kinds": "; ".join(kinds)}
 
 
 # From this external notice version on, `full` may be chosen: version 2 says what each preset
@@ -633,6 +672,17 @@ def choose_label_names(before: Privacy, preset: str, given: bool | None) -> bool
     if given is not None:
         return given
     return before.label_names if preset == before.preset else default_label_names(preset)
+
+
+def moved_to(mode: str, before: Privacy, chosen: "Choice") -> "Choice":
+    """`chosen` as it is stored once AI runs in `mode`. A move from the own network to a
+    service on the internet switches the label names off under `strict`: nobody chose there
+    that they may go along (the own network applies no preset). An administrator can switch
+    them on afterwards."""
+    moves = before.own_network and mode == AISettings.Mode.EXTERNAL
+    if moves and chosen.preset == AISettings.Privacy.STRICT:
+        return replace(chosen, label_names=False)
+    return chosen
 
 
 def shared_items(
@@ -828,11 +878,26 @@ def _locked_row(workspace_id: UUID) -> AISettings:
     return AISettings.objects.select_for_update().get(workspace_id=workspace_id)
 
 
-def _check_consent_address(row: AISettings, consent_address: str) -> None:
-    """Refuse an agreement to another service than the one that applies now: another
-    administrator moved the workspace after the notice was read. "": not checked."""
-    if consent_address and consent_address != row.base_url:
-        raise ConsentRequiredError("The AI service is another one than was agreed to.")
+def fingerprint(address: str, chosen: "Choice") -> str:
+    """What an agreement is about, as an opaque code: the address, the version of the notice
+    and the whole choice as it will be stored (preset, categories, label names, tasks). It
+    comes with a notice and back with the yes, so a yes counts for nothing else."""
+    about = [
+        address,
+        EXTERNAL_NOTICE_VERSION,
+        chosen.preset,
+        sorted(chosen.categories),
+        chosen.label_names,
+        sorted(chosen.tasks),
+    ]
+    return hashlib.sha256(json.dumps(about).encode()).hexdigest()
+
+
+def _check_fingerprint(given: str, address: str, chosen: "Choice") -> None:
+    """Refuse an agreement to something else than what would be stored now: somebody changed
+    the service or a choice after the notice was read. "": not checked."""
+    if given and given != fingerprint(address, chosen):
+        raise ConsentRequiredError("This is not what was agreed to any more.")
 
 
 def _agree(row: AISettings, actor: Actor) -> None:
@@ -861,6 +926,20 @@ def _agree(row: AISettings, actor: Actor) -> None:
         row.workspace_id,
         actor,
         {"preset": agreed.in_force, "notice_version": EXTERNAL_NOTICE_VERSION},
+    )
+
+
+def _address(row: AISettings) -> str:
+    """The external service's address; "" with AI off or on the own network."""
+    return row.base_url if row.mode == AISettings.Mode.EXTERNAL else ""
+
+
+def _switched(chosen: "Choice", changes: Mapping[str, bool]) -> "Choice":
+    """`chosen` with these switches of `configure_tasks`."""
+    return replace(
+        chosen,
+        label_names=changes.get(LABELS, chosen.label_names),
+        tasks=frozenset(task for task in AI_TASKS if changes.get(task, task in chosen.tasks)),
     )
 
 
@@ -902,7 +981,7 @@ def configure_privacy(
     acknowledged: bool,
     actor: Actor,
     label_names: bool | None = None,
-    consent_address: str = "",
+    consent_fingerprint: str = "",
 ) -> Privacy:
     """Set the privacy preset, its categories and whether label names go along (None: as
     `choose_label_names`), one audit row per change.
@@ -914,15 +993,17 @@ def configure_privacy(
     the whole stored choice (`_agree`). With AI off or local nothing is asked: the choice is
     stored for later, and applies only to an external service, whose consent (`configure`)
     shows the current notice with everything that is on then. `ConsentRequiredError` when
-    `consent_address`, the address of the notice that was read, is not the workspace's any
-    more. Needs the workspace's RLS context.
+    `consent_fingerprint`, of the notice that was read (`preview_change`), is not that of
+    what would be stored now. Needs the workspace's RLS context.
     """
     chosen = _checked_categories(preset, categories)
     with transaction.atomic():
         row = _locked_row(workspace_id)
-        _check_consent_address(row, consent_address)
         before = _privacy_of(row)
         names = choose_label_names(before, preset, label_names)
+        _check_fingerprint(
+            consent_fingerprint, _address(row), Choice(preset, chosen, names, before.tasks)
+        )
         needs_yes = sends_more(before, preset, chosen, names)
         if needs_yes and not acknowledged:
             raise PrivacyError("ack_required")
@@ -950,21 +1031,71 @@ def configure_privacy(
     return privacy(workspace_id)
 
 
+def configure_with_privacy(
+    *,
+    workspace_id: UUID,
+    mode: str,
+    base_url: str,
+    model: str,
+    api_key: str | None,
+    supplier: str,
+    preset: str,
+    asked: Preview,
+) -> AISettings:
+    """`configure` and, with `preset`, `configure_privacy` (the categories stay), as one
+    change by the command line. `asked` is the `preview` of the same settings, agreed to: a
+    choice changed since raises `ConsentRequiredError` and nothing is stored. While no
+    external service applies the preset is stored first, so the consent's own history names
+    the choice that was agreed to. Needs the workspace's RLS context."""
+    actor = Actor()
+    with transaction.atomic():
+        before = _privacy_of(_locked_row(workspace_id))
+
+        def choose(acknowledged: bool, consent_fingerprint: str) -> None:
+            configure_privacy(
+                workspace_id=workspace_id,
+                preset=preset,
+                categories=before.categories,
+                acknowledged=acknowledged,
+                actor=actor,
+                consent_fingerprint=consent_fingerprint,
+            )
+
+        # The fingerprint is of the end state, so the last step checks it.
+        choice_last = bool(preset) and (before.applies or mode != AISettings.Mode.EXTERNAL)
+        if preset and not choice_last:
+            choose(False, "")
+        configure(
+            workspace_id=workspace_id,
+            mode=mode,
+            supplier=supplier,
+            base_url=base_url,
+            model=model,
+            api_key=api_key,
+            actor=actor,
+            consent=asked.needs_consent and not asked.choice_only,
+            consent_fingerprint="" if choice_last else asked.fingerprint,
+        )
+        if choice_last:
+            choose(asked.needs_consent, asked.fingerprint)
+        return AISettings.objects.get(workspace_id=workspace_id)
+
+
 def configure_tasks(
     *,
     workspace_id: UUID,
     changes: Mapping[str, bool],
     acknowledged: bool,
     actor: Actor,
-    consent_address: str = "",
+    consent_fingerprint: str = "",
 ) -> Privacy:
     """Switch what the AI does on or off: tasks (`choices.AI_TASKS`) and `labels`. Only what is
     in `changes` changes; every switch that really changes is one audit row.
 
     Raises `PrivacyError("ack_required")` when an external service would get the persons or
     the label names while they do not go along now, without `acknowledged`; the agreement
-    covers the whole stored choice, as in `configure_privacy`, and `consent_address` is checked
-    as there. Switching off never asks, nor do the other tasks (they send nothing more), nor
+    covers the whole stored choice, as in `configure_privacy`, and `consent_fingerprint` is
+    checked as there. Switching off never asks, nor do the other tasks (they send nothing more), nor
     AI that is off or on the own network: consent for an external service later covers
     everything that is on then. Needs the workspace's RLS context.
     """
@@ -972,10 +1103,10 @@ def configure_tasks(
         raise ValueError("Unknown choice for the AI")
     with transaction.atomic():
         row = _locked_row(workspace_id)
-        _check_consent_address(row, consent_address)
         before = _privacy_of(row)
-        tasks = frozenset(task for task in AI_TASKS if changes.get(task, task in before.tasks))
-        names = changes.get(LABELS, before.label_names)
+        after = _switched(before.chosen(), changes)
+        tasks, names = after.tasks, after.label_names
+        _check_fingerprint(consent_fingerprint, _address(row), after)
         needs_yes = switches_on_more(before, changes)
         if needs_yes and not acknowledged:
             raise PrivacyError("ack_required")
@@ -1004,19 +1135,6 @@ def _audit_actor(actor: Actor) -> AuditActor:
         return AuditActor.system()
     user = User.objects.only("id", "name").get(id=actor.user_id)
     return AuditActor.for_user(user, client_ip=actor.client_ip)
-
-
-def consent_in_force(workspace_id: UUID, base_url: str) -> bool:
-    """Whether somebody agreed to send the workspace's letters to exactly `base_url`.
-
-    A consent covers one address: another host, port or path asks again (behind one
-    host a path can lead to another service). It ends when AI is switched off or moves
-    to the own network. Needs the workspace's RLS context.
-    """
-    consented = AISettings.objects.filter(workspace_id=workspace_id).values_list(
-        "consented_base_url", flat=True
-    )
-    return bool(base_url) and consented.first() == base_url
 
 
 def status(workspace_id: UUID) -> AiStatus:
@@ -1070,20 +1188,34 @@ def preview(
     base_url: str,
     model: str,
     supplier: str = DEFAULT_SUPPLIER,
+    preset: str = "",
 ) -> Preview:
-    """Check the settings without saving them, and say what saving would ask.
+    """Check the settings without saving them, and say what saving would ask. `preset`: the
+    privacy preset that is chosen with them (`configure_with_privacy`).
 
     Raises `AiSettingsError`. Needs the workspace's RLS context.
     """
     target = resolve(mode=mode, base_url=base_url, model=model, supplier=supplier)
     if target.mode != AISettings.Mode.EXTERNAL:
         return Preview(needs_consent=False, notice="", address="")
-    if consent_in_force(workspace_id, target.base_url):
+    row = AISettings.objects.filter(workspace_id=workspace_id).first()
+    before = _privacy_of(row)
+    # A consent covers one address: another host, port or path asks again (behind one host a
+    # path can lead to another service).
+    if row is not None and row.consented_base_url == target.base_url:
+        if preset:
+            return _preview_change(row, workspace_name, preset=preset, categories=before.categories)
         return Preview(needs_consent=False, notice="", address=target.base_url)
+    chosen = before.chosen()
+    if preset:
+        names = choose_label_names(before, preset, None)
+        chosen = replace(chosen, preset=preset, label_names=names)
+    chosen = moved_to(target.mode, before, chosen)
     return Preview(
         needs_consent=True,
-        notice=external_notice(workspace_name, target, chosen=privacy(workspace_id).chosen()),
+        notice=external_notice(workspace_name, target, chosen=chosen),
         address=target.base_url,
+        fingerprint=fingerprint(target.base_url, chosen),
     )
 
 
@@ -1112,6 +1244,15 @@ def preset_name(preset: str) -> str:
     return gettext("Gemaskeerd")
 
 
+def _kinds() -> dict[str, str]:
+    """The categories a choice can leave readable, as the notice says them."""
+    return {
+        "addresses": gettext("adressen en postcodes"),
+        "contact": gettext("telefoonnummers en e-mailadressen"),
+        "numbers": gettext("nummers, zoals een IBAN"),
+    }
+
+
 @dataclass(frozen=True)
 class Choice:
     """A privacy choice as the notice names it."""
@@ -1119,25 +1260,19 @@ class Choice:
     preset: str = AISettings.Privacy.MASKED
     categories: tuple[str, ...] = PRIVACY_CATEGORIES
     label_names: bool = True
-    # The task `persons`: whether the list of persons goes along.
-    persons: bool = True
+    # With the task `persons` the list of persons goes along.
+    tasks: frozenset[str] = frozenset(AI_TASKS)
 
     def shared(self) -> frozenset[str]:
         """What goes along under this choice once it is agreed to (`shared_items`)."""
-        tasks = ("persons",) if self.persons else ()
-        return shared_items(self.preset, self.categories, self.label_names, tasks)
+        return shared_items(self.preset, self.categories, self.label_names, self.tasks)
 
     def sentence(self) -> str:
         """The choice in words: every kind of data that stays readable, and whether the label
         names and the list of persons go along."""
         text = gettext("Nu gekozen: %(preset)s.") % {"preset": preset_name(self.preset)}
         if self.preset != AISettings.Privacy.FULL:
-            kinds = {
-                "addresses": gettext("adressen en postcodes"),
-                "contact": gettext("telefoonnummers en e-mailadressen"),
-                "numbers": gettext("nummers, zoals een IBAN"),
-            }
-            stay = [text for name, text in kinds.items() if name not in self.categories]
+            stay = [text for name, text in _kinds().items() if name not in self.categories]
             if stay:
                 text += " " + gettext("Dit wordt geen code en gaat gewoon mee: %(kinds)s.") % {
                     "kinds": "; ".join(stay)
@@ -1148,7 +1283,7 @@ class Choice:
             text += " " + gettext("Ook bij Streng gaan de namen van labels nu mee.")
         else:
             text += " " + gettext("De namen van labels gaan mee.")
-        if not self.persons:
+        if "persons" not in self.tasks:
             text += " " + gettext("De lijst van personen gaat niet mee.")
         elif self.preset == AISettings.Privacy.FULL:
             text += " " + gettext("De lijst van personen gaat mee, met hun namen.")
@@ -1157,42 +1292,40 @@ class Choice:
         return text
 
 
-def more_notice(workspace_id: UUID, workspace_name: str, chosen: Choice | None = None) -> str:
+def more_notice(workspace_id: UUID, workspace_name: str) -> str:
     """What an administrator agrees to for a choice that sends more than now (`sends_more`,
-    `switches_on_more`), with `chosen` in words: the whole choice as it will be stored, so
-    also what waits for a newer notice, since the agreement covers it. Without `chosen` the
-    screen names what is added; what is stored is named when a part of it waits. With an
-    external service whose consent is in force: the whole external notice for that service.
-    Otherwise what each preset sends. Needs the workspace's RLS context."""
-    stored = privacy(workspace_id)
-    if chosen is None and stored.notice_outdated:
-        chosen = stored.chosen()
-    to_full = (
-        chosen is not None
-        and chosen.preset == AISettings.Privacy.FULL
-        and stored.in_force != AISettings.Privacy.FULL
-    )
-    change = "full" if to_full else "more"
-    return _notice_for_change(workspace_id, workspace_name, chosen=chosen, change=change)
+    `switches_on_more`), without naming that choice: the screen does. What is stored but waits
+    for a newer notice is named apart. The notice of one given choice is `preview_change`'s.
+    With an external service whose consent is in force: the whole external notice for that
+    service. Otherwise what each preset sends. Needs the workspace's RLS context."""
+    row = AISettings.objects.filter(workspace_id=workspace_id).first()
+    return _notice_for_change(row, workspace_name, chosen=None, change="more")
 
 
 def privacy_notice(workspace_id: UUID, workspace_name: str) -> str:
     """What an administrator agrees to when choosing `full` (`configure_privacy` with
     `acknowledged`): as `more_notice`, with `full` chosen. Needs the workspace's RLS
     context."""
+    row = AISettings.objects.filter(workspace_id=workspace_id).first()
     # Never "label names stay": the switch goes on with the new preset.
-    chosen = Choice(AISettings.Privacy.FULL, persons="persons" in privacy(workspace_id).tasks)
-    return _notice_for_change(workspace_id, workspace_name, chosen=chosen, change="full")
+    chosen = Choice(AISettings.Privacy.FULL, tasks=_privacy_of(row).tasks)
+    return _notice_for_change(row, workspace_name, chosen=chosen, change="full")
 
 
 def _notice_for_change(
-    workspace_id: UUID, workspace_name: str, *, chosen: Choice | None, change: str
+    row: AISettings | None, workspace_name: str, *, chosen: Choice | None, change: str
 ) -> str:
-    row = AISettings.objects.filter(workspace_id=workspace_id).first()
     if row is None or not _sends_with_consent(row):
         # The external notice itself is shown when consent is asked.
-        return presets_notice() + (f"{chosen.sentence()}\n" if chosen is not None else "")
-    return external_notice(workspace_name, _stored_target(row), chosen=chosen, change=change)
+        about = chosen.sentence() if chosen is not None else _privacy_of(row).waiting()
+        return presets_notice() + (f"{about}\n" if about else "")
+    return external_notice(
+        workspace_name,
+        _stored_target(row),
+        chosen=chosen,
+        change=change,
+        waiting=_privacy_of(row).waiting() if chosen is None else "",
+    )
 
 
 def preview_change(
@@ -1202,31 +1335,56 @@ def preview_change(
     preset: str = "",
     categories: Iterable[str] = PRIVACY_CATEGORIES,
     label_names: bool | None = None,
-    persons: bool | None = None,
+    switches: Mapping[str, bool] | None = None,
 ) -> Preview:
-    """What saving a change would ask, without saving it: `configure_privacy` with `preset`
-    and `categories`, or without a preset `configure_tasks` with the switches given. The
-    notice names the whole choice as it would be stored. Needs the workspace's RLS context."""
-    before = privacy(workspace_id)
-    stored = before.chosen()
+    """What saving a change would ask, without saving it: `configure_privacy` with `preset`,
+    `categories` and `label_names`, `configure_tasks` with `switches`, or both. The notice, the
+    address and the fingerprint are of the whole choice as it would be stored, all from one
+    read. Needs the workspace's RLS context."""
+    return _preview_change(
+        AISettings.objects.filter(workspace_id=workspace_id).first(),
+        workspace_name,
+        preset=preset,
+        categories=categories,
+        label_names=label_names,
+        switches=switches or {},
+    )
+
+
+def _preview_change(
+    row: AISettings | None,
+    workspace_name: str,
+    *,
+    preset: str,
+    categories: Iterable[str],
+    label_names: bool | None = None,
+    switches: Mapping[str, bool] = MappingProxyType({}),
+) -> Preview:
+    before = _privacy_of(row)
+    chosen = before.chosen()
+    changes = dict(switches)
+    asks = False
     if preset:
         names = choose_label_names(before, preset, label_names)
-        chosen = Choice(preset, _checked_categories(preset, categories), names, stored.persons)
+        chosen = Choice(preset, _checked_categories(preset, categories), names, before.tasks)
         asks = sends_more(before, preset, chosen.categories, names)
-    else:
-        switches = {LABELS: label_names, "persons": persons}
-        changes = {name: on for name, on in switches.items() if on is not None}
-        chosen = replace(
-            stored,
-            label_names=changes.get(LABELS, stored.label_names),
-            persons=changes.get("persons", stored.persons),
-        )
-        asks = switches_on_more(before, changes)
-    row = AISettings.objects.filter(workspace_id=workspace_id).first()
+    elif label_names is not None:
+        changes[LABELS] = label_names
+    chosen = _switched(chosen, changes)
+    asks = asks or switches_on_more(before, changes)
+    address = _address(row) if row is not None else ""
+    if not asks:
+        return Preview(needs_consent=False, notice="", address=address)
+    full = AISettings.Privacy.FULL
+    to_full = chosen.preset == full and before.in_force != full
     return Preview(
-        needs_consent=asks,
-        notice=more_notice(workspace_id, workspace_name, chosen) if asks else "",
-        address=row.base_url if row is not None and before.applies else "",
+        needs_consent=True,
+        notice=_notice_for_change(
+            row, workspace_name, chosen=chosen, change="full" if to_full else "more"
+        ),
+        address=address,
+        fingerprint=fingerprint(address, chosen),
+        choice_only=True,
     )
 
 
@@ -1263,17 +1421,20 @@ def presets_notice() -> str:
         "- Streng: zoals Gemaskeerd. Ook een naam na meneer, mevrouw of Geachte wordt een "
         "code, en een afzender die Brievie al kent: [AFZENDER]. Wie de brief krijgt, heet "
         "[ONTVANGER]. De namen van de labels gaan niet mee: de AI stelt dan geen labels "
-        "voor. Een beheerder kan ze ook bij Streng laten meegaan. Een label waarin zo'n "
-        "naam of afzender staat, gaat ook dan niet mee.\n"
+        "voor. Een beheerder kan ze ook bij Streng laten meegaan. Herkent Brievie in een label "
+        "zo'n naam of afzender, dan gaat dat label ook dan niet mee. Brievie herkent niet elke "
+        "naam.\n"
         "- Volledig: de hele tekst van de brief. Alleen een BSN dat Brievie herkent, is "
         "vervangen door [BSN]. Ook de namen van de labels gaan mee, behalve van labels die op "
         '"Nooit naar AI" staan.\n'
         "Een beheerder kan bij elke instelling kiezen of de namen van labels meegaan.\n"
         "Met de brief gaat een lijst van personen mee. Daaruit kiest de AI voor wie de brief "
         "is. Op die lijst staan alleen personen uit deze werkruimte van wie Brievie de naam in "
-        "de brief herkent, en wie dezelfde naam heeft. Bij Gemaskeerd en Streng staat er een "
-        "code, bij Volledig hun naam, met elke schrijfwijze die in Brievie staat. Een beheerder "
-        "kan deze lijst uitzetten. De tekst van de brief verandert daardoor niet.\n"
+        "de brief herkent. Bij Gemaskeerd en Streng staat er een code. Past een naam bij meer "
+        "personen? Dan zet die naam bij Gemaskeerd en Streng niemand op de lijst, en bij "
+        "Volledig al die personen. Bij Volledig staat hun naam er, met elke schrijfwijze die in "
+        "Brievie staat. Een beheerder kan deze lijst uitzetten. De tekst van de brief verandert "
+        "daardoor niet.\n"
         "Bij elke instelling, ook bij Streng, leest de AI-dienst waar de brief over gaat. "
         "Gegevens over gezondheid, geld, schulden of een rechtszaak gaan dus gewoon mee.\n"
         "Een BSN dat Brievie herkent, gaat nooit mee. Gemaskeerd is niet anoniem: Brievie "
@@ -1289,12 +1450,15 @@ def external_notice(
     *,
     chosen: Choice | None = None,
     change: str = "",
+    waiting: str = "",
 ) -> str:
     """What whoever decides must know before letters go to an external AI service
     (version `EXTERNAL_NOTICE_VERSION`). `chosen`: the privacy choice that will apply (by
     default `masked` with everything on). `change`: AI is on already and only another
     privacy choice is agreed to, so the first sentence names that act instead of switching
-    AI on: `full`, or `more` for any other choice that sends more (the screen names it).
+    AI on: `full`, or `more` for any other choice that sends more. Without `chosen` the screen
+    names that choice, and `waiting` (`Privacy.waiting`) is said beside it: only a notice of
+    one given choice says that the agreement is for the whole of it.
 
     The command and the web interface show this same text.
     """
@@ -1351,6 +1515,8 @@ def external_notice(
         if change == "more" and chosen is None
         else (chosen or Choice()).sentence()
     )
+    if waiting:
+        choice += " " + waiting
     if change and chosen is not None:
         choice += " " + gettext("Je akkoord geldt voor deze hele keuze.")
     return gettext(

@@ -181,7 +181,7 @@ def _masked(
         letter.request,
         text=result.text,
         persons=mask_people_list(persons, result, policy),
-        labels=mask_label_list(letter.request.labels, known, policy),
+        labels=mask_label_list(letter.request.labels, known, policy, result),
         tasks=tasks,
     )
     found = guard_scan(user_message(request), known, policy)

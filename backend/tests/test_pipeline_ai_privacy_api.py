@@ -327,7 +327,8 @@ def test_another_preset_sets_labels_to_its_default(ws_a: Workspace) -> None:
 
 @pytest.mark.parametrize("mode", ["off", "local"])
 def test_without_an_external_service_nothing_asks(ws_a: Workspace, mode: str) -> None:
-    """Consent for a service on the internet, later, names everything that is on."""
+    """Consent for a service on the internet, later, names everything that is on then. From the
+    own network the label names go off under Streng: nobody chose there that they may go."""
     if mode == "local":
         own_network(ws_a)
     client = _client(admin_of(ws_a))
@@ -337,7 +338,7 @@ def test_without_an_external_service_nothing_asks(ws_a: Workspace, mode: str) ->
 
     assert _put(client, ws_a, {"preset": "full"}).status_code == 200
     asked = post_json(client, f"/workspaces/{ws_a.id}/ai/privacy/preview", choice).json()
-    assert asked == {"needs_consent": False, "notice": "", "address": ""}
+    assert asked == {"needs_consent": False, "notice": "", "address": "", "fingerprint": ""}
     assert _put(client, ws_a, choice).status_code == 200
 
     with workspace_context(ws_a.id, actor=SYSTEM):
@@ -347,11 +348,27 @@ def test_without_an_external_service_nothing_asks(ws_a: Workspace, mode: str) ->
         )
     assert found.needs_consent
     assert "Nu gekozen: Streng. Dit wordt geen code en gaat gewoon mee: adressen" in found.notice
-    assert "Ook bij Streng gaan de namen van labels nu mee." in found.notice
-    external_with_consent(ws_a)
+    names_go = mode == "off"
+    assert ("Ook bij Streng gaan de namen van labels nu mee." in found.notice) is names_go
+    assert ("De namen van labels gaan niet mee." in found.notice) is not names_go
+    before = _audit(ws_a)
     with workspace_context(ws_a.id, actor=SYSTEM):
+        # The fingerprint is of the state after the move.
+        settings_service.configure(
+            workspace_id=ws_a.id,
+            mode="external",
+            base_url="",
+            model="",
+            api_key="nep-sleutel",
+            consent_address=found.address,
+            consent_fingerprint=found.fingerprint,
+        )
         granted = AIConsentEvent.objects.get(event="granted")
-    assert granted.shared == ["addresses", "label_names", "numbers", "persons"]
+    shared = ["addresses", *(["label_names"] if names_go else []), "numbers", "persons"]
+    assert granted.shared == shared
+    assert _settings(ws_a).privacy_label_names is names_go
+    switched = [] if names_go else [{"category": "label_names", "on": False}]
+    assert _audit(ws_a)[len(before) :] == switched
 
 
 def test_an_agreement_names_and_covers_labels_that_wait(ws_a: Workspace) -> None:
@@ -363,8 +380,15 @@ def test_an_agreement_names_and_covers_labels_that_wait(ws_a: Workspace) -> None
     client = _client(admin_of(ws_a))
     choice: dict[str, object] = {"preset": "strict", "categories": ["names", "contact", "numbers"]}
 
-    # The general notice names what waits, for the screen that adds its own list.
-    assert "Ook bij Streng gaan" in client.get(_url(ws_a)).json()["more_notice"]
+    # The general notice does not know what will be chosen: it says so, names what waits
+    # apart and never claims to be the whole choice.
+    general = client.get(_url(ws_a)).json()["more_notice"]
+    assert (
+        "Wat je nu kiest, geldt zodra je akkoord geeft. Dit is al eerder gekozen, maar "
+        "wacht nog op akkoord: de namen van labels bij Streng."
+    ) in general
+    assert "Je akkoord geldt voor deze hele keuze." not in general
+    assert "Nu gekozen:" not in general
     asked = post_json(client, f"/workspaces/{ws_a.id}/ai/privacy/preview", choice).json()
 
     assert asked["needs_consent"] is True
@@ -373,7 +397,7 @@ def test_an_agreement_names_and_covers_labels_that_wait(ws_a: Workspace) -> None
     agreed = _put(
         client,
         ws_a,
-        {**choice, "acknowledged": True, "consent_address": asked["address"]},
+        {**choice, "acknowledged": True, "consent_fingerprint": asked["fingerprint"]},
     )
     assert agreed.json()["notice_outdated"] is False
     with workspace_context(ws_a.id, actor=SYSTEM):
@@ -400,18 +424,116 @@ def test_masking_more_never_asks_while_something_waits(ws_a: Workspace) -> None:
     assert _settings(ws_a).external_notice_version == 2
 
 
-def test_an_agreement_to_another_address_stores_nothing(ws_a: Workspace) -> None:
+@pytest.mark.parametrize(
+    "changed",
+    [
+        {
+            "base_url": "https://elders.example/v1",
+            "consented_base_url": "https://elders.example/v1",
+        },
+        {"tasks": ["summary", "actions", "payment"]},
+        {"mode": "off", "base_url": "", "consented_base_url": ""},
+    ],
+    ids=["address", "tasks", "off"],
+)
+def test_an_agreement_to_something_else_stores_nothing(
+    ws_a: Workspace, changed: dict[str, object]
+) -> None:
+    """Another administrator changed the service or a choice after the notice was read."""
     external_with_consent(ws_a)
     client = _client(admin_of(ws_a))
-    choice: dict[str, object] = {"preset": "full", "acknowledged": True}
+    choice: dict[str, object] = {"preset": "full"}
+    path = f"/workspaces/{ws_a.id}/ai/privacy/preview"
+    asked = post_json(client, path, choice).json()
+    agreed = {**choice, "acknowledged": True, "consent_fingerprint": asked["fingerprint"]}
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(**changed)
 
-    refused = _put(client, ws_a, {**choice, "consent_address": "https://elders.example/v1"})
+    refused = _put(client, ws_a, agreed)
 
     assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
     assert _settings(ws_a).privacy_preset == "masked"
     assert _audit(ws_a) == []
-    address = _settings(ws_a).base_url
-    assert _put(client, ws_a, {**choice, "consent_address": address}).status_code == 200
+
+
+def test_an_agreement_is_for_the_choice_it_was_given_for(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+    path = f"/workspaces/{ws_a.id}/ai/privacy/preview"
+    asked = post_json(client, path, {"preset": "full", "label_names": False}).json()
+    agreed: dict[str, object] = {
+        "preset": "full", "acknowledged": True, "consent_fingerprint": asked["fingerprint"],
+    }  # fmt: skip
+
+    assert _put(client, ws_a, {**agreed, "label_names": True}).status_code == 409
+    assert _put(client, ws_a, {**agreed, "label_names": False}).status_code == 200
+
+
+def test_a_change_of_the_choice_stops_the_consent_for_a_service(ws_a: Workspace) -> None:
+    client = _client(admin_of(ws_a))
+    path = f"/workspaces/{ws_a.id}/ai"
+    asked = post_json(client, f"{path}/preview", {"mode": "external"}).json()
+    body = {
+        "mode": "external",
+        "api_key": "nep-sleutel",
+        "consent_address": asked["address"],
+        "consent_fingerprint": asked["fingerprint"],
+    }
+    choose_privacy(ws_a, "full")
+
+    refused = client.put(f"/api/v1{path}", body, content_type="application/json")
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
+    assert _settings(ws_a).mode == "off"
+    choose_privacy(ws_a, "masked")
+    agreed = client.put(f"/api/v1{path}", body, content_type="application/json")
+    assert agreed.status_code == 200, agreed.json()
+
+
+def test_a_preview_honours_a_preset_and_the_switches_together(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+    choices = f"/api/v1/workspaces/{ws_a.id}/ai/choices"
+    off = {"persons": False}
+    assert client.put(choices, off, content_type="application/json").status_code == 200
+    path = f"/workspaces/{ws_a.id}/ai/privacy/preview"
+
+    # Streng sends less, so only `persons` asks; the notice names both.
+    asked = post_json(client, path, {"preset": "strict", "persons": True}).json()
+
+    assert asked["needs_consent"] is True
+    assert (
+        "Nu gekozen: Streng. De namen van labels gaan niet mee. De lijst van personen gaat mee, "
+        "met codes. Je akkoord geldt voor deze hele keuze."
+    ) in asked["notice"]
+    assert _put(client, ws_a, {"preset": "strict"}).status_code == 200
+    on = {"persons": True, "acknowledged": True, "consent_fingerprint": asked["fingerprint"]}
+    last = client.put(choices, on, content_type="application/json")
+    assert last.status_code == 200, last.json()
+
+
+def test_the_fingerprint_covers_each_part_of_what_is_agreed_to() -> None:
+    base = Choice()
+    others = [
+        settings_service.fingerprint("https://b.example/v1", base),
+        *(
+            settings_service.fingerprint("https://a.example/v1", other)
+            for other in (
+                Choice("strict"),
+                Choice(categories=("names", "contact")),
+                Choice(label_names=False),
+                Choice(tasks=frozenset({"persons"})),
+            )
+        ),
+    ]
+    found = settings_service.fingerprint("https://a.example/v1", base)
+
+    assert len({found, *others}) == 6
+    assert len(found) == 64
+    assert "example" not in found
+    # The order in which the categories are written says nothing.
+    turned = Choice(categories=tuple(reversed(base.categories)))
+    assert settings_service.fingerprint("https://a.example/v1", turned) == found
 
 
 def test_the_change_preview_is_for_admins_and_refuses_an_unknown_preset(ws_a: Workspace) -> None:
@@ -431,6 +553,9 @@ def test_the_notice_says_it() -> None:
         "Een beheerder kan ze ook bij Streng laten meegaan.",
         "Een beheerder kan deze lijst uitzetten.",
         "alleen personen uit deze werkruimte van wie Brievie de naam in de brief herkent",
+        # Who shares a name is on the list under Volledig only.
+        "Dan zet die naam bij Gemaskeerd en Streng niemand op de lijst",
+        "Brievie herkent niet elke naam.",
     ):
         assert sentence in notice, sentence
     assert settings_service.EXTERNAL_NOTICE_VERSION == 4
@@ -441,7 +566,7 @@ def test_the_notice_says_it() -> None:
     [
         (Choice("strict", label_names=True), "Ook bij Streng gaan de namen van labels nu mee."),
         (Choice("strict", label_names=False), "De namen van labels gaan niet mee."),
-        (Choice(persons=False), "De lijst van personen gaat niet mee."),
+        (Choice(tasks=frozenset()), "De lijst van personen gaat niet mee."),
         (Choice(), "De lijst van personen gaat mee, met codes."),
         (Choice("full"), "De lijst van personen gaat mee, met hun namen."),
     ],
@@ -619,6 +744,55 @@ def test_the_command_sets_the_preset(ws_a: Workspace, monkeypatch: pytest.Monkey
     assert "privacy strict" in output
     assert "Streng" in output  # the notice names the chosen preset
     assert _audit(ws_a) == [{"preset": "strict"}, {"category": "label_names", "on": False}]
+    # The consent's own history names the preset that applies.
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        granted = AIConsentEvent.objects.get(event="granted")
+    assert (granted.preset, granted.shared) == ("strict", ["persons"])
+
+
+@pytest.mark.parametrize("chosen", [(), ("--privacy", "strict"), ("--privacy", "full")])
+def test_a_choice_changed_before_the_yes_stops_the_command(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch, chosen: tuple[str, ...]
+) -> None:
+    def key() -> str:
+        # Another administrator, while this one reads the notice and types.
+        with workspace_context(ws_a.id, actor=SYSTEM):
+            AISettings.objects.update_or_create(
+                workspace_id=ws_a.id, defaults={"tasks": ["summary"], "privacy_preset": "full"}
+            )
+        return "nep-sleutel-voor-tests"
+
+    monkeypatch.delenv("BRIEVIE_AI_API_KEY", raising=False)
+    monkeypatch.setattr(
+        "apps.pipeline.management.commands.configure_ai.getpass", lambda _prompt: key()
+    )
+
+    with pytest.raises(CommandError, match="Er is niets veranderd"):
+        _command("--workspace", str(ws_a.id), "--mode", "external", "--accept-external-ai", *chosen)
+
+    row = _settings(ws_a)
+    assert (row.mode, row.privacy_preset, row.tasks) == ("off", "full", ["summary"])
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert not AIConsentEvent.objects.exists()
+
+
+def test_the_command_moves_to_another_service_with_a_preset(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """The agreement is for the new service: nothing is agreed to for the one in use."""
+    monkeypatch.setenv("BRIEVIE_AI_API_KEY", "nep-sleutel-voor-tests")
+    external_with_consent(ws_a)
+
+    _command(
+        "--workspace", str(ws_a.id), "--mode", "external", "--supplier", "claude",
+        "--privacy", "full", "--accept-external-ai",
+    )  # fmt: skip
+
+    assert _settings(ws_a).privacy_preset == "full"
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        events = list(AIConsentEvent.objects.order_by("created_at", "id"))
+    assert {event.host for event in events[1:]} == {"api.anthropic.com"}
+    assert (events[-1].event, events[-1].preset) == ("notice_agreed", "full")
 
 
 def test_the_command_asks_agreement_for_full(

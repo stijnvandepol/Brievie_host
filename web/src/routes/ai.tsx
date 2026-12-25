@@ -33,7 +33,8 @@ import { workspaceRoute } from "./workspace";
 type AiStatus = components["schemas"]["AiStatusOut"];
 type Supplier = components["schemas"]["AiSupplierOut"];
 type Preview = components["schemas"]["AiSettingsPreviewOut"];
-type Settings = components["schemas"]["AiSettingsIn"];
+type Settings = components["schemas"]["AiSettingsPreviewIn"];
+type SettingsSaved = components["schemas"]["AiSettingsIn"];
 
 const MODES = ["off", "local", "external"] as const;
 
@@ -146,8 +147,13 @@ function AiForm({
   }
 
   const save = useMutation({
-    mutationFn: async (consentAddress: string | null) => {
-      const body: Settings = { ...settings(), consent_address: consentAddress };
+    mutationFn: async (agreed: Preview | null) => {
+      const body: SettingsSaved = {
+        ...settings(),
+        consent_address: agreed?.address ?? null,
+        // So a yes never counts for something that changed after the notice was read.
+        consent_fingerprint: agreed?.fingerprint ?? "",
+      };
       // An empty field means: keep the key that is stored.
       if (mode === "external" && apiKey !== "") body.api_key = apiKey;
       const { error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai", {
@@ -423,7 +429,7 @@ function AiForm({
               preview={asked}
               isPending={save.isPending}
               error={save.error}
-              onAgree={() => save.mutate(asked.address)}
+              onAgree={() => save.mutate(asked)}
               onClose={() => {
                 save.reset();
                 setAsked(null);

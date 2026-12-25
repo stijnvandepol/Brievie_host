@@ -311,7 +311,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
           categories: change.preset === "full" ? privacy.categories : categories,
           label_names: labelNames,
           acknowledged: change.acknowledged,
-          consent_address: "",
+          consent_fingerprint: "",
         },
       });
       if (error !== undefined || !data) throw new ApiFailure(error);

@@ -20,6 +20,7 @@ from apps.pipeline.masking import (
     mask_people_list,
     mask_text,
 )
+from apps.pipeline.masking.lists import without_legal_form
 from tests.ai_masking_support import JAN, JAN_ID, KEES, KEES_ID, PETRA, PETRA_ID
 
 MASKED = MaskPolicy()
@@ -224,14 +225,30 @@ def test_with_names_not_masked_the_person_list_goes_as_it_is(preset: Preset) -> 
     assert mask_people_list(PERSONS, result, policy) == PERSONS
 
 
+def _labels_sent(
+    labels: tuple[Choice, ...],
+    policy: MaskPolicy,
+    letter: str = LETTER,
+    known: KnownEntities = KNOWN,
+) -> tuple[Choice, ...]:
+    return mask_label_list(labels, known, policy, mask_text(letter, known, policy))
+
+
+def _names_sent(
+    names: list[str], letter: str, known: KnownEntities, policy: MaskPolicy
+) -> set[str]:
+    labels = tuple(Choice(f"L{n}", uuid.uuid4(), name) for n, name in enumerate(names))
+    return {label.name for label in _labels_sent(labels, policy, letter, known)}
+
+
 @pytest.mark.parametrize("policy", [MASKED, STRICT])
 def test_with_label_names_off_no_labels_go(policy: MaskPolicy) -> None:
-    assert mask_label_list(LABELS, KNOWN, replace(policy, label_names=False)) == ()
+    assert _labels_sent(LABELS, replace(policy, label_names=False)) == ()
 
 
 @pytest.mark.parametrize("policy", [MASKED, STRICT])
 def test_a_label_the_guard_would_stop_is_left_out(policy: MaskPolicy) -> None:
-    assert mask_label_list(LABELS, KNOWN, policy) == (LABELS[0], LABELS[3])
+    assert _labels_sent(LABELS, policy) == (LABELS[0], LABELS[3])
 
 
 def test_strict_also_leaves_out_a_label_with_a_known_sender() -> None:
@@ -240,8 +257,8 @@ def test_strict_also_leaves_out_a_label_with_a_known_sender() -> None:
         Choice("L2", uuid.uuid4(), "Zorg"),
     )
 
-    assert mask_label_list(labels, KNOWN, STRICT) == (labels[1],)
-    assert mask_label_list(labels, KNOWN, MASKED) == labels
+    assert _labels_sent(labels, STRICT) == (labels[1],)
+    assert _labels_sent(labels, MASKED) == labels
 
 
 def test_strict_also_leaves_out_a_label_with_a_name_after_a_title() -> None:
@@ -254,8 +271,82 @@ def test_strict_also_leaves_out_a_label_with_a_name_after_a_title() -> None:
     )
 
     assert guard_scan("Mevrouw Hendriks", KNOWN, STRICT).total == 0
-    assert mask_label_list(labels, KNOWN, STRICT) == labels[2:]
-    assert mask_label_list(labels, KNOWN, MASKED) == labels
+    assert _labels_sent(labels, STRICT) == labels[2:]
+    assert _labels_sent(labels, MASKED) == labels
+
+
+GENERIC = ["Gemeente", "Verzekering", "Auto", "Stichting", "Energie", "De Van", "Zorg 2026"]
+
+
+@pytest.mark.parametrize(
+    ("letter", "known", "names"),
+    [
+        # A name nobody knows, masked in the letter after a title.
+        (
+            "Geachte mevrouw Hendriks,",
+            KnownEntities(),
+            ["Hendriks", "Dossier Hendriks", "HENDRIKS", "Zaak hendriks/2026"],
+        ),
+        ("Aan dhr. P. van der Bergh-Müller", KnownEntities(), ["Bergh", "Dossier Muller"]),
+        ("Beste Fatima El Amrani,", KnownEntities(), ["Fatima", "Zaak Amrani"]),
+        ("Beste Jo,", KnownEntities(), ["Dossier Jo"]),
+        # A known person whom the letter names by the surname only: the given name too.
+        (
+            "Geachte heer Oosterling,",
+            KnownEntities(persons=(KnownPerson(uuid.UUID(int=7), "Bram Oosterling"),)),
+            ["Bram", "Dossier Oosterling"],
+        ),
+        # A known sender, with or without its legal form, also one of private letters.
+        (
+            "Uw contract",
+            KnownEntities(
+                sender_names=("Vattenfall N.V.", "Gemeente Utrecht", "Stichting Rond Huis")
+            ),
+            ["Vattenfall", "Vattenfall N.V.", "Vattenfall NV", "Facturen vattenfall",
+             "Gemeente Utrecht", "Rond Huis"],
+        ),
+        ("Uw dossier", KnownEntities(uncounted_senders=("Schuldhulp Rond B.V.",)),
+         ["Schuldhulp Rond"]),
+        # Any other value the letter masks.
+        (
+            "Kerkstraat 12, 3571 KB Utrecht. NL91 ABNA 0417 1643 00. Klantnummer 5501234987.",
+            KnownEntities(),
+            ["Huis Kerkstraat 12", "3571KB", "NL91ABNA0417164300", "Klant 5501234987"],
+        ),
+    ],
+)  # fmt: skip
+def test_strict_leaves_out_a_label_with_what_is_a_code_in_this_letter(
+    letter: str, known: KnownEntities, names: list[str]
+) -> None:
+    assert _names_sent([*names, *GENERIC], letter, known, STRICT) == set(GENERIC)
+
+
+def test_a_label_with_a_name_from_another_letter_stays() -> None:
+    names = ["Hendriks", "Hendriksen"]
+
+    assert _names_sent(names, "Beste klant,", KnownEntities(), STRICT) == set(names)
+    # Whole words only; and under Gemaskeerd the letter itself shows the name.
+    letter = "Geachte mevrouw Hendriks,"
+    assert _names_sent(names, letter, KnownEntities(), STRICT) == {"Hendriksen"}
+    assert _names_sent(names, letter, KnownEntities(), MASKED) == set(names)
+
+
+@pytest.mark.parametrize(
+    ("name", "bare"),
+    [
+        ("Vattenfall N.V.", "vattenfall"),
+        ("Stroomlijn Energie BV", "stroomlijn energie"),
+        ("Jansen & Zn. V.O.F.", "jansen & zn."),
+        ("Zorg, B. V.", "zorg"),
+        ("Stichting Rond Huis", "rond huis"),
+        # One word after "Stichting" may be any word.
+        ("Stichting Zorg", "stichting zorg"),
+        ("Gemeente Utrecht", "gemeente utrecht"),
+        ("B.V.", "b.v."),
+    ],
+)
+def test_a_sender_without_its_legal_form(name: str, bare: str) -> None:
+    assert without_legal_form(name) == bare
 
 
 def test_a_label_with_a_given_name_or_a_split_number_is_left_out() -> None:
@@ -267,7 +358,7 @@ def test_a_label_with_a_given_name_or_a_split_number_is_left_out() -> None:
         Choice("L5", uuid.uuid4(), "Bakkerij"),
     )
 
-    assert mask_label_list(labels, KNOWN, MASKED) == (labels[4],)
+    assert _labels_sent(labels, MASKED) == (labels[4],)
 
 
 @pytest.mark.parametrize("policy", [MASKED, STRICT])
@@ -276,7 +367,7 @@ def test_everything_that_leaves_passes_the_guard(policy: MaskPolicy) -> None:
     request = ExtractionRequest(
         text=result.text,
         persons=mask_people_list(PERSONS, result, policy),
-        labels=mask_label_list(LABELS, KNOWN, policy),
+        labels=mask_label_list(LABELS, KNOWN, policy, result),
     )
     outgoing = f"{request.text}\n\n{choices_block(request)}"
 

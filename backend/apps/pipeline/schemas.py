@@ -90,14 +90,21 @@ class AiSettingsIn(AiSettingsPreviewIn):
     api_key: str | None = Field(default=None, max_length=500)
     # The `address` of the preview whose notice the administrator agreed to.
     consent_address: str | None = Field(default=None, max_length=300)
+    # The `fingerprint` of that preview: when the service or a privacy choice changed since,
+    # nothing is stored. "" = not checked.
+    consent_fingerprint: str = Field(default="", max_length=64)
 
 
 class AiSettingsPreviewOut(Schema):
     needs_consent: bool
     # The text to show and agree to; "" when no consent is needed.
     notice: str
-    # The external address the consent is about; send it back as `consent_address`.
+    # The external address the consent is about; `updateAiSettings` wants it back as
+    # `consent_address`.
     address: str
+    # What exactly the notice is about, as an opaque code; send it back with the yes as
+    # `consent_fingerprint`. "" when no consent is needed.
+    fingerprint: str = ""
 
 
 class AiAutopilotOut(Schema):
@@ -194,13 +201,13 @@ class AiPrivacyIn(InputSchema):
     label_names: bool | None = None
     # Whether the administrator read the notice; needed when the choice sends more than now.
     acknowledged: bool = False
-    # The `address` of the preview whose notice was read: another one than the workspace's
-    # now is refused. "" = not checked.
-    consent_address: str = Field(default="", max_length=300)
+    # The `fingerprint` of the preview whose notice was read: when something else would be
+    # agreed to now, nothing is stored. "" = not checked.
+    consent_fingerprint: str = Field(default="", max_length=64)
 
 
 class AiPrivacyChangePreviewIn(InputSchema):
-    """A change of `updateAiPrivacy` (with `preset`) or of `updateAiChoices` (without)."""
+    """A change of `updateAiPrivacy` (with `preset`), of `updateAiChoices`, or of both."""
 
     # "" = the preset and the categories stay as stored.
     preset: str = Field(default="", max_length=10)
@@ -208,8 +215,12 @@ class AiPrivacyChangePreviewIn(InputSchema):
     categories: list[str] = Field(default_factory=_all_categories, max_length=4)
     # With `preset` its `label_names`, without it the switch `labels`.
     label_names: bool | None = None
-    # The switch `persons`; only without `preset`.
+    # The other switches of `updateAiChoices` that are saved with it. Only `persons` can ask;
+    # the others count for the fingerprint.
     persons: bool | None = None
+    summary: bool | None = None
+    actions: bool | None = None
+    payment: bool | None = None
 
 
 class AiChoicesOut(Schema):
@@ -243,7 +254,7 @@ class AiChoicesIn(InputSchema):
     # `labels` or `persons` go on for an external service.
     acknowledged: bool = False
     # As in `updateAiPrivacy`.
-    consent_address: str = Field(default="", max_length=300)
+    consent_fingerprint: str = Field(default="", max_length=64)
 
 
 class AiPrivacySampleIn(InputSchema):

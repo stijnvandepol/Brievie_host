@@ -892,7 +892,7 @@ export interface paths {
         get: operations["getAiStatus"];
         /**
          * Update Ai Settings
-         * @description Set how the workspace's letters are read. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Switching to an external address without consent in force answers 409 `ai_consent_required` unless `consent_address` is exactly the address these settings lead to: first show the notice of `previewAiSettings`. Without `api_key` the stored key stays, at the same address only. The key is never returned.
+         * @description Set how the workspace's letters are read. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Switching to an external address without consent in force answers 409 `ai_consent_required` unless `consent_address` is exactly the address these settings lead to: first show the notice of `previewAiSettings`. The same answer when `consent_fingerprint` (optional) is given and something else would be agreed to now. Moving from the own network with the preset `strict` switches the label names off. Without `api_key` the stored key stays, at the same address only. The key is never returned.
          */
         put: operations["updateAiSettings"];
         post?: never;
@@ -940,7 +940,7 @@ export interface paths {
         get: operations["getAiChoices"];
         /**
          * Update Ai Choices
-         * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`; the agreement covers the whole stored choice, and `consent_address` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). Switching off never asks, nor does any switch while AI is off or on the own network. Every change is in the audit log.
+         * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`; the agreement covers the whole stored choice, and `consent_fingerprint` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). Switching off never asks, nor does any switch while AI is off or on the own network. Every change is in the audit log.
          */
         put: operations["updateAiChoices"];
         post?: never;
@@ -961,7 +961,7 @@ export interface paths {
         put?: never;
         /**
          * Preview Ai Settings
-         * @description Check AI settings without saving them. Web session only: a bearer token answers 401 not_authenticated. When saving them needs consent, `notice` is the text to show (the same `configure_ai` prints) and `address` is what to send back as `consent_address`. Administrators only.
+         * @description Check AI settings without saving them. Web session only: a bearer token answers 401 not_authenticated. When saving them needs consent, `notice` is the text to show (the same `configure_ai` prints) and `address` is what to send back as `consent_address`, `fingerprint` as `consent_fingerprint`. Administrators only.
          */
         post: operations["previewAiSettings"];
         delete?: never;
@@ -984,7 +984,7 @@ export interface paths {
         get: operations["getAiPrivacy"];
         /**
          * Update Ai Privacy
-         * @description Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. A choice that lets an external service get more than what is in force needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`: `full` (the whole text with only the BSN masked), `masked` after `strict`, a category switched off or `label_names` switched on; also to keep a choice when `notice_outdated`. The agreement covers the whole stored choice. A choice that sends less never asks. Another preset sets `label_names` to its default (off under `strict`) unless it is given. `consent_address` (optional): the address that notice was for; when the workspace has another one now, 409 `ai_consent_required` and nothing is stored. An unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` without `names` 422 `ai_privacy_names_required` (names are always masked there). Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local, without a question: it applies to an external service only, and consent for that names everything that is on.
+         * @description Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. A choice that lets an external service get more than what is in force needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`: `full` (the whole text with only the BSN masked), `masked` after `strict`, a category switched off or `label_names` switched on; also to keep a choice when `notice_outdated`. The agreement covers the whole stored choice. A choice that sends less never asks. Another preset sets `label_names` to its default (off under `strict`) unless it is given. `consent_fingerprint` (optional): the `fingerprint` that came with that notice; when the service or a choice changed since, so that something else would be agreed to, 409 `ai_consent_required` and nothing is stored. An unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` without `names` 422 `ai_privacy_names_required` (names are always masked there). Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local, without a question: it applies to an external service only, and consent for that names everything that is on.
          */
         put: operations["updateAiPrivacy"];
         post?: never;
@@ -1005,7 +1005,7 @@ export interface paths {
         put?: never;
         /**
          * Preview Ai Privacy Change
-         * @description What saving a change would ask, without saving it. With `preset`: the same body as `updateAiPrivacy`. Without it: the switches `label_names` (`labels`) and `persons` of `updateAiChoices`; its other switches never ask. When the change needs an agreement, `notice` is the text to show: it names the whole choice as it would be stored, also what waited for a newer notice, since the agreement covers all of it. `address` is what to send back as `consent_address` (empty when no external service applies). Web session only: a bearer token answers 401 not_authenticated. Administrators only. 422 as `updateAiPrivacy`.
+         * @description What saving a change would ask, without saving it. With `preset`: the same body as `updateAiPrivacy`. Without it: the switches of `updateAiChoices`, with `label_names` for `labels`. When the change needs an agreement, `notice` is the text to show: it names the whole choice as it would be stored, also what waited for a newer notice, since the agreement covers all of it. `fingerprint` is what to send back as `consent_fingerprint`: it fits only a save that stores exactly this choice, so send every switch that is saved along. With `preset` and switches together it fits the last of the two saves. `address`: the external service (empty when none applies). Web session only: a bearer token answers 401 not_authenticated. Administrators only. 422 as `updateAiPrivacy`.
          */
         post: operations["previewAiPrivacyChange"];
         delete?: never;
@@ -3232,10 +3232,10 @@ export interface components {
             /** Actions */
             actions?: boolean | null;
             /**
-             * Consent Address
+             * Consent Fingerprint
              * @default
              */
-            consent_address: string;
+            consent_fingerprint: string;
             /** Labels */
             labels?: boolean | null;
             /** Payment */
@@ -3270,13 +3270,17 @@ export interface components {
         };
         /**
          * AiPrivacyChangePreviewIn
-         * @description A change of `updateAiPrivacy` (with `preset`) or of `updateAiChoices` (without).
+         * @description A change of `updateAiPrivacy` (with `preset`), of `updateAiChoices`, or of both.
          */
         AiPrivacyChangePreviewIn: {
+            /** Actions */
+            actions?: boolean | null;
             /** Categories */
             categories?: string[];
             /** Label Names */
             label_names?: boolean | null;
+            /** Payment */
+            payment?: boolean | null;
             /** Persons */
             persons?: boolean | null;
             /**
@@ -3284,6 +3288,8 @@ export interface components {
              * @default
              */
             preset: string;
+            /** Summary */
+            summary?: boolean | null;
         };
         /** AiPrivacyIn */
         AiPrivacyIn: {
@@ -3295,10 +3301,10 @@ export interface components {
             /** Categories */
             categories?: string[];
             /**
-             * Consent Address
+             * Consent Fingerprint
              * @default
              */
-            consent_address: string;
+            consent_fingerprint: string;
             /** Label Names */
             label_names?: boolean | null;
             /** Preset */
@@ -3451,6 +3457,11 @@ export interface components {
             base_url: string;
             /** Consent Address */
             consent_address?: string | null;
+            /**
+             * Consent Fingerprint
+             * @default
+             */
+            consent_fingerprint: string;
             /** Mode */
             mode: string;
             /**
@@ -3488,6 +3499,11 @@ export interface components {
         AiSettingsPreviewOut: {
             /** Address */
             address: string;
+            /**
+             * Fingerprint
+             * @default
+             */
+            fingerprint: string;
             /** Needs Consent */
             needs_consent: boolean;
             /** Notice */

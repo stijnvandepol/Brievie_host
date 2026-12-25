@@ -17,6 +17,7 @@ const path = `/w/${workspace.id}/ai`;
 const base = `*${API}/workspaces/${workspace.id}`;
 const KEY = "nep-sleutel-voor-tests";
 const MISTRAL = "https://api.mistral.ai/v1";
+const FINGERPRINT = "f".repeat(64);
 const NOTICE = "Je zet AI aan voor werkruimte Thuis. Lees dit eerst.\n\n- De tekst van elke brief.";
 
 const suppliers = [
@@ -65,6 +66,7 @@ function aiServer(initial: Body = { mode: "off" }) {
         needs_consent: needs,
         notice: needs ? NOTICE : "",
         address: external ? MISTRAL : "",
+        fingerprint: needs ? FINGERPRINT : "",
       });
     }),
     http.put(`${base}/ai`, async ({ request }) => {
@@ -123,6 +125,7 @@ describe("AI settings", () => {
         model: "",
         api_key: KEY,
         consent_address: MISTRAL,
+        consent_fingerprint: FINGERPRINT,
       },
     ]);
     // The key is gone from the page, and the line says where the text goes now.
@@ -156,7 +159,14 @@ describe("AI settings", () => {
     expect(await screen.findByText("Opgeslagen.")).toBeVisible();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(state.puts).toEqual([
-      { mode: "off", supplier: "mistral", base_url: "", model: "", consent_address: null },
+      {
+        mode: "off",
+        supplier: "mistral",
+        base_url: "",
+        model: "",
+        consent_address: null,
+        consent_fingerprint: "",
+      },
     ]);
     expect(await screen.findByText(/AI uit/)).toBeVisible();
   });
@@ -180,6 +190,7 @@ describe("AI settings", () => {
         base_url: "",
         model: "mistral-large-latest",
         consent_address: null,
+        consent_fingerprint: "",
       },
     ]);
   });
@@ -201,6 +212,7 @@ describe("AI settings", () => {
         model: "gpt-x",
         api_key: KEY,
         consent_address: null,
+        consent_fingerprint: "",
       },
     ]);
   });
@@ -277,6 +289,7 @@ describe("AI settings", () => {
         base_url: "https://llm.example.com/v1",
         model: "m",
         consent_address: null,
+        consent_fingerprint: "",
       },
     ]);
   });
@@ -326,6 +339,7 @@ describe("AI settings", () => {
         model: "",
         api_key: KEY,
         consent_address: null,
+        consent_fingerprint: "",
       },
     ]);
   });

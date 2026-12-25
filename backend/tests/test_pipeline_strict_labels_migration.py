@@ -43,6 +43,23 @@ def test_the_migration_switches_labels_off_under_strict_only(
             assert AISettings.objects.get().privacy_label_names is names
 
 
+def test_the_migration_leaves_a_workspace_without_settings_alone(
+    ws_a: Workspace, ws_b: Workspace
+) -> None:
+    with workspace_context(ws_b.id, actor=SYSTEM):
+        AISettings.objects.create(
+            workspace=ws_b, mode="off", privacy_preset="strict", privacy_label_names=True
+        )
+
+    migration.switch_off(apps, SimpleNamespace(connection=connection))
+
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert not AISettings.objects.exists()
+        assert privacy(ws_a.id).label_names is True
+    with workspace_context(ws_b.id, actor=SYSTEM):
+        assert AISettings.objects.get().privacy_label_names is False
+
+
 @pytest.mark.parametrize("version", [1, 2, 3])
 def test_a_workspace_on_strict_agrees_to_nothing_after_the_update(
     ws_a: Workspace, version: int
