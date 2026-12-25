@@ -56,11 +56,12 @@ _PLAIN = str.maketrans(
 )
 _LINE_BREAK = re.compile(r"[\n\r\f\v\x85\u2028\u2029]")
 # "e/o", the particle "'t", a word with its dot ("Th.", "Anne-Marie"), or any other character
-# by itself.
+# by itself. A word may stand right behind an opening quote, but not behind the apostrophe of
+# another word.
 _TOKEN = re.compile(
     r"(?<!\w)(?:e/o|en/of)(?!\w)"
-    r"|(?<!\w)'t(?!\w)"
-    r"|(?<![\w'])[^\W\d_](?:[^\W\d_]|['-](?=[^\W\d_])){0,40}\.?"
+    r"|(?<!\w)'t(?![\w.])"
+    r"|(?<!\w)(?<!\w')[^\W\d_](?:[^\W\d_]|['-](?=[^\W\d_])){0,40}\.?"
     r"|\w+|\S",
     re.IGNORECASE,
 )
@@ -300,6 +301,8 @@ class _Token:
 
     def as_initial(self) -> _Written | None:
         """This word as an initial, or as a few in capitals: "J.", "J", "j", "Th.", "JP"."""
+        if self.text == "'T" and self.same_line:
+            return _Written(_Kind.INITIAL, "t")  # "'T DE VRIES'", in quotes
         bare = self.bare
         if not self.is_word() or not (self.dotted or self.same_line) or len(bare) > 4:
             return None

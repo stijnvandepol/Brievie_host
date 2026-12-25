@@ -470,6 +470,43 @@ def test_a_first_name_that_looks_like_a_small_word_counts(text: str, first: str)
     assert named_persons(text, [wanted, person("Eva de Vries")]) == ids(wanted)
 
 
+@pytest.mark.parametrize(
+    "marks",
+    ["\u2018\u2019", "\u201a\u2019", "''", '""', "\u201c\u201d", "\u201e\u201d", "()", "[]"],
+)
+@pytest.mark.parametrize(
+    ("name", "first", "both"),
+    [
+        ("J. de Vries", "Jan de Vries", False),
+        ("J.P. de Vries", "Jan de Vries", False),
+        ("Joh. de Vries", "Johan de Vries", False),
+        ("JP DE VRIES", "Jan de Vries", False),
+        ("de Vries, J.", "Jan de Vries", False),
+        ("Vries, J. de", "Jan de Vries", False),
+        ("J. en E. de Vries", "Jan de Vries", True),
+        ("de Vries, J. en E.", "Jan de Vries", True),
+        ("J. 't Hof", "Jan 't Hof", False),
+        ("J. Smit-'t Hof", "Jan 't Hof", False),
+        ("J. van 't Hof-Smit", "Jan Smit", False),
+    ],
+)
+def test_a_name_between_quotes_or_brackets_counts(
+    name: str, first: str, both: bool, marks: str
+) -> None:
+    surname = first.split(" ", 1)[1]
+    wanted, eva, theo = person(first), person(f"Eva {surname}"), person(f"Theo {surname}")
+    who = ids(wanted, eva) if both else ids(wanted)
+    for text in (f"{marks[0]}{name}{marks[1]}", f"ten name van {marks[0]}{name}{marks[1]}."):
+        assert named_persons(text, [wanted, eva, theo]) == who, text
+
+
+@pytest.mark.parametrize("marks", ["\u2018\u2019", "''", '""', "()"])
+@pytest.mark.parametrize("name", ["T. de Vries", "t. de vries", "T DE VRIES", "T.J. de Vries"])
+def test_a_quoted_t_is_an_initial_and_no_particle(name: str, marks: str) -> None:
+    text = f"ten name van {marks[0]}{name}{marks[1]}"
+    assert THEO.person_id in named_persons(text, [JAN, EVA, THEO])
+
+
 def test_an_abbreviation_in_capitals_does_not_hide_the_initial() -> None:
     assert JAN.person_id in named_persons("T.A.V. J. DE VRIES", [JAN, EVA, THEO])
 
