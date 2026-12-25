@@ -44,10 +44,38 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   `Http404`) does not roll back the request transaction; only a 500 does.
 - No document content, tokens, passwords or BSNs in logs.
 - Text goes to an external AI service only with a recorded consent for that address
-  (`AISettings.consented_base_url` and the history `AIConsentEvent`, both written only by
-  `apps.pipeline.settings_service.configure`). An AI API key is write-only: no response
+  (`AISettings.consented_base_url`, written only by `apps.pipeline.settings_service.configure`;
+  the history `AIConsentEvent`, written only by `configure` and by `_agree`, for
+  `configure_privacy` and `configure_tasks`). An AI API key is write-only: no response
   or log line holds it. It is sealed with its workspace and address in the AAD
   (`_key_aad`) and opens nowhere else.
+- AI choices have one writer each in `settings_service`: `configure_privacy` (preset, categories),
+  `configure_tasks` (`tasks` and the switch `labels`), `set_paused`. `privacy_label_names` also
+  follows the preset (`configure_privacy`) and goes off under `strict` when AI leaves the own
+  network (`configure`); `configure` with `off` ends a pause. Each takes the row lock and writes
+  one audit row per change.
+- `settings_service.applied` is the one place that turns the stored choices into what is asked and
+  masked (`send_state` and the letter preview use it); `apps.pipeline.outgoing.prepare` is the one
+  builder of a request, for sending and for both previews. The tasks and labels off hold on the
+  own network too; the preset does not.
+- What sends more to a service on the internet needs a yes with the `fingerprint` of the notice of
+  exactly that choice (`previewAiPrivacyChange`, `previewAiSettings`); a yes without one is refused.
+  It covers the whole stored choice. Sending less never asks. A notice that says more goes along
+  raises `EXTERNAL_NOTICE_VERSION` (4), with a `*_FROM_NOTICE` constant for the new part, which
+  stays back under an older agreement. Clearer wording that sends nothing more keeps the version.
+- An answer without the summary, the actions or the invoice that was asked is unusable, never
+  "none" (the person and label lists may be missing); what was not asked is dropped before
+  validation (`parse_answer`). A new task is off until an admin switches it on: no
+  migration adds its code to `tasks`.
+- A pause comes before every other check (`provider_for`, `send_state`), and a failure of the
+  service during it does not fail the letter: it is read without AI (`Document.ai_kept_reason` `paused`), without a send log row for what did
+  not leave, and is not read again by itself. `autopilot_in_force` is all off then.
+- `listDocumentAiRequests` (whoever may read the letter) shows only requests that left, and no
+  counts under `strict`: a count could tell of a sender known from a letter the reader may not see.
+  `listAiRequestLog` stays for admins.
+- The web saves the preset, the categories and the tasks only through `useAgreedSave`
+  (`web/src/components/ai-agreement.tsx`); the service form uses its general form `useAgreement`.
+  A save sends only the pressed switch, or is built from a fresh read, never from the cache.
 - No new dependency without a line in `docs/DECISIONS.md`.
 - The install is the one-container file `deploy/brievie/docker-compose.yml` (one `brievie`
   service with PostgreSQL 18 inside; image `deploy/Dockerfile.brievie`, `BRIEVIE_LAYOUT=one`,
@@ -125,15 +153,18 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   writes the history).
 - A label or addressee proposal is a `DocumentSuggestion`; nothing automatic repeats a
   dismissed one.
-- The AI autopilot (`auto_organise`, `auto_confirm`; both off by default) is written only by
-  `apps.pipeline.settings_service.configure_autopilot`: admin, AI not `off`, `acknowledged`
-  when a switch goes on, one audit row per changed switch. `configure` switches both off
+- The AI autopilot (`auto_organise`, `auto_confirm`; both off by default) is switched on only by
+  `apps.pipeline.settings_service.configure_autopilot` (only the switches that are sent change):
+  admin, AI not `off`, `acknowledged` when a switch goes on, one audit row per changed switch. `configure` switches both off
   (audited) when AI goes off, the mode changes (external <-> local), or consent is granted
   for another address; another model in the same mode at the same address keeps them.
+  Confirming needs the tasks `actions`, `payment` and `persons` (`CONFIRM_TASKS`):
+  `configure_tasks` switches `auto_confirm` off (audited) when one goes off, it stays off when
+  they come back, and the pipeline also checks the tasks of the request itself.
   `BRIEVIE_AI_AUTOPILOT_ALLOWED=false` stops it server-wide, also where a switch is stored
   as on.
-- `updateAiSettings`, `previewAiSettings` and `updateAiAutopilot` are session-only
-  (`auth=session_auth`): a device token gets 401.
+- Every endpoint of `apps.pipeline.api` is session-only (`auth=session_auth`: a device token gets 401), except the
+  reads `getAiStatus`, `getAiAutopilot` and `listAiSuppliers`.
 - Automatic changes have no actor and are marked: `DocumentLabel`/`DocumentAddressee`
   `automatic`, `Document.confirmed_by_ai`, `Task.created_by_ai`, history origin `ai` or
   `name_match`. Never record a user for what nobody did.

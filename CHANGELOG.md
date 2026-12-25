@@ -7,6 +7,49 @@ Lees bij elke versie eerst **Voor je bijwerkt**, als die er staat.
 
 ## [Onuitgebracht]
 
+Eén pagina "AI en privacy": kies wat de AI doet, wat er meegaat en zet de AI op pauze.
+
+**Voor je bijwerkt**
+
+- Je hoeft niets te doen. Na het bijwerken gaat er niets extra naar een AI-dienst en je akkoord
+  blijft gelden. Wil je iets aanzetten waardoor er meer meegaat, zoals de namen van labels bij
+  Streng? Dan leest een beheerder eerst de nieuwe uitleg en geeft akkoord.
+- Gebruik je AI op je eigen netwerk en staat "Namen van labels meesturen" uit? Tot nu toe gold dat
+  daar niet. Nu wel: de AI stelt dan geen labels meer voor. Wil je dat wel, zet dan "Labels
+  voorstellen" aan.
+
+### Toegevoegd
+
+- **Kies wat de AI doet.** Een beheerder zet los aan of uit: samenvatting, taken en termijnen,
+  betaalgegevens, labels voorstellen en personen herkennen. Dit geldt ook voor AI op je eigen
+  netwerk. Alleen met labels of personen uit gaat er ook minder mee. API: `getAiChoices` en
+  `updateAiChoices`.
+- **Pauze.** Een beheerder stopt de AI met één knop. Er gaat dan niets naar de AI, en Brievie leest
+  nieuwe brieven zonder AI en verwerkt ze niet automatisch. Je dienst, sleutel, akkoord en keuzes
+  blijven bewaard. Een brief die tijdens de pauze is gelezen, leest de AI later niet vanzelf
+  alsnog. Een brief die al onderweg is, houdt de pauze niet tegen. API: `pauseAi`.
+- **Per brief zien wat er verstuurd is.** Wie een brief mag lezen, ziet op de pagina van die brief
+  wanneer hij naar de AI ging, naar welke dienst en hoeveel gegevens een code waren. Bij Streng
+  staat er geen aantal: dat zou iets kunnen verraden over een brief die je niet mag zien. API:
+  `listDocumentAiRequests`.
+- **Labels bij Streng.** Een beheerder kan de namen van labels nu ook bij Streng laten meegaan, na
+  akkoord. Standaard blijven ze thuis.
+
+### Gewijzigd
+
+- **De pagina AI heet nu AI en privacy.** Bovenaan staat in één zin wat er nu naar welke AI gaat.
+  Daaronder staat wat de AI doet, wat er meegaat, welke brieven niet en wat er verstuurd is. Een
+  schakelaar slaat meteen op. "Namen van labels meesturen" heet nu "Labels voorstellen".
+- **Volledig stuurt minder namen mee.** Alleen de personen die Brievie in de brief herkent, en hun
+  naamgenoten, staan nog op de lijst voor de AI. Eerst waren dat alle personen.
+- **Brieven zelf bevestigen heeft drie taken nodig:** taken en termijnen, betaalgegevens en personen
+  herkennen. Zet je er een uit, dan gaat zelf bevestigen ook uit. Het gaat niet vanzelf weer aan.
+- **Een akkoord geldt precies voor wat je las.** Verandert iemand anders intussen de dienst of een
+  keuze, dan vraagt Brievie het opnieuw. API: `updateAiPrivacy`, `updateAiChoices` en
+  `updateAiSettings` weigeren een akkoord dat nodig is zonder `consent_fingerprint`, uit
+  `previewAiPrivacyChange` of `previewAiSettings`.
+- **Verzendlogboek AI** zegt nu ook welke soorten gegevens leesbaar mee konden gaan.
+
 ## [0.10.1] - 2026-12-23
 
 Zes verbeteringen voor privacy bij AI. Gebruik je een AI-dienst op internet? Werk dan snel bij.

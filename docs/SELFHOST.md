@@ -801,8 +801,10 @@ export.
 ## 20. The AI autopilot
 
 An administrator of a workspace can let the AI put letters under persons and labels, and
-confirm them, without a person checking first (the page **AI**, "Automatisch verwerken").
-It is off by default in every workspace. `BRIEVIE_AI_AUTOPILOT_ALLOWED` (a line under `environment:`)
+confirm them, without a person checking first (the page **AI en privacy**, "Automatisch
+verwerken"). It is off by default in every workspace. Confirming also needs "Taken en termijnen",
+"Betaalgegevens" and "Personen herkennen" on that page to be on, and during a pause of the AI the
+autopilot does nothing. `BRIEVIE_AI_AUTOPILOT_ALLOWED` (a line under `environment:`)
 is the server's permission; its default is `true`. Set it to `false` to forbid the autopilot on this
 server: no workspace can switch it on (the API answers 409 `ai_autopilot_forbidden`), and
 the pipeline applies nothing automatically, also where a switch is stored as on. Letters
@@ -812,7 +814,7 @@ It is a setting for the whole server: a single workspace cannot be forbidden yet
 While it is `false`, an administrator still sees a switch that is stored as on and can
 switch it off (not on). When you set it back to `true`, switches that were stored as on
 work again at once, without a new agreement. If that is not what you want, switch them off
-in each workspace first (page **AI**), while the server still forbids the autopilot.
+in each workspace first (page **AI en privacy**), while the server still forbids the autopilot.
 
 ## 21. Updating
 
@@ -1370,7 +1372,7 @@ tab with the command `brievie-manage ...` (**Niet getest**).
 | `brievie-manage reset_password --email <address>` | `api` | a new password for an account (asks twice), ends every session and unpairs every phone |
 | `brievie-manage prepare_setup_token --new` | `api` | a new installation code before the first set-up (the old one stops working); prints nothing once an account exists |
 | `brievie-manage set_server_admin --email <address> [--remove]` | `api` | appoints or removes a server admin |
-| `brievie-manage configure_ai --workspace <id> --mode off\|external\|local [--privacy masked\|strict\|full]` | `api` | the AI of a workspace (README, "AI"); `--privacy` sets how much of a letter an AI service on the internet gets (sending more than now asks to type `akkoord` too) |
+| `brievie-manage configure_ai --workspace <id> --mode off\|external\|local [--privacy masked\|strict\|full]` | `api` | the AI of a workspace (README, "AI"); `--privacy` sets how much of a letter an AI service on the internet gets (sending more than now asks to type `akkoord` too). What the AI does and the pause are set on the page **AI en privacy** only; `--mode off` ends a pause |
 | `brievie-manage backup_init [--allow-same-disk] [--new-disk]` | `keeper` | prepares the back-up destination once (`--new-disk`: a new, empty disk after an earlier destination) |
 | `brievie-manage backup_status [--list]` | `keeper` | the back-up state; the back-ups on the destination |
 | `brievie-manage sweep_storage [--delete]` | `keeper` | lists or removes loose document files (section 9) |

@@ -117,7 +117,8 @@ function Switches({
     // Also after an error: the switches shown may be old.
     onSettled: () => refreshAi(queryClient, workspaceId),
   });
-  // The save under way: a yes waits for it, so there are never two at once.
+  // The save under way: a yes waits for it, not for a press still queued behind it. That one can
+  // be saved beside the yes; each sends only its own switch.
   const running = useRef<Promise<void>>(Promise.resolve());
   const queue = useSaveQueue<Which, Press>((press, done) => {
     setPicked(press);

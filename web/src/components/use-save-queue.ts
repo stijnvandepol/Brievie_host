@@ -7,7 +7,8 @@ type Press<Name extends string> = { name: Name; on: boolean };
  * Saves presses on switches one after the other: a press during a save waits for it, so none is
  * lost without a word. `save` calls `done` once, with whether it was saved without a question.
  * After anything else (a question, a refusal, an error) the waiting presses are dropped and
- * named in `dropped`: they were made on what the page showed before that.
+ * named in `dropped`: they were made on what the page showed before that. The one
+ * exception: a press that still waits when the page is left is lost, and nothing says so.
  */
 export function useSaveQueue<Name extends string, Item extends Press<Name>>(
   save: (item: Item, done: (saved: boolean) => void) => void,

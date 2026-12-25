@@ -209,12 +209,22 @@ the request that creates the workspace and keep that name.
 | Alleen voor deze persoon | Only for this person | |
 | Niet naar AI (brief) | Not sent to AI | `Document.never_to_ai`: no AI service reads the letter, also not a local one. Only for a letter; a label's is "Nooit naar AI". Written with capitals, also in running text. |
 | Nooit naar AI (label) | Never sent to AI | `Label.never_to_ai`: a letter with the label is not sent to an AI service, once the label is on it (or a rule would give it before reading). |
-| Verzendlogboek AI | AI send log | `AIRequestLog`: what went to the AI service, or was kept from it. Counts only. |
+| AI en privacy | AI and privacy | The page (it was called "AI"). Its blocks: "Waar" (Where), "1. Wat doet de AI?" (What does the AI do?), "2. Wat gaat mee?" (What goes along?), "3. Welke brieven niet?" (Which letters do not go?), "4. Wat is er verstuurd?" (What was sent?), "Dit staat altijd aan" (This is always on). |
+| Stand | State | Uit, Streng, Gemaskeerd or Volledig: the top of the page. Off is `mode` `off`, the others are `privacy_preset`. |
+| Aangepast | Customised | "Gemaskeerd, aangepast": something differs from the standard of the stand (`differs` of `getAiChoices`). Derived, never stored. |
+| Pauze / Hervatten | Pause / Resume | `AISettings.paused`, `pauseAi`: nothing goes to the AI, every choice stays. A letter read then says "Gelezen zonder AI: de AI stond op pauze." (`Document.ai_kept_reason` `paused`). Not "uitzetten". |
+| Samenvatting | Summary | Task `summary`. |
+| Taken en termijnen | Tasks and deadlines | Task `actions`. |
+| Betaalgegevens | Payment details | Task `payment`. |
+| Personen herkennen | Recognize persons | Task `persons`: whether the list of persons goes along and the AI chooses who the letter is for. |
+| Labels voorstellen | Suggest labels | `AISettings.privacy_label_names` (`labels` in `updateAiChoices`): whether the label names go along, also on the own network. The log calls it "Namen van labels meesturen" (Send the names of labels). |
+| Verzendlogboek AI | AI send log | `AIRequestLog`: what went to the AI service, or was kept from it. Counts and codes only. The block "4. Wat is er verstuurd?" for an administrator. |
+| Wat is er van deze brief naar de AI gestuurd? | What of this letter was sent to the AI? | `listDocumentAiRequests`, on the letter's page, for everyone who may read the letter. |
+| Leesbaar mee kon gaan | Could go along readable | `shared` of a row: the kinds of data that were no code. "Kon": the letter need not hold them. |
 | Privacy-instelling (AI) | Privacy setting (AI) | `AISettings.privacy_preset`: how much of a letter goes to an external AI service. |
 | Gemaskeerd | Masked | Preset `masked` (default): the names of the workspace's persons, addresses, contact details and numbers that Brievie recognizes become codes; other names stay. Never "anoniem"/"anonymous". |
-| Streng | Strict | Preset `strict`: as Masked, also a name after a title or salutation, a known sender (`[AFZENDER]`), roles (`[ONTVANGER]`) and no label names (so no label suggestions). |
-| Volledig | Full | Preset `full`: the whole text, only a BSN that Brievie recognizes masked; needs its own agreement. |
-| Namen van labels meesturen | Send the names of labels | `AISettings.privacy_label_names`: whether the label names go along under Gemaskeerd and Volledig. |
+| Streng | Strict | Preset `strict`: as Masked, also a name after a title or salutation, a known sender (`[AFZENDER]`), roles (`[ONTVANGER]`); the label names are off by default (then no label suggestions). |
+| Volledig | Full | Preset `full`: only a BSN that Brievie recognizes is masked, and the persons it recognizes in the letter go by name; needs its own agreement. |
 | Code (in de tekst) | Code | A tag such as `[PERSOON_1]` that stands for what was masked. |
 | AI-dienst op internet | AI service on the internet | `mode` `external`. On screens never "externe AI(-dienst)"; the counterpart is "AI op je eigen netwerk" (`local`). |
 | Wat ziet de AI? | What does the AI see? | `previewAiRequest` / `previewAiPrivacySample`: the exact request, computed now, never stored. |
@@ -304,7 +314,7 @@ the request that creates the workspace and keep that name.
 | Ongelezen | Unread | Per member. Markeer als gelezen / ongelezen: "Mark as read" / "Mark as unread"; Alles gelezen: "Mark all read"; Alleen ongelezen: "Unread only". |
 | Blijft liggen | Lying too long | "ligt er 4 dagen": "waiting 4 days"; In de Inbox te lang: "Too long in the Inbox"; Nog niet geopend: "Not opened yet". |
 | Werkruimte kiezen / Alle werkruimtes | Choose workspace / All workspaces | The switcher's button: "Workspace: Bedrijf. Choose another workspace". |
-| Instellingen | Settings | At the bottom of the menu, for everyone: Jouw account (Your account), Apparaten (Devices), Wie kan mijn post zien? (Who can see my post?), AI; an admin also gets "Werkruimte Bedrijf" (Workspace Bedrijf) and Logboek (Log). |
+| Instellingen | Settings | At the bottom of the menu, for everyone: Jouw account (Your account), Apparaten (Devices), Wie kan mijn post zien? (Who can see my post?), AI en privacy (AI and privacy); an admin also gets "Werkruimte Bedrijf" (Workspace Bedrijf) and Logboek (Log). |
 | Doet: Anne | Doing it: Anne | Someone else's task, shown without buttons to a member. |
 | Ik doe dit / Vrijgeven | I'll do it / Release | "Ik doe dit" only on a task nobody has; "Vrijgeven" is an admin's on someone else's task. |
 | herstellink | reset link | |

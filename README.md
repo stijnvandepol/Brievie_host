@@ -67,7 +67,7 @@ first (`min_upgrade_from` of 0.10.1 is 0.6.0).
   per server, with CSV export. A member can download their own export where the
   workspace allows it (on by default for *Thuis*).
 - **Web interface** (Dutch) for set-up, the inbox, persons, labels, rules
-  (*Automatisering*), tasks, members, AI settings, the log and pairing a phone.
+  (*Automatisering*), tasks, members, AI and privacy, the log and pairing a phone.
 - **Back-up and restore** to an external disk, a NAS share, a restic REST server or
   S3-compatible storage, encrypted, with a printed recovery sheet.
 
@@ -129,8 +129,9 @@ What is stored where and what leaves the server is described in
 - **BSNs are masked** (`[BSN]`) before text is stored, logged or sent to an AI service.
 - **AI is off by default.** Switching on an external service asks an admin to agree to a
   notice that says what leaves the server and where to; the decision is recorded (who,
-  when, which address) and every member sees that AI is on. Only masked text and the
-  names of the workspace's labels and persons are sent, never page images.
+  when, which address) and every member sees that AI is on. An administrator chooses what
+  the AI does and what goes along, and can pause it. The letter's text goes with at least every
+  recognized BSN masked, never page images; everyone who may read a letter can see when it was sent.
 - **Accounts:** passwords, tokens and links are stored as hashes; sign-in is locked
   after five failures for fifteen minutes; web sessions and phones expire when unused.
 - **Transport:** Caddy serves HTTPS with its own certificate authority. The pairing QR
@@ -187,7 +188,7 @@ authority. Nothing has to be installed on the phone.
 
 ### AI
 
-A new workspace has AI **off**. An administrator switches it on under **AI** in the web
+A new workspace has AI **off**. An administrator switches it on under **AI en privacy** in the web
 interface: choose a service, paste the API key and agree to the notice. From a terminal:
 
 ```sh
@@ -200,9 +201,13 @@ The default supplier is Mistral (Paris). Any OpenAI-compatible service works wit
 uses a model on your own network (for example Ollama), and `--mode off` switches AI off.
 `--privacy masked|strict|full` sets how much of a letter an external service gets: `masked`
 (the default) replaces the names of your persons, addresses, contact details and numbers
-that Brievie recognizes with codes, `strict` also a name after a title, a known sender and
-the label names, and `full` sends the whole text with only a recognized BSN masked; sending
-more than now asks for agreement first. Every change of decision is recorded.
+that Brievie recognizes with codes, `strict` does so too with a name after a title and a known
+sender and keeps the label names back by default, and `full` masks only a recognized BSN;
+sending more than now asks for agreement first. Every change of decision is recorded.
+
+On the same page an administrator switches off what the AI need not do (summary, tasks, payment
+details, labels, persons) and pauses the AI: nothing goes to it then, new letters are read
+without it, and every setting stays.
 
 ## Back-up and restore
 
