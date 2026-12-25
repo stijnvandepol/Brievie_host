@@ -12,6 +12,11 @@ from typing import Final
 
 THRESHOLD: Final = 0.250  # seconds, median per list (S 4.9.5, P1)
 PREVIEW_THRESHOLD: Final = 2.0  # seconds, the preview's letter count (P1)
+# Seconds, median per page of the AI send log. Not a list of S 4.9.5: an administrator opens it
+# now and then, and the query asks for every row that was not sent whether the reader may see
+# its letter, whatever the page. So more than a list gets, but a page a person waits for.
+SEND_LOG_THRESHOLD: Final = 1.0
+SEND_LOG_PAGES: Final = ("first page", "deep page")
 # Timed runs per list after its first run: the median of nine, so one slow run of a
 # shared runner (another job's burst, a checkpoint) moves it less than the median of
 # five did (DECISIONS 2026-11-25). The threshold is unchanged.
@@ -90,6 +95,7 @@ class Measurement:
     result: str  # rows, or the counts
     dominant: str = ""
     explain_file: str = ""
+    plan: str = ""  # the whole plan, only of a send log page that is too slow
 
     @property
     def median(self) -> float:
@@ -106,6 +112,7 @@ class Report:
     measurements: list[Measurement] = field(default_factory=list)
     preview_runs: list[float] = field(default_factory=list)
     preview_letters: int = -1
+    send_log: list[Measurement] = field(default_factory=list)
     mismatches: list[str] = field(default_factory=list)
     gin_index_used: bool | None = None
     preview_per_letter: tuple[float, int] | None = None
@@ -164,6 +171,31 @@ def _verdict(service: float, candidate: float | None, filtered: float | None) ->
     return "FAIL"
 
 
+def _send_log(report: Report, failures: list[str]) -> list[str]:
+    """The lines about the AI send log; adds to `failures` what is too slow or missing."""
+    lines: list[str] = []
+    by = {m.name: m for m in report.send_log}
+    for page in SEND_LOG_PAGES:
+        m = by.get(page)
+        if m is None:
+            failures.append(f"send log, {page}: not measured")
+            lines.append(f"AI send log, {page}: NOT MEASURED.")
+            continue
+        slow = m.median > SEND_LOG_THRESHOLD
+        lines.append(
+            f"AI send log, {page} ({m.state}, {m.actor}): {m.result}; first {_ms(m.first)} ms,"
+            f" median {_ms(m.median)} ms, p95 {_ms(m.p95)} ms: {'FAIL' if slow else 'PASS'};"
+            f" {m.dominant}"
+        )
+        if slow:
+            failures.append(
+                f"send log, {page}: {_ms(m.median)} ms, {_ms(m.median - SEND_LOG_THRESHOLD)} ms"
+                f" over; {m.dominant}"
+            )
+            lines += ["", "```", m.plan, "```", ""]
+    return lines
+
+
 def render(report: Report) -> tuple[str, list[str]]:
     """The markdown report and the reasons it fails (empty when it passes)."""
     failures: list[str] = []
@@ -175,7 +207,8 @@ def render(report: Report) -> tuple[str, list[str]]:
         "# Visibility at 100,000 letters",
         "",
         f"Threshold: median <= {_ms(THRESHOLD)} ms per list, preview count <="
-        f" {_ms(PREVIEW_THRESHOLD)} ms. Measured with jit=off, the production setting;"
+        f" {_ms(PREVIEW_THRESHOLD)} ms, a page of the AI send log <="
+        f" {_ms(SEND_LOG_THRESHOLD)} ms. Measured with jit=off, the production setting;"
         ' "jit on" is the same service with PostgreSQL\'s default, for comparison. A list'
         " passes on the service as it ships (with the member filter where it applies;"
         " the same result without it required). "
@@ -248,6 +281,7 @@ def render(report: Report) -> tuple[str, list[str]]:
     else:
         failures.append("preview count: not measured")
         lines.append("Preview letter count: NOT MEASURED.")
+    lines += _send_log(report, failures)
     lines.append(
         "Member filter uses the GIN index (EXPLAIN of inbox_counts, own, plain member): "
         + {True: "yes", False: "no", None: "not checked"}[report.gin_index_used]
@@ -260,6 +294,7 @@ def render(report: Report) -> tuple[str, list[str]]:
         lines += [f"- {reason}" for reason in failures]
     else:
         lines.append(
-            "**VERDICT: PASS**: every gated list and the preview count within the threshold."
+            "**VERDICT: PASS**: every gated list, the preview count and the send log within the"
+            " threshold."
         )
     return "\n".join(lines) + "\n", failures
