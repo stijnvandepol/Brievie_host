@@ -7453,3 +7453,84 @@ page name "AI" (17 November).
   (SELFHOST, section 8).
 - `shared` is empty in rows from before this version. For those the API derives from the stored
   counts only which of addresses, contact details and numbers were readable.
+
+## 2026-12-25: AI and privacy, part B: letters no AI reads
+
+Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
+`docs/superpowers/plans/2026-12-25-ai-en-privacy-deel-b.md`. No new dependency.
+
+### The ten decisions of the plan
+
+1. **"Nooit" holds for every AI**, also on the own network, as the flag on a letter and on a label do.
+2. **A new workspace starts without exceptions.** "Eerst vragen" for health arrives with part C, and
+   part C sets it; "Nooit" as a default would leave those letters without AI and without a button.
+3. **A surname or first name that several persons share does not count by itself**, else one choice
+   stops the post of the whole family. With an initial or first name that fits it counts, also when
+   the initial fits somebody else too. A full name, a written variant, or a name only this person
+   has counts anywhere in the letter. Departments count like persons.
+4. **A sender counts in the first 1,000 characters** (`choice_rules.SENDER_REACH`), not only in the
+   first block: many letters start with the reader's address. A letter that names the sender there for
+   another reason stays home too.
+5. **The scan folder is a row in the same table**, not a column of `AISettings` as the design says: one
+   list, one writer, one audit code.
+6. **The list of persons that goes along does not change.** On the own network it still holds the names
+   of persons on "Nooit". Leaving one out would tell every member who is on the list
+   (`previewAiRequest` shows it) and make the AI pick a wrong namesake. For the same reason `full` can
+   send such a name to a service on the internet: with a letter that holds a name they share.
+7. **The log shows an administrator no row about an exception for a letter they may not read** (wider
+   now, see below). Hiding the reason is not enough: with one sender on "Nooit" the row itself tells
+   that this sender wrote. What stays: a `sent` or `failed` row tells that no choice held, and the
+   audit log beside the send log shows that a letter has no row.
+8. **The letter names the kind, never the name.** A member can learn with a letter of their own whether
+   a name is on the list; a missing summary would tell the same.
+9. **Letting letters go again asks for a short yes** (409 `ai_exclusion_confirm_needed`) and no new
+   notice: nothing here sends more than notice 4 says.
+10. **Subjects are recognised in Dutch only.** The page says so.
+
+### Rulings that bind later work
+
+- **The log leaves out every row that says nothing was sent** (`send_log.NOT_SENT`, `blocked_by_guard`
+  too) about a letter the reader may not see, not only those of a choice. A label "nooit naar AI" with a
+  rule "contains X" searched hidden post in the same way; that was possible in 0.10.0 and 0.10.1. The
+  cost: an administrator no longer sees that somebody else's private letter stayed home.
+- **Subjects: catch rather than spare, and stop tuning.** The first word lists missed too much on 36
+  letters nobody had tuned on; those joined the letters to tune on, and 72 new ones were read once:
+  health 15 of 16, debts 15 of 16, justice 12 of 16; 6 of 24 others kept by mistake, 16 of the 24 made
+  to be hard; 5 of the 48 letters about a subject also got another one. Those numbers are the floor in
+  `test_pipeline_subjects.py` and stand in PRIVACY. The lists changed a little after that and gave the
+  same numbers; that is no second measurement. A higher number needs new letters.
+- **A subject is found by words alone**: some count by themselves, some only beside another, and some
+  phrases do not count (`SubjectWords`). General words of adverts and flyers ("huisarts", "apotheek",
+  "diagnose") count only beside another, so a two-line letter with just that word goes.
+- **A sender of three characters or fewer counts as typed or in capitals** ("ING", not "ing."). Not
+  case-insensitive: "Ing." is a title.
+- **The choice follows the person, not the name.** A rename or cleared variants change what counts
+  without a question or an audit row, also by a member who may edit that person. A refusal would tell
+  members who is on the list.
+- **Deleting a person removes the choice, with an audit row; archiving keeps it.** Lock order: the
+  person, then `AISettings`.
+- **Fail closed.** A choice that cannot be read or judged fails the letter (`internal_error`); nothing
+  leaves. An unknown stored choice raises too.
+- **No reason once text left.** A letter with a `sent` or `failed` row gets no choice as its reason
+  (`steps._left_before`), as the page would then say that it stayed home.
+- **The page of the log is measured apart** (`tests/perf`, `SEND_LOG_THRESHOLD`, median of 1 s): it checks
+  the letter of every row that was not sent, not only those of one page. The limit was chosen before
+  the first run. 250 ms is for lists that are open all day; this page is opened now and then, and
+  100,000 rows in 180 days is about 550 letters a day.
+
+Supersedes: "the whole log is still theirs" (part A, above) and "the send log is for administrators"
+(23 December): they read it all, except what was not sent about a letter they may not see.
+
+### Known limits
+
+- With a shared surname "(J.) de Vries", "DE VRIES (J.P.)" and "Hof, L. 't" are missed, and
+  "e.a. de vries" in small letters for somebody with the initials E.A. A traffic fine counts as debt too, as the name of the
+  collector holds "incassobureau".
+- "Gelezen zonder AI" can name a choice although the text left before: when the worker was killed during
+  the request (the row is written after the answer), or when the letter is processed again after its
+  rows were purged (180 days). Closing the first needs a row before the request. Rare, and nothing
+  extra leaves. The reason `paused` does not look at earlier requests at all (part A).
+- A letter kept home cannot be read by the AI later, also when the choice is taken off (part C).
+- A restore brings back the choices of the back-up: one made since then is gone, and those letters go.
+- A rule "contains X, put on person Me" still lets an administrator read new letters of others that are
+  not private. That is what the rule does, not the log.

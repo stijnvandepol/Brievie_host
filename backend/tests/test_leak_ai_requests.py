@@ -249,7 +249,7 @@ OLD_COUNTS: Final = {"names": 2, "addresses": 1, "bsn": 0}
         (Outcome.SENT, "masked", LocalProvider(), OLD_COUNTS, []),
         # Nothing known.
         (Outcome.SENT, "strict", Provider(), {}, []),
-        # A kept letter: for administrators only, and nothing went.
+        # A kept letter: only for an administrator who may read it, and nothing went.
         (Outcome.BLOCKED_BY_GUARD, "strict", Provider(), OLD_COUNTS, []),
         (Outcome.EXCLUDED_FLAG, "strict", Provider(), OLD_COUNTS, []),
     ],

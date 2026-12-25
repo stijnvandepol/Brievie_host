@@ -81,7 +81,20 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   names are made once per pass (`KnownEntities.once`), never per label.
 - `listDocumentAiRequests` (whoever may read the letter) shows only requests that left, and no
   counts under `strict`: a count could tell of a sender known from a letter the reader may not see.
-  `listAiRequestLog` stays for admins.
+  `listAiRequestLog` stays for admins. `send_log.entries` takes the reader (`membership`) and leaves
+  out every row that says nothing was sent (`NOT_SENT`; a new outcome is one until decided) about a
+  letter outside their `visible_documents`: else an admin searches hidden post with a choice or rule.
+- The choices "Nooit naar AI" (`AIExclusion`: person, sender, subject, scan folder) are written only by
+  `apps.pipeline.exclusion_settings`, one audit row per change with the kind and never a name; no
+  name in a log line or error either. `listAiExclusions` and `setAiExclusion` are for admins and
+  session-only; a member learns only `exceptions` (`getAiChoices`). Off needs `confirmed`.
+- `exclusions.exclusion` is the one decision whether a letter may go. It returns `Kept`: `logged` for
+  the send log (never which choice held) and `reason` for the letter only, which never goes to a log.
+  It fails closed: a choice that cannot be read or judged raises, never lets the letter go.
+- Whom a letter names is judged before the row lock (`NameReader`, `steps._read_names_ahead`): it masks
+  the letter. `choice_rules`, `initials` and `subjects` stay pure and linear-time. Raise
+  `SUBJECTS_VERSION` when a word list changes; the measured numbers in PRIVACY never go up without
+  letters nobody tuned on.
 - The web saves the preset, the categories and the tasks only through `useAgreedSave`
   (`web/src/components/ai-agreement.tsx`); the service form uses its general form `useAgreement`.
   A save sends only the pressed switch, or is built from a fresh read, never from the cache.

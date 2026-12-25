@@ -12,6 +12,7 @@ recorded consent for AI). It is updated with every phase.
 | API key of an external AI service | Database | Encrypted with the workspace key |
 | Recognised text (OCR), proposals, summaries, tasks, persons (names and name variants), labels, rules, the history of changes | Database | **Not encrypted**: needed for review and (later) search. Protected by row-level security per workspace and by masking BSNs before anything is stored. Put the database volume on an encrypted disk |
 | The decisions about AI (see "Consent for AI") | Database | Not encrypted; row-level security per workspace. No API key, no full address, no document text |
+| The list "Nooit naar AI": which persons, senders and subjects, and whether the scan folder (see "Letters no AI reads") | Database | Not encrypted; row-level security per workspace. Only administrators get it from Brievie; it can tell something about a person |
 | Passwords, pairing codes, device tokens, invitation and reset links | Database | Only as hashes (the pairing code also as a key derived from it, sealed with the master key, for the ten minutes it lives) |
 | Accounts: name, e-mail address, whether the account is switched on, whether it is a server admin | Database | Not encrypted; the account belongs to the whole server, not to one workspace |
 | The secret of an authenticator app (two-step verification) | Database | Sealed (AES-256-GCM) under a key derived from the master key, bound to its account; a database dump without the master key gives no secret. In the back-up in its sealed form |
@@ -100,7 +101,7 @@ a usable answer is kept as proposals for a person to check. The autopilot does n
 pause. A letter that was read without AI because of the pause says so on its page, and **the AI
 cannot read it later any more**: not by itself, and there is no button for it (`retryProcessing`
 is for a letter whose reading failed). A letter that would not have gone without the pause either
-(private, "niet naar AI") does not name the pause. Going on asks for no new agreement. Switching AI off
+(private, "niet naar AI", a choice "Nooit naar AI") does not name the pause. Going on asks for no new agreement. Switching AI off
 ends the pause; another service or model keeps it.
 
 ### Privacy presets (external services only)
@@ -136,7 +137,8 @@ nothing is asked: moving to a service on the internet asks for everything that i
 
 **Health, money and debts go along under every preset**, `strict` too: only names, addresses,
 contact details and numbers become codes, not what a letter is about. A letter that should not
-go is marked "niet naar AI", or gets a label marked "nooit naar AI".
+go is marked "niet naar AI", or gets a label marked "nooit naar AI". An administrator can also keep
+letters home by person, sender, subject and scan folder ("Letters no AI reads", below).
 
 **Masked is not anonymous.** Brievie masks what it recognises: a name the workspace does
 not know (a third person, a doctor) stays under `masked`, and the rest of a letter can still
@@ -153,7 +155,7 @@ and the send log says `blocked_by_guard`, with counts only.
 
 **Checked again right before sending.** Masking takes a moment. Directly before each request
 Brievie reads everything again it was made from: whether the letter may go (private, "niet naar
-AI", its labels, the rules), the pause, the service and its key, the preset, the tasks, the
+AI", its labels, the rules, the choices "Nooit naar AI"), the pause, the service and its key, the preset, the tasks, the
 persons, the label names and, under `strict`, the senders. When something changed, the request is
 made anew from what holds then; when it changes a second time, the letter waits and is tried again
 later. What is left is the moment of sending itself: a change made while the request is being sent
@@ -181,7 +183,9 @@ Some letters are never sent, whatever the setting; they are read as with `off`:
   rule, or Zorg where care is private) keeps it from an external one. A person the letter
   names clearly (as name matching would propose them) counts as its addressee here. Private wins: such a
   letter is logged `excluded_private`. A rule that needs the AI's own reading (the type of
-  letter) cannot be foreseen; it holds back the next reading.
+  letter) cannot be foreseen; it holds back the next reading;
+- a letter that meets a choice "Nooit naar AI" of the workspace, to no service at all ("Letters no
+  AI reads", below).
 
 "Niet naar AI" and "nooit naar AI" go on by anyone who may change the letter or edit the
 label. Off lets text go out again: a letter's only by whoever switched it on or an admin, a
@@ -196,20 +200,24 @@ naar de AI gestuurd?" on its page (`listDocumentAiRequests`, web session only): 
 requests of the last 180 days that left, also one without a usable answer. For each: when, the
 service's host, the preset, how many values were a code, and which kinds could go along readable
 (the API answers the model too). Never text or names. That a letter was kept from the AI, and why, is not in this
-list: the reason could tell of a label the reader may not see. Under `strict` it gives **no
+list: the reason could tell of a label the reader may not see. (A choice "Nooit naar AI" is named on
+the letter's page itself, by its kind only.) Under `strict` it gives **no
 counts**. There a known sender is a code too, so a count could tell that the sender is known from
 a letter this reader may not see.
 
 Each request to the AI service leaves one row in the send log, and so does each letter kept from
-it; a letter that a pause kept home leaves none. The whole log is for administrators
-(`listAiRequestLog`, web session only). When an answer is of no use Brievie
+it; a letter that a pause kept home leaves none. Administrators read the log
+(`listAiRequestLog`, web session only), but not every row: that a letter was **not** sent (kept home
+for any reason, or stopped by the last check) is shown only to an administrator who may read that
+letter, and to nobody once it is in the trash or purged. Rows of a request that left (`sent`,
+`failed`) are shown to every administrator, also about a letter they may not read. When an answer is of no use Brievie
 asks once more: that is a second row. A row holds: when, the letter's id, the service's host (`local` for your own
 network), the model, the privacy preset, whether it was sent, failed, kept back and why, or
 stopped by the last check, per category how many values were masked (or what the last check
 found), which kinds could go along readable, and the version of the notice the consent was given
 under. Never text, names or the key. When a first try left and a second may not go any more, there is one row, `failed`: text did
-leave. A private letter kept back is always logged as private, never with its flag or label:
-an admin who may not see it learns no more than the audit log already shows. Rows are
+leave. A private letter kept back is always logged as private, never with its flag, label or choice.
+A letter kept by a choice "Nooit naar AI" is logged as that, never which choice. Rows are
 removed after 180 days.
 
 
@@ -220,6 +228,83 @@ PDF is never confirmed by the autopilot on its own. Nothing of the file leaves t
 for that; only the text, BSN-masked, goes to an AI service, and only
 with recorded consent, exactly as for a scan from the app. A photo's EXIF data (such as
 the place it was taken) is not kept in the pages; the original keeps it, as you sent it.
+
+### Letters no AI reads ("Nooit naar AI")
+
+An administrator can keep letters from every AI service, also one on your own network, by four
+choices (page "AI en privacy", `setAiExclusion`, web session only). The list starts empty, also
+after an update. Brievie judges a letter on the server itself, on the text as it was read from the
+scan.
+
+| Choice | A letter stays home when |
+|---|---|
+| A person or department | It names them (below), or they are already on the letter as addressee. Archived persons count too |
+| A sender | The name stands in the first 1,000 characters, whole and without its legal form ("Vattenfall" and "Vattenfall N.V." are one), or a person confirmed that sender. A name of three characters or fewer ("ING") counts only as typed or in capitals. A letter that names the sender there for another reason stays home too |
+| A subject: health, debts, or police and justice | It holds words of that subject. The page shows the words. Dutch letters only |
+| The scan folder | It came in through the scan folder |
+
+Such a letter is read as with `off`, and the autopilot does nothing with it.
+
+**Choices hold for new letters.** They hold from the next reading on, and are read again right before
+each request. What was sent before cannot be called back. Putting something on the list asks nothing;
+taking it off asks for a short yes, as new letters then go again. A letter that was read without AI
+is not sent later by itself, and there is no button for it.
+
+**Brievie misses letters.** Subjects are found by lists of words, not by understanding the letter.
+Measured once, on 72 invented letters that nobody tuned the lists on:
+
+| Letters | Result |
+|---|---|
+| About health | 15 of 16 found |
+| About debts | 15 of 16 found |
+| About police and justice | 12 of 16 found |
+| About none of these | 6 of 24 kept home by mistake; 16 of those 24 were made to be hard |
+
+Of the 48 letters about a subject, 5 also got another subject. These are small numbers and invented
+letters: your own post can do worse. A letter that must not go is safer with "niet naar AI" when you
+add it.
+
+**When a name counts.** A full name or a written name variant counts anywhere in the letter, and so
+does a surname or first name that nobody else in the workspace has. Somebody who
+is in Brievie by one word ("Roos") counts only with a capital, or right after a salutation or title. A surname that several
+persons share counts only with an initial or first name that fits: with Jan and Eva de Vries in the
+workspace, "J. de Vries" and "De Vries, Jan" count for Jan; "Familie de Vries" and "Geachte heer De
+Vries" count for nobody, so **that letter goes**. A first name that several persons share does not
+count by itself either. With a shared surname some forms are still missed, such as "(J.) de Vries"
+and "DE VRIES (J.P.)", and so is a name that was read wrongly from the scan.
+
+**Changing a person changes what counts.** The choice follows the person, not the name. After a rename,
+or when name variants are cleared, letters that hold only the old name go to the AI again, without a
+question. Administrators can do that, and members too for a person without an account (not for a
+department). Keep the old name as a name variant. Deleting a person removes the choice, with a row in
+the log.
+
+**The names themselves can still go along.** The list of persons that goes along with other letters
+does not change. An AI on your own network still gets the names of persons on "Nooit naar AI" in that
+list. A service on the internet gets such a name only under `full`, with a letter that holds a surname
+or first name they share with somebody else ("Familie de Vries").
+
+**Who sees the list.** Only administrators see which persons, senders and subjects are on it. A
+member sees only that there are exceptions. The workspace's log says that a choice changed: its
+kind, on or off, and for a subject or the scan folder which one; never the name of a person or
+sender. The letter's page says to whoever may read the letter what kind of choice kept it home
+("een persoon in deze brief staat op Nooit naar AI"), never the name.
+
+**What can still be worked out.**
+
+- By an administrator, about a letter they may not read: a row `sent` or `failed` tells that none of
+  the choices held for it at that moment. When the workspace's log names a letter (it was
+  made private, for example) and the send log has no row of it, it was kept home, or read while the AI
+  was off or paused. The log also says when that was, so an administrator can conclude the first, and
+  with few choices on the list guess which.
+- By a member: whoever adds a letter of their own with a name in it reads on its page whether that name
+  is on the list. A summary that is missing would tell the same.
+
+**When "Gelezen zonder AI" is wrong.** The page of a letter says that a choice kept it home, unless
+the send log knows that its text left before. In two rare cases the log does not know, and the page
+can name a choice although the text did leave earlier: when the server's worker was killed during the
+request, before the row was written, and when a letter is processed again after its rows were removed
+(180 days). Nothing extra is sent then; only the reason is wrong.
 
 ## Consent for AI
 
@@ -379,7 +464,7 @@ an export or a session is an id only. Never a letter's content, a token or a pas
   stored), password
   changes and resets, sessions ended, phones paired, revoked and expired, server admins
   appointed, invitations made, withdrawn and accepted, roles, removals and leaving,
-  workspace settings (AI settings, what the AI does and the pause too), rules made and changed, labels and persons
+  workspace settings (AI settings, what the AI does, the pause and the choices "Nooit naar AI" too), rules made and changed, labels and persons
   deleted, exports made and
   downloaded.
 - **Who reads it.** Admins read their workspace's log; server admins read the server's.
