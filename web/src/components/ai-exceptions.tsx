@@ -5,7 +5,7 @@ import { Button } from "react-aria-components";
 import { readAiExclusions, readAiStatus } from "../api/ai";
 import { aiExclusionsQuery, aiStatusQuery, personsQuery } from "../api/queries";
 import type { components } from "../api/schema";
-import { goingAgain, senderAdded, subjectName, type Target } from "./ai-exception-words";
+import { beforeDot, goingAgain, senderAdded, subjectName, type Target } from "./ai-exception-words";
 import { AiToggle } from "./ai-toggle";
 import { ChangedNote } from "./changed-note";
 import { ConfirmDialog } from "./confirm-dialog";
@@ -20,7 +20,7 @@ type Exclusions = components["schemas"]["AiExclusionsOut"];
 type Subject = components["schemas"]["AiExclusionSubjectOut"];
 type Kind = Target["kind"];
 
-const SCAN_FOLDER: Target = { kind: "source", code: "watch_folder" };
+const SCAN_FOLDER = { kind: "source", code: "watch_folder" } as const;
 
 /** One of the four rows, with what happened to its last choice. */
 function Row({
@@ -219,7 +219,8 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
         const text = senderAdded(target.name, before?.senders ?? [], after.senders);
         report("sender", text);
       } else if (target.kind === "person") {
-        const name = after.persons.find(({ id }) => id === target.id)?.name ?? target.name;
+        const added = after.persons.find(({ id }) => id === target.id)?.name ?? target.name;
+        const name = beforeDot(added);
         report("person", t`Toegevoegd: ${name}.`);
       }
       return true;
@@ -267,19 +268,21 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
       return;
     }
     if (target.kind === "person" || target.kind === "sender") {
-      const { name } = target;
+      const name = beforeDot(target.name);
       report(target.kind, t`Van de lijst gehaald: ${name}.`);
     }
     close();
   }
 
-  /** As pressed while that is saved or asked about, else as stored. */
-  function isOn(kind: Kind, code: string, stored: boolean): boolean {
-    const about = (target: Target) =>
-      target.kind === kind && "code" in target && target.code === code;
-    const pressed = sending.findLast(({ target }) => about(target));
-    if (pressed) return pressed.never;
-    return asked !== null && about(asked.target) ? false : stored;
+  /** A switch was pressed. It stands as the server has it until that has saved the choice, so
+   * a press while it saves the one before means nothing. */
+  function press(target: Extract<Target, { code: string }>, on: boolean) {
+    const isSaving = sending.some(
+      ({ target: other }) => "code" in other && other.code === target.code,
+    );
+    if (isSaving) return;
+    if (on) void keep(target);
+    else ask(target);
   }
 
   function rowState(kind: Kind) {
@@ -294,11 +297,12 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
   }
 
   function rowsOf(list: Exclusions) {
-    const subjects = list.subjects.map((subject) => ({
-      ...subject,
-      never: isOn("subject", subject.code, subject.never),
-    }));
-    const goes = (code: string) => subjects.some((item) => item.code === code && !item.never);
+    const { subjects } = list;
+    // The subjects with terms in their letters that still go.
+    const [first, second] = ["debt", "justice"]
+      .filter((code) => subjects.some((item) => item.code === code && !item.never))
+      .map(subjectName);
+    const going = first && second ? t`${first} of ${second}` : first;
     const listed = new Set(list.persons.map(({ id }) => id));
     // Archived persons too: their names still count.
     const free = (persons.data ?? [])
@@ -319,7 +323,6 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
           {subjects.map((subject) => {
             const { code } = subject;
             const name = subjectName(code);
-            const target: Target = { kind: "subject", code };
             return (
               <div key={code}>
                 <AiToggle
@@ -330,7 +333,7 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
                       : undefined
                   }
                   isSelected={subject.never}
-                  onChange={(on) => (on ? void keep(target) : ask(target))}
+                  onChange={(on) => press({ kind: "subject", code }, on)}
                 />
                 <SubjectWords subject={subject} />
               </div>
@@ -339,9 +342,9 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
           <p>
             {t`Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven.`}
           </p>
-          {goes("debt") || goes("justice") ? (
+          {going ? (
             <p>
-              {t`Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op.`}
+              {t`Wil je brieven over ${going} ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op.`}
             </p>
           ) : null}
         </Row>
@@ -392,8 +395,9 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
         <Row title={t`Scanmap`} {...rowState("source")}>
           <AiToggle
             label={t`Nooit naar AI: scanmap`}
-            isSelected={isOn("source", "watch_folder", list.scan_folder)}
-            onChange={(on) => (on ? void keep(SCAN_FOLDER) : ask(SCAN_FOLDER))}
+            hint={t`Brieven die Brievie zelf uit de scanmap haalt.`}
+            isSelected={list.scan_folder}
+            onChange={(on) => press(SCAN_FOLDER, on)}
           />
         </Row>
       </>

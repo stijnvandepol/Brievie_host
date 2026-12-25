@@ -96,6 +96,15 @@ describe("what adding a sender led to", () => {
     // The server strips what nobody sees; that is no other spelling.
     ["a pasted one", "Vatten\u00adfall\u200b", [], ["Vattenfall"], "Toegevoegd: Vattenfall."],
     ["another spelling", "Ns", ["ns"], ["ns"], "Staat al op de lijst als ns."],
+    // One dot, also after a name that ends in one.
+    ["one that ends in a dot", "Nuon N.V.", [], ["Nuon N.V."], "Toegevoegd: Nuon N.V."],
+    [
+      "a known one with a dot",
+      "nuon",
+      ["Nuon B.V."],
+      ["Nuon B.V."],
+      "Staat al op de lijst als Nuon B.V.",
+    ],
     // Also when this page did not know that yet.
     ["one added elsewhere", "Ns", [], ["ns"], "Staat al op de lijst als ns."],
     [

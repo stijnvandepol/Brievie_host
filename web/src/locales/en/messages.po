@@ -206,6 +206,10 @@ msgstr "{emptyCount, plural, one {# letter in the trash will be erased from Brie
 msgid "{files, plural, one {# bestand wacht} other {# bestanden wachten}}"
 msgstr "{files, plural, one {# file waiting} other {# files waiting}}"
 
+#: src/components/ai-exceptions.tsx
+msgid "{first} of {second}"
+msgstr "{first} or {second}"
+
 #: src/components/letter-status.tsx
 msgid "{fresh} nieuw"
 msgstr "{fresh} new"
@@ -1875,6 +1879,10 @@ msgstr "Letters"
 #: src/routes/archive.tsx
 msgid "Brieven ({letters})"
 msgstr "Letters ({letters})"
+
+#: src/components/ai-exceptions.tsx
+msgid "Brieven die Brievie zelf uit de scanmap haalt."
+msgstr "Letters that Brievie itself takes from the scan folder."
 
 #: src/routes/inbox.tsx
 msgid "Brieven die je nog moet nakijken of een naam moet geven. Wat je daarna moet doen, staat bij Mijn taken."
@@ -6774,8 +6782,8 @@ msgid "Soort taak"
 msgstr "Kind of task"
 
 #: src/components/ai-exception-words.ts
-msgid "Staat al op de lijst als {name}."
-msgstr "Already on the list as {name}."
+msgid "Staat al op de lijst als {shown}."
+msgstr "Already on the list as {shown}."
 
 #: src/components/ai-exception-words.ts
 msgid "Staat al op de lijst."
@@ -7133,10 +7141,13 @@ msgstr "Stop {name}'s access?"
 msgid "Toegang van {name} wijzigen"
 msgstr "Change {name}'s access"
 
-#: src/components/ai-exception-words.ts
 #: src/components/ai-exceptions.tsx
 msgid "Toegevoegd: {name}."
 msgstr "Added: {name}."
+
+#: src/components/ai-exception-words.ts
+msgid "Toegevoegd: {shown}."
+msgstr "Added: {shown}."
 
 #: src/components/upload-documents.tsx
 msgid "Toegevoegd. Brievie leest de brief nu."
@@ -8249,8 +8260,8 @@ msgid "Wil je alleen even stoppen? Kies dan Pauze. Dan blijft alles bewaard."
 msgstr "Do you only want to stop for a while? Then choose Pause. Everything is kept then."
 
 #: src/components/ai-exceptions.tsx
-msgid "Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
-msgstr "Do you want to keep these letters home too? They often hold deadlines. You then look those up yourself."
+msgid "Wil je brieven over {going} ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
+msgstr "Do you want to keep letters about {going} home too? They often hold deadlines. You then look those up yourself."
 
 #: src/routes/departments.tsx
 msgid "Wil je post scheiden binnen je huishouden? Maak groepen."

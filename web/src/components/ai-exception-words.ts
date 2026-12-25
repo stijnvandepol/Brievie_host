@@ -134,6 +134,11 @@ export function goingAgain(target: Target, status: Status | undefined): string {
     : t`${letters} gaan dan weer naar ${service}.`;
 }
 
+/** A name before the dot that ends a sentence: "Vattenfall N.V." brings that dot itself. */
+export function beforeDot(name: string): string {
+  return name.replace(/\.$/, "");
+}
+
 const LEGAL_FORM =
   /[ ,](?:n\.? ?v|b\.? ?v|v\.? ?o\.? ?f|c\.? ?v|u\.? ?a|b\.? ?a|b\.? ?v\.? ?b\.? ?a|gmbh|ag|s\.? ?a|inc|ltd|llc|plc)\.?$/;
 const LEGAL_PREFIX = /^(?:stichting|vereniging|cooperatie|maatschap) (?=\S+ \S)/;
@@ -161,7 +166,7 @@ export function senderAdded(typed: string, before: string[], after: string[]): s
     after.find((sender) => senderKey(sender) === senderKey(own));
   // The server knows a legal form that this page does not.
   if (name === undefined) return t`Staat al op de lijst.`;
-  return name === own && !before.includes(name)
-    ? t`Toegevoegd: ${name}.`
-    : t`Staat al op de lijst als ${name}.`;
+  const isNew = name === own && !before.includes(name);
+  const shown = beforeDot(name);
+  return isNew ? t`Toegevoegd: ${shown}.` : t`Staat al op de lijst als ${shown}.`;
 }

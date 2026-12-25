@@ -206,6 +206,10 @@ msgstr "{emptyCount, plural, one {# brief in de prullenbak wordt voorgoed uit Br
 msgid "{files, plural, one {# bestand wacht} other {# bestanden wachten}}"
 msgstr "{files, plural, one {# bestand wacht} other {# bestanden wachten}}"
 
+#: src/components/ai-exceptions.tsx
+msgid "{first} of {second}"
+msgstr "{first} of {second}"
+
 #: src/components/letter-status.tsx
 msgid "{fresh} nieuw"
 msgstr "{fresh} nieuw"
@@ -1875,6 +1879,10 @@ msgstr "Brieven"
 #: src/routes/archive.tsx
 msgid "Brieven ({letters})"
 msgstr "Brieven ({letters})"
+
+#: src/components/ai-exceptions.tsx
+msgid "Brieven die Brievie zelf uit de scanmap haalt."
+msgstr "Brieven die Brievie zelf uit de scanmap haalt."
 
 #: src/routes/inbox.tsx
 msgid "Brieven die je nog moet nakijken of een naam moet geven. Wat je daarna moet doen, staat bij Mijn taken."
@@ -6774,8 +6782,8 @@ msgid "Soort taak"
 msgstr "Soort taak"
 
 #: src/components/ai-exception-words.ts
-msgid "Staat al op de lijst als {name}."
-msgstr "Staat al op de lijst als {name}."
+msgid "Staat al op de lijst als {shown}."
+msgstr "Staat al op de lijst als {shown}."
 
 #: src/components/ai-exception-words.ts
 msgid "Staat al op de lijst."
@@ -7133,10 +7141,13 @@ msgstr "Toegang van {name} stoppen?"
 msgid "Toegang van {name} wijzigen"
 msgstr "Toegang van {name} wijzigen"
 
-#: src/components/ai-exception-words.ts
 #: src/components/ai-exceptions.tsx
 msgid "Toegevoegd: {name}."
 msgstr "Toegevoegd: {name}."
+
+#: src/components/ai-exception-words.ts
+msgid "Toegevoegd: {shown}."
+msgstr "Toegevoegd: {shown}."
 
 #: src/components/upload-documents.tsx
 msgid "Toegevoegd. Brievie leest de brief nu."
@@ -8249,8 +8260,8 @@ msgid "Wil je alleen even stoppen? Kies dan Pauze. Dan blijft alles bewaard."
 msgstr "Wil je alleen even stoppen? Kies dan Pauze. Dan blijft alles bewaard."
 
 #: src/components/ai-exceptions.tsx
-msgid "Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
-msgstr "Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
+msgid "Wil je brieven over {going} ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
+msgstr "Wil je brieven over {going} ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
 
 #: src/routes/departments.tsx
 msgid "Wil je post scheiden binnen je huishouden? Maak groepen."

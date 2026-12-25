@@ -26,6 +26,7 @@ function suggests(name: string, typed: string): boolean {
  * again and keeps the focus for the next one. With `onType` any other text can be added too, by
  * Enter or the button; it answers whether that worked, and if not the text comes back. Without
  * it, Enter on a text that is not exactly one of the names keeps the text and calls `onUnknown`.
+ * Leaving the field adds nothing and keeps the text; it calls `onUnknown` too.
  */
 export function NameAdder({
   label,
@@ -45,6 +46,9 @@ export function NameAdder({
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
+  // On its way out by Tab or a click: the combo box then chooses what the arrows were on, or
+  // empties the field.
+  const leaving = useRef(false);
   // Chosen for one moment only: the list of suggestions closes on that.
   const [picked, setPicked] = useState<string | null>(null);
   useEffect(() => {
@@ -88,7 +92,15 @@ export function NameAdder({
         inputValue={text}
         onInputChange={setText}
         value={picked}
+        onFocus={() => {
+          leaving.current = false;
+        }}
+        onBlur={() => {
+          leaving.current = true;
+          if (normaliseName(text) !== "") onUnknown?.();
+        }}
         onChange={(key) => {
+          if (leaving.current) return;
           const option = options.find(({ id }) => id === key);
           if (option) pick(option);
           // Left without a choice: a text that is no suggestion means nothing here.
@@ -102,7 +114,12 @@ export function NameAdder({
       >
         <Label>{label}</Label>
         <div className="name-adder-box">
-          <Input ref={input} />
+          <Input
+            ref={input}
+            onKeyDownCapture={(event) => {
+              leaving.current = event.key === "Tab";
+            }}
+          />
           <Button className="name-adder-open">
             <Icon name="chevronDown" />
           </Button>
