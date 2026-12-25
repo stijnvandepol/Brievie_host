@@ -1,0 +1,451 @@
+/** "Nooit naar AI" in block 3: the four rows, the question before letters go again, and what a
+ * member reads. */
+import { screen, waitFor, within } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { describe, expect, it } from "vitest";
+import {
+  aiBase,
+  aiPageServer,
+  aiPath,
+  type Body,
+  external,
+  noExclusions,
+  openBlock,
+} from "../test-ai";
+import {
+  annaPerson,
+  asRole,
+  errorBody,
+  gate,
+  HttpResponse,
+  http,
+  papa,
+  renderApp,
+  sales,
+  server,
+} from "../test-utils";
+
+const TITLE = "3. Welke brieven niet?";
+const jan = { ...papa, id: "a7777777-7777-4777-8777-777777777777", display_name: "Jan de Vries" };
+const withHealth = noExclusions.subjects.map((item) => ({
+  ...item,
+  never: item.code === "health",
+}));
+
+async function show(setup: Parameters<typeof aiPageServer>[0] = {}) {
+  const state = aiPageServer(setup);
+  const user = userEvent.setup();
+  renderApp(aiPath);
+  const block = await openBlock(user, TITLE);
+  await within(block).findByRole("region", { name: "Scanmap" });
+  const row = (name: string) => within(block).getByRole("region", { name });
+  const toggle = (name: string) =>
+    within(block).getByRole("switch", { name: `Nooit naar AI: ${name}` });
+  return { state, user, block, row, toggle };
+}
+
+/** The body of a choice as the page sends it. */
+const body = (choice: Body): { to: string; body: Body } => ({
+  to: "exclusions",
+  body: { sender: "", code: "", confirmed: choice.never !== true, ...choice },
+});
+
+describe("the four rows of an administrator", () => {
+  it("stand below what is fixed, with what they mean", async () => {
+    const { block, row, toggle } = await show();
+    expect(
+      within(block)
+        .getAllByRole("heading", { level: 3 })
+        .map((heading) => heading.textContent),
+    ).toEqual(["Onderwerpen", "Personen", "Afzenders", "Scanmap"]);
+    const above = within(block).getByText(
+      "Dit geldt voor nieuwe brieven, ook bij een AI op je eigen netwerk. Wat al verstuurd is, haal je niet terug.",
+    );
+    const fixed = within(block).getByText("Privébrieven");
+    const follows = Node.DOCUMENT_POSITION_FOLLOWING;
+    expect(fixed.compareDocumentPosition(above) & follows).toBeTruthy();
+    expect(above.compareDocumentPosition(row("Onderwerpen")) & follows).toBeTruthy();
+    for (const name of ["gezondheid", "schulden", "politie en justitie", "scanmap"]) {
+      expect(toggle(name)).not.toBeChecked();
+    }
+    expect(
+      within(row("Onderwerpen")).getByText(
+        "Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven.",
+      ),
+    ).toBeVisible();
+    // The one measured number that is bad enough to say.
+    expect(toggle("politie en justitie")).toHaveAccessibleDescription(
+      "Brievie mist hier ongeveer 1 op de 4 brieven.",
+    );
+    expect(toggle("gezondheid")).not.toHaveAccessibleDescription();
+    expect(
+      within(row("Personen")).getByText(
+        "Telt als de naam in de brief staat. Hebben meer mensen hier dezelfde achternaam? Dan telt die alleen met een voorletter erbij. Bij andere brieven kan de naam nog wel meegaan naar de AI, in de lijst met personen.",
+      ),
+    ).toBeVisible();
+    expect(
+      within(row("Afzenders")).getByText("Telt als de naam bovenaan de brief staat."),
+    ).toBeVisible();
+  });
+
+  it("shows the words folded, per way they count, and no empty part", async () => {
+    const { user, row } = await show();
+    const subjects = within(row("Onderwerpen"));
+    expect(subjects.getByText("psychiat…, ziekenhuis")).not.toBeVisible();
+    await user.click(subjects.getByText("Bekijk de woorden over schulden"));
+    const words = subjects
+      .getByText("Bekijk de woorden over schulden")
+      .closest("details") as HTMLDetailsElement;
+    expect([...words.querySelectorAll("p")].map((part) => part.textContent)).toEqual([
+      "Eén van deze woorden is genoeg: deurwaarder",
+      "Deze tellen alleen samen met een ander woord: incasso",
+      "Deze tellen niet: automatische incasso",
+    ]);
+    expect(within(words).getByText("deurwaarder")).toBeVisible();
+    // Health has nothing that is ignored, justice only words that are enough.
+    expect(subjects.getAllByText("Deze tellen niet:")).toHaveLength(1);
+    expect(subjects.getAllByText(/^Deze tellen alleen samen/)).toHaveLength(2);
+  });
+
+  it("suggests debts and justice until both stay home", async () => {
+    const { user, block, toggle } = await show();
+    const advice =
+      "Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op.";
+    expect(within(block).getByText(advice)).toBeVisible();
+    await user.click(toggle("schulden"));
+    expect(within(block).getByText(advice)).toBeVisible();
+    await user.click(toggle("politie en justitie"));
+    await waitFor(() => expect(within(block).queryByText(advice)).not.toBeInTheDocument());
+  });
+
+  it("sums up what stands on it, the names only counted", async () => {
+    const { block } = await show({
+      labels: [{ ...sales, name: "Zorg", never_to_ai: true }],
+      persons: [papa, annaPerson],
+      exclusions: {
+        subjects: withHealth,
+        persons: [
+          { id: papa.id, name: "Papa" },
+          { id: annaPerson.id, name: "Anna" },
+        ],
+        senders: ["Vattenfall"],
+      },
+    });
+    expect(
+      await within(block).findByText(
+        "Privébrieven gaan niet naar internet. Nooit naar AI: gezondheid, 2 personen, 1 afzender, label Zorg",
+      ),
+    ).toBeVisible();
+    // The label is no choice of this list.
+    expect(
+      await screen.findByText("4 uitzonderingen: die brieven gaan niet naar de AI."),
+    ).toBeVisible();
+  });
+
+  it("says that the list cannot be read, and claims nothing about it", async () => {
+    aiPageServer({ choices: { exceptions: true } });
+    server.use(
+      http.get(`${aiBase}/exclusions`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const block = await openBlock(user, TITLE);
+    expect(
+      await within(block).findByText(
+        "Privébrieven gaan niet naar internet. De uitzonderingen kunnen nu niet worden gelezen.",
+      ),
+    ).toBeVisible();
+    expect(within(block).getByRole("alert")).toHaveTextContent("Er ging iets mis.");
+    expect(within(block).queryByRole("switch")).not.toBeInTheDocument();
+    expect(await screen.findByText("Er zijn uitzonderingen.")).toBeVisible();
+  });
+});
+
+describe("without exceptions", () => {
+  it("the top of the page tells an administrator of none", async () => {
+    await show();
+    await screen.findByRole("region", { name: "Stand" });
+    expect(screen.queryByText(/uitzondering/)).not.toBeInTheDocument();
+  });
+});
+
+describe("a subject and the scan folder", () => {
+  it("go on at once, each with only itself", async () => {
+    const { state, user, toggle } = await show();
+    await user.click(toggle("gezondheid"));
+    await user.click(toggle("scanmap"));
+    await waitFor(() => expect(state.puts).toHaveLength(2));
+    expect(state.puts).toEqual([
+      body({ kind: "subject", code: "health", never: true }),
+      body({ kind: "source", code: "watch_folder", never: true }),
+    ]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(
+      await screen.findByText("2 uitzonderingen: die brieven gaan niet naar de AI."),
+    ).toBeVisible();
+    expect(toggle("gezondheid")).toBeChecked();
+    expect(toggle("scanmap")).toBeChecked();
+  });
+
+  it("ask before letters go again; cancel puts the switch back with the focus", async () => {
+    const { state, user, toggle } = await show({ exclusions: { subjects: withHealth } });
+    const health = toggle("gezondheid");
+    await user.click(health);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "Nieuwe brieven over gezondheid gaan dan weer naar Mistral (Frankrijk). Doorgaan?",
+    );
+    expect(health).not.toBeChecked();
+    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(health).toBeChecked();
+    await waitFor(() => expect(health).toHaveFocus());
+    expect(state.puts).toEqual([]);
+  });
+
+  it("let letters go after the yes, which the server gets too", async () => {
+    const { state, user, toggle } = await show({
+      status: { mode: "off" },
+      exclusions: { scan_folder: true },
+    });
+    const scan = toggle("scanmap");
+    await user.click(scan);
+    const dialog = await screen.findByRole("alertdialog");
+    expect(dialog).toHaveTextContent(
+      "Nieuwe brieven uit de scanmap gaan dan weer naar de AI, zodra AI aan staat. Doorgaan?",
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Doorgaan" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.puts).toEqual([body({ kind: "source", code: "watch_folder", never: false })]);
+    expect(scan).not.toBeChecked();
+    await waitFor(() => expect(scan).toHaveFocus());
+    await waitFor(() => expect(screen.queryByText(/uitzondering:/)).not.toBeInTheDocument());
+  });
+
+  it("ask again when the AI is another one than the question named", async () => {
+    const { state, user, toggle } = await show({ exclusions: { subjects: withHealth } });
+    await user.click(toggle("gezondheid"));
+    const dialog = await screen.findByRole("alertdialog");
+    state.status = { ...external, supplier: "openai", host: "api.openai.com" };
+    const yes = within(dialog).getByRole("button", { name: "Doorgaan" });
+    await user.click(yes);
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je doorgaat.",
+    );
+    expect(dialog).toHaveTextContent(/gaan dan weer naar OpenAI \(Verenigde Staten\)\./);
+    expect(state.puts).toEqual([]);
+    await waitFor(() => expect(yes).not.toHaveAttribute("data-pending"));
+    await user.click(yes);
+    await waitFor(() => expect(state.puts).toHaveLength(1));
+  });
+
+  it("read the list again when the answer got lost, before a state shows", async () => {
+    const { state, user, row, toggle } = await show();
+    const { opened, open } = gate();
+    let reads = 0;
+    server.use(
+      http.put(`${aiBase}/exclusions`, () => {
+        // Saved, but nobody hears it.
+        state.exclusions = { ...state.exclusions, subjects: withHealth };
+        return HttpResponse.error();
+      }),
+      http.get(`${aiBase}/exclusions`, async () => {
+        reads += 1;
+        await opened;
+        return HttpResponse.json(state.exclusions);
+      }),
+    );
+    const health = toggle("gezondheid");
+    await user.click(health);
+    await waitFor(() => expect(reads).toBe(1));
+    expect(within(row("Onderwerpen")).getByRole("status")).toHaveTextContent("Bezig met opslaan");
+    expect(within(row("Onderwerpen")).queryByRole("alert")).not.toBeInTheDocument();
+    open();
+    expect(await within(row("Onderwerpen")).findByRole("alert")).toHaveTextContent(
+      /We kunnen de server niet bereiken/,
+    );
+    expect(health).toBeChecked();
+  });
+});
+
+describe("persons", () => {
+  it("are chosen from the workspace's own, and the focus stays in the field", async () => {
+    const { state, user, row } = await show({
+      persons: [jan, papa, { ...annaPerson, archived: true }],
+      exclusions: { persons: [{ id: papa.id, name: "Papa" }] },
+    });
+    const field = await within(row("Personen")).findByRole("combobox", {
+      name: "Persoon toevoegen",
+    });
+    // Not who is archived, nor who stands on the list already.
+    await user.type(field, "a");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual(["Jan de Vries"]);
+    await user.click(options[0] as HTMLElement);
+    await waitFor(() =>
+      expect(within(row("Personen")).getByRole("status")).toHaveTextContent(
+        "Toegevoegd: Jan de Vries.",
+      ),
+    );
+    expect(state.puts).toEqual([body({ kind: "person", person_id: jan.id, never: true })]);
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("");
+    expect(screen.queryByRole("option")).not.toBeInTheDocument();
+    expect(
+      within(row("Personen"))
+        .getAllByRole("listitem")
+        .map((item) => item.textContent),
+    ).toEqual(["Papa", "Jan de Vries"]);
+  });
+
+  it("are not made from free text", async () => {
+    const { state, user, row } = await show({ persons: [jan] });
+    const personen = within(row("Personen"));
+    const field = await personen.findByRole("combobox");
+    await user.type(field, "Iemand anders{Enter}");
+    expect(state.puts).toEqual([]);
+    expect(personen.queryByRole("button", { name: "Toevoegen" })).not.toBeInTheDocument();
+    // The whole name typed out is a choice.
+    await user.clear(field);
+    await user.type(field, "jan de vries{Enter}");
+    await waitFor(() =>
+      expect(state.puts).toEqual([body({ kind: "person", person_id: jan.id, never: true })]),
+    );
+  });
+
+  it("ask before one comes off the list", async () => {
+    const { state, user, row } = await show({
+      persons: [jan],
+      exclusions: { persons: [{ id: jan.id, name: "Jan de Vries" }] },
+    });
+    await user.click(
+      within(row("Personen")).getByRole("button", { name: "Haal Jan de Vries van de lijst" }),
+    );
+    const dialog = await screen.findByRole("alertdialog", {
+      name: "Jan de Vries van de lijst halen?",
+    });
+    expect(
+      within(dialog).getByText(
+        "Nieuwe brieven waarin Jan de Vries staat, gaan dan weer naar Mistral (Frankrijk).",
+      ),
+    ).toBeVisible();
+    expect(state.puts).toEqual([]);
+    await user.click(within(dialog).getByRole("button", { name: "Van de lijst halen" }));
+    await waitFor(() =>
+      expect(state.puts).toEqual([body({ kind: "person", person_id: jan.id, never: false })]),
+    );
+  });
+});
+
+describe("senders", () => {
+  it("are chosen from the known ones by keyboard", async () => {
+    const { state, user, row } = await show({
+      exclusions: { known_senders: ["Vattenfall", "Waternet"] },
+    });
+    const field = within(row("Afzenders")).getByRole("combobox", { name: "Afzender toevoegen" });
+    await user.type(field, "vat");
+    await screen.findByRole("option", { name: "Vattenfall" });
+    await user.keyboard("{ArrowDown}{Enter}");
+    await waitFor(() =>
+      expect(within(row("Afzenders")).getByRole("status")).toHaveTextContent(
+        "Toegevoegd: Vattenfall.",
+      ),
+    );
+    expect(state.puts).toEqual([body({ kind: "sender", sender: "Vattenfall", never: true })]);
+    expect(field).toHaveFocus();
+    expect(field).toHaveValue("");
+  });
+
+  it("can be any text, by Enter and by the button", async () => {
+    // A suggestion that also fits does not take the place of what was typed.
+    const { state, user, row } = await show({ exclusions: { known_senders: ["ING Bank"] } });
+    const field = within(row("Afzenders")).getByRole("combobox");
+    await user.type(field, "ING{Enter}");
+    await waitFor(() => expect(state.puts).toHaveLength(1));
+    await waitFor(() => expect(field).toHaveValue(""));
+    await user.type(field, "Nuon");
+    await user.click(await within(row("Afzenders")).findByRole("button", { name: "Toevoegen" }));
+    await waitFor(() =>
+      expect(within(row("Afzenders")).getByRole("status")).toHaveTextContent("Toegevoegd: Nuon."),
+    );
+    expect(state.puts).toEqual([
+      body({ kind: "sender", sender: "ING", never: true }),
+      body({ kind: "sender", sender: "Nuon", never: true }),
+    ]);
+    expect(field).toHaveFocus();
+  });
+
+  it("say which spelling stands there already", async () => {
+    const { user, row } = await show({ exclusions: { senders: ["ns"] } });
+    await user.type(within(row("Afzenders")).getByRole("combobox"), "Ns{Enter}");
+    await waitFor(() =>
+      expect(within(row("Afzenders")).getByRole("status")).toHaveTextContent(
+        "Staat al op de lijst als ns.",
+      ),
+    );
+    expect(within(row("Afzenders")).getAllByRole("listitem")).toHaveLength(1);
+  });
+
+  it("give the text back when the server refuses it", async () => {
+    const { user, row } = await show();
+    const field = within(row("Afzenders")).getByRole("combobox");
+    await user.type(field, "X{Enter}");
+    expect(await within(row("Afzenders")).findByRole("alert")).toHaveTextContent(
+      "Deze keuze bestaat niet.",
+    );
+    await waitFor(() => expect(field).toHaveValue("X"));
+  });
+
+  it("ask before one comes off the list, and then the row has the focus", async () => {
+    const { state, user, row } = await show({ exclusions: { senders: ["Vattenfall"] } });
+    const senders = row("Afzenders");
+    await user.click(within(senders).getByRole("button", { name: "Haal Vattenfall van de lijst" }));
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText(
+        "Nieuwe brieven van Vattenfall gaan dan weer naar Mistral (Frankrijk).",
+      ),
+    ).toBeVisible();
+    await user.click(within(dialog).getByRole("button", { name: "Van de lijst halen" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.puts).toEqual([body({ kind: "sender", sender: "Vattenfall", never: false })]);
+    expect(within(senders).queryByRole("listitem")).not.toBeInTheDocument();
+    expect(within(senders).getByRole("status")).toHaveTextContent(
+      "Van de lijst gehaald: Vattenfall.",
+    );
+    await waitFor(() => expect(senders).toHaveFocus());
+  });
+});
+
+describe("a member", () => {
+  const SENTENCE =
+    "Een beheerder heeft uitzonderingen ingesteld. Op de brief zelf staat het als dat zo is.";
+
+  async function asMember(setup: Parameters<typeof aiPageServer>[0]) {
+    aiPageServer(setup);
+    server.use(asRole("member"));
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const block = await openBlock(user, TITLE);
+    await screen.findByRole("region", { name: "Stand" });
+    return block;
+  }
+
+  it("reads only that there are exceptions", async () => {
+    const block = await asMember({
+      exclusions: { subjects: withHealth, senders: ["Vattenfall"] },
+    });
+    expect(await within(block).findByText(SENTENCE)).toBeVisible();
+    expect(screen.getByText("Er zijn uitzonderingen.")).toBeVisible();
+    expect(screen.queryByText(/Vattenfall|\d uitzondering/)).not.toBeInTheDocument();
+    expect(block).not.toHaveTextContent(/gezondheid|Onderwerpen|Afzenders|Scanmap|1 afzender/);
+  });
+
+  it("reads nothing about them when there are none", async () => {
+    const block = await asMember({});
+    expect(within(block).queryByText(SENTENCE)).not.toBeInTheDocument();
+    expect(screen.queryByText(/uitzondering/)).not.toBeInTheDocument();
+  });
+});

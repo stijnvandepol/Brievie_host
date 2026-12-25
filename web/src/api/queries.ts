@@ -484,6 +484,19 @@ export const aiChoicesQuery = (workspaceId: string) =>
     queryFn: () => fetchAiChoices(workspaceId),
   });
 
+/** What stands on "Nooit naar AI", by name: administrators only (403 for anybody else). */
+export const aiExclusionsQuery = (workspaceId: string) =>
+  queryOptions({
+    queryKey: ["workspaces", workspaceId, "ai", "exclusions"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/exclusions", {
+        params: { path: { workspace_id: workspaceId } },
+      });
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      return data;
+    },
+  });
+
 export async function fetchAiPrivacy(workspaceId: string) {
   const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/privacy", {
     params: { path: { workspace_id: workspaceId } },

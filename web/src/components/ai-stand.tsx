@@ -4,10 +4,11 @@ import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { Button, Label, Radio, RadioGroup } from "react-aria-components";
 import { readAiPrivacy, readAiStatus, refreshAi } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
-import { aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "../api/queries";
+import { aiChoicesQuery, aiExclusionsQuery, aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { useAgreedSave } from "./ai-agreement";
 import { type AiChange, isPreset, type Preset, waitingKinds, withNames } from "./ai-choice";
+import { exceptionLine } from "./ai-exception-words";
 import { presetName } from "./ai-outgoing";
 import { cloudModelWarning, serviceLabel, whereOf } from "./ai-status-line";
 import { ChangedNote } from "./changed-note";
@@ -276,6 +277,7 @@ export function AiStand({
   const status = useQuery(aiStatusQuery(workspaceId));
   const privacy = useQuery(aiPrivacyQuery(workspaceId));
   const choices = useQuery(aiChoicesQuery(workspaceId));
+  const exclusions = useQuery({ ...aiExclusionsQuery(workspaceId), enabled: admin });
   const section = useRef<HTMLElement>(null);
   const pauseHintId = useId();
   const keysHintId = useId();
@@ -399,6 +401,9 @@ export function AiStand({
   // the first time: asked again after an error, the stand stays.
   if (where !== "off" && !(privacy.isFetched && choices.isFetched)) return <Loading />;
   const sentence = standSentence(data, privacy.data, choices.data);
+  // While an administrator's list is still read, nothing: it says how many.
+  const some = choices.data?.exceptions === true && !(admin && exclusions.isPending);
+  const exceptions = exceptionLine(exclusions.data, some);
   const words = differs.map(difference).join(", ");
   const warns = !paused && (where === "asleep" || where === "cloud");
   const canPause = paused || canBePaused(data);
@@ -477,6 +482,8 @@ export function AiStand({
           </Button>
         ) : null}
       </div>
+      {/* Outside the live region: block 3 already says what was added there. */}
+      {exceptions ? <p className="ai-stand-note">{exceptions}</p> : null}
       {admin && canPause ? (
         <p id={pauseHintId} className="muted small ai-stand-note">
           {pauseHint(data)}

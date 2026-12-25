@@ -1,0 +1,127 @@
+import { t } from "@lingui/core/macro";
+import { useEffect, useRef, useState } from "react";
+import {
+  Button,
+  ComboBox,
+  Input,
+  Label,
+  ListBox,
+  ListBoxItem,
+  Popover,
+} from "react-aria-components";
+import { normaliseName } from "../names";
+import { Icon } from "./icons";
+
+export type NameOption = { id: string; name: string };
+
+/** Suggestions only for what is typed; the button and the arrows show them all. */
+function suggests(name: string, typed: string): boolean {
+  const wanted = normaliseName(typed);
+  return wanted !== "" && normaliseName(name).includes(wanted);
+}
+
+/**
+ * One field that adds a name to a list: a suggestion adds it at once, and the field is empty
+ * again and keeps the focus for the next one. With `onType` any other text can be added too, by
+ * Enter or the button; it answers whether that worked, and if not the text comes back.
+ */
+export function NameAdder({
+  label,
+  hintId,
+  options,
+  onPick,
+  onType,
+}: {
+  label: string;
+  /** The text that explains the list. */
+  hintId: string;
+  options: NameOption[];
+  onPick: (option: NameOption) => void;
+  onType?: (text: string) => Promise<boolean>;
+}) {
+  const input = useRef<HTMLInputElement>(null);
+  const [text, setText] = useState("");
+  // Chosen for one moment only: the list of suggestions closes on that.
+  const [picked, setPicked] = useState<string | null>(null);
+  useEffect(() => {
+    if (picked !== null) setPicked(null);
+  }, [picked]);
+
+  function pick(option: NameOption) {
+    setPicked(option.id);
+    setText("");
+    onPick(option);
+  }
+
+  async function submit() {
+    const typed = text;
+    if (normaliseName(typed) === "") return;
+    if (!onType) {
+      const [only, another] = options.filter(
+        ({ name }) => normaliseName(name) === normaliseName(typed),
+      );
+      if (only && !another) pick(only);
+      return;
+    }
+    setText("");
+    if (!(await onType(typed))) setText((now) => (now === "" ? typed : now));
+  }
+
+  return (
+    <div className="name-adder">
+      <ComboBox
+        className="field name-adder-field"
+        aria-describedby={hintId}
+        allowsCustomValue={onType !== undefined}
+        defaultItems={options}
+        defaultFilter={suggests}
+        inputValue={text}
+        onInputChange={setText}
+        value={picked}
+        onChange={(key) => {
+          const option = options.find(({ id }) => id === key);
+          if (option) pick(option);
+          // Left without a choice: a text that is no suggestion means nothing here.
+          else if (!onType) setText("");
+        }}
+        onKeyDown={(event) => {
+          // With a suggestion in focus Enter chooses that one.
+          const choosing = input.current?.hasAttribute("aria-activedescendant");
+          if (event.key === "Enter" && !choosing) void submit();
+        }}
+      >
+        <Label>{label}</Label>
+        <div className="name-adder-box">
+          <Input ref={input} />
+          <Button className="name-adder-open">
+            <Icon name="chevronDown" />
+          </Button>
+        </div>
+        <Popover className="picker-popover">
+          <ListBox<NameOption> className="picker-list">
+            {(option) => (
+              <ListBoxItem
+                id={option.id}
+                textValue={option.name}
+                className="picker-option single-option"
+              >
+                {option.name}
+              </ListBoxItem>
+            )}
+          </ListBox>
+        </Popover>
+      </ComboBox>
+      {onType ? (
+        <Button
+          className="button secondary"
+          onPress={() => {
+            input.current?.focus();
+            void submit();
+          }}
+        >
+          {t`Toevoegen`}
+        </Button>
+      ) : null}
+    </div>
+  );
+}

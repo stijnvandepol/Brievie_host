@@ -1,5 +1,6 @@
 import { t } from "@lingui/core/macro";
 import type { components } from "../api/schema";
+import { exceptionReason } from "./ai-exception-words";
 import { maskedText } from "./ai-send-log";
 import { MessageBar } from "./ui";
 
@@ -163,8 +164,12 @@ function keptText(kept: string, isPrivate: boolean | undefined, local: boolean):
       return t`Het model dat bij AI en privacy is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen.`;
     case "own_document":
       return t`Dit is een eigen document. Een AI leest eigen documenten niet.`;
-    default:
-      return t`Brievie stuurt deze brief nu niet naar een AI. Er gaat niets weg.`;
+    default: {
+      const reason = exceptionReason(kept);
+      return reason === null
+        ? t`Brievie stuurt deze brief nu niet naar een AI. Er gaat niets weg.`
+        : t`Brievie stuurt deze brief naar geen enkele AI: ${reason}. Er gaat niets weg.`;
+    }
   }
 }
 

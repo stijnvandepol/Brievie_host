@@ -75,6 +75,7 @@ describe("the words of the send log", () => {
     );
     expect(outcomeLabel("excluded_flag")).toBe("Niet verstuurd: Niet naar AI");
     expect(outcomeLabel("excluded_label")).toBe("Niet verstuurd: label Nooit naar AI");
+    expect(outcomeLabel("excluded_choice")).toBe("Niet verstuurd: keuze van de werkruimte");
     expect(outcomeLabel("blocked_by_guard")).toBe(
       "Niet verstuurd: de laatste controle vond persoonsgegevens",
     );
@@ -218,6 +219,19 @@ describe("4. Wat is er verstuurd?", () => {
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Meer laden" })).not.toBeInTheDocument(),
     );
+  });
+
+  it("says under the log that it does not tell of letters the reader may not see", async () => {
+    aiPage([[entry(1, { outcome: "excluded_choice", masked_counts: {} })]]);
+    const user = userEvent.setup();
+    renderApp(path);
+    const block = await openBlock(user, TITLE);
+    expect(await within(block).findByText("Niet verstuurd: keuze van de werkruimte")).toBeVisible();
+    expect(
+      within(block).getByText(
+        "Mag je een brief niet zien? Dan staat hier niet dat hij thuisbleef.",
+      ),
+    ).toBeVisible();
   });
 
   it("tells a member where to read it, and does not ask for the log", async () => {

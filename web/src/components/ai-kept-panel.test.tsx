@@ -56,10 +56,10 @@ describe("the letters no AI reads", () => {
       `/w/${workspace.id}/labels`,
     );
     expect(
-      within(block).getByText("Privébrieven gaan niet naar internet. Nooit naar AI: Zorg"),
+      within(block).getByText("Privébrieven gaan niet naar internet. Nooit naar AI: label Zorg"),
     ).toBeVisible();
     // What comes with a later part is not promised.
-    expect(within(block).queryByText(/onderwerp|scanmap/i)).not.toBeInTheDocument();
+    expect(within(block).queryByText(/eerst vragen/i)).not.toBeInTheDocument();
   });
 
   it("offers an administrator the labels that look sensitive", async () => {

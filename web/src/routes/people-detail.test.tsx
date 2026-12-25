@@ -154,6 +154,40 @@ describe("a person's page", () => {
     expect(await within(dialog).findByRole("alert")).toHaveTextContent("nog in gebruik");
   });
 
+  it.each([
+    ["stands", [{ id: papa.id, name: "Papa" }], 1],
+    ["does not stand", [{ id: kees.id, name: "Kees" }], 0],
+  ])("says what else goes when the person %s on Nooit naar AI", async (_, persons, times) => {
+    let asked = 0;
+    server.use(
+      http.get(`${base}/ai/exclusions`, () => {
+        asked += 1;
+        return HttpResponse.json({
+          persons,
+          senders: [],
+          subjects: [],
+          scan_folder: false,
+          known_senders: [],
+        });
+      }),
+      ...loggedInHandlers(),
+      ...peopleHandlers(),
+    );
+    const u = userEvent.setup();
+    const { queryClient } = renderApp(detail(papa.id));
+    await u.click(await screen.findByRole("button", { name: "Verwijderen: Papa" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "Persoon verwijderen?" });
+    await waitFor(() => expect(asked).toBeGreaterThan(0));
+    await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+    await waitFor(() =>
+      expect(
+        within(dialog).queryAllByText(
+          "Deze persoon staat op Nooit naar AI. Die keuze verdwijnt ook.",
+        ),
+      ).toHaveLength(times),
+    );
+  });
+
   it("unknown person shows not found", async () => {
     server.use(...loggedInHandlers(), ...peopleHandlers());
     renderApp(detail("a9999999-9999-4999-8999-999999999999"));

@@ -98,6 +98,15 @@ describe("Wat ziet de AI? on a letter", () => {
     ["excluded_flag", /Deze brief staat op Niet naar AI/],
     ["excluded_label", /een label dat op Nooit naar AI staat/],
     ["no_consent", /Er is nog geen akkoord voor deze AI-dienst/],
+    [
+      "person",
+      /^Brievie stuurt deze brief naar geen enkele AI: een persoon in deze brief staat op Nooit naar AI\. Er gaat niets weg\.$/,
+    ],
+    ["sender", /: deze afzender staat op Nooit naar AI\. Er gaat niets weg\.$/],
+    ["subject_health", /: deze brief gaat over gezondheid\./],
+    ["subject_debt", /: deze brief gaat over schulden\./],
+    ["subject_justice", /: deze brief gaat over politie of justitie\./],
+    ["scan_folder", /: deze brief komt uit de scanmap\./],
     ["something_new", /Brievie stuurt deze brief nu niet naar een AI/],
   ])("says nothing would be sent when the letter is kept back (%s)", async (kept, reason) => {
     letterWithPreview({ mode: "external", preset: "masked", sends: false, kept, text: "" });
