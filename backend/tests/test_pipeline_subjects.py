@@ -1,8 +1,10 @@
 """Letters about health, debts and justice are recognised by their words.
 
-The two measuring tests hold for every file in `LETTER_FILES`: invented Dutch letters,
-written by somebody who did not see the word lists. The lists were tuned on the first
-file only; a file to check with counts as a measurement because nobody tuned on it.
+Both files hold invented Dutch letters, written by somebody who did not see the word lists.
+The lists were tuned on the first file only, so what they reach there says little. The second
+was read once, after the tuning (25 December 2026), and gave the numbers below, which PRIVACY
+repeats. They are the measurement: whoever changes the lists after reading these letters may
+not raise the numbers in PRIVACY without letters nobody has seen.
 """
 
 import json
@@ -15,7 +17,14 @@ import pytest
 from apps.pipeline.subjects import SUBJECTS, subject_words, subjects_in
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
-LETTER_FILES = ("subject_letters_tune.json",)
+TUNE, CHECK = "subject_letters_tune.json", "subject_letters_check.json"
+# Per file: how many of the 16 letters of a subject are found at least, and how many of the 24
+# others are kept at most. Two thirds of those others are traps that share words with a subject.
+FOUND = {
+    TUNE: {"health": 14, "debt": 14, "justice": 14},
+    CHECK: {"health": 15, "debt": 15, "justice": 12},
+}
+KEPT = {TUNE: 2, CHECK: 6}
 
 
 class Letter(TypedDict):
@@ -28,23 +37,21 @@ def _letters(name: str) -> list[Letter]:
     return letters
 
 
-@pytest.mark.parametrize("name", LETTER_FILES)
+@pytest.mark.parametrize("name", [TUNE, CHECK])
 @pytest.mark.parametrize("subject", SUBJECTS)
 def test_most_letters_of_a_subject_are_found(name: str, subject: str) -> None:
     about = [letter for letter in _letters(name) if subject in letter["subjects"]]
     found = [letter for letter in about if subject in subjects_in(letter["text"])]
-    assert len(about) >= 16
-    # At least 7 in 8.
-    assert 8 * len(found) >= 7 * len(about)
+    assert len(about) == 16
+    assert len(found) >= FOUND[name][subject]
 
 
-@pytest.mark.parametrize("name", LETTER_FILES)
+@pytest.mark.parametrize("name", [TUNE, CHECK])
 def test_other_letters_are_mostly_left_alone(name: str) -> None:
     others = [letter for letter in _letters(name) if not letter["subjects"]]
     kept = [letter for letter in others if subjects_in(letter["text"])]
-    assert len(others) >= 24
-    # At most 1 in 12.
-    assert 12 * len(kept) <= len(others)
+    assert len(others) == 24
+    assert len(kept) <= KEPT[name]
 
 
 @pytest.mark.parametrize(

@@ -74,7 +74,7 @@ Order: 1 and 2 are independent. 3 needs both. 4 and 5 need 3. 6 needs 4 and 5.
 - Create: `backend/apps/pipeline/subjects.py`, `backend/tests/test_pipeline_subjects.py`, `backend/tests/fixtures/subject_letters_tune.json`, `subject_letters_check.json`
 
 **Interfaces:**
-- Produces: `SUBJECTS: tuple[str, ...] = ("health", "debt", "justice")`; `SUBJECTS_VERSION: int = 1`; `subject_words(subject: str) -> tuple[str, ...]` (as shown to people: a stem ends in `…`, sorted); `subjects_in(text: str) -> frozenset[str]`.
+- Produces: `SUBJECTS: tuple[str, ...] = ("health", "debt", "justice")`; `SUBJECTS_VERSION: int = 1`; `subject_words(subject: str) -> SubjectWords(alone, together)` (as shown to people: a stem ends in `…`, sorted; a word of `together` counts only beside another); `subjects_in(text: str) -> frozenset[str]`.
 
 - [ ] **Step 1: Have the letters written by somebody who does not see the word lists.** A separate agent gets only the three subject names and this order: 72 invented Dutch letters as `{"text", "subjects"}`, each with at most one subject. Per subject 16, of which 4 name the subject only in passing words of the letter itself (an appointment with "de polikliniek", an instalment plan, a summons). 24 with no subject, 16 of them traps: an ordinary invoice that threatens with "incassokosten", a municipal decision that names the "rechtbank" for an appeal, a "betalingsregeling" offered by an energy company, a letter about "politiek", a health insurer's advertisement for a bike, a webshop reminder for one unpaid invoice, a car service, a payslip with "premie zorgverzekering", a municipal tax bill, a school letter about "gezond eten". Half of each group goes in the file to tune on, half in the file to check with. No real names, numbers or domains (`example.nl`). The orchestrator keeps the check file outside the clone and does not mention its content to the builder; it is added after step 4.
 
@@ -297,7 +297,7 @@ def test_a_purged_letter_leaves_no_such_row() -> None: ...
 
 **Interfaces:**
 - `exclusion_settings` is the only writer of `AIExclusion`: `set_exclusion(*, workspace_id, target: Target, never: bool, confirmed: bool, actor: Actor) -> None` with `Target(kind, person_id=None, sender="", code="")`; `listed(membership) -> Listed`; `any_set(workspace_id) -> bool`; `MAX_SENDERS = 200`.
-- `GET …/ai/exclusions` (`listAiExclusions`), administrators only, `no-store`: `{persons: [{id, name}], senders: [str], subjects: [{code, never, words: [str]}], scan_folder: bool, known_senders: [str]}`. `known_senders` are `steps.known_senders` of the caller, at most 200, without those on the list.
+- `GET …/ai/exclusions` (`listAiExclusions`), administrators only, `no-store`: `{persons: [{id, name}], senders: [str], subjects: [{code, never, words: [str], together: [str]}], scan_folder: bool, known_senders: [str]}`. `known_senders` are `steps.known_senders` of the caller, at most 200, without those on the list.
 - `PUT …/ai/exclusions` (`setAiExclusion`), administrators only, `60/10m`: `{kind, person_id: UUID | null = null, sender: str = "", code: str = "", never: bool, confirmed: bool = false}`; answers the list.
 - `AiChoicesOut.exceptions: bool = False`, for every member.
 - `AuditCode.AI_EXCLUSION_CHANGED` with values `kind`, `code` (a subject or `watch_folder` only) and `on`.
@@ -331,7 +331,7 @@ def test_a_purged_letter_leaves_no_such_row() -> None: ...
 - [ ] **Step 1: Write the failing tests**
   - Below the three fixed lines of part A, an administrator gets four rows: **Onderwerpen**, **Personen**, **Afzenders**, **Scanmap**.
   - A subject and the scan folder are a switch "Nooit naar AI" that saves at once when it goes on. Off opens a dialog: "Nieuwe brieven over gezondheid gaan dan weer naar {dienst}. Doorgaan?" With AI off it says "zodra AI aan staat". Cancel puts the switch back; focus returns to it. Removing a name asks the same: "Nieuwe brieven waarin Jan de Vries staat, gaan dan weer naar {dienst}." and "Nieuwe brieven van Vattenfall gaan dan weer naar {dienst}."
-  - Under the subjects: "Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven." with "Bekijk de woorden". While debts or justice are off: "Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
+  - Under the subjects: "Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven." with "Bekijk de woorden", folded; it says which words count only beside another. While debts or justice are off: "Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op."
   - Persons and senders: a list with a remove button per name ("Haal Vattenfall van de lijst"), and one field with suggestions to add. The person field offers only existing persons; the sender field also takes free text. After adding, focus stays in the field and a status line says what was added.
   - Persons: "Telt als de naam in de brief staat. Hebben meer mensen hier dezelfde achternaam? Dan telt die alleen met een voorletter erbij. Een AI op je eigen netwerk krijgt nog wel de lijst met namen." Senders: "Telt als de naam bovenaan de brief staat."
   - Above the four: "Dit geldt voor nieuwe brieven, ook bij een AI op je eigen netwerk. Wat al verstuurd is, haal je niet terug."
