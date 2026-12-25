@@ -239,6 +239,126 @@ def test_a_less_common_surname_counts_with_an_initial(text: str, names: str) -> 
     assert named_persons(text, [wanted, other]) == ids(wanted)
 
 
+FAMILY = [JAN, EVA, THEO, THOMAS]
+
+
+@pytest.mark.parametrize(
+    ("text", "who"),
+    [
+        # Two people before one surname, or behind it.
+        ("J. en E. de Vries", {JAN, EVA}),
+        ("Dhr. J. en mevr. E. de Vries", {JAN, EVA}),
+        ("J./E. de Vries", {JAN, EVA}),
+        ("J. e/o E. de Vries", {JAN, EVA}),
+        ("J. en/of E. de Vries", {JAN, EVA}),
+        ("J. & E. de Vries", {JAN, EVA}),
+        ("J. + E. de Vries", {JAN, EVA}),
+        ("J.P. EN E. DE VRIES", {JAN, EVA}),
+        ("de Vries, J. en E.", {JAN, EVA}),
+        ("DE VRIES, J. E/O E.", {JAN, EVA}),
+        ("Vries, J. en E. de", {JAN, EVA}),
+        ("De heer J. en mevrouw de Vries", {JAN}),
+        ("J. Smit en E. de Vries", {EVA}),
+        ("E. de Vries en J. Smit", {EVA}),
+        # Capitals without a dot, and dots left out in another way.
+        ("HR JP DE VRIES", {JAN}),
+        ("Dhr. JP de Vries", {JAN}),
+        ("JP. de Vries", {JAN}),
+        # Other capitals than the variant "J.P." that Jan has.
+        ("HR JB DE VRIES", {JAN}),
+        ("Dhr. JB de Vries", {JAN}),
+        ("JB. de Vries", {JAN}),
+        ("TH DE VRIES", {THEO, THOMAS}),
+        ("th. de vries", {THEO, THOMAS}),
+        ("j de vries", {JAN}),
+        ("DE VRIES,J.", {JAN}),
+        # A short word in capitals before the initial does not hide it.
+        ("ZIE J. DE VRIES", {JAN}),
+        ("KLAS J DE VRIES", {JAN}),
+        ("BLZ. J. DE VRIES", {JAN}),
+        # Behind the surname without a comma.
+        ("DE VRIES J.", {JAN}),
+        ("DE VRIES J", {JAN}),
+        ("de Vries J.P.", {JAN}),
+        ("DE VRIES JP", {JAN}),
+        ("Vries J. de", {JAN}),
+        # Beside the name a partner was born with.
+        ("Mevrouw E. Bakker\u2013de Vries", {EVA}),
+        ("Mevrouw E. Bakker geb. de Vries", {EVA}),
+        ("Mevrouw E. Bakker, geboren de Vries", {EVA}),
+        # Titles, small words and other names are no initials.
+        ("DHR DE VRIES", set()),
+        ("HR DE VRIES", set()),
+        ("MW DE VRIES", set()),
+        ("FAM DE VRIES", set()),
+        ("TAV DE VRIES", set()),
+        ("SMIT EN DE VRIES", set()),
+        ("Zoals u de Vries kent", set()),
+        ("De Vries, u ontvangt", set()),
+        ("de Vries e.a.", set()),
+        ("1234 AB\nDe Vries", set()),
+        ("Familie de Vries\nJ. Smit", set()),
+        # A first name in capitals is that name, not its first letter.
+        ("JAN DE VRIES", {JAN}),
+        ("EVA DE VRIES", {EVA}),
+    ],
+)
+def test_initials_as_letters_write_them(text: str, who: set[PersonNames]) -> None:
+    others = [person("Karel Smit"), person("Lotte Smit"), person("Uwe de Vries")]
+    others += [person("Eduard de Vries"), person("Anna de Vries")]
+    named = named_persons(text, [*FAMILY, *others])
+    # Eduard has an E as well: what counts here is Eva, unless her name is written out.
+    assert named & ids(*FAMILY) == {p.person_id for p in who}
+    if "EVA" in text or "JAN" in text or not who:
+        assert named & ids(*others[2:]) == frozenset()
+
+
+@pytest.mark.parametrize(
+    ("text", "first", "second"),
+    [
+        ("M. El Amrani", "Mohammed El Amrani", "Fatima El Amrani"),
+        ("AMRANI, M. EL", "Mohammed El Amrani", "Fatima El Amrani"),
+        ("Mevrouw M. da Silva", "Maria da Silva", "Pedro da Silva"),
+        ("A. Ben Said", "Ahmed Ben Said", "Leila Ben Said"),
+        ("A. Garcia Lopez", "Ana Garcia Lopez", "Luis Garcia Lopez"),
+        ("A. v.d. Berg", "Anna van den Berg", "Bas van den Berg"),
+        ("A. v/d Berg", "Anna van der Berg", "Bas van der Berg"),
+        ("A. vd Berg", "Anna van de Berg", "Bas van de Berg"),
+        ("A. VD BERG", "Anna van den Berg", "Bas van der Berg"),
+        ("A.v.d.Berg", "Anna van den Berg", "Bas van den Berg"),
+        ("Berg, B. v.d.", "Bas van den Berg", "Anna van den Berg"),
+        ("BERG, B. V.D.", "Bas van den Berg", "Anna van den Berg"),
+        ("BERG B. VAN DER", "Bas van der Berg", "Anna van der Berg"),
+        ("A. v. Dijk", "Anna van Dijk", "Bas van Dijk"),
+    ],
+)
+def test_a_surname_of_more_words_counts_with_an_initial(text: str, first: str, second: str) -> None:
+    wanted, other = person(first), person(second)
+    assert named_persons(text, [wanted, other]) == ids(wanted)
+
+
+@pytest.mark.parametrize(
+    "text", ["Familie v.d. Berg", "Geachte heer V.d. Berg", "Familie El Amrani", "Fam. da Silva"]
+)
+def test_a_surname_of_more_words_does_not_count_by_itself(text: str) -> None:
+    persons = [
+        person(f"{first} {surname}")
+        for surname in ("van den Berg", "El Amrani", "da Silva")
+        for first in ("Anna", "Bas", "Vera", "Ella", "Dirk")
+    ]
+    assert named_persons(text, persons) == frozenset()
+
+
+def test_a_person_known_by_an_initial_counts_for_a_name_that_starts_with_it() -> None:
+    short = person("J. de Vries")
+    for text in ("Betreft uw zoon Jan de Vries", "DE VRIES, JAN", "JAN DE VRIES", "Vries, Jan de"):
+        assert named_persons(text, [short, EVA]) == ids(short), text
+    for text in ("Geachte heer De Vries", "Familie de Vries", "Eva de Vries"):
+        assert short.person_id not in named_persons(text, [short, EVA]), text
+    # Jan has an initial among his variants, but is known by his name.
+    assert named_persons("Joost de Vries", [JAN, EVA]) == frozenset()
+
+
 def test_an_abbreviation_in_capitals_does_not_hide_the_initial() -> None:
     assert JAN.person_id in named_persons("T.A.V. J. DE VRIES", [JAN, EVA, THEO])
 
@@ -291,6 +411,11 @@ def test_the_month_of_a_date_is_nobody(date: str) -> None:
         ("ing. J. Jansen", "ING", False),
         ("Belastingdienstverlening Jansen", "Belastingdienst", False),
         ("VATTENFALL\nPostbus 1", "vattenfall", True),
+        # A short name typed in lower case: as typed, or in capitals as most letterheads.
+        ("KPN\nPostbus 1", "kpn", True),
+        ("NS Reizigers", "ns", True),
+        ("Kpn\nPostbus 1", "kpn", False),
+        ("Beste reiziger, dit is ns ingediend", "NS", False),
         # Short without its legal form: as typed.
         ("ING Bank\nPostbus 1", "ING N.V.", True),
         ("ing. J. Jansen", "ING N.V.", False),
@@ -407,11 +532,16 @@ def _seconds(run: Callable[[], object]) -> float:
         "d e v r i e ",
         "Bakker-",
         "Vries, J. ",
+        "J. en ",
+        "J. de Vries en ",
+        "de Vries J. en E. ",
+        "v.d. ",
     ],
 )
 def test_no_unit_makes_a_long_letter_slow(unit: str) -> None:
+    # Four times the text: about 4 when linear, about 16 when not.
     persons = [JAN, EVA, ALONE, MEI, ROOS]
-    short, long = unit * 2_000, unit * 4_000
-    assert _seconds(lambda: named_persons(long, persons)) < 4 * _seconds(
+    short, long = unit * 1_000, unit * 4_000
+    assert _seconds(lambda: named_persons(long, persons)) < 8 * _seconds(
         lambda: named_persons(short, persons)
     )
