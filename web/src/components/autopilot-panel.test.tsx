@@ -180,6 +180,26 @@ describe("automatisch verwerken", () => {
     expect(state.puts).toEqual([{ auto_organise: true, auto_confirm: false, acknowledged: false }]);
   });
 
+  it("shows the switches of now after a save that failed, so the next one is right", async () => {
+    const state = autopilotServer("external", { auto_organise: true, auto_confirm: true });
+    server.use(
+      http.put(`${base}/ai/autopilot`, () =>
+        HttpResponse.json(errorBody("throttled", "Even wachten."), { status: 429 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    const confirm = await screen.findByRole("switch", { name: "Brieven zelf bevestigen" });
+    expect(confirm).toBeChecked();
+    // Meanwhile another administrator switched confirming off.
+    state.current = { ...state.current, auto_confirm: false };
+    await user.click(
+      screen.getByRole("switch", { name: "Brieven zelf onder personen en labels zetten" }),
+    );
+    expect(await screen.findByRole("alert")).toHaveTextContent("Even wachten.");
+    await waitFor(() => expect(confirm).not.toBeChecked());
+  });
+
   it("shows the server's Dutch message when it refuses", async () => {
     autopilotServer("external");
     server.use(

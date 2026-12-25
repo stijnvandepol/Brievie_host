@@ -14,7 +14,7 @@ function noticeText(page: "persons" | "labels", preset: string, labelNames = tru
   if (preset === "full") {
     return page === "labels"
       ? t`Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.`
-      : t`Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest.`;
+      : t`Je gebruikt een AI-dienst op internet. Herkent Brievie een persoon van deze pagina in een brief die de AI leest, dan gaat die naam mee, en ook die van naamgenoten.`;
   }
   if (page === "persons") {
     return t`Je gebruikt een AI-dienst op internet. Namen van personen gaan als code mee, zoals [PERSOON_1], als Brievie ze herkent.`;
@@ -27,8 +27,8 @@ function noticeText(page: "persons" | "labels", preset: string, labelNames = tru
 
 /**
  * Says what of the names on the page goes to the AI service, when that service is on the
- * internet: everything under Volledig (also when the setting cannot be read), persons as a
- * code and labels by the preset otherwise. During a pause: that nothing goes now.
+ * internet. Under Volledig (also when the setting cannot be read) the persons Brievie
+ * recognises in a letter go by name, otherwise as a code; labels go by the preset. During a pause: that nothing goes now.
  */
 export function ExternalAiNotice({
   workspaceId,

@@ -41,6 +41,23 @@ describe("Mensen", () => {
     ).toBeInTheDocument();
   });
 
+  it("says that only recognised persons and their namesakes go by name under Volledig", async () => {
+    server.use(
+      ...aiHandlers("external"),
+      ...loggedInHandlers(),
+      ...peopleHandlers(),
+      http.get(`*/api/v1/workspaces/${workspace.id}/ai/privacy`, () =>
+        HttpResponse.json({ preset: "full", in_force: "full", applies: true, categories: [] }),
+      ),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "Je gebruikt een AI-dienst op internet. Herkent Brievie een persoon van deze pagina in een brief die de AI leest, dan gaat die naam mee, en ook die van naamgenoten.",
+      ),
+    ).toBeInTheDocument();
+  });
+
   it("says during a pause that no names go now", async () => {
     server.use(
       ...aiHandlers("external", { paused: true }),

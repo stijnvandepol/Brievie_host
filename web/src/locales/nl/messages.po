@@ -2058,6 +2058,10 @@ msgstr "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI l
 msgid "De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code."
 msgstr "De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code."
 
+#: src/components/ai-label-suggestion.tsx
+msgid "De AI staat op pauze, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na de pauze niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label geeft."
+msgstr "De AI staat op pauze, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na de pauze niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label geeft."
+
 #: src/components/autopilot-panel.tsx
 msgid "De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch."
 msgstr "De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch."
@@ -3846,16 +3850,16 @@ msgid "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee m
 msgstr "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI."
 
 #: src/components/external-ai-notice.tsx
-msgid "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest."
-msgstr "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest."
-
-#: src/components/external-ai-notice.tsx
 msgid "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI."
 msgstr "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI."
 
 #: src/components/external-ai-notice.tsx
 msgid "Je gebruikt een AI-dienst op internet. De namen van labels gaan niet mee: een beheerder heeft dat uitgezet."
 msgstr "Je gebruikt een AI-dienst op internet. De namen van labels gaan niet mee: een beheerder heeft dat uitgezet."
+
+#: src/components/external-ai-notice.tsx
+msgid "Je gebruikt een AI-dienst op internet. Herkent Brievie een persoon van deze pagina in een brief die de AI leest, dan gaat die naam mee, en ook die van naamgenoten."
+msgstr "Je gebruikt een AI-dienst op internet. Herkent Brievie een persoon van deze pagina in een brief die de AI leest, dan gaat die naam mee, en ook die van naamgenoten."
 
 #: src/components/external-ai-notice.tsx
 msgid "Je gebruikt een AI-dienst op internet. Namen van personen gaan als code mee, zoals [PERSOON_1], als Brievie ze herkent."

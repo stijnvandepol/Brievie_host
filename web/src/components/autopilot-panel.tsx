@@ -2,6 +2,7 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useId, useState } from "react";
 import { Button, Switch } from "react-aria-components";
+import { refreshAi } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
 import { aiAutopilotQuery, aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
@@ -87,6 +88,8 @@ function Switches({ workspaceId, autopilot }: { workspaceId: string; autopilot: 
     onSuccess: (data) => {
       queryClient.setQueryData(aiAutopilotQuery(workspaceId).queryKey, data);
     },
+    // The switches shown may be old: the next save must not send them back.
+    onError: () => refreshAi(queryClient, workspaceId),
   });
 
   function change(which: Which, on: boolean) {

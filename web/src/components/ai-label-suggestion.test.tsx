@@ -109,6 +109,16 @@ describe("the suggestion", () => {
     expect(screen.getByRole("button", { name: "Schulden op Nooit naar AI zetten" })).toBeVisible();
   });
 
+  it("does not say during a pause that letters go to the AI now", async () => {
+    aiPage("external", [zorg]);
+    server.use(http.get(`${base}/ai`, () => HttpResponse.json({ mode: "external", paused: true })));
+    renderApp(path);
+    expect(
+      await screen.findByText(/^De AI staat op pauze, dus er gaat nu niets weg\. Deze labels/),
+    ).toBeVisible();
+    expect(screen.queryByText(/^Deze labels lijken/)).not.toBeInTheDocument();
+  });
+
   it("is gone once every sensitive label is marked", async () => {
     aiPage("external", [belasting, { ...zorg, never_to_ai: true }]);
     renderApp(path);
