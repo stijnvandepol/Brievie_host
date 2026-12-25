@@ -47,6 +47,10 @@ class Provider:
         raise AssertionError("the send log never asks the service")
 
 
+class LocalProvider(Provider):
+    name = "local"
+
+
 def _row(
     letter: Document,
     outcome: AIRequestLog.Outcome = Outcome.SENT,
@@ -55,6 +59,7 @@ def _row(
     preset: str = "masked",
     shared: Iterable[str] = (),
     provider: LLMProvider | None = None,
+    counts: dict[str, int] = COUNTS,
 ) -> None:
     """A row about `letter` through the one writer, then aged as the owner."""
     with as_actor(letter.workspace, SYSTEM):
@@ -66,7 +71,7 @@ def _row(
         notice_version=4,
         outcome=outcome,
         preset=preset,
-        counts=COUNTS,
+        counts=counts,
         shared=shared,
     )
     with as_actor(letter.workspace, SYSTEM):
@@ -226,6 +231,61 @@ def test_only_masked_and_full_give_counts(preset: str, counts: dict[str, int]) -
     client.force_login(o.admin)
     [logged] = client.get(f"/api/v1/workspaces/{o.workspace.id}/ai/request-log").json()
     assert logged["masked_counts"] == COUNTS
+
+
+OLD_COUNTS: Final = {"names": 2, "addresses": 1, "bsn": 0}
+
+
+@pytest.mark.parametrize(
+    ("outcome", "preset", "provider", "counts", "shared"),
+    [
+        (Outcome.SENT, "strict", Provider(), OLD_COUNTS, ["contact", "numbers"]),
+        (Outcome.FAILED, "masked", Provider(), OLD_COUNTS, ["contact", "numbers"]),
+        # Every category was masked.
+        (Outcome.SENT, "strict", Provider(), COUNTS, []),
+        # `full` masks no category: its counts say nothing about one.
+        (Outcome.SENT, "full", Provider(), {"bsn": 1}, []),
+        (Outcome.SENT, "full", LocalProvider(), {"bsn": 1}, []),
+        (Outcome.SENT, "masked", LocalProvider(), OLD_COUNTS, []),
+        # Nothing known.
+        (Outcome.SENT, "strict", Provider(), {}, []),
+        # A kept letter: for administrators only, and nothing went.
+        (Outcome.BLOCKED_BY_GUARD, "strict", Provider(), OLD_COUNTS, []),
+        (Outcome.EXCLUDED_FLAG, "strict", Provider(), OLD_COUNTS, []),
+    ],
+)
+def test_a_row_from_before_shared_says_which_categories_were_not_masked(
+    outcome: AIRequestLog.Outcome,
+    preset: str,
+    provider: LLMProvider,
+    counts: dict[str, int],
+    shared: list[str],
+) -> None:
+    o = office()
+    letter = o.letters["finance_letter"]
+    _row(letter, outcome, preset=preset, provider=provider, counts=counts)
+
+    shown = _get(o.finance, o.workspace, letter.id).json()
+    client = Client()
+    client.force_login(o.admin)
+    [logged] = client.get(f"/api/v1/workspaces/{o.workspace.id}/ai/request-log").json()
+
+    left = outcome in (Outcome.SENT, Outcome.FAILED)
+    assert [row["shared"] for row in shown] == ([shared] if left else [])
+    assert logged["shared"] == shared
+    # What is stored stays as it was.
+    with as_actor(o.workspace, SYSTEM):
+        assert AIRequestLog.objects.get().shared == []
+
+
+def test_a_newer_row_gets_no_kind_twice() -> None:
+    o = office()
+    letter = o.letters["finance_letter"]
+    _row(letter, shared=["sender", "contact", "numbers"], counts=OLD_COUNTS)
+
+    [row] = _get(o.finance, o.workspace, letter.id).json()
+
+    assert row["shared"] == ["contact", "numbers", "sender"]
 
 
 @pytest.mark.usefixtures("without_preset_rules")

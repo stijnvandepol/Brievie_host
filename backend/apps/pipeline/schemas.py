@@ -7,6 +7,7 @@ from pydantic import Field
 
 from apps.common.schemas import InputSchema
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
+from apps.pipeline.settings_service import LOCAL_PROVIDER_NAME
 
 if TYPE_CHECKING:
     from apps.pipeline.settings_service import AiStatus, Autopilot
@@ -138,10 +139,33 @@ class AiAutopilotIn(InputSchema):
 _SHARED_DESCRIPTION = (
     "The kinds that could go along readable under the choice in force for that request: the "
     "categories that were not masked (`addresses`, `contact`, `names`, `numbers`), `sender`, "
-    "`label_names` and `persons` (the list of persons, with their names). An empty list means "
-    "a service on the own network, nothing readable, or a request from before this was "
-    "recorded."
+    "`label_names` and `persons` (the list of persons, with their names). A request from "
+    "before this was recorded names only which of `addresses`, `contact` and `numbers` were "
+    "not masked under `masked` or `strict`, never the other kinds. An empty list means a "
+    "service on the own network, nothing readable, or such an older request with nothing to "
+    "name."
 )
+# Outcomes of a request that left, and the presets that mask by category.
+_LEFT = frozenset({AIRequestLog.Outcome.SENT, AIRequestLog.Outcome.FAILED})
+_MASKING_PRESETS = frozenset({AISettings.Privacy.MASKED, AISettings.Privacy.STRICT})
+
+
+def _readable_kinds(
+    row: "AIRequestLog | AiRequestLogEntryOut | AiLetterRequestOut",
+) -> list[str]:
+    """`shared` as stored, and for a row from before it was recorded what the counts tell:
+    they have a key for each category that was masked (`outgoing._counts`, since 0.10.0), so
+    one without a key went readable. A newer row holds those already. Only which keys there
+    are, never a number: a number can tell of a sender this reader may not know."""
+    kinds = set(row.shared)
+    if (
+        row.masked_counts
+        and row.outcome in _LEFT
+        and row.preset in _MASKING_PRESETS
+        and row.host != LOCAL_PROVIDER_NAME
+    ):
+        kinds |= {"addresses", "contact", "numbers"} - row.masked_counts.keys()
+    return sorted(kinds)
 
 
 class AiRequestLogEntryOut(Schema):
@@ -173,6 +197,10 @@ class AiRequestLogEntryOut(Schema):
         default_factory=list,
         description=f"{_SHARED_DESCRIPTION} Also empty for a letter kept from the service.",
     )
+
+    @staticmethod
+    def resolve_shared(obj: "AIRequestLog | AiRequestLogEntryOut") -> list[str]:
+        return _readable_kinds(obj)
 
 
 class AiLetterRequestOut(Schema):
@@ -209,6 +237,10 @@ class AiLetterRequestOut(Schema):
         if obj.preset not in (AISettings.Privacy.MASKED, AISettings.Privacy.FULL):
             return {}
         return dict(obj.masked_counts)
+
+    @staticmethod
+    def resolve_shared(obj: "AIRequestLog | AiLetterRequestOut") -> list[str]:
+        return _readable_kinds(obj)
 
 
 def _all_categories() -> list[str]:

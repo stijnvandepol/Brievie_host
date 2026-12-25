@@ -3338,7 +3338,7 @@ export interface components {
             preset: string;
             /**
              * Shared
-             * @description The kinds that could go along readable under the choice in force for that request: the categories that were not masked (`addresses`, `contact`, `names`, `numbers`), `sender`, `label_names` and `persons` (the list of persons, with their names). An empty list means a service on the own network, nothing readable, or a request from before this was recorded.
+             * @description The kinds that could go along readable under the choice in force for that request: the categories that were not masked (`addresses`, `contact`, `names`, `numbers`), `sender`, `label_names` and `persons` (the list of persons, with their names). A request from before this was recorded names only which of `addresses`, `contact` and `numbers` were not masked under `masked` or `strict`, never the other kinds. An empty list means a service on the own network, nothing readable, or such an older request with nothing to name.
              */
             shared?: string[];
         };
@@ -3492,7 +3492,7 @@ export interface components {
             preset: string;
             /**
              * Shared
-             * @description The kinds that could go along readable under the choice in force for that request: the categories that were not masked (`addresses`, `contact`, `names`, `numbers`), `sender`, `label_names` and `persons` (the list of persons, with their names). An empty list means a service on the own network, nothing readable, or a request from before this was recorded. Also empty for a letter kept from the service.
+             * @description The kinds that could go along readable under the choice in force for that request: the categories that were not masked (`addresses`, `contact`, `names`, `numbers`), `sender`, `label_names` and `persons` (the list of persons, with their names). A request from before this was recorded names only which of `addresses`, `contact` and `numbers` were not masked under `masked` or `strict`, never the other kinds. An empty list means a service on the own network, nothing readable, or such an older request with nothing to name. Also empty for a letter kept from the service.
              */
             shared?: string[];
         };
