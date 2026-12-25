@@ -887,12 +887,12 @@ export interface paths {
         };
         /**
          * Get Ai Status
-         * @description How the workspace's letters are read: `off`, `external` or `local`. For `external` also the supplier, the host the text goes to and since when (the moment of consent). An administrator also gets the model. No full address and no key.
+         * @description How the workspace's letters are read: `off`, `external` or `local`. For `external` also the supplier, the host the text goes to and since when (the moment of consent). `paused`: nothing goes to the AI until an administrator lets it go on (`pauseAi`). An administrator also gets the model. No full address and no key.
          */
         get: operations["getAiStatus"];
         /**
          * Update Ai Settings
-         * @description Set how the workspace's letters are read. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Switching to an external address without consent in force answers 409 `ai_consent_required` unless `consent_address` is exactly the address these settings lead to: first show the notice of `previewAiSettings`. The same answer when `consent_fingerprint` (optional) is given and something else would be agreed to now. Leaving the own network (also for `off`) with the preset `strict` switches the label names off. Without `api_key` the stored key stays, at the same address only. The key is never returned.
+         * @description Set how the workspace's letters are read. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Switching to an external address without consent in force answers 409 `ai_consent_required` unless `consent_address` is exactly the address these settings lead to: first show the notice of `previewAiSettings`. The same answer when `consent_fingerprint` (optional) is given and something else would be agreed to now. Leaving the own network (also for `off`) with the preset `strict` switches the label names off. `off` ends a pause (`pauseAi`); another service or model keeps it. Without `api_key` the stored key stays, at the same address only. The key is never returned.
          */
         put: operations["updateAiSettings"];
         post?: never;
@@ -943,6 +943,26 @@ export interface paths {
          * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`; the agreement covers the whole stored choice, and `consent_fingerprint` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). Switching off never asks, nor does any switch while AI is off or on the own network. With `actions`, `payment` or `persons` off, `auto_confirm` of `updateAiAutopilot` goes off too, and stays off when they come back. Every change is in the audit log.
          */
         put: operations["updateAiChoices"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/ai/pause": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Pause Ai
+         * @description Pause the AI or let it go on. Web session only: a bearer token answers 401 not_authenticated. Administrators only. While `paused` nothing goes to the AI, on the own network neither, and new letters are read without it (`ai_kept_reason` `paused`); they are not sent later by themselves. A request that already left cannot be stopped. The service, key, agreement and choices stay, and going on needs no new agreement. A pause while AI is off answers 409 `ai_pause_needs_ai`; `paused` false always works. Every change is in the audit log.
+         */
+        put: operations["pauseAi"];
         post?: never;
         delete?: never;
         options?: never;
@@ -3270,6 +3290,11 @@ export interface components {
             /** Summary */
             summary: boolean;
         };
+        /** AiPauseIn */
+        AiPauseIn: {
+            /** Paused */
+            paused: boolean;
+        };
         /**
          * AiPrivacyChangePreviewIn
          * @description A change of `updateAiPrivacy` (with `preset`), of `updateAiChoices`, or of both.
@@ -3544,6 +3569,11 @@ export interface components {
             mode: string;
             /** Model */
             model?: string | null;
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
             /**
              * Since
              * Format: date-time
@@ -4068,6 +4098,11 @@ export interface components {
         DocumentOut: {
             /** Addressee Ids */
             addressee_ids?: string[];
+            /**
+             * Ai Kept Reason
+             * @default
+             */
+            ai_kept_reason: string;
             /** Auto Addressee Ids */
             auto_addressee_ids?: string[];
             /** Auto Label Ids */
@@ -6870,6 +6905,11 @@ export interface components {
              * @default off
              */
             ai_mode: string;
+            /**
+             * Ai Paused
+             * @default false
+             */
+            ai_paused: boolean;
             /**
              * Backup
              * @default false
@@ -11129,6 +11169,113 @@ export interface operations {
         requestBody: {
             content: {
                 "application/json": components["schemas"]["AiChoicesIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChoicesOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    pauseAi: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiPauseIn"];
             };
         };
         responses: {

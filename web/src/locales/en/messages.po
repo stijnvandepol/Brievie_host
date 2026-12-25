@@ -5218,6 +5218,10 @@ msgstr "There are private letters addressed to {personName}. If {0} manages the 
 msgid "Op naam zetten van"
 msgstr "Address to"
 
+#: src/routes/setup-summary.tsx
+msgid "Op pauze"
+msgstr "Paused"
+
 #: src/routes/tasks.tsx
 msgid "Op te pakken"
 msgstr "To pick up"

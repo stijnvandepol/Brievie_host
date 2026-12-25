@@ -914,6 +914,7 @@ def document_out(
         summary_by_ai=document.summary_by_ai,
         never_to_ai=document.never_to_ai,
         can_switch_off_never_to_ai=may_switch_ai_back_on(document, from_web=from_web),
+        ai_kept_reason=document.ai_kept_reason,
         pages=[
             PageOut(index=page.index, ocr_text=page.ocr_text)
             for page in document.pages.order_by("index")

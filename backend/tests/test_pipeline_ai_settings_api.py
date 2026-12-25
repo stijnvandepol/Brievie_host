@@ -111,6 +111,7 @@ def test_the_contract_says_the_ai_settings_are_web_session_only() -> None:
     for path, method in (
         ("/api/v1/workspaces/{workspace_id}/ai", "put"),
         ("/api/v1/workspaces/{workspace_id}/ai/preview", "post"),
+        ("/api/v1/workspaces/{workspace_id}/ai/pause", "put"),
     ):
         operation = paths[path][method]
         assert operation["security"] == [{"SessionAuth": []}]
@@ -236,7 +237,7 @@ def test_switching_off_needs_no_consent(admin: Client, ws_a: Workspace) -> None:
     assert response.json() == {
         "mode": "off", "supplier": None, "host": None, "since": None, "has_api_key": False,
         "model": None, "auto_organise": False, "auto_confirm": False, "autopilot_allowed": True,
-        "cloud_model": False,
+        "cloud_model": False, "paused": False,
     }  # fmt: skip
     assert [event.event for event in events(ws_a)] == ["granted", "switched_off"]
     # Switching on again asks again.

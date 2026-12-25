@@ -36,8 +36,10 @@ from apps.pipeline.persons import active_persons, every_person
 from apps.pipeline.providers import LLMProvider
 from apps.pipeline.schema import ExtractionPayload
 from apps.pipeline.settings_service import (
+    PAUSED,
     SendState,
     autopilot_in_force,
+    is_paused,
     provider_for,
     send_state,
 )
@@ -78,7 +80,8 @@ def run_pipeline(
 
     Every database step has its own short workspace context; no transaction stays
     open while the AI call runs. A letter kept from the AI (`apps.pipeline.exclusions`)
-    is read as with AI off; every reading with AI on leaves one send log row.
+    is read as with AI off; every reading with AI on leaves one send log row. While the AI is
+    paused a letter is read as with AI off too, without a row (`Document.ai_kept_reason`).
     """
     started = time.monotonic()
     day = today()
@@ -167,6 +170,9 @@ def run_pipeline(
             store_proposals(document, values, reader.name, reader.model)
         else:
             store_proposals(document, values, plain_reading.PROVIDER, "")
+        # Saved at once: what follows may reload the letter, or end in a confirm.
+        document.ai_kept_reason = _kept_reason(workspace_id, answered=reader is not None)
+        document.save(update_fields=["ai_kept_reason", "updated_at"])
         # Before the autopilot: an open duplicate pair (or a check that failed) stops the
         # AI's confirm, so a letter scanned twice never gets its tasks twice.
         detected = _detect_guarded(document)
@@ -392,14 +398,20 @@ def _confirmable_payload(document_id: UUID, answer: _Answer | None) -> Extractio
     return answer.payload
 
 
+def _kept_reason(workspace_id: UUID, *, answered: bool) -> str:
+    """The letter's `ai_kept_reason`: `paused` when no answer of the AI came and the workspace
+    is paused now, else ""."""
+    return PAUSED if not answered and is_paused(workspace_id) else ""
+
+
 def _may_send(
     workspace_id: UUID, document_id: UUID, provider: LLMProvider
 ) -> tuple[SendState, AIRequestLog.Outcome | None] | None:
     """Checked just before each request, in a short transaction with the letter locked:
-    who sees a letter, its flag and labels, the rules and the AI settings (off, another
+    who sees a letter, its flag and labels, the rules and the AI settings (off, paused, another
     mode, consent gone, another privacy preset or task) can all change while an earlier step or
     attempt runs. None: send nothing and log nothing (the letter is no longer processing,
-    or AI is off now); else the settings in force and why the letter is kept, or None when
+    or AI is off or paused now); else the settings in force and why the letter is kept, or None when
     it may go."""
     with workspace_context(workspace_id, actor=SYSTEM):
         current = _lock_processing(document_id)
@@ -660,7 +672,8 @@ def mark_failed(workspace_id: UUID, document_id: UUID, code: str) -> None:
             _organise_guarded(document, load_text(document), active_persons(), [])
         document.status = Document.Status.FAILED
         document.failure_code = code
-        document.save(update_fields=["status", "failure_code", "updated_at"])
+        document.ai_kept_reason = _kept_reason(workspace_id, answered=False)
+        document.save(update_fields=["status", "failure_code", "ai_kept_reason", "updated_at"])
     logger.warning("Document %s failed: %s", document_id, code)
 
 

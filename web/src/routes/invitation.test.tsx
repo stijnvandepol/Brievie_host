@@ -36,6 +36,7 @@ const info: Info = {
     auto_organise: false,
     autopilot_allowed: true,
     cloud_model: false,
+    paused: false,
   },
 };
 
@@ -162,6 +163,7 @@ describe("accept an invitation", () => {
           auto_organise: false,
           autopilot_allowed: true,
           cloud_model: false,
+          paused: false,
           mode: "external",
           supplier: "mistral",
           host: "api.mistral.ai",

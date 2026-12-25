@@ -127,6 +127,10 @@ def privacy_error_message(reason: str) -> str:
     return gettext("Deze privacy-instelling bestaat niet.")
 
 
+class PauseNeedsAiError(ValueError):
+    """The AI cannot be paused while it is off: there is nothing to pause."""
+
+
 class AutopilotError(ValueError):
     """The autopilot switches cannot be saved; `reason` says why in a word.
 
@@ -191,6 +195,8 @@ class AiStatus:
     model: str | None = None
     # `local` with a model that runs on the internet: nothing is sent, no letter is read.
     cloud_model: bool = False
+    # An administrator paused the AI: nothing is sent, new letters are read without it.
+    paused: bool = False
 
 
 @dataclass(frozen=True)
@@ -311,7 +317,8 @@ def configure(
     agreed to raises `ConsentRequiredError` too.
 
     Leaving the own network, also by switching AI off, with `strict` stored switches the
-    label names off (`moved_to`).
+    label names off (`moved_to`). Switching AI off ends a pause; another service or model
+    keeps it.
 
     Without `api_key` the stored key stays, but only at the same address: a key never
     moves to another service.
@@ -366,6 +373,8 @@ def configure(
         )
         was_organise = reset and current.auto_organise
         was_confirm = reset and current.auto_confirm
+        # Nothing to pause any more: AI switched on again later is on.
+        ends_pause = target.mode == AISettings.Mode.OFF and current.paused
         defaults: dict[str, object] = {
             "mode": target.mode,
             "api": target.api,
@@ -375,14 +384,19 @@ def configure(
             "consented_base_url": consented,
             "external_notice_version": _notice_version(target.mode, event, current),
             "privacy_label_names": chosen.label_names,
+            "paused": current.paused and not ends_pause,
         }
         if reset:
             defaults |= {"auto_organise": False, "auto_confirm": False}
         settings, _created = AISettings.objects.update_or_create(
             workspace_id=workspace_id, defaults=defaults
         )
-        for name, was in ((_ORGANISE, was_organise), (_CONFIRM, was_confirm)):
-            if was:
+        for name, ended in (
+            (_ORGANISE, was_organise),
+            (_CONFIRM, was_confirm),
+            (_PAUSED, ends_pause),
+        ):
+            if ended:
                 _record_switch(workspace_id, actor, name, False)
         if chosen.label_names != before.label_names:
             _record_privacy(
@@ -434,6 +448,7 @@ def _notice_version(mode: str, event: str | None, current: AISettings) -> int:
 
 _ORGANISE = "ai_auto_organise"
 _CONFIRM = "ai_auto_confirm"
+_PAUSED = "ai_paused"
 
 
 def _record_switch(workspace_id: UUID, actor: Actor, name: str, value: bool) -> None:
@@ -783,7 +798,7 @@ def _privacy_of(row: AISettings | None) -> Privacy:
         label_names=row.privacy_label_names,
         tasks=_task_set(row.tasks),
         own_network=row.mode == AISettings.Mode.LOCAL,
-        paused=row.paused,
+        paused=_is_paused(row),
     )
 
 
@@ -1158,6 +1173,41 @@ def configure_tasks(
     return privacy(workspace_id)
 
 
+# Why a letter was read without AI, or would not go: the AI is paused.
+PAUSED = "paused"
+
+
+def _is_paused(row: AISettings) -> bool:
+    return row.paused and row.mode != AISettings.Mode.OFF
+
+
+def is_paused(workspace_id: UUID) -> bool:
+    """Whether an administrator paused the workspace's AI (never while it is off). Needs the
+    workspace's RLS context."""
+    row = AISettings.objects.filter(workspace_id=workspace_id).first()
+    return row is not None and _is_paused(row)
+
+
+def set_paused(*, workspace_id: UUID, paused: bool, actor: Actor) -> None:
+    """Pause the AI or let it go on: from now on nothing goes to it (`provider_for`,
+    `send_state`), on the own network neither, and the service, key, agreement and every
+    choice stay. A request that already left cannot be stopped. Going on needs no new
+    agreement: whatever is chosen during a pause asks as always. One audit row when it changes.
+
+    Raises `PauseNeedsAiError` for a pause while AI is off; going on always works. Needs the
+    workspace's RLS context.
+    """
+    with transaction.atomic():
+        row = AISettings.objects.select_for_update().filter(workspace_id=workspace_id).first()
+        if paused and (row is None or row.mode == AISettings.Mode.OFF):
+            raise PauseNeedsAiError("A pause needs AI that is on.")
+        if row is None or row.paused == paused:
+            return
+        row.paused = paused
+        row.save(update_fields=["paused", "updated_at"])
+        _record_switch(workspace_id, actor, _PAUSED, paused)
+
+
 def _audit_actor(actor: Actor) -> AuditActor:
     """The audit actor: the user (their name is loaded; `Actor` holds none) or the system."""
     if actor.user_id is None:
@@ -1190,6 +1240,7 @@ def status(workspace_id: UUID) -> AiStatus:
             has_api_key=has_key,
             model=settings.model,
             cloud_model=is_cloud_model(settings.model),
+            paused=settings.paused,
         )
     host = _host(settings.base_url)
     granted = None
@@ -1197,7 +1248,11 @@ def status(workspace_id: UUID) -> AiStatus:
         granted = events.filter(event=AIConsentEvent.Event.GRANTED, host=host).first()
     if granted is None:
         return AiStatus(
-            mode=settings.mode, host=host or None, has_api_key=has_key, model=settings.model
+            mode=settings.mode,
+            host=host or None,
+            has_api_key=has_key,
+            model=settings.model,
+            paused=settings.paused,
         )
     return AiStatus(
         mode=settings.mode,
@@ -1206,6 +1261,7 @@ def status(workspace_id: UUID) -> AiStatus:
         since=granted.created_at,
         has_api_key=has_key,
         model=settings.model,
+        paused=settings.paused,
     )
 
 
@@ -1605,6 +1661,10 @@ def ai_mode(workspace_id: UUID) -> str:
     return str(mode.first() or AISettings.Mode.OFF)
 
 
+# The modes in which a letter may go to a service. Any other stored value sends nothing.
+_SENDING_MODES = frozenset({AISettings.Mode.EXTERNAL.value, AISettings.Mode.LOCAL.value})
+
+
 @dataclass(frozen=True)
 class SendState:
     """What the stored settings say about sending a letter to `provider` right now."""
@@ -1624,16 +1684,16 @@ class SendState:
 
 def send_state(workspace_id: UUID, provider: LLMProvider) -> SendState | None:
     """Whether a letter may go to `provider` (the workspace's, from `provider_for`) now:
-    None when the stored settings say AI is off or an external address has no consent in
-    force, or that the workspace moved to another mode or address since the provider was
-    made: its consent is not for `provider`. Inside the own network only when both the
-    provider and the stored mode say `local`; a state nobody expects (no settings row) must
-    never let a private letter out. What is asked and masked is what `applied` says. Needs the
-    workspace's RLS context."""
+    None when the stored settings say AI is off or paused, hold a mode nobody knows, or name
+    an external address without consent in force, or when the workspace moved to another mode
+    or address since the provider was made: its consent is not for `provider`. Inside the own
+    network only when both the provider and the stored mode say `local`; a state nobody
+    expects (no settings row) must never let a private letter out. What is asked and masked
+    is what `applied` says. Needs the workspace's RLS context."""
     settings = AISettings.objects.filter(workspace_id=workspace_id).first()
     if settings is None:
         return _send_state(None, outside=True, notice_version=0)
-    if settings.mode == AISettings.Mode.OFF:
+    if settings.paused or settings.mode not in _SENDING_MODES:
         return None
     # A provider made by `provider_for` says its address.
     address: object = getattr(provider, "base_url", settings.base_url)
@@ -1660,10 +1720,14 @@ def _send_state(row: AISettings | None, *, outside: bool, notice_version: int) -
 
 
 def provider_for(workspace_id: UUID) -> LLMProvider | None:
-    """The provider for the workspace, or `None` when its AI is off."""
+    """The provider for the workspace, or `None` when its AI is off or paused. A pause comes
+    before every check: a letter that is not sent must not fail on a key that does not open."""
     settings = AISettings.objects.filter(workspace_id=workspace_id).first()
-    if settings is None or settings.mode == AISettings.Mode.OFF:
+    if settings is None or settings.mode == AISettings.Mode.OFF or settings.paused:
         return None
+    if settings.mode not in _SENDING_MODES:
+        # A row changed behind our back: which rules hold for it is not known.
+        raise PermanentError("ai_not_configured")
     if settings.mode == AISettings.Mode.LOCAL and not is_on_own_network(settings.base_url):
         # Checked again here: a row changed behind our back must not send text outside.
         raise PermanentError("ai_not_configured")

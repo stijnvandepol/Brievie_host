@@ -232,6 +232,10 @@ class Document(WorkspaceModel):
     # Who switched "niet naar AI" on (a user id, no foreign key: it only says who may switch
     # it off besides an admin); null when it is off or nobody is known.
     never_to_ai_by = models.UUIDField(null=True, blank=True)
+    # Why the last reading got no answer of the AI, as a code: `paused` when the workspace's AI
+    # was paused, else "". Written only by the pipeline (`steps`). Also a database default ''
+    # (documents 0044) for raw inserts; no `db_default`.
+    ai_kept_reason = models.CharField(max_length=20, blank=True, default="")
     # The persons and departments the letter is on (S 4.9.2), derived from its
     # `DocumentAddressee` rows. Written only by `documents.visibility.sync_addressee_ids`.
     addressee_ids = ArrayField(models.UUIDField(), default=list, blank=True)

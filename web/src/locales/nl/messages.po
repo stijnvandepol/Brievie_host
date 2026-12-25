@@ -5218,6 +5218,10 @@ msgstr "Op naam van {personName} staan privébrieven. Als {0} de post beheert, l
 msgid "Op naam zetten van"
 msgstr "Op naam zetten van"
 
+#: src/routes/setup-summary.tsx
+msgid "Op pauze"
+msgstr "Op pauze"
+
 #: src/routes/tasks.tsx
 msgid "Op te pakken"
 msgstr "Op te pakken"

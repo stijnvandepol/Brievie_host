@@ -258,6 +258,19 @@
         "title": "AiChoicesOut",
         "type": "object"
       },
+      "AiPauseIn": {
+        "properties": {
+          "paused": {
+            "title": "Paused",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "paused"
+        ],
+        "title": "AiPauseIn",
+        "type": "object"
+      },
       "AiPrivacyChangePreviewIn": {
         "description": "A change of `updateAiPrivacy` (with `preset`), of `updateAiChoices`, or of both.",
         "properties": {
@@ -748,6 +761,11 @@
               "string",
               "null"
             ]
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
           },
           "since": {
             "format": "date-time",
@@ -1654,6 +1672,11 @@
             },
             "title": "Addressee Ids",
             "type": "array"
+          },
+          "ai_kept_reason": {
+            "default": "",
+            "title": "Ai Kept Reason",
+            "type": "string"
           },
           "auto_addressee_ids": {
             "items": {
@@ -6442,6 +6465,11 @@
             "default": "off",
             "title": "Ai Mode",
             "type": "string"
+          },
+          "ai_paused": {
+            "default": false,
+            "title": "Ai Paused",
+            "type": "boolean"
           },
           "backup": {
             "default": false,
@@ -11843,7 +11871,7 @@
     },
     "/api/v1/workspaces/{workspace_id}/ai": {
       "get": {
-        "description": "How the workspace's letters are read: `off`, `external` or `local`. For `external` also the supplier, the host the text goes to and since when (the moment of consent). An administrator also gets the model. No full address and no key.",
+        "description": "How the workspace's letters are read: `off`, `external` or `local`. For `external` also the supplier, the host the text goes to and since when (the moment of consent). `paused`: nothing goes to the AI until an administrator lets it go on (`pauseAi`). An administrator also gets the model. No full address and no key.",
         "operationId": "getAiStatus",
         "parameters": [
           {
@@ -11903,7 +11931,7 @@
         ]
       },
       "put": {
-        "description": "Set how the workspace's letters are read. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Switching to an external address without consent in force answers 409 `ai_consent_required` unless `consent_address` is exactly the address these settings lead to: first show the notice of `previewAiSettings`. The same answer when `consent_fingerprint` (optional) is given and something else would be agreed to now. Leaving the own network (also for `off`) with the preset `strict` switches the label names off. Without `api_key` the stored key stays, at the same address only. The key is never returned.",
+        "description": "Set how the workspace's letters are read. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Switching to an external address without consent in force answers 409 `ai_consent_required` unless `consent_address` is exactly the address these settings lead to: first show the notice of `previewAiSettings`. The same answer when `consent_fingerprint` (optional) is given and something else would be agreed to now. Leaving the own network (also for `off`) with the preset `strict` switches the label names off. `off` ends a pause (`pauseAi`); another service or model keeps it. Without `api_key` the stored key stays, at the same address only. The key is never returned.",
         "operationId": "updateAiSettings",
         "parameters": [
           {
@@ -12430,6 +12458,145 @@
           }
         ],
         "summary": "Update Ai Choices",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/pause": {
+      "put": {
+        "description": "Pause the AI or let it go on. Web session only: a bearer token answers 401 not_authenticated. Administrators only. While `paused` nothing goes to the AI, on the own network neither, and new letters are read without it (`ai_kept_reason` `paused`); they are not sent later by themselves. A request that already left cannot be stopped. The service, key, agreement and choices stay, and going on needs no new agreement. A pause while AI is off answers 409 `ai_pause_needs_ai`; `paused` false always works. Every change is in the audit log.",
+        "operationId": "pauseAi",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiPauseIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChoicesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Pause Ai",
         "tags": [
           "ai"
         ]

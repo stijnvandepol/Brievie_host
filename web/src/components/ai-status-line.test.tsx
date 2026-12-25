@@ -100,6 +100,7 @@ describe("AiStatusSentence", () => {
           auto_organise: false,
           autopilot_allowed: true,
           cloud_model: false,
+          paused: false,
         }}
       />,
     );
@@ -121,6 +122,7 @@ describe("AiStatusSentence", () => {
           auto_organise: false,
           autopilot_allowed: true,
           cloud_model: false,
+          paused: false,
         }}
       />,
     );
@@ -137,6 +139,7 @@ describe("AiStatusSentence", () => {
           auto_organise: false,
           autopilot_allowed: true,
           cloud_model: false,
+          paused: false,
         }}
       />,
     );

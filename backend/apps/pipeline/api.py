@@ -22,6 +22,7 @@ from apps.pipeline.schemas import (
     AiAutopilotOut,
     AiChoicesIn,
     AiChoicesOut,
+    AiPauseIn,
     AiPrivacyChangePreviewIn,
     AiPrivacyIn,
     AiPrivacyOut,
@@ -40,6 +41,7 @@ from apps.pipeline.settings_service import (
     AiSettingsError,
     AutopilotError,
     ConsentRequiredError,
+    PauseNeedsAiError,
     Privacy,
     PrivacyError,
 )
@@ -60,7 +62,8 @@ API = "api"
     description=(
         "How the workspace's letters are read: `off`, `external` or `local`. For "
         "`external` also the supplier, the host the text goes to and since when "
-        "(the moment of consent). An administrator also gets the model. No full "
+        "(the moment of consent). `paused`: nothing goes to the AI until an administrator "
+        "lets it go on (`pauseAi`). An administrator also gets the model. No full "
         "address and no key."
     ),
 )
@@ -157,6 +160,7 @@ def preview_ai_settings(
         "show the notice of `previewAiSettings`. The same answer when `consent_fingerprint` "
         "(optional) is given and something else would be agreed to now. Leaving the own "
         "network (also for `off`) with the preset `strict` switches the label names off. "
+        "`off` ends a pause (`pauseAi`); another service or model keeps it. "
         "Without `api_key` the stored key stays, at the same address only. "
         "The key is never returned."
     ),
@@ -588,6 +592,46 @@ def update_ai_choices(
     except PrivacyError as exc:
         raise _privacy_invalid(exc) from exc
     return _choices_out(found)
+
+
+@router.put(
+    f"{_AI}/pause",
+    response={
+        200: AiChoicesOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=CallerThrottle("ai_pause", "60/10m"),
+    operation_id="pauseAi",
+    description=(
+        "Pause the AI or let it go on. Web session only: a bearer token answers 401 "
+        "not_authenticated. Administrators only. While `paused` nothing goes to the AI, on "
+        "the own network neither, and new letters are read without it (`ai_kept_reason` "
+        "`paused`); they are not sent later by themselves. A request that already left "
+        "cannot be stopped. The service, key, agreement and choices stay, and going on needs "
+        "no new agreement. A pause while AI is off answers 409 `ai_pause_needs_ai`; `paused` "
+        "false always works. Every change is in the audit log."
+    ),
+)
+def pause_ai(request: HttpRequest, workspace_id: UUID, payload: AiPauseIn) -> AiChoicesOut:
+    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    try:
+        settings_service.set_paused(
+            workspace_id=workspace_id,
+            paused=payload.paused,
+            actor=Actor(
+                user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
+            ),
+        )
+    except PauseNeedsAiError as exc:
+        raise ApiError(
+            409, "ai_pause_needs_ai", _("Zet eerst AI aan voor deze werkruimte.")
+        ) from exc
+    return _choices_out(settings_service.privacy(workspace_id))
 
 
 def _preview_out(found: RequestPreview) -> AiRequestPreviewOut:

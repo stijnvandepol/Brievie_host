@@ -27,7 +27,7 @@ from apps.pipeline.exclusions import exclusion
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, prepare
 from apps.pipeline.persons import active_persons, every_person
-from apps.pipeline.settings_service import PrivacyError, mask_policy
+from apps.pipeline.settings_service import PAUSED, PrivacyError, mask_policy
 from apps.pipeline.steps import ai_labels, known_senders, load_text
 from apps.workspaces.models import Membership, Workspace
 
@@ -41,7 +41,7 @@ CLOUD_MODEL = "cloud_model"
 @dataclass(frozen=True)
 class RequestPreview:
     """What the AI service would get. `kept` says why nothing would go ("" when it would):
-    `ai_off`, `no_consent` (external without consent in force), `own_document`,
+    `ai_off`, `paused`, `no_consent` (external without consent in force), `own_document`,
     `cloud_model` (local with a model that runs on the internet), or a reason
     of the send log (`excluded_private`, `excluded_flag`, `excluded_label`,
     `blocked_by_guard`). `outgoing` is the request, also when the guard would stop it (so
@@ -81,8 +81,11 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     # What the pipeline asks and masks (`send_state` takes it from there too).
     now = settings_service.applied(row)
     preset = now.preset
-    if row is None or mode == AISettings.Mode.OFF:
+    if row is None or mode not in (AISettings.Mode.EXTERNAL, AISettings.Mode.LOCAL):
+        # Also a stored mode nobody knows: nothing is sent then.
         return RequestPreview(mode=AISettings.Mode.OFF, preset=preset, kept=AI_OFF)
+    if row.paused:
+        return RequestPreview(mode=mode, preset=preset, kept=PAUSED)
     if mode == AISettings.Mode.EXTERNAL and row.consented_base_url != row.base_url:
         return RequestPreview(mode=mode, preset=preset, kept=NO_CONSENT)
     if mode == AISettings.Mode.LOCAL and settings_service.is_cloud_model(row.model):

@@ -33,6 +33,9 @@ class AiStatusOut(Schema):
     # `local`, but with a model that runs on the internet (stored before Brievie refused
     # those): nothing is sent and no letter is read until an administrator picks another.
     cloud_model: bool = False
+    # An administrator paused the AI (`pauseAi`): nothing goes to it, and new letters are read
+    # without it. The other fields say what applies again after the pause.
+    paused: bool = False
 
     @classmethod
     def from_status(
@@ -63,6 +66,7 @@ class AiStatusOut(Schema):
             has_api_key=status.has_api_key,
             model=status.model if with_model else None,
             cloud_model=status.cloud_model,
+            paused=status.paused,
             **extra,
         )
 
@@ -238,7 +242,7 @@ class AiChoicesOut(Schema):
     # false while label names under `strict` wait for a newer notice.
     labels: bool
     persons: bool
-    # Whether the AI is paused.
+    # Whether the AI is paused (`pauseAi`): nothing goes to it now, and these choices stay.
     paused: bool = False
     # Where the choices in force differ from the standard of the privacy preset:
     # `addresses_shown`, `contact_shown`, `numbers_shown`, `label_names_off`,
@@ -258,6 +262,10 @@ class AiChoicesIn(InputSchema):
     acknowledged: bool = False
     # As in `updateAiPrivacy`.
     consent_fingerprint: str = Field(default="", max_length=64)
+
+
+class AiPauseIn(InputSchema):
+    paused: bool
 
 
 class AiPrivacySampleIn(InputSchema):
@@ -287,8 +295,9 @@ class AiRequestPreviewOut(Schema):
     preset: str
     # Whether the letter would go to the AI service now.
     sends: bool
-    # Why not ("" when it would): `ai_off`, `no_consent`, `own_document`, `cloud_model`,
-    # `excluded_private`, `excluded_flag`, `excluded_label` or `blocked_by_guard`.
+    # Why not ("" when it would): `ai_off`, `paused`, `no_consent`, `own_document`,
+    # `cloud_model`, `excluded_private`, `excluded_flag`, `excluded_label` or
+    # `blocked_by_guard`.
     kept: str = ""
     # The letter's text exactly as it is sent (masked, cut to size). Empty when the letter
     # is kept back for another reason than the last guard.

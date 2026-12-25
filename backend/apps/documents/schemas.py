@@ -336,6 +336,9 @@ class DocumentOut(DocumentSummaryOut):
     # emergency access or someone's grant) and switched it on, or an admin; from a web
     # session (always false for a device token). False while it is off.
     can_switch_off_never_to_ai: bool = False
+    # Why the letter was read without the AI: `paused` when the workspace's AI was paused then
+    # (`pauseAi`), else "". Such a letter is not sent later by itself.
+    ai_kept_reason: str = ""
 
 
 class TaskIn(InputSchema):
