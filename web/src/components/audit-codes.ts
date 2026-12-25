@@ -1,4 +1,5 @@
 import { t } from "@lingui/core/macro";
+import { subjectName } from "./ai-exception-words";
 import { presetName } from "./ai-outgoing";
 
 /**
@@ -80,6 +81,7 @@ export const WORKSPACE_CODES = [
   "label_ai_exclusion_changed",
   "ai_privacy_changed",
   "ai_exclusion_changed",
+  "ai_exclusion_names_changed",
 ] as const;
 
 export const AUDIT_CODES = [...SERVER_CODES, ...WORKSPACE_CODES] as const;
@@ -228,6 +230,8 @@ function knownLabel(code: AuditCodeName): string {
       return t`Privacy van AI gewijzigd`;
     case "ai_exclusion_changed":
       return t`Nooit naar AI gewijzigd`;
+    case "ai_exclusion_names_changed":
+      return t`Namen bij Nooit naar AI gewijzigd`;
   }
 }
 
@@ -267,16 +271,48 @@ function aiSettingLabel(setting: string | undefined): string {
   }
 }
 
+/** What a choice "Nooit naar AI" is about: the log never says which person or sender. */
+function exclusionLabel(kind: string | undefined, code: string | undefined): string {
+  switch (kind) {
+    case "person":
+      return t`Een persoon`;
+    case "sender":
+      return t`Een afzender`;
+    case "subject": {
+      const subject = subjectName(code ?? "");
+      return t`Onderwerp ${subject}`;
+    }
+    case "source":
+      return t`Scanmap`;
+    default:
+      return "";
+  }
+}
+
 /**
  * What a row changed to, from its values, where the code has words for them; "" otherwise.
  * `ai_privacy_changed`: the preset chosen (and the notice agreed to), or one category
  * switched on or off. `workspace_setting_changed`: a task of the AI or its pause, on or off.
+ * `ai_exclusion_changed`: the kind of choice (and which subject), on or off.
+ * `ai_exclusion_names_changed`: why the names of a person on the list count differently now.
  */
 export function auditDetail(code: string, values: Record<string, string>): string {
   if (code === "workspace_setting_changed") {
     const name = aiSettingLabel(values.setting);
     if (!name) return "";
     return values.value === "true" ? t`${name}: aan` : t`${name}: uit`;
+  }
+  if (code === "ai_exclusion_changed") {
+    const name = exclusionLabel(values.kind, values.code);
+    if (!name) return "";
+    return values.on === "true" ? t`${name}: nooit naar AI aan` : t`${name}: nooit naar AI uit`;
+  }
+  if (code === "ai_exclusion_names_changed") {
+    if (values.reason === "renamed")
+      return t`Een persoon op de lijst heeft een andere naam of andere naamvarianten`;
+    if (values.reason === "namesake")
+      return t`Iemand anders heeft nu ook een voornaam of achternaam van een persoon op de lijst`;
+    return "";
   }
   if (code !== "ai_privacy_changed") return "";
   const preset = values.preset;

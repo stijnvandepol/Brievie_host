@@ -7,6 +7,7 @@ msgstr ""
 "X-Generator: @lingui/cli\n"
 "Language: en\n"
 
+#: src/components/ai-exceptions.tsx
 #: src/components/person-picker.tsx
 #: src/routes/rule-editor.tsx
 msgid "(gearchiveerd)"
@@ -336,6 +337,14 @@ msgstr "{name} will no longer see your mail."
 #: src/components/audit-codes.ts
 msgid "{name}: aan"
 msgstr "{name}: on"
+
+#: src/components/audit-codes.ts
+msgid "{name}: nooit naar AI aan"
+msgstr "{name}: Never sent to AI on"
+
+#: src/components/audit-codes.ts
+msgid "{name}: nooit naar AI uit"
+msgstr "{name}: Never sent to AI off"
 
 #: src/components/audit-codes.ts
 msgid "{name}: uit"
@@ -2997,6 +3006,10 @@ msgstr "an action this version does not know"
 msgid "Een actie die deze versie van Brievie niet kent. Die blijft zoals hij is."
 msgstr "An action this version of Brievie does not know. It stays as it is."
 
+#: src/components/audit-codes.ts
+msgid "Een afzender"
+msgstr "A sender"
+
 #: src/components/ai-shares-panel.tsx
 msgid "Een afzender die Brievie nog niet kent, kan leesbaar meegaan."
 msgstr "A sender Brievie does not know yet can go along readable."
@@ -3089,9 +3102,17 @@ msgstr "A new AI feature is off until an admin switches it on."
 msgid "Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
 msgstr "A new letter often gets a label only after the AI has read it, unless a rule already gives the label without the AI. Then the letter does not go there."
 
+#: src/components/audit-codes.ts
+msgid "Een persoon"
+msgstr "A person"
+
 #: src/components/ai-exception-words.ts
 msgid "een persoon in deze brief staat op Nooit naar AI"
 msgstr "a person in this letter is set to Never sent to AI"
+
+#: src/components/audit-codes.ts
+msgid "Een persoon op de lijst heeft een andere naam of andere naamvarianten"
+msgstr "A person on the list has another name or other name variants"
 
 #: src/routes/backup.tsx
 msgid "Een plek op afstand"
@@ -4076,6 +4097,10 @@ msgstr "someone"
 #: src/components/document-history.tsx
 msgid "Iemand"
 msgstr "Someone"
+
+#: src/components/audit-codes.ts
+msgid "Iemand anders heeft nu ook een voornaam of achternaam van een persoon op de lijst"
+msgstr "Somebody else now also has a first name or surname of a person on the list"
 
 #: src/components/ai-stand.tsx
 msgid "Iemand anders koos intussen {other}. Jouw keuze {own} is daarna opgeslagen."
@@ -5460,6 +5485,10 @@ msgstr "names"
 msgid "Namen"
 msgstr "Names"
 
+#: src/components/audit-codes.ts
+msgid "Namen bij Nooit naar AI gewijzigd"
+msgstr "Names for Never sent to AI changed"
+
 #: src/components/ai-stand.tsx
 msgid "Namen en gegevens gaan gewoon mee. Alleen een BSN dat Brievie herkent, wordt een code."
 msgstr "Names and details simply go along. Only a BSN that Brievie recognizes becomes a code."
@@ -5957,6 +5986,10 @@ msgstr "Unknown sender"
 #: src/routes/sessions.tsx
 msgid "Onbekende browser"
 msgstr "Unknown browser"
+
+#: src/components/audit-codes.ts
+msgid "Onderwerp {subject}"
+msgstr "Subject {subject}"
 
 #: src/components/ai-exceptions.tsx
 msgid "Onderwerpen"
@@ -6646,6 +6679,7 @@ msgid "Scan met de Brievie-app"
 msgstr "Scan with the Brievie app"
 
 #: src/components/ai-exceptions.tsx
+#: src/components/audit-codes.ts
 #: src/routes/scan-folder.tsx
 #: src/routes/settings.tsx
 #: src/routes/setup-summary.tsx

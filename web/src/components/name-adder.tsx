@@ -12,7 +12,8 @@ import {
 import { normaliseName } from "../names";
 import { Icon } from "./icons";
 
-export type NameOption = { id: string; name: string };
+/** `mark` is shown behind the name and is no part of it. */
+export type NameOption = { id: string; name: string; mark?: string };
 
 /** Suggestions only for what is typed; the button and the arrows show them all. */
 function suggests(name: string, typed: string): boolean {
@@ -114,7 +115,7 @@ export function NameAdder({
                 textValue={option.name}
                 className="picker-option single-option"
               >
-                {option.name}
+                {option.mark ? `${option.name} ${option.mark}` : option.name}
               </ListBoxItem>
             )}
           </ListBox>

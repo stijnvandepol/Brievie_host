@@ -300,9 +300,14 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
     }));
     const goes = (code: string) => subjects.some((item) => item.code === code && !item.never);
     const listed = new Set(list.persons.map(({ id }) => id));
+    // Archived persons too: their names still count.
     const free = (persons.data ?? [])
-      .filter((person) => !person.archived && !listed.has(person.id))
-      .map((person) => ({ id: person.id, name: person.display_name }));
+      .filter((person) => !listed.has(person.id))
+      .map((person) => ({
+        id: person.id,
+        name: person.display_name,
+        mark: person.archived ? t`(gearchiveerd)` : undefined,
+      }));
 
     return (
       <>

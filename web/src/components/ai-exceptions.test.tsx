@@ -40,13 +40,13 @@ const withHealth = noExclusions.subjects.map((item) => ({
 async function show(setup: Parameters<typeof aiPageServer>[0] = {}) {
   const state = aiPageServer(setup);
   const user = userEvent.setup();
-  renderApp(aiPath);
+  const { queryClient } = renderApp(aiPath);
   const block = await openBlock(user, TITLE);
   await within(block).findByRole("region", { name: "Scanmap" });
   const row = (name: string) => within(block).getByRole("region", { name });
   const toggle = (name: string) =>
     within(block).getByRole("switch", { name: `Nooit naar AI: ${name}` });
-  return { state, user, block, row, toggle };
+  return { state, user, block, row, toggle, queryClient };
 }
 
 /** The body of a choice as the page sends it. */
@@ -145,6 +145,29 @@ describe("the four rows of an administrator", () => {
     expect(
       await screen.findByText("4 uitzonderingen: die brieven gaan niet naar de AI."),
     ).toBeVisible();
+  });
+
+  it.each([
+    ["the server fails", true],
+    ["there is no connection", false],
+  ])("does not show an earlier list as true when reading it again fails: %s", async (_, online) => {
+    const { block, queryClient } = await show({ exclusions: { subjects: withHealth } });
+    const stand = await screen.findByRole("region", { name: "Stand" });
+    await within(stand).findByText(/^1 uitzondering:/);
+    server.use(http.get(`${aiBase}/exclusions`, () => HttpResponse.error()));
+    onlineManager.setOnline(online);
+    try {
+      // As when somebody comes back to the page. Not awaited: it may not wait for a connection.
+      void queryClient.invalidateQueries({
+        queryKey: aiExclusionsQuery(workspace.id).queryKey,
+      });
+      await waitFor(() => expect(within(block).getByRole("alert")).toHaveTextContent(UNREAD));
+      expect(within(block).queryByRole("switch")).not.toBeInTheDocument();
+      expect(within(stand).getByText(UNREAD)).toBeVisible();
+      expect(within(stand).queryByText(/uitzondering:/)).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
   });
 
   it("says that the list cannot be read, and claims nothing about it", async () => {
@@ -446,13 +469,13 @@ it("keeps what one row said when another row is used", async () => {
 describe("persons", () => {
   it("are chosen from the workspace's own, and the focus stays in the field", async () => {
     const { state, user, row } = await show({
-      persons: [jan, papa, { ...annaPerson, archived: true }],
+      persons: [jan, papa],
       exclusions: { persons: [{ id: papa.id, name: "Papa" }] },
     });
     const field = await within(row("Personen")).findByRole("combobox", {
       name: "Persoon toevoegen",
     });
-    // Not who is archived, nor who stands on the list already.
+    // Not who stands on the list already.
     await user.type(field, "a");
     const options = await screen.findAllByRole("option");
     expect(options.map((option) => option.textContent)).toEqual(["Jan de Vries"]);
@@ -471,6 +494,25 @@ describe("persons", () => {
         .getAllByRole("listitem")
         .map((item) => item.textContent),
     ).toEqual(["Papa", "Jan de Vries"]);
+  });
+
+  it("can be archived ones, which say so", async () => {
+    const { state, user, row } = await show({
+      persons: [jan, { ...annaPerson, archived: true }],
+    });
+    const personen = within(row("Personen"));
+    const field = await personen.findByRole("combobox");
+    await user.type(field, "a");
+    const options = await screen.findAllByRole("option");
+    expect(options.map((option) => option.textContent)).toEqual([
+      "Jan de Vries",
+      "Anna (gearchiveerd)",
+    ]);
+    // The mark is no part of the name.
+    await user.clear(field);
+    await user.type(field, "anna{Enter}");
+    await waitFor(() => expect(personen.getByText("Toegevoegd: Anna.")).toBeInTheDocument());
+    expect(state.puts).toEqual([body({ kind: "person", person_id: annaPerson.id, never: true })]);
   });
 
   it("are not made from free text", async () => {
