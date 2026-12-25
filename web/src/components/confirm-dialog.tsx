@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
 import { useMutation } from "@tanstack/react-query";
-import { type ReactNode, useEffect, useState } from "react";
+import { type ReactNode, useEffect, useRef, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { CodeAgain, needsCodeAgain } from "./code-again";
 import { NoDeadAnnouncements } from "./dead-announcements";
@@ -35,8 +35,16 @@ export function ConfirmDialog({
   /** `danger` is a red button for something that cannot be taken back; `primary` for a plain yes. */
   tone?: "danger" | "primary";
 }) {
+  // The yes that runs. `isPending` comes a moment later: too late for a double click.
+  const running = useRef<symbol | null>(null);
   const run = useMutation({
-    mutationFn: onConfirm,
+    mutationFn: async (yes: symbol) => {
+      try {
+        return await onConfirm();
+      } finally {
+        if (running.current === yes) running.current = null;
+      }
+    },
     // Without a connection the yes fails here, where it was given. By default it would wait and
     // still run later, long after the question.
     networkMode: "always",
@@ -46,8 +54,19 @@ export function ConfirmDialog({
   });
   const { reset } = run;
   useEffect(() => {
-    if (!isOpen) reset();
+    if (isOpen) return;
+    // A closed question does not hold up the next one.
+    running.current = null;
+    reset();
   }, [isOpen, reset]);
+
+  function confirm() {
+    if (running.current !== null) return;
+    const yes = Symbol("yes");
+    running.current = yes;
+    run.mutate(yes);
+  }
+
   return (
     <ModalOverlay isOpen={isOpen} onOpenChange={onOpenChange} isDismissable className="overlay">
       <Modal className="modal">
@@ -58,7 +77,7 @@ export function ConfirmDialog({
           </Heading>
           {children}
           {needsCodeAgain(run.error) ? (
-            <CodeAgain onDone={() => run.mutate()} />
+            <CodeAgain onDone={confirm} />
           ) : (
             <ErrorAlert error={run.error} />
           )}
@@ -69,7 +88,7 @@ export function ConfirmDialog({
             <Button
               className={tone === "danger" ? "button danger-solid" : "button"}
               isPending={run.isPending}
-              onPress={() => run.mutate()}
+              onPress={confirm}
             >
               {confirmLabel}
             </Button>

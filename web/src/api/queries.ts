@@ -494,10 +494,12 @@ export async function fetchAiExclusions(workspaceId: string) {
 
 /** What stands on "Nooit naar AI", by name: administrators only (403 for anybody else). Read it
  * through `useExclusionList`, which keeps a cached list from anybody else. Without a connection
- * the read fails instead of waiting: a waiting one would leave the cached list as if it is true. */
+ * the read fails instead of waiting: a waiting one would leave the cached list as if it is true.
+ * `networkMode` "always" turns the read on a new connection off, unless it is asked for. */
 export const aiExclusionsQuery = (workspaceId: string) =>
   queryOptions({
     networkMode: "always",
+    refetchOnReconnect: true,
     queryKey: ["workspaces", workspaceId, "ai", "exclusions"],
     queryFn: () => fetchAiExclusions(workspaceId),
   });
