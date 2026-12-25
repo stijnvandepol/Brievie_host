@@ -10,13 +10,13 @@ from datetime import datetime
 from uuid import UUID
 
 from django.db import connection, transaction
-from django.db.models import DateTimeField, Func, Q
+from django.db.models import DateTimeField, Exists, Func, OuterRef, Q
 from django.utils.translation import gettext as _
 
 from apps.common.errors import ApiError
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.providers import LLMProvider
-from apps.pipeline.settings_service import SHARED_CODES
+from apps.pipeline.settings_service import LOCAL_PROVIDER_NAME, SHARED_CODES
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 
@@ -38,6 +38,12 @@ _LEFT = frozenset({Outcome.SENT, Outcome.FAILED})
 # The outcomes with counts: what was masked in text that went, or may have gone, to the
 # service, and what the last guard found in a request it stopped.
 _COUNTED = _LEFT | {Outcome.BLOCKED_BY_GUARD}
+# The rows that only a choice of the workspace may have made: `excluded_choice`, and a private
+# letter kept from the own network, which reads private letters unless a flag, a label or a
+# choice says no. An external service gets no private letter, so there that row tells nothing.
+_MAY_TELL_A_CHOICE = Q(outcome=Outcome.EXCLUDED_CHOICE) | Q(
+    outcome=Outcome.EXCLUDED_PRIVATE, host=LOCAL_PROVIDER_NAME
+)
 
 
 def record(
@@ -88,14 +94,29 @@ class _Millis(Func):
 
 
 def entries(
-    workspace_id: UUID, *, before: datetime | None, before_id: UUID | None = None, limit: int
+    membership: Membership,
+    *,
+    before: datetime | None,
+    before_id: UUID | None = None,
+    limit: int,
 ) -> list[AIRequestLog]:
-    """The workspace's newest rows, at most `limit`, after the row (`before`, `before_id`)
-    in the order newest first (the last row's `created_at` and `id` ask for the next page;
-    rows of the same millisecond are ordered by id, so none is skipped). `before` alone:
-    rows strictly older. Needs its RLS context."""
-    rows = AIRequestLog.objects.filter(workspace_id=workspace_id).annotate(
-        shown_at=_Millis("created_at")
+    """The workspace's newest rows as `membership` may see them, at most `limit`, after the row
+    (`before`, `before_id`) in the order newest first (the last row's `created_at` and `id` ask
+    for the next page; rows of the same millisecond are ordered by id, so none is skipped).
+    `before` alone: rows strictly older. Needs the caller's RLS context.
+
+    A row that a choice may have made is left out when the member may not see the letter
+    (another's post, in the trash or purged): else an administrator could put a sender or a
+    person on "Nooit" and read here which hidden letters match. Left out before the limit, so a
+    page is as full as without such rows."""
+    # Late: apps.documents imports the pipeline, as in `letter_entries`.
+    from apps.documents import visibility
+
+    seen = visibility.visible_documents(membership).filter(id=OuterRef("document_id"))
+    rows = (
+        AIRequestLog.objects.filter(workspace_id=membership.workspace_id)
+        .exclude(_MAY_TELL_A_CHOICE & ~Exists(seen))
+        .annotate(shown_at=_Millis("created_at"))
     )
     if before is not None and before_id is not None:
         rows = rows.filter(Q(shown_at__lt=before) | Q(shown_at=before, id__lt=before_id))

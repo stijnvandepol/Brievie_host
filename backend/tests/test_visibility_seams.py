@@ -65,6 +65,7 @@ SEAM_READS: Final = {
     ("documents/trash.py", "purge_now"),
     ("documents/trash.py", "empty_trash"),
     ("pipeline/send_log.py", "letter_entries"),
+    ("pipeline/send_log.py", "entries"),
 }
 SEAMS: Final = {"visible_documents", "trashed_documents", "readable_documents"}
 
