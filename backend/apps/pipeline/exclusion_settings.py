@@ -12,6 +12,7 @@ the workspace's RLS context.
 """
 
 import unicodedata
+from collections.abc import Sequence
 from dataclasses import dataclass, field
 from itertools import islice
 from typing import Final
@@ -28,6 +29,7 @@ from apps.common.errors import ApiError
 from apps.common.privacy import holds_bsn
 from apps.people.models import Person
 from apps.pipeline import settings_service
+from apps.pipeline.choice_rules import share_a_name
 from apps.pipeline.masking.lists import without_legal_form
 from apps.pipeline.models import SENDER_MAX_LENGTH, AIExclusion
 from apps.pipeline.settings_service import Actor
@@ -163,6 +165,43 @@ def forget_person(workspace_id: UUID, person_id: UUID, *, actor: AuditActor) -> 
         settings_service.locked_row(workspace_id)
         _rows(workspace_id, target).delete()
         _record(workspace_id, actor, target, never=False)
+
+
+def note_names(
+    workspace_id: UUID, person: Person, *, before: Sequence[str] = (), actor: AuditActor
+) -> None:
+    """One audit row when `person`, just saved, got other names (`names_of`; `before` is empty
+    for a new person) and that changes what counts for somebody on "Nooit naar AI": it is their
+    own name, or a name of theirs that is shared now. For whoever made the change nothing is
+    different: no lock is taken, and nothing of it is in an answer. Every writer of a person's
+    names calls this (`people.services`)."""
+    now = names_of(person)
+    if frozenset(before) == frozenset(now):
+        return
+    rows = AIExclusion.objects.filter(workspace_id=workspace_id, kind=Kind.PERSON)
+    listed_names = {
+        row.person.id: names_of(row.person)
+        for row in rows.select_related("person")
+        if row.person is not None
+    }
+    if person.id in listed_names:
+        reason = "renamed"
+    elif any(share_a_name(now, names) for names in listed_names.values()):
+        reason = "namesake"
+    else:
+        return
+    record(
+        AuditCode.AI_EXCLUSION_NAMES_CHANGED,
+        actor=actor,
+        target=AuditTarget(TargetKind.WORKSPACE, workspace_id),
+        workspace_id=workspace_id,
+        values={"reason": reason},
+    )
+
+
+def names_of(person: Person) -> tuple[str, ...]:
+    """Every way the person's name is written, for `note_names`."""
+    return (person.display_name, *person.name_variants)
 
 
 def checked(target: Target) -> Target:

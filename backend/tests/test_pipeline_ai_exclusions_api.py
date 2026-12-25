@@ -8,6 +8,7 @@ import time
 import traceback
 import uuid
 from collections.abc import Callable
+from decimal import Decimal
 from types import ModuleType
 from typing import TYPE_CHECKING, Final
 
@@ -19,9 +20,11 @@ from django.utils import timezone
 from apps.accounts.models import User
 from apps.audit.models import WorkspaceAuditEvent
 from apps.common.errors import ApiError
-from apps.documents.models import Document
+from apps.common.text import normalise
+from apps.documents.models import Document, NewPersonSuggestion
 from apps.people import post_grants
 from apps.people.models import Person
+from apps.people.services import ensure_person_for_member
 from apps.pipeline import api as pipeline_api
 from apps.pipeline import exclusion_settings, settings_service
 from apps.pipeline.exclusion_settings import MAX_KNOWN_SENDERS, MAX_SENDERS, Target
@@ -31,8 +34,8 @@ from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Membership, Workspace
 from tests.ai_privacy_support import everything_stored, external_with_consent, keep_from_ai
 from tests.documents_support import admin_of, bearer_for, make_person
-from tests.factories import UserFactory
-from tests.members_support import as_user, join
+from tests.factories import TEST_PASSWORD, UserFactory
+from tests.members_support import as_user, join, workspace_rows
 from tests.test_leak_ai_exclusions import SERVER_READS, WORKSPACE_READS
 from tests.test_pipeline_exclusions import ai_on
 from tests.test_pipeline_steps import make_document, run
@@ -551,6 +554,168 @@ def test_a_choice_on_a_members_own_person_says_what_stops_the_link() -> None:
     with as_actor(h.workspace, SYSTEM):
         assert Person.objects.get(id=bob.id).user_id == h.bob.id
     assert len(_rows(h.workspace)) == 1
+
+
+# --- what counts changes without a choice --------------------------------------------------
+
+
+def _persons(workspace: Workspace, person: Person | None = None) -> str:
+    base = f"/api/v1/workspaces/{workspace.id}/persons"
+    return base if person is None else f"{base}/{person.id}"
+
+
+def _noted(workspace: Workspace) -> list[tuple[object, uuid.UUID | None]]:
+    """Why, and by whom, of every row that says that names changed; none tells whose."""
+    rows = workspace_rows(workspace, "ai_exclusion_names_changed")
+    for row in rows:
+        assert set(row.values) == {"reason"}
+        assert (row.target_kind, row.target_id, row.target_name) == ("workspace", workspace.id, "")
+    return [(row.values["reason"], row.actor_id) for row in rows]
+
+
+@pytest.mark.parametrize(
+    ("change", "reason"),
+    [
+        ({"display_name": "Johan de Vries"}, "renamed"),
+        ({"display_name": PERSON, "name_variants": []}, "renamed"),
+        ({"display_name": PERSON, "name_variants": ["J. Vries", "Jantje"]}, "renamed"),
+        ({"display_name": PERSON}, ""),
+        ({"display_name": PERSON, "name_variants": ["J. Vries"]}, ""),
+        # Archived persons count as before.
+        ({"display_name": PERSON, "archived": True}, ""),
+    ],
+)
+def test_other_names_for_a_listed_person_leave_a_row(
+    ws_a: Workspace, change: Body, reason: str
+) -> None:
+    person = make_person(ws_a, PERSON)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Person.objects.filter(id=person.id).update(name_variants=["J. Vries"])
+    keep_from_ai(ws_a, "person", person=person)
+    member = join(ws_a)
+
+    answer = as_user(member).put(_persons(ws_a, person), change, content_type="application/json")
+
+    assert answer.status_code == 200, answer.json()
+    assert _noted(ws_a) == ([(reason, member.id)] if reason else [])
+
+
+@pytest.mark.parametrize(
+    ("name", "reason"),
+    [("Eva de Vries", "namesake"), ("Jan Smit", "namesake"), ("Piet Bakker", "")],
+)
+@pytest.mark.parametrize("route", ["new", "renamed", "from a letter"])
+def test_a_namesake_of_a_listed_person_leaves_a_row(
+    ws_a: Workspace, route: str, name: str, reason: str
+) -> None:
+    keep_from_ai(ws_a, "person", person=make_person(ws_a, PERSON))
+    other = make_person(ws_a, "Klaas Mulder")
+    member = join(ws_a)
+    client = as_user(member)
+
+    if route == "new":
+        body: Body = {"display_name": name, "name_variants": []}
+        answer = client.post(_persons(ws_a), body, content_type="application/json")
+    elif route == "renamed":
+        body = {"display_name": name}
+        answer = client.put(_persons(ws_a, other), body, content_type="application/json")
+    else:
+        document = make_document(ws_a, text=f"Aan {name}", status="needs_review")
+        with workspace_context(ws_a.id, actor=SYSTEM):
+            proposal = NewPersonSuggestion.objects.create(
+                workspace=ws_a,
+                document=document,
+                name=name,
+                name_key=normalise(name),
+                quote="",
+                confidence=Decimal("0.9"),
+            )
+        base = f"/api/v1/workspaces/{ws_a.id}/documents/{document.id}"
+        url = f"{base}/new-person-suggestions/{proposal.id}/accept"
+        answer = client.post(url, {}, content_type="application/json")
+
+    assert answer.status_code in (200, 201), answer.json()
+    assert _noted(ws_a) == ([(reason, member.id)] if reason else [])
+
+
+def test_a_namesake_who_was_known_already_leaves_no_row(ws_a: Workspace) -> None:
+    """Only a change of names counts; with nobody on the list there is nothing to tell."""
+    eva = make_person(ws_a, "Eva de Vries")
+    client = as_user(join(ws_a))
+    before = client.post(
+        _persons(ws_a), {"display_name": "Jo de Vries"}, content_type="application/json"
+    )
+    keep_from_ai(ws_a, "person", person=make_person(ws_a, PERSON))
+    same = client.put(
+        _persons(ws_a, eva),
+        {"display_name": "Eva de Vries", "archived": True},
+        content_type="application/json",
+    )
+
+    assert (before.status_code, same.status_code) == (201, 200)
+    assert _noted(ws_a) == []
+
+
+def test_who_makes_a_namesake_learns_nothing(ws_a: Workspace, ws_b: Workspace) -> None:
+    """The same answers with a listed person and without, and no more to read afterwards."""
+    answers = []
+    for workspace in (ws_a, ws_b):
+        listed = make_person(workspace, PERSON)
+        if workspace == ws_a:
+            keep_from_ai(workspace, "person", person=listed)
+        client = as_user(join(workspace))
+        made = client.post(
+            _persons(workspace), {"display_name": "Eva de Vries"}, content_type="application/json"
+        )
+        renamed = client.put(
+            _persons(workspace, listed),
+            {"display_name": "Johan de Vries"},
+            content_type="application/json",
+        )
+        log = client.get(f"/api/v1/workspaces/{workspace.id}/audit-events")
+        bodies = [{**answer.json(), "id": None} for answer in (made, renamed)]
+        answers.append((made.status_code, renamed.status_code, bodies, log.status_code))
+    assert answers[0] == answers[1]
+    assert answers[0][3] == 403
+    assert _noted(ws_b) == []
+    assert [reason for reason, _who in _noted(ws_a)] == ["namesake", "renamed"]
+
+
+def test_a_member_who_joins_as_a_namesake_leaves_a_row(ws_a: Workspace) -> None:
+    keep_from_ai(ws_a, "person", person=make_person(ws_a, PERSON))
+    invited = as_user(admin_of(ws_a)).post(
+        f"/api/v1/workspaces/{ws_a.id}/invitations",
+        {"role": "member"},
+        content_type="application/json",
+    )
+    assert invited.status_code == 201, invited.json()
+    body = {
+        "token": invited.json()["link"].rpartition("#")[2],
+        "account": "new",
+        "name": "Eva de Vries",
+        "email": "eva@example.nl",
+        "password": TEST_PASSWORD,
+    }
+
+    accepted = Client().post("/api/v1/invitations/accept", body, content_type="application/json")
+
+    assert accepted.status_code == 200, accepted.json()
+    assert _noted(ws_a) == [("namesake", User.objects.get(email="eva@example.nl").id)]
+
+
+def test_a_new_person_for_an_unlinked_member_leaves_a_row(ws_a: Workspace) -> None:
+    """Whoever lets go of their person gets a new one with their name: a namesake of the old."""
+    member = join(ws_a, user=UserFactory.create(name=PERSON))
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        own = ensure_person_for_member(workspace=ws_a, user=member)
+    keep_from_ai(ws_a, "person", person=own)
+
+    answer = as_user(member).put(
+        f"{_persons(ws_a, own)}/member", {}, content_type="application/json"
+    )
+
+    assert answer.status_code == 200, answer.json()
+    assert _noted(ws_a) == [("namesake", member.id)]
 
 
 # --- two at once ----------------------------------------------------------------------------

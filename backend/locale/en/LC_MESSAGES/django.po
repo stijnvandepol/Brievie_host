@@ -1012,6 +1012,10 @@ msgid "Nooit naar AI gewijzigd"
 msgstr "Never sent to AI changed"
 
 #: apps/audit/codes.py
+msgid "Namen bij Nooit naar AI gewijzigd"
+msgstr "Names for Never sent to AI changed"
+
+#: apps/audit/codes.py
 msgid "Gebruiker"
 msgstr "User"
 

@@ -268,6 +268,8 @@ def test_the_list_of_codes_is_the_closed_list_of_d11() -> None:
         "ai_privacy_changed",
         # "Nooit naar AI" (part B): the kind, a subject or watch_folder, on or off; never who.
         "ai_exclusion_changed",
+        # The names by which a person on that list is found: only why, never whose.
+        "ai_exclusion_names_changed",
     }
 
 

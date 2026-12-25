@@ -318,6 +318,8 @@ def create_person(
     who reads post). The kind is set here only: an update never changes it. Recorded
     (`person_created`): under Mensen every person is an account slot (spec 6). Only a
     human's request reaches this; nothing automatic makes a person (spec M7)."""
+    from apps.pipeline import exclusion_settings
+
     _valid_kind(kind)
     if kind == Person.Kind.DEPARTMENT and not _acts_as_admin(actor_role):
         raise _forbidden()
@@ -343,6 +345,7 @@ def create_person(
             target=AuditTarget(TargetKind.PERSON, person.id, person.display_name),
             workspace_id=workspace.id,
         )
+        exclusion_settings.note_names(workspace.id, person, actor=actor)
         return _annotated(workspace, person.id)
 
 
@@ -367,6 +370,7 @@ def update_person(
     `forbidden`): their names decide through name matching whose post a letter becomes,
     so a member renaming or adding a variant could steer letters to themselves or to
     another member (review of PR #38). Members keep editing persons without an account."""
+    from apps.pipeline import exclusion_settings
     from apps.workspaces.invitations import (
         lock_open_invitations_for_person,
         revoke_invitations_for_person,
@@ -383,7 +387,8 @@ def update_person(
             person.kind == Person.Kind.DEPARTMENT or person.user_id is not None
         ):
             raise _forbidden()
-        kept = {person.display_name, *person.name_variants}
+        before = exclusion_settings.names_of(person)
+        kept = set(before)
         person.display_name = _clean_name(display_name, kept)
         if name_variants is not None:
             person.name_variants = _clean_variants(name_variants, kept)
@@ -401,6 +406,7 @@ def update_person(
             revoke_invitations_for_person(invitations, actor=actor, reason="person_archived")
         _refuse_taken_names(person)
         _save(person)
+        exclusion_settings.note_names(workspace.id, person, before=before, actor=actor)
         return _annotated(workspace, person.id)
 
 
@@ -491,12 +497,17 @@ def _free_name(workspace: Workspace, name: str) -> str:
     return candidate
 
 
-def ensure_person_for_member(*, workspace: Workspace, user: User) -> Person:
+def ensure_person_for_member(
+    *, workspace: Workspace, user: User, actor: AuditActor | None = None
+) -> Person:
     """The person linked to `user`, created from the user's name when there is none.
 
     Needs the workspace's RLS context. The name is not refused when it does not fit
-    the rules for typed names: the member exists either way.
+    the rules for typed names: the member exists either way. `actor`: who caused it, for the
+    log; the member when it is not said (joining makes their person).
     """
+    from apps.pipeline import exclusion_settings
+
     with transaction.atomic():
         person = Person.objects.filter(workspace=workspace, user=user).first()
         if person is not None:
@@ -519,12 +530,16 @@ def ensure_person_for_member(*, workspace: Workspace, user: User) -> Person:
             and not holds_bsn(name)
             and normalise(name) not in taken
         )
-        return Person.objects.create(
+        person = Person.objects.create(
             workspace=workspace,
             display_name=_free_name(workspace, name),
             name_variants=[name] if usable else [],
             user=user,
         )
+        exclusion_settings.note_names(
+            workspace.id, person, actor=actor or AuditActor.for_user(user)
+        )
+        return person
 
 
 def _lock_for_sight(
@@ -700,7 +715,9 @@ def link_member(
             # fresh one at once, after the change of sight is settled. A new person is on
             # no letter, so nobody's sight changes by it (and nobody is told of a "gain"
             # of an empty name); the old person stays, "niet actief".
-            ensure_person_for_member(workspace=workspace, user=User.objects.get(id=former))
+            ensure_person_for_member(
+                workspace=workspace, user=User.objects.get(id=former), actor=actor
+            )
         if user_id is not None and user_id == actor.user_id:
             others = [
                 m.user for m in locked if m.role == Membership.Role.ADMIN and m.user_id != user_id
