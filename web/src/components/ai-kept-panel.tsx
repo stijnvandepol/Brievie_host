@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { aiChoicesQuery, aiExclusionsQuery, labelsQuery } from "../api/queries";
+import { aiChoicesQuery, labelsQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { exceptionWords } from "./ai-exception-words";
 import { AiExceptions } from "./ai-exceptions";
@@ -11,6 +11,7 @@ import { AiFact, AiFacts } from "./ai-toggle";
 import { LabelChip } from "./label-chip";
 import { ErrorAlert } from "./page";
 import { Loading } from "./ui";
+import { useExclusionList } from "./use-exclusion-list";
 
 type Label = components["schemas"]["LabelOut"];
 
@@ -46,17 +47,14 @@ function KeptLabels({ labels, admin }: { labels: Label[]; admin: boolean }) {
 export function AiKeptPanel({ workspaceId, admin }: { workspaceId: string; admin: boolean }) {
   const labels = useQuery(labelsQuery(workspaceId));
   const kept = labels.data?.filter((label) => label.never_to_ai);
-  // Only an administrator may ask who and what stands on the list.
-  const exclusions = useQuery({ ...aiExclusionsQuery(workspaceId), enabled: admin });
+  const exclusions = useExclusionList(workspaceId, admin);
   const choices = useQuery(aiChoicesQuery(workspaceId));
   const never = [
-    ...(exclusions.data ? exceptionWords(exclusions.data) : []),
+    ...(exclusions.list ? exceptionWords(exclusions.list) : []),
     ...(kept ?? []).map(({ name }) => t`label ${name}`),
   ].join(", ");
   const unread = [
-    exclusions.isError && !exclusions.data
-      ? t`De uitzonderingen kunnen nu niet worden gelezen.`
-      : "",
+    exclusions.isUnread ? t`De uitzonderingen kunnen nu niet worden gelezen.` : "",
     labels.isError && !labels.data ? t`De labels kunnen nu niet worden gelezen.` : "",
   ];
   const summary = [

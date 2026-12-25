@@ -1,8 +1,11 @@
 /** "Nooit naar AI" in block 3: the four rows, the question before letters go again, and what a
  * member reads. */
+
+import { onlineManager } from "@tanstack/react-query";
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { aiExclusionsQuery } from "../api/queries";
 import {
   aiBase,
   aiPageServer,
@@ -23,9 +26,11 @@ import {
   renderApp,
   sales,
   server,
+  workspace,
 } from "../test-utils";
 
 const TITLE = "3. Welke brieven niet?";
+const UNREAD = "De uitzonderingen kunnen nu niet worden gelezen.";
 const jan = { ...papa, id: "a7777777-7777-4777-8777-777777777777", display_name: "Jan de Vries" };
 const withHealth = noExclusions.subjects.map((item) => ({
   ...item,
@@ -157,9 +162,19 @@ describe("the four rows of an administrator", () => {
         "Privébrieven gaan niet naar internet. De uitzonderingen kunnen nu niet worden gelezen.",
       ),
     ).toBeVisible();
-    expect(within(block).getByRole("alert")).toHaveTextContent("Er ging iets mis.");
+    expect(within(block).getByRole("alert")).toHaveTextContent(UNREAD);
     expect(within(block).queryByRole("switch")).not.toBeInTheDocument();
-    expect(await screen.findByText("Er zijn uitzonderingen.")).toBeVisible();
+    const stand = await screen.findByRole("region", { name: "Stand" });
+    expect(within(stand).getByText(UNREAD)).toBeVisible();
+  });
+});
+
+describe("with AI off", () => {
+  it("the top of the page names no exceptions: nothing goes to an AI at all", async () => {
+    const { block } = await show({ status: { mode: "off" }, exclusions: { scan_folder: true } });
+    expect(await within(block).findByText(/Nooit naar AI: de scanmap$/)).toBeVisible();
+    const stand = await screen.findByRole("region", { name: "Stand" });
+    expect(within(stand).queryByText(/uitzondering/)).not.toBeInTheDocument();
   });
 });
 
@@ -270,6 +285,164 @@ describe("a subject and the scan folder", () => {
   });
 });
 
+describe("a save nobody heard the answer of", () => {
+  /** From now on every save arrives without an answer, and the list cannot be read. */
+  function breakDown(state: ReturnType<typeof aiPageServer>) {
+    const network = { down: true, reads: 0 };
+    server.use(
+      http.put(`${aiBase}/exclusions`, () => {
+        state.exclusions = { ...noExclusions };
+        return HttpResponse.error();
+      }),
+      http.get(`${aiBase}/exclusions`, () => {
+        network.reads += 1;
+        return network.down ? HttpResponse.error() : HttpResponse.json(state.exclusions);
+      }),
+    );
+    return network;
+  }
+
+  it("shows no state after a release until the list can be read", async () => {
+    const { state, user, block, toggle } = await show({ exclusions: { subjects: withHealth } });
+    const stand = await screen.findByRole("region", { name: "Stand" });
+    await within(stand).findByText(/^1 uitzondering:/);
+    const network = breakDown(state);
+    await user.click(toggle("gezondheid"));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Doorgaan" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /We kunnen de server niet bereiken/,
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    // Not in the rows, not in the summary and not on top.
+    expect(within(block).queryByRole("switch")).not.toBeInTheDocument();
+    expect(within(block).getByRole("alert")).toHaveTextContent(UNREAD);
+    expect(block).not.toHaveTextContent("gezondheid");
+    expect(within(stand).getByText(UNREAD)).toBeVisible();
+    expect(within(stand).queryByText(/uitzondering:/)).not.toBeInTheDocument();
+    const place = within(block).getByRole("region", { name: "Nooit naar AI" });
+    await waitFor(() => expect(place).toHaveFocus());
+
+    // Still nothing: the button stays, with the focus.
+    const again = within(block).getByRole("button", { name: "Opnieuw proberen" });
+    const before = network.reads;
+    await user.click(again);
+    await waitFor(() => expect(network.reads).toBe(before + 1));
+    await waitFor(() => expect(again).not.toHaveAttribute("data-pending"));
+    expect(again).toHaveFocus();
+    network.down = false;
+    await user.click(again);
+    // It did arrive.
+    expect(
+      await within(block).findByRole("switch", { name: "Nooit naar AI: gezondheid" }),
+    ).not.toBeChecked();
+    await waitFor(() => expect(place).toHaveFocus());
+    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument();
+  });
+
+  it("says why, and keeps the focus on the block, when a switch went on", async () => {
+    const { state, user, block, toggle } = await show();
+    breakDown(state);
+    await user.click(toggle("schulden"));
+    expect(await within(block).findByText(/^We kunnen de server niet bereiken/)).toBeVisible();
+    expect(within(block).getByRole("button", { name: "Opnieuw proberen" })).toBeVisible();
+    expect(within(block).queryByRole("switch")).not.toBeInTheDocument();
+    await waitFor(() =>
+      expect(within(block).getByRole("region", { name: "Nooit naar AI" })).toHaveFocus(),
+    );
+  });
+
+  it("fails at once without a connection, instead of waiting for one", async () => {
+    const { state, user, block, toggle } = await show({ exclusions: { subjects: withHealth } });
+    breakDown(state);
+    onlineManager.setOnline(false);
+    try {
+      await user.click(toggle("scanmap"));
+      expect(await within(block).findByText(/^We kunnen de server niet bereiken/)).toBeVisible();
+      expect(within(block).queryByRole("switch")).not.toBeInTheDocument();
+    } finally {
+      onlineManager.setOnline(true);
+    }
+  });
+});
+
+it("fails a release without a connection in its own question", async () => {
+  const { state, user, toggle } = await show({ exclusions: { subjects: withHealth } });
+  server.use(http.put(`${aiBase}/exclusions`, () => HttpResponse.error()));
+  await user.click(toggle("gezondheid"));
+  const dialog = await screen.findByRole("alertdialog");
+  onlineManager.setOnline(false);
+  try {
+    await user.click(within(dialog).getByRole("button", { name: "Doorgaan" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      /We kunnen de server niet bereiken/,
+    );
+  } finally {
+    onlineManager.setOnline(true);
+  }
+  expect(state.puts).toEqual([]);
+});
+
+describe("a release cancelled while it is being saved", () => {
+  async function cancelHalfway(answer: (state: ReturnType<typeof aiPageServer>) => Response) {
+    const shown = await show({ exclusions: { senders: ["Vattenfall"] } });
+    const { state, user, row } = shown;
+    const { opened, open } = gate();
+    let asked = 0;
+    server.use(
+      http.put(`${aiBase}/exclusions`, async () => {
+        asked += 1;
+        await opened;
+        return answer(state);
+      }),
+    );
+    const senders = row("Afzenders");
+    await user.click(within(senders).getByRole("button", { name: "Haal Vattenfall van de lijst" }));
+    const dialog = await screen.findByRole("alertdialog");
+    await user.click(within(dialog).getByRole("button", { name: "Van de lijst halen" }));
+    await waitFor(() => expect(asked).toBe(1));
+    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(within(senders).getByRole("status")).toHaveTextContent("Bezig met opslaan");
+    open();
+    return senders;
+  }
+
+  it("says that it was saved after all", async () => {
+    const senders = await cancelHalfway((state) => {
+      state.exclusions = { ...noExclusions };
+      return HttpResponse.json(state.exclusions);
+    });
+    await waitFor(() =>
+      expect(within(senders).getByRole("status")).toHaveTextContent(
+        "Annuleren kwam te laat: je keuze is al opgeslagen.",
+      ),
+    );
+    expect(within(senders).queryByRole("listitem")).not.toBeInTheDocument();
+    await waitFor(() => expect(senders).toHaveFocus());
+  });
+
+  it("says that it failed", async () => {
+    const senders = await cancelHalfway(() =>
+      HttpResponse.json(errorBody("try_again", "Probeer het opnieuw."), { status: 409 }),
+    );
+    expect(await within(senders).findByRole("alert")).toHaveTextContent("Probeer het opnieuw.");
+    expect(within(senders).getByRole("listitem")).toHaveTextContent("Vattenfall");
+  });
+});
+
+it("keeps what one row said when another row is used", async () => {
+  const { state, user, row, toggle } = await show();
+  await user.type(within(row("Afzenders")).getByRole("combobox"), "X{Enter}");
+  const refused = await within(row("Afzenders")).findByRole("alert");
+  await user.click(toggle("scanmap"));
+  await waitFor(() => expect(state.puts).toHaveLength(2));
+  await waitFor(() => expect(within(row("Scanmap")).getByRole("status")).toBeEmptyDOMElement());
+  expect(refused).toBeVisible();
+  expect(refused).toHaveTextContent("Deze keuze bestaat niet.");
+});
+
 describe("persons", () => {
   it("are chosen from the workspace's own, and the focus stays in the field", async () => {
     const { state, user, row } = await show({
@@ -305,6 +478,9 @@ describe("persons", () => {
     const personen = within(row("Personen"));
     const field = await personen.findByRole("combobox");
     await user.type(field, "Iemand anders{Enter}");
+    // Not emptied, which would look as if it was added.
+    expect(field).toHaveValue("Iemand anders");
+    expect(personen.getByRole("status")).toHaveTextContent("Kies een naam uit de lijst.");
     expect(state.puts).toEqual([]);
     expect(personen.queryByRole("button", { name: "Toevoegen" })).not.toBeInTheDocument();
     // The whole name typed out is a choice.
@@ -313,6 +489,19 @@ describe("persons", () => {
     await waitFor(() =>
       expect(state.puts).toEqual([body({ kind: "person", person_id: jan.id, never: true })]),
     );
+  });
+
+  it("are not guessed when two have the typed name", async () => {
+    const other = { ...jan, id: "a8888888-8888-4888-8888-888888888888" };
+    const { state, user, row } = await show({ persons: [jan, other] });
+    const personen = within(row("Personen"));
+    const field = await personen.findByRole("combobox");
+    await user.type(field, "Jan de Vries{Enter}");
+    expect(field).toHaveValue("Jan de Vries");
+    // The list opens again to choose from, and hides the row behind it from a screen reader.
+    expect(personen.getByText("Kies een naam uit de lijst.")).toBeInTheDocument();
+    expect(await screen.findAllByRole("option")).toHaveLength(2);
+    expect(state.puts).toEqual([]);
   });
 
   it("ask before one comes off the list", async () => {
@@ -423,11 +612,14 @@ describe("a member", () => {
   const SENTENCE =
     "Een beheerder heeft uitzonderingen ingesteld. Op de brief zelf staat het als dat zo is.";
 
-  async function asMember(setup: Parameters<typeof aiPageServer>[0]) {
+  async function asMember(
+    setup: Parameters<typeof aiPageServer>[0],
+    seed?: Parameters<typeof renderApp>[1],
+  ) {
     aiPageServer(setup);
     server.use(asRole("member"));
     const user = userEvent.setup();
-    renderApp(aiPath);
+    renderApp(aiPath, seed);
     const block = await openBlock(user, TITLE);
     await screen.findByRole("region", { name: "Stand" });
     return block;
@@ -441,6 +633,30 @@ describe("a member", () => {
     expect(screen.getByText("Er zijn uitzonderingen.")).toBeVisible();
     expect(screen.queryByText(/Vattenfall|\d uitzondering/)).not.toBeInTheDocument();
     expect(block).not.toHaveTextContent(/gezondheid|Onderwerpen|Afzenders|Scanmap|1 afzender/);
+  });
+
+  it("reads no more when an administrator used this browser before", async () => {
+    const exclusions = { ...noExclusions, subjects: withHealth, senders: ["Vattenfall"] };
+    const block = await asMember({ exclusions }, (queryClient) => {
+      queryClient.setQueryData(aiExclusionsQuery(workspace.id).queryKey, exclusions);
+    });
+    expect(await within(block).findByText(SENTENCE)).toBeVisible();
+    expect(screen.getByText("Er zijn uitzonderingen.")).toBeVisible();
+    expect(screen.queryByText(/\d uitzondering/)).not.toBeInTheDocument();
+    expect(block).not.toHaveTextContent(/gezondheid|1 afzender/);
+  });
+
+  it("reads nothing about an unreadable list of an administrator before them", async () => {
+    const block = await asMember({}, (queryClient) => {
+      const { queryKey } = aiExclusionsQuery(workspace.id);
+      queryClient.setQueryData(queryKey, noExclusions);
+      queryClient
+        .getQueryCache()
+        .find({ queryKey, exact: true })
+        ?.setState({ status: "error", error: new Error("x") });
+    });
+    expect(block).not.toHaveTextContent(UNREAD);
+    expect(screen.queryByText(UNREAD)).not.toBeInTheDocument();
   });
 
   it("reads nothing about them when there are none", async () => {

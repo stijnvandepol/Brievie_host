@@ -74,7 +74,7 @@ export function exceptionWords(list: Exclusions): string[] {
 }
 
 /** The line on top of the page, or "". `list` is only known to an administrator; `some` is all
- * a member learns, and what is left to say when the list cannot be read. */
+ * a member learns. */
 export function exceptionLine(list: Exclusions | undefined, some: boolean): string {
   if (!list) return some ? t`Er zijn uitzonderingen.` : "";
   const count =

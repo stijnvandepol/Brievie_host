@@ -23,7 +23,8 @@ function suggests(name: string, typed: string): boolean {
 /**
  * One field that adds a name to a list: a suggestion adds it at once, and the field is empty
  * again and keeps the focus for the next one. With `onType` any other text can be added too, by
- * Enter or the button; it answers whether that worked, and if not the text comes back.
+ * Enter or the button; it answers whether that worked, and if not the text comes back. Without
+ * it, Enter on a text that is not exactly one of the names keeps the text and calls `onUnknown`.
  */
 export function NameAdder({
   label,
@@ -31,6 +32,7 @@ export function NameAdder({
   options,
   onPick,
   onType,
+  onUnknown,
 }: {
   label: string;
   /** The text that explains the list. */
@@ -38,6 +40,7 @@ export function NameAdder({
   options: NameOption[];
   onPick: (option: NameOption) => void;
   onType?: (text: string) => Promise<boolean>;
+  onUnknown?: () => void;
 }) {
   const input = useRef<HTMLInputElement>(null);
   const [text, setText] = useState("");
@@ -60,7 +63,13 @@ export function NameAdder({
       const [only, another] = options.filter(
         ({ name }) => normaliseName(name) === normaliseName(typed),
       );
-      if (only && !another) pick(only);
+      if (only && !another) {
+        pick(only);
+        return;
+      }
+      // The field was just emptied by the same Enter (`onChange` without a choice).
+      setText(typed);
+      onUnknown?.();
       return;
     }
     setText("");

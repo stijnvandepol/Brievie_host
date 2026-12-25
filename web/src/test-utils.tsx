@@ -137,8 +137,10 @@ export function errorBody(code: string, message: string) {
   return { code, message };
 }
 
-export function renderApp(path: string) {
+export function renderApp(path: string, seed?: (queryClient: QueryClient) => void) {
   const queryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  // What an earlier visitor of this browser left in the cache.
+  seed?.(queryClient);
   const router = createAppRouter(queryClient, createMemoryHistory({ initialEntries: [path] }));
   trackApp({ router, queryClient });
   render(

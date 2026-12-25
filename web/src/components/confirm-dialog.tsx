@@ -37,6 +37,9 @@ export function ConfirmDialog({
 }) {
   const run = useMutation({
     mutationFn: onConfirm,
+    // Without a connection the yes fails here, where it was given. By default it would wait and
+    // still run later, long after the question.
+    networkMode: "always",
     onSuccess: () => {
       if (closeOnSuccess) onOpenChange(false);
     },

@@ -484,17 +484,20 @@ export const aiChoicesQuery = (workspaceId: string) =>
     queryFn: () => fetchAiChoices(workspaceId),
   });
 
-/** What stands on "Nooit naar AI", by name: administrators only (403 for anybody else). */
+export async function fetchAiExclusions(workspaceId: string) {
+  const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/exclusions", {
+    params: { path: { workspace_id: workspaceId } },
+  });
+  if (error !== undefined || !data) throw new ApiFailure(error);
+  return data;
+}
+
+/** What stands on "Nooit naar AI", by name: administrators only (403 for anybody else). Read it
+ * through `useExclusionList`, which keeps a cached list from anybody else. */
 export const aiExclusionsQuery = (workspaceId: string) =>
   queryOptions({
     queryKey: ["workspaces", workspaceId, "ai", "exclusions"],
-    queryFn: async () => {
-      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/exclusions", {
-        params: { path: { workspace_id: workspaceId } },
-      });
-      if (error !== undefined || !data) throw new ApiFailure(error);
-      return data;
-    },
+    queryFn: () => fetchAiExclusions(workspaceId),
   });
 
 export async function fetchAiPrivacy(workspaceId: string) {

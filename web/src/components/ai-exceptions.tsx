@@ -1,8 +1,8 @@
 import { t } from "@lingui/core/macro";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, type Ref, useEffect, useId, useRef, useState } from "react";
 import { Button } from "react-aria-components";
-import { readAiStatus } from "../api/ai";
+import { readAiExclusions, readAiStatus } from "../api/ai";
 import { aiExclusionsQuery, aiStatusQuery, personsQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { goingAgain, senderAdded, subjectName, type Target } from "./ai-exception-words";
@@ -12,10 +12,11 @@ import { ConfirmDialog } from "./confirm-dialog";
 import { Icon } from "./icons";
 import { NameAdder } from "./name-adder";
 import { ErrorAlert } from "./page";
-import { Loading } from "./ui";
+import { Loading, MessageBar } from "./ui";
 import { useExclusionSaves } from "./use-exclusion-saves";
 
 type Status = components["schemas"]["AiStatusOut"];
+type Exclusions = components["schemas"]["AiExclusionsOut"];
 type Subject = components["schemas"]["AiExclusionSubjectOut"];
 type Kind = Target["kind"];
 
@@ -103,13 +104,38 @@ function NameList({
   );
 }
 
+/** What takes the place of the rows when nobody knows what stands on the list. `problem` is the
+ * save that led to it. */
+function Unread({
+  problem,
+  isReading,
+  onRetry,
+}: {
+  problem: unknown;
+  isReading: boolean;
+  onRetry: () => void;
+}) {
+  return (
+    <>
+      <ErrorAlert error={problem} />
+      <MessageBar intent="error" role="alert">
+        {t`De uitzonderingen kunnen nu niet worden gelezen.`}
+      </MessageBar>
+      <Button className="button secondary" isPending={isReading} onPress={onRetry}>
+        {t`Opnieuw proberen`}
+      </Button>
+    </>
+  );
+}
+
 /** The question before letters go again, and the AI as it was when it was put. */
 type Asked = { target: Target; status: Status | undefined; changed: number };
 
 /**
  * "Nooit naar AI" for an administrator: subjects, persons, senders and the scan folder. What
  * keeps letters home saves at once. What lets them go again asks first and names the AI they go
- * to; when that is another one by the time of the yes, it asks again.
+ * to; when that is another one by the time of the yes, it asks again. After a save without an
+ * answer the rows are gone until the list is read again.
  */
 export function AiExceptions({ workspaceId }: { workspaceId: string }) {
   const queryClient = useQueryClient();
@@ -120,10 +146,16 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
   const [asked, setAsked] = useState<Asked | null>(null);
   // Counts closed questions: a yes that still reads the status then must not go on.
   const closed = useRef(0);
-  const [said, setSaid] = useState<{ kind: Kind; text: string } | null>(null);
-  const [problem, setProblem] = useState<{ kind: Kind; error: unknown } | null>(null);
+  const reading = useMutation({
+    mutationFn: () => readAiExclusions(queryClient, workspaceId),
+    networkMode: "always",
+  });
+  // What happened to the last choice of each row.
+  const [said, setSaid] = useState<Partial<Record<Kind, string>>>({});
+  const [problems, setProblems] = useState<Partial<Record<Kind, unknown>>>({});
+  const place = useRef<HTMLDivElement>(null);
   const rows = useRef<Partial<Record<Kind, HTMLElement | null>>>({});
-  // The button that asked: it is gone when its name left the list.
+  // What asked: it is gone when its name left the list, or when the list became unknown.
   const opener = useRef<{ kind: Kind; button: Element } | null>(null);
   const personsHint = useId();
   const sendersHint = useId();
@@ -135,36 +167,56 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
     opener.current = null;
     // After the closed question handed the focus back to what is no longer there.
     window.setTimeout(() => {
-      if (!button.isConnected) rows.current[kind]?.focus();
+      if (!button.isConnected) (rows.current[kind] ?? place.current)?.focus();
     }, 0);
   }, [isAsking]);
 
-  function clear() {
-    setSaid(null);
-    setProblem(null);
+  // While a save is not over its row stays, to say so.
+  const list = exclusions.isError && sending.length === 0 ? undefined : exclusions.data;
+  const showsRows = list !== undefined && !reading.isPending;
+  // Around a save or a new try, what had the focus can go with the rows or the button.
+  const follows = useRef(false);
+  // biome-ignore lint/correctness/useExhaustiveDependencies: it runs when the rows come or go
+  useEffect(() => {
+    if (follows.current && document.activeElement === document.body) place.current?.focus();
+  }, [showsRows]);
+
+  function report(kind: Kind, text: string) {
+    setSaid((all) => ({ ...all, [kind]: text }));
+  }
+
+  function fail(kind: Kind, error: unknown) {
+    setProblems((all) => ({ ...all, [kind]: error }));
+  }
+
+  /** A new choice in a row: what it said about the one before is over. */
+  function clear(kind: Kind) {
+    report(kind, "");
+    setProblems((all) => ({ ...all, [kind]: null }));
   }
 
   /** Keeps letters home, at once. Whether it was saved. */
   async function keep(target: Target): Promise<boolean> {
-    clear();
+    clear(target.kind);
+    follows.current = true;
     try {
       const { before, after } = await save(target, true);
       if (target.kind === "sender") {
         const text = senderAdded(target.name, before?.senders ?? [], after.senders);
-        setSaid({ kind: "sender", text });
+        report("sender", text);
       } else if (target.kind === "person") {
         const name = after.persons.find(({ id }) => id === target.id)?.name ?? target.name;
-        setSaid({ kind: "person", text: t`Toegevoegd: ${name}.` });
+        report("person", t`Toegevoegd: ${name}.`);
       }
       return true;
     } catch (error) {
-      setProblem({ kind: target.kind, error });
+      fail(target.kind, error);
       return false;
     }
   }
 
-  function ask(target: Target, button?: Element) {
-    clear();
+  function ask(target: Target, button = document.activeElement) {
+    clear(target.kind);
     opener.current = button ? { kind: target.kind, button } : null;
     setAsked({ target, status: status.data, changed: 0 });
   }
@@ -174,7 +226,8 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
     setAsked(null);
   }
 
-  /** The yes: only for what the question said. */
+  /** The yes: only for what the question said. Cancelled while it is being saved, it cannot be
+   * stopped any more: the row then tells what became of it. */
   async function letGo() {
     if (asked === null) return;
     const round = closed.current;
@@ -185,18 +238,27 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
       setAsked({ target, status: now, changed: asked.changed + 1 });
       return;
     }
-    await save(target, false);
+    follows.current = true;
+    try {
+      await save(target, false);
+    } catch (error) {
+      // The open question shows it itself.
+      if (closed.current === round) throw error;
+      fail(target.kind, error);
+      return;
+    }
+    if (closed.current !== round) {
+      report(target.kind, t`Annuleren kwam te laat: je keuze is al opgeslagen.`);
+      // The focus went back to the button of a name that has just left the list.
+      if (document.activeElement === document.body) rows.current[target.kind]?.focus();
+      return;
+    }
     if (target.kind === "person" || target.kind === "sender") {
       const { name } = target;
-      setSaid({ kind: target.kind, text: t`Van de lijst gehaald: ${name}.` });
+      report(target.kind, t`Van de lijst gehaald: ${name}.`);
     }
-    if (closed.current === round) close();
+    close();
   }
-
-  if (!exclusions.data) {
-    return exclusions.isError ? <ErrorAlert error={exclusions.error} /> : <Loading />;
-  }
-  const list = exclusions.data;
 
   /** As pressed while that is saved or asked about, else as stored. */
   function isOn(kind: Kind, code: string, stored: boolean): boolean {
@@ -213,105 +275,132 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
       ref: (element: HTMLElement | null) => {
         rows.current[kind] = element;
       },
-      said: isSaving ? t`Bezig met opslaan` : said?.kind === kind ? said.text : "",
-      error: problem?.kind === kind ? problem.error : null,
+      said: isSaving ? t`Bezig met opslaan` : (said[kind] ?? ""),
+      error: problems[kind],
     };
   }
 
-  const subjects = list.subjects.map((subject) => ({
-    ...subject,
-    never: isOn("subject", subject.code, subject.never),
-  }));
-  const goes = (code: string) => subjects.some((item) => item.code === code && !item.never);
-  const listed = new Set(list.persons.map(({ id }) => id));
-  const free = (persons.data ?? [])
-    .filter((person) => !person.archived && !listed.has(person.id))
-    .map((person) => ({ id: person.id, name: person.display_name }));
+  function rowsOf(list: Exclusions) {
+    const subjects = list.subjects.map((subject) => ({
+      ...subject,
+      never: isOn("subject", subject.code, subject.never),
+    }));
+    const goes = (code: string) => subjects.some((item) => item.code === code && !item.never);
+    const listed = new Set(list.persons.map(({ id }) => id));
+    const free = (persons.data ?? [])
+      .filter((person) => !person.archived && !listed.has(person.id))
+      .map((person) => ({ id: person.id, name: person.display_name }));
+
+    return (
+      <>
+        <p>
+          {t`Dit geldt voor nieuwe brieven, ook bij een AI op je eigen netwerk. Wat al verstuurd is, haal je niet terug.`}
+        </p>
+
+        <Row title={t`Onderwerpen`} {...rowState("subject")}>
+          {subjects.map((subject) => {
+            const { code } = subject;
+            const name = subjectName(code);
+            const target: Target = { kind: "subject", code };
+            return (
+              <div key={code}>
+                <AiToggle
+                  label={t`Nooit naar AI: ${name}`}
+                  hint={
+                    code === "justice"
+                      ? t`Brievie mist hier ongeveer 1 op de 4 brieven.`
+                      : undefined
+                  }
+                  isSelected={subject.never}
+                  onChange={(on) => (on ? void keep(target) : ask(target))}
+                />
+                <SubjectWords subject={subject} />
+              </div>
+            );
+          })}
+          <p>
+            {t`Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven.`}
+          </p>
+          {goes("debt") || goes("justice") ? (
+            <p>
+              {t`Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op.`}
+            </p>
+          ) : null}
+        </Row>
+
+        <Row title={t`Personen`} {...rowState("person")}>
+          <p id={personsHint}>
+            {t`Telt als de naam in de brief staat. Hebben meer mensen hier dezelfde achternaam? Dan telt die alleen met een voorletter erbij. Bij andere brieven kan de naam nog wel meegaan naar de AI, in de lijst met personen.`}
+          </p>
+          <NameList
+            label={t`Personen op Nooit naar AI`}
+            names={list.persons}
+            onRemove={({ id, name }, button) => ask({ kind: "person", id, name }, button)}
+          />
+          <ErrorAlert error={persons.error} />
+          {/* Not before the names are there: what is typed earlier would suggest nobody. */}
+          {persons.data ? (
+            <NameAdder
+              label={t`Persoon toevoegen`}
+              hintId={personsHint}
+              options={free}
+              onPick={({ id, name }) => void keep({ kind: "person", id, name })}
+              onUnknown={() => {
+                clear("person");
+                report("person", t`Kies een naam uit de lijst.`);
+              }}
+            />
+          ) : persons.isError ? null : (
+            <Loading />
+          )}
+        </Row>
+
+        <Row title={t`Afzenders`} {...rowState("sender")}>
+          <p id={sendersHint}>{t`Telt als de naam bovenaan de brief staat.`}</p>
+          <NameList
+            label={t`Afzenders op Nooit naar AI`}
+            names={list.senders.map((name) => ({ id: name, name }))}
+            onRemove={({ name }, button) => ask({ kind: "sender", name }, button)}
+          />
+          <NameAdder
+            label={t`Afzender toevoegen`}
+            hintId={sendersHint}
+            options={list.known_senders.map((name) => ({ id: name, name }))}
+            onPick={({ name }) => void keep({ kind: "sender", name })}
+            onType={(name) => keep({ kind: "sender", name })}
+          />
+        </Row>
+
+        <Row title={t`Scanmap`} {...rowState("source")}>
+          <AiToggle
+            label={t`Nooit naar AI: scanmap`}
+            isSelected={isOn("source", "watch_folder", list.scan_folder)}
+            onChange={(on) => (on ? void keep(SCAN_FOLDER) : ask(SCAN_FOLDER))}
+          />
+        </Row>
+      </>
+    );
+  }
+
   const named = asked?.target.kind === "person" || asked?.target.kind === "sender";
   const askedName = asked && "name" in asked.target ? asked.target.name : "";
 
   return (
-    <>
-      <p>
-        {t`Dit geldt voor nieuwe brieven, ook bij een AI op je eigen netwerk. Wat al verstuurd is, haal je niet terug.`}
-      </p>
-      <ErrorAlert error={exclusions.error} />
-
-      <Row title={t`Onderwerpen`} {...rowState("subject")}>
-        {subjects.map((subject) => {
-          const { code } = subject;
-          const name = subjectName(code);
-          const target: Target = { kind: "subject", code };
-          return (
-            <div key={code}>
-              <AiToggle
-                label={t`Nooit naar AI: ${name}`}
-                hint={
-                  code === "justice" ? t`Brievie mist hier ongeveer 1 op de 4 brieven.` : undefined
-                }
-                isSelected={subject.never}
-                onChange={(on) => (on ? void keep(target) : ask(target))}
-              />
-              <SubjectWords subject={subject} />
-            </div>
-          );
-        })}
-        <p>
-          {t`Brievie zoekt naar woorden en mist soms een brief. Dit werkt alleen bij Nederlandse brieven.`}
-        </p>
-        {goes("debt") || goes("justice") ? (
-          <p>
-            {t`Wil je deze brieven ook thuishouden? Er staan vaak termijnen in. Die zoek je dan zelf op.`}
-          </p>
-        ) : null}
-      </Row>
-
-      <Row title={t`Personen`} {...rowState("person")}>
-        <p id={personsHint}>
-          {t`Telt als de naam in de brief staat. Hebben meer mensen hier dezelfde achternaam? Dan telt die alleen met een voorletter erbij. Bij andere brieven kan de naam nog wel meegaan naar de AI, in de lijst met personen.`}
-        </p>
-        <NameList
-          label={t`Personen op Nooit naar AI`}
-          names={list.persons}
-          onRemove={({ id, name }, button) => ask({ kind: "person", id, name }, button)}
+    <section ref={place} tabIndex={-1} className="ai-exceptions" aria-label={t`Nooit naar AI`}>
+      {showsRows ? (
+        rowsOf(list)
+      ) : exclusions.isError || reading.isPending ? (
+        <Unread
+          problem={Object.values(problems).find(Boolean)}
+          isReading={reading.isPending}
+          onRetry={() => {
+            follows.current = true;
+            reading.mutate();
+          }}
         />
-        <ErrorAlert error={persons.error} />
-        {/* Not before the names are there: what is typed earlier would suggest nobody. */}
-        {persons.data ? (
-          <NameAdder
-            label={t`Persoon toevoegen`}
-            hintId={personsHint}
-            options={free}
-            onPick={({ id, name }) => void keep({ kind: "person", id, name })}
-          />
-        ) : persons.isError ? null : (
-          <Loading />
-        )}
-      </Row>
-
-      <Row title={t`Afzenders`} {...rowState("sender")}>
-        <p id={sendersHint}>{t`Telt als de naam bovenaan de brief staat.`}</p>
-        <NameList
-          label={t`Afzenders op Nooit naar AI`}
-          names={list.senders.map((name) => ({ id: name, name }))}
-          onRemove={({ name }, button) => ask({ kind: "sender", name }, button)}
-        />
-        <NameAdder
-          label={t`Afzender toevoegen`}
-          hintId={sendersHint}
-          options={list.known_senders.map((name) => ({ id: name, name }))}
-          onPick={({ name }) => void keep({ kind: "sender", name })}
-          onType={(name) => keep({ kind: "sender", name })}
-        />
-      </Row>
-
-      <Row title={t`Scanmap`} {...rowState("source")}>
-        <AiToggle
-          label={t`Nooit naar AI: scanmap`}
-          isSelected={isOn("source", "watch_folder", list.scan_folder)}
-          onChange={(on) => (on ? void keep(SCAN_FOLDER) : ask(SCAN_FOLDER))}
-        />
-      </Row>
+      ) : (
+        <Loading />
+      )}
 
       <ConfirmDialog
         isOpen={asked !== null}
@@ -334,6 +423,6 @@ export function AiExceptions({ workspaceId }: { workspaceId: string }) {
           {named ? null : <> {t`Doorgaan?`}</>}
         </p>
       </ConfirmDialog>
-    </>
+    </section>
   );
 }

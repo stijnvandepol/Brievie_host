@@ -1278,6 +1278,10 @@ msgstr "Different from the standard: {words}."
 msgid "Annuleren"
 msgstr "Cancel"
 
+#: src/components/ai-exceptions.tsx
+msgid "Annuleren kwam te laat: je keuze is al opgeslagen."
+msgstr "You cancelled too late: your choice is already saved."
+
 #: src/routes/integrations.tsx
 msgid "API-sleutel van Paperless"
 msgstr "Paperless API key"
@@ -1731,8 +1735,8 @@ msgid "Bij Streng staat dit standaard uit."
 msgstr "Under Strict this is off by default."
 
 #: src/components/ai-stand.tsx
-msgid "Bij Streng, Gemaskeerd en Volledig leest de AI-dienst waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI."
-msgstr "With Strict, Masked and Full the AI service reads what a letter is about. Details about health, money or debts then simply go along. Don't want that? Set the letter to Not sent to AI, or the label to Never sent to AI."
+msgid "Bij Streng, Gemaskeerd en Volledig leest de AI-dienst waar een brief over gaat."
+msgstr "With Strict, Masked and Full the AI service reads what a letter is about."
 
 #: src/components/ai-outgoing.tsx
 msgid "Bij Volledig gaat de tekst naar de AI-dienst met alle namen en gegevens die erin staan. Alleen een BSN dat Brievie herkent, is vervangen door een code."
@@ -2624,7 +2628,9 @@ msgstr "The explanation of a part of your choice has changed. Until an admin rea
 msgid "De uitnodiging is klaar"
 msgstr "The invitation is ready"
 
+#: src/components/ai-exceptions.tsx
 #: src/components/ai-kept-panel.tsx
+#: src/components/ai-stand.tsx
 msgid "De uitzonderingen kunnen nu niet worden gelezen."
 msgstr "The exceptions cannot be read right now."
 
@@ -3578,6 +3584,10 @@ msgstr "Details"
 #: src/components/document-details-form.tsx
 msgid "Gegevens aanpassen"
 msgstr "Change details"
+
+#: src/components/ai-stand.tsx
+msgid "Gegevens over gezondheid, geld of schulden gaan dan mee, behalve bij brieven die je thuishoudt. Welke dat zijn, kies je bij \"3. Welke brieven niet?\"."
+msgstr "Details about health, money or debts then go along, except with letters you keep home. You choose which ones under \"3. Which letters do not go?\"."
 
 #: src/routes/people-detail.tsx
 msgid "Gegevens van {name}"
@@ -4703,6 +4713,10 @@ msgstr "Choose a label"
 msgid "Kies een model dat je zelf hebt gedownload. Een Ollama-model met :cloud of -cloud aan het eind draait op internet. Brievie weigert dat, maar herkent het alleen aan de naam."
 msgstr "Choose a model you downloaded yourself. An Ollama model with :cloud or -cloud at the end runs on the internet. Brievie refuses that, but recognizes it only by its name."
 
+#: src/components/ai-exceptions.tsx
+msgid "Kies een naam uit de lijst."
+msgstr "Choose a name from the list."
+
 #: src/routes/rule-editor.tsx
 msgid "Kies een persoon"
 msgstr "Choose a person"
@@ -5301,8 +5315,8 @@ msgid "Na akkoord anders dan standaard: {words}."
 msgstr "After an agreement, different from the standard: {words}."
 
 #: src/components/ai-stand.tsx
-msgid "Na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI."
-msgstr "After an agreement the AI service reads what a letter is about, with Strict, Masked and Full. Details about health, money or debts then simply go along. Don't want that? Set the letter to Not sent to AI, or the label to Never sent to AI."
+msgid "Na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat."
+msgstr "After an agreement the AI service reads what a letter is about, with Strict, Masked and Full."
 
 #: src/components/ai-stand.tsx
 msgid "Na de pauze anders dan standaard: {words}."
@@ -5313,12 +5327,12 @@ msgid "Na de pauze en na akkoord anders dan standaard: {words}."
 msgstr "After the pause and an agreement, different from the standard: {words}."
 
 #: src/components/ai-stand.tsx
-msgid "Na de pauze en na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI."
-msgstr "After the pause and an agreement the AI service reads what a letter is about, with Strict, Masked and Full. Details about health, money or debts then simply go along. Don't want that? Set the letter to Not sent to AI, or the label to Never sent to AI."
+msgid "Na de pauze en na akkoord leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat."
+msgstr "After the pause and an agreement the AI service reads what a letter is about, with Strict, Masked and Full."
 
 #: src/components/ai-stand.tsx
-msgid "Na de pauze leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat. Gegevens over gezondheid, geld of schulden gaan dan gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI."
-msgstr "After the pause the AI service reads what a letter is about, with Strict, Masked and Full. Details about health, money or debts then simply go along. Don't want that? Set the letter to Not sent to AI, or the label to Never sent to AI."
+msgid "Na de pauze leest de AI-dienst bij Streng, Gemaskeerd en Volledig waar een brief over gaat."
+msgstr "After the pause the AI service reads what a letter is about, with Strict, Masked and Full."
 
 #: src/routes/password.tsx
 msgid "Na het wijzigen word je in je andere browsers uitgelogd. Je gekoppelde telefoon blijft werken."
@@ -5815,6 +5829,7 @@ msgstr "Emergency access: {name}"
 msgid "Nooit ingelogd"
 msgstr "Never signed in"
 
+#: src/components/ai-exceptions.tsx
 #: src/routes/labels.tsx
 msgid "Nooit naar AI"
 msgstr "Never sent to AI"
@@ -6148,6 +6163,7 @@ msgstr "Confirm again"
 msgid "Opnieuw inloggen"
 msgstr "Sign in again"
 
+#: src/components/ai-exceptions.tsx
 #: src/components/upload-documents.tsx
 #: src/routes/document.tsx
 msgid "Opnieuw proberen"
@@ -6734,6 +6750,10 @@ msgstr "Already on the list."
 #: src/routes/rule-editor.tsx
 msgid "Staat bij AI en privacy 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
 msgstr "Is 'File letters under persons and labels automatically' on under AI and privacy? Then Brievie still adds a suggested label by itself if the rule found the word in the sender or at the top of the letter, or if the AI is sure of the same label. Is the word only further down and is the AI not sure? Then it stays a suggestion."
+
+#: src/routes/people-detail.tsx
+msgid "Staat deze persoon op Nooit naar AI? Dan verdwijnt die keuze ook."
+msgstr "Is this person set to Never sent to AI? Then that choice disappears too."
 
 #: src/components/task-list.tsx
 msgid "Staat in de brief"

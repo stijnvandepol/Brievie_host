@@ -4200,6 +4200,19 @@ tr.unread th,
 }
 
 /* "Nooit naar AI": the rows, the names and the field that adds one. */
+.ai-exceptions {
+  display: grid;
+  gap: var(--s-l);
+}
+
+.ai-exceptions > p {
+  margin: 0;
+}
+
+.ai-exceptions > .button {
+  justify-self: start;
+}
+
 .ai-words {
   margin-left: 48px;
   font-size: var(--caption-size);

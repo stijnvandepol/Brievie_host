@@ -4,6 +4,7 @@ import { describe, expect, it } from "vitest";
 import {
   API,
   errorBody,
+  gate,
   HttpResponse,
   homeVisibility,
   http,
@@ -187,6 +188,34 @@ describe("a person's page", () => {
       ).toHaveLength(times),
     );
   });
+
+  it.each(["still loading", "unreadable"])(
+    "says what may go too while the list of Nooit naar AI is %s",
+    async (how) => {
+      const { opened, open } = gate();
+      server.use(
+        http.get(`${base}/ai/exclusions`, async () => {
+          if (how === "still loading") await opened;
+          return HttpResponse.json(errorBody("server_error", "Er ging iets mis."), {
+            status: 500,
+          });
+        }),
+        ...loggedInHandlers(),
+        ...peopleHandlers(),
+      );
+      const u = userEvent.setup();
+      const { queryClient } = renderApp(detail(papa.id));
+      await u.click(await screen.findByRole("button", { name: "Verwijderen: Papa" }));
+      const dialog = await screen.findByRole("alertdialog", { name: "Persoon verwijderen?" });
+      if (how === "unreadable") await waitFor(() => expect(queryClient.isFetching()).toBe(0));
+      expect(
+        within(dialog).getByText(
+          "Staat deze persoon op Nooit naar AI? Dan verdwijnt die keuze ook.",
+        ),
+      ).toBeVisible();
+      open();
+    },
+  );
 
   it("unknown person shows not found", async () => {
     server.use(...loggedInHandlers(), ...peopleHandlers());

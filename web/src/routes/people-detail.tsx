@@ -6,7 +6,6 @@ import { Button } from "react-aria-components";
 import { refreshAi } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
 import {
-  aiExclusionsQuery,
   letterStatusCountsQuery,
   meQuery,
   peopleQuery,
@@ -29,6 +28,7 @@ import {
 import { PersonDialog, refreshPeople } from "../components/person-dialog";
 import { roleLabel } from "../components/role-dialog";
 import { EmptyState, Loading } from "../components/ui";
+import { useExclusionList } from "../components/use-exclusion-list";
 import { dateFormat } from "../format";
 import { departmentsTitle } from "./departments";
 import { workspaceRoute } from "./workspace";
@@ -83,10 +83,10 @@ function PersonDetailPage() {
   const person = people.data?.find((candidate) => candidate.id === personId);
   const name = person?.display_name ?? "";
   // Only an administrator deletes somebody, and only without an active account.
-  const exclusions = useQuery({
-    ...aiExclusionsQuery(workspace.id),
-    enabled: isAdmin && person !== undefined && person.state !== "active",
-  });
+  const exclusions = useExclusionList(
+    workspace.id,
+    isAdmin && person !== undefined && person.state !== "active",
+  );
   usePageTitle(person ? name : t`Mensen`);
 
   const archive = useMutation({
@@ -296,7 +296,9 @@ function PersonDetailPage() {
               onConfirm={remove}
             >
               <p>{t`${name} wordt verwijderd. Dit kun je niet ongedaan maken.`}</p>
-              {exclusions.data?.persons.some(({ id }) => id === person.id) ? (
+              {exclusions.list === undefined ? (
+                <p>{t`Staat deze persoon op Nooit naar AI? Dan verdwijnt die keuze ook.`}</p>
+              ) : exclusions.list.persons.some(({ id }) => id === person.id) ? (
                 <p>{t`Deze persoon staat op Nooit naar AI. Die keuze verdwijnt ook.`}</p>
               ) : null}
             </ConfirmAction>

@@ -1,6 +1,6 @@
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { refreshAi } from "../api/ai";
+import { doubtAiExclusions, readAiExclusions } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
 import { aiExclusionsQuery } from "../api/queries";
 import type { components } from "../api/schema";
@@ -35,9 +35,9 @@ function bodyOf({ target, never }: Change): ExclusionIn {
 }
 
 /**
- * Saves choices "Nooit naar AI", one at a time. A save is over when everything about the AI has
- * been asked again, also after an error: when the answer got lost, nobody knows what the server
- * did, so the list is read before it shows a state.
+ * Saves choices "Nooit naar AI", one at a time. The answer of a good save is the whole list. After
+ * an error nobody knows what the server did, so the list counts as unknown until it is read again,
+ * and stays unknown when that fails too. A save is over when all of that is done.
  */
 export function useExclusionSaves(workspaceId: string) {
   const queryClient = useQueryClient();
@@ -45,6 +45,8 @@ export function useExclusionSaves(workspaceId: string) {
   const { queryKey } = aiExclusionsQuery(workspaceId);
   const { mutateAsync } = useMutation({
     scope: { id: `ai-exclusions-${workspaceId}` },
+    // Without a connection it fails and says so; by default it would wait, and look saved.
+    networkMode: "always",
     mutationFn: async (change: Change): Promise<Saved> => {
       const before = queryClient.getQueryData(queryKey);
       const { data, error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai/exclusions", {
@@ -55,11 +57,20 @@ export function useExclusionSaves(workspaceId: string) {
       return { before, after: data };
     },
     onSuccess: async ({ after }) => {
-      // The server's own answer first: when reading again fails, a good save still shows.
       await queryClient.cancelQueries({ queryKey });
       queryClient.setQueryData(queryKey, after);
     },
-    onSettled: () => refreshAi(queryClient, workspaceId),
+    onError: async (error) => {
+      doubtAiExclusions(queryClient, workspaceId, error);
+      // A failed read has already made the list unknown; the save reports its own error.
+      await readAiExclusions(queryClient, workspaceId).catch(() => undefined);
+    },
+    // The rest of what the page shows about the AI; the list itself is already up to date.
+    onSettled: () =>
+      queryClient.invalidateQueries({
+        queryKey: ["workspaces", workspaceId, "ai"],
+        predicate: (query) => query.queryKey[3] !== "exclusions",
+      }),
   });
 
   return {
