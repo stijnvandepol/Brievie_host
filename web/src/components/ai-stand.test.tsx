@@ -146,7 +146,8 @@ describe("the stand of each workspace", () => {
     const top = await stand();
     expect(within(top).getByText("Tekst van brieven gaat naar Mistral (Frankrijk).")).toBeVisible();
     expect(within(top).queryByText(/^Gemaskeerd, naar/)).not.toBeInTheDocument();
-    expect(within(top).getByRole("alert")).toHaveTextContent("Er ging iets mis.");
+    // Another panel that mounts asks once more, and the error is gone for that moment.
+    expect(await within(top).findByRole("alert")).toHaveTextContent("Er ging iets mis.");
   });
 
   it("stays while something that failed is asked again", async () => {
