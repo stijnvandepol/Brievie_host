@@ -354,6 +354,8 @@ class AiPrivacySampleIn(InputSchema):
     categories: list[str] = Field(default_factory=_all_categories, max_length=4)
     # Left out: as saving the preset would set it (see `AiPrivacyIn`).
     label_names: bool | None = None
+    # The switch `persons` of `updateAiChoices`; left out: as stored.
+    persons: bool | None = None
 
 
 class AiRequestChoiceOut(Schema):

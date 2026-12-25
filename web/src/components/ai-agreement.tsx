@@ -1,0 +1,298 @@
+import { t } from "@lingui/core/macro";
+import { useMutation, useQueryClient } from "@tanstack/react-query";
+import { type ReactNode, useState } from "react";
+import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
+import { refreshAi } from "../api/ai";
+import { ApiFailure, api } from "../api/client";
+import { aiChoicesQuery, aiPrivacyQuery } from "../api/queries";
+import type { components } from "../api/schema";
+import { type AiChange, addedKinds, choiceAfter, type WholeChoice } from "./ai-choice";
+import { AiSample } from "./ai-sample";
+import { NoticeText } from "./notice-text";
+import { ErrorAlert } from "./page";
+import { CheckRow, MessageBar } from "./ui";
+
+type Preview = components["schemas"]["AiSettingsPreviewOut"];
+
+/** What the question shows beside the server's notice. */
+export type Question = {
+  preview: Preview;
+  title: string;
+  confirmLabel: string;
+  /** What goes along after the yes and does not now, in words. */
+  added?: string[];
+  /** The choice the made-up letter is shown with. */
+  sample?: WholeChoice;
+};
+
+/** The refusals that mean: this needs a yes to what `ask` shows. */
+const NEEDS_YES = new Set(["ai_privacy_ack_required", "ai_consent_required"]);
+
+type Asked<Change> = {
+  change: Change;
+  question: Question;
+  /** Something changed after the notice was read (or the form was checked). */
+  changed: boolean;
+};
+
+/**
+ * How a change starts. `save`: at once, the server says whether it wants a yes. `check`: the
+ * notice first, then the save. `reread`: the notice first, and nothing to save when there is
+ * nothing to agree to (any more).
+ */
+type Start = "save" | "check" | "reread";
+
+type Attempt<Change> = { change: Change; yes: Preview | null; start: Start };
+
+/**
+ * Saves a change, and asks for an agreement when the server wants one: `ask` gives the notice
+ * of exactly this change, and the yes goes back with that notice's fingerprint, so it never
+ * counts for anything else. When something changed meanwhile the server refuses the yes; then
+ * the new notice is shown and asked again.
+ *
+ * `save` stores one change with `yes`, the preview that was agreed to (null: nothing was
+ * asked). `onSaved` runs before the question closes, `onCancel` when it is closed without a
+ * yes. The caller renders `dialog` and shows `error`.
+ */
+export function useAgreement<Change>({
+  workspaceId,
+  save,
+  ask,
+  onSaved,
+  onCancel,
+}: {
+  workspaceId: string;
+  save: (change: Change, yes: Preview | null) => Promise<void>;
+  ask: (change: Change) => Promise<Question>;
+  onSaved?: (change: Change, agreed: boolean) => void | Promise<void>;
+  onCancel?: () => void;
+}) {
+  const queryClient = useQueryClient();
+  const [asked, setAsked] = useState<Asked<Change> | null>(null);
+  // A new question is a new dialog: its box is not ticked and it is read out again.
+  const [round, setRound] = useState(0);
+  const run = useMutation({
+    mutationFn: async ({ change, yes, start }: Attempt<Change>): Promise<Asked<Change> | null> => {
+      if (start !== "save") {
+        const question = await ask(change);
+        if (question.preview.needs_consent) return { change, question, changed: false };
+        if (start === "reread") {
+          // Another administrator agreed or chose something else meanwhile: only show that.
+          await refreshAi(queryClient, workspaceId);
+          return null;
+        }
+      }
+      let agreed = yes;
+      let refused: unknown;
+      // Twice at most: a refusal whose notice asks nothing any more is saved without a yes.
+      for (let attempt = 0; attempt < 2; attempt += 1) {
+        try {
+          await save(change, agreed);
+          await refreshAi(queryClient, workspaceId);
+          await onSaved?.(change, agreed !== null);
+          return null;
+        } catch (error) {
+          if (!(error instanceof ApiFailure) || !NEEDS_YES.has(error.code ?? "")) throw error;
+          refused = error;
+          const question = await ask(change);
+          if (question.preview.needs_consent) {
+            // A refused yes: what was agreed to is not what would be stored now.
+            return { change, question, changed: agreed !== null };
+          }
+          agreed = null;
+        }
+      }
+      throw refused;
+    },
+    onSuccess: (next) => {
+      setAsked(next);
+      if (next) setRound((count) => count + 1);
+    },
+    // A failed save may still have met a change by someone else.
+    onError: () => refreshAi(queryClient, workspaceId),
+  });
+
+  function close() {
+    if (run.isPending) return;
+    setAsked(null);
+    run.reset();
+    onCancel?.();
+  }
+
+  const dialog: ReactNode = (
+    <ModalOverlay
+      isOpen={asked !== null}
+      onOpenChange={(open) => {
+        if (!open) close();
+      }}
+      isKeyboardDismissDisabled={run.isPending}
+      className="overlay"
+    >
+      <Modal className="modal modal-wide">
+        {asked ? (
+          <AgreementDialog
+            key={round}
+            workspaceId={workspaceId}
+            question={asked.question}
+            changed={asked.changed}
+            isPending={run.isPending}
+            error={run.error}
+            onAgree={() =>
+              run.mutate({ change: asked.change, yes: asked.question.preview, start: "save" })
+            }
+            onClose={close}
+          />
+        ) : null}
+      </Modal>
+    </ModalOverlay>
+  );
+
+  return {
+    start: (change: Change, start: Start) => run.mutate({ change, yes: null, start }),
+    isPending: run.isPending,
+    isAsking: asked !== null,
+    /** For beside the choice; while a question is open the error stands in it. */
+    error: asked === null ? run.error : null,
+    reset: run.reset,
+    dialog,
+  };
+}
+
+/** The question: what is added, the server's whole notice, a sample letter, and the yes. */
+function AgreementDialog({
+  workspaceId,
+  question,
+  changed,
+  isPending,
+  error,
+  onAgree,
+  onClose,
+}: {
+  workspaceId: string;
+  question: Question;
+  changed: boolean;
+  isPending: boolean;
+  error: unknown;
+  onAgree: () => void;
+  onClose: () => void;
+}) {
+  const [agreed, setAgreed] = useState(false);
+  const { preview, title, confirmLabel, added = [], sample } = question;
+  return (
+    <Dialog role="alertdialog" className="dialog">
+      <Heading slot="title" level={2} className="dialog-title">
+        {title}
+      </Heading>
+      {changed ? (
+        <MessageBar intent="warning" role="alert">
+          {t`Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft.`}
+        </MessageBar>
+      ) : null}
+      {added.length > 0 ? (
+        <MessageBar intent="warning">
+          <p>{t`Na je akkoord gaat dit ook mee met een brief die de AI leest:`}</p>
+          <ul>
+            {added.map((kind) => (
+              <li key={kind}>{kind}</li>
+            ))}
+          </ul>
+          {sample?.preset === "full" ? (
+            <p>{t`Volledig: alleen een BSN dat Brievie herkent, wordt een code.`}</p>
+          ) : null}
+        </MessageBar>
+      ) : null}
+      <NoticeText text={preview.notice} level={3} />
+      {sample ? (
+        <AiSample
+          workspaceId={workspaceId}
+          preset={sample.preset}
+          categories={sample.categories}
+          labelNames={sample.labels}
+          persons={sample.persons}
+        />
+      ) : null}
+      <CheckRow checked={agreed} onChange={setAgreed}>
+        {t`Ik heb dit gelezen en ga akkoord, ook voor iedereen van wie post in deze werkruimte staat.`}
+      </CheckRow>
+      <ErrorAlert error={error} />
+      <div className="dialog-actions">
+        <Button className="button secondary" isDisabled={isPending} onPress={onClose}>
+          {t`Annuleren`}
+        </Button>
+        <Button className="button" isDisabled={!agreed} isPending={isPending} onPress={onAgree}>
+          {confirmLabel}
+        </Button>
+      </div>
+    </Dialog>
+  );
+}
+
+/**
+ * Saves a change of what goes along (the stand, a kind of data, label names) or of what the AI
+ * does, for the whole page: one change, one endpoint, one yes. `start(change, "save")` for a
+ * choice; `start(stored, "reread")` for "Nieuwe uitleg lezen", which agrees to it again.
+ */
+export function useAgreedSave(
+  workspaceId: string,
+  handlers: {
+    onSaved?: (change: AiChange, agreed: boolean) => void | Promise<void>;
+    onCancel?: () => void;
+  } = {},
+) {
+  const queryClient = useQueryClient();
+  const path = { workspace_id: workspaceId };
+  return useAgreement<AiChange>({
+    workspaceId,
+    ...handlers,
+    save: async (change, yes) => {
+      const agreement = {
+        acknowledged: yes !== null,
+        consent_fingerprint: yes?.fingerprint ?? "",
+      };
+      const { error } = change.privacy
+        ? await api.PUT("/api/v1/workspaces/{workspace_id}/ai/privacy", {
+            params: { path },
+            body: { ...change.privacy, ...agreement },
+          })
+        : await api.PUT("/api/v1/workspaces/{workspace_id}/ai/choices", {
+            params: { path },
+            body: { ...change.switches, ...agreement },
+          });
+      if (error !== undefined) throw new ApiFailure(error);
+    },
+    ask: async (change) => {
+      // What is added is named against the server's state of now, never against an old page.
+      const [asked, privacy, choices] = await Promise.all([
+        api.POST("/api/v1/workspaces/{workspace_id}/ai/privacy/preview", {
+          params: { path },
+          body: previewBody(change),
+        }),
+        queryClient.fetchQuery({ ...aiPrivacyQuery(workspaceId), staleTime: 0 }),
+        queryClient.fetchQuery({ ...aiChoicesQuery(workspaceId), staleTime: 0 }),
+      ]);
+      if (asked.error !== undefined || !asked.data) throw new ApiFailure(asked.error);
+      const after = choiceAfter(privacy, choices, change);
+      const again = privacy.notice_outdated && after.preset === privacy.preset;
+      const toFull = after.preset === "full" && privacy.in_force !== "full" && !again;
+      return {
+        preview: asked.data,
+        title: toFull
+          ? t`Volledig kiezen?`
+          : again
+            ? t`Nieuwe uitleg over wat er meegaat`
+            : t`Meer laten meesturen?`,
+        confirmLabel: toFull ? t`Volledig kiezen` : t`Akkoord`,
+        added: addedKinds(privacy, choices, after),
+        sample: after,
+      };
+    },
+  });
+}
+
+/** The body of `previewAiPrivacyChange` for exactly what `save` stores. */
+function previewBody(change: AiChange): components["schemas"]["AiPrivacyChangePreviewIn"] {
+  if (change.privacy) return change.privacy;
+  const { labels, ...tasks } = change.switches;
+  // Without a preset, `label_names` is the switch `labels`.
+  return { preset: "", ...tasks, label_names: labels };
+}

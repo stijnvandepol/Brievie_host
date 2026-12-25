@@ -1144,6 +1144,9 @@ def test_the_sample_follows_the_stored_tasks(ws_a: Workspace) -> None:
         )
 
     assert _sample(client, ws_a, {"preset": "full"}).json()["persons"] == []
+    # The page shows the switch before it is saved.
+    assert _sample(client, ws_a, {"preset": "full", "persons": True}).json()["persons"]
+    assert "persons" not in _settings(ws_a).tasks
 
 
 def test_the_sample_is_addressed_to_the_first_person_of_the_workspace(ws_a: Workspace) -> None:

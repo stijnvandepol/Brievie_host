@@ -1045,7 +1045,7 @@ export interface paths {
         put?: never;
         /**
          * Preview Ai Privacy Sample
-         * @description What an external AI service would get for a made-up sample letter under a privacy `preset` and `categories`, before they are saved: the text as sent, the person and label lists, the counts and whether the last guard would stop it. The sample is addressed to the workspace's first person and carries the workspace's own person and label lists; nothing else of the workspace. Web session only (401 for a bearer token), administrators only. Computed now, never stored; Cache-Control: no-store. 422 `ai_privacy_invalid` for an unknown preset or category.
+         * @description What an external AI service would get for a made-up sample letter under a privacy `preset` and `categories`, before they are saved: the text as sent, the person and label lists, the counts and whether the last guard would stop it. The sample is addressed to the workspace's first person and carries the workspace's own person and label lists; nothing else of the workspace. `persons`: with or without the list of persons, before that switch is saved. Web session only (401 for a bearer token), administrators only. Computed now, never stored; Cache-Control: no-store. 422 `ai_privacy_invalid` for an unknown preset or category.
          */
         post: operations["previewAiPrivacySample"];
         delete?: never;
@@ -3436,6 +3436,8 @@ export interface components {
             categories?: string[];
             /** Label Names */
             label_names?: boolean | null;
+            /** Persons */
+            persons?: boolean | null;
             /** Preset */
             preset: string;
         };

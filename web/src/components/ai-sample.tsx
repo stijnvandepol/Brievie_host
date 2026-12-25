@@ -1,0 +1,84 @@
+import { t } from "@lingui/core/macro";
+import { keepPreviousData, useQuery } from "@tanstack/react-query";
+import { useEffect, useId, useState } from "react";
+import { ApiFailure, api } from "../api/client";
+import type { components } from "../api/schema";
+import { OutgoingView } from "./ai-outgoing";
+import { ErrorAlert } from "./page";
+import { Loading } from "./ui";
+
+type SampleIn = components["schemas"]["AiPrivacySampleIn"];
+
+/** How long the sample waits after the last change before it asks the server. */
+export const SAMPLE_DELAY_MS = 400;
+
+/** `value`, once it has not changed for `delay` ms. The timer stops when the view goes. */
+function useSettled(value: string, delay: number): string {
+  const [settled, setSettled] = useState(value);
+  useEffect(() => {
+    const timer = window.setTimeout(() => setSettled(value), delay);
+    return () => window.clearTimeout(timer);
+  }, [value, delay]);
+  return settled;
+}
+
+/**
+ * "Wat ziet de AI?" beside the choice: a made-up letter as the AI service would get it under
+ * the choice made now, before it is saved. Asked again a moment after
+ * the last change; the previous answer stays in view meanwhile. Nothing is kept once the
+ * page is left (`gcTime: 0`), nothing is stored on the server.
+ */
+export function AiSample({
+  workspaceId,
+  preset,
+  categories,
+  labelNames,
+  persons,
+}: {
+  workspaceId: string;
+  preset: string;
+  categories: string[];
+  /** Left out: as saving the preset would set it. */
+  labelNames?: boolean;
+  /** Whether the list of persons goes along; left out: as stored. */
+  persons?: boolean;
+}) {
+  const headingId = useId();
+  const choice = useSettled(
+    JSON.stringify({ preset, categories, label_names: labelNames, persons } satisfies SampleIn),
+    SAMPLE_DELAY_MS,
+  );
+  const sample = useQuery({
+    // Its own key, outside the workspace's: invalidating the workspace must not ask the
+    // server again (the sample is throttled).
+    queryKey: ["ai-privacy-sample", workspaceId, choice],
+    queryFn: async () => {
+      const body: SampleIn = JSON.parse(choice);
+      const { data, error } = await api.POST(
+        "/api/v1/workspaces/{workspace_id}/ai/privacy/sample",
+        { params: { path: { workspace_id: workspaceId } }, body },
+      );
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      return data;
+    },
+    gcTime: 0,
+    staleTime: Number.POSITIVE_INFINITY,
+    placeholderData: keepPreviousData,
+    retry: false,
+  });
+  return (
+    <section
+      className="ai-sample"
+      aria-labelledby={headingId}
+      aria-busy={sample.isFetching || undefined}
+    >
+      <h3 id={headingId} className="ai-sample-title">{t`Wat ziet de AI?`}</h3>
+      <p className="muted small ai-sample-note">
+        {t`Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt met wat je nu kiest. Er wordt niets opgeslagen of verstuurd.`}
+      </p>
+      <ErrorAlert error={sample.error} />
+      {sample.data ? <OutgoingView preview={sample.data} level={4} /> : null}
+      {!sample.data && !sample.error ? <Loading /> : null}
+    </section>
+  );
+}

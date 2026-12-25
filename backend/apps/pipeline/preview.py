@@ -138,12 +138,17 @@ SAMPLE_LETTER = (
 
 
 def sample_preview(
-    workspace_id: UUID, *, preset: str, categories: Iterable[str], label_names: bool | None = None
+    workspace_id: UUID,
+    *,
+    preset: str,
+    categories: Iterable[str],
+    label_names: bool | None = None,
+    persons_task: bool | None = None,
 ) -> RequestPreview:
     """The sample letter as it would go to an external service under `preset` and
     `categories` (not stored: the settings screen shows a choice before it is saved), with
-    the tasks as stored. `label_names` None: as saving this choice would set it
-    (`settings_service.choose_label_names`).
+    the tasks as stored, except `persons` when `persons_task` says otherwise. `label_names`
+    None: as saving this choice would set it (`settings_service.choose_label_names`).
     Addressed to the workspace's first person by name, with the workspace's own person and
     label lists. Raises `PrivacyError` for an unknown preset or category. Needs the
     member's RLS context."""
@@ -168,7 +173,10 @@ def sample_preview(
     stored = settings_service.privacy(workspace_id)
     names = settings_service.choose_label_names(stored, preset, label_names)
     chosen_policy = mask_policy(preset, chosen, label_names=names)
-    outgoing = prepare(letter, preset, chosen_policy, stored.tasks)
+    tasks = stored.tasks
+    if persons_task is not None:
+        tasks = tasks | {"persons"} if persons_task else tasks - {"persons"}
+    outgoing = prepare(letter, preset, chosen_policy, tasks)
     return RequestPreview(
         mode=AISettings.Mode.EXTERNAL, preset=preset, kept=_blocked(outgoing), outgoing=outgoing
     )

@@ -695,6 +695,7 @@ msgstr "Adres van de AI op je netwerk"
 msgid "adressen"
 msgstr "adressen"
 
+#: src/components/ai-choice.ts
 #: src/components/ai-privacy-panel.tsx
 #: src/components/audit-codes.ts
 msgid "Adressen en postcodes"
@@ -841,6 +842,7 @@ msgstr "AI staat uit. Wat je hier kiest, geldt zodra je een AI-dienst op interne
 msgid "AI uit: de tekst van brieven gaat naar geen enkele AI-dienst."
 msgstr "AI uit: de tekst van brieven gaat naar geen enkele AI-dienst."
 
+#: src/components/ai-agreement.tsx
 #: src/components/ai-privacy-panel.tsx
 #: src/components/autopilot-panel.tsx
 msgid "Akkoord"
@@ -1068,6 +1070,7 @@ msgstr "Andere code"
 msgid "andere nummers dan telefoonnummers"
 msgstr "andere nummers dan telefoonnummers"
 
+#: src/components/ai-agreement.tsx
 #: src/components/ai-privacy-panel.tsx
 #: src/components/assign-dialog.tsx
 #: src/components/confirm-dialog.tsx
@@ -1313,6 +1316,7 @@ msgstr "Beheerder"
 msgid "Beheerders lezen alle post"
 msgstr "Beheerders lezen alle post"
 
+#: src/components/ai-choice.ts
 #: src/components/ai-privacy-panel.tsx
 msgid "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 msgstr "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
@@ -2202,6 +2206,14 @@ msgstr "De laatste gelukte back-up is meer dan anderhalve dag oud. Kijk hieronde
 msgid "de lijst van personen"
 msgstr "de lijst van personen"
 
+#: src/components/ai-choice.ts
+msgid "De lijst van personen die Brievie in de brief herkent, als code"
+msgstr "De lijst van personen die Brievie in de brief herkent, als code"
+
+#: src/components/ai-choice.ts
+msgid "De lijst van personen die Brievie in de brief herkent, met hun namen"
+msgstr "De lijst van personen die Brievie in de brief herkent, met hun namen"
+
 #: src/components/open-invitations.tsx
 #: src/components/person-actions.tsx
 msgid "De link werkt daarna niet meer. Wie hem al heeft, kan er niet meer mee binnenkomen."
@@ -2675,6 +2687,7 @@ msgid "Een vervanger heeft altijd een einddatum, hoogstens 90 dagen vooruit."
 msgstr "Een vervanger heeft altijd een einddatum, hoogstens 90 dagen vooruit."
 
 #: src/components/ai-privacy-panel.tsx
+#: src/components/ai-sample.tsx
 msgid "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt met wat je nu kiest. Er wordt niets opgeslagen of verstuurd."
 msgstr "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt met wat je nu kiest. Er wordt niets opgeslagen of verstuurd."
 
@@ -2789,6 +2802,10 @@ msgstr "Er is geen toestemming meer voor dit adres."
 #: src/api/client.ts
 msgid "Er is iets misgegaan. Probeer het later opnieuw."
 msgstr "Er is iets misgegaan. Probeer het later opnieuw."
+
+#: src/components/ai-agreement.tsx
+msgid "Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft."
+msgstr "Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft."
 
 #: src/routes/visibility.tsx
 msgid "Er is niemand meer om toe te voegen. Iemand met de rol Alleen lezen kan geen post verdelen."
@@ -3551,6 +3568,7 @@ msgstr "Ik heb al een account"
 msgid "Ik heb dit gelezen en ga akkoord dat de hele tekst van elke brief naar de AI-dienst gaat, ook voor iedereen van wie post in deze werkruimte staat."
 msgstr "Ik heb dit gelezen en ga akkoord dat de hele tekst van elke brief naar de AI-dienst gaat, ook voor iedereen van wie post in deze werkruimte staat."
 
+#: src/components/ai-agreement.tsx
 #: src/components/ai-privacy-panel.tsx
 #: src/routes/ai.tsx
 msgid "Ik heb dit gelezen en ga akkoord, ook voor iedereen van wie post in deze werkruimte staat."
@@ -4569,6 +4587,7 @@ msgstr "Meekijken"
 msgid "Meer laden"
 msgstr "Meer laden"
 
+#: src/components/ai-agreement.tsx
 #: src/components/ai-privacy-panel.tsx
 msgid "Meer laten meesturen?"
 msgstr "Meer laten meesturen?"
@@ -4691,6 +4710,10 @@ msgstr "Morgen"
 msgid "Na het wijzigen word je in je andere browsers uitgelogd. Je gekoppelde telefoon blijft werken."
 msgstr "Na het wijzigen word je in je andere browsers uitgelogd. Je gekoppelde telefoon blijft werken."
 
+#: src/components/ai-agreement.tsx
+msgid "Na je akkoord gaat dit ook mee met een brief die de AI leest:"
+msgstr "Na je akkoord gaat dit ook mee met een brief die de AI leest:"
+
 #: src/components/hand-over.ts
 msgid "Na opslaan kun je deze brief niet meer zien. Hij gaat naar {target}."
 msgstr "Na opslaan kun je deze brief niet meer zien. Hij gaat naar {target}."
@@ -4801,6 +4824,7 @@ msgstr "Namen"
 msgid "namen van labels"
 msgstr "namen van labels"
 
+#: src/components/ai-choice.ts
 #: src/components/ai-privacy-panel.tsx
 msgid "Namen van labels"
 msgstr "Namen van labels"
@@ -4809,6 +4833,10 @@ msgstr "Namen van labels"
 #: src/components/audit-codes.ts
 msgid "Namen van labels meesturen"
 msgstr "Namen van labels meesturen"
+
+#: src/components/ai-choice.ts
+msgid "Namen van personen"
+msgstr "Namen van personen"
 
 #: src/routes/server-external-access.tsx
 msgid "Nee"
@@ -5023,6 +5051,10 @@ msgstr "Nieuwe uitleg lezen"
 msgid "Nieuwe uitleg over automatisch verwerken"
 msgstr "Nieuwe uitleg over automatisch verwerken"
 
+#: src/components/ai-agreement.tsx
+msgid "Nieuwe uitleg over wat er meegaat"
+msgstr "Nieuwe uitleg over wat er meegaat"
+
 #: src/components/page.tsx
 #: src/routes/new-workspace.tsx
 msgid "Nieuwe werkruimte"
@@ -5144,6 +5176,7 @@ msgstr "nummers"
 msgid "Nummers"
 msgstr "Nummers"
 
+#: src/components/ai-choice.ts
 #: src/components/ai-privacy-panel.tsx
 msgid "Nummers, zoals een IBAN"
 msgstr "Nummers, zoals een IBAN"
@@ -6102,6 +6135,7 @@ msgstr "Telefoonnummer of e-mailadres"
 msgid "telefoonnummers en e-mailadressen"
 msgstr "telefoonnummers en e-mailadressen"
 
+#: src/components/ai-choice.ts
 #: src/components/ai-privacy-panel.tsx
 #: src/components/audit-codes.ts
 msgid "Telefoonnummers en e-mailadressen"
@@ -6763,13 +6797,19 @@ msgstr "Volledig"
 msgid "Volledig is gekozen, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat elke brief Gemaskeerd naar de AI-dienst."
 msgstr "Volledig is gekozen, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat elke brief Gemaskeerd naar de AI-dienst."
 
+#: src/components/ai-agreement.tsx
 #: src/components/ai-privacy-panel.tsx
 msgid "Volledig kiezen"
 msgstr "Volledig kiezen"
 
+#: src/components/ai-agreement.tsx
 #: src/components/ai-privacy-panel.tsx
 msgid "Volledig kiezen?"
 msgstr "Volledig kiezen?"
+
+#: src/components/ai-agreement.tsx
+msgid "Volledig: alleen een BSN dat Brievie herkent, wordt een code."
+msgstr "Volledig: alleen een BSN dat Brievie herkent, wordt een code."
 
 #: src/components/open-invitations.tsx
 #: src/routes/scan-folder.tsx
@@ -7053,6 +7093,7 @@ msgstr "Wat wordt een code?"
 
 #: src/components/ai-letter-preview.tsx
 #: src/components/ai-privacy-panel.tsx
+#: src/components/ai-sample.tsx
 msgid "Wat ziet de AI?"
 msgstr "Wat ziet de AI?"
 
