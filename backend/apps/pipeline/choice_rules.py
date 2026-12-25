@@ -11,23 +11,25 @@ the whole family.
 
 import re
 import unicodedata
-from collections.abc import Callable, Iterable, Iterator, Sequence
+from collections.abc import Callable, Sequence
 from dataclasses import dataclass, field, replace
 from typing import Final
 from uuid import UUID
 
 from apps.common.text import Prepared, find_all_phrases, find_phrase, normalise, prepare
 from apps.people.matching import PersonNames, match_addressees
-from apps.pipeline.masking import KnownEntities, KnownPerson, MaskPolicy, mask_text
+from apps.pipeline.masking import Category, KnownEntities, KnownPerson, MaskPolicy, mask_text
 from apps.pipeline.masking.dictionary import (
-    given_name_of,
+    PARTICLES,
     initials_start,
     is_month_beside_digits,
+    name_context,
     surname_first_end,
     surname_halves,
     surname_of,
 )
 from apps.pipeline.masking.lists import without_legal_form
+from apps.pipeline.masking.names import TITLE_WORDS
 from apps.pipeline.subjects import SUBJECTS, subjects_in
 
 # A sender counts within this many characters: not only in the first block, as many
@@ -37,7 +39,40 @@ SENDER_REACH: Final[int] = 1_000
 # "NS" and "ns"): it counts only as the administrator typed it.
 _SHORT_SENDER: Final[int] = 3
 
+# Only names: with the other categories on, a name inside an address or an e-mail address
+# is masked as part of that and stands for nobody.
+_NAMES_ONLY: Final = MaskPolicy(categories=frozenset({Category.NAMES}))
+
+# A word glued to a number, as in "12-Mei-2027" or "mei/2027".
+_AFTER_NUMBER = re.compile(r"(?<=[0-9])[-/.]([^\W\d_]{3,9})(?![^\W\d_])")
+_BEFORE_YEAR = re.compile(r"(?<![^\W\d_])([^\W\d_]{3,9})[-/.](?=(?:19|20)[0-9]{2}(?![0-9]))")
+
+# --- What may stand around a surname. Every quantifier is bounded.
 _ANY_SPACE = re.compile(r"\s")
+# Between two letters of a surname: a line break, a hyphen, spaces ("de Vr-\nies").
+_INSIDE = r"[\s.'\u2019-]{0,6}"
+_PARTICLE = "(?:" + "|".join(sorted(map(re.escape, PARTICLES), key=len, reverse=True)) + ")"
+# The other half of a double name: "Bakker-de Vries", "de Vries-van den Berg".
+_HALF = rf"(?:(?i:{_PARTICLE})\s{{1,2}}){{0,3}}[^\W\d_]{{2,40}}"
+_HALF_BEFORE = re.compile(rf"(?<![^\W_]){_HALF} ?- ?$")
+_HALF_AFTER = re.compile(rf" ?- ?{_HALF}(?![^\W_])")
+_HALF_REACH = 70
+# An initial of more letters: "Th.", "Chr.", "TH.".
+_LONG_BEFORE = re.compile(r"(?<![^\W_])([A-Z][A-Za-z]{1,3})\. {0,2}$")
+_LONG_AFTER = re.compile(r", {1,2}([A-Z][A-Za-z]{1,3})\.")
+_LONG_REACH = 7
+_WORD_AFTER = re.compile(r", {1,2}([A-Z][\w'\u2019-]{1,40})(?![\w.])")
+# A lower-case letter with a dot reads as an initial ("j. de vries"), but not in these: "t.a.v.
+# de Vries" says nothing about Theo. The last ones may be initials too, so they give way only
+# to the initial that follows them.
+_DOTTED = re.compile(r"(?<![^\W_])[a-z](?=\.)")
+_ABBREVIATION = re.compile(
+    r"(?<![\w.])(?:(?:t\. ?a\. ?v|t\.n\.v|t\.b\.v|t\.o\.v|n\.a\.v|m\.b\.t|i\.v\.m|o\.v\.v|d\.m\.v"
+    r"|a\.u\.b)\.|(?:p\.a|o\.a|c\.q|i\.o|b\.v|n\.v)\.(?=\s{1,2}[a-z]\.))",
+    re.IGNORECASE,
+)
+# Marks the end of a first name written in full: "Jan" is Jan, not Janneke.
+_WHOLE = "|"
 
 
 @dataclass(frozen=True)
@@ -91,9 +126,22 @@ def named_persons(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
     archived ones included: the others tell which names are shared.
 
     A person counts by a whole name or a written variant, whoever shares it; by a surname
-    or first name nobody else has; or by a surname with an initial that fits.
+    or first name nobody else has; or by a surname with an initial that fits. "Eva de Vries,
+    J. Jansen" counts for Jan de Vries too, as a list of names reads like a surname with its
+    initial behind it: accepted, it only keeps more at home.
     """
+    text = _with_spaced_dates(text)
     return _by_whole_name(text, persons) | _by_own_name(text, persons) | _by_initial(text, persons)
+
+
+def _with_spaced_dates(text: str) -> str:
+    """`text`, as long as it was, with "12-Mei-2027" as "12 Mei 2027": a date, no name."""
+
+    def spaced(match: re.Match[str]) -> str:
+        written = match.group()
+        return re.sub(r"[-/.]", " ", written) if _is_month(match[1]) else written
+
+    return _BEFORE_YEAR.sub(spaced, _AFTER_NUMBER.sub(spaced, text))
 
 
 def _is_one_word(name: str) -> bool:
@@ -106,7 +154,8 @@ def _has_capital(written: str) -> bool:
 
 def _by_whole_name(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
     """By a name as the workspace has it. One of a single word ("Mei", "Roos") is often an
-    ordinary word too: it needs a capital and may not be the month of a date."""
+    ordinary word too: it needs a capital, or a salutation, title or initial right before it
+    ("Beste roos,"), and may not be the month of a date."""
     longer = [
         replace(person, names=tuple(name for name in person.names if not _is_one_word(name)))
         for person in persons
@@ -122,7 +171,8 @@ def _by_whole_name(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]
 def _stands_alone(prepared: Prepared, name: str) -> bool:
     text = prepared.original
     return len(normalise(name)) >= 3 and any(
-        _has_capital(text[start:end]) and not is_month_beside_digits(text, start, end)
+        (_has_capital(text[start:end]) or name_context(text, start, frozenset()))
+        and not is_month_beside_digits(text, start, end)
         for start, end in find_all_phrases(prepared, name, whole_words=True)
     )
 
@@ -137,7 +187,7 @@ def _by_own_name(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
             if person.names
         )
     )
-    masked = mask_text(text, known, MaskPolicy())
+    masked = mask_text(text, known, _NAMES_ONLY)
     one_word = {
         person.person_id: {_letters(name) for name in person.names if _is_one_word(name)}
         for person in persons
@@ -169,63 +219,127 @@ def _is_month(word: str) -> bool:
 def _by_initial(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
     """By a surname, or half of a double one, with initials before it ("J.P. de Vries") or
     initials or the first name after a comma ("DE VRIES, J."). The first initial decides."""
-    # Without accents, but in the case of the letter: "É." is an E.
-    plain = "".join(
-        char for char in unicodedata.normalize("NFKD", text) if not unicodedata.combining(char)
-    )
-    prepared = prepare(plain)
-    # Initials may stand on the line before. After a comma they may not: a new sentence
-    # starts below "Geachte familie De Vries,".
-    one_line = _ANY_SPACE.sub(" ", plain)
+    letter = _Letter(text)
     # Once per surname: a family shares it.
-    places: dict[str, list[tuple[int, int, str]]] = {}
+    beside: dict[str, frozenset[str]] = {}
     found: set[UUID] = set()
     for person in persons:
-        fitting = {_first_letter(name) for name in person.names} - {""}
-        for surname, given in _surnames(person.names):
+        firsts = [_letters(name.split()[0]) + _WHOLE for name in person.names if name.split()]
+        for surname in _surnames(person.names):
             needle = normalise(surname)
-            if needle not in places:
-                places[needle] = [
-                    (start, end, _initial_before(one_line, start))
-                    for start, end in find_all_phrases(prepared, surname, whole_words=True)
-                ]
-            if any(
-                before in fitting or _initial_after(plain, end, given) in fitting
-                for _start, end, before in places[needle]
-            ):
+            if needle not in beside:
+                beside[needle] = letter.beside(surname)
+            if any(first.startswith(initial) for first in firsts for initial in beside[needle]):
                 found.add(person.person_id)
                 break
     return frozenset(found)
 
 
-def _surnames(names: Iterable[str]) -> Iterator[tuple[str, str | None]]:
-    """Every surname in `names`, halves of a double one too, with the first name beside it."""
-    for name in names:
-        surname = surname_of(name)
-        if surname is not None:
-            given = given_name_of(name)
-            for part in (surname, *surname_halves(surname)):
-                yield part, given
+def _surnames(names: Sequence[str]) -> list[str]:
+    """Every surname in `names`, the halves of a double one too."""
+    surnames = [surname for name in names if (surname := surname_of(name)) is not None]
+    return [part for surname in surnames for part in (surname, *surname_halves(surname))]
 
 
-def _first_letter(value: str) -> str:
-    return next((char for char in normalise(value) if char.isalpha()), "")
+def _spelled(name: str) -> str:
+    """A pattern for `name` as a whole, in any case, however a line breaks it."""
+    return rf"(?<![^\W_])(?i:{_INSIDE.join(map(re.escape, _letters(name)))})(?![^\W_])"
 
 
-def _initial_before(text: str, start: int) -> str:
-    """The first of the initials right before `start`, folded, or ""."""
-    begin = start
-    # Read back four at a time; between two surnames every initial is read once.
-    while (earlier := initials_start(text, begin)) < begin:
-        begin = earlier
-    return _first_letter(text[begin]) if begin < start else ""
+class _Letter:
+    """A letter, ready to read the initials beside a surname."""
+
+    def __init__(self, text: str) -> None:
+        # Without accents, but in the case of the letter: "\u00c9." is an E.
+        plain = "".join(
+            char
+            for char in unicodedata.normalize("NFKD", text)
+            if not unicodedata.combining(char) and unicodedata.category(char) != "Cf"
+        ).replace("\u00df", "ss")
+        # As written, and with "j." as "J." and without abbreviations. Both count: "P.A." is
+        # "per adres" or Pieter Adriaan.
+        bare = _ABBREVIATION.sub(lambda match: "|" * len(match.group()), plain)
+        raised = _DOTTED.sub(lambda match: match.group().upper(), bare)
+        self._plain = plain
+        self._readings = [(view, _ANY_SPACE.sub(" ", view)) for view in (plain, raised)]
+
+    def beside(self, surname: str) -> frozenset[str]:
+        """The first initial (or the whole first name) at every place `surname` stands with
+        one, folded."""
+        initials: set[str] = set()
+        words = surname.split()
+        lead = 0
+        while lead < len(words) - 1 and words[lead].casefold() in PARTICLES:
+            lead += 1
+        # A letter may put the particle last: "VRIES, J. DE".
+        spellings: list[tuple[str, re.Pattern[str] | None]] = [(surname, None)]
+        if lead:
+            particles = re.compile(r"\s{0,2}" + _spelled(" ".join(words[:lead])))
+            spellings.append((" ".join(words[lead:]), particles))
+        for spelling, last in spellings:
+            if not _letters(spelling):
+                continue
+            for match in re.finditer(_spelled(spelling), self._plain):
+                start, end = match.span()
+                # The apostrophe of "'t Hof" belongs to the name.
+                start -= self._plain[start - 1 : start] in ("'", "\u2019")
+                for view, one_line in self._readings:
+                    # Initials may stand on the line before. After a comma they may not: a
+                    # new sentence starts below "Geachte familie De Vries,".
+                    if last is None:
+                        initials |= _initials_before(one_line, start)
+                    initials |= {
+                        initial
+                        for initial, stop in _initials_after(view, end)
+                        if last is None or last.match(view, stop)
+                    }
+        return frozenset(initials - {"", _WHOLE})
 
 
-def _initial_after(text: str, end: int, given: str | None) -> str:
-    """The first letter of the initials, or of the first name `given`, after a comma right
-    behind `end`, folded, or ""."""
-    stop = surname_first_end(text, end, given)
-    return "" if stop is None else _first_letter(text[end:stop])
+def _initials_before(text: str, start: int) -> set[str]:
+    """The first of the initials right before `start`, or before the other half of a double
+    name that ends there."""
+    starts = [start]
+    half = _HALF_BEFORE.search(text, max(0, start - _HALF_REACH), start)
+    if half is not None:
+        starts.append(half.start())
+    found: set[str] = set()
+    for name_start in starts:
+        begin = name_start
+        # Read back four at a time; between two surnames every initial is read once.
+        while (earlier := initials_start(text, begin)) < begin:
+            begin = earlier
+        if begin < name_start:
+            found.add(_letters(text[begin]))
+        longer = _LONG_BEFORE.search(text, max(0, begin - _LONG_REACH), begin)
+        if longer is not None and not _is_title(longer[1]):
+            found.add(_letters(longer[1]))
+    return found
+
+
+def _initials_after(text: str, end: int) -> list[tuple[str, int]]:
+    """The first of the initials, or the whole first name, after a comma behind `end` or
+    behind the other half of a double name; each with where it stops."""
+    ends = [end]
+    half = _HALF_AFTER.match(text, end)
+    if half is not None:
+        ends.append(half.end())
+    found: list[tuple[str, int]] = []
+    for name_end in ends:
+        stop = surname_first_end(text, name_end, None)
+        if stop is not None:
+            found.append((_letters(text[name_end:stop])[:1], stop))
+        longer = _LONG_AFTER.match(text, name_end)
+        if longer is not None and not _is_title(longer[1]):
+            found.append((_letters(longer[1]), longer.end()))
+        word = _WORD_AFTER.match(text, name_end)
+        if word is not None:
+            found.append((_letters(word[1]) + _WHOLE, word.end()))
+    return found
+
+
+def _is_title(word: str) -> bool:
+    return f"{word.casefold()}." in TITLE_WORDS
 
 
 # --- Senders ------------------------------------------------------------------------------

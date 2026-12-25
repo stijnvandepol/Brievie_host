@@ -157,6 +157,124 @@ def test_nobody_known_is_nobody_named() -> None:
     assert named_persons("Geachte heer De Vries", []) == frozenset()
 
 
+@pytest.mark.parametrize(
+    "text", ["Bakker Dorpsstraat 1, 1234 AB Teststad", "Uw e-mailadres: m.bakker@example.nl"]
+)
+def test_a_name_inside_an_address_counts(text: str) -> None:
+    assert named_persons(text, [JAN, EVA, ALONE]) == ids(ALONE)
+
+
+def test_a_street_that_starts_like_a_name_does_not_count() -> None:
+    assert named_persons("Bakkerstraat 12, 1234 AB Teststad", [JAN, EVA, ALONE]) == frozenset()
+
+
+THEO, THOMAS = person("Theo de Vries"), person("Thomas de Vries")
+INGRID = person("Ingrid de Vries")
+
+
+@pytest.mark.parametrize(
+    ("text", "who"),
+    [
+        # Lower case, with the dot that makes it an initial.
+        ("j. de vries", {JAN}),
+        ("de vries, j.p.", {JAN}),
+        # The surname first, its particle last.
+        ("VRIES, J. DE", {JAN}),
+        ("Vries, J.P. de", {JAN}),
+        ("vries, j. de", {JAN}),
+        ("Vries, Eva de", {EVA}),
+        ("VRIES, TH. DE", {THEO, THOMAS}),
+        ("VRIES, J. BAKKER", set()),
+        # Broken over two lines, or spaced out.
+        ("J. de Vr-\nies", {JAN}),
+        ("J. de Vr\nies", {JAN}),
+        ("J. de\nVries", {JAN}),
+        ("J. D E  V R I E S", {JAN}),
+        # An initial of more than one letter.
+        ("Th. de Vries", {THEO, THOMAS}),
+        ("TH. DE VRIES", {THEO, THOMAS}),
+        ("De Vries, Th.", {THEO, THOMAS}),
+        ("Tho. de Vries", {THOMAS}),
+        ("Chr. de Vries", set()),
+        ("T. de Vries", {THEO, THOMAS}),
+        # Beside the surname of a partner.
+        ("Mevrouw E. Bakker-de Vries", {EVA}),
+        ("Mevrouw E. van den Berg - de Vries", {EVA}),
+        ("Mevrouw E. de Vries-Bakker", {EVA}),
+        ("DE VRIES-BAKKER, E.", {EVA}),
+        ("Familie Bakker-de Vries", set()),
+        # An abbreviation or a title before the name is no initial, and hides none.
+        ("t.a.v. de Vries", set()),
+        ("T.a.v. de Vries", set()),
+        ("T.a.v. J. de Vries", {JAN}),
+        ("t.a.v. j. de vries", {JAN}),
+        ("P.A. J. DE VRIES", {JAN}),
+        ("Ing. de Vries", set()),
+        ("Dr. J. de Vries", {JAN}),
+        ("Familie de Vries", set()),
+        ("Geachte heer De Vries", set()),
+        ("Geachte heer De Vries,\nT. Smit belde u", set()),
+    ],
+)
+def test_a_shared_surname_counts_with_a_fitting_initial(text: str, who: set[PersonNames]) -> None:
+    # Two called Bakker, so that no surname here stands for one person.
+    others = [person("Karel Bakker"), person("Lotte Bakker"), person("Nora Smit")]
+    family = [JAN, EVA, THEO, THOMAS, INGRID]
+    named = named_persons(text, [*family, *others])
+    assert named & ids(*family) == {p.person_id for p in who}
+
+
+@pytest.mark.parametrize(
+    ("text", "names"),
+    [
+        ("De heer J. 't Hof", "Jan 't Hof"),
+        ("HOF, J. VAN 'T", "Jan van 't Hof"),
+        ("De heer IJ. Strauss", "IJsbrand Strau\u00df"),
+        ("De heer J. Strau\u00df", "Jan Strau\u00df"),
+        ("Mevrouw L. Ng", "Lan Ng"),
+    ],
+)
+def test_a_less_common_surname_counts_with_an_initial(text: str, names: str) -> None:
+    wanted, other = person(names), person("Karel " + names.split(" ", 1)[1])
+    assert named_persons(text, [wanted, other]) == ids(wanted)
+
+
+def test_an_abbreviation_in_capitals_does_not_hide_the_initial() -> None:
+    assert JAN.person_id in named_persons("T.A.V. J. DE VRIES", [JAN, EVA, THEO])
+
+
+def test_a_name_after_the_comma_of_another_counts_too() -> None:
+    # "de Vries, J." and the next name in a row read the same. Accepted: it keeps more home.
+    assert named_persons("Eva de Vries, J. Jansen", [JAN, EVA]) == ids(JAN, EVA)
+
+
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("Beste roos,", True),
+        ("dhr. roos", True),
+        ("Geachte mevrouw roos,", True),
+        ("Beste klant, een roos in de tuin", False),
+        ("een roos", False),
+        ("roos", False),
+    ],
+)
+def test_a_name_of_one_word_in_lower_case_needs_a_salutation(text: str, found: bool) -> None:
+    for roos in (ROOS, person("Roos Bakker", "Roos")):
+        assert (named_persons(text, [roos, JAN]) == ids(roos)) is found
+
+
+@pytest.mark.parametrize(
+    "date",
+    ["12-Mei-2027", "12-mei-2027", "mei 2027", "Mei 2027", "12/Mei/2027", "12-Mei", "MEI-2027"],
+)
+def test_the_month_of_a_date_is_nobody(date: str) -> None:
+    # Typed as a whole name, and as the first name of somebody.
+    for mei in (MEI, person("Mei Bakker")):
+        assert named_persons(f"Datum: {date}", [mei, JAN]) == frozenset()
+        assert named_persons(f"Datum: {date}\nBeste Mei,", [mei, JAN]) == ids(mei)
+
+
 # --- Senders ------------------------------------------------------------------------------
 
 
@@ -276,7 +394,21 @@ def _seconds(run: Callable[[], object]) -> float:
     return best
 
 
-@pytest.mark.parametrize("unit", ["J. de Vries ", "de Vries, ", "J.", "Mei ", "r o o s R o o s "])
+@pytest.mark.parametrize(
+    "unit",
+    [
+        "J. de Vries ",
+        "de Vries, ",
+        "J.",
+        "j.",
+        "Mei ",
+        "12-Mei-",
+        "r o o s R o o s ",
+        "d e v r i e ",
+        "Bakker-",
+        "Vries, J. ",
+    ],
+)
 def test_no_unit_makes_a_long_letter_slow(unit: str) -> None:
     persons = [JAN, EVA, ALONE, MEI, ROOS]
     short, long = unit * 2_000, unit * 4_000
