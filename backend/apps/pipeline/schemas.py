@@ -193,6 +193,38 @@ class AiPrivacyIn(InputSchema):
     acknowledged: bool = False
 
 
+class AiChoicesOut(Schema):
+    """What the AI does with a letter, and where the choices differ from the standard."""
+
+    # The tasks: a summary, tasks with their deadlines, payment details, and whose letter it
+    # is (with it off no list of persons goes along).
+    summary: bool
+    actions: bool
+    payment: bool
+    # Whether the AI gets the names of the labels to choose from: what is applied now, so
+    # false under `strict`.
+    labels: bool
+    persons: bool
+    # Whether the AI is paused.
+    paused: bool = False
+    # Where the choices in force differ from the standard of the privacy preset:
+    # `addresses_shown`, `contact_shown`, `numbers_shown`, `label_names_off`,
+    # `label_names_on`, `summary_off`, `actions_off`, `payment_off`, `persons_off`.
+    differs: list[str] = Field(default_factory=list)
+
+
+class AiChoicesIn(InputSchema):
+    # Only the switches that are sent change.
+    summary: bool | None = None
+    actions: bool | None = None
+    payment: bool | None = None
+    labels: bool | None = None
+    persons: bool | None = None
+    # Whether the administrator read the notice (`more_notice` of `getAiPrivacy`); needed when
+    # `labels` or `persons` go on for an external service.
+    acknowledged: bool = False
+
+
 class AiPrivacySampleIn(InputSchema):
     preset: str = Field(max_length=10)
     categories: list[str] = Field(default_factory=_all_categories, max_length=4)

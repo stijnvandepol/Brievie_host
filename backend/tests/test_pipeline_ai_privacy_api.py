@@ -317,7 +317,7 @@ def test_the_consent_notice_names_what_stays_readable(ws_a: Workspace) -> None:
     external_with_consent(ws_a)
     with workspace_context(ws_a.id, actor=SYSTEM):
         granted = AIConsentEvent.objects.get(event="granted")
-    assert granted.shared == ["addresses", "label_names", "numbers", "sender"]
+    assert granted.shared == ["addresses", "label_names", "numbers", "persons", "sender"]
 
 
 def test_a_grant_records_its_notice_version_and_preset(ws_a: Workspace) -> None:
@@ -738,6 +738,21 @@ def test_the_sample_shows_each_preset_before_it_is_saved(ws_a: Workspace) -> Non
     # Nothing was saved.
     with workspace_context(ws_a.id, actor=SYSTEM):
         assert not AISettings.objects.exists()
+
+
+def test_the_sample_follows_the_stored_tasks(ws_a: Workspace) -> None:
+    _first_person(ws_a)
+    client = _client(admin_of(ws_a))
+    assert _sample(client, ws_a, {"preset": "full"}).json()["persons"]
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        settings_service.configure_tasks(
+            workspace_id=ws_a.id,
+            changes={"persons": False},
+            acknowledged=False,
+            actor=settings_service.Actor(),
+        )
+
+    assert _sample(client, ws_a, {"preset": "full"}).json()["persons"] == []
 
 
 def test_the_sample_is_addressed_to_the_first_person_of_the_workspace(ws_a: Workspace) -> None:

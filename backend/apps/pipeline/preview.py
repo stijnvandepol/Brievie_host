@@ -22,9 +22,8 @@ from apps.documents.models import Document
 from apps.documents.services import get_document
 from apps.people.matching import PersonNames
 from apps.pipeline import settings_service
-from apps.pipeline.choices import AI_TASKS, ExtractionRequest, aliased
+from apps.pipeline.choices import ExtractionRequest, aliased
 from apps.pipeline.exclusions import exclusion
-from apps.pipeline.masking import MaskPolicy
 from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, prepare
 from apps.pipeline.persons import active_persons, every_person
@@ -79,14 +78,9 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     document = get_document(membership=membership, document_id=document_id)
     row = AISettings.objects.filter(workspace_id=workspace_id).first()
     mode = row.mode if row is not None else AISettings.Mode.OFF
-    if mode == AISettings.Mode.LOCAL:
-        # The own network reads the whole BSN-masked text, whatever preset is stored. (The
-        # pipeline also asks that its provider is named `local`, as `provider_for` makes it
-        # for this mode; a mismatch there masks more, so this never shows less.)
-        preset, policy = str(AISettings.Privacy.FULL), MaskPolicy.bsn_only()
-    else:
-        found = settings_service.privacy(workspace_id)
-        preset, policy = found.in_force, found.policy()
+    # What the pipeline asks and masks (`send_state` takes it from there too).
+    now = settings_service.applied(row)
+    preset = now.preset
     if row is None or mode == AISettings.Mode.OFF:
         return RequestPreview(mode=AISettings.Mode.OFF, preset=preset, kept=AI_OFF)
     if mode == AISettings.Mode.EXTERNAL and row.consented_base_url != row.base_url:
@@ -103,7 +97,7 @@ def letter_preview(membership: Membership, document_id: UUID, *, today: date) ->
     senders = known_senders(workspace_id, membership.user_id, today=today)
     known = known_entities(text, every_person(), senders)
     letter = Letter(_request(text, persons, workspace_id), known)
-    outgoing = prepare(letter, preset, policy, frozenset(AI_TASKS))
+    outgoing = prepare(letter, preset, now.policy, now.tasks)
     return RequestPreview(mode=mode, preset=preset, kept=_blocked(outgoing), outgoing=outgoing)
 
 
@@ -144,7 +138,8 @@ def sample_preview(
     workspace_id: UUID, *, preset: str, categories: Iterable[str], label_names: bool = True
 ) -> RequestPreview:
     """The sample letter as it would go to an external service under `preset` and
-    `categories` (not stored: the settings screen shows a choice before it is saved).
+    `categories` (not stored: the settings screen shows a choice before it is saved), with
+    the tasks as stored.
     Addressed to the workspace's first person by name, with the workspace's own person and
     label lists. Raises `PrivacyError` for an unknown preset or category. Needs the
     member's RLS context."""
@@ -167,7 +162,8 @@ def sample_preview(
     known = known_entities(text, dictionary, (SAMPLE_SENDER,))
     letter = Letter(_request(text, persons, workspace_id), known)
     chosen_policy = mask_policy(preset, chosen, label_names=label_names)
-    outgoing = prepare(letter, preset, chosen_policy, frozenset(AI_TASKS))
+    tasks = settings_service.privacy(workspace_id).tasks
+    outgoing = prepare(letter, preset, chosen_policy, tasks)
     return RequestPreview(
         mode=AISettings.Mode.EXTERNAL, preset=preset, kept=_blocked(outgoing), outgoing=outgoing
     )

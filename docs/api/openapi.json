@@ -153,6 +153,98 @@
         "title": "AiAutopilotOut",
         "type": "object"
       },
+      "AiChoicesIn": {
+        "properties": {
+          "acknowledged": {
+            "default": false,
+            "title": "Acknowledged",
+            "type": "boolean"
+          },
+          "actions": {
+            "title": "Actions",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "labels": {
+            "title": "Labels",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "payment": {
+            "title": "Payment",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "persons": {
+            "title": "Persons",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          },
+          "summary": {
+            "title": "Summary",
+            "type": [
+              "boolean",
+              "null"
+            ]
+          }
+        },
+        "title": "AiChoicesIn",
+        "type": "object"
+      },
+      "AiChoicesOut": {
+        "description": "What the AI does with a letter, and where the choices differ from the standard.",
+        "properties": {
+          "actions": {
+            "title": "Actions",
+            "type": "boolean"
+          },
+          "differs": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Differs",
+            "type": "array"
+          },
+          "labels": {
+            "title": "Labels",
+            "type": "boolean"
+          },
+          "paused": {
+            "default": false,
+            "title": "Paused",
+            "type": "boolean"
+          },
+          "payment": {
+            "title": "Payment",
+            "type": "boolean"
+          },
+          "persons": {
+            "title": "Persons",
+            "type": "boolean"
+          },
+          "summary": {
+            "title": "Summary",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "summary",
+          "actions",
+          "payment",
+          "labels",
+          "persons"
+        ],
+        "title": "AiChoicesOut",
+        "type": "object"
+      },
       "AiPrivacyIn": {
         "properties": {
           "acknowledged": {
@@ -12054,6 +12146,202 @@
           }
         ],
         "summary": "Update Ai Autopilot",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/ai/choices": {
+      "get": {
+        "description": "What the AI does with a letter: `summary`, `actions` (tasks and deadlines), `payment`, `persons` (whose letter it is) and `labels` (whether it gets the label names to choose from), for an external service and on the own network. `differs`: codes of where the choices in force differ from the standard of the privacy preset. Any member, web session only: a bearer token answers 401 not_authenticated.",
+        "operationId": "getAiChoices",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChoicesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Get Ai Choices",
+        "tags": [
+          "ai"
+        ]
+      },
+      "put": {
+        "description": "Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after `more_notice` of `getAiPrivacy`. Switching off never asks, nor does any switch while AI is off or on the own network. Every change is in the audit log.",
+        "operationId": "updateAiChoices",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/AiChoicesIn"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/AiChoicesOut"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "400": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Bad Request"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "413": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Content Too Large"
+          },
+          "415": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unsupported Media Type"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unprocessable Content"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "Update Ai Choices",
         "tags": [
           "ai"
         ]

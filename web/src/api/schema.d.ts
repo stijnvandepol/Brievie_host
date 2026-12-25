@@ -926,6 +926,30 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/ai/choices": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Get Ai Choices
+         * @description What the AI does with a letter: `summary`, `actions` (tasks and deadlines), `payment`, `persons` (whose letter it is) and `labels` (whether it gets the label names to choose from), for an external service and on the own network. `differs`: codes of where the choices in force differ from the standard of the privacy preset. Any member, web session only: a bearer token answers 401 not_authenticated.
+         */
+        get: operations["getAiChoices"];
+        /**
+         * Update Ai Choices
+         * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after `more_notice` of `getAiPrivacy`. Switching off never asks, nor does any switch while AI is off or on the own network. Every change is in the audit log.
+         */
+        put: operations["updateAiChoices"];
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/ai/preview": {
         parameters: {
             query?: never;
@@ -3177,6 +3201,47 @@ export interface components {
              * @default false
              */
             notice_outdated: boolean;
+        };
+        /** AiChoicesIn */
+        AiChoicesIn: {
+            /**
+             * Acknowledged
+             * @default false
+             */
+            acknowledged: boolean;
+            /** Actions */
+            actions?: boolean | null;
+            /** Labels */
+            labels?: boolean | null;
+            /** Payment */
+            payment?: boolean | null;
+            /** Persons */
+            persons?: boolean | null;
+            /** Summary */
+            summary?: boolean | null;
+        };
+        /**
+         * AiChoicesOut
+         * @description What the AI does with a letter, and where the choices differ from the standard.
+         */
+        AiChoicesOut: {
+            /** Actions */
+            actions: boolean;
+            /** Differs */
+            differs?: string[];
+            /** Labels */
+            labels: boolean;
+            /**
+             * Paused
+             * @default false
+             */
+            paused: boolean;
+            /** Payment */
+            payment: boolean;
+            /** Persons */
+            persons: boolean;
+            /** Summary */
+            summary: boolean;
         };
         /** AiPrivacyIn */
         AiPrivacyIn: {
@@ -10865,6 +10930,153 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiAutopilotOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Conflict */
+            409: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    getAiChoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChoicesOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    updateAiChoices: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiChoicesIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiChoicesOut"];
                 };
             };
             /** @description Bad Request */

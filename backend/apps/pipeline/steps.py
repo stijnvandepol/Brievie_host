@@ -27,7 +27,7 @@ from apps.people.matching import PRESELECT_FROM, PersonNames, match_addressees
 from apps.people.models import Person
 from apps.pipeline import plain_reading, send_log
 from apps.pipeline.autopilot import apply_open_proposals, decide_confirmation
-from apps.pipeline.choices import AI_TASKS, ExtractionRequest, aliased
+from apps.pipeline.choices import ExtractionRequest, aliased
 from apps.pipeline.errors import PermanentError
 from apps.pipeline.exclusions import exclusion
 from apps.pipeline.models import AIRequestLog
@@ -382,7 +382,7 @@ def _may_send(
 ) -> tuple[SendState, AIRequestLog.Outcome | None] | None:
     """Checked just before each request, in a short transaction with the letter locked:
     who sees a letter, its flag and labels, the rules and the AI settings (off, another
-    mode, consent gone, another privacy preset) can all change while an earlier step or
+    mode, consent gone, another privacy preset or task) can all change while an earlier step or
     attempt runs. None: send nothing and log nothing (the letter is no longer processing,
     or AI is off now); else the settings in force and why the letter is kept, or None when
     it may go."""
@@ -417,10 +417,10 @@ def _record_kept(
 
 
 def _prepare_guarded(letter: Letter, sending: SendState) -> Outgoing | None:
-    """The request under the privacy in force, or None when masking or the guard failed:
-    then nothing is sent (fail closed)."""
+    """The request under the privacy and the tasks in force, or None when masking or the guard
+    failed: then nothing is sent (fail closed)."""
     try:
-        return prepare(letter, sending.preset, sending.policy, frozenset(AI_TASKS))
+        return prepare(letter, sending.preset, sending.policy, sending.tasks)
     except Exception as exc:  # noqa: BLE001 - nothing leaves when the masker fails
         # The type only: an exception message may quote the letter.
         logger.error("Unexpected %s while masking a letter for the AI", type(exc).__name__)
@@ -434,7 +434,7 @@ def _ask(
     answer is unusable; None when nothing usable comes of it without an error.
 
     Before each try `_may_send` checks again (no transaction is open during the request),
-    and the letter is masked under the privacy preset in force then (`outgoing.prepare`):
+    and the request is made for the privacy and the tasks in force then (`outgoing.prepare`):
     when the last guard still finds something, nothing is sent (`blocked_by_guard`). The
     answer's tags are restored before the schema is checked. One send log row per request
     that left, with the preset, counts and notice of that request: `sent`, or `failed` when
@@ -452,9 +452,10 @@ def _ask(
             if not left:
                 _record_kept(workspace_id, document_id, provider, sending, kept)
             return None
-        if outgoing is None or (outgoing.preset, outgoing.policy) != (
+        if outgoing is None or (outgoing.preset, outgoing.policy, outgoing.tasks) != (
             sending.preset,
             sending.policy,
+            sending.tasks,
         ):
             outgoing = _prepare_guarded(letter, sending)
         if outgoing is None or outgoing.blocked:

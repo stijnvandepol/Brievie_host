@@ -19,6 +19,8 @@ from apps.pipeline.preview import RequestPreview
 from apps.pipeline.schemas import (
     AiAutopilotIn,
     AiAutopilotOut,
+    AiChoicesIn,
+    AiChoicesOut,
     AiPrivacyIn,
     AiPrivacyOut,
     AiPrivacySampleIn,
@@ -36,6 +38,7 @@ from apps.pipeline.settings_service import (
     AiSettingsError,
     AutopilotError,
     ConsentRequiredError,
+    Privacy,
     PrivacyError,
 )
 from apps.workspaces.deps import workspace_member
@@ -427,6 +430,76 @@ def _privacy_invalid(error: PrivacyError) -> ApiError:
     if error.reason == "names_required":
         return ApiError(422, "ai_privacy_names_required", message)
     return ApiError(422, "ai_privacy_invalid", message)
+
+
+def _choices_out(found: Privacy) -> AiChoicesOut:
+    return AiChoicesOut(
+        summary="summary" in found.tasks,
+        actions="actions" in found.tasks,
+        payment="payment" in found.tasks,
+        labels=found.label_names_in_force,
+        persons="persons" in found.tasks,
+        paused=found.paused,
+        differs=list(settings_service.deviations(found)),
+    )
+
+
+@router.get(
+    f"{_AI}/choices",
+    response={200: AiChoicesOut, 404: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    operation_id="getAiChoices",
+    description=(
+        "What the AI does with a letter: `summary`, `actions` (tasks and deadlines), "
+        "`payment`, `persons` (whose letter it is) and `labels` (whether it gets the label "
+        "names to choose from), for an external service and on the own network. `differs`: "
+        "codes of where the choices in force differ from the standard of the privacy preset. "
+        "Any member, web session only: a bearer token answers 401 not_authenticated."
+    ),
+)
+def get_ai_choices(request: HttpRequest, workspace_id: UUID) -> AiChoicesOut:
+    workspace_member(request, workspace_id)
+    return _choices_out(settings_service.privacy(workspace_id))
+
+
+@router.put(
+    f"{_AI}/choices",
+    response={
+        200: AiChoicesOut,
+        404: ErrorOut,
+        409: ErrorOut,
+        429: ErrorOut,
+        **SESSION_WRITE_ERRORS,
+        **BODY_ERRORS,
+    },
+    auth=session_auth,
+    throttle=CallerThrottle("ai_choices", "60/10m"),
+    operation_id="updateAiChoices",
+    description=(
+        "Switch what the AI does on or off. Web session only: a bearer token answers 401 "
+        "not_authenticated. Administrators only. Only the switches in the body change. "
+        "`labels` or `persons` on lets an external service get more: that needs "
+        "`acknowledged` (409 `ai_privacy_ack_required`) after `more_notice` of `getAiPrivacy`. "
+        "Switching off never asks, nor does any switch while AI is off or on the own "
+        "network. Every change is in the audit log."
+    ),
+)
+def update_ai_choices(
+    request: HttpRequest, workspace_id: UUID, payload: AiChoicesIn
+) -> AiChoicesOut:
+    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    try:
+        found = settings_service.configure_tasks(
+            workspace_id=workspace_id,
+            changes=payload.dict(exclude={"acknowledged"}, exclude_none=True),
+            acknowledged=payload.acknowledged,
+            actor=Actor(
+                user_id=current_user(request).id, label=API, client_ip=valid_client_ip(request)
+            ),
+        )
+    except PrivacyError as exc:
+        raise _privacy_invalid(exc) from exc
+    return _choices_out(found)
 
 
 def _preview_out(found: RequestPreview) -> AiRequestPreviewOut:

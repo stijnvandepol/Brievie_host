@@ -16,6 +16,13 @@ def all_privacy_categories() -> list[str]:
     return list(PRIVACY_CATEGORIES)
 
 
+def default_ai_tasks() -> list[str]:
+    """The default of `AISettings.tasks`: what the AI did for every workspace before the tasks
+    could be switched off. Written out: a task a later version adds to `choices.AI_TASKS` is
+    off until an administrator switches it on, so it never joins this list."""
+    return ["summary", "actions", "payment", "persons"]
+
+
 class AISettings(WorkspaceModel):
     """How a workspace has its documents read: not at all, or by an AI service."""
 
@@ -59,7 +66,7 @@ class AISettings(WorkspaceModel):
     # The version of the external service's notice the consent in force was given under
     # (`settings_service.EXTERNAL_NOTICE_VERSION` at that moment); 0 without one. Written
     # only by `settings_service`: `configure` when consent is granted, and
-    # `configure_privacy` when an administrator agrees to the notice again to choose `full`.
+    # `configure_privacy` or `configure_tasks` when an administrator agrees to it again.
     # The send log records it.
     external_notice_version = models.PositiveSmallIntegerField(default=0)
     # The privacy preset for an external service, and the categories `masked` and `strict`
@@ -70,8 +77,15 @@ class AISettings(WorkspaceModel):
     )
     privacy_categories = models.JSONField(default=all_privacy_categories)
     # Whether the names of the workspace's labels go along under `masked` and `full` (never
-    # under `strict`, always to a service on the own network). Written with the preset.
+    # under `strict`) and to a service on the own network. Written with the preset, or as
+    # one of the choices (`settings_service.configure_tasks`).
     privacy_label_names = models.BooleanField(default=True)
+    # What the AI is asked to do (codes of `choices.AI_TASKS`), for every kind of service.
+    # Anything else than a list of codes asks for nothing. Written only by
+    # `settings_service.configure_tasks`, audited.
+    tasks = models.JSONField(default=default_ai_tasks)
+    # Whether the AI is paused: nothing goes to it, and every choice stays.
+    paused = models.BooleanField(default=False)
 
     class Meta:
         constraints: ClassVar[list[models.BaseConstraint]] = [
@@ -182,11 +196,18 @@ class AIRequestLog(WorkspaceModel):
     # The version of the external AI notice in force (0 for a service on the own network,
     # which needs no consent).
     notice_version = models.PositiveSmallIntegerField(default=0)
+    # What went along readable: codes of `settings_service.shared_items`. Empty for rows from
+    # before it was kept.
+    shared = models.JSONField(default=list, blank=True)
 
     class Meta:
         ordering: ClassVar[list[str]] = ["-created_at", "-id"]
         indexes: ClassVar[list[models.Index]] = [
             models.Index(fields=["workspace", "-created_at"], name="pipeline_airequest_latest"),
+            models.Index(
+                fields=["workspace", "document_id", "-created_at"],
+                name="pipeline_airequest_letter",
+            ),
         ]
 
     def __str__(self) -> str:
