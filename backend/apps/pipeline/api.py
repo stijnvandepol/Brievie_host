@@ -243,11 +243,12 @@ def get_ai_autopilot(request: HttpRequest, workspace_id: UUID) -> AiAutopilotOut
         **BODY_ERRORS,
     },
     auth=session_auth,
-    throttle=CallerThrottle("ai_autopilot", "10/10m"),
+    throttle=CallerThrottle("ai_autopilot", "30/10m"),
     operation_id="updateAiAutopilot",
     description=(
         "Switch the AI autopilot on or off. Web session only: a bearer token answers 401 "
-        "not_authenticated. Administrators only. A switch that goes on needs "
+        "not_authenticated. Administrators only. Only the switches in the body change. A "
+        "switch that goes on needs "
         "`acknowledged` (409 `ai_autopilot_ack_required`), AI on for the workspace "
         "(409 `ai_autopilot_needs_ai`) and the server's permission (409 "
         "`ai_autopilot_forbidden`). `auto_confirm` also needs the tasks `actions`, `payment` "
@@ -417,7 +418,7 @@ def get_ai_privacy(request: HttpRequest, workspace_id: UUID) -> AiPrivacyOut:
         **BODY_ERRORS,
     },
     auth=session_auth,
-    throttle=CallerThrottle("ai_privacy", "20/10m"),
+    throttle=CallerThrottle("ai_privacy", "60/10m"),
     operation_id="updateAiPrivacy",
     description=(
         "Set the privacy preset and its categories. Web session only: a bearer token "

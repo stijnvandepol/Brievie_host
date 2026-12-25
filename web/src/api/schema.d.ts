@@ -916,7 +916,7 @@ export interface paths {
         get: operations["getAiAutopilot"];
         /**
          * Update Ai Autopilot
-         * @description Switch the AI autopilot on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. A switch that goes on needs `acknowledged` (409 `ai_autopilot_ack_required`), AI on for the workspace (409 `ai_autopilot_needs_ai`) and the server's permission (409 `ai_autopilot_forbidden`). `auto_confirm` also needs the tasks `actions`, `payment` and `persons` of `updateAiChoices` (409 `ai_autopilot_needs_tasks`). Switching off always works. Switching AI off or agreeing to another AI address also switches both off. `acknowledged` with a switch on records that the current `notice` was agreed to (clears `notice_outdated`), also when no switch changes.
+         * @description Switch the AI autopilot on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. A switch that goes on needs `acknowledged` (409 `ai_autopilot_ack_required`), AI on for the workspace (409 `ai_autopilot_needs_ai`) and the server's permission (409 `ai_autopilot_forbidden`). `auto_confirm` also needs the tasks `actions`, `payment` and `persons` of `updateAiChoices` (409 `ai_autopilot_needs_tasks`). Switching off always works. Switching AI off or agreeing to another AI address also switches both off. `acknowledged` with a switch on records that the current `notice` was agreed to (clears `notice_outdated`), also when no switch changes.
          */
         put: operations["updateAiAutopilot"];
         post?: never;
@@ -3242,9 +3242,9 @@ export interface components {
              */
             acknowledged: boolean;
             /** Auto Confirm */
-            auto_confirm: boolean;
+            auto_confirm?: boolean | null;
             /** Auto Organise */
-            auto_organise: boolean;
+            auto_organise?: boolean | null;
         };
         /** AiAutopilotOut */
         AiAutopilotOut: {

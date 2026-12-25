@@ -130,8 +130,9 @@ class AiAutopilotOut(Schema):
 
 
 class AiAutopilotIn(InputSchema):
-    auto_organise: bool
-    auto_confirm: bool
+    # Only the switches that are sent change.
+    auto_organise: bool | None = None
+    auto_confirm: bool | None = None
     # Whether the administrator read `notice`; needed when a switch goes from off to on.
     acknowledged: bool = False
 

@@ -569,9 +569,17 @@ def autopilot_notice() -> str:
 
 
 def configure_autopilot(
-    *, workspace_id: UUID, organise: bool, confirm: bool, acknowledged: bool, actor: Actor
+    *,
+    workspace_id: UUID,
+    organise: bool | None = None,
+    confirm: bool | None = None,
+    acknowledged: bool,
+    actor: Actor,
 ) -> Autopilot:
     """Set the two autopilot switches and audit every one that changed.
+
+    A switch that is left out (None) stays as it is stored under the row lock, so a caller
+    never puts back what somebody else changed meanwhile.
 
     Raises `AutopilotError`: `forbidden` or `needs_ai` when a switch would go on while the
     server forbids it or the workspace's AI is off, `needs_tasks` when confirming would go on
@@ -582,10 +590,13 @@ def configure_autopilot(
     """
     with transaction.atomic():
         row = AISettings.objects.select_for_update().filter(workspace_id=workspace_id).first()
-        now = {_ORGANISE: organise, _CONFIRM: confirm}
         before = {
             _ORGANISE: row is not None and row.auto_organise,
             _CONFIRM: row is not None and row.auto_confirm,
+        }
+        now = {
+            _ORGANISE: before[_ORGANISE] if organise is None else organise,
+            _CONFIRM: before[_CONFIRM] if confirm is None else confirm,
         }
         turned_on = [name for name, value in now.items() if value and not before[name]]
         if turned_on:
@@ -598,10 +609,10 @@ def configure_autopilot(
         if turned_on and not acknowledged:
             raise AutopilotError("ack_required")
         if row is not None:
-            row.auto_organise = organise
-            row.auto_confirm = confirm
+            row.auto_organise = now[_ORGANISE]
+            row.auto_confirm = now[_CONFIRM]
             fields = ["auto_organise", "auto_confirm", "updated_at"]
-            if acknowledged and (organise or confirm):
+            if acknowledged and any(now.values()):
                 row.autopilot_notice_version = AUTOPILOT_NOTICE_VERSION
                 fields.append("autopilot_notice_version")
             row.save(update_fields=fields)

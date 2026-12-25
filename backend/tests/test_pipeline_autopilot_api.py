@@ -207,3 +207,73 @@ def test_the_ai_status_without_settings_has_the_defaults(admin: Client, ws_a: Wo
         False,
         True,
     )
+
+
+@pytest.mark.parametrize(
+    ("body", "expected"),
+    [
+        ({"auto_organise": False}, (False, True)),
+        ({"auto_confirm": False}, (True, False)),
+        ({"auto_confirm": None, "auto_organise": False}, (False, True)),
+    ],
+)
+def test_a_switch_that_is_not_sent_stays(
+    admin: Client, ws_a: Workspace, body: dict[str, object], expected: tuple[bool, bool]
+) -> None:
+    external(ws_a)
+    assert put(admin, ws_a, BODY | {"auto_confirm": True}).status_code == 200
+    before = len(audit_rows(ws_a))
+
+    r = put(admin, ws_a, body)
+
+    assert r.status_code == 200, r.content
+    assert (r.json()["auto_organise"], r.json()["auto_confirm"]) == expected
+    assert stored(ws_a) == expected
+    assert len(audit_rows(ws_a)) == before + 1
+
+
+def test_one_switch_never_puts_back_what_another_admin_switched_off(
+    admin: Client, ws_a: Workspace
+) -> None:
+    external(ws_a)
+    assert put(admin, ws_a, {"auto_confirm": True, "acknowledged": True}).status_code == 200
+    other = as_user(join(ws_a, "admin"))
+    assert put(other, ws_a, {"auto_confirm": False}).status_code == 200
+
+    # The first admin's page still shows confirming on.
+    r = put(admin, ws_a, {"auto_organise": True, "acknowledged": True})
+
+    assert r.status_code == 200, r.content
+    assert stored(ws_a) == (True, False)
+
+
+@pytest.mark.parametrize("acknowledged", [False, True])
+def test_without_a_switch_nothing_changes(
+    admin: Client, ws_a: Workspace, acknowledged: bool
+) -> None:
+    external(ws_a)
+    assert put(admin, ws_a, BODY).status_code == 200
+    before = len(audit_rows(ws_a))
+
+    r = put(admin, ws_a, {"acknowledged": acknowledged})
+
+    assert r.status_code == 200, r.content
+    assert stored(ws_a) == (True, False)
+    assert len(audit_rows(ws_a)) == before
+
+
+def test_without_a_switch_and_without_ai_nothing_changes(admin: Client, ws_a: Workspace) -> None:
+    r = put(admin, ws_a, {"acknowledged": True})
+
+    assert r.status_code == 200, r.content
+    assert stored(ws_a) == (False, False)
+    assert audit_rows(ws_a) == []
+
+
+def test_a_switch_that_goes_on_alone_still_needs_the_yes(admin: Client, ws_a: Workspace) -> None:
+    external(ws_a)
+
+    r = put(admin, ws_a, {"auto_confirm": True})
+
+    assert (r.status_code, r.json()["code"]) == (409, "ai_autopilot_ack_required")
+    assert stored(ws_a) == (False, False)
