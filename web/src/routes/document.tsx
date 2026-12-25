@@ -16,6 +16,7 @@ import { markRead, markUnread, refreshAfterReading } from "../api/reading";
 import type { components } from "../api/schema";
 import { refreshAfterTrash, trashDocument } from "../api/trash";
 import { ActionCard } from "../components/action-card";
+import { AiLetterRequests } from "../components/ai-letter-requests";
 import { ConfirmAction, ConfirmDialog } from "../components/confirm-dialog";
 import { DocumentAccess } from "../components/document-access";
 import { DocumentDeliveries } from "../components/document-deliveries";
@@ -572,6 +573,8 @@ function DocumentView({
           />
         ) : null}
         <DocumentAccess workspaceId={workspaceId} documentId={document.id} />
+        {/* No AI reads an own document. */}
+        {own ? null : <AiLetterRequests workspaceId={workspaceId} documentId={document.id} />}
         <DocumentDeliveries
           workspaceId={workspaceId}
           documentId={document.id}

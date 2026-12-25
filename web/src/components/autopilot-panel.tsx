@@ -164,13 +164,18 @@ function Switches({ workspaceId, autopilot }: { workspaceId: string; autopilot: 
 }
 
 /** A line for a member: what Brievie does with letters on its own, switch by switch. */
-function MemberLine({ autopilot }: { autopilot: Autopilot }) {
+function MemberLine({ autopilot, paused }: { autopilot: Autopilot; paused: boolean }) {
   const organise = autopilot.allowed && autopilot.auto_organise;
   const confirm = autopilot.allowed && autopilot.auto_confirm;
   const lines = [
     organise ? t`Brievie zet brieven zelf onder personen en labels.` : null,
     confirm ? t`Brievie bevestigt brieven zelf.` : null,
   ].filter((line): line is string => line !== null);
+  if (paused && lines.length > 0) {
+    return (
+      <p className="muted">{t`De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch.`}</p>
+    );
+  }
   return (
     <p className="muted">
       {lines.length > 0 ? lines.join(" ") : t`Brieven worden niet automatisch verwerkt.`}
@@ -181,14 +186,16 @@ function MemberLine({ autopilot }: { autopilot: Autopilot }) {
 /**
  * "Automatisch verwerken" on the AI page. An administrator sees the two switches while AI is
  * on and the server allows them (while it forbids them, only a switch still on, to switch it
- * off); a member sees one line and nothing to switch.
+ * off); a member sees one line and nothing to switch. During a pause the switches keep their
+ * place but do nothing, which both are told (`getAiAutopilot` does not know the pause).
  */
 export function AutopilotPanel({ workspaceId, admin }: { workspaceId: string; admin: boolean }) {
-  const status = useQuery({ ...aiStatusQuery(workspaceId), enabled: admin });
+  const status = useQuery(aiStatusQuery(workspaceId));
   const autopilot = useQuery(aiAutopilotQuery(workspaceId));
   const data = autopilot.data;
+  const paused = status.data?.paused === true;
   if (!data) return <ErrorAlert error={autopilot.error} />;
-  if (!admin) return <MemberLine autopilot={data} />;
+  if (!admin) return <MemberLine autopilot={data} paused={paused} />;
   if (!status.data || status.data.mode === "off") return null;
   return (
     <section className="panel panel-pad" aria-labelledby="autopilot-heading">
@@ -196,6 +203,9 @@ export function AutopilotPanel({ workspaceId, admin }: { workspaceId: string; ad
       {data.allowed ? null : (
         <p className="muted">{t`De beheerder van de server heeft automatisch verwerken uitgezet. Hier kun je het niet aanzetten.`}</p>
       )}
+      {paused && (data.auto_organise || data.auto_confirm) ? (
+        <p className="muted">{t`De AI staat op pauze. Zolang dat zo is, doen deze schakelaars niets.`}</p>
+      ) : null}
       {data.allowed || data.auto_organise || data.auto_confirm ? (
         <Switches workspaceId={workspaceId} autopilot={data} />
       ) : null}

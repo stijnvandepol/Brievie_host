@@ -28,7 +28,10 @@ function serviceName(supplier: string | null | undefined, host: string): string 
 export function AiStatusSentence({ status: data }: { status: AiStatus }) {
   let sentence: string;
   let warning = false;
-  if (data.mode === "external" && data.host && data.since) {
+  if (data.paused) {
+    // Before anything else: during a pause nothing goes out, whatever is set or missing.
+    sentence = t`AI staat op pauze. Er gaat niets naar de AI; Brievie leest nieuwe brieven zonder AI.`;
+  } else if (data.mode === "external" && data.host && data.since) {
     const service = serviceName(data.supplier, data.host);
     const since = day.format(new Date(data.since));
     sentence = t`AI aan: tekst van brieven gaat naar ${service}, ingesteld op ${since}.`;

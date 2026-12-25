@@ -77,6 +77,22 @@ describe("AI status line", () => {
     expect(screen.queryByText(/AI aan op je eigen netwerk/)).not.toBeInTheDocument();
   });
 
+  it.each([
+    ["external", { host: "api.mistral.ai", since: "2026-11-17T14:39:59.238Z" }],
+    ["external", { host: "api.mistral.ai" }],
+    ["local", {}],
+    ["local", { cloud_model: true }],
+  ])("says only that the AI is paused (%s, %o)", async (mode, rest) => {
+    server.use(...aiHandlers(mode, { ...rest, paused: true }), ...post());
+    renderApp(`/w/${workspace.id}/post`);
+    expect(
+      await screen.findByText(
+        "AI staat op pauze. Er gaat niets naar de AI; Brievie leest nieuwe brieven zonder AI.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/^AI aan/)).not.toBeInTheDocument();
+  });
+
   it("says that the AI is off, also for a server that only knows the mode", async () => {
     server.use(...aiHandlers("off"), ...post());
     renderApp(`/w/${workspace.id}/post`);

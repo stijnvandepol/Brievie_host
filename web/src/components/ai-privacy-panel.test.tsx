@@ -196,7 +196,7 @@ describe("AI privacy presets", () => {
     renderApp(path);
     await user.click(await screen.findByRole("radio", { name: /^Streng/ }));
     expect(await sampleText("[AFZENDER]")).toHaveClass("ai-tag-role");
-    expect(screen.getByText("Bij Streng gaan de namen van labels niet mee.")).toBeVisible();
+    expect(screen.getByText("Er gaan geen labels mee.")).toBeVisible();
     expect(state.samples.at(-1)).toEqual({ preset: "strict", categories: ALL, label_names: false });
     expect(state.puts).toEqual([]);
 

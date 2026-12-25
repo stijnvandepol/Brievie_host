@@ -19,7 +19,7 @@ import { LabelChips } from "../components/label-chip";
 import { ErrorAlert, PageHeader, Shell, usePageTitle } from "../components/page";
 import { Badge, Loading, MessageBar } from "../components/ui";
 import { showDismissed } from "../duplicate-notice";
-import { dateFormat } from "../format";
+import { dateFormat, formatList } from "../format";
 import { formattingLocale } from "../i18n";
 import { showUndo } from "../undo-trash";
 import { workspaceRoute } from "./workspace";
@@ -35,11 +35,6 @@ function formatEuro(value: number): string {
   return new Intl.NumberFormat(formattingLocale(), { style: "currency", currency: "EUR" }).format(
     value,
   );
-}
-
-/** A list of words joined with "en" or "and", in the active language. */
-function formatList(words: string[]): string {
-  return new Intl.ListFormat(formattingLocale(), { type: "conjunction" }).format(words);
 }
 
 /** A fact's name inside a sentence ("Let op: bedrag verschilt."). */

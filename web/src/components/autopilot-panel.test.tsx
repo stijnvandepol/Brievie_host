@@ -21,7 +21,7 @@ const NOTICE =
 type Body = Record<string, unknown>;
 
 /** A server with AI in `mode` and the autopilot in `initial`; it records every PUT. */
-function autopilotServer(mode: string, initial: Body = {}) {
+function autopilotServer(mode: string, initial: Body = {}, paused = false) {
   const state = {
     current: {
       allowed: true,
@@ -35,7 +35,12 @@ function autopilotServer(mode: string, initial: Body = {}) {
   server.use(
     ...loggedInHandlers(),
     http.get(`${base}/ai`, () =>
-      HttpResponse.json({ mode, has_api_key: false, autopilot_allowed: state.current.allowed }),
+      HttpResponse.json({
+        mode,
+        has_api_key: false,
+        autopilot_allowed: state.current.allowed,
+        paused,
+      }),
     ),
     http.get(`${base}/ai/suppliers`, () => HttpResponse.json([])),
     http.get(`${base}/ai/autopilot`, () => HttpResponse.json(state.current)),
@@ -211,6 +216,29 @@ describe("automatisch verwerken", () => {
     expect(screen.queryByText("Brieven worden niet automatisch verwerkt.")).not.toBeInTheDocument();
     expect(screen.queryByText(/automatisch verwerkt door de AI/)).not.toBeInTheDocument();
     expect(screen.queryByRole("switch", { name: /^Brieven zelf/ })).not.toBeInTheDocument();
+  });
+
+  it("tells a member that nothing is automatic during a pause", async () => {
+    autopilotServer("external", { auto_organise: true, auto_confirm: true }, true);
+    server.use(asRole("member"));
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch.",
+      ),
+    ).toBeVisible();
+    expect(screen.queryByText(/Brievie bevestigt brieven zelf/)).not.toBeInTheDocument();
+  });
+
+  it("tells an admin that a switch that is on does nothing during a pause", async () => {
+    autopilotServer("external", { auto_confirm: true }, true);
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "De AI staat op pauze. Zolang dat zo is, doen deze schakelaars niets.",
+      ),
+    ).toBeVisible();
+    expect(screen.getByRole("switch", { name: "Brieven zelf bevestigen" })).toBeChecked();
   });
 
   it("tells a member that letters are not processed automatically", async () => {

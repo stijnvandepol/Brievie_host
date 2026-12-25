@@ -74,9 +74,12 @@ export function AiLetterPreview({
             <Heading slot="title" level={2} className="dialog-title">
               {t`Wat ziet de AI?`}
             </Heading>
-            <p className="muted">
-              {t`Zo zou Brievie deze brief nu naar de AI sturen, met de privacy-instelling van deze werkruimte. Brievie bewaart dit niet.`}
-            </p>
+            {/* During a pause nothing would go: the answer itself says so. */}
+            {status.data.paused ? null : (
+              <p className="muted">
+                {t`Zo zou Brievie deze brief nu naar de AI sturen, met de privacy-instelling van deze werkruimte. Brievie bewaart dit niet.`}
+              </p>
+            )}
             {open ? (
               <LetterRequest
                 workspaceId={workspaceId}

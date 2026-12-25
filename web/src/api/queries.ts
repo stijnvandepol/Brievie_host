@@ -467,6 +467,19 @@ export const aiStatusQuery = (workspaceId: string) =>
     },
   });
 
+/** What the AI does, switch by switch, what differs from the preset, and whether it is paused. */
+export const aiChoicesQuery = (workspaceId: string) =>
+  queryOptions({
+    queryKey: ["workspaces", workspaceId, "ai", "choices"],
+    queryFn: async () => {
+      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/choices", {
+        params: { path: { workspace_id: workspaceId } },
+      });
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      return data;
+    },
+  });
+
 /**
  * How much of a letter goes to an external AI service: the privacy preset, its categories,
  * the preset in force and the notice (the whole one for an admin who may choose Volledig,

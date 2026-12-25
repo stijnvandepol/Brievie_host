@@ -150,6 +150,8 @@ function keptText(kept: string, isPrivate: boolean | undefined): string {
       return t`De laatste controle vond nog gegevens die niet weg mogen. Daarom stuurt Brievie deze brief niet naar de AI-dienst: hij wordt gelezen zonder AI.`;
     case "ai_off":
       return t`AI staat uit in deze werkruimte. Er gaat niets naar een AI.`;
+    case "paused":
+      return t`De AI staat op pauze. Er gaat niets weg.`;
     case "no_consent":
       return t`Er is nog geen akkoord voor deze AI-dienst. Er gaat niets weg tot een beheerder akkoord geeft.`;
     case "cloud_model":
@@ -276,14 +278,7 @@ export function OutgoingView({
           <Heading className="ai-outgoing-heading">{t`Personen die meegaan`}</Heading>
           <ChoiceList items={persons} empty={t`Er gaan geen personen mee.`} />
           <Heading className="ai-outgoing-heading">{t`Labels die meegaan`}</Heading>
-          <ChoiceList
-            items={labels}
-            empty={
-              preview.preset === "strict" && !local
-                ? t`Bij Streng gaan de namen van labels niet mee.`
-                : t`Er gaan geen labels mee.`
-            }
-          />
+          <ChoiceList items={labels} empty={t`Er gaan geen labels mee.`} />
         </>
       ) : null}
     </div>

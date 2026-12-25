@@ -334,6 +334,21 @@ describe("labels", () => {
     ).toBeInTheDocument();
   });
 
+  it("says during a pause that no names go now", async () => {
+    server.use(
+      ...aiHandlers("external", { paused: true }),
+      ...loggedInHandlers(),
+      ...labelHandlers(),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();
+  });
+
   it("says what Volledig sends when the privacy setting cannot be read", async () => {
     server.use(
       ...aiHandlers("external"),

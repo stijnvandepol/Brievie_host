@@ -28,7 +28,7 @@ function noticeText(page: "persons" | "labels", preset: string, labelNames = tru
 /**
  * Says what of the names on the page goes to the AI service, when that service is on the
  * internet: everything under Volledig (also when the setting cannot be read), persons as a
- * code and labels by the preset otherwise.
+ * code and labels by the preset otherwise. During a pause: that nothing goes now.
  */
 export function ExternalAiNotice({
   workspaceId,
@@ -39,8 +39,16 @@ export function ExternalAiNotice({
 }) {
   const status = useQuery(aiStatusQuery(workspaceId));
   const external = status.data?.mode === "external";
-  const privacy = useQuery({ ...aiPrivacyQuery(workspaceId), enabled: external });
+  const paused = status.data?.paused === true;
+  const privacy = useQuery({ ...aiPrivacyQuery(workspaceId), enabled: external && !paused });
   if (!external) return null;
+  if (paused) {
+    return (
+      <MessageBar intent="info">
+        {t`De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI.`}
+      </MessageBar>
+    );
+  }
   // Unknown setting (the answer failed): say what Volledig sends, the careful side. While it
   // loads, nothing.
   if (privacy.isError) return <MessageBar intent="info">{noticeText(page, "full")}</MessageBar>;

@@ -41,6 +41,21 @@ describe("Mensen", () => {
     ).toBeInTheDocument();
   });
 
+  it("says during a pause that no names go now", async () => {
+    server.use(
+      ...aiHandlers("external", { paused: true }),
+      ...loggedInHandlers(),
+      ...peopleHandlers(),
+    );
+    renderApp(path);
+    expect(
+      await screen.findByText(
+        "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI.",
+      ),
+    ).toBeInTheDocument();
+    expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();
+  });
+
   it("shows one nav item Mensen and no Leden or Personen", async () => {
     server.use(...loggedInHandlers(), ...peopleHandlers());
     renderApp(path);

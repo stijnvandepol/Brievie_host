@@ -344,6 +344,10 @@ msgstr "{text} ({count})"
 msgid "{total, plural, one {# document} other {# documenten}}"
 msgstr "{total, plural, one {# document} other {# documenten}}"
 
+#: src/components/ai-letter-requests.tsx
+msgid "{total, plural, one {# gegeven was een code.} other {# gegevens waren een code.}}"
+msgstr "{total, plural, one {# gegeven was een code.} other {# gegevens waren een code.}}"
+
 #: src/components/page.tsx
 msgid "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
 msgstr "{unread, plural, one {Mijn post, # ongelezen} other {Mijn post, # ongelezen}}"
@@ -768,6 +772,7 @@ msgstr "Afgevinkt: {description}"
 msgid "Afhandelen"
 msgstr "Afhandelen"
 
+#: src/components/ai-letter-requests.tsx
 #: src/routes/duplicate.tsx
 msgid "afzender"
 msgstr "afzender"
@@ -815,6 +820,14 @@ msgstr "AI is ingesteld, maar niemand heeft daar akkoord voor gegeven. De AI lee
 #: src/routes/ai.tsx
 msgid "AI op je eigen netwerk"
 msgstr "AI op je eigen netwerk"
+
+#: src/components/audit-codes.ts
+msgid "AI op pauze"
+msgstr "AI op pauze"
+
+#: src/components/ai-status-line.tsx
+msgid "AI staat op pauze. Er gaat niets naar de AI; Brievie leest nieuwe brieven zonder AI."
+msgstr "AI staat op pauze. Er gaat niets naar de AI; Brievie leest nieuwe brieven zonder AI."
 
 #: src/components/ai-outgoing.tsx
 msgid "AI staat uit in deze werkruimte. Er gaat niets naar een AI."
@@ -917,6 +930,10 @@ msgstr "Alleen een beheerder kan dit weer uitzetten."
 #: src/routes/rule-editor.tsx
 msgid "Alleen een beheerder kan regels wijzigen."
 msgstr "Alleen een beheerder kan regels wijzigen."
+
+#: src/components/ai-letter-requests.tsx
+msgid "Alleen een BSN werd een code."
+msgstr "Alleen een BSN werd een code."
 
 #: src/routes/backup.tsx
 msgid "Alleen een instelling zoals BRIEVIE_BACKUP_DIR toevoegen is niet genoeg: zonder die regel bij volumes komt er geen back-up. De map moet op een andere schijf staan dan de gegevens. Een lege map maakt Brievie zelf van gebruiker 10001; staat er al iets in, dan moet de map van gebruiker 10001 zijn. Wil je een back-up op afstand? Zet dan BRIEVIE_BACKUP_REPOSITORY in plaats van de map."
@@ -1337,6 +1354,10 @@ msgstr "Bestanden"
 msgid "Bestemming"
 msgstr "Bestemming"
 
+#: src/components/audit-codes.ts
+msgid "Betaalgegevens door AI"
+msgstr "Betaalgegevens door AI"
+
 #: src/components/payment-block.tsx
 msgid "Betalen"
 msgstr "Betalen"
@@ -1503,10 +1524,6 @@ msgstr "Bij elke keuze, ook bij Streng, leest de AI-dienst waar de brief over ga
 #: src/components/rule-templates.tsx
 msgid "Bij nieuwe post en als je een brief bevestigt. Bestaande post alleen als je daarom vraagt."
 msgstr "Bij nieuwe post en als je een brief bevestigt. Bestaande post alleen als je daarom vraagt."
-
-#: src/components/ai-outgoing.tsx
-msgid "Bij Streng gaan de namen van labels niet mee."
-msgstr "Bij Streng gaan de namen van labels niet mee."
 
 #: src/components/ai-outgoing.tsx
 msgid "Bij Volledig gaat de hele tekst naar de AI-dienst, met alle namen. Alleen een BSN dat Brievie herkent, is vervangen door een code."
@@ -1725,6 +1742,10 @@ msgstr "Brievie haalt geen brieven meer uit deze map. De map en de bestanden eri
 #: src/routes/scan-folder.tsx
 msgid "Brievie heeft de scanmap de laatste minuten niet bekeken. Draait Brievie helemaal?"
 msgstr "Brievie heeft de scanmap de laatste minuten niet bekeken. Draait Brievie helemaal?"
+
+#: src/components/ai-letter-requests.tsx
+msgid "Brievie herkende niets dat een code moest worden."
+msgstr "Brievie herkende niets dat een code moest worden."
 
 #: src/routes/setup.tsx
 msgid "Brievie instellen"
@@ -2029,6 +2050,22 @@ msgstr "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI l
 msgid "De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code."
 msgstr "De AI op je eigen netwerk leest deze tekst. Er gaat niets naar internet. Alleen een BSN dat Brievie herkent, is vervangen door een code."
 
+#: src/components/autopilot-panel.tsx
+msgid "De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch."
+msgstr "De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch."
+
+#: src/components/external-ai-notice.tsx
+msgid "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI."
+msgstr "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI."
+
+#: src/components/ai-outgoing.tsx
+msgid "De AI staat op pauze. Er gaat niets weg."
+msgstr "De AI staat op pauze. Er gaat niets weg."
+
+#: src/components/autopilot-panel.tsx
+msgid "De AI staat op pauze. Zolang dat zo is, doen deze schakelaars niets."
+msgstr "De AI staat op pauze. Zolang dat zo is, doen deze schakelaars niets."
+
 #: src/routes/backup.tsx
 msgid "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
 msgstr "De back-upmap is niet klaar. Misschien is de back-upschijf niet aangesloten: sluit die aan en herstart Brievie (docker compose restart brievie, of in Container Manager het project stoppen en starten). Een nieuwe, lege schijf, of een map die Brievie nooit klaarzette: typ docker compose exec brievie brievie-manage backup_init --new-disk."
@@ -2121,6 +2158,10 @@ msgstr "de groep"
 msgid "De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN dat Brievie herkent, wordt een code."
 msgstr "De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN dat Brievie herkent, wordt een code."
 
+#: src/components/ai-letter-requests.tsx
+msgid "De hele tekst ging mee."
+msgstr "De hele tekst ging mee."
+
 #: src/routes/server-external-access.tsx
 msgid "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug."
 msgstr "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug."
@@ -2148,6 +2189,10 @@ msgstr "De laatste controle vond nog gegevens die niet weg mogen. Daarom stuurt 
 #: src/routes/backup.tsx
 msgid "De laatste gelukte back-up is meer dan anderhalve dag oud. Kijk hieronder wat er misging."
 msgstr "De laatste gelukte back-up is meer dan anderhalve dag oud. Kijk hieronder wat er misging."
+
+#: src/components/ai-letter-requests.tsx
+msgid "de lijst van personen"
+msgstr "de lijst van personen"
 
 #: src/components/open-invitations.tsx
 #: src/components/person-actions.tsx
@@ -2947,6 +2992,7 @@ msgstr "Geen AI"
 msgid "Geen brieven passen."
 msgstr "Geen brieven passen."
 
+#: src/components/ai-letter-requests.tsx
 #: src/components/ai-send-log.tsx
 msgid "Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn."
 msgstr "Geen bruikbaar antwoord. De tekst kan wel verstuurd zijn."
@@ -3053,6 +3099,14 @@ msgstr "Geldig tot {expires}."
 msgid "Geldt voor brieven die AI vanaf nu leest. De brief zelf blijft zoals hij is."
 msgstr "Geldt voor brieven die AI vanaf nu leest. De brief zelf blijft zoals hij is."
 
+#: src/components/ai-letter-requests.tsx
+msgid "Gelezen op {date} om {time} door de AI op je eigen netwerk."
+msgstr "Gelezen op {date} om {time} door de AI op je eigen netwerk."
+
+#: src/components/never-to-ai.tsx
+msgid "Gelezen zonder AI: de AI stond op pauze."
+msgstr "Gelezen zonder AI: de AI stond op pauze."
+
 #: src/routes/document.tsx
 msgid "Gemaakt door AI. Controleer of het klopt."
 msgstr "Gemaakt door AI. Controleer of het klopt."
@@ -3066,6 +3120,14 @@ msgstr "Gemaskeerd"
 #: src/routes/post-access.tsx
 msgid "Gepauzeerd na herstel"
 msgstr "Gepauzeerd na herstel"
+
+#: src/components/ai-letter-requests.tsx
+msgid "Geprobeerd op {date} om {time} bij {host}, {preset}."
+msgstr "Geprobeerd op {date} om {time} bij {host}, {preset}."
+
+#: src/components/ai-letter-requests.tsx
+msgid "Geprobeerd op {date} om {time} met de AI op je eigen netwerk. Geen bruikbaar antwoord."
+msgstr "Geprobeerd op {date} om {time} met de AI op je eigen netwerk. Geen bruikbaar antwoord."
 
 #: src/routes/duplicate.tsx
 msgid "Gescand op {when}"
@@ -3305,6 +3367,10 @@ msgstr "Het geheim ontbreekt. Maak een nieuw geheim."
 msgid "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen."
 msgstr "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen."
 
+#: src/components/ai-letter-requests.tsx
+msgid "Het ging om de hele tekst."
+msgstr "Het ging om de hele tekst."
+
 #: src/routes/recovery-sheet.tsx
 msgid "Het herstelblad is gedownload."
 msgstr "Het herstelblad is gedownload."
@@ -3492,6 +3558,10 @@ msgstr "Ik heb ze bewaard"
 #: src/routes/post-access.tsx
 msgid "Ik stop met helpen"
 msgstr "Ik stop met helpen"
+
+#: src/components/ai-letter-requests.tsx
+msgid "In de laatste 180 dagen is deze brief niet naar een AI gestuurd."
+msgstr "In de laatste 180 dagen is deze brief niet naar een AI gestuurd."
 
 #: src/routes/password-reset.tsx
 msgid "In deze link zit geen herstelcode. Open de link uit je bericht opnieuw."
@@ -4350,6 +4420,10 @@ msgstr "Leden: {0}"
 msgid "Leeg laten kiest {0}."
 msgstr "Leeg laten kiest {0}."
 
+#: src/components/ai-letter-requests.tsx
+msgid "Leesbaar mee kon gaan: {kinds}."
+msgstr "Leesbaar mee kon gaan: {kinds}."
+
 #: src/components/audit-codes.ts
 msgid "Leidinggevende van afdeling gewijzigd"
 msgstr "Leidinggevende van afdeling gewijzigd"
@@ -4713,6 +4787,10 @@ msgstr "namen"
 #: src/routes/labels.tsx
 msgid "Namen"
 msgstr "Namen"
+
+#: src/components/ai-letter-requests.tsx
+msgid "namen van labels"
+msgstr "namen van labels"
 
 #: src/components/ai-privacy-panel.tsx
 msgid "Namen van labels"
@@ -5454,6 +5532,10 @@ msgid "Personen die meegaan"
 msgstr "Personen die meegaan"
 
 #: src/components/audit-codes.ts
+msgid "Personen herkennen door AI"
+msgstr "Personen herkennen door AI"
+
+#: src/components/audit-codes.ts
 #: src/components/audit-table.tsx
 #: src/routes/rule-editor.tsx
 #: src/routes/search.tsx
@@ -5723,6 +5805,10 @@ msgstr "Samengevoegd met een dubbele brief door {by}"
 msgid "Samenvatting"
 msgstr "Samenvatting"
 
+#: src/components/audit-codes.ts
+msgid "Samenvatting door AI"
+msgstr "Samenvatting door AI"
+
 #: src/routes/settings.tsx
 msgid "Samenvattingen"
 msgstr "Samenvattingen"
@@ -5966,6 +6052,10 @@ msgstr "Taken"
 msgid "Taken die bij jou horen. Taken van je afdeling en post zonder naam staan bij Op te pakken."
 msgstr "Taken die bij jou horen. Taken van je afdeling en post zonder naam staan bij Op te pakken."
 
+#: src/components/audit-codes.ts
+msgid "Taken en termijnen door AI"
+msgstr "Taken en termijnen door AI"
+
 #: src/routes/scan-folder.tsx
 msgid "Te groot"
 msgstr "Te groot"
@@ -5994,6 +6084,10 @@ msgstr "Telefoon kwijt? Gebruik een herstelcode."
 #: src/components/ai-outgoing.tsx
 msgid "Telefoonnummer of e-mailadres"
 msgstr "Telefoonnummer of e-mailadres"
+
+#: src/components/ai-letter-requests.tsx
+msgid "telefoonnummers en e-mailadressen"
+msgstr "telefoonnummers en e-mailadressen"
 
 #: src/components/ai-privacy-panel.tsx
 #: src/components/audit-codes.ts
@@ -6559,6 +6653,10 @@ msgstr "Versturen naar {host}?"
 msgid "Verstuurd"
 msgstr "Verstuurd"
 
+#: src/components/ai-letter-requests.tsx
+msgid "Verstuurd op {date} om {time} naar {host}, {preset}."
+msgstr "Verstuurd op {date} om {time} naar {host}, {preset}."
+
 #: src/components/delivery-failure.ts
 msgid "Verstuurd, maar Brievie vraagt Paperless niet meer of het gelukt is."
 msgstr "Verstuurd, maar Brievie vraagt Paperless niet meer of het gelukt is."
@@ -6892,6 +6990,10 @@ msgstr "Wanneer"
 msgid "Wanneer wil je een seintje voor een deadline?"
 msgstr "Wanneer wil je een seintje voor een deadline?"
 
+#: src/components/ai-letter-requests.tsx
+msgid "Wat Brievie herkende aan {list}, was een code."
+msgstr "Wat Brievie herkende aan {list}, was een code."
+
 #: src/routes/document.tsx
 msgid "Wat de AI las"
 msgstr "Wat de AI las"
@@ -6903,6 +7005,10 @@ msgstr "Wat de codes betekenen"
 #: src/routes/rule-editor.tsx
 msgid "Wat er gebeurt met een brief die past: een label erop, of op naam van een persoon."
 msgstr "Wat er gebeurt met een brief die past: een label erop, of op naam van een persoon."
+
+#: src/components/ai-letter-requests.tsx
+msgid "Wat is er van deze brief naar de AI gestuurd?"
+msgstr "Wat is er van deze brief naar de AI gestuurd?"
 
 #: src/routes/tasks.tsx
 msgid "Wat je met je post moet doen, op datum. Je hoeft de brief er niet voor te openen."
