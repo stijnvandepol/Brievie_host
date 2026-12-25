@@ -14,7 +14,7 @@ kept home by mistake costs a summary and a missed one goes to a service.
 import re
 import unicodedata
 from collections.abc import Iterator, Sequence
-from dataclasses import dataclass
+from dataclasses import dataclass, field
 from enum import Enum
 from typing import Final
 from uuid import UUID
@@ -43,16 +43,24 @@ _SMALL_WORDS = frozenset({
     "hallo", "hoi", "dag", "betreft", "betr", "firma", "fa", "kind", "zoon", "de", "nl",
 })  # fmt: skip
 _JOINERS = frozenset({"en", "of", "&", "+", "/", ",", "e/o", "en/of"})
-_NO_NAME = _TITLES | _PARTICLES | _SMALL_WORDS | _JOINERS
+# Never a name, wherever they stand. A small word is one right after a title: "HR AB DE VRIES".
+_NEVER_NAME = _TITLES | _PARTICLES | _JOINERS
 # Between a married name and the name somebody was born with.
 _HALF_MARKS = frozenset({"-", "geb", "geb.", "geboren", "gb."})
 
-_DASHES = str.maketrans(dict.fromkeys("\u2010\u2012\u2013\u2014\u2212", "-") | {"\u00df": "ss"})
+# One way of writing hyphens and apostrophes.
+_PLAIN = str.maketrans(
+    dict.fromkeys("\u2010\u2012\u2013\u2014\u2212", "-")
+    | dict.fromkeys("\u2018\u2019\u02bc", "'")
+    | {"\u00df": "ss"}
+)
 _LINE_BREAK = re.compile(r"[\n\r\f\v\x85\u2028\u2029]")
-# "e/o", a word with its dot ("Th.", "Anne-Marie"), or any other character by itself.
+# "e/o", the particle "'t", a word with its dot ("Th.", "Anne-Marie"), or any other character
+# by itself.
 _TOKEN = re.compile(
     r"(?<!\w)(?:e/o|en/of)(?!\w)"
-    r"|(?<![\w'\u2019])[^\W\d_](?:[^\W\d_]|['\u2019-](?=[^\W\d_])){0,40}\.?"
+    r"|(?<!\w)'t(?!\w)"
+    r"|(?<![\w'])[^\W\d_](?:[^\W\d_]|['-](?=[^\W\d_])){0,40}\.?"
     r"|\w+|\S",
     re.IGNORECASE,
 )
@@ -63,12 +71,12 @@ _TOKEN = re.compile(
 _ABBREVIATION = re.compile(
     r"(?<![\w.])(?:(?:t\. ?a\. ?v|t\.n\.v|t\.b\.v|t\.o\.v|n\.a\.v|m\.b\.t|i\.v\.m|o\.v\.v|d\.m\.v"
     r"|a\.u\.b|z\.o\.z|o\.a|e\.a|e\.d|c\.s|c\.q|d\.d|m\.n)\."
-    r"|(?:p\.a|i\.o|b\.v|n\.v)\.(?=\s{1,2}[a-z](?![\w'\u2019])))",
+    r"|(?:p\.a|i\.o|b\.v|n\.v)\.(?=\s{1,2}[a-z](?![\w'])))",
     re.IGNORECASE,
 )
 
 # Between two letters of a surname: a line break, a hyphen, spaces ("de Vr-\nies").
-_INSIDE = r"[\s.'\u2019-]{0,6}"
+_INSIDE = r"[\s.'-]{0,6}"
 # "van den" and "van der" are also "v.d.", "v/d" and "vd".
 _SHORT_PARTICLES = {"van": "v", "de": "d", "den": "d", "der": "d"}
 
@@ -90,20 +98,23 @@ class _Written:
     """What the letter has beside a surname, folded."""
 
     kind: _Kind
-    letters: str
+    letters: str = field(repr=False)
 
 
 @dataclass(frozen=True, slots=True)
 class _Known:
     """How the workspace knows a person's first name."""
 
-    names: frozenset[str]
-    initials: frozenset[str]
+    names: frozenset[str] = field(repr=False)
+    initials: frozenset[str] = field(repr=False)
 
-    def fits(self, written: _Written, every_name: frozenset[str]) -> bool:
+    def fits(self, written: _Written, family: set[str]) -> bool:
+        """Whether `written` can be this person; `family` holds the first names of everybody
+        with the same surname."""
         kind, word = written.kind, written.letters
         if kind is _Kind.CAPITALS:
-            if word not in every_name:
+            # Two letters are a name and initials at once: "AD DE VRIES" is Ad or Anton Dirk.
+            if len(word) == 2 or word not in family:
                 return self._starts(word) or self._starts(word[0])
             kind = _Kind.NAME  # "JAN DE VRIES" is Jan and not Joke
         if kind is _Kind.INITIAL:
@@ -158,17 +169,23 @@ def by_initial(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
     initial or first name beside it that fits."""
     letter = _Letter(text)
     known = {person.person_id: _known(person) for person in persons}
-    every_name = frozenset().union(*(person.names for person in known.values()))
+    surnames = {
+        person.person_id: {normalise(surname): surname for surname in _surnames(person.names)}
+        for person in persons
+    }
+    families: dict[str, set[str]] = {}
+    for person_id, own in surnames.items():
+        for needle in own:
+            families.setdefault(needle, set()).update(known[person_id].names)
     # Once per surname: a family shares it.
     beside: dict[str, frozenset[_Written]] = {}
     found: set[UUID] = set()
-    for person in persons:
-        for surname in _surnames(person.names):
-            needle = normalise(surname)
+    for person_id, own in surnames.items():
+        for needle, surname in own.items():
             if needle not in beside:
                 beside[needle] = letter.beside(surname)
-            if any(known[person.person_id].fits(one, every_name) for one in beside[needle]):
-                found.add(person.person_id)
+            if any(known[person_id].fits(one, families[needle]) for one in beside[needle]):
+                found.add(person_id)
                 break
     return frozenset(found)
 
@@ -187,7 +204,7 @@ def _spelled(words: Sequence[str]) -> str:
             spelled = f"(?:{spelled}|{short})"
         if spelled:
             parts.append(spelled)
-    inside = r"[\s.'\u2019/-]{0,6}" if words[0].casefold() == "van" else _INSIDE
+    inside = r"[\s.'/-]{0,6}" if words[0].casefold() == "van" else _INSIDE
     return rf"(?<![^\W_])(?i:{inside.join(parts)})(?![^\W_])"
 
 
@@ -200,7 +217,7 @@ class _Letter:
             char
             for char in unicodedata.normalize("NFKD", text)
             if not unicodedata.combining(char) and unicodedata.category(char) != "Cf"
-        ).translate(_DASHES)
+        ).translate(_PLAIN)
 
         def blank(match: re.Match[str]) -> str:
             return "|" * len(match.group())
@@ -224,14 +241,18 @@ class _Letter:
             for text in self._readings:
                 found.update(_before(text, start))
                 found.update(written for written, _stop in _behind(text, end))
-        # A letter may put the particles last: "VRIES, J. DE".
+        # A letter may put the particles last ("VRIES, J. DE") or in between ("Vries, de, J.").
         lead = 0
         while lead < len(words) - 1 and words[lead].casefold() in _PARTICLES:
             lead += 1
         if lead and letters(" ".join(words[lead:])):
             particles = re.compile(r"\s{0,2}" + _spelled(words[:lead]))
+            between = re.compile(r" {0,2},? {0,2}" + _spelled(words[:lead]) + r"\.?(?= {0,2},)")
             for _start, end in self._places(words[lead:]):
                 for text in self._readings:
+                    middle = between.match(text, end)
+                    if middle is not None:
+                        found.update(written for written, _stop in _behind(text, middle.end()))
                     people = _behind(text, end)
                     if any(particles.match(text, stop) for _written, stop in people):
                         found.update(written for written, _stop in people)
@@ -241,15 +262,16 @@ class _Letter:
         for match in re.finditer(_spelled(words), self._text):
             start, end = match.span()
             # The apostrophe of "'t Hof" belongs to the name.
-            yield start - (self._text[max(0, start - 1) : start] in ("'", "\u2019")), end
+            yield start - (self._text[max(0, start - 1) : start] == "'"), end
 
 
 @dataclass(frozen=True, slots=True)
 class _Token:
-    text: str
+    text: str = field(repr=False)
     end: int
     # The next word (to the right) stands on the same line.
     same_line: bool
+    after_title: bool
 
     @property
     def bare(self) -> str:
@@ -269,6 +291,13 @@ class _Token:
     def is_title(self) -> bool:
         return self.folded in _TITLES
 
+    def is_particle(self) -> bool:
+        return self.folded in _PARTICLES or self.text == "t"  # "van t Hof"
+
+    def is_other_word(self) -> bool:
+        """Whether this is a word that is no name here."""
+        return self.folded in _NEVER_NAME or (self.folded in _SMALL_WORDS and not self.after_title)
+
     def as_initial(self) -> _Written | None:
         """This word as an initial, or as a few in capitals: "J.", "J", "j", "Th.", "JP"."""
         bare = self.bare
@@ -277,16 +306,22 @@ class _Token:
         if len(bare) == 1:
             # "Zoals u de Vries kent".
             return None if self.text == "u" else _Written(_Kind.INITIAL, letters(bare))
-        if self.folded in _NO_NAME or not letters(bare):
-            return None
+        if self.is_other_word():
+            # "Uw. de Vries" is Uwe. No first letter of it counts: "NR. DE VRIES" is nobody.
+            is_short_name = self.dotted and self.folded not in _TITLES | _JOINERS
+            return _Written(_Kind.INITIAL, letters(bare)) if is_short_name else None
         if bare.isupper():
             return _Written(_Kind.CAPITALS, letters(bare))
         return _Written(_Kind.INITIAL, letters(bare)) if self.dotted else None
 
     def as_name(self, kind: _Kind) -> _Written | None:
         """This word as a first name written out."""
-        good = self.is_word() and self.text[0].isupper() and len(self.bare) > 1 and self.same_line
-        return _Written(kind, letters(self.bare)) if good and self.folded not in _NO_NAME else None
+        if not (self.is_word() and self.text[0].isupper() and len(self.bare) > 1):
+            return None
+        if not self.same_line or self.folded in _TITLES | _JOINERS:
+            return None
+        # "De Vries, Uw brief" is nobody, but "De Vries, Ab" is Ab.
+        return _Written(_Kind.SURELY if self.is_other_word() else kind, letters(self.bare))
 
 
 def _tokens(text: str, start: int, end: int) -> list[_Token]:
@@ -294,10 +329,12 @@ def _tokens(text: str, start: int, end: int) -> list[_Token]:
     if not matches:
         return []
     follows = [match.start() for match in matches[1:]] + [end]
-    return [
-        _Token(match.group(), match.end(), _LINE_BREAK.search(text, match.end(), after) is None)
-        for match, after in zip(matches, follows, strict=True)
-    ]
+    tokens: list[_Token] = []
+    for match, after in zip(matches, follows, strict=True):
+        same_line = _LINE_BREAK.search(text, match.end(), after) is None
+        after_title = bool(tokens) and tokens[-1].is_title()
+        tokens.append(_Token(match.group(), match.end(), same_line, after_title))
+    return tokens
 
 
 def _skip_half(tokens: Sequence[_Token], place: int, step: int) -> int:
@@ -310,12 +347,12 @@ def _skip_half(tokens: Sequence[_Token], place: int, step: int) -> int:
         if not (_folded(tokens, at) and tokens[at].is_word() and len(tokens[at].bare) > 1):
             return place
         at -= 1
-        while _folded(tokens, at) in _PARTICLES:
+        while at >= 0 and tokens[at].is_particle():
             at -= 1
         return at
     if step > 0 and _folded(tokens, at) in _HALF_MARKS:
         at += 1
-        while _folded(tokens, at) in _PARTICLES:
+        while at < len(tokens) and tokens[at].is_particle():
             at += 1
         if _folded(tokens, at) and tokens[at].is_word() and len(tokens[at].bare) > 1:
             return at + 1
@@ -338,15 +375,17 @@ def _before(text: str, start: int) -> Iterator[_Written]:
     place = _skip_half(tokens, len(tokens) - 1, -1)
     for _person in range(_MAX_PEOPLE):
         first: _Written | None = None
-        small = False
+        small = dotted = False
         begin = place
         while place >= 0 and (written := tokens[place].as_initial()) is not None:
             token = tokens[place]
             if first is not None and token.text.islower() is not small:
                 break  # "z.o.z. J. de Vries", "optie a. J. de Vries"
-            if first is not None and len(token.bare) > 1:
-                yield first  # "ZIE J. DE VRIES": a longer word may be no initial, so both count
-            first, small = written, token.text.islower()
+            if first is not None and (len(token.bare) > 1 or token.dotted is not dotted):
+                # "ZIE J. DE VRIES", "KLAS A J. DE VRIES": what stands before the initial may
+                # be no initial, so both count.
+                yield first
+            first, small, dotted = written, token.text.islower(), token.dotted
             place -= 1
             if written.kind is _Kind.CAPITALS and not token.dotted:
                 break  # "JP" is all of them
