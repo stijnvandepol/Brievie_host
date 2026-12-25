@@ -1,0 +1,285 @@
+"""A letter against the choices "Nooit naar AI": by person, sender, subject and scan folder.
+
+A miss here sends a letter to a service that should have stayed home.
+"""
+
+import time
+from collections.abc import Callable
+from uuid import UUID, uuid4
+
+import pytest
+
+from apps.people.matching import PersonNames
+from apps.pipeline.choice_rules import (
+    Choices,
+    LetterFacts,
+    kept_by,
+    named_persons,
+    names_sender,
+)
+
+
+def person(*names: str) -> PersonNames:
+    return PersonNames(person_id=uuid4(), names=names)
+
+
+JAN, EVA = person("Jan de Vries", "J.P. de Vries"), person("Eva de Vries")
+ALONE, MEI, ROOS = person("Mohammed Bakker"), person("Mei"), person("Roos")
+
+
+def facts(
+    text: str = "",
+    *,
+    from_scan_folder: bool = False,
+    addressee_ids: frozenset[UUID] = frozenset(),
+    sender: str = "",
+) -> LetterFacts:
+    return LetterFacts(
+        text=text, from_scan_folder=from_scan_folder, addressee_ids=addressee_ids, sender=sender
+    )
+
+
+FACTS = facts(
+    "Vattenfall\nGeachte heer Bakker, uw afspraak in het ziekenhuis",
+    from_scan_folder=True,
+    addressee_ids=frozenset({ALONE.person_id}),
+    sender="Vattenfall",
+)
+
+
+def explodes() -> frozenset[UUID]:
+    raise AssertionError("the letter was searched for names without a person to look for")
+
+
+def nobody() -> frozenset[UUID]:
+    return frozenset()
+
+
+def ids(*persons: PersonNames) -> frozenset[UUID]:
+    return frozenset(p.person_id for p in persons)
+
+
+# --- Persons ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "who"),
+    [
+        ("Geachte heer Bakker,", {ALONE}),
+        ("BAKKER, M.", {ALONE}),
+        ("Beste Mohammed,", {ALONE}),
+        ("Betreft uw zoon Jan de Vries", {JAN}),
+        ("t.a.v. J.P. de Vries", {JAN}),
+        ("Geachte heer J. de Vries", {JAN}),
+        ("DE VRIES, J.", {JAN}),
+        ("Mevrouw E. de Vries", {EVA}),
+        ("Familie de Vries", set()),
+        ("Geachte heer De Vries", set()),
+        ("Een bakker om de hoek", set()),
+        ("Uiterlijk 12 mei 2027", set()),
+        ("12 Mei 2027", set()),
+        ("Beste Mei,", {MEI}),
+        ("een roos in de tuin", set()),
+        ("Beste Roos,", {ROOS}),
+        # An initial that fits nobody, or only after the first one.
+        ("Mevrouw K. de Vries", set()),
+        ("De heer P.J. de Vries", set()),
+        # A name of one word: every place it stands counts, not only the first.
+        ("Uiterlijk 12 mei 2027.\nBeste Mei,", {MEI}),
+        ("een roos in de tuin van ROOS", {ROOS}),
+        # Initials on the line before, with a hard space, with an accent, or five of them.
+        ("t.a.v. J.\nde Vries", {JAN}),
+        ("t.a.v. J.\u00a0de Vries", {JAN}),
+        ("Mevrouw \u00c9. de Vries", {EVA}),
+        ("Mevrouw E\u0301. de Vries", {EVA}),
+        ("De heer J.P.M.H.A. de Vries", {JAN}),
+        # The line after a salutation is no initial after a comma.
+        ("Geachte familie De Vries,\n\nJ. Smit belde u", set()),
+        ("J. de Vries en E. de Vries", {JAN, EVA}),
+        ("", set()),
+    ],
+)
+def test_who_a_letter_names(text: str, who: set[PersonNames]) -> None:
+    assert named_persons(text, [JAN, EVA, ALONE, MEI, ROOS]) == {p.person_id for p in who}
+
+
+def test_an_initial_that_fits_two_counts_for_both() -> None:
+    joke = person("Joke de Vries")
+    assert named_persons("Geachte J. de Vries", [JAN, joke, EVA]) == ids(JAN, joke)
+
+
+def test_two_persons_with_the_same_full_name_both_count() -> None:
+    father, son = person("Jan de Vries"), person("Jan de Vries")
+    assert named_persons("Betreft Jan de Vries", [father, son, EVA]) == ids(father, son)
+
+
+def test_a_shared_full_name_of_one_word_counts_for_both() -> None:
+    first, second = person("Roos"), person("Roos")
+    assert named_persons("Beste Roos,", [first, second]) == ids(first, second)
+
+
+def test_a_surname_only_one_person_has_counts_without_an_initial() -> None:
+    assert named_persons("Geachte heer De Vries", [JAN, ALONE]) == ids(JAN)
+
+
+def test_each_half_of_a_double_surname_counts_with_an_initial() -> None:
+    anne = person("Anne van den Berg-Jansen")
+    others = [person("Bas van den Berg"), person("Carla Jansen")]
+    for text in ("Mevrouw A. van den Berg", "JANSEN, A.", "Mevrouw A. van den Berg-Jansen"):
+        assert named_persons(text, [anne, *others]) == ids(anne), text
+
+
+def test_an_initial_of_a_variant_fits_too() -> None:
+    # Called Bas, baptised Sebastiaan: letters say "S. de Vries".
+    bas = person("Bas de Vries", "S.J. de Vries")
+    assert named_persons("De heer S. de Vries", [bas, EVA]) == ids(bas)
+    assert named_persons("De heer B. de Vries", [bas, EVA]) == ids(bas)
+
+
+def test_a_shared_surname_before_a_shared_first_name_is_a_full_name() -> None:
+    other = person("Jan Bakker")
+    assert named_persons("DE VRIES, JAN", [JAN, EVA, other]) == ids(JAN)
+
+
+def test_a_first_name_two_persons_share_does_not_count_by_itself() -> None:
+    assert named_persons("Beste Jan,", [JAN, person("Jan Bakker")]) == frozenset()
+
+
+def test_a_first_name_that_is_the_whole_name_of_another_counts_for_that_one() -> None:
+    assert named_persons("Beste Mei,", [MEI, person("Mei Bakker")]) == ids(MEI)
+
+
+def test_a_name_counts_beyond_the_first_page() -> None:
+    assert named_persons("x " * 20_000 + "\fJ. de Vries", [JAN, EVA]) == ids(JAN)
+
+
+def test_nobody_known_is_nobody_named() -> None:
+    assert named_persons("Geachte heer De Vries", []) == frozenset()
+
+
+# --- Senders ------------------------------------------------------------------------------
+
+
+@pytest.mark.parametrize(
+    ("text", "sender", "found"),
+    [
+        ("Vattenfall\nPostbus 1", "Vattenfall N.V.", True),
+        ("J. Jansen\nDorpsstraat 1\n\nVattenfall Klantenservice", "Vattenfall", True),
+        ("x " * 600 + "Vattenfall", "Vattenfall", False),
+        ("ING Bank\nPostbus 1", "ING", True),
+        ("J. Jansen\nDorpsstraat 1\n1234 AB Teststad\n\nING", "ING", True),
+        ("Vergunning van de gemeente", "ING", False),
+        ("ons kenmerk", "NS", False),
+        ("ing. J. Jansen", "ING", False),
+        ("Belastingdienstverlening Jansen", "Belastingdienst", False),
+        ("VATTENFALL\nPostbus 1", "vattenfall", True),
+        # Short without its legal form: as typed.
+        ("ING Bank\nPostbus 1", "ING N.V.", True),
+        ("ing. J. Jansen", "ING N.V.", False),
+        # The last whole word that fits in the first 1,000 characters, and one that is cut.
+        ("x" * 989 + " Vattenfall", "Vattenfall", True),
+        ("x" * 990 + " Vattenfall", "Vattenfall", False),
+        ("x" * 989 + " Vattenfalls", "Vattenfall", False),
+        ("Vattenfall", "", False),
+        ("", "Vattenfall", False),
+    ],
+)
+def test_a_sender_counts_at_the_top_of_the_letter(text: str, sender: str, found: bool) -> None:
+    assert names_sender(text, sender) is found
+
+
+@pytest.mark.parametrize(
+    ("confirmed", "choice", "reason"),
+    [
+        ("Vattenfall", "Vattenfall N.V.", "sender"),
+        ("Vattenfall Klantenservice", "Vattenfall", "sender"),
+        ("ing", "ING", "sender"),  # the whole name of the sender: no word it can be mixed up with
+        ("Vergunning BV", "ING", ""),
+        ("Eneco", "Vattenfall", ""),
+        ("", "Vattenfall", ""),
+    ],
+)
+def test_a_confirmed_sender_counts_wherever_it_stands(
+    confirmed: str, choice: str, reason: str
+) -> None:
+    letter = facts("x " * 600 + "Vattenfall", sender=confirmed)
+    assert kept_by(letter, Choices(senders=("Gemeente Teststad", choice)), explodes) == reason
+
+
+# --- All together -------------------------------------------------------------------------
+
+
+def test_a_person_linked_to_the_letter_counts_without_a_name() -> None:
+    letter = facts("Geachte bewoner,", addressee_ids=ids(EVA))
+    assert kept_by(letter, Choices(person_ids=ids(EVA)), nobody) == "person"
+    assert kept_by(letter, Choices(person_ids=ids(JAN)), nobody) == ""
+
+
+def test_a_person_named_in_the_letter_counts_without_a_link() -> None:
+    letter = facts("Geachte heer J. de Vries", addressee_ids=ids(EVA))
+    assert kept_by(letter, Choices(person_ids=ids(JAN)), lambda: ids(JAN)) == "person"
+    assert kept_by(letter, Choices(person_ids=ids(JAN)), lambda: ids(ROOS)) == ""
+
+
+def test_the_first_reason_in_the_fixed_order_is_given() -> None:
+    letter = facts(
+        "Vattenfall\nHet ziekenhuis, de gerechtsdeurwaarder en de politierechter",
+        from_scan_folder=True,
+        addressee_ids=ids(ALONE),
+    )
+    every = frozenset({"health", "debt", "justice"})
+    person_ids, senders = ids(ALONE), ("Vattenfall",)
+    in_order = [
+        ("person", Choices(person_ids, senders, every, scan_folder=True)),
+        ("sender", Choices(senders=senders, subjects=every, scan_folder=True)),
+        ("subject_health", Choices(subjects=every, scan_folder=True)),
+        ("subject_debt", Choices(subjects=every - {"health"}, scan_folder=True)),
+        ("subject_justice", Choices(subjects=frozenset({"justice"}), scan_folder=True)),
+        ("scan_folder", Choices(scan_folder=True)),
+    ]
+    for reason, choices in in_order:
+        assert kept_by(letter, choices, nobody) == reason
+
+
+@pytest.mark.parametrize(
+    "choices",
+    [
+        Choices(person_ids=ids(ROOS)),
+        Choices(senders=("Eneco",)),
+        Choices(subjects=frozenset({"debt", "justice"})),
+    ],
+)
+def test_a_choice_that_does_not_hold_keeps_nothing(choices: Choices) -> None:
+    assert kept_by(FACTS, choices, nobody) == ""
+
+
+def test_the_scan_folder_counts_only_for_a_letter_from_it() -> None:
+    assert kept_by(facts("Vattenfall"), Choices(scan_folder=True), explodes) == ""
+
+
+def test_no_choices_look_at_nothing() -> None:
+    assert kept_by(FACTS, Choices(), explodes) == ""
+
+
+def test_no_name_or_text_stands_in_a_repr() -> None:
+    shown = repr(FACTS) + repr(Choices(senders=("Vattenfall",)))
+    assert "Vattenfall" not in shown
+    assert "Bakker" not in shown
+
+
+def _seconds(run: Callable[[], object]) -> float:
+    best = float("inf")
+    for _ in range(3):
+        start = time.perf_counter()
+        run()
+        best = min(best, time.perf_counter() - start)
+    return best
+
+
+@pytest.mark.parametrize("unit", ["J. de Vries ", "de Vries, ", "J.", "Mei ", "r o o s R o o s "])
+def test_no_unit_makes_a_long_letter_slow(unit: str) -> None:
+    persons = [JAN, EVA, ALONE, MEI, ROOS]
+    short, long = unit * 2_000, unit * 4_000
+    assert _seconds(lambda: named_persons(long, persons)) < 4 * _seconds(
+        lambda: named_persons(short, persons)
+    )
