@@ -204,23 +204,25 @@ def parse_answer(raw: str, tag_map: TagMap, tasks: frozenset[str]) -> Answer | N
 
     `tasks` are those of the request. An answer without the summary, the actions or the
     invoice that was asked is unusable too: "no actions" must be said, or a letter could be
-    confirmed while nobody saw its deadline. What was not asked is emptied."""
+    confirmed while nobody saw its deadline. What was not asked is removed before the
+    schema is checked, so it cannot spoil the answer either. An unknown tag in it still
+    counts as `dropped`: an answer with a made-up code is not one to confirm unseen."""
+    off = fields_not_asked(tasks)
     try:
         data: JsonValue = json.loads(strip_code_fence(raw))
     except (ValueError, RecursionError):
         return None
     try:
         restored = restore_payload(data, tag_map)
-        payload = ExtractionPayload.model_validate(restored.value)
+        value = restored.value
+        if isinstance(value, dict):
+            unasked = {str(ExtractionPayload.model_fields[name].alias) for name in off}
+            value = {key: item for key, item in value.items() if key not in unasked}
+        payload = ExtractionPayload.model_validate(value)
     except (ValidationError, RecursionError):
         return None
-    off = fields_not_asked(tasks)
     if _NEVER_MISSING - set(off) - payload.model_fields_set:
         return None
-    if off:
-        fields = ExtractionPayload.model_fields
-        empty = {name: fields[name].get_default(call_default_factory=True) for name in off}
-        payload = payload.model_copy(update=empty)
     return Answer(payload, len(restored.dropped))
 
 

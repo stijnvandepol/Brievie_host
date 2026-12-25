@@ -42,10 +42,19 @@ _SUMMARY_LANGUAGE: dict[str, dict[str, str]] = {
         "{{omschrijving_taal}}": 'in eenvoudig Engels, gericht aan de lezer met "you"',
     },
 }
+# With the summary off its line is gone, and with it what stays as in the letter: then the
+# line of the actions says so. Dutch has nothing to keep apart.
+_ONLY_DESCRIPTIONS: dict[str, str] = {
+    "en": (
+        ' Alleen elke "omschrijving" schrijf je in het Engels; elke andere waarde en elke '
+        '"bron" neem je over zoals ze in de brief staan.'
+    ),
+}
+_ACTIONS_LINE = '- "acties"'
 # The lines of the prompt that belong to a task, by how they start: left out when it is off.
 _TASK_LINES: dict[str, tuple[str, ...]] = {
     "summary": ('- "samenvatting_b1"',),
-    "actions": ('- "acties"',),
+    "actions": (_ACTIONS_LINE,),
     "payment": ('- "factuur"', '- In "factuur"'),
     "persons": ('- "op_naam_van"', '- "nieuwe_personen"'),
 }
@@ -279,11 +288,16 @@ def system_prompt(summary_language: str = "nl", tasks: frozenset[str] = frozense
     `summary_language` (Dutch for a language it does not know)."""
     off = tuple(start for task in AI_TASKS if task not in tasks for start in _TASK_LINES[task])
     lines = _PROMPT.read_text(encoding="utf-8").splitlines(keepends=True)
-    prompt = "".join(
-        _LABELS_ONLY if "persons" not in tasks and line.startswith(_BOTH_LISTS) else line
-        for line in lines
-        if not line.startswith(off)
-    )
+    kept = []
+    for line in lines:
+        if line.startswith(off):
+            continue
+        if "persons" not in tasks and line.startswith(_BOTH_LISTS):
+            line = _LABELS_ONLY
+        elif "summary" not in tasks and line.startswith(_ACTIONS_LINE):
+            line = line.rstrip("\n") + _ONLY_DESCRIPTIONS.get(summary_language, "") + "\n"
+        kept.append(line)
+    prompt = "".join(kept)
     for token, text in _SUMMARY_LANGUAGE.get(summary_language, _SUMMARY_LANGUAGE["nl"]).items():
         prompt = prompt.replace(token, text)
     return prompt

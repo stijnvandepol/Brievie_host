@@ -36,6 +36,10 @@ REQUEST = ExtractionRequest(
     labels=(Choice("L1", uuid.uuid4(), "Auto"),),
 )
 NO_TAGS = TagMap({}, "")
+ONLY_DESCRIPTIONS = (
+    'Alleen elke "omschrijving" schrijf je in het Engels; elke andere waarde en elke "bron" '
+    "neem je over zoals ze in de brief staan."
+)
 SENDER = "Gemeente Utrecht"
 # Every task has something to say, so a field that is dropped is really dropped.
 ANSWER: dict[str, object] = {
@@ -119,6 +123,8 @@ def test_the_instruction_only_loses_the_lines_of_a_task_that_is_off(
     whole = system_prompt(language, ALL).splitlines()
     # One line is changed, not dropped: there is no list of persons to stay within.
     labels_only = '- Kies bij "labels" nooit een label dat niet in de lijst staat.'
+    # And in English one sentence moves from the summary's line to the actions' line.
+    lines = [line.removesuffix(f" {ONLY_DESCRIPTIONS}") for line in lines]
 
     assert (labels_only in lines) is ("persons" not in on)
     assert [line for line in lines if line != labels_only] == [
@@ -127,6 +133,21 @@ def test_the_instruction_only_loses_the_lines_of_a_task_that_is_off(
     lost = {"summary": 1, "actions": 1, "payment": 2, "persons": 2}
     assert len(whole) - len(lines) == sum(lost[task] for task in ALL - on)
     assert "{{" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize("on", EVERY_CHOICE)
+def test_english_without_a_summary_still_says_what_stays_as_in_the_letter(
+    on: frozenset[str],
+) -> None:
+    moved = "actions" in on and "summary" not in on
+    english = system_prompt("en", on).splitlines()
+
+    assert [line.split(":")[0] for line in english if line.endswith(ONLY_DESCRIPTIONS)] == (
+        ['- "acties"'] if moved else []
+    )
+    # Dutch, also as the fallback, has nothing to keep apart.
+    assert ONLY_DESCRIPTIONS not in system_prompt("nl", on)
+    assert system_prompt("de", on) == system_prompt("nl", on)
 
 
 def test_a_person_list_is_not_asked_about_with_persons_off() -> None:
@@ -176,3 +197,41 @@ def test_what_was_not_asked_is_dropped(task: str) -> None:
     assert not any(is_empty(payload) for other, is_empty in EMPTY.items() if other != task)
     assert payload.sender.name == SENDER
     assert [pick.id for pick in payload.labels] == ["L1"]
+
+
+@pytest.mark.parametrize(
+    ("task", "malformed"),
+    [
+        ("summary", {"samenvatting_b1": None}),
+        ("actions", {"acties": None}),
+        ("actions", {"acties": [{"type": "betalen"}]}),
+        ("payment", {"factuur": {"nummer": "F-1"}}),
+        ("persons", {"op_naam_van": None}),
+        ("persons", {"nieuwe_personen": ["Sam Bakker"]}),
+    ],
+)
+def test_a_malformed_value_nobody_asked_for_does_not_spoil_the_answer(
+    task: str, malformed: dict[str, object]
+) -> None:
+    answer = {**ANSWER, **malformed}
+
+    payload = read(answer, ALL - {task})
+
+    assert EMPTY[task](payload)
+    assert payload.sender.name == SENDER
+    # The same value is still refused when it was asked.
+    assert parse_answer(json.dumps(answer), NO_TAGS, ALL) is None
+
+
+@pytest.mark.parametrize("raw", ["[]", "null", '"tekst"', "1"])
+def test_an_answer_that_is_no_object_is_unusable_whatever_is_off(raw: str) -> None:
+    assert parse_answer(raw, NO_TAGS, frozenset()) is None
+
+
+def test_an_unknown_tag_in_what_was_not_asked_still_counts() -> None:
+    answer = {**ANSWER, "samenvatting_b1": "Een brief voor [PERSOON_9]."}
+
+    parsed = parse_answer(json.dumps(answer), NO_TAGS, ALL - {"summary"})
+
+    assert parsed is not None
+    assert (parsed.payload.summary, parsed.dropped) == ("", 1)
