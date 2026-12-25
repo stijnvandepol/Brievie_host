@@ -1063,7 +1063,7 @@ export interface paths {
         };
         /**
          * List Ai Request Log
-         * @description The AI send log: one row per request to the service (a second try for the same letter is a row of its own), or per letter kept from it and why, with counts of what was masked; never text or names. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.
+         * @description The AI send log: one row per request to the service (a second try for the same letter is a row of its own), or per letter kept from it and why, with counts of what was masked; never text or names. A letter the caller may not read (or one that is in the trash or purged) has only its rows of requests that left (`sent`, `failed`), none that says it was kept from the service. Web session only: a bearer token answers 401 not_authenticated. Administrators only (403 forbidden). Newest first, at most `limit` rows (1 to 200, default 50; else 422 `validation_error`). Next page: pass the last row's `created_at` as `before` and its `id` as `before_id` (rows of the same moment are ordered by id, so none is skipped); `before` alone gives rows strictly older. URL-encode `before` (a `+` in its offset). Rows older than 180 days are removed.
          */
         get: operations["listAiRequestLog"];
         put?: never;

@@ -330,7 +330,9 @@ def _invalid(error: AiSettingsError) -> ApiError:
     description=(
         "The AI send log: one row per request to the service (a second try for the same "
         "letter is a row of its own), or per letter kept from it and why, with counts of what "
-        "was masked; never text or names. Web session "
+        "was masked; never text or names. A letter the caller may not read (or one that is in "
+        "the trash or purged) has only its rows of requests that left (`sent`, `failed`), none "
+        "that says it was kept from the service. Web session "
         "only: a bearer token answers 401 not_authenticated. Administrators only (403 "
         f"forbidden). Newest first, at most `limit` rows (1 to {send_log.MAX_LIMIT}, default "
         f"{send_log.DEFAULT_LIMIT}; else 422 `validation_error`). Next page: pass the last "
@@ -347,7 +349,7 @@ def list_ai_request_log(
     before_id: UUID | None = None,
     limit: int = send_log.DEFAULT_LIMIT,
 ) -> list[AIRequestLog]:
-    workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
+    membership = workspace_member(request, workspace_id, min_role=Membership.Role.ADMIN)
     if not 1 <= limit <= send_log.MAX_LIMIT:
         raise ApiError(
             422,
@@ -356,7 +358,7 @@ def list_ai_request_log(
         )
     if before is not None and timezone.is_naive(before):
         before = before.replace(tzinfo=UTC)
-    return send_log.entries(workspace_id, before=before, before_id=before_id, limit=limit)
+    return send_log.entries(membership, before=before, before_id=before_id, limit=limit)
 
 
 def _privacy_out(workspace_id: UUID, *, admin: bool) -> AiPrivacyOut:

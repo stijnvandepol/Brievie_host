@@ -176,7 +176,8 @@ class AiRequestLogEntryOut(Schema):
     id: UUID
     # When the letter was read.
     created_at: datetime
-    # The letter; it may be in the trash or purged since.
+    # The letter; for `sent` and `failed` it may be in the trash or purged since (another row
+    # is only given for a letter the caller sees: `send_log.entries`).
     document_id: UUID
     # The service's host, or `local` for a service on the own network.
     host: str
