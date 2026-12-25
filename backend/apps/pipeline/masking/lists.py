@@ -21,7 +21,7 @@ N.V."), but never one with just a word of a longer sender's name ("Gemeente").
 """
 
 import re
-from collections.abc import Iterator, Sequence
+from collections.abc import Sequence
 
 from apps.common.text import normalise
 from apps.pipeline.choices import Choice
@@ -33,6 +33,11 @@ from apps.pipeline.masking.values import Category, KnownEntities, MaskPolicy, Ma
 
 _PERSON_KINDS = frozenset({TagKind.PERSON, TagKind.RECIPIENT, TagKind.PARTNER, TagKind.CHILD})
 _PARTICLES = names.PARTICLES | dictionary.PARTICLES
+# Titles and words for a household: before a name they are no part of it.
+_TITLE_WORDS = frozenset(word.rstrip(".") for word in names.TITLE_WORDS - _PARTICLES) | {
+    "mej",
+    "gezin",
+}
 _WORD_BREAKS = re.compile(r"[\s.,;:/()\-\u2010-\u2015]+")
 # A legal form at the end of a normalised name ("vattenfall n.v.", "stroomlijn energie bv").
 _LEGAL_FORM = re.compile(
@@ -117,12 +122,19 @@ class _HeldBack:
         )
 
 
-def _name_words(name: str) -> Iterator[str]:
-    """The words of a person's name, folded: no initials and no particles ("van", "de")."""
-    for word in _WORD_BREAKS.split(normalise(name)):
-        bare = word.strip("'\u2019")
-        if len(bare) >= dictionary.SHORT_FORM_LENGTH and not {word, bare} & _PARTICLES:
-            yield bare
+def _name_words(name: str) -> list[str]:
+    """The words of a person's name, folded: no initials, no particles ("van", "de") and no
+    title or household word before it ("Familie de Vries"). The last word is always the name
+    ("Jan de Heer")."""
+    words = [
+        bare
+        for word in _WORD_BREAKS.split(normalise(name))
+        if len(bare := word.strip("'\u2019")) >= dictionary.SHORT_FORM_LENGTH
+        and not {word, bare} & _PARTICLES
+    ]
+    while len(words) > 1 and words[0] in _TITLE_WORDS:
+        words.pop(0)
+    return words
 
 
 def without_legal_form(name: str) -> str:

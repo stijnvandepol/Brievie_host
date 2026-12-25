@@ -371,6 +371,46 @@ def test_without_an_external_service_nothing_asks(ws_a: Workspace, mode: str) ->
     assert _audit(ws_a)[len(before) :] == switched
 
 
+def test_switching_ai_off_on_the_own_network_switches_the_labels_off_too(ws_a: Workspace) -> None:
+    """Under Streng, by way of "off", a service on the internet does not get them either."""
+    own_network(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(privacy_preset="strict", privacy_label_names=True)
+        settings_service.configure(
+            workspace_id=ws_a.id, mode="off", base_url="", model="", api_key=None
+        )
+
+    assert _settings(ws_a).privacy_label_names is False
+    assert _audit(ws_a) == [{"category": "label_names", "on": False}]
+
+    external_with_consent(ws_a)
+
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        granted = AIConsentEvent.objects.get(event="granted")
+    assert "label_names" not in granted.shared
+    assert _settings(ws_a).privacy_label_names is False
+    assert _audit(ws_a) == [{"category": "label_names", "on": False}]
+
+
+@pytest.mark.parametrize(("preset", "mode"), [("strict", "local"), ("masked", "off")])
+def test_labels_stay_on_the_own_network_and_under_another_preset(
+    ws_a: Workspace, preset: str, mode: str
+) -> None:
+    own_network(ws_a)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(privacy_preset=preset, privacy_label_names=True)
+        settings_service.configure(
+            workspace_id=ws_a.id,
+            mode=mode,
+            base_url="http://ollama:11434/v1",
+            model="llama",
+            api_key=None,
+        )
+
+    assert _settings(ws_a).privacy_label_names is True
+    assert _audit(ws_a) == []
+
+
 def test_an_agreement_names_and_covers_labels_that_wait(ws_a: Workspace) -> None:
     """Streng with labels on, stored under notice 3: another change that asks lets them go
     along too, so its notice names them."""

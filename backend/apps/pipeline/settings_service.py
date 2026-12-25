@@ -307,8 +307,8 @@ def configure(
     `consent_fingerprint` (of the notice that was read) that no longer fits what would be
     agreed to raises `ConsentRequiredError` too.
 
-    Moving from the own network with `strict` stored switches the label names off
-    (`moved_to`).
+    Leaving the own network, also by switching AI off, with `strict` stored switches the
+    label names off (`moved_to`).
 
     Without `api_key` the stored key stays, but only at the same address: a key never
     moves to another service.
@@ -675,12 +675,12 @@ def choose_label_names(before: Privacy, preset: str, given: bool | None) -> bool
 
 
 def moved_to(mode: str, before: Privacy, chosen: "Choice") -> "Choice":
-    """`chosen` as it is stored once AI runs in `mode`. A move from the own network to a
-    service on the internet switches the label names off under `strict`: nobody chose there
-    that they may go along (the own network applies no preset). An administrator can switch
-    them on afterwards."""
-    moves = before.own_network and mode == AISettings.Mode.EXTERNAL
-    if moves and chosen.preset == AISettings.Privacy.STRICT:
+    """`chosen` as it is stored once AI runs in `mode`. Leaving the own network, for a service
+    on the internet or by switching AI off (it may go to such a service later), switches the
+    label names off under `strict`: nobody chose there that they may go along (the own network
+    applies no preset). An administrator can switch them on afterwards."""
+    leaves = before.own_network and mode != AISettings.Mode.LOCAL
+    if leaves and chosen.preset == AISettings.Privacy.STRICT:
         return replace(chosen, label_names=False)
     return chosen
 

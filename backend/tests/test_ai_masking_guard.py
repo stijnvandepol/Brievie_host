@@ -321,6 +321,33 @@ def test_strict_leaves_out_a_label_with_what_is_a_code_in_this_letter(
     assert _names_sent([*names, *GENERIC], letter, known, STRICT) == set(GENERIC)
 
 
+@pytest.mark.parametrize(
+    ("spelling", "word"),
+    [
+        ("Familie de Vries", "familie"),
+        ("Fam. de Vries", "fam"),
+        ("Gezin de Vries", "gezin"),
+        ("Mevrouw de Vries", "mevrouw"),
+    ],
+)
+def test_a_title_or_household_word_in_a_spelling_is_no_name(spelling: str, word: str) -> None:
+    """With a capital and as the first word of a spelling it still stays back: the masker and
+    the guard take it for a given name (under Gemaskeerd too)."""
+    person = KnownPerson(uuid.UUID(int=8), "Jan de Vries", (spelling,))
+    known = KnownEntities(persons=(person,))
+    held_back = ["Vries", "Dossier vries", "Dossier jan", spelling]
+
+    sent = _names_sent([word, f"Post {word}", *held_back], "Geachte heer de Vries,", known, STRICT)
+
+    assert sent == {word, f"Post {word}"}
+
+
+def test_a_title_word_that_is_the_surname_stays_back() -> None:
+    known = KnownEntities(persons=(KnownPerson(uuid.UUID(int=9), "Jan de Heer"),))
+
+    assert _names_sent(["Dossier heer", "Zorg"], "Beste Jan,", known, STRICT) == {"Zorg"}
+
+
 def test_a_label_with_a_name_from_another_letter_stays() -> None:
     names = ["Hendriks", "Hendriksen"]
 

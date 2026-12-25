@@ -31,7 +31,7 @@ _NAME_PART = re.compile(
 PARTICLES = frozenset({"van", "de", "der", "den", "ter", "ten", "te", "het", "'t", "in", "op",
                         "el", "al", "da", "di", "du", "le", "la"})  # fmt: skip
 # Words after a title that are no name: another title, or a word of the salutation.
-_NOT_NAMES = frozenset({"de", "heer", "mevrouw", "meneer", "familie", "fam.", "dhr.", "mevr.",
+TITLE_WORDS = frozenset({"de", "heer", "mevrouw", "meneer", "familie", "fam.", "dhr.", "mevr.",
                         "mr.", "dr.", "drs.", "ir.", "ing.", "prof.", "mw.", "dhr", "mevr",
                         "heer/mevrouw"})  # fmt: skip
 # Words after a salutation that say it greets no one by name ("Beste klant,").
@@ -74,7 +74,7 @@ def _name_after(text: str, start: int) -> tuple[int, int] | None:
         folded = word.casefold()
         if names == 0 and folded in _NO_NAME_FOLLOWS:
             return None
-        if names == 0 and folded in _NOT_NAMES and folded not in PARTICLES:
+        if names == 0 and folded in TITLE_WORDS and folded not in PARTICLES:
             first = None  # "t.a.v. de heer": the "de" was part of the title
             continue
         if _INITIALS.fullmatch(word) or folded in PARTICLES:

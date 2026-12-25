@@ -300,7 +300,7 @@ def test_command_says_what_leaves_the_server_before_it_asks(
         "niet anoniem",
         "verwerker",
         "namen van de labels",
-        "van de personen",
+        "lijst van personen",
         "Nu gekozen: Gemaskeerd",
         "30 dagen",
         "in de Europese Unie",
