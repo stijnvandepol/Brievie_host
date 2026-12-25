@@ -25,6 +25,12 @@ export function categoriesInForce(privacy: Privacy): string[] {
   return privacy.categories_in_force?.length ? privacy.categories_in_force : privacy.categories;
 }
 
+/** The whole stored choice as if it were in force: what starts to count with an agreement, also
+ * the part that waits for a newer notice. */
+export function asChosen(privacy: Privacy): Privacy {
+  return { ...privacy, in_force: privacy.preset, categories_in_force: privacy.categories };
+}
+
 /** What `updateAiPrivacy` saves. `label_names` left out: the server decides (as stored for the
  * same preset, the default of another one). */
 export type PrivacyChange = { preset: Preset; categories: string[]; label_names?: boolean };

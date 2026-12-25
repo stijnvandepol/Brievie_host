@@ -90,11 +90,11 @@ export function AiLabelSuggestion({ workspaceId }: { workspaceId: string }) {
     <section className="ai-part" aria-labelledby="ai-label-suggestion-heading">
       <h3 id="ai-label-suggestion-heading">{t`Gevoelige labels`}</h3>
       {status.data.paused ? (
-        <p>{t`De AI staat op pauze, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na de pauze niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label geeft.`}</p>
+        <p>{t`De AI staat op pauze, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na de pauze niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI.`}</p>
       ) : whereOf(status.data) === "asleep" ? (
-        <p>{t`Er is nog geen akkoord voor de AI-dienst, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na akkoord niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label geeft.`}</p>
+        <p>{t`Er is nog geen akkoord voor de AI-dienst, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na akkoord niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI.`}</p>
       ) : (
-        <p>{t`Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label niet meer naar de AI-dienst. Een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel het label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen.`}</p>
+        <p>{t`Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label niet meer naar de AI-dienst. Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen.`}</p>
       )}
       <ul className="plain-list suggested-labels">
         {open.map((label) => {

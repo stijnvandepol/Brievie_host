@@ -38,6 +38,17 @@ describe("the letters no AI reads", () => {
     expect(
       within(block).getByText("Een AI op je eigen netwerk mag een privébrief wel lezen."),
     ).toBeVisible();
+    expect(
+      within(block).getByText(
+        /^Wordt een brief pas privé nadat een AI-dienst op internet hem las\?/,
+      ),
+    ).toBeVisible();
+    expect(
+      within(block).getByText(/behalve als een regel het label al geeft zonder de AI/),
+    ).toBeVisible();
+    expect(
+      within(block).getByText("Eigen documenten in het archief leest een AI nooit."),
+    ).toBeVisible();
     expect(within(block).getByText("Brieven op Niet naar AI")).toBeVisible();
     expect(within(block).getAllByText("Naar geen enkele AI")).toHaveLength(2);
     expect(within(block).getByRole("link", { name: "Naar de labels" })).toHaveAttribute(
@@ -96,7 +107,7 @@ describe("Dit staat altijd aan", () => {
     const points = list.getAllByRole("listitem").map((point) => point.textContent);
     expect(points).toHaveLength(6);
     expect(points[0]).toBe("Een BSN dat Brievie herkent, gaat nooit mee.");
-    expect(points[4]).toContain("met de instellingen van nu");
+    expect(points[4]).toContain("wat er nu van die brief zou weggaan");
     expect(points[4]).not.toContain("precies");
     expect(points[5]).toBe("Een nieuwe AI-functie staat uit tot een beheerder hem aanzet.");
     // Releasing one letter comes later.

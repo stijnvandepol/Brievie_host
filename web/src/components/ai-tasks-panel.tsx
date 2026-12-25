@@ -1,15 +1,15 @@
 import { t } from "@lingui/core/macro";
 import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
 import { aiAutopilotQuery, aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
-import { useAgreedSave } from "./ai-agreement";
-import { tasksSummary, unreadable, whenText } from "./ai-now";
+import { useSwitchSaves } from "./ai-agreement";
+import { stillText, tasksSummary, unreadable, whenText } from "./ai-now";
 import { AiSection } from "./ai-section";
 import { whereOf } from "./ai-status-line";
 import { AiFact, AiFacts, AiToggle } from "./ai-toggle";
 import { AutopilotPanel, confirmNeeds, taskWord } from "./autopilot-panel";
 import { ErrorAlert } from "./page";
+import { SaveState } from "./save-state";
 import { Loading, MessageBar } from "./ui";
 
 type Status = components["schemas"]["AiStatusOut"];
@@ -63,7 +63,7 @@ function personsHint(status: Status, privacy: Privacy | undefined): string[] {
   } else if (privacy && (where === "external" || where === "asleep")) {
     lines.push(
       privacy.in_force === "full"
-        ? t`Aan? Dan gaan de namen mee van de personen die Brievie in de brief herkent, en van naamgenoten.`
+        ? t`Aan? Dan gaan de namen mee van de personen die Brievie in de brief herkent, met elke schrijfwijze die is opgeslagen. Ook die van naamgenoten gaan mee.`
         : t`Aan? Dan gaat er een lijst mee van de personen die Brievie in de brief herkent, met codes in plaats van namen.`,
     );
   }
@@ -75,9 +75,9 @@ function taskHint(task: Task, status: Status, privacy: Privacy | undefined): str
     case "summary":
       return t`Uit? De AI maakt geen samenvatting. Er gaat evenveel tekst mee.`;
     case "actions":
-      return t`Uit? Dan maakt de AI geen taken en bevestigt Brievie geen brieven zelf.`;
+      return t`Uit? Dan maakt de AI geen taken en bevestigt Brievie geen brieven zelf. Er gaat evenveel tekst mee.`;
     case "payment":
-      return t`Uit? Dan komt er geen betaalblok. Een samenvatting of taak kan een bedrag nog noemen. Brievie bevestigt dan geen brieven zelf.`;
+      return t`Uit? Dan komt er geen betaalblok. Een samenvatting of taak kan een bedrag nog noemen. Brievie bevestigt dan geen brieven zelf. Er gaat evenveel tekst mee.`;
     case "labels":
       return labelsHint(status, privacy).join(" ");
     case "persons":
@@ -98,19 +98,11 @@ function TaskSwitches({
   choices: Choices;
   privacy: Privacy | undefined;
 }) {
-  const [picked, setPicked] = useState<{ task: Task; on: boolean } | null>(null);
-  const agreed = useAgreedSave(workspaceId);
-  const busy = agreed.isPending || agreed.isAsking;
+  const saves = useSwitchSaves<Task>(workspaceId);
   // The label names as stored: what waits for an agreement can then be switched off here.
   const stored = { ...choices, labels: privacy?.label_names ?? choices.labels };
-  const waits = stored.labels && !choices.labels;
-
-  function change(task: Task, on: boolean) {
-    if (busy) return;
-    agreed.reset();
-    setPicked({ task, on });
-    agreed.start(async () => ({ switches: { [task]: on } }), "save");
-  }
+  // Without an agreement for the service itself the whole choice waits (`whenText`).
+  const waits = stored.labels && !choices.labels && whereOf(status) === "external";
 
   return (
     <div className="ai-toggles">
@@ -119,17 +111,20 @@ function TaskSwitches({
           key={task}
           label={taskLabel(task)}
           hint={taskHint(task, status, privacy)}
-          isSelected={busy && picked?.task === task ? picked.on : stored[task]}
-          onChange={(on) => change(task, on)}
+          isSelected={saves.isOn(task, stored[task])}
+          onChange={(on) =>
+            saves.press({ name: task, on, make: async () => ({ switches: { [task]: on } }) })
+          }
         />
       ))}
-      {waits && !busy ? (
+      {waits && !saves.busy ? (
         <MessageBar intent="warning" role="status">
           {t`Labels voorstellen wacht op akkoord voor de nieuwe uitleg. Tot dan gaan de namen van je labels niet mee.`}
         </MessageBar>
       ) : null}
-      <ErrorAlert error={agreed.error} />
-      {agreed.dialog}
+      <SaveState isSaving={saves.isSaving} dropped={saves.dropped.map(taskLabel)} />
+      <ErrorAlert error={saves.error} />
+      {saves.dialog}
     </div>
   );
 }
@@ -159,20 +154,26 @@ export function AiTasksPanel({ workspaceId, admin }: { workspaceId: string; admi
   const choices = useQuery(aiChoicesQuery(workspaceId));
   const privacy = useQuery(aiPrivacyQuery(workspaceId));
   const autopilot = useQuery(aiAutopilotQuery(workspaceId));
-  const failed = status.isError || choices.isError;
+  // An answer that could not be read again still stands, for the switches and the summary
+  // alike; the error stands beside it.
+  const failed = (status.isError && !status.data) || (choices.isError && !choices.data);
   let summary = t`Even laden...`;
   if (failed) summary = unreadable();
-  else if (status.data && choices.data) {
-    summary = tasksSummary(
-      status.data,
-      wordsOn(choices.data, autopilot.isError ? undefined : autopilot.data),
-    );
+  else if (status.data && choices.data && !autopilot.isPending) {
+    // "Gekozen" is what is stored, also label names that wait for a newer notice.
+    const labels = stillText(status.data)
+      ? (privacy.data?.label_names ?? choices.data.labels)
+      : choices.data.labels;
+    summary = tasksSummary(status.data, wordsOn({ ...choices.data, labels }, autopilot.data));
+    if (!autopilot.data) {
+      summary = t`${summary}. Automatisch verwerken kan nu niet worden gelezen.`;
+    }
   }
   const when = status.data ? whenText(status.data) : "";
   return (
     <AiSection title={t`1. Wat doet de AI?`} summary={summary} defaultOpen>
       {when ? <MessageBar intent="info">{when}</MessageBar> : null}
-      <ErrorAlert error={choices.error} />
+      <ErrorAlert error={choices.error ?? (admin ? privacy.error : null)} />
       {status.data && choices.data ? (
         <>
           {admin ? (

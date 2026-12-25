@@ -57,8 +57,9 @@ function autopilotServer(mode: string, initial: Body = {}, paused = false) {
       state.puts.push(body);
       state.current = {
         ...state.current,
-        auto_organise: Boolean(body.auto_organise),
-        auto_confirm: Boolean(body.auto_confirm),
+        // Only what is sent changes.
+        ...(typeof body.auto_organise === "boolean" ? { auto_organise: body.auto_organise } : {}),
+        ...(typeof body.auto_confirm === "boolean" ? { auto_confirm: body.auto_confirm } : {}),
       };
       return HttpResponse.json(state.current);
     }),
@@ -110,11 +111,7 @@ describe("automatisch verwerken", () => {
     expect(within(dialog).getByText("Fouten zijn mogelijk.", { exact: false })).toBeVisible();
     await user.click(within(dialog).getByRole("button", { name: "Akkoord" }));
     await waitFor(() => expect(state.puts).toHaveLength(1));
-    expect(state.puts[0]).toEqual({
-      auto_organise: true,
-      auto_confirm: false,
-      acknowledged: true,
-    });
+    expect(state.puts[0]).toEqual({ acknowledged: true });
   });
 
   it("does not ask again while the notice is current", async () => {
@@ -154,8 +151,8 @@ describe("automatisch verwerken", () => {
       name: "Brieven zelf bevestigen",
       checked: true,
     });
-    expect(state.puts).toEqual([{ auto_organise: false, auto_confirm: true, acknowledged: true }]);
-    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.puts).toEqual([{ auto_confirm: true, acknowledged: true }]);
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
   });
 
   it("changes nothing on 'Annuleren'", async () => {
@@ -183,7 +180,7 @@ describe("automatisch verwerken", () => {
 
     await screen.findByRole("switch", { name: "Brieven zelf bevestigen", checked: false });
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
-    expect(state.puts).toEqual([{ auto_organise: true, auto_confirm: false, acknowledged: false }]);
+    await waitFor(() => expect(state.puts).toEqual([{ auto_confirm: false, acknowledged: false }]));
   });
 
   it("shows the switches of now after a save that failed, so the next one is right", async () => {
@@ -323,11 +320,7 @@ describe("automatisch verwerken", () => {
     await user.click(
       within(await screen.findByRole("alertdialog")).getByRole("button", { name: "Aanzetten" }),
     );
-    await waitFor(() =>
-      expect(state.puts).toEqual([
-        { auto_organise: true, auto_confirm: false, acknowledged: true },
-      ]),
-    );
+    await waitFor(() => expect(state.puts).toEqual([{ auto_organise: true, acknowledged: true }]));
     await waitFor(() =>
       expect(screen.getByRole("switch", { name: "Brieven zelf bevestigen" })).not.toBeChecked(),
     );
@@ -345,6 +338,80 @@ describe("automatisch verwerken", () => {
     await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
     expect(state.puts).toEqual([]);
     expect(screen.queryByRole("button", { name: "Nieuwe uitleg lezen" })).not.toBeInTheDocument();
+  });
+
+  it("asks again when the notice changed after it was shown", async () => {
+    const state = autopilotServer("external");
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Brieven zelf bevestigen" }));
+    const dialog = await screen.findByRole("alertdialog");
+    state.current = { ...state.current, notice: "Er staat nu iets anders." };
+    await user.click(within(dialog).getByRole("button", { name: "Aanzetten" }));
+    expect(await within(dialog).findByRole("alert")).toHaveTextContent(
+      "Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft.",
+    );
+    expect(within(dialog).getByText("Er staat nu iets anders.")).toBeVisible();
+    expect(state.puts).toEqual([]);
+    await waitFor(async () => {
+      // Pending for a moment longer than the notice needs; a press then does nothing.
+      if (state.puts.length === 0) {
+        await user.click(within(dialog).getByRole("button", { name: "Aanzetten" }));
+      }
+      expect(state.puts).toEqual([{ auto_confirm: true, acknowledged: true }]);
+    });
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+  });
+
+  it("saves nothing when the question is cancelled while the notice is read again", async () => {
+    const state = autopilotServer("external");
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Brieven zelf bevestigen" }));
+    const dialog = await screen.findByRole("alertdialog");
+    const { opened, open } = gate();
+    let answered = 0;
+    server.use(
+      http.get(`${base}/ai/autopilot`, async () => {
+        await opened;
+        answered += 1;
+        return HttpResponse.json(state.current);
+      }),
+    );
+    await user.click(within(dialog).getByRole("button", { name: "Aanzetten" }));
+    await user.click(within(dialog).getByRole("button", { name: "Annuleren" }));
+    open();
+    await waitFor(() => expect(answered).toBeGreaterThan(0));
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    expect(state.puts).toEqual([]);
+    expect(screen.getByRole("switch", { name: "Brieven zelf bevestigen" })).not.toBeChecked();
+  });
+
+  it("saves both switches when they go off right after each other", async () => {
+    const state = autopilotServer("external", { auto_organise: true, auto_confirm: true });
+    const { opened, open } = gate();
+    server.use(
+      http.put(
+        `${base}/ai/autopilot`,
+        async () => {
+          await opened;
+        },
+        { once: true },
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("switch", { name: "Brieven zelf bevestigen" }));
+    await user.click(
+      screen.getByRole("switch", { name: "Brieven zelf onder personen en labels zetten" }),
+    );
+    open();
+    await waitFor(() =>
+      expect(state.puts).toEqual([
+        { auto_confirm: false, acknowledged: false },
+        { auto_organise: false, acknowledged: false },
+      ]),
+    );
   });
 
   it("keeps the focus on the switch while it saves", async () => {
@@ -415,11 +482,7 @@ describe("automatisch verwerken", () => {
 
     await user.click(confirm);
 
-    await waitFor(() =>
-      expect(state.puts).toEqual([
-        { auto_organise: false, auto_confirm: false, acknowledged: false },
-      ]),
-    );
+    await waitFor(() => expect(state.puts).toEqual([{ auto_confirm: false, acknowledged: false }]));
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     await waitFor(() =>
       expect(screen.queryByRole("switch", { name: /^Brieven zelf/ })).not.toBeInTheDocument(),

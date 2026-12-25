@@ -1,7 +1,7 @@
 import { t } from "@lingui/core/macro";
 import type { components } from "../api/schema";
 import { formatList } from "../format";
-import { categoriesInForce, withNames } from "./ai-choice";
+import { asChosen, categoriesInForce, withNames } from "./ai-choice";
 import { categoryLabel } from "./ai-send-log";
 import { whereOf } from "./ai-status-line";
 
@@ -78,9 +78,11 @@ export function codedKinds(privacy: Privacy): string[] {
 export function sharesSummary(status: Status, privacy: Privacy): string {
   const where = whereOf(status);
   if (where === "local" || where === "cloud") return t`Er gaat niets naar internet`;
-  if (privacy.in_force === "full") {
-    return nowOrChosen(status, t`niets wordt een code, behalve een BSN`);
+  // "Gekozen" is what is stored, also what still waits for a newer notice.
+  const said = stillText(status) ? asChosen(privacy) : privacy;
+  if (said.in_force === "full") {
+    return nowOrChosen(status, t`niets wordt een code, behalve een BSN dat Brievie herkent`);
   }
-  const kinds = formatList(codedKinds(privacy));
-  return nowOrChosen(status, t`${kinds} worden een code`);
+  const kinds = formatList(codedKinds(said));
+  return nowOrChosen(status, t`wat Brievie herkent aan ${kinds}, wordt een code`);
 }

@@ -45,7 +45,7 @@ export function AiKeptPanel({ workspaceId, admin }: { workspaceId: string; admin
   const kept = labels.data?.filter((label) => label.never_to_ai);
   const names = kept?.map((label) => label.name).join(", ");
   let summary = t`Privébrieven gaan niet naar internet`;
-  if (labels.isError) {
+  if (labels.isError && !labels.data) {
     summary = t`Privébrieven gaan niet naar internet. De labels kunnen nu niet worden gelezen.`;
   } else if (names) {
     summary = t`Privébrieven gaan niet naar internet. Nooit naar AI: ${names}`;
@@ -54,7 +54,10 @@ export function AiKeptPanel({ workspaceId, admin }: { workspaceId: string; admin
     <AiSection title={t`3. Welke brieven niet?`} summary={summary} defaultOpen>
       <AiFacts>
         <AiFact name={t`Privébrieven`} value={t`Nooit naar internet`} icon="lock">
-          {t`Een AI op je eigen netwerk mag een privébrief wel lezen.`}
+          <p>{t`Een AI op je eigen netwerk mag een privébrief wel lezen.`}</p>
+          <p>
+            {t`Wordt een brief pas privé nadat een AI-dienst op internet hem las? Dan is hij al verstuurd. Maakt een regel de brief privé voordat de AI hem leest? Dan gaat hij niet weg.`}
+          </p>
         </AiFact>
         <AiFact name={t`Brieven op Niet naar AI`} value={t`Naar geen enkele AI`} icon="shield">
           {t`Mag je een brief wijzigen? Dan zet je dit aan op de pagina van die brief. Wat al verstuurd is, haal je niet terug.`}
@@ -67,7 +70,7 @@ export function AiKeptPanel({ workspaceId, admin }: { workspaceId: string; admin
           <ErrorAlert error={labels.error} />
           {kept ? <KeptLabels labels={kept} admin={admin} /> : labels.isError ? null : <Loading />}
           <p>
-            {t`Een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel het label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen.`}
+            {t`Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen.`}
           </p>
           <p>
             <Link to="/w/$workspaceId/labels" params={{ workspaceId }}>
@@ -76,6 +79,7 @@ export function AiKeptPanel({ workspaceId, admin }: { workspaceId: string; admin
           </p>
         </AiFact>
       </AiFacts>
+      <p>{t`Eigen documenten in het archief leest een AI nooit.`}</p>
       {admin ? <AiLabelSuggestion workspaceId={workspaceId} /> : null}
     </AiSection>
   );

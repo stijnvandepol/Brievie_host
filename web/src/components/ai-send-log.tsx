@@ -189,11 +189,11 @@ function SendLog({ workspaceId }: { workspaceId: string }) {
   const entries = log.data?.pages.flat() ?? [];
   const newest = entries[0];
   let summary = t`Even laden...`;
-  if (log.isError) summary = unreadableLog();
-  else if (newest) {
+  if (newest) {
     const time = dateTime.format(new Date(newest.created_at));
-    summary = t`Laatste regel: ${time}. Bewaard: 180 dagen`;
-  } else if (log.data) summary = t`Nog geen regels. Bewaard: 180 dagen`;
+    summary = t`Laatst bijgewerkt: ${time}. Bewaard: 180 dagen`;
+  } else if (log.data) summary = t`Het logboek is leeg. Bewaard: 180 dagen`;
+  else if (log.isError) summary = unreadableLog();
   return (
     <AiSection title={sentTitle()} summary={summary}>
       <p className="muted">{t`Elke keer dat Brievie een brief met AI las: wanneer, naar welke dienst, en of de tekst wegging. Vraagt Brievie het nog een keer, dan staat de brief er twee keer. De tekst zelf staat hier nooit. Brievie bewaart dit logboek 180 dagen.`}</p>

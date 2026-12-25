@@ -454,31 +454,43 @@ export const integrationsQuery = (workspaceId: string) =>
     },
   });
 
+export async function fetchAiStatus(workspaceId: string) {
+  const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai", {
+    params: { path: { workspace_id: workspaceId } },
+  });
+  if (error !== undefined || !data) throw new ApiFailure(error);
+  return data;
+}
+
 /** How the workspace's letters are read: `off`, `external` or `local`. */
 export const aiStatusQuery = (workspaceId: string) =>
   queryOptions({
     queryKey: ["workspaces", workspaceId, "ai"],
-    queryFn: async () => {
-      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai", {
-        params: { path: { workspace_id: workspaceId } },
-      });
-      if (error !== undefined || !data) throw new ApiFailure(error);
-      return data;
-    },
+    queryFn: () => fetchAiStatus(workspaceId),
   });
+
+export async function fetchAiChoices(workspaceId: string) {
+  const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/choices", {
+    params: { path: { workspace_id: workspaceId } },
+  });
+  if (error !== undefined || !data) throw new ApiFailure(error);
+  return data;
+}
 
 /** What the AI does, switch by switch, what differs from the preset, and whether it is paused. */
 export const aiChoicesQuery = (workspaceId: string) =>
   queryOptions({
     queryKey: ["workspaces", workspaceId, "ai", "choices"],
-    queryFn: async () => {
-      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/choices", {
-        params: { path: { workspace_id: workspaceId } },
-      });
-      if (error !== undefined || !data) throw new ApiFailure(error);
-      return data;
-    },
+    queryFn: () => fetchAiChoices(workspaceId),
   });
+
+export async function fetchAiPrivacy(workspaceId: string) {
+  const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/privacy", {
+    params: { path: { workspace_id: workspaceId } },
+  });
+  if (error !== undefined || !data) throw new ApiFailure(error);
+  return data;
+}
 
 /**
  * How much of a letter goes to an external AI service: the privacy preset, its categories,
@@ -488,26 +500,22 @@ export const aiChoicesQuery = (workspaceId: string) =>
 export const aiPrivacyQuery = (workspaceId: string) =>
   queryOptions({
     queryKey: ["workspaces", workspaceId, "ai", "privacy"],
-    queryFn: async () => {
-      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/privacy", {
-        params: { path: { workspace_id: workspaceId } },
-      });
-      if (error !== undefined || !data) throw new ApiFailure(error);
-      return data;
-    },
+    queryFn: () => fetchAiPrivacy(workspaceId),
   });
+
+export async function fetchAiAutopilot(workspaceId: string) {
+  const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/autopilot", {
+    params: { path: { workspace_id: workspaceId } },
+  });
+  if (error !== undefined || !data) throw new ApiFailure(error);
+  return data;
+}
 
 /** The autopilot switches, whether the server allows them, and the notice shown before a yes. */
 export const aiAutopilotQuery = (workspaceId: string) =>
   queryOptions({
     queryKey: ["workspaces", workspaceId, "ai", "autopilot"],
-    queryFn: async () => {
-      const { data, error } = await api.GET("/api/v1/workspaces/{workspace_id}/ai/autopilot", {
-        params: { path: { workspace_id: workspaceId } },
-      });
-      if (error !== undefined || !data) throw new ApiFailure(error);
-      return data;
-    },
+    queryFn: () => fetchAiAutopilot(workspaceId),
   });
 
 /** Example rules to start from; the same for every workspace, so kept for the session. */

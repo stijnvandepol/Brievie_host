@@ -158,7 +158,9 @@ describe("4. Wat is er verstuurd?", () => {
   it("tells in its summary line when the newest row was written, never how many went", async () => {
     aiPage([[entry(1), entry(2)]]);
     renderApp(path);
-    expect(await screen.findByText(/^Laatste regel: .*2026.*\. Bewaard: 180 dagen$/)).toBeVisible();
+    expect(
+      await screen.findByText(/^Laatst bijgewerkt: .*2026.*\. Bewaard: 180 dagen$/),
+    ).toBeVisible();
   });
 
   it("claims nothing in its summary line when the log cannot be read", async () => {
@@ -182,6 +184,7 @@ describe("4. Wat is er verstuurd?", () => {
     renderApp(path);
     await openBlock(user, TITLE);
     expect(await screen.findByText("Er staat nog niets in het verzendlogboek.")).toBeVisible();
+    expect(screen.getByText("Het logboek is leeg. Bewaard: 180 dagen")).toBeVisible();
     expect(screen.queryByRole("button", { name: "Meer laden" })).not.toBeInTheDocument();
   });
 

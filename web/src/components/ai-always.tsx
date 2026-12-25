@@ -8,8 +8,8 @@ export function AiAlways() {
     t`Een privébrief gaat nooit naar een AI-dienst op internet.`,
     t`Vindt de laatste controle nog iets dat een code moest zijn? Dan gaat de brief niet weg.`,
     t`Er gaat pas meer van een brief naar een AI-dienst op internet als een beheerder de uitleg las en akkoord gaf. Minder kan altijd meteen.`,
-    // Not "exactly": the member who looks may know fewer senders than Brievie does.
-    t`Staat AI aan? Dan lees je op een brief, bij "Wat ziet de AI?", wat er met de instellingen van nu van die brief weggaat. Bij Streng kan Brievie bij het versturen nog meer afzenders tot een code maken.`,
+    // Under Streng the member who looks may know fewer senders than Brievie does.
+    t`Wat je op een brief leest bij "Wat ziet de AI?", is wat er nu van die brief zou weggaan. Bij Streng kan Brievie bij het versturen nog meer afzenders tot een code maken.`,
     t`Een nieuwe AI-functie staat uit tot een beheerder hem aanzet.`,
   ];
   return (

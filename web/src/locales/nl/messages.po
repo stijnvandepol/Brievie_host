@@ -195,10 +195,6 @@ msgstr "{fresh} nieuw"
 msgid "{grantee} kan deze brief nu lezen (gekoppeld aan {person})"
 msgstr "{grantee} kan deze brief nu lezen (gekoppeld aan {person})"
 
-#: src/components/ai-now.ts
-msgid "{kinds} worden een code"
-msgstr "{kinds} worden een code"
-
 #: src/task-time.ts
 msgid "{late, plural, one {# dag te laat ({date})} other {# dagen te laat ({date})}}"
 msgstr "{late, plural, one {# dag te laat ({date})} other {# dagen te laat ({date})}}"
@@ -355,6 +351,10 @@ msgstr "{subject} het woord {0} bevat"
 #: src/components/rule-sentence.ts
 msgid "{subject} het woord {0} niet bevat"
 msgstr "{subject} het woord {0} niet bevat"
+
+#: src/components/ai-tasks-panel.tsx
+msgid "{summary}. Automatisch verwerken kan nu niet worden gelezen."
+msgstr "{summary}. Automatisch verwerken kan nu niet worden gelezen."
 
 #: src/routes/archive.tsx
 msgid "{text} ({count})"
@@ -630,8 +630,8 @@ msgid "Aan: iedereen in Brievie ziet elke brief, behalve brieven die privé zijn
 msgstr "Aan: iedereen in Brievie ziet elke brief, behalve brieven die privé zijn. Uit: je ziet alleen post op je eigen naam en van je afdelingen."
 
 #: src/components/ai-tasks-panel.tsx
-msgid "Aan? Dan gaan de namen mee van de personen die Brievie in de brief herkent, en van naamgenoten."
-msgstr "Aan? Dan gaan de namen mee van de personen die Brievie in de brief herkent, en van naamgenoten."
+msgid "Aan? Dan gaan de namen mee van de personen die Brievie in de brief herkent, met elke schrijfwijze die is opgeslagen. Ook die van naamgenoten gaan mee."
+msgstr "Aan? Dan gaan de namen mee van de personen die Brievie in de brief herkent, met elke schrijfwijze die is opgeslagen. Ook die van naamgenoten gaan mee."
 
 #: src/components/ai-tasks-panel.tsx
 msgid "Aan? Dan gaan de namen van je labels mee, ook als ze niets met de brief te maken hebben. Labels op Nooit naar AI gaan niet mee."
@@ -1175,8 +1175,8 @@ msgid "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
 msgstr "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
 
 #: src/components/ai-shares-panel.tsx
-msgid "Altijd een code"
-msgstr "Altijd een code"
+msgid "Altijd een code als Brievie het herkent"
+msgstr "Altijd een code als Brievie het herkent"
 
 #: src/components/ai-outgoing.tsx
 msgid "Andere code"
@@ -1438,11 +1438,8 @@ msgstr "Beheerders lezen alle post"
 msgid "bekende afzenders"
 msgstr "bekende afzenders"
 
-#: src/components/ai-shares-panel.tsx
-msgid "Bekende afzenders"
-msgstr "Bekende afzenders"
-
 #: src/components/ai-choice.ts
+#: src/components/ai-shares-panel.tsx
 msgid "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 msgstr "Bekende afzenders, en namen na meneer, mevrouw of Geachte"
 
@@ -1614,6 +1611,10 @@ msgstr "Bewaren tot weghalen"
 #: src/routes/trash.tsx
 msgid "Bewaren tot weghalen: {name}"
 msgstr "Bewaren tot weghalen: {name}"
+
+#: src/components/save-state.tsx
+msgid "Bezig met opslaan"
+msgstr "Bezig met opslaan"
 
 #: src/components/upload-documents.tsx
 msgid "Bezig met uploaden…"
@@ -2240,8 +2241,8 @@ msgid "De AI staat op pauze en er is nog geen akkoord voor de AI-dienst. Wat hie
 msgstr "De AI staat op pauze en er is nog geen akkoord voor de AI-dienst. Wat hier staat, geldt pas na de pauze en na akkoord."
 
 #: src/components/ai-label-suggestion.tsx
-msgid "De AI staat op pauze, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na de pauze niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label geeft."
-msgstr "De AI staat op pauze, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na de pauze niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label geeft."
+msgid "De AI staat op pauze, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na de pauze niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI."
+msgstr "De AI staat op pauze, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na de pauze niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI."
 
 #: src/components/autopilot-panel.tsx
 msgid "De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch."
@@ -2620,8 +2621,8 @@ msgid "Deze koppeling is gestopt omdat wie hem maakte geen beheerder meer is. Ge
 msgstr "Deze koppeling is gestopt omdat wie hem maakte geen beheerder meer is. Geef opnieuw akkoord om hem weer te laten werken."
 
 #: src/components/ai-label-suggestion.tsx
-msgid "Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label niet meer naar de AI-dienst. Een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel het label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen."
-msgstr "Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label niet meer naar de AI-dienst. Een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel het label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen."
+msgid "Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label niet meer naar de AI-dienst. Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
+msgstr "Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label niet meer naar de AI-dienst. Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
 
 #: src/components/invite-dialog.tsx
 msgid "Deze link werkt alleen op je thuisnetwerk."
@@ -2707,6 +2708,10 @@ msgstr "Dit gaat pas mee na akkoord voor de nieuwe uitleg: {waits}."
 #: src/components/ai-service-form.tsx
 msgid "Dit geldt meteen, ook voor de dienst die je nu gebruikt."
 msgstr "Dit geldt meteen, ook voor de dienst die je nu gebruikt."
+
+#: src/components/ai-shares-panel.tsx
+msgid "Dit hoort bij Streng."
+msgstr "Dit hoort bij Streng."
 
 #: src/components/ai-outgoing.tsx
 msgid "Dit is een eigen document. Een AI leest eigen documenten niet."
@@ -2848,8 +2853,8 @@ msgid "Eén bestand wordt één brief. Zitten er meer brieven in één bestand? 
 msgstr "Eén bestand wordt één brief. Zitten er meer brieven in één bestand? Scan of bewaar ze dan los."
 
 #: src/routes/labels.tsx
-msgid "Een brief met dit label gaat niet meer naar een AI. Je vult dan zelf in wat erin staat. Let op: een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel dit label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen."
-msgstr "Een brief met dit label gaat niet meer naar een AI. Je vult dan zelf in wat erin staat. Let op: een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel dit label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen."
+msgid "Een brief met dit label gaat niet meer naar een AI. Je vult dan zelf in wat erin staat. Let op: een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
+msgstr "Een brief met dit label gaat niet meer naar een AI. Je vult dan zelf in wat erin staat. Let op: een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
 
 #: src/components/privacy-settings.tsx
 msgid "Een brief met het label Zorg wordt dan vanzelf privé. Brieven die er al zijn, blijven zoals ze zijn."
@@ -2900,8 +2905,8 @@ msgid "Een nieuwe AI-functie staat uit tot een beheerder hem aanzet."
 msgstr "Een nieuwe AI-functie staat uit tot een beheerder hem aanzet."
 
 #: src/components/ai-kept-panel.tsx
-msgid "Een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel het label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen."
-msgstr "Een nieuwe brief krijgt een label vaak pas nadat de AI hem las. Alleen als een regel het label geeft op de afzender of op woorden in de brief, gaat een nieuwe brief er niet eerst heen."
+msgid "Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
+msgstr "Een nieuwe brief krijgt een label vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI. Dan gaat de brief er niet heen."
 
 #: src/routes/backup.tsx
 msgid "Een plek op afstand"
@@ -2930,6 +2935,14 @@ msgstr "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de A
 #: src/components/ai-sample.tsx
 msgid "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt tot er akkoord is voor de nieuwe uitleg. Er wordt niets opgeslagen of verstuurd."
 msgstr "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt tot er akkoord is voor de nieuwe uitleg. Er wordt niets opgeslagen of verstuurd."
+
+#: src/components/ai-sample.tsx
+msgid "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals een AI-dienst op internet hem zou krijgen met wat je nu kiest. Er wordt niets opgeslagen of verstuurd."
+msgstr "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals een AI-dienst op internet hem zou krijgen met wat je nu kiest. Er wordt niets opgeslagen of verstuurd."
+
+#: src/components/ai-sample.tsx
+msgid "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals een AI-dienst op internet hem zou krijgen tot er akkoord is voor de nieuwe uitleg. Er wordt niets opgeslagen of verstuurd."
+msgstr "Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals een AI-dienst op internet hem zou krijgen tot er akkoord is voor de nieuwe uitleg. Er wordt niets opgeslagen of verstuurd."
 
 #: src/routes/integrations.tsx
 msgid "Een webhook krijgt een bericht als een regel dat zegt, bijvoorbeeld om een ticket te maken. In het bericht staan alleen nummers en een link naar de brief."
@@ -2966,6 +2979,10 @@ msgstr "Eigen CA, vingerafdruk zit in de code"
 #: src/components/document-table.tsx
 msgid "Eigen document"
 msgstr "Eigen document"
+
+#: src/components/ai-kept-panel.tsx
+msgid "Eigen documenten in het archief leest een AI nooit."
+msgstr "Eigen documenten in het archief leest een AI nooit."
 
 #: src/components/ai-send-log.tsx
 msgid "Eigen netwerk"
@@ -3076,6 +3093,7 @@ msgid "Er is iets misgegaan. Probeer het later opnieuw."
 msgstr "Er is iets misgegaan. Probeer het later opnieuw."
 
 #: src/components/ai-agreement.tsx
+#: src/components/autopilot-panel.tsx
 msgid "Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft."
 msgstr "Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft."
 
@@ -3084,8 +3102,8 @@ msgid "Er is niemand meer om toe te voegen. Iemand met de rol Alleen lezen kan g
 msgstr "Er is niemand meer om toe te voegen. Iemand met de rol Alleen lezen kan geen post verdelen."
 
 #: src/components/ai-label-suggestion.tsx
-msgid "Er is nog geen akkoord voor de AI-dienst, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na akkoord niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label geeft."
-msgstr "Er is nog geen akkoord voor de AI-dienst, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na akkoord niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label geeft."
+msgid "Er is nog geen akkoord voor de AI-dienst, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na akkoord niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI."
+msgstr "Er is nog geen akkoord voor de AI-dienst, dus er gaat nu niets weg. Deze labels lijken over gevoelige post te gaan, zoals zorg, schulden of justitie. Zet je een label op Nooit naar AI, dan gaat een brief met dat label ook na akkoord niet naar de AI-dienst. Een nieuwe brief krijgt een label dan vaak pas nadat de AI hem las, behalve als een regel het label al geeft zonder de AI."
 
 #: src/components/ai-now.ts
 msgid "Er is nog geen akkoord voor de AI-dienst. Wat hier staat, geldt pas na akkoord."
@@ -3715,6 +3733,10 @@ msgstr "Het herstelblad is gedownload."
 #: src/routes/duplicate.tsx
 msgid "Het is dezelfde brief"
 msgstr "Het is dezelfde brief"
+
+#: src/components/ai-send-log.tsx
+msgid "Het logboek is leeg. Bewaard: 180 dagen"
+msgstr "Het logboek is leeg. Bewaard: 180 dagen"
 
 #: src/components/ai-send-log.tsx
 msgid "Het logboek kan nu niet worden gelezen."
@@ -4636,6 +4658,10 @@ msgstr "Laat niemand de sleutel zien. Wie de sleutel en een back-up heeft, kan j
 msgid "Laat zien welke post blijft liggen"
 msgstr "Laat zien welke post blijft liggen"
 
+#: src/components/ai-send-log.tsx
+msgid "Laatst bijgewerkt: {time}. Bewaard: 180 dagen"
+msgstr "Laatst bijgewerkt: {time}. Bewaard: 180 dagen"
+
 #: src/routes/sessions.tsx
 msgid "Laatst gebruikt"
 msgstr "Laatst gebruikt"
@@ -4677,10 +4703,6 @@ msgstr "Laatste fout ({failed}):"
 #: src/routes/backup.tsx
 msgid "Laatste gelukte back-up"
 msgstr "Laatste gelukte back-up"
-
-#: src/components/ai-send-log.tsx
-msgid "Laatste regel: {time}. Bewaard: 180 dagen"
-msgstr "Laatste regel: {time}. Bewaard: 180 dagen"
 
 #: src/components/audit-codes.ts
 #: src/routes/archive.tsx
@@ -5184,10 +5206,6 @@ msgstr "namen"
 msgid "Namen"
 msgstr "Namen"
 
-#: src/components/ai-shares-panel.tsx
-msgid "Namen die Brievie herkent"
-msgstr "Namen die Brievie herkent"
-
 #: src/components/ai-stand.tsx
 msgid "Namen en gegevens gaan gewoon mee. Alleen een BSN dat Brievie herkent, wordt een code."
 msgstr "Namen en gegevens gaan gewoon mee. Alleen een BSN dat Brievie herkent, wordt een code."
@@ -5303,6 +5321,10 @@ msgstr "Niet meer wachten: {description}"
 msgid "Niet naar AI"
 msgstr "Niet naar AI"
 
+#: src/components/save-state.tsx
+msgid "Niet opgeslagen: {names}. Kies dit opnieuw."
+msgstr "Niet opgeslagen: {names}. Kies dit opnieuw."
+
 #: src/routes/scan-folder.tsx
 msgid "Niet te verwerken"
 msgstr "Niet te verwerken"
@@ -5345,8 +5367,8 @@ msgid "Niets vervangen door een code."
 msgstr "Niets vervangen door een code."
 
 #: src/components/ai-now.ts
-msgid "niets wordt een code, behalve een BSN"
-msgstr "niets wordt een code, behalve een BSN"
+msgid "niets wordt een code, behalve een BSN dat Brievie herkent"
+msgstr "niets wordt een code, behalve een BSN dat Brievie herkent"
 
 #: src/components/letter-status.tsx
 msgid "Nieuw"
@@ -5461,10 +5483,6 @@ msgstr "nog geen"
 #: src/components/ai-now.ts
 msgid "Nog geen akkoord"
 msgstr "Nog geen akkoord"
-
-#: src/components/ai-send-log.tsx
-msgid "Nog geen regels. Bewaard: 180 dagen"
-msgstr "Nog geen regels. Bewaard: 180 dagen"
 
 #: src/components/ai-outgoing.tsx
 msgid "Nog gevonden: {found}."
@@ -6067,6 +6085,7 @@ msgid "Privacy van AI gewijzigd"
 msgstr "Privacy van AI gewijzigd"
 
 #: src/components/ai-outgoing.tsx
+#: src/components/ai-shares-panel.tsx
 msgid "Privacy-instelling: {preset}."
 msgstr "Privacy-instelling: {preset}."
 
@@ -6412,10 +6431,6 @@ msgstr "Soort gebruik: {0}"
 #: src/routes/document.tsx
 msgid "Soort taak"
 msgstr "Soort taak"
-
-#: src/components/ai-always.tsx
-msgid "Staat AI aan? Dan lees je op een brief, bij \"Wat ziet de AI?\", wat er met de instellingen van nu van die brief weggaat. Bij Streng kan Brievie bij het versturen nog meer afzenders tot een code maken."
-msgstr "Staat AI aan? Dan lees je op een brief, bij \"Wat ziet de AI?\", wat er met de instellingen van nu van die brief weggaat. Bij Streng kan Brievie bij het versturen nog meer afzenders tot een code maken."
 
 #: src/routes/rule-editor.tsx
 msgid "Staat bij AI en privacy 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
@@ -6920,12 +6935,12 @@ msgid "Uit? Dan gaat er geen personenlijst mee. Brievie herkent bekende namen ze
 msgstr "Uit? Dan gaat er geen personenlijst mee. Brievie herkent bekende namen zelf. Brievie bevestigt dan geen brieven zelf."
 
 #: src/components/ai-tasks-panel.tsx
-msgid "Uit? Dan komt er geen betaalblok. Een samenvatting of taak kan een bedrag nog noemen. Brievie bevestigt dan geen brieven zelf."
-msgstr "Uit? Dan komt er geen betaalblok. Een samenvatting of taak kan een bedrag nog noemen. Brievie bevestigt dan geen brieven zelf."
+msgid "Uit? Dan komt er geen betaalblok. Een samenvatting of taak kan een bedrag nog noemen. Brievie bevestigt dan geen brieven zelf. Er gaat evenveel tekst mee."
+msgstr "Uit? Dan komt er geen betaalblok. Een samenvatting of taak kan een bedrag nog noemen. Brievie bevestigt dan geen brieven zelf. Er gaat evenveel tekst mee."
 
 #: src/components/ai-tasks-panel.tsx
-msgid "Uit? Dan maakt de AI geen taken en bevestigt Brievie geen brieven zelf."
-msgstr "Uit? Dan maakt de AI geen taken en bevestigt Brievie geen brieven zelf."
+msgid "Uit? Dan maakt de AI geen taken en bevestigt Brievie geen brieven zelf. Er gaat evenveel tekst mee."
+msgstr "Uit? Dan maakt de AI geen taken en bevestigt Brievie geen brieven zelf. Er gaat evenveel tekst mee."
 
 #: src/components/ai-tasks-panel.tsx
 msgid "Uit? De AI maakt geen samenvatting. Er gaat evenveel tekst mee."
@@ -7306,8 +7321,8 @@ msgid "Volledig staat nog ingesteld: namen en gegevens gaan gewoon mee."
 msgstr "Volledig staat nog ingesteld: namen en gegevens gaan gewoon mee."
 
 #: src/components/ai-shares-panel.tsx
-msgid "Volledig wacht op akkoord voor de nieuwe uitleg. Tot dan worden {kinds} een code."
-msgstr "Volledig wacht op akkoord voor de nieuwe uitleg. Tot dan worden {kinds} een code."
+msgid "Volledig wacht op akkoord voor de nieuwe uitleg. Tot dan wordt wat Brievie herkent aan {kinds} een code."
+msgstr "Volledig wacht op akkoord voor de nieuwe uitleg. Tot dan wordt wat Brievie herkent aan {kinds} een code."
 
 #: src/components/ai-agreement.tsx
 msgid "Volledig: alleen een BSN dat Brievie herkent, wordt een code."
@@ -7553,9 +7568,13 @@ msgstr "Wanneer wil je een seintje voor een deadline?"
 msgid "Wat Brievie herkende aan {list}, was een code."
 msgstr "Wat Brievie herkende aan {list}, was een code."
 
+#: src/components/ai-now.ts
+msgid "wat Brievie herkent aan {kinds}, wordt een code"
+msgstr "wat Brievie herkent aan {kinds}, wordt een code"
+
 #: src/components/ai-shares-panel.tsx
-msgid "Wat Brievie herkent, vervangt het door een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan."
-msgstr "Wat Brievie herkent, vervangt het door een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan."
+msgid "Wat Brievie herkent van wat hieronder aan staat, wordt een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan."
+msgstr "Wat Brievie herkent van wat hieronder aan staat, wordt een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan."
 
 #: src/routes/document.tsx
 msgid "Wat de AI las"
@@ -7576,6 +7595,10 @@ msgstr "Wat is er van deze brief naar de AI gestuurd?"
 #: src/routes/tasks.tsx
 msgid "Wat je met je post moet doen, op datum. Je hoeft de brief er niet voor te openen."
 msgstr "Wat je met je post moet doen, op datum. Je hoeft de brief er niet voor te openen."
+
+#: src/components/ai-always.tsx
+msgid "Wat je op een brief leest bij \"Wat ziet de AI?\", is wat er nu van die brief zou weggaan. Bij Streng kan Brievie bij het versturen nog meer afzenders tot een code maken."
+msgstr "Wat je op een brief leest bij \"Wat ziet de AI?\", is wat er nu van die brief zou weggaan. Bij Streng kan Brievie bij het versturen nog meer afzenders tot een code maken."
 
 #: src/routes/ai.tsx
 msgid "Wat leest de AI, wat gaat er mee, en wat blijft thuis?"
@@ -7843,9 +7866,13 @@ msgstr "Wis filters"
 msgid "Wissen"
 msgstr "Wissen"
 
+#: src/components/ai-kept-panel.tsx
+msgid "Wordt een brief pas privé nadat een AI-dienst op internet hem las? Dan is hij al verstuurd. Maakt een regel de brief privé voordat de AI hem leest? Dan gaat hij niet weg."
+msgstr "Wordt een brief pas privé nadat een AI-dienst op internet hem las? Dan is hij al verstuurd. Maakt een regel de brief privé voordat de AI hem leest? Dan gaat hij niet weg."
+
 #: src/components/ai-shares-panel.tsx
-msgid "Wordt een code"
-msgstr "Wordt een code"
+msgid "Wordt een code als Brievie het herkent"
+msgstr "Wordt een code als Brievie het herkent"
 
 #: src/routes/scan-folder.tsx
 msgid "Wordt gelezen"

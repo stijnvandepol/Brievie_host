@@ -41,7 +41,7 @@ const MASKED_TEXT =
   "Bel [TEL_1]. Het staat [tussen haken].";
 
 /** The made-up letter as the server answers it for `preset`. */
-function sampleFor(preset: string): Preview {
+function sampleFor(preset: string, categories: string[] = ALL): Preview {
   const full = preset === "full";
   const strict = preset === "strict";
   const masked = strict ? MASKED_TEXT.replace("Gemeente Voorbeeldstad", "[AFZENDER]") : MASKED_TEXT;
@@ -53,7 +53,14 @@ function sampleFor(preset: string): Preview {
     text: full ? "Jan de Vries\nUw BSN [BSN] staat erop." : masked,
     persons: [{ alias: "P1", name: full ? "Jan de Vries" : "[PERSOON_1]", also: [] }],
     labels: strict ? [] : [{ alias: "L1", name: "Belasting" }],
-    masked_counts: full ? { bsn: 1 } : { names: 2, addresses: 2, numbers: 2, bsn: 1 },
+    masked_counts: full
+      ? { bsn: 1 }
+      : {
+          names: 2,
+          ...(categories.includes("addresses") ? { addresses: 2 } : {}),
+          ...(categories.includes("numbers") ? { numbers: 2 } : {}),
+          bsn: 1,
+        },
     found_counts: {},
   };
 }
@@ -77,7 +84,9 @@ async function show(
     http.post(`${aiBase}/privacy/sample`, async ({ request }) => {
       const body = (await request.json()) as Body;
       state.samples.push(body);
-      return sample?.() ?? HttpResponse.json(sampleFor(String(body.preset)));
+      return (
+        sample?.() ?? HttpResponse.json(sampleFor(String(body.preset), body.categories as string[]))
+      );
     }),
   );
   const user = userEvent.setup();
@@ -107,7 +116,9 @@ describe("the kinds that become a code", () => {
       ),
     ).toBeVisible();
     expect(
-      within(block).getByText("Namen, adressen, contactgegevens, nummers en BSN worden een code"),
+      within(block).getByText(
+        "Wat Brievie herkent aan namen, adressen, contactgegevens, nummers en BSN, wordt een code",
+      ),
     ).toBeVisible();
   });
 
@@ -144,7 +155,7 @@ describe("the kinds that become a code", () => {
 
   it("saves at once when a kind becomes a code again", async () => {
     const some = ["names", "addresses", "contact"];
-    const { state, user, toggle } = await show({
+    const { state, user, block, toggle } = await show({
       privacy: { categories: some, categories_in_force: some },
     });
     const numbers = await toggle("Nummers");
@@ -157,6 +168,67 @@ describe("the kinds that become a code", () => {
     );
     await waitFor(() => expect(numbers).toBeChecked());
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    // Without a question only the page's own letter can follow: its request and its text.
+    await waitFor(() =>
+      expect(state.samples.at(-1)).toEqual({
+        preset: "masked",
+        categories: ALL,
+        label_names: true,
+        persons: true,
+      }),
+    );
+    expect(
+      await within(block).findByText(
+        "Vervangen door een code: namen 2, adressen 2, nummers 2, BSN 1.",
+      ),
+    ).toBeVisible();
+  });
+
+  it("saves a second kind after the first, built on what the first stored", async () => {
+    const { state, user, block, toggle } = await show({
+      privacy: { categories: ["names"], categories_in_force: ["names"] },
+    });
+    const { opened, open } = gate();
+    server.use(
+      http.put(
+        `${aiBase}/privacy`,
+        async () => {
+          await opened;
+        },
+        { once: true },
+      ),
+    );
+    await user.click(await toggle("Nummers"));
+    await user.click(await toggle("Adressen en postcodes"));
+    expect(within(block).getByText("Bezig met opslaan")).toHaveAttribute("role", "status");
+    open();
+    await waitFor(() =>
+      expect(state.puts.map(({ body }) => body.categories)).toEqual([
+        ["names", "numbers"],
+        ["names", "addresses", "numbers"],
+      ]),
+    );
+  });
+
+  it("says that a choice waits when it is stored but not in force", async () => {
+    const { state, user, block, toggle } = await show();
+    server.use(
+      http.put(`${aiBase}/privacy`, async ({ request }) => {
+        const body = (await request.json()) as Body;
+        state.privacy = {
+          ...state.privacy,
+          categories: body.categories as string[],
+          notice_outdated: true,
+        };
+        return HttpResponse.json(state.privacy);
+      }),
+    );
+    await user.click(await toggle("Nummers"));
+    expect(
+      await within(block).findByText(
+        "Dit gaat pas mee na akkoord voor de nieuwe uitleg: Nummers, zoals een IBAN.",
+      ),
+    ).toBeVisible();
   });
 
   it("puts the switch back when the question is cancelled", async () => {
@@ -311,7 +383,7 @@ describe("what waits for the newer notice", () => {
     });
     expect(
       await within(block).findByText(
-        "Volledig wacht op akkoord voor de nieuwe uitleg. Tot dan worden namen, adressen, contactgegevens, nummers en BSN een code.",
+        "Volledig wacht op akkoord voor de nieuwe uitleg. Tot dan wordt wat Brievie herkent aan namen, adressen, contactgegevens, nummers en BSN een code.",
       ),
     ).toBeVisible();
     expect(within(block).queryByText(FULL)).not.toBeInTheDocument();
@@ -439,26 +511,35 @@ describe("for a member", () => {
       },
       "member",
     );
-    await within(block).findByText("Namen die Brievie herkent");
+    await within(block).findByText("Namen");
     const lines = within(block)
       .getAllByRole("listitem")
       .map((line) => line.textContent);
     expect(lines.slice(0, 5)).toEqual([
-      "Namen die Brievie herkentWordt een code",
-      "Adressen en postcodesWordt een code",
+      "NamenWordt een code als Brievie het herkent",
+      "Adressen en postcodesWordt een code als Brievie het herkent",
       "Telefoonnummers en e-mailadressenGaat leesbaar mee",
-      "NummersWordt een codeZoals een IBAN, klantnummer, polisnummer, kenteken, KvK- of btw-nummer.",
-      "BSNAltijd een code",
+      "NummersWordt een code als Brievie het herkentZoals een IBAN, klantnummer, polisnummer, kenteken, KvK- of btw-nummer.",
+      "BSNAltijd een code als Brievie het herkent",
     ]);
     expect(within(block).getByText("De foto's of scans van de pagina's.")).toBeVisible();
     expect(within(block).queryByRole("switch")).not.toBeInTheDocument();
     expect(state.samples).toEqual([]);
   });
 
+  it.each([
+    ["a pause", { ...external, paused: true }],
+    ["no agreement", { ...external, since: null }],
+    ["an AI service", external],
+  ])("names the stand with %s", async (_, status) => {
+    const { block } = await show({ status }, "member");
+    expect(await within(block).findByText("Privacy-instelling: Gemaskeerd.")).toBeVisible();
+  });
+
   it("does not list codes for the AI on the own network, which gets none", async () => {
     const { block } = await show({ status: local }, "member");
     expect(await within(block).findByText(/^De AI draait op het eigen netwerk\./)).toBeVisible();
-    expect(within(block).queryByText("Wordt een code")).not.toBeInTheDocument();
+    expect(within(block).queryByText(/^Wordt een code/)).not.toBeInTheDocument();
   });
 
   it("claims nothing when the setting cannot be read, and says what went wrong", async () => {
@@ -474,6 +555,6 @@ describe("for a member", () => {
     const block = await openBlock(user, TITLE);
     expect(await within(block).findByText("Dit kan nu niet worden gelezen.")).toBeVisible();
     expect(await within(block).findByRole("alert")).toHaveTextContent("Er ging iets mis.");
-    expect(within(block).queryByText("Wordt een code")).not.toBeInTheDocument();
+    expect(within(block).queryByText(/^Wordt een code/)).not.toBeInTheDocument();
   });
 });

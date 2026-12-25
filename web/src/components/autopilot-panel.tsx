@@ -11,11 +11,22 @@ import { stillText } from "./ai-now";
 import { AiToggle } from "./ai-toggle";
 import { ConfirmDialog } from "./confirm-dialog";
 import { ErrorAlert } from "./page";
+import { SaveState } from "./save-state";
+import { MessageBar } from "./ui";
+import { useSaveQueue } from "./use-save-queue";
 
 type Autopilot = components["schemas"]["AiAutopilotOut"];
 type Choices = components["schemas"]["AiChoicesOut"];
 type Status = components["schemas"]["AiStatusOut"];
 type Which = "auto_organise" | "auto_confirm";
+
+type Press = { name: Which; on: boolean };
+
+function switchLabel(which: Which): string {
+  return which === "auto_organise"
+    ? t`Brieven zelf onder personen en labels zetten`
+    : t`Brieven zelf bevestigen`;
+}
 
 /** What the AI does, as a word in a list. */
 export function taskWord(task: string): string {
@@ -76,30 +87,44 @@ function Switches({
   needs: string[];
 }) {
   const queryClient = useQueryClient();
-  // A switch to turn on, or "again": agree to a newer notice with the switches as they are.
-  const [asking, setAsking] = useState<Which | "again" | null>(null);
+  // The open question: for a switch to turn on, or "again" to agree to a newer notice with the
+  // switches as they are. `notice` is what is read; `changed`: it is another one than at first.
+  const [asking, setAsking] = useState<{
+    what: Which | "again";
+    notice: string;
+    changed: boolean;
+  } | null>(null);
+  const [picked, setPicked] = useState<Press | null>(null);
   const again = useRef(false);
+  // Counts questions that were closed: a yes that still reads the notice then must not save.
+  const closed = useRef(0);
   const place = useRef<HTMLDivElement>(null);
   const save = useMutation({
-    // `which` null: the switches stay, only the agreement is new.
-    mutationFn: async (change: { which: Which | null; on: boolean; acknowledged: boolean }) => {
-      // Both switches go along, so the other one is as the server has it now: an older page
-      // must never switch confirming on again.
-      const now = await readAiAutopilot(queryClient, workspaceId);
-      // Somebody else agreed, or switched everything off: there is nothing to agree to.
-      if (change.which === null && !now.notice_outdated) return;
-      const { error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai/autopilot", {
+    // Only the pressed switch goes along, so an older page never puts the other one back.
+    // `press` null: the switches stay, only the agreement is new.
+    mutationFn: async (change: { press: Press | null; acknowledged: boolean }) => {
+      const { data, error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai/autopilot", {
         params: { path: { workspace_id: workspaceId } },
         body: {
-          auto_organise: change.which === "auto_organise" ? change.on : now.auto_organise,
-          auto_confirm: change.which === "auto_confirm" ? change.on : now.auto_confirm,
+          ...(change.press ? { [change.press.name]: change.press.on } : {}),
           acknowledged: change.acknowledged,
         },
       });
-      if (error !== undefined) throw new ApiFailure(error);
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      // First the server's own answer: when reading again fails, a good save still shows.
+      queryClient.setQueryData(aiAutopilotQuery(workspaceId).queryKey, data);
     },
     // Also after an error: the switches shown may be old.
     onSettled: () => refreshAi(queryClient, workspaceId),
+  });
+  // The save under way: a yes waits for it, so there are never two at once.
+  const running = useRef<Promise<void>>(Promise.resolve());
+  const queue = useSaveQueue<Which, Press>((press, done) => {
+    setPicked(press);
+    running.current = save.mutateAsync({ press, acknowledged: false }).then(
+      () => done(true),
+      () => done(false),
+    );
   });
 
   useEffect(() => {
@@ -109,20 +134,53 @@ function Switches({
     window.setTimeout(() => place.current?.focus(), 0);
   }, [asking]);
 
+  /** Clears an old error, never a save that is under way. */
+  function forget() {
+    if (!save.isPending) save.reset();
+  }
+
+  function ask(what: Which | "again") {
+    forget();
+    setAsking({ what, notice: autopilot.notice, changed: false });
+  }
+
   function change(which: Which, on: boolean) {
     // Switching on needs the notice and a yes; switching off saves at once.
-    if (save.isPending || (on && !autopilot.allowed)) return;
-    save.reset();
-    if (on) setAsking(which);
-    else save.mutate({ which, on, acknowledged: false });
+    if (!on) queue.press({ name: which, on });
+    else if (autopilot.allowed) ask(which);
+  }
+
+  /** The yes. It counts only for the notice the server has now. */
+  async function agree() {
+    if (asking === null) return;
+    const round = closed.current;
+    await running.current;
+    const now = await readAiAutopilot(queryClient, workspaceId);
+    if (closed.current !== round) return;
+    if (now.notice !== asking.notice) {
+      setAsking({ ...asking, notice: now.notice, changed: true });
+      return;
+    }
+    if (asking.what !== "again") {
+      const press = { name: asking.what, on: true };
+      setPicked(press);
+      await save.mutateAsync({ press, acknowledged: true });
+    } else {
+      // Else somebody else agreed, or switched everything off: there is nothing to agree to.
+      if (now.notice_outdated) await save.mutateAsync({ press: null, acknowledged: true });
+      again.current = true;
+    }
+    setAsking(null);
   }
 
   const shown = (on: boolean) => autopilot.allowed || on;
   // While it is asked or saved a switch shows what was picked; else what is stored.
   const isOn = (which: Which) => {
-    if (asking === which) return true;
-    if (save.isPending && save.variables.which === which) return save.variables.on;
-    return autopilot[which];
+    if (asking?.what === which) return true;
+    const busy = queue.isSaving || save.isPending;
+    return (
+      queue.waitingFor(which) ?? (busy && picked?.name === which ? picked.on : autopilot[which])
+    );
   };
   const words = formatList(needs.map(taskWord));
   const confirmHint = t`Brievie bevestigt een brief zelf als alles in de brief duidelijk te lezen is. Anders blijft hij staan om te controleren.`;
@@ -132,14 +190,14 @@ function Switches({
       {outdated ? (
         <div className="notice-outdated">
           <p>{t`De uitleg over automatisch verwerken is veranderd. Lees hem en geef opnieuw akkoord. Tot dan zet Brievie geen label van een regel zelf op.`}</p>
-          <Button className="button" isPending={save.isPending} onPress={() => setAsking("again")}>
+          <Button className="button" isPending={save.isPending} onPress={() => ask("again")}>
             {t`Nieuwe uitleg lezen`}
           </Button>
         </div>
       ) : null}
       {shown(autopilot.auto_organise) ? (
         <AiToggle
-          label={t`Brieven zelf onder personen en labels zetten`}
+          label={switchLabel("auto_organise")}
           hint={t`Brievie zet een brief zelf bij de juiste persoon en het juiste label als de AI of de naam duidelijk is. Een label dat een regel voorstelt, zet Brievie er ook op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop in de brief en is de AI niet zeker? Dan blijft het een voorstel. Een regel die op 'Automatisch toepassen' staat, doet dat altijd.`}
           isSelected={isOn("auto_organise")}
           onChange={(on) => change("auto_organise", on)}
@@ -147,7 +205,7 @@ function Switches({
       ) : null}
       {shown(autopilot.auto_confirm) ? (
         <AiToggle
-          label={t`Brieven zelf bevestigen`}
+          label={switchLabel("auto_confirm")}
           hint={
             needs.length > 0
               ? `${t`Dit kan pas als dit ook aan staat: ${words}.`} ${confirmHint}`
@@ -158,34 +216,37 @@ function Switches({
           onChange={(on) => change("auto_confirm", on)}
         />
       ) : null}
+      <SaveState
+        isSaving={queue.isSaving || save.isPending}
+        dropped={queue.dropped.map(switchLabel)}
+      />
       <ErrorAlert error={asking === null ? save.error : null} />
       <ConfirmDialog
         isOpen={asking !== null}
         onOpenChange={(open) => {
           if (!open) {
+            closed.current += 1;
             setAsking(null);
             // A refusal belongs to the question; cancelled, it is not shown again.
-            save.reset();
+            forget();
           }
         }}
         title={
-          asking === "again"
+          asking?.what === "again"
             ? t`Nieuwe uitleg over automatisch verwerken`
             : t`Automatisch verwerken aanzetten?`
         }
-        confirmLabel={asking === "again" ? t`Akkoord` : t`Aanzetten`}
+        confirmLabel={asking?.what === "again" ? t`Akkoord` : t`Aanzetten`}
         tone="primary"
-        onConfirm={async () => {
-          if (asking === null) return;
-          if (asking === "again") {
-            await save.mutateAsync({ which: null, on: true, acknowledged: true });
-            again.current = true;
-            return;
-          }
-          await save.mutateAsync({ which: asking, on: true, acknowledged: true });
-        }}
+        closeOnSuccess={false}
+        onConfirm={agree}
       >
-        <Notice text={autopilot.notice} />
+        {asking?.changed ? (
+          <MessageBar intent="warning" role="alert">
+            {t`Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft.`}
+          </MessageBar>
+        ) : null}
+        <Notice text={asking?.notice ?? autopilot.notice} />
       </ConfirmDialog>
     </div>
   );

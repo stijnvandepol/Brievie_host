@@ -20,9 +20,10 @@ type Setup = Parameters<typeof aiPageServer>[0];
 const TITLE = "1. Wat doet de AI?";
 const HINTS = {
   Samenvatting: "Uit? De AI maakt geen samenvatting. Er gaat evenveel tekst mee.",
-  "Taken en termijnen": "Uit? Dan maakt de AI geen taken en bevestigt Brievie geen brieven zelf.",
+  "Taken en termijnen":
+    "Uit? Dan maakt de AI geen taken en bevestigt Brievie geen brieven zelf. Er gaat evenveel tekst mee.",
   Betaalgegevens:
-    "Uit? Dan komt er geen betaalblok. Een samenvatting of taak kan een bedrag nog noemen. Brievie bevestigt dan geen brieven zelf.",
+    "Uit? Dan komt er geen betaalblok. Een samenvatting of taak kan een bedrag nog noemen. Brievie bevestigt dan geen brieven zelf. Er gaat evenveel tekst mee.",
   "Labels voorstellen": "Uit? Dan gaan de namen van je labels niet mee. Je regels blijven werken.",
   "Personen herkennen":
     "Uit? Dan gaat er geen personenlijst mee. Brievie herkent bekende namen zelf. Brievie bevestigt dan geen brieven zelf.",
@@ -57,7 +58,7 @@ describe("the five switches", () => {
       within(block).queryByRole("switch", { name: /Afzender, soort en datum/ }),
     ).not.toBeInTheDocument();
     expect(
-      within(block).getByText(
+      await within(block).findByText(
         "Samenvatting, taken en termijnen, betaalgegevens, labels, personen herkennen",
       ),
     ).toBeVisible();
@@ -118,14 +119,156 @@ describe("the five switches", () => {
     await waitFor(() => expect(control).toBeChecked());
   });
 
-  it("switches labels and persons off without a question", async () => {
+  it.each([
+    ["Labels voorstellen", "labels"],
+    ["Personen herkennen", "persons"],
+  ] as const)("switches %s off without a question, and sends only that", async (name, task) => {
     const { state, user, toggle } = await show();
     state.asks = sendsMore;
-    const labels = await toggle("Labels voorstellen");
-    await user.click(labels);
-    await waitFor(() => expect(state.privacy.label_names).toBe(false));
-    await waitFor(() => expect(labels).not.toBeChecked());
+    const control = await toggle(name);
+    await user.click(control);
+    await waitFor(() => expect(state.choices[task]).toBe(false));
+    await waitFor(() => expect(control).not.toBeChecked());
+    expect(state.puts).toEqual([
+      {
+        to: "choices",
+        body: { [task]: false, acknowledged: false, consent_fingerprint: "" },
+      },
+    ]);
+    expect(state.previews).toEqual([]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+  });
+
+  it.each(["strict", "full"])("asks about the label names only, under %s", async (preset) => {
+    const { state, user, toggle } = await show({
+      privacy: { preset, in_force: preset, label_names: false },
+      choices: { labels: false },
+    });
+    state.asks = sendsMore;
+    const control = await toggle("Labels voorstellen");
+    await user.click(control);
+    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    expect(within(dialog).getByText("Namen van labels")).toBeVisible();
+    expect(within(dialog).queryByText("Namen van personen")).not.toBeInTheDocument();
+    await agree(user, "Akkoord");
+    await waitFor(() => expect(state.privacy.label_names).toBe(true));
+    expect(state.puts.at(-1)).toEqual({
+      to: "choices",
+      body: { labels: true, acknowledged: true, consent_fingerprint: "f1" },
+    });
+    expect(state.privacy.preset).toBe(preset);
+    await waitFor(() => expect(control).toBeChecked());
+  });
+
+  it("saves a second switch after the first, and says that it is saving", async () => {
+    const { state, user, block, toggle } = await show();
+    const { opened, open } = gate();
+    // Holds the first save only; then the usual handler answers.
+    server.use(
+      http.put(
+        `${aiBase}/choices`,
+        async () => {
+          await opened;
+        },
+        { once: true },
+      ),
+    );
+    const summary = await toggle("Samenvatting");
+    const labels = await toggle("Labels voorstellen");
+    await user.click(summary);
+    await user.click(labels);
+    // Both show as pressed, and nothing is lost without a word.
+    expect(summary).not.toBeChecked();
+    expect(labels).not.toBeChecked();
+    expect(within(block).getByText("Bezig met opslaan")).toHaveAttribute("role", "status");
+    expect(state.puts).toEqual([]);
+    open();
+    const none = { acknowledged: false, consent_fingerprint: "" };
+    await waitFor(() =>
+      expect(state.puts).toEqual([
+        { to: "choices", body: { summary: false, ...none } },
+        { to: "choices", body: { labels: false, ...none } },
+      ]),
+    );
+    await waitFor(() =>
+      expect(within(block).queryByText("Bezig met opslaan")).not.toBeInTheDocument(),
+    );
+    expect(summary).not.toBeChecked();
+    expect(labels).not.toBeChecked();
+    expect(within(block).queryByText(/^Niet opgeslagen/)).not.toBeInTheDocument();
+  });
+
+  it("drops the second switch and says so when the first is refused", async () => {
+    const { state, user, block, toggle } = await show();
+    const { opened, open } = gate();
+    server.use(
+      http.put(
+        `${aiBase}/choices`,
+        async () => {
+          await opened;
+          return HttpResponse.json(errorBody("throttled", "Even wachten."), { status: 429 });
+        },
+        { once: true },
+      ),
+    );
+    const labels = await toggle("Labels voorstellen");
+    await user.click(await toggle("Samenvatting"));
+    await user.click(labels);
+    open();
+    expect(
+      await within(block).findByText("Niet opgeslagen: Labels voorstellen. Kies dit opnieuw."),
+    ).toBeVisible();
+    expect(within(block).getByRole("alert")).toHaveTextContent("Even wachten.");
+    await waitFor(() => expect(labels).toBeChecked());
+    expect(state.puts).toEqual([]);
+  });
+
+  it("drops the second switch and says so when the first opens a question", async () => {
+    const { state, user, block, toggle } = await show({ choices: { persons: false } });
+    state.asks = sendsMore;
+    const { opened, open } = gate();
+    server.use(
+      http.put(
+        `${aiBase}/choices`,
+        async () => {
+          await opened;
+        },
+        { once: true },
+      ),
+    );
+    const summary = await toggle("Samenvatting");
+    await user.click(await toggle("Personen herkennen"));
+    await user.click(summary);
+    open();
+    await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
+    await user.click(screen.getByRole("button", { name: "Annuleren" }));
+    expect(
+      await within(block).findByText("Niet opgeslagen: Samenvatting. Kies dit opnieuw."),
+    ).toBeVisible();
+    await waitFor(() => expect(summary).toBeChecked());
+    expect(state.puts).toHaveLength(1);
+  });
+
+  it("shows a good save also when reading again fails", async () => {
+    const { user, block, toggle } = await show();
+    const control = await toggle("Samenvatting");
+    server.use(
+      http.get(`${aiBase}/choices`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
+    await user.click(control);
+    expect(await within(block).findByRole("alert")).toHaveTextContent("Er ging iets mis.");
+    await waitFor(() =>
+      expect(within(block).queryByText("Bezig met opslaan")).not.toBeInTheDocument(),
+    );
+    expect(control).not.toBeChecked();
+    // The summary says the same as the switch.
+    expect(
+      await within(block).findByText(
+        "Taken en termijnen, betaalgegevens, labels, personen herkennen",
+      ),
+    ).toBeVisible();
   });
 
   it("puts the switch and the focus back when the question is cancelled", async () => {
@@ -174,7 +317,7 @@ describe("the five switches", () => {
     expect(within(block).getByText(/^Labels voorstellen wacht op akkoord/)).toBeVisible();
     // The summary names what is in force.
     expect(
-      within(block).getByText(
+      await within(block).findByText(
         "Samenvatting, taken en termijnen, betaalgegevens, personen herkennen",
       ),
     ).toBeVisible();
@@ -203,7 +346,7 @@ describe("what a hint says of what goes along", () => {
     [
       "Volledig",
       { privacy: { preset: "full", in_force: "full" } },
-      /gaan de namen mee van de personen die Brievie in de brief herkent, en van naamgenoten\.$/,
+      /met elke schrijfwijze die is opgeslagen\. Ook die van naamgenoten gaan mee\.$/,
       /Labels op Nooit naar AI gaan niet mee\.$/,
     ],
     [
@@ -306,6 +449,41 @@ describe("what the block tells", () => {
     expect(await within(block).findByText("Dit kan nu niet worden gelezen.")).toBeVisible();
     expect(await within(block).findByRole("alert")).toHaveTextContent("Er ging iets mis.");
     expect(within(block).queryByRole("switch", { name: "Samenvatting" })).not.toBeInTheDocument();
+  });
+
+  it("does not name the autopilot before it is known, nor when it cannot be read", async () => {
+    aiPageServer();
+    const { opened, open } = gate();
+    server.use(
+      http.get(`${aiBase}/autopilot`, async () => {
+        await opened;
+        return HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const block = await openBlock(user, TITLE);
+    await within(block).findByRole("switch", { name: "Samenvatting" });
+    expect(within(block).getByText("Even laden...", { selector: ".ai-section-now" })).toBeVisible();
+    open();
+    expect(
+      await within(block).findByText(
+        /personen herkennen\. Automatisch verwerken kan nu niet worden gelezen\.$/,
+      ),
+    ).toBeVisible();
+  });
+
+  it("shows an administrator that the privacy setting cannot be read", async () => {
+    aiPageServer();
+    server.use(
+      http.get(`${aiBase}/privacy`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const block = await openBlock(user, TITLE);
+    expect(await within(block).findByRole("alert")).toHaveTextContent("Er ging iets mis.");
   });
 
   it("tells a member the same in words", async () => {

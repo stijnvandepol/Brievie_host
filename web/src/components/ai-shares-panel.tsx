@@ -5,15 +5,17 @@ import { readAiPrivacy } from "../api/ai";
 import { aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { formatList } from "../format";
-import { useAgreedSave } from "./ai-agreement";
-import { categoriesInForce, isPreset, waitingKinds, withNames } from "./ai-choice";
+import { useSwitchSaves } from "./ai-agreement";
+import { asChosen, categoriesInForce, isPreset, waitingKinds, withNames } from "./ai-choice";
 import { codedKinds, sharesSummary, unreadable, whenText } from "./ai-now";
+import { presetName } from "./ai-outgoing";
 import { AiSample } from "./ai-sample";
 import { AiSection } from "./ai-section";
 import { whereOf } from "./ai-status-line";
 import { AiFact, AiFacts, AiToggle } from "./ai-toggle";
 import { NoticeText } from "./notice-text";
 import { ErrorAlert } from "./page";
+import { SaveState } from "./save-state";
 import { Loading, MessageBar } from "./ui";
 
 type Status = components["schemas"]["AiStatusOut"];
@@ -36,6 +38,11 @@ function kindLabel(kind: Kind): string {
 
 function numbersHint(): string {
   return t`Zoals een IBAN, klantnummer, polisnummer, kenteken, KvK- of btw-nummer.`;
+}
+
+/** What Streng masks besides the kinds that can be switched. */
+function strictKinds(): string {
+  return t`Bekende afzenders, en namen na meneer, mevrouw of Geachte`;
 }
 
 /** Said with Volledig. */
@@ -99,20 +106,15 @@ function KindSwitches({
   internet: boolean;
 }) {
   const queryClient = useQueryClient();
-  const [picked, setPicked] = useState<{ kind: Kind; on: boolean } | null>(null);
   // Somebody else chose another stand before this was saved.
   const [movedTo, setMovedTo] = useState<string | null>(null);
-  const agreed = useAgreedSave(workspaceId);
-  const busy = agreed.isPending || agreed.isAsking;
+  const saves = useSwitchSaves<Kind>(workspaceId);
   // The stand changed once more: what was said about the last change is over.
-  if (movedTo !== null && movedTo !== privacy.preset && !agreed.isPending) setMovedTo(null);
+  if (movedTo !== null && movedTo !== privacy.preset && !saves.isSaving) setMovedTo(null);
 
   function change(kind: Kind, on: boolean) {
-    if (busy) return;
-    agreed.reset();
     setMovedTo(null);
-    setPicked({ kind, on });
-    agreed.start(async () => {
+    const make = async () => {
       const now = await readAiPrivacy(queryClient, workspaceId);
       // The switch belonged to the stand that was shown.
       if (now.preset !== privacy.preset || !isPreset(now.preset)) {
@@ -122,7 +124,8 @@ function KindSwitches({
       return {
         privacy: { preset: now.preset, categories: switched(now.categories, kind, on) },
       };
-    }, "save");
+    };
+    saves.press({ name: kind, on, make });
   }
 
   return (
@@ -136,15 +139,18 @@ function KindSwitches({
                 ? t`Altijd aan bij Gemaskeerd en Streng. Wil je namen meesturen? Kies dan Volledig.`
                 : t`Altijd aan bij Gemaskeerd en Streng.`}
             </AiFact>
+            {privacy.preset === "strict" ? (
+              <AiFact name={strictKinds()} value={t`Altijd aan`} icon="lock">
+                {t`Dit hoort bij Streng.`}
+              </AiFact>
+            ) : null}
           </AiFacts>
           {KINDS.map((kind) => (
             <AiToggle
               key={kind}
               label={kindLabel(kind)}
               hint={kind === "numbers" ? numbersHint() : undefined}
-              isSelected={
-                busy && picked?.kind === kind ? picked.on : privacy.categories.includes(kind)
-              }
+              isSelected={saves.isOn(kind, privacy.categories.includes(kind))}
               onChange={(on) => change(kind, on)}
             />
           ))}
@@ -155,13 +161,14 @@ function KindSwitches({
           </AiFacts>
         </fieldset>
       )}
-      <ErrorAlert error={agreed.error} />
+      <SaveState isSaving={saves.isSaving} dropped={saves.dropped.map(kindLabel)} />
+      <ErrorAlert error={saves.error} />
       {movedTo !== null && movedTo === privacy.preset ? (
         <MessageBar intent="warning" role="status">
           {t`Iemand anders koos intussen een andere stand. Er is niets opgeslagen. Kijk de keuzes na en kies opnieuw.`}
         </MessageBar>
       ) : null}
-      {agreed.dialog}
+      {saves.dialog}
     </>
   );
 }
@@ -173,7 +180,7 @@ function Waiting({ privacy, choices }: { privacy: Privacy; choices: Choices | un
     const kinds = formatList(codedKinds(privacy));
     return (
       <MessageBar intent="warning">
-        {t`Volledig wacht op akkoord voor de nieuwe uitleg. Tot dan worden ${kinds} een code.`}
+        {t`Volledig wacht op akkoord voor de nieuwe uitleg. Tot dan wordt wat Brievie herkent aan ${kinds} een code.`}
       </MessageBar>
     );
   }
@@ -202,19 +209,23 @@ function AdminView({
   const where = whereOf(status);
   // Leaving the own network switches the label names off under Streng (`moved_to`).
   const own = where === "local" || where === "cloud";
-  const labels =
-    own && privacy.in_force === "strict" ? false : (choices?.labels ?? privacy.label_names);
+  // A service that is used follows what is in force; for any other the whole choice counts,
+  // since its agreement covers all of it.
+  const inUse = where === "external";
+  const shown = inUse ? privacy : asChosen(privacy);
+  const chosenLabels = inUse ? (choices?.labels ?? privacy.label_names) : privacy.label_names;
+  const labels = own && shown.in_force === "strict" ? false : chosenLabels;
   return (
     <div className="privacy-layout">
       <div className="privacy-choice">
-        {privacy.in_force === "full" ? (
+        {shown.in_force === "full" ? (
           <FullText />
         ) : (
           <p className="muted ai-block-note">
-            {t`Wat Brievie herkent, vervangt het door een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan.`}
+            {t`Wat Brievie herkent van wat hieronder aan staat, wordt een code, zoals [PERSOON_1]. Brievie herkent niet alles: een naam die het niet kent, kan blijven staan.`}
           </p>
         )}
-        <Waiting privacy={privacy} choices={choices} />
+        {inUse ? <Waiting privacy={privacy} choices={choices} /> : null}
         <KindSwitches
           workspaceId={workspaceId}
           privacy={privacy}
@@ -228,11 +239,12 @@ function AdminView({
       {choicesFetched ? (
         <AiSample
           workspaceId={workspaceId}
-          preset={privacy.in_force}
-          categories={categoriesInForce(privacy)}
+          preset={shown.in_force}
+          categories={categoriesInForce(shown)}
           labelNames={labels}
           persons={choices?.persons}
-          waits={privacy.notice_outdated}
+          waits={inUse && privacy.notice_outdated}
+          live={inUse && !status.paused}
         />
       ) : (
         <Loading />
@@ -244,17 +256,17 @@ function AdminView({
 /** What applies, for a member: each kind in words, and what each stand sends. */
 function MemberView({ privacy }: { privacy: Privacy }) {
   const inForce = withNames(categoriesInForce(privacy));
-  const coded = t`Wordt een code`;
+  const coded = t`Wordt een code als Brievie het herkent`;
+  const preset = presetName(privacy.in_force);
   return (
     <>
+      <p>{t`Privacy-instelling: ${preset}.`}</p>
       {privacy.in_force === "full" ? (
         <FullText />
       ) : (
         <AiFacts>
-          <AiFact name={t`Namen die Brievie herkent`} value={coded} />
-          {privacy.in_force === "strict" ? (
-            <AiFact name={t`Bekende afzenders`} value={coded} />
-          ) : null}
+          <AiFact name={t`Namen`} value={coded} />
+          {privacy.in_force === "strict" ? <AiFact name={strictKinds()} value={coded} /> : null}
           {KINDS.map((kind) => (
             <AiFact
               key={kind}
@@ -264,7 +276,7 @@ function MemberView({ privacy }: { privacy: Privacy }) {
               {kind === "numbers" ? numbersHint() : null}
             </AiFact>
           ))}
-          <AiFact name={t`BSN`} value={t`Altijd een code`} icon="lock" />
+          <AiFact name={t`BSN`} value={t`Altijd een code als Brievie het herkent`} icon="lock" />
         </AiFacts>
       )}
       {privacy.notice ? <NoticeText text={privacy.notice} level={3} /> : null}
@@ -282,7 +294,8 @@ export function AiSharesPanel({ workspaceId, admin }: { workspaceId: string; adm
   const status = useQuery(aiStatusQuery(workspaceId));
   const privacy = useQuery(aiPrivacyQuery(workspaceId));
   const choices = useQuery(aiChoicesQuery(workspaceId));
-  const failed = status.isError || privacy.isError;
+  // An answer that could not be read again still stands; the error stands beside it.
+  const failed = (status.isError && !status.data) || (privacy.isError && !privacy.data);
   let summary = t`Even laden...`;
   if (failed) summary = unreadable();
   else if (status.data && privacy.data) summary = sharesSummary(status.data, privacy.data);
@@ -301,7 +314,7 @@ export function AiSharesPanel({ workspaceId, admin }: { workspaceId: string; adm
             choicesFetched={choices.isFetched}
           />
         ) : where === "local" || where === "cloud" ? null : (
-          <MemberView privacy={privacy.data} />
+          <MemberView privacy={where === "external" ? privacy.data : asChosen(privacy.data)} />
         )
       ) : failed ? null : (
         <Loading />

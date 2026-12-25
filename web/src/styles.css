@@ -4172,6 +4172,18 @@ tr.unread th,
   gap: var(--s-xs);
 }
 
+/* A long name of a label wraps here instead of making the page wider. */
+.ai-kept-labels .label-chip {
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+/* Its line is kept, so nothing moves when a save starts or ends. */
+.ai-saving {
+  min-height: var(--caption-line);
+  margin: 0;
+}
+
 .ai-always {
   display: grid;
   gap: var(--s-s);

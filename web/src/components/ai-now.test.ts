@@ -59,28 +59,33 @@ describe("the words of the blocks", () => {
   });
 
   it.each<[Status, Partial<Privacy>, string]>([
-    [external, {}, "Namen, adressen, contactgegevens, nummers en BSN worden een code"],
+    [
+      external,
+      {},
+      "Wat Brievie herkent aan namen, adressen, contactgegevens, nummers en BSN, wordt een code",
+    ],
     [
       external,
       { in_force: "strict", categories_in_force: ["names", "contact"] },
-      "Namen, bekende afzenders, contactgegevens en BSN worden een code",
+      "Wat Brievie herkent aan namen, bekende afzenders, contactgegevens en BSN, wordt een code",
     ],
-    [external, { in_force: "full" }, "Niets wordt een code, behalve een BSN"],
+    [external, { in_force: "full" }, "Niets wordt een code, behalve een BSN dat Brievie herkent"],
     // Stored, but it waits for a newer notice.
     [
       external,
       { categories: ["names"] },
-      "Namen, adressen, contactgegevens, nummers en BSN worden een code",
+      "Wat Brievie herkent aan namen, adressen, contactgegevens, nummers en BSN, wordt een code",
     ],
     [
+      // What is stored, also when it still waits for a newer notice.
       pause(external),
-      { in_force: "full" },
-      "De AI staat op pauze. Gekozen: niets wordt een code, behalve een BSN",
+      { preset: "full", in_force: "masked" },
+      "De AI staat op pauze. Gekozen: niets wordt een code, behalve een BSN dat Brievie herkent",
     ],
     [
       off,
-      { categories_in_force: ["names"] },
-      "AI staat uit. Gekozen: namen en BSN worden een code",
+      { categories: ["names"] },
+      "AI staat uit. Gekozen: wat Brievie herkent aan namen en BSN, wordt een code",
     ],
     [local, {}, "Er gaat niets naar internet"],
     [cloud, { in_force: "full" }, "Er gaat niets naar internet"],

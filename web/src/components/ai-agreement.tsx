@@ -4,6 +4,7 @@ import { type ReactNode, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
 import { readAiChoices, readAiPrivacy, readAiStatus, refreshAi } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
+import { aiChoicesQuery, aiPrivacyQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { type AiChange, addedKinds, choiceAfter, type WholeChoice } from "./ai-choice";
 import { AiSample } from "./ai-sample";
@@ -11,6 +12,7 @@ import { whereOf } from "./ai-status-line";
 import { NoticeText } from "./notice-text";
 import { ErrorAlert } from "./page";
 import { CheckRow, MessageBar } from "./ui";
+import { useSaveQueue } from "./use-save-queue";
 
 type Preview = components["schemas"]["AiSettingsPreviewOut"];
 
@@ -27,6 +29,8 @@ export type Question = {
   later?: boolean;
   /** The choice the made-up letter is shown with. */
   sample?: WholeChoice;
+  /** Whether letters go to an AI service on the internet now (else the sample says "would"). */
+  live?: boolean;
 };
 
 /** The refusals that mean: this needs a yes to what `ask` shows. */
@@ -52,6 +56,9 @@ type Asked<Change> = {
  * nothing to agree to (any more), also after a yes that came too late.
  */
 type Start = "save" | "check" | "reread";
+
+/** How it ended; `asked`: with a question that is open now. */
+type Outcome = "saved" | "nothing" | "asked" | "failed";
 
 type Attempt<Change> = { make: Make<Change>; yes: Asked<Change> | null; start: Start };
 
@@ -86,11 +93,15 @@ export function useAgreement<Change>({
   // A new question is a new dialog: its box is not ticked and it is read out again.
   const [round, setRound] = useState(0);
   const run = useMutation({
-    mutationFn: async ({ make, yes, start }: Attempt<Change>): Promise<Asked<Change> | null> => {
+    mutationFn: async ({
+      make,
+      yes,
+      start,
+    }: Attempt<Change>): Promise<Asked<Change> | "saved" | "nothing"> => {
       const nothing = async () => {
         await refreshAi(queryClient, workspaceId);
         onNothing?.();
-        return null;
+        return "nothing" as const;
       };
       // A yes is for exactly the change that was asked about.
       let change = yes ? yes.change : await make();
@@ -111,7 +122,7 @@ export function useAgreement<Change>({
           await save(change, agreed);
           await refreshAi(queryClient, workspaceId);
           await onSaved?.(change, agreed !== null);
-          return null;
+          return "saved";
         } catch (error) {
           if (!(error instanceof ApiFailure) || !NEEDS_YES.has(error.code ?? "")) throw error;
           refused = error;
@@ -132,8 +143,9 @@ export function useAgreement<Change>({
       throw refused;
     },
     onSuccess: (next) => {
-      setAsked(next);
-      if (next) setRound((count) => count + 1);
+      const question = typeof next === "string" ? null : next;
+      setAsked(question);
+      if (question) setRound((count) => count + 1);
     },
     // A failed save may still have met a change by someone else.
     onError: () => refreshAi(queryClient, workspaceId),
@@ -175,7 +187,17 @@ export function useAgreement<Change>({
   );
 
   return {
-    start: (make: Make<Change>, start: Start) => run.mutate({ make, yes: null, start }),
+    /** `done` hears once how this start ended; what a yes led to is for `onSaved`. */
+    start: (make: Make<Change>, start: Start, done?: (outcome: Outcome) => void) =>
+      run.mutate(
+        { make, yes: null, start },
+        {
+          onSettled: (next, error) => {
+            if (error || next === undefined) done?.("failed");
+            else done?.(typeof next === "string" ? next : "asked");
+          },
+        },
+      ),
     isPending: run.isPending,
     isAsking: asked !== null,
     /** For beside the choice; while a question is open the error stands in it. */
@@ -204,7 +226,7 @@ function AgreementDialog({
   onClose: () => void;
 }) {
   const [agreed, setAgreed] = useState(false);
-  const { preview, title, confirmLabel, stand, added = [], later = false, sample } = question;
+  const { preview, title, confirmLabel, stand, added = [], later = false, sample, live } = question;
   return (
     <Dialog role="alertdialog" className="dialog">
       <Heading slot="title" level={2} className="dialog-title">
@@ -241,6 +263,7 @@ function AgreementDialog({
           categories={sample.categories}
           labelNames={sample.labels}
           persons={sample.persons}
+          live={live}
         />
       ) : null}
       <CheckRow checked={agreed} onChange={setAgreed}>
@@ -282,16 +305,29 @@ export function useAgreedSave(
         acknowledged: yes !== null,
         consent_fingerprint: yes?.fingerprint ?? "",
       };
-      const { error } = change.privacy
-        ? await api.PUT("/api/v1/workspaces/{workspace_id}/ai/privacy", {
-            params: { path },
-            body: { ...change.privacy, ...agreement },
-          })
-        : await api.PUT("/api/v1/workspaces/{workspace_id}/ai/choices", {
-            params: { path },
-            body: { ...change.switches, ...agreement },
-          });
-      if (error !== undefined) throw new ApiFailure(error);
+      // The server's own answer first: when reading again fails, a good save still shows.
+      if (change.privacy) {
+        const { data, error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai/privacy", {
+          params: { path },
+          body: { ...change.privacy, ...agreement },
+        });
+        if (error !== undefined || !data) throw new ApiFailure(error);
+        queryClient.setQueryData(aiPrivacyQuery(workspaceId).queryKey, data);
+        return;
+      }
+      const { data, error } = await api.PUT("/api/v1/workspaces/{workspace_id}/ai/choices", {
+        params: { path },
+        body: { ...change.switches, ...agreement },
+      });
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      queryClient.setQueryData(aiChoicesQuery(workspaceId).queryKey, data);
+      const { labels } = change.switches;
+      if (labels !== undefined) {
+        // The same switch, as the privacy setting stores it.
+        queryClient.setQueryData(aiPrivacyQuery(workspaceId).queryKey, (known) =>
+          known ? { ...known, label_names: labels } : known,
+        );
+      }
     },
     ask: async (change) => {
       const { data, error } = await api.POST(
@@ -320,6 +356,7 @@ export function useAgreedSave(
         added: addedKinds(privacy, choices, after),
         later: whereOf(status) === "asleep",
         sample: after,
+        live: whereOf(status) === "external" && !status.paused,
       };
     },
   });
@@ -331,4 +368,38 @@ function previewBody(change: AiChange): components["schemas"]["AiPrivacyChangePr
   const { labels, ...tasks } = change.switches;
   // Without a preset, `label_names` is the switch `labels`.
   return { preset: "", ...tasks, label_names: labels };
+}
+
+type SwitchPress<Name extends string> = {
+  name: Name;
+  on: boolean;
+  /** Made when it is this press's turn, from what the server has then. */
+  make: Make<AiChange>;
+};
+
+/**
+ * Switches that each save at once and only themselves, one save at a time (`useSaveQueue`).
+ * `isOn` is what a switch shows: as pressed while that waits, is saved or is asked about, else
+ * `stored`. The caller renders `dialog`, `error` and `SaveState`.
+ */
+export function useSwitchSaves<Name extends string>(workspaceId: string) {
+  const agreed = useAgreedSave(workspaceId);
+  const [picked, setPicked] = useState<SwitchPress<Name> | null>(null);
+  const queue = useSaveQueue<Name, SwitchPress<Name>>((press, done) => {
+    agreed.reset();
+    setPicked(press);
+    agreed.start(press.make, "save", (outcome) => done(outcome === "saved"));
+  });
+  const isSaving = queue.isSaving || agreed.isPending;
+  const busy = isSaving || agreed.isAsking;
+  return {
+    press: queue.press,
+    isOn: (name: Name, stored: boolean) =>
+      queue.waitingFor(name) ?? (busy && picked?.name === name ? picked.on : stored),
+    isSaving,
+    busy,
+    dropped: queue.dropped,
+    error: agreed.error,
+    dialog: agreed.dialog,
+  };
 }
