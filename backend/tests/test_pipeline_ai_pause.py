@@ -10,10 +10,13 @@ from django.test import Client
 from pytest_django import Settings
 
 from apps.audit.models import WorkspaceAuditEvent
-from apps.documents.models import Document
-from apps.pipeline import plain_reading, settings_service
+from apps.documents.models import Document, DocumentLabel, DocumentSuggestion
+from apps.labels.models import Label
+from apps.pipeline import jobs, plain_reading, settings_service
+from apps.pipeline.choices import ExtractionRequest
 from apps.pipeline.errors import PermanentError
 from apps.pipeline.models import AIRequestLog, AISettings
+from apps.pipeline.providers import ProviderRejected, ProviderUnavailable
 from apps.pipeline.settings_service import Actor
 from apps.pipeline.steps import mark_failed, run_pipeline
 from apps.workspaces import visibility_settings
@@ -61,7 +64,7 @@ def _pause(workspace: Workspace, paused: bool = True) -> None:
         settings_service.set_paused(workspace_id=workspace.id, paused=paused, actor=Actor())
 
 
-def _service(workspace: Workspace, mode: str, *answers: str) -> FakeProvider:
+def _service(workspace: Workspace, mode: str, *answers: str | Exception) -> FakeProvider:
     """AI on, and the service that records what it is asked."""
     provider = FakeProvider(*(answers or (answer(),)))
     if mode == "local":
@@ -102,6 +105,18 @@ def _read_plainly(workspace: Workspace, document: Document) -> bool:
         "needs_review",
         "",
         {plain_reading.PROVIDER},
+    )
+
+
+def _job(workspace: Workspace, document: Document, provider: FakeProvider, attempts: int) -> None:
+    """The letter's job, after this many earlier attempts."""
+    jobs.run_job(
+        workspace.id,
+        document.id,
+        attempts=attempts,
+        run=lambda workspace_id, document_id: run_pipeline(
+            workspace_id, document_id, provider_factory=lambda _: provider, today=lambda: TODAY
+        ),
     )
 
 
@@ -183,7 +198,9 @@ def test_after_the_pause_the_next_letter_goes_and_the_old_one_does_not(ws_a: Wor
     assert len(provider.requests) == 1
     assert (_reason(ws_a, old), _reason(ws_a, new)) == ("paused", "")
     assert _read_plainly(ws_a, old)
-    assert _outcomes(ws_a) == ["sent"]
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        sent = list(AIRequestLog.objects.values_list("document_id", "outcome"))
+    assert sent == [(new.id, "sent")]
 
 
 def test_a_letter_kept_back_without_a_pause_has_no_reason(ws_a: Workspace) -> None:
@@ -197,8 +214,7 @@ def test_a_letter_kept_back_without_a_pause_has_no_reason(ws_a: Workspace) -> No
 
 
 def test_a_confirm_by_the_ai_clears_an_older_reason(ws_a: Workspace) -> None:
-    """A letter that failed during a pause and is tried again: the confirm ends the reading,
-    not the save of a letter that waits for a person."""
+    """The confirm ends the reading here, not the save of a letter that waits for a person."""
     switch_on(ws_a)
     document = new_document(ws_a)
     with workspace_context(ws_a.id, actor=SYSTEM):
@@ -211,15 +227,139 @@ def test_a_confirm_by_the_ai_clears_an_older_reason(ws_a: Workspace) -> None:
 
 
 @pytest.mark.parametrize("paused", [True, False])
-def test_a_letter_that_fails_says_whether_the_ai_was_paused(ws_a: Workspace, paused: bool) -> None:
+def test_a_letter_that_fails_has_no_reason(ws_a: Workspace, paused: bool) -> None:
+    """The failure code says what happened; an older reason goes."""
     external_with_consent(ws_a)
     _pause(ws_a, paused)
-    document = make_document(ws_a)
+    document = make_document(ws_a, ai_kept_reason="paused")
 
     mark_failed(ws_a.id, document.id, "ai_unavailable")
 
     assert state(ws_a, document)[:2] == ("failed", "ai_unavailable")
-    assert _reason(ws_a, document) == ("paused" if paused else "")
+    assert _reason(ws_a, document) == ""
+
+
+LAST = jobs.MAX_ATTEMPTS - 1
+
+
+@pytest.mark.parametrize("paused", [True, False])
+@pytest.mark.parametrize(
+    ("error", "attempts"),
+    [
+        (ProviderUnavailable(), LAST),
+        (ProviderRejected("ai_key_rejected"), 0),
+        (ProviderRejected("ai_key_rejected"), LAST),
+    ],
+)
+def test_a_pause_while_the_service_fails_does_not_fail_the_letter(
+    ws_a: Workspace, error: ProviderUnavailable | ProviderRejected, attempts: int, paused: bool
+) -> None:
+    provider = _service(ws_a, "external", error)
+    if paused:
+        provider.during_call = lambda: _pause(ws_a)
+    document = make_document(ws_a)
+
+    _job(ws_a, document, provider, attempts)
+
+    assert len(provider.requests) == 1
+    assert _outcomes(ws_a) == ["failed"]
+    if paused:
+        assert _read_plainly(ws_a, document)
+        assert _reason(ws_a, document) == "paused"
+    else:
+        assert state(ws_a, document)[:2] == ("failed", error.code)
+        assert _reason(ws_a, document) == ""
+
+
+def test_a_pause_does_not_wait_for_another_attempt(ws_a: Workspace) -> None:
+    provider = _service(ws_a, "external", ProviderUnavailable())
+    document = make_document(ws_a)
+    with pytest.raises(ProviderUnavailable):
+        _job(ws_a, document, provider, 0)
+    assert state(ws_a, document)[0] == "processing"
+    provider.during_call = lambda: _pause(ws_a)
+
+    _job(ws_a, document, provider, 1)
+
+    assert _outcomes(ws_a) == ["failed", "failed"]
+    assert _read_plainly(ws_a, document)
+    assert _reason(ws_a, document) == "paused"
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_a_pause_during_the_second_unusable_answer(ws_a: Workspace, paused: bool) -> None:
+    provider = _service(ws_a, "external", "geen json")
+
+    def pause_at_the_second() -> None:
+        if paused and len(provider.requests) == 2:
+            _pause(ws_a)
+
+    provider.during_call = pause_at_the_second
+    document = make_document(ws_a)
+
+    _job(ws_a, document, provider, 0)
+
+    assert len(provider.requests) == 2
+    assert _outcomes(ws_a) == ["failed", "failed"]
+    if paused:
+        assert _read_plainly(ws_a, document)
+        assert _reason(ws_a, document) == "paused"
+    else:
+        assert state(ws_a, document)[:2] == ("failed", "ai_invalid_output")
+        assert _reason(ws_a, document) == ""
+
+
+def test_a_pause_hides_no_bug(ws_a: Workspace) -> None:
+    provider = _service(ws_a, "external", RuntimeError("kapot"))
+    provider.during_call = lambda: _pause(ws_a)
+    document = make_document(ws_a)
+
+    _job(ws_a, document, provider, 0)
+
+    assert state(ws_a, document)[:2] == ("failed", "internal_error")
+    assert _reason(ws_a, document) == ""
+    assert _outcomes(ws_a) == ["failed"]
+
+
+class _PausedWhileAnswering(Answering):
+    """An answer that was on its way when an administrator paused the AI."""
+
+    def __init__(self, workspace: Workspace) -> None:
+        super().__init__(labels={"Gezondheid": 0.9})
+        self.workspace = workspace
+
+    def extract(self, request: ExtractionRequest) -> str:
+        _pause(self.workspace)
+        return super().extract(request)
+
+
+@pytest.mark.parametrize("paused", [True, False])
+def test_the_autopilot_does_nothing_during_a_pause(ws_a: Workspace, paused: bool) -> None:
+    """The answer is kept as proposals for a person; without a pause the same letter is
+    organised and confirmed. The stored switches stay on and are shown so."""
+    switch_on(ws_a, organise=True, confirm=True)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        Label.objects.create(workspace=ws_a, name="Gezondheid")
+    document = new_document(ws_a)
+    provider = _PausedWhileAnswering(ws_a) if paused else Answering(labels={"Gezondheid": 0.9})
+
+    run_answering(ws_a, document, provider)
+
+    status, failure, proposals = state(ws_a, document)
+    assert (status, failure) == ("needs_review" if paused else "done", "")
+    assert {p.provider for p in proposals} == {"fake"}
+    assert _reason(ws_a, document) == ""
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert DocumentLabel.objects.filter(document=document).exists() is not paused
+        proposed = DocumentSuggestion.objects.filter(
+            document=document, action="add_label", state="open"
+        )
+        assert proposed.exists() is paused
+        shown = settings_service.autopilot(ws_a.id)
+        in_force = settings_service.autopilot_in_force(ws_a.id)
+    assert (shown.organise, shown.confirm) == (True, True)
+    assert (in_force.organise, in_force.confirm) == (not paused, not paused)
+    assert (in_force.rule_labels, in_force.retention) == (not paused, not paused)
 
 
 def test_a_reader_of_the_letter_sees_the_reason(ws_a: Workspace) -> None:
@@ -437,10 +577,11 @@ def test_who_sees_my_post_does_not_name_a_paused_ai(ws_a: Workspace, mode: str) 
         facts = visibility_settings.policy_facts(ws_a, policy, admin_of(ws_a).id)
         return describe(facts, audience="summary")
 
-    without = "Brieven worden niet door AI gelezen."
-    assert without not in lines()
+    on_pause = "AI staat op pauze: nieuwe brieven worden nu niet door AI gelezen."
+    assert on_pause not in lines()
 
     _pause(ws_a)
 
-    assert without in lines()
+    assert on_pause in lines()
+    assert "Brieven worden niet door AI gelezen." not in lines()
     assert not any("Mistral" in line or "eigen netwerk" in line for line in lines())

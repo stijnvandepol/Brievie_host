@@ -44,6 +44,8 @@ class PolicyFacts:
     server_admin_names: tuple[str, ...]
     # AI on the own network (no outside service).
     ai_local: bool = False
+    # AI is on, but an administrator paused it: no letter goes to it now.
+    ai_paused: bool = False
 
 
 def join_names(names: Iterable[str]) -> str:
@@ -87,6 +89,8 @@ def _flagged_names(snapshot: PolicySnapshot) -> list[str]:
 
 
 def _ai_line(facts: PolicyFacts) -> str:
+    if facts.ai_paused:
+        return _("AI staat op pauze: nieuwe brieven worden nu niet door AI gelezen.")
     if facts.ai_supplier_name:
         return _("Tekst van brieven gaat naar %(supplier)s.") % {"supplier": facts.ai_supplier_name}
     if facts.ai_local:

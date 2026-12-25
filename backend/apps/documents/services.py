@@ -1108,7 +1108,8 @@ def retry_processing(*, workspace: Workspace, document_id: UUID) -> Document:
             )
         document.status = Document.Status.PROCESSING
         document.failure_code = ""
-        document.save(update_fields=["status", "failure_code", "updated_at"])
+        document.ai_kept_reason = ""
+        document.save(update_fields=["status", "failure_code", "ai_kept_reason", "updated_at"])
         defer_processing(workspace_id=workspace.id, document_id=document.id)
     return document
 

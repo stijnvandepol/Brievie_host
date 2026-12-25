@@ -28,7 +28,7 @@ from apps.people.models import Person
 from apps.pipeline import plain_reading, send_log
 from apps.pipeline.autopilot import apply_open_proposals, decide_confirmation
 from apps.pipeline.choices import AI_TASKS, CONFIRM_TASKS, ExtractionRequest, aliased
-from apps.pipeline.errors import PermanentError
+from apps.pipeline.errors import PermanentError, PipelineError
 from apps.pipeline.exclusions import exclusion
 from apps.pipeline.models import AIRequestLog
 from apps.pipeline.outgoing import Letter, Outgoing, known_entities, parse_answer, prepare
@@ -466,8 +466,9 @@ def _ask(
     answer's tags are restored before the schema is checked. One send log row per request
     that left, with the preset, counts and notice of that request: `sent`, or `failed` when
     no usable answer came (also for the first of two tries); the error is raised again for
-    the job. A letter kept before anything left gets one row with the reason; a second try
-    that may not go adds none, since the first row says the text did leave."""
+    the job, unless the AI was paused meanwhile (`_paused_meanwhile`): then None. A letter
+    kept before anything left gets one row with the reason; a second try that may not go adds
+    none, since the first row says the text did leave."""
     outgoing: Outgoing | None = None
     left = False
     for _attempt in range(2):
@@ -494,8 +495,13 @@ def _ask(
             return None
         try:
             raw = provider.extract(outgoing.request)
-        except Exception:
+        except Exception as error:
             _record(workspace_id, document_id, provider, sending, outgoing, failed=True)
+            # Only a known failure of the service: a bug stays visible, paused or not.
+            if isinstance(error, PipelineError) and _paused_meanwhile(
+                workspace_id, document_id, error.code
+            ):
+                return None
             raise
         left = True
         parsed = parse_answer(raw, outgoing.tag_map, outgoing.request.tasks)
@@ -510,7 +516,19 @@ def _ask(
                 parsed.dropped,
             )
         return _Answer(parsed.payload, outgoing.request, parsed.dropped)
+    if _paused_meanwhile(workspace_id, document_id, "ai_invalid_output"):
+        return None
     raise PermanentError("ai_invalid_output") from None
+
+
+def _paused_meanwhile(workspace_id: UUID, document_id: UUID, code: str) -> bool:
+    """Whether the AI was paused while it was asked, so its failure `code` no longer matters:
+    the letter is read without AI, at once, instead of failing or being tried again."""
+    with workspace_context(workspace_id, actor=SYSTEM):
+        paused = is_paused(workspace_id)
+    if paused:
+        logger.info("Document %s: read without AI, paused after %s", document_id, code)
+    return paused
 
 
 def _record(
@@ -672,7 +690,8 @@ def mark_failed(workspace_id: UUID, document_id: UUID, code: str) -> None:
             _organise_guarded(document, load_text(document), active_persons(), [])
         document.status = Document.Status.FAILED
         document.failure_code = code
-        document.ai_kept_reason = _kept_reason(workspace_id, answered=False)
+        # A failed letter says what failed; why it was read without AI is for a letter that was.
+        document.ai_kept_reason = ""
         document.save(update_fields=["status", "failure_code", "ai_kept_reason", "updated_at"])
     logger.warning("Document %s failed: %s", document_id, code)
 

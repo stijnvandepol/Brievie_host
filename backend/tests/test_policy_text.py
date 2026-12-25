@@ -157,6 +157,17 @@ def test_ai_line_names_the_supplier() -> None:
     )
 
 
+def test_ai_line_says_paused_and_names_no_service() -> None:
+    snapshot = office_snapshot({"e": True, "d": False, "a": True, "s": False})
+    outside = _facts(snapshot, kind="home", ai_supplier_name="Mistral")
+    local = dataclasses.replace(outside, ai_supplier_name="", ai_local=True)
+    for facts in (outside, local):
+        paused = dataclasses.replace(facts, ai_paused=True)
+        for lines in (describe(paused, audience="summary"), describe(paused, audience="member")):
+            assert "AI staat op pauze: nieuwe brieven worden nu niet door AI gelezen." in lines
+            assert not any("Mistral" in line or "eigen netwerk" in line for line in lines)
+
+
 def test_names_are_joined_in_dutch() -> None:
     assert join_names([]) == ""
     assert join_names(["Erik"]) == "Erik"

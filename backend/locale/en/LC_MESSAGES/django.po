@@ -4400,6 +4400,10 @@ msgid "post van %(person)s (met toegang)"
 msgstr "post for %(person)s (with access)"
 
 #: apps/workspaces/policy_text.py
+msgid "AI staat op pauze: nieuwe brieven worden nu niet door AI gelezen."
+msgstr "AI is paused: new letters are not read by AI now."
+
+#: apps/workspaces/policy_text.py
 #, python-format
 msgid "Tekst van brieven gaat naar %(supplier)s."
 msgstr "The text of letters goes to %(supplier)s."

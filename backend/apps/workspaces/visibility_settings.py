@@ -564,8 +564,7 @@ def policy_facts(
     with workspace_context(workspace.id, actor=SYSTEM):
         ai = ai_settings.status(workspace.id)
     supplier = ""
-    # While the AI is paused no letter goes to it, on the own network neither.
-    if ai.mode == "external" and ai.since is not None and not ai.paused:
+    if ai.mode == "external" and ai.since is not None:
         preset = ai_settings.SUPPLIERS.get(ai.supplier or "")
         supplier = preset.name if preset is not None else (ai.host or "")
     return PolicyFacts(
@@ -575,7 +574,8 @@ def policy_facts(
         care_is_private=row.care_is_private,
         emergency_access=row.emergency_access,
         ai_supplier_name=supplier,
-        ai_local=ai.mode == "local" and not ai.paused,
+        ai_local=ai.mode == "local",
+        ai_paused=ai.paused,
         has_backup=BackupRun.objects.filter(status=BackupRun.Status.SUCCEEDED).exists(),
         server_admin_names=tuple(
             User.objects.filter(is_server_admin=True, is_active=True)

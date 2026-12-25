@@ -496,15 +496,21 @@ def _confirm_needs(tasks: frozenset[str]) -> tuple[str, ...]:
 
 
 def autopilot_in_force(workspace_id: UUID) -> Autopilot:
-    """What the pipeline may do now: nothing unless the server allows it and AI is on, and no
-    confirming while a task it needs is off (`CONFIRM_TASKS`).
+    """What the pipeline may do now: nothing unless the server allows it and AI is on and not
+    paused, and no confirming while a task it needs is off (`CONFIRM_TASKS`). `autopilot` keeps
+    telling the stored switches.
 
     Checked at the moment of use, so a server switch turned off after the fact or a row
     changed behind our back stops the autopilot at once. Needs the workspace's RLS context.
     """
     stored = autopilot(workspace_id)
     row = AISettings.objects.filter(workspace_id=workspace_id).first()
-    on = stored.allowed and row is not None and row.mode != AISettings.Mode.OFF
+    on = (
+        stored.allowed
+        and row is not None
+        and row.mode != AISettings.Mode.OFF
+        and not _is_paused(row)
+    )
     organise = on and stored.organise
     confirm = on and stored.confirm and not stored.confirm_needs
     return Autopilot(
