@@ -7470,7 +7470,8 @@ Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
    has counts anywhere in the letter. Departments count like persons.
 4. **A sender counts in the first 1,000 characters** (`choice_rules.SENDER_REACH`), not only in the
    first block: many letters start with the reader's address. A letter that names the sender there for
-   another reason stays home too.
+   another reason stays home too. A sender that a person confirmed does not count: a letter has none
+   when it is read, and "Wat ziet de AI?" must say what happens to a new letter like it.
 5. **The scan folder is a row in the same table**, not a column of `AISettings` as the design says: one
    list, one writer, one audit code.
 6. **The list of persons that goes along does not change.** On the own network it still holds the names

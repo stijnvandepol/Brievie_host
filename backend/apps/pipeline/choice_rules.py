@@ -57,7 +57,6 @@ class LetterFacts:
     text: str = field(repr=False)
     from_scan_folder: bool
     addressee_ids: frozenset[UUID]
-    sender: str = field(default="", repr=False)  # only once a person confirmed it
 
 
 def kept_by(facts: LetterFacts, choices: Choices, named: Callable[[], frozenset[UUID]]) -> str:
@@ -213,10 +212,6 @@ def _names_sender(head: Prepared, sender: str) -> bool:
 
 
 def _is_from_one_of(facts: LetterFacts, senders: Sequence[str]) -> bool:
-    """Whether the letter comes from one of `senders`: named at its top, or confirmed by a
-    person, wherever the letter names it."""
-    heads = [_head(facts.text), _head(facts.sender)]
-    if any(_names_sender(head, sender) for sender in senders for head in heads):
-        return True
-    confirmed = without_legal_form(facts.sender)
-    return confirmed != "" and any(confirmed == without_legal_form(sender) for sender in senders)
+    """Whether the top of the letter names one of `senders`."""
+    head = _head(facts.text)
+    return any(_names_sender(head, sender) for sender in senders)

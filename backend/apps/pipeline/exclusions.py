@@ -132,6 +132,5 @@ def _choice(document: Document, names: NameReader) -> str:
         addressee_ids=frozenset(
             DocumentAddressee.objects.filter(document=document).values_list("person_id", flat=True)
         ),
-        sender=document.sender if document.confirmed_at is not None else "",
     )
     return kept_by(facts, choices, lambda: names.named(document.ocr_text, every_person()))

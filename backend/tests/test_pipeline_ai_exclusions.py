@@ -120,21 +120,6 @@ def test_a_person_the_letter_is_on_counts_without_being_named(ws_a: Workspace) -
     assert (_reason(ws_a, on_it), _reason(ws_a, not_on_it)) == ("person", "")
 
 
-@pytest.mark.parametrize("confirmed", [True, False])
-def test_a_sender_counts_when_a_person_confirmed_it(ws_a: Workspace, confirmed: bool) -> None:
-    """A letter read again after its review; an unconfirmed sender is a guess."""
-    provider = ai_on(ws_a, "external")
-    keep_from_ai(ws_a, "sender", sender="Vattenfall")
-    document = _letter(
-        ws_a, ORDINARY, sender="Vattenfall", confirmed_at=timezone.now() if confirmed else None
-    )
-
-    run(ws_a, document, provider)
-
-    assert len(provider.requests) == (0 if confirmed else 1)
-    assert _reason(ws_a, document) == ("sender" if confirmed else "")
-
-
 def test_nothing_automatic_happens_to_a_letter_on_nooit(ws_a: Workspace) -> None:
     provider = ai_on(ws_a, "external")
     with workspace_context(ws_a.id, actor=SYSTEM):
@@ -539,6 +524,22 @@ def test_the_preview_of_a_letter_no_choice_touches_sends(ws_a: Workspace) -> Non
     shown = _preview(ws_a, _letter(ws_a, ORDINARY, status="needs_review"))
 
     assert (shown["sends"], shown["kept"]) == (True, "")
+
+
+def test_the_preview_of_a_confirmed_letter_shows_what_would_go(ws_a: Workspace) -> None:
+    """The sender a person confirmed does not count: a new letter like it has none yet, so it
+    would go when its top does not name the sender."""
+    ai_on(ws_a, "external")
+    keep_from_ai(ws_a, "sender", sender="Vattenfall")
+    for text, kept in ((ORDINARY, ""), (f"Vattenfall\n{ORDINARY}", "sender")):
+        document = _letter(
+            ws_a, text, sender="Vattenfall", confirmed_at=timezone.now(), status="done"
+        )
+
+        shown = _preview(ws_a, document)
+
+        assert (shown["sends"], shown["kept"]) == (kept == "", kept)
+        assert ("Stroomlijn Energie" in str(shown["text"])) is (kept == "")
 
 
 # --- the table ----------------------------------------------------------------------------

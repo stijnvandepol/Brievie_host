@@ -239,7 +239,7 @@ scan.
 | Choice | A letter stays home when |
 |---|---|
 | A person or department | It names them (below), or they are already on the letter as addressee. Archived persons count too |
-| A sender | The name stands in the first 1,000 characters, whole and without its legal form ("Vattenfall" and "Vattenfall N.V." are one), or a person confirmed that sender. A name of three characters or fewer ("ING") counts only as typed or in capitals. A letter that names the sender there for another reason stays home too |
+| A sender | The name stands in the first 1,000 characters, whole and without its legal form ("Vattenfall" and "Vattenfall N.V." are one). A sender that a person confirmed or filled in does not count by itself. A name of three characters or fewer ("ING") counts only as typed or in capitals. A letter that names the sender there for another reason stays home too |
 | A subject: health, debts, or police and justice | It holds words of that subject. The page shows the words. Dutch letters only |
 | The scan folder | It came in through the scan folder |
 

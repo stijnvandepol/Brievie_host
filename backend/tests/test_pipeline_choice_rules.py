@@ -34,18 +34,14 @@ def facts(
     *,
     from_scan_folder: bool = False,
     addressee_ids: frozenset[UUID] = frozenset(),
-    sender: str = "",
 ) -> LetterFacts:
-    return LetterFacts(
-        text=text, from_scan_folder=from_scan_folder, addressee_ids=addressee_ids, sender=sender
-    )
+    return LetterFacts(text=text, from_scan_folder=from_scan_folder, addressee_ids=addressee_ids)
 
 
 FACTS = facts(
     "Vattenfall\nGeachte heer Bakker, uw afspraak in het ziekenhuis",
     from_scan_folder=True,
     addressee_ids=frozenset({ALONE.person_id}),
-    sender="Vattenfall",
 )
 
 
@@ -578,24 +574,6 @@ def test_the_month_of_a_date_is_nobody(date: str) -> None:
 )
 def test_a_sender_counts_at_the_top_of_the_letter(text: str, sender: str, found: bool) -> None:
     assert names_sender(text, sender) is found
-
-
-@pytest.mark.parametrize(
-    ("confirmed", "choice", "reason"),
-    [
-        ("Vattenfall", "Vattenfall N.V.", "sender"),
-        ("Vattenfall Klantenservice", "Vattenfall", "sender"),
-        ("ing", "ING", "sender"),  # the whole name of the sender: no word it can be mixed up with
-        ("Vergunning BV", "ING", ""),
-        ("Eneco", "Vattenfall", ""),
-        ("", "Vattenfall", ""),
-    ],
-)
-def test_a_confirmed_sender_counts_wherever_it_stands(
-    confirmed: str, choice: str, reason: str
-) -> None:
-    letter = facts("x " * 600 + "Vattenfall", sender=confirmed)
-    assert kept_by(letter, Choices(senders=("Gemeente Teststad", choice)), explodes) == reason
 
 
 def test_the_letter_is_normalised_once_for_every_sender(monkeypatch: pytest.MonkeyPatch) -> None:
