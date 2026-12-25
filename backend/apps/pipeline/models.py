@@ -102,6 +102,10 @@ class AISettings(WorkspaceModel):
         return f"AI {self.mode} for {self.workspace_id}"
 
 
+# The longest name of a sender, as typed and as folded.
+SENDER_MAX_LENGTH = 200
+
+
 class AIExclusion(WorkspaceModel):
     """One choice "Nooit naar AI": the post of a person, a sender, a subject or the scan folder
     goes to no AI service, also not on the own network (`apps.pipeline.exclusions`).
@@ -128,10 +132,10 @@ class AIExclusion(WorkspaceModel):
         "people.Person", null=True, blank=True, on_delete=models.CASCADE, related_name="+"
     )
     # As it was typed: a short name counts only so (`choice_rules.names_sender`).
-    sender = models.CharField(max_length=200, blank=True, default="")
+    sender = models.CharField(max_length=SENDER_MAX_LENGTH, blank=True, default="")
     # `sender` folded and without its legal form, set by `save`: "Vattenfall" and "Vattenfall
     # N.V." are one sender. For the constraint only.
-    sender_key = models.CharField(max_length=200, blank=True, default="")
+    sender_key = models.CharField(max_length=SENDER_MAX_LENGTH, blank=True, default="")
     # A subject (`subjects.SUBJECTS`) or `watch_folder`.
     code = models.CharField(max_length=20, blank=True, default="")
     rule = models.CharField(max_length=10, choices=Rule.choices, default=Rule.NEVER)
@@ -184,6 +188,12 @@ class AIExclusion(WorkspaceModel):
         update_fields: Iterable[str] | None = None,
     ) -> None:
         self.sender_key = without_legal_form(self.sender)
+        # Folding can make a name longer ("ß" becomes "ss"). Never the name in the error.
+        if len(self.sender_key) > SENDER_MAX_LENGTH:
+            raise ValueError("A sender's name is too long.")
+        if update_fields is not None:
+            stored = set(update_fields)
+            update_fields = stored | {"sender_key"} if "sender" in stored else stored
         super().save(
             force_insert=force_insert,
             force_update=force_update,

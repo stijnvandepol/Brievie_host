@@ -71,7 +71,7 @@ def kept_by(facts: LetterFacts, choices: Choices, named: Callable[[], frozenset[
         choices.person_ids & facts.addressee_ids or choices.person_ids & named()
     ):
         return "person"
-    if any(_is_from(facts, sender) for sender in choices.senders):
+    if choices.senders and _is_from_one_of(facts, choices.senders):
         return "sender"
     if choices.subjects:
         about = choices.subjects & subjects_in(facts.text)
@@ -184,13 +184,23 @@ def names_sender(text: str, sender: str) -> bool:
     """Whether the first `SENDER_REACH` characters of `text` name `sender`: whole words,
     without its legal form, in any case, but a short name only as it was typed
     or in capitals."""
+    return _names_sender(_head(text), sender)
+
+
+def _head(text: str) -> Prepared:
+    """The part of `text` that may name a sender, normalised once for every sender. One
+    character more than counts, to see whether the last word ends there."""
+    return prepare(text[: SENDER_REACH + 1])
+
+
+def _names_sender(head: Prepared, sender: str) -> bool:
+    text = head.original
     # The name as typed, so with its capitals, without the legal form.
     bare = find_phrase(sender, without_legal_form(sender), whole_words=True)
     if bare is None:
         return False
     name = unicodedata.normalize("NFC", sender[bare[0] : bare[1]])
     short = len(name) <= _SHORT_SENDER
-    # One character more, to see whether the last word ends there.
     return any(
         end <= SENDER_REACH
         and (
@@ -198,14 +208,15 @@ def names_sender(text: str, sender: str) -> bool:
             or text[start:end].isupper()
             or unicodedata.normalize("NFC", text[start:end]) == name
         )
-        for start, end in find_all_phrases(text[: SENDER_REACH + 1], name, whole_words=True)
+        for start, end in find_all_phrases(head, name, whole_words=True)
     )
 
 
-def _is_from(facts: LetterFacts, sender: str) -> bool:
-    """Whether the letter comes from `sender`: named at its top, or confirmed by a person,
-    wherever the letter names it."""
-    if names_sender(facts.text, sender) or names_sender(facts.sender, sender):
+def _is_from_one_of(facts: LetterFacts, senders: Sequence[str]) -> bool:
+    """Whether the letter comes from one of `senders`: named at its top, or confirmed by a
+    person, wherever the letter names it."""
+    heads = [_head(facts.text), _head(facts.sender)]
+    if any(_names_sender(head, sender) for sender in senders for head in heads):
         return True
     confirmed = without_legal_form(facts.sender)
-    return confirmed != "" and confirmed == without_legal_form(sender)
+    return confirmed != "" and any(confirmed == without_legal_form(sender) for sender in senders)

@@ -9,6 +9,7 @@ from uuid import UUID, uuid4
 
 import pytest
 
+from apps.common import text as common_text
 from apps.people.matching import PersonNames
 from apps.pipeline.choice_rules import (
     Choices,
@@ -595,6 +596,25 @@ def test_a_confirmed_sender_counts_wherever_it_stands(
 ) -> None:
     letter = facts("x " * 600 + "Vattenfall", sender=confirmed)
     assert kept_by(letter, Choices(senders=("Gemeente Teststad", choice)), explodes) == reason
+
+
+def test_the_letter_is_normalised_once_for_every_sender(monkeypatch: pytest.MonkeyPatch) -> None:
+    """The letter's row is locked meanwhile, and normalising its text is the slow part."""
+    real = common_text._normalise_with_map
+    letters: list[str] = []
+
+    def counted(value: str) -> tuple[str, list[int]]:
+        if value.startswith("Geachte"):
+            letters.append(value)
+        return real(value)
+
+    monkeypatch.setattr(common_text, "_normalise_with_map", counted)
+    senders = (*(f"Bedrijf {number}" for number in range(200)), "Vattenfall")
+
+    letter = facts("Geachte lezer, Vattenfall schrijft u. " * 30)
+
+    assert kept_by(letter, Choices(senders=senders), explodes) == "sender"
+    assert len(letters) == 1
 
 
 # --- All together -------------------------------------------------------------------------

@@ -21,7 +21,7 @@ from apps.pipeline import choice_rules, exclusions, jobs, plain_reading, setting
 from apps.pipeline.choice_rules import Choices
 from apps.pipeline.masking import KnownEntities, MaskPolicy, MaskResult, mask_text
 from apps.pipeline.models import AIExclusion
-from apps.pipeline.providers import user_message
+from apps.pipeline.providers import ProviderRejected, ProviderUnavailable, user_message
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
 from tests.ai_privacy_support import choose_privacy, keep_from_ai
@@ -283,6 +283,53 @@ def test_a_choice_made_between_two_tries_stops_the_second(
     assert _reason(ws_a, document) == ""
 
 
+def test_a_choice_made_between_two_attempts_does_not_say_it_stayed_home(ws_a: Workspace) -> None:
+    provider = ai_on(ws_a, "external")
+    provider.answers = [ProviderUnavailable()]
+    document = _letter(ws_a, "Vattenfall\nPostbus 1")
+    with pytest.raises(ProviderUnavailable):
+        _run_job(ws_a, document, provider)
+    keep_from_ai(ws_a, "sender", sender="Vattenfall")
+
+    _run_job(ws_a, document, provider, attempts=1)
+
+    assert len(provider.requests) == 1
+    assert outcomes(ws_a) == ["failed", "excluded_choice"]
+    assert state(ws_a, document)[:2] == ("needs_review", "")
+    assert _reason(ws_a, document) == ""
+
+
+@pytest.mark.parametrize("left_as", ["failed", "sent"])
+def test_a_choice_made_before_a_manual_retry_does_not_say_it_stayed_home(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch, left_as: str
+) -> None:
+    provider = ai_on(ws_a, "external")
+    document = _letter(ws_a, "Vattenfall\nPostbus 1")
+    with monkeypatch.context() as patched:
+        if left_as == "failed":
+            provider.answers = [ProviderRejected("ai_key_rejected")]
+        else:
+            # A good answer came, and reading it went wrong.
+            patched.delattr(steps, "validate")
+        _run_job(ws_a, document, provider)
+    assert outcomes(ws_a) == [left_as]
+    assert state(ws_a, document)[0] == "failed"
+    keep_from_ai(ws_a, "sender", sender="Vattenfall")
+    # Another letter of that sender, which never left, does give the reason.
+    other = _letter(ws_a, "Vattenfall\nPostbus 2")
+    client = Client()
+    client.force_login(admin_of(ws_a))
+
+    response = client.post(f"{documents_url(ws_a.id)}/{document.id}/retry")
+    assert response.status_code == 202, response.json()
+    _run_job(ws_a, document, provider)
+    _run_job(ws_a, other, provider)
+
+    assert len(provider.requests) == 1
+    assert state(ws_a, document)[:2] == ("needs_review", "")
+    assert (_reason(ws_a, document), _reason(ws_a, other)) == ("", "sender")
+
+
 @pytest.mark.django_db(transaction=True)
 @pytest.mark.parametrize("paused", [False, True])
 def test_nothing_is_masked_for_a_choice_while_the_letter_is_locked(
@@ -362,9 +409,14 @@ def test_the_name_reader_reads_again_only_when_something_changed(
 # --- fail closed --------------------------------------------------------------------------
 
 
-def _run_job(workspace: Workspace, document: Document, provider: FakeProvider) -> None:
+def _run_job(
+    workspace: Workspace, document: Document, provider: FakeProvider, *, attempts: int = 0
+) -> None:
     jobs.run_job(
-        workspace.id, document.id, attempts=0, run=lambda _w, _d: run(workspace, document, provider)
+        workspace.id,
+        document.id,
+        attempts=attempts,
+        run=lambda _w, _d: run(workspace, document, provider),
     )
 
 
@@ -411,6 +463,26 @@ def test_with_ai_off_the_choices_stop_no_letter(
 
     assert state(ws_a, document)[:2] == ("needs_review", "")
     assert _reason(ws_a, document) == ""
+
+
+def test_an_own_document_never_reads_the_choices(
+    ws_a: Workspace, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    provider = ai_on(ws_a, "external")
+    keep_from_ai(ws_a, "subject", code="health")
+    monkeypatch.setattr(exclusions, "SUBJECTS", ())
+    document = _letter(
+        ws_a,
+        ORDINARY,
+        kind=Document.Kind.DOCUMENT,
+        title="Meterstand",
+        scanned_by_id=admin_of(ws_a).id,
+    )
+
+    _run_job(ws_a, document, provider)
+
+    assert provider.requests == []
+    assert state(ws_a, document)[:2] == ("done", "")
 
 
 def test_reading_the_choices_outside_the_workspace_raises(ws_a: Workspace, ws_b: Workspace) -> None:
@@ -521,6 +593,28 @@ def test_a_sender_keeps_the_spelling_it_was_typed_in(ws_a: Workspace) -> None:
         row.refresh_from_db()
         assert exclusions.stored_choices(ws_a.id).senders == ("ING Bank N.V.",)
     assert (row.sender, row.sender_key) == ("ING Bank N.V.", "ing bank")
+
+
+def test_a_sender_that_folds_to_too_long_a_key_is_refused(ws_a: Workspace) -> None:
+    """200 characters fit, but each folds to two. The error repeats nothing of the name."""
+    with pytest.raises(ValueError, match="too long") as refused:
+        keep_from_ai(ws_a, "sender", sender="ß" * 200)
+
+    assert "ß" not in str(refused.value)
+    assert "ss" not in str(refused.value)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        assert not AIExclusion.objects.exists()
+
+
+def test_saving_only_the_sender_stores_its_key_too(ws_a: Workspace) -> None:
+    row = keep_from_ai(ws_a, "sender", sender="Vattenfall")
+
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        row.sender = "Essent N.V."
+        row.save(update_fields=["sender"])
+        row.refresh_from_db()
+
+    assert (row.sender, row.sender_key) == ("Essent N.V.", "essent")
 
 
 def test_a_person_of_another_workspace_is_refused(ws_a: Workspace, ws_b: Workspace) -> None:

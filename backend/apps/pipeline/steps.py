@@ -415,16 +415,30 @@ def _kept_reason(
     """The letter's `ai_kept_reason`: the choice that kept it (`kept.reason`), or `paused` when
     no answer of the AI came and the workspace is paused now, else "". A letter that would not
     have gone without the pause either (`exclusion` says so now) has no reason, as without a
-    pause: which choice held is written only when it kept the letter, never worked out here."""
+    pause: which choice held is written only when it kept the letter, never worked out here.
+
+    A choice gives no reason either when the letter's text left in an earlier attempt or before
+    a manual retry: the letter must not say it stayed home. The send log knows that for
+    `send_log.RETENTION_DAYS`; a letter tried again after its rows were purged does get the
+    reason, as nothing remembers that it left."""
     if answered:
         return ""
     if kept is not None:
-        return kept.reason
+        return "" if kept.reason and _left_before(document) else kept.reason
     workspace_id = document.workspace_id
     if not is_paused(workspace_id):
         return ""
     outside = ai_mode(workspace_id) != AISettings.Mode.LOCAL
     return PAUSED if exclusion(document, outside=outside, names=names) is None else ""
+
+
+def _left_before(document: Document) -> bool:
+    """Whether the send log has a request about the letter that left, or may have."""
+    return AIRequestLog.objects.filter(
+        workspace_id=document.workspace_id,
+        document_id=document.id,
+        outcome__in=(Outcome.SENT, Outcome.FAILED),
+    ).exists()
 
 
 class SendersToMask(NamedTuple):
@@ -483,14 +497,11 @@ class _Reading:
 
 def _read_names_ahead(workspace_id: UUID, document_id: UUID, names: NameReader) -> None:
     """Let `names` read whom the letter names before its row is locked: that masks the letter,
-    too slow for a lock. Only when a person stands among the workspace's choices; with AI off
-    nobody asks. `exclusion` asks again under the lock, which costs something only when the
-    text or the persons changed in between."""
+    too slow for a lock. Only when a person stands among the workspace's choices; with AI off,
+    and for an own document, nobody asks. `exclusion` asks again under the lock, which
+    costs something only when the text or the persons changed in between."""
     with workspace_context(workspace_id, actor=SYSTEM):
-        if (
-            ai_mode(workspace_id) == AISettings.Mode.OFF
-            or not stored_choices(workspace_id).person_ids
-        ):
+        if ai_mode(workspace_id) == AISettings.Mode.OFF:
             return
         text = (
             Document.objects.filter(
@@ -502,9 +513,10 @@ def _read_names_ahead(workspace_id: UUID, document_id: UUID, names: NameReader) 
             .values_list("ocr_text", flat=True)
             .first()
         )
+        if text is None or not stored_choices(workspace_id).person_ids:
+            return
         persons = every_person()
-    if text is not None:
-        names.named(text, persons)
+    names.named(text, persons)
 
 
 def _read_for_ai(
