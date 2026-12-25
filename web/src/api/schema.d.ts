@@ -1361,7 +1361,7 @@ export interface paths {
         };
         /**
          * List Document Ai Requests
-         * @description When this letter went to an AI service: one row per request that left, newest first, at most 20, with the service, the privacy preset, how many values went as codes and which kinds went readable; never text or names. A letter that was kept from the AI has no row for that. Any member who may read the letter (404 `document_not_found` otherwise, also for a letter in the trash, as for a letter that does not exist). Rows older than 180 days are removed. Web session only (401 for a bearer token). Cache-Control: no-store.
+         * @description When this letter went to an AI service: one row per request that left, newest first, at most 20, with the service, the privacy preset, how many values went as codes (under `strict` only the BSN is counted) and which kinds went readable; never text or names. A letter that was kept from the AI has no row for that. Any member who may read the letter (404 `document_not_found` otherwise, also for a letter in the trash, as for a letter that does not exist). Rows older than 180 days are removed. Web session only (401 for a bearer token). Cache-Control: no-store.
          */
         get: operations["listDocumentAiRequests"];
         put?: never;
@@ -3323,7 +3323,10 @@ export interface components {
             created_at: string;
             /** Host */
             host: string;
-            /** Masked Counts */
+            /**
+             * Masked Counts
+             * @description Per category the preset masks, how many values went as codes, and `bsn`. Under `strict` the number of names is left out, and so are those of addresses, contact details and numbers: only `bsn` is given.
+             */
             masked_counts?: {
                 [key: string]: number;
             };

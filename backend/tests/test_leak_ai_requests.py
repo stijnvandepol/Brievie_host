@@ -19,8 +19,11 @@ from apps.pipeline.models import AIRequestLog
 from apps.pipeline.providers import LLMProvider
 from apps.workspaces.context import SYSTEM
 from apps.workspaces.models import Workspace
+from tests.ai_privacy_support import choose_privacy, external_with_consent
 from tests.documents_support import bearer_for, documents_url, make_document, trashed
+from tests.test_pipeline_steps import FakeProvider, answer, run
 from tests.visibility_support import as_actor, office
+from tests.visibility_support import letter as new_letter
 
 if TYPE_CHECKING:
     from tests.helpers import Response
@@ -31,6 +34,9 @@ NOT_FOUND: Final = {
     "code": "document_not_found",
     "message": "We kunnen dit document niet vinden.",
 }
+
+
+COUNTS: Final = {"names": 2, "addresses": 1, "contact": 3, "numbers": 4, "bsn": 1}
 
 
 class Provider:
@@ -60,7 +66,7 @@ def _row(
         notice_version=4,
         outcome=outcome,
         preset=preset,
-        counts={"names": 2, "bsn": 1},
+        counts=COUNTS,
         shared=shared,
     )
     with as_actor(letter.workspace, SYSTEM):
@@ -103,7 +109,7 @@ def test_a_reader_sees_every_request_that_left() -> None:
         "model": "mistral-small-latest",
         "preset": "masked",
         "outcome": "sent",
-        "masked_counts": {"names": 2, "bsn": 1},
+        "masked_counts": COUNTS,
         "shared": ["numbers", "sender"],
     }
 
@@ -201,6 +207,62 @@ def test_the_whole_log_stays_an_administrators() -> None:
         client = Client()
         client.force_login(user)
         assert client.get(url).status_code == status, user.name
+
+
+@pytest.mark.parametrize(
+    ("preset", "counts"), [("masked", COUNTS), ("full", COUNTS), ("strict", {"bsn": 1})]
+)
+def test_only_strict_leaves_counts_out(preset: str, counts: dict[str, int]) -> None:
+    o = office()
+    letter = o.letters["finance_letter"]
+    _row(letter, preset=preset)
+
+    [row] = _get(o.finance, o.workspace, letter.id).json()
+
+    assert row["masked_counts"] == counts
+    # An administrator's list keeps every count.
+    client = Client()
+    client.force_login(o.admin)
+    [logged] = client.get(f"/api/v1/workspaces/{o.workspace.id}/ai/request-log").json()
+    assert logged["masked_counts"] == COUNTS
+
+
+@pytest.mark.usefixtures("without_preset_rules")
+def test_a_sender_known_from_a_letter_of_others_changes_nothing() -> None:
+    """The same letter is read twice under `strict`: before and after Hans's letter, which
+    Femke may not see, made its sender known. The sender is in the e-mail address too, so
+    more than the number of names changes in the log."""
+    o = office()
+    external_with_consent(o.workspace)
+    choose_privacy(o.workspace, "strict")
+    text = "Stroomlijn\nMail service@stroomlijn.nl of bel 030-2345678."
+    answers, stored = [], []
+    for known in (False, True):
+        if known:
+            assert "hr_letter" not in o.visible(o.finance.id)
+            with as_actor(o.workspace, SYSTEM):
+                Document.objects.filter(id=o.letters["hr_letter"].id).update(
+                    sender="Stroomlijn", confirmed_at=timezone.now()
+                )
+        letter = new_letter(
+            o.workspace, on=[o.persons["Finance"]], scanned_by=o.finance, status="processing"
+        )
+        with as_actor(o.workspace, SYSTEM):
+            Document.objects.filter(id=letter.id).update(ocr_text=text)
+
+        run(o.workspace, letter, FakeProvider(answer()))
+
+        [row] = _get(o.finance, o.workspace, letter.id).json()
+        del row["created_at"]
+        answers.append(row)
+        with as_actor(o.workspace, SYSTEM):
+            stored.append(AIRequestLog.objects.get(document_id=letter.id).masked_counts)
+
+    # The control: the log itself does tell the two apart, in more than one count.
+    assert (stored[0]["names"], stored[0]["contact"]) == (0, 2)
+    assert (stored[1]["names"], stored[1]["contact"]) == (2, 1)
+    assert answers[0] == answers[1]
+    assert (answers[0]["outcome"], answers[0]["masked_counts"]) == ("sent", {"bsn": 0})
 
 
 def test_the_address_on_the_own_network_is_not_told() -> None:

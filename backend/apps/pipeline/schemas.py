@@ -6,7 +6,7 @@ from ninja import Schema
 from pydantic import Field
 
 from apps.common.schemas import InputSchema
-from apps.pipeline.models import PRIVACY_CATEGORIES
+from apps.pipeline.models import PRIVACY_CATEGORIES, AIRequestLog, AISettings
 
 if TYPE_CHECKING:
     from apps.pipeline.settings_service import AiStatus, Autopilot
@@ -180,8 +180,26 @@ class AiLetterRequestOut(Schema):
     # `sent`, or `failed`: the request was made but gave no usable answer, so text may have
     # left.
     outcome: str
-    masked_counts: dict[str, int] = Field(default_factory=dict)
+    masked_counts: dict[str, int] = Field(
+        default_factory=dict,
+        description=(
+            "Per category the preset masks, how many values went as codes, and `bsn`. Under "
+            "`strict` the number of names is left out, and so are those of addresses, contact "
+            "details and numbers: only `bsn` is given."
+        ),
+    )
     shared: list[str] = Field(default_factory=list)
+
+    @staticmethod
+    def resolve_masked_counts(obj: "AIRequestLog | AiLetterRequestOut") -> dict[str, int]:
+        """Under `strict` a known sender counts as a name, also one known only from a letter
+        this reader may not see: the number of names would tell that such a letter exists. So
+        would the others: a sender inside an e-mail address, a street or a number takes it out
+        of that category's count. An administrator's list (`AiRequestLogEntryOut`) has all."""
+        counts = obj.masked_counts
+        if obj.preset != AISettings.Privacy.STRICT:
+            return dict(counts)
+        return {name: value for name, value in counts.items() if name == "bsn"}
 
 
 def _all_categories() -> list[str]:
