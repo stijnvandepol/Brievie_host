@@ -438,9 +438,9 @@ def test_strict_sends_labels_only_when_they_are_on() -> None:
 
 
 @pytest.mark.parametrize("label_names", [True, False])
-def test_a_stored_strict_sends_no_labels_whatever_is_stored(label_names: bool) -> None:
+def test_the_switch_for_labels_holds_under_strict_too(label_names: bool) -> None:
     policy = mask_policy("strict", PRIVACY_CATEGORIES, label_names=label_names)
 
-    assert (policy.strict, policy.label_names) == (True, False)
+    assert (policy.strict, policy.label_names) == (True, label_names)
     out = prepare(letter("Beste Jo Smit,", persons=[JO]), "strict", policy, ALL)
-    assert out.request.labels == ()
+    assert [c.name for c in out.request.labels] == (["Auto"] if label_names else [])

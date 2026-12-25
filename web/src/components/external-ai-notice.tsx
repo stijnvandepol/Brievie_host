@@ -3,7 +3,10 @@ import { useQuery } from "@tanstack/react-query";
 import { aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import { MessageBar } from "./ui";
 
-/** What goes along of the names on Personen or Labels, under the privacy setting in force. */
+/**
+ * What goes along of the names on Personen or Labels, under the privacy setting in force.
+ * `labelNames`: whether the label names go along now.
+ */
 function noticeText(page: "persons" | "labels", preset: string, labelNames = true): string {
   if (page === "labels" && preset !== "strict" && !labelNames) {
     return t`Je gebruikt een AI-dienst op internet. De namen van labels gaan niet mee: een beheerder heeft dat uitgezet.`;
@@ -16,7 +19,7 @@ function noticeText(page: "persons" | "labels", preset: string, labelNames = tru
   if (page === "persons") {
     return t`Je gebruikt een AI-dienst op internet. Namen van personen gaan als code mee, zoals [PERSOON_1], als Brievie ze herkent.`;
   }
-  if (preset === "strict") {
+  if (preset === "strict" && !labelNames) {
     return t`Je gebruikt een AI-dienst op internet. Bij de privacy-instelling Streng gaan de namen van labels niet mee.`;
   }
   return t`Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.`;
@@ -42,9 +45,8 @@ export function ExternalAiNotice({
   // loads, nothing.
   if (privacy.isError) return <MessageBar intent="info">{noticeText(page, "full")}</MessageBar>;
   if (!privacy.data) return null;
-  return (
-    <MessageBar intent="info">
-      {noticeText(page, privacy.data.in_force, privacy.data.label_names)}
-    </MessageBar>
-  );
+  const { in_force, label_names, notice_outdated } = privacy.data;
+  // Under Streng the label names wait until an administrator agrees to the newest notice.
+  const labelNames = label_names && !(in_force === "strict" && notice_outdated);
+  return <MessageBar intent="info">{noticeText(page, in_force, labelNames)}</MessageBar>;
 }

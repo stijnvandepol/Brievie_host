@@ -162,24 +162,26 @@ class AiPrivacyOut(Schema):
     categories: list[str]
     # The preset the AI service gets now: the stored one, except `full` agreed to under an
     # older notice (`notice_outdated`), which runs as `masked` until agreed to again.
-    # `categories_in_force`: what is masked now; every category while `notice_outdated`.
+    # `categories_in_force`: what is masked now; every category while they wait.
     in_force: str
     # Whether the preset applies now: only an external service gets a masked letter; a
     # service on the own network reads the whole (BSN-masked) text.
     applies: bool
-    # What is stored was agreed to under an older notice that did not say so (`full`, or a
-    # category switched off): show `notice` (for `full`) or `more_notice` and send the same
-    # choice with `acknowledged`.
+    # What is stored was agreed to under an older notice that did not say so (`full`, a
+    # category switched off, or label names on under `strict`), so it waits: show the notice of
+    # `previewAiPrivacyChange` for the same choice and send that with `acknowledged`.
     notice_outdated: bool = False
     # What to agree to before choosing `full` (B1 Dutch): with an external service whose
     # consent is in force the whole external notice for it, else what each preset sends.
     notice: str = ""
-    # What to agree to before any other choice that sends more than what is in force.
+    # What to agree to before any other choice that sends more than what is in force, without
+    # naming that choice; `previewAiPrivacyChange` gives the notice that does.
     more_notice: str = ""
     # The version of the external notice.
     notice_version: int = 0
     categories_in_force: list[str] = Field(default_factory=list)
-    # Whether the names of the workspace's labels go along (never under `strict`).
+    # Whether the names of the workspace's labels go along, as stored. Under `strict` they
+    # stay back while `notice_outdated`; `labels` of `getAiChoices` is what is applied.
     label_names: bool = True
 
 
@@ -187,10 +189,27 @@ class AiPrivacyIn(InputSchema):
     preset: str = Field(max_length=10)
     # Default: every category on.
     categories: list[str] = Field(default_factory=_all_categories, max_length=4)
-    # Whether the label names go along; left out: as stored.
+    # Whether the label names go along; left out: as stored, and with another preset the
+    # default of that preset (off under `strict`, else on).
     label_names: bool | None = None
     # Whether the administrator read the notice; needed when the choice sends more than now.
     acknowledged: bool = False
+    # The `address` of the preview whose notice was read: another one than the workspace's
+    # now is refused. "" = not checked.
+    consent_address: str = Field(default="", max_length=300)
+
+
+class AiPrivacyChangePreviewIn(InputSchema):
+    """A change of `updateAiPrivacy` (with `preset`) or of `updateAiChoices` (without)."""
+
+    # "" = the preset and the categories stay as stored.
+    preset: str = Field(default="", max_length=10)
+    # Only with `preset`. Default: every category on.
+    categories: list[str] = Field(default_factory=_all_categories, max_length=4)
+    # With `preset` its `label_names`, without it the switch `labels`.
+    label_names: bool | None = None
+    # The switch `persons`; only without `preset`.
+    persons: bool | None = None
 
 
 class AiChoicesOut(Schema):
@@ -202,7 +221,7 @@ class AiChoicesOut(Schema):
     actions: bool
     payment: bool
     # Whether the AI gets the names of the labels to choose from: what is applied now, so
-    # false under `strict`.
+    # false while label names under `strict` wait for a newer notice.
     labels: bool
     persons: bool
     # Whether the AI is paused.
@@ -220,15 +239,18 @@ class AiChoicesIn(InputSchema):
     payment: bool | None = None
     labels: bool | None = None
     persons: bool | None = None
-    # Whether the administrator read the notice (`more_notice` of `getAiPrivacy`); needed when
+    # Whether the administrator read the notice (of `previewAiPrivacyChange`); needed when
     # `labels` or `persons` go on for an external service.
     acknowledged: bool = False
+    # As in `updateAiPrivacy`.
+    consent_address: str = Field(default="", max_length=300)
 
 
 class AiPrivacySampleIn(InputSchema):
     preset: str = Field(max_length=10)
     categories: list[str] = Field(default_factory=_all_categories, max_length=4)
-    label_names: bool = True
+    # Left out: as saving the preset would set it (see `AiPrivacyIn`).
+    label_names: bool | None = None
 
 
 class AiRequestChoiceOut(Schema):

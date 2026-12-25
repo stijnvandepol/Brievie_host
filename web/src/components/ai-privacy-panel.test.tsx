@@ -197,13 +197,19 @@ describe("AI privacy presets", () => {
     await user.click(await screen.findByRole("radio", { name: /^Streng/ }));
     expect(await sampleText("[AFZENDER]")).toHaveClass("ai-tag-role");
     expect(screen.getByText("Bij Streng gaan de namen van labels niet mee.")).toBeVisible();
-    expect(state.samples.at(-1)).toEqual({ preset: "strict", categories: ALL, label_names: true });
+    expect(state.samples.at(-1)).toEqual({ preset: "strict", categories: ALL, label_names: false });
     expect(state.puts).toEqual([]);
 
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
     expect(await screen.findByText("Privacy-instelling opgeslagen.")).toBeVisible();
     expect(state.puts).toEqual([
-      { preset: "strict", categories: ALL, label_names: true, acknowledged: false },
+      {
+        preset: "strict",
+        categories: ALL,
+        label_names: false,
+        acknowledged: false,
+        consent_address: "",
+      },
     ]);
     expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
   });
@@ -242,6 +248,7 @@ describe("AI privacy presets", () => {
       categories: ["names", "contact", "numbers"],
       label_names: true,
       acknowledged: false,
+      consent_address: "",
     });
   });
 
@@ -290,7 +297,13 @@ describe("AI privacy presets", () => {
     expect(await screen.findByText("Privacy-instelling opgeslagen.")).toBeVisible();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(state.puts).toEqual([
-      { preset: "full", categories: ALL, label_names: true, acknowledged: true },
+      {
+        preset: "full",
+        categories: ALL,
+        label_names: true,
+        acknowledged: true,
+        consent_address: "",
+      },
     ]);
   });
 
@@ -330,6 +343,7 @@ describe("AI privacy presets", () => {
       categories: ["addresses"],
       label_names: true,
       acknowledged: true,
+      consent_address: "",
     });
   });
 
@@ -474,6 +488,7 @@ describe("AI privacy presets", () => {
       categories: ["names", "addresses", "contact"],
       label_names: true,
       acknowledged: true,
+      consent_address: "",
     });
   });
 
@@ -574,6 +589,7 @@ describe("AI privacy presets", () => {
       preset: "masked",
       categories: ["names", "addresses", "contact"],
       acknowledged: true,
+      consent_address: "",
     });
     await waitFor(() =>
       expect(screen.queryByRole("button", { name: "Nieuwe uitleg lezen" })).not.toBeInTheDocument(),

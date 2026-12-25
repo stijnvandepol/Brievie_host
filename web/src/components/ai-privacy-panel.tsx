@@ -311,6 +311,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
           categories: change.preset === "full" ? privacy.categories : categories,
           label_names: labelNames,
           acknowledged: change.acknowledged,
+          consent_address: "",
         },
       });
       if (error !== undefined || !data) throw new ApiFailure(error);
@@ -341,9 +342,16 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
     (preset !== "full" && categories.join(",") !== storedCategories.join(","));
   const needsYes = preset === "full" && (stored !== "full" || privacy.notice_outdated);
 
+  /** Another preset sets the label names to its default, as the server does; back to the stored
+   * one, they are as stored. */
+  function selectPreset(value: Preset) {
+    setPreset(value);
+    setLabelNames(value === stored ? privacy.label_names : value !== "strict");
+  }
+
   function choose(value: string) {
     if (!isPreset(value)) return;
-    setPreset(value);
+    selectPreset(value);
     setTouched(true);
     setSaved(null);
     save.reset();
@@ -548,7 +556,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
         isOpen={asking !== null}
         onOpenChange={(open) => {
           if (!open) {
-            if (asking === "choose") setPreset(stored);
+            if (asking === "choose") selectPreset(stored);
             setAsking(null);
             save.reset();
           }
@@ -577,7 +585,7 @@ function PrivacyForm({ workspaceId, privacy }: { workspaceId: string; privacy: P
               onAgree={() => save.mutate({ preset: "full", acknowledged: true })}
               onClose={() => {
                 // Not chosen after all: the choice goes back to what is stored.
-                if (asking === "choose") setPreset(stored);
+                if (asking === "choose") selectPreset(stored);
                 setAsking(null);
                 save.reset();
               }}

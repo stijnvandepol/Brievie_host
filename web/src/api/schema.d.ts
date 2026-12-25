@@ -940,7 +940,7 @@ export interface paths {
         get: operations["getAiChoices"];
         /**
          * Update Ai Choices
-         * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after `more_notice` of `getAiPrivacy`. Switching off never asks, nor does any switch while AI is off or on the own network. Every change is in the audit log.
+         * @description Switch what the AI does on or off. Web session only: a bearer token answers 401 not_authenticated. Administrators only. Only the switches in the body change. `labels` or `persons` on lets an external service get more: that needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`; the agreement covers the whole stored choice, and `consent_address` is checked as in `updateAiPrivacy` (409 `ai_consent_required`). Switching off never asks, nor does any switch while AI is off or on the own network. Every change is in the audit log.
          */
         put: operations["updateAiChoices"];
         post?: never;
@@ -979,15 +979,35 @@ export interface paths {
         };
         /**
          * Get Ai Privacy
-         * @description How much of a letter goes to an external AI service: the privacy `preset` (`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask (`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` and whether it `applies` (only to an external service). `label_names`: whether the names of the labels go along (never under `strict`). `more_notice` is what to agree to before another choice than `full` that sends more. `notice` is what to agree to before choosing `full`: for an administrator with an external service whose consent is in force the whole external notice (version `notice_version`) for that service, else what each preset sends (never the model or full address to a member who is no administrator). Any member (everybody whose post is read may know this), web session only: a bearer token answers 401 not_authenticated.
+         * @description How much of a letter goes to an external AI service: the privacy `preset` (`masked`, `strict` or `full`), the `categories` `masked` and `strict` mask (`names`, `addresses`, `contact`, `numbers`; the BSN always), the preset `in_force` and whether it `applies` (only to an external service). `label_names`: whether the names of the labels go along, as stored. `more_notice` is what to agree to before another choice than `full` that sends more, without naming it (`previewAiPrivacyChange` does). `notice` is what to agree to before choosing `full`: for an administrator with an external service whose consent is in force the whole external notice (version `notice_version`) for that service, else what each preset sends (never the model or full address to a member who is no administrator). Any member (everybody whose post is read may know this), web session only: a bearer token answers 401 not_authenticated.
          */
         get: operations["getAiPrivacy"];
         /**
          * Update Ai Privacy
-         * @description Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. A choice that sends more than what is in force needs `acknowledged` (409 `ai_privacy_ack_required`): `full` (the whole text with only the BSN masked) after `notice`; `masked` after `strict`, a category switched off or `label_names` switched on after `more_notice`; also to keep a choice when `notice_outdated`. A choice that sends less never asks. An unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` without `names` 422 `ai_privacy_names_required` (names are always masked there). Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local; it applies to an external service only.
+         * @description Set the privacy preset and its categories. Web session only: a bearer token answers 401 not_authenticated. Administrators only. A choice that lets an external service get more than what is in force needs `acknowledged` (409 `ai_privacy_ack_required`) after the notice of `previewAiPrivacyChange`: `full` (the whole text with only the BSN masked), `masked` after `strict`, a category switched off or `label_names` switched on; also to keep a choice when `notice_outdated`. The agreement covers the whole stored choice. A choice that sends less never asks. Another preset sets `label_names` to its default (off under `strict`) unless it is given. `consent_address` (optional): the address that notice was for; when the workspace has another one now, 409 `ai_consent_required` and nothing is stored. An unknown preset or category answers 422 `ai_privacy_invalid`; `masked` or `strict` without `names` 422 `ai_privacy_names_required` (names are always masked there). Every change is in the audit log (`ai_privacy_changed`). Stored also while AI is off or local, without a question: it applies to an external service only, and consent for that names everything that is on.
          */
         put: operations["updateAiPrivacy"];
         post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/workspaces/{workspace_id}/ai/privacy/preview": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Preview Ai Privacy Change
+         * @description What saving a change would ask, without saving it. With `preset`: the same body as `updateAiPrivacy`. Without it: the switches `label_names` (`labels`) and `persons` of `updateAiChoices`; its other switches never ask. When the change needs an agreement, `notice` is the text to show: it names the whole choice as it would be stored, also what waited for a newer notice, since the agreement covers all of it. `address` is what to send back as `consent_address` (empty when no external service applies). Web session only: a bearer token answers 401 not_authenticated. Administrators only. 422 as `updateAiPrivacy`.
+         */
+        post: operations["previewAiPrivacyChange"];
         delete?: never;
         options?: never;
         head?: never;
@@ -3211,6 +3231,11 @@ export interface components {
             acknowledged: boolean;
             /** Actions */
             actions?: boolean | null;
+            /**
+             * Consent Address
+             * @default
+             */
+            consent_address: string;
             /** Labels */
             labels?: boolean | null;
             /** Payment */
@@ -3243,6 +3268,23 @@ export interface components {
             /** Summary */
             summary: boolean;
         };
+        /**
+         * AiPrivacyChangePreviewIn
+         * @description A change of `updateAiPrivacy` (with `preset`) or of `updateAiChoices` (without).
+         */
+        AiPrivacyChangePreviewIn: {
+            /** Categories */
+            categories?: string[];
+            /** Label Names */
+            label_names?: boolean | null;
+            /** Persons */
+            persons?: boolean | null;
+            /**
+             * Preset
+             * @default
+             */
+            preset: string;
+        };
         /** AiPrivacyIn */
         AiPrivacyIn: {
             /**
@@ -3252,6 +3294,11 @@ export interface components {
             acknowledged: boolean;
             /** Categories */
             categories?: string[];
+            /**
+             * Consent Address
+             * @default
+             */
+            consent_address: string;
             /** Label Names */
             label_names?: boolean | null;
             /** Preset */
@@ -3302,11 +3349,8 @@ export interface components {
         AiPrivacySampleIn: {
             /** Categories */
             categories?: string[];
-            /**
-             * Label Names
-             * @default true
-             */
-            label_names: boolean;
+            /** Label Names */
+            label_names?: boolean | null;
             /** Preset */
             preset: string;
         };
@@ -11389,6 +11433,95 @@ export interface operations {
             };
             /** @description Too Many Requests */
             429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    previewAiPrivacyChange: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody: {
+            content: {
+                "application/json": components["schemas"]["AiPrivacyChangePreviewIn"];
+            };
+        };
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiSettingsPreviewOut"];
+                };
+            };
+            /** @description Bad Request */
+            400: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Forbidden */
+            403: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Content Too Large */
+            413: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unsupported Media Type */
+            415: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Unprocessable Content */
+            422: {
                 headers: {
                     [name: string]: unknown;
                 };

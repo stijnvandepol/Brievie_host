@@ -36,7 +36,8 @@ class AISettings(WorkspaceModel):
 
         # Recognised names, addresses, contact details and numbers become tags.
         MASKED = "masked", _("Gemaskeerd")
-        # Masked, a known sender becomes [AFZENDER], persons get roles, no label names.
+        # Masked, a known sender becomes [AFZENDER], persons get roles; label names stay back
+        # unless an administrator lets them go along.
         STRICT = "strict", _("Streng")
         # The whole text with only the BSN masked: what was sent before presets existed.
         FULL = "full", _("Volledig")
@@ -76,9 +77,10 @@ class AISettings(WorkspaceModel):
         max_length=10, choices=Privacy.choices, default=Privacy.MASKED
     )
     privacy_categories = models.JSONField(default=all_privacy_categories)
-    # Whether the names of the workspace's labels go along under `masked` and `full` (never
-    # under `strict`) and to a service on the own network. Written with the preset, or as
-    # one of the choices (`settings_service.configure_tasks`).
+    # Whether the names of the workspace's labels go along, to an external service and on the
+    # own network. Another preset sets it to its default (off under `strict`); on under
+    # `strict` it waits for notice 4 (`settings_service.STRICT_LABELS_FROM_NOTICE`). Written
+    # with the preset, or as one of the choices (`settings_service.configure_tasks`).
     privacy_label_names = models.BooleanField(default=True)
     # What the AI is asked to do (codes of `choices.AI_TASKS`), for every kind of service.
     # Anything else than a list of codes asks for nothing. Written only by
@@ -113,7 +115,8 @@ class AIConsentEvent(WorkspaceModel):
         CHANGED = "changed"
         SWITCHED_OFF = "switched_off"
         # The administrator read the external notice again and agreed that more goes to the
-        # service in force: a wider privacy preset, a category no longer masked, label names.
+        # service in force: a wider privacy preset, a category no longer masked, label names,
+        # the list of persons. It covers the whole choice stored then (`shared`).
         NOTICE_AGREED = "notice_agreed"
 
     event = models.CharField(max_length=20, choices=Event.choices)

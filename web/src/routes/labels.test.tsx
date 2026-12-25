@@ -270,17 +270,25 @@ describe("labels", () => {
   it.each([
     [
       "full",
+      true,
       "Je gebruikt een AI-dienst op internet. De namen op deze pagina gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
     ],
     [
       "masked",
+      true,
       "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
     ],
     [
       "strict",
+      false,
       "Je gebruikt een AI-dienst op internet. Bij de privacy-instelling Streng gaan de namen van labels niet mee.",
     ],
-  ])("says what of the label names goes along under %s", async (preset, text) => {
+    [
+      "strict",
+      true,
+      "Je gebruikt een AI-dienst op internet. De namen van labels gaan mee met elke brief die de AI leest, behalve labels op Nooit naar AI.",
+    ],
+  ])("says what of the label names goes along under %s, switch %s", async (preset, on, text) => {
     server.use(
       ...aiHandlers("external"),
       ...loggedInHandlers(),
@@ -291,7 +299,7 @@ describe("labels", () => {
           categories: ["names", "addresses", "contact", "numbers"],
           in_force: preset,
           applies: true,
-          label_names: true,
+          label_names: on,
           notice: "",
           notice_outdated: false,
           notice_version: 3,

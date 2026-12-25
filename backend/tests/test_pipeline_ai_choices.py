@@ -33,6 +33,7 @@ from apps.workspaces.models import Membership, Workspace
 from tests.ai_privacy_support import choose_privacy, external_with_consent, own_network
 from tests.documents_support import admin_of, bearer_for
 from tests.factories import UserFactory
+from tests.helpers import post_json
 from tests.test_pipeline_privacy_presets import LETTER
 from tests.test_pipeline_steps import TODAY, FakeProvider, answer, make_document, run
 
@@ -65,6 +66,10 @@ def _client(user: "User") -> Client:
 
 def _put(client: Client, workspace: Workspace, body: dict[str, object]) -> "Response":
     return client.put(_url(workspace), body, content_type="application/json")
+
+
+def _preview(client: Client, workspace: Workspace, body: dict[str, object]) -> "Response":
+    return post_json(client, f"/workspaces/{workspace.id}/ai/privacy/preview", body)
 
 
 def _switch(workspace: Workspace, name: str, on: bool) -> None:
@@ -302,7 +307,7 @@ def test_switching_off_never_asks(ws_a: Workspace, name: str) -> None:
     assert _agreements(ws_a) == []
 
 
-@pytest.mark.parametrize("preset", ["masked", "full"])
+@pytest.mark.parametrize("preset", ["masked", "strict", "full"])
 @pytest.mark.parametrize(("name", "code"), [("persons", "persons"), ("labels", "label_names")])
 def test_persons_or_labels_on_asks(ws_a: Workspace, preset: str, name: str, code: str) -> None:
     external_with_consent(ws_a)
@@ -401,9 +406,9 @@ def test_an_agreement_of_0_10_1_stays_enough(ws_a: Workspace, version: int) -> N
     assert client.put(privacy_url, strict, content_type="application/json").status_code == 200
 
 
-def test_agreeing_to_persons_lets_nothing_else_through(ws_a: Workspace) -> None:
-    """`full` agreed to under notice 1 runs as `masked` until somebody agrees to `full`. The
-    agreement to the persons is another one."""
+def test_an_agreement_covers_everything_that_waits(ws_a: Workspace) -> None:
+    """`full` agreed to under notice 1 runs as `masked`. Whoever then agrees to the persons
+    agrees to the current notice for the whole stored choice, and is told so first."""
     external_with_consent(ws_a)
     choose_privacy(ws_a, "full")
     with workspace_context(ws_a.id, actor=SYSTEM):
@@ -411,16 +416,84 @@ def test_agreeing_to_persons_lets_nothing_else_through(ws_a: Workspace) -> None:
     client = _client(admin_of(ws_a))
     # What waits for a newer notice does not make another switch ask.
     assert _put(client, ws_a, {"summary": False, "persons": False}).status_code == 200
+    assert _settings(ws_a).external_notice_version == 1
     assert _put(client, ws_a, {"persons": True}).status_code == 409
 
-    assert _put(client, ws_a, {"persons": True, "acknowledged": True}).status_code == 200
+    asked = _preview(client, ws_a, {"persons": True}).json()
 
+    assert asked["needs_consent"] is True
+    assert asked["notice"].startswith("Je kiest Volledig voor werkruimte")
+    assert "Nu gekozen: Volledig. De namen van labels gaan mee." in asked["notice"]
+    assert "De lijst van personen gaat mee, met hun namen." in asked["notice"]
+    assert _put(client, ws_a, {"persons": True, "acknowledged": True}).status_code == 200
     with workspace_context(ws_a.id, actor=SYSTEM):
         found = settings_service.privacy(ws_a.id)
-    assert (found.in_force, found.notice_outdated) == ("masked", True)
-    assert "persons" in found.tasks
+    assert (found.in_force, found.notice_outdated) == ("full", False)
+    assert _settings(ws_a).external_notice_version == EXTERNAL_NOTICE_VERSION
     event = _agreements(ws_a)[-1]
-    assert (event.preset, event.shared) == ("masked", ["label_names", "persons", "sender"])
+    assert (event.preset, event.notice_version) == ("full", EXTERNAL_NOTICE_VERSION)
+    assert event.shared == sorted([*PRIVACY_CATEGORIES, "label_names", "persons", "sender"])
+    # The same question never returns.
+    assert _put(client, ws_a, {"persons": True}).status_code == 200
+    assert _preview(client, ws_a, {"persons": True}).json()["needs_consent"] is False
+
+
+def test_a_preview_of_a_switch_that_asks_nothing(ws_a: Workspace) -> None:
+    external_with_consent(ws_a)
+    client = _client(admin_of(ws_a))
+
+    body = _preview(client, ws_a, {"persons": False, "label_names": False}).json()
+
+    assert body == {
+        "needs_consent": False,
+        "notice": "",
+        "address": "https://api.mistral.ai/v1",
+    }
+    assert _settings(ws_a).tasks == list(AI_TASKS)
+
+
+@pytest.mark.parametrize("acknowledged", [False, True])
+def test_persons_on_without_consent_sends_nothing(ws_a: Workspace, acknowledged: bool) -> None:
+    """An external service nobody agreed to: the switch still asks, and a yes to it is no
+    consent for the service."""
+    provider = _service(ws_a, "external", answer())
+    _switch(ws_a, "persons", False)
+    with workspace_context(ws_a.id, actor=SYSTEM):
+        AISettings.objects.update(consented_base_url="")
+
+    response = _put(_client(admin_of(ws_a)), ws_a, {"persons": True, "acknowledged": acknowledged})
+
+    assert response.status_code == (200 if acknowledged else 409)
+    assert ("persons" in _settings(ws_a).tasks) is acknowledged
+    assert _agreements(ws_a) == []
+    run(ws_a, _letter(ws_a), provider)
+    assert provider.requests == []
+
+
+def test_an_agreement_to_another_address_stores_nothing(ws_a: Workspace) -> None:
+    """The workspace moved to another service after the notice was read."""
+    external_with_consent(ws_a)
+    _switch(ws_a, "persons", False)
+    client = _client(admin_of(ws_a))
+    body: dict[str, object] = {"persons": True, "acknowledged": True}
+    address = _preview(client, ws_a, {"persons": True}).json()["address"]
+    assert address == _settings(ws_a).base_url
+
+    refused = _put(client, ws_a, {**body, "consent_address": "https://elders.example/v1"})
+
+    assert (refused.status_code, refused.json()["code"]) == (409, "ai_consent_required")
+    assert "persons" not in _settings(ws_a).tasks
+    assert _agreements(ws_a) == []
+    assert _put(client, ws_a, {**body, "consent_address": address}).status_code == 200
+
+
+def test_the_first_change_makes_the_row_and_a_no_op_writes_no_audit(ws_a: Workspace) -> None:
+    client = _client(admin_of(ws_a))
+
+    assert _put(client, ws_a, {"summary": True}).status_code == 200
+    assert _audit(ws_a) == []
+    assert _put(client, ws_a, {"summary": False}).status_code == 200
+    assert _audit(ws_a) == [{"setting": "ai_task_summary", "value": False}]
 
 
 def test_agreeing_under_an_older_notice_stores_the_current_version(ws_a: Workspace) -> None:
@@ -490,15 +563,17 @@ def _privacy(preset: str = "masked", **changes: object) -> Privacy:
     ("found", "codes"),
     [
         (_privacy(), ()),
-        # `strict` sends no label names, whatever is stored: that is its standard.
-        (_privacy("strict"), ()),
+        # Under `strict` the label names stay back: that is its standard.
+        (_privacy("strict", label_names=False), ()),
+        (_privacy("strict"), ("label_names_on",)),
+        (_privacy("strict", labels_outdated=True), ()),
         (_privacy("full", categories=()), ()),
         (
             _privacy(categories=("names",)),
             ("addresses_shown", "contact_shown", "numbers_shown"),
         ),
         # Masked all the same until somebody agrees again.
-        (_privacy(categories=("names",), notice_outdated=True), ()),
+        (_privacy(categories=("names",), categories_outdated=True), ()),
         (_privacy(label_names=False), ("label_names_off",)),
         (
             _privacy(tasks=frozenset()),

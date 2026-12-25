@@ -20,6 +20,8 @@ ALLOWED_SYSTEM_CALLERS = {
     "apps/pipeline/send_log.py",
     # Fills `external_notice_version` of every consent in force (pipeline/0007).
     "apps/pipeline/migrations/0007_aisettings_external_notice_version.py",
+    # Switches the label names off under Streng, where they never went along (pipeline/0012).
+    "apps/pipeline/migrations/0012_strict_label_names.py",
     "apps/documents/export.py",
     # The one writer of addressee_ids and reader rows, and the nightly check.
     "apps/documents/visibility.py",
