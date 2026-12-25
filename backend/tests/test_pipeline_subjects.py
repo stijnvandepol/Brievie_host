@@ -14,6 +14,7 @@ from typing import TypedDict
 
 import pytest
 
+from apps.common.text import normalise
 from apps.pipeline.subjects import SUBJECTS, subject_words, subjects_in
 
 FIXTURES = Path(__file__).resolve().parent / "fixtures"
@@ -25,6 +26,8 @@ FOUND = {
     CHECK: {"health": 15, "debt": 15, "justice": 12},
 }
 KEPT = {TUNE: 2, CHECK: 6}
+# Per file: how many of its 48 letters about a subject are said to be about another one too.
+ALSO_ANOTHER = {TUNE: 6, CHECK: 5}
 
 
 class Letter(TypedDict):
@@ -52,6 +55,14 @@ def test_other_letters_are_mostly_left_alone(name: str) -> None:
     kept = [letter for letter in others if subjects_in(letter["text"])]
     assert len(others) == 24
     assert len(kept) <= KEPT[name]
+
+
+@pytest.mark.parametrize("name", [TUNE, CHECK])
+def test_few_letters_get_a_subject_they_are_not_about(name: str) -> None:
+    about = [letter for letter in _letters(name) if letter["subjects"]]
+    wrong = [letter for letter in about if subjects_in(letter["text"]) - set(letter["subjects"])]
+    assert len(about) == 48
+    assert len(wrong) <= ALSO_ANOTHER[name]
 
 
 @pytest.mark.parametrize(
@@ -105,6 +116,9 @@ def test_line_breaks_hyphens_and_the_mask(text: str, found: set[str]) -> None:
         ("De betalingsregeling is er, de betalingsregeling loopt", set()),
         ("De betalingsregeling voor uw betalingsachterstand", {"debt"}),
         ("Het vonnis van de rechtbank", {"justice"}),
+        # A word broken at the end of a line is one word, not two.
+        ("Beleid over ziek-\nteverzuim", set()),
+        ("Uw ziek-\nteverzuim en de bedrijfs-\nbus van het UWV", {"health"}),
         # Weak words of two subjects do not help each other.
         ("Een betalingsregeling en de rechtbank", set()),
     ],
@@ -117,29 +131,62 @@ def test_a_weak_word_counts_beside_another_of_its_subject(text: str, found: set[
     ("text", "found"),
     [
         ("Betaal per automatische incasso of vraag een betalingsregeling", set()),
-        ("Anders schakelen wij een incassobureau in", set()),
+        ("Automatische incasso automatische incasso, of een betalingsregeling", set()),
         ("Wij zijn het incassobureau van uw verhuurder", {"debt"}),
-        ("Centraal Justitieel Incassobureau", {"justice"}),
         ("De in beslag genomen auto staat klaar", {"justice"}),
         ("Zoek een huisarts en een apotheek in uw buurt", set()),
         ("Beroep bij de rechtbank, daarna hoger beroep bij het gerechtshof", set()),
-        ("Het feest is afgestemd met politie en brandweer", set()),
-        ("De politie en brandweer waren er; de politie belt u", {"justice"}),
     ],
 )
 def test_everyday_phrases_do_not_count(text: str, found: set[str]) -> None:
     assert subjects_in(text) == found
 
 
+@pytest.mark.parametrize(
+    ("text", "found"),
+    [
+        ("Wij hebben uw schuld overgedragen aan een incassobureau.", {"debt"}),
+        ("Het feest is afgestemd met politie en brandweer", {"justice"}),
+        # The name of the fines office holds a word of debts.
+        ("Centraal Justitieel Incassobureau", {"debt", "justice"}),
+        ("Een politieagent belt bij u aan", {"justice"}),
+        ("De bank legt beslag op uw loon", {"debt"}),
+        ("Uw gehandicaptenparkeerkaart is klaar", {"health"}),
+    ],
+)
+def test_a_word_that_counts_alone_always_counts(text: str, found: set[str]) -> None:
+    assert subjects_in(text) == found
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "De wondere wereld van de operatie Zeeleeuw",
+        "Begin het jaar met een schone lei",
+        "De verbouwing legt veel beslag op uw tijd",
+        "Naast de ingang ligt een gehandicaptenparkeerplaats",
+        "Door de afsluiting van de kabel heeft u geen signaal",
+    ],
+)
+def test_ordinary_words_that_look_like_a_subject(text: str) -> None:
+    assert subjects_in(text) == set()
+
+
 @pytest.mark.parametrize("subject", SUBJECTS)
 def test_the_words_shown_do_what_they_are_shown_for(subject: str) -> None:
     words = subject_words(subject)
-    listed = words.alone + words.together
+    listed = words.alone + words.together + words.ignored
     assert len(set(listed)) == len(listed)
     for word in words.alone:
-        assert subjects_in(word.removesuffix("…")) == {subject}, word
+        assert subject in subjects_in(word.removesuffix("…")), word
     for word in words.together:
         assert subjects_in(word.removesuffix("…")) == set(), word
+    for phrase in words.ignored:
+        assert subject not in subjects_in(phrase), phrase
+        # It is taken out of the text, so it may not hold a word that is shown as enough.
+        for word in words.alone:
+            start = f" {normalise(word.removesuffix('…'))}"
+            assert start not in f" {normalise(phrase)} ", (phrase, word)
 
 
 def test_the_words_shown_are_readable() -> None:
@@ -147,6 +194,7 @@ def test_the_words_shown_are_readable() -> None:
     assert {"CAK", "patiënt", "psychiat…"} <= set(health.alone)
     assert "huisarts…" in health.together
     assert "incasso" in subject_words("debt").together
+    assert "automatische incasso" in subject_words("debt").ignored
     # In the order of a dictionary: capitals and accents do not matter.
     justice = subject_words("justice").alone
     assert justice.index("CJIB") < justice.index("dagvaarding…") < justice.index("politie")
@@ -161,10 +209,9 @@ def _seconds(text: str) -> float:
     return best
 
 
-def test_a_very_long_text_stays_cheap() -> None:
-    assert _seconds("ziek- \n" * 200_000) < 4 * _seconds("ziek- \n" * 100_000)
-
-
-@pytest.mark.parametrize("unit", ["-\n\n", "ziek", "een incassobureau ", "[BSN]"])
-def test_no_unit_makes_a_long_text_slow(unit: str) -> None:
-    assert _seconds(unit * 60_000) < 4 * _seconds(unit * 30_000)
+@pytest.mark.parametrize(
+    "unit", ["ziek- \n", "-\n\n", "\n", "ziek", "automatische incasso ", "[BSN]"]
+)
+def test_a_very_long_text_stays_cheap(unit: str) -> None:
+    # Four times the text: four times the work when linear, sixteen times when quadratic.
+    assert _seconds(unit * 40_000) < 8 * _seconds(unit * 10_000)

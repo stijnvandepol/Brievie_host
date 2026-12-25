@@ -11,8 +11,8 @@ because the page "AI en privacy" shows them. An entry has one of three forms:
 An entry of `strong` is enough on its own. An entry of `weak` stands in ordinary letters
 too (the "rechtbank" of every appeal clause) and counts only beside another entry of the
 same subject. A phrase of `everyday` is taken out of the text before that subject is
-looked for: "een incassobureau" is the threat on an unpaid invoice, "het incassobureau"
-is not.
+looked for: an "automatische incasso" says nothing about debts. It never holds an entry of
+`strong`: the page says that one of those is enough.
 
 The lists catch rather than spare: a letter kept home by mistake costs a summary, a
 missed one goes to a service. Raise `SUBJECTS_VERSION` when a list changes.
@@ -39,6 +39,8 @@ class SubjectWords:
     alone: tuple[str, ...]
     # One of these counts only beside another of the same subject, from either list.
     together: tuple[str, ...]
+    # These are skipped, although a word of `together` may stand in them.
+    ignored: tuple[str, ...]
 
 
 @dataclass(frozen=True)
@@ -296,7 +298,10 @@ _HEALTH = _Words(
         "depressieve…",
         "doktersassistent…",
         "euthanasie…",
-        "gehandicapt…",
+        "gehandicapt",
+        "gehandicapte",
+        "gehandicaptenparkeerkaart…",
+        "gehandicaptenzorg",
         "gezondheidsonderzoek…",
         "gezondheidsverklaring…",
         "glaucoom",
@@ -391,7 +396,9 @@ _HEALTH = _Words(
         "verzuim",
         "wachtlijst",
         "Wlz",
-        "wond…",
+        "wond",
+        "wondverzorging",
+        "wondzorg…",
         "ziek",
         "ziekteverzuim…",
         "zorginstelling…",
@@ -428,7 +435,17 @@ _DEBT = _Words(
         "beschermingsbewind…",
         "beslag gelegd",
         "beslag leggen",
-        "beslag op",
+        "beslag op het loon",
+        "beslag op loon",
+        "beslag op uw auto",
+        "beslag op uw bankrekening",
+        "beslag op uw inboedel",
+        "beslag op uw inkomen",
+        "beslag op uw loon",
+        "beslag op uw rekening",
+        "beslag op uw spullen",
+        "beslag op uw uitkering",
+        "beslag op uw woning",
         "beslaglegging…",
         "beslagvrije voet",
         "betalingsonmacht",
@@ -479,7 +496,6 @@ _DEBT = _Words(
         "problematische schulden",
         "roodstand",
         "saneringskrediet",
-        "schone lei",
         "schuldbemiddel…",
         "schuldeiser…",
         "schuldenaar…",
@@ -532,8 +548,8 @@ _DEBT = _Words(
         "openstaand saldo",
         "roerende zaken",
         "rondkomen",
+        "schone lei",
         "schuld…",
-        "signaal",
         "sommatie…",
         "terugbetalen",
         "terugvordering…",
@@ -546,9 +562,6 @@ _DEBT = _Words(
     everyday=(
         "automatische incasso",
         "bezittingen en schulden",
-        # The fines office: justice, not debt.
-        "Centraal Justitieel Incassobureau",
-        "een incassobureau",
         "in beslag genomen",
     ),
 )
@@ -613,6 +626,7 @@ _JUSTICE = _Words(
         "parketnummer",
         "penitentiair…",
         "politie",
+        "politieagent…",
         "politiebureau",
         "politierechter",
         "proces-verbaal",
@@ -705,10 +719,7 @@ _JUSTICE = _Words(
         "beroep bij het gerechtshof",
         "beroep instellen bij de rechtbank",
         "beroep open bij de rechtbank",
-        "brandweer en politie",
         "geen advocaat nodig",
-        "politie en brandweer",
-        "politie, brandweer",
     ),
 )
 
@@ -792,17 +803,19 @@ _LOOKUPS: Final[dict[str, _Lookup]] = {
 
 
 def _is_about(lookup: _Lookup, forms: Iterable[str]) -> bool:
-    weak: set[str] = set()
     for form in forms:
         text = form
         for phrase in lookup.everyday:
             # A mark in its place, so that the words around it do not become neighbours.
-            text = text.replace(phrase, " | ")
+            # Twice: two in a row share a space, so the first pass skips every other one.
+            text = text.replace(phrase, " | ").replace(phrase, " | ")
         words = set(text.split())
         if lookup.strong.found(text, words):
             return True
-        weak |= lookup.weak.found(text, words)
-    return len(weak) >= 2
+        # Counted per form: a broken word is one word joined and another one in two parts.
+        if len(lookup.weak.found(text, words)) >= 2:
+            return True
+    return False
 
 
 def subject_words(subject: str) -> SubjectWords:
@@ -812,6 +825,7 @@ def subject_words(subject: str) -> SubjectWords:
     return SubjectWords(
         alone=tuple(sorted(listed.strong, key=normalise)),
         together=tuple(sorted(listed.weak, key=normalise)),
+        ignored=tuple(sorted(listed.everyday, key=normalise)),
     )
 
 
