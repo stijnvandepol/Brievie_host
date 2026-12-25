@@ -58,9 +58,14 @@ _TASK_LINES: dict[str, tuple[str, ...]] = {
     "payment": ('- "factuur"', '- In "factuur"'),
     "persons": ('- "op_naam_van"', '- "nieuwe_personen"'),
 }
-# The one line about both lists, and what is left of it with the persons off.
+# The lines about a list to choose from: left out when the request holds no such list, as its
+# property is from the schema (`schema.json_schema`).
+_PERSONS_LINE = '- "op_naam_van"'
+_LABELS_LINE = '- "labels"'
+# The one line about both lists, and what is left of it with only one of them.
 _BOTH_LISTS = '- Kies bij "op_naam_van" en "labels"'
 _LABELS_ONLY = '- Kies bij "labels" nooit een label dat niet in de lijst staat.\n'
+_PERSONS_ONLY = '- Kies bij "op_naam_van" nooit een naam die niet in de lijst staat.\n'
 
 
 Clock = Callable[[], float]
@@ -174,7 +179,7 @@ class OpenAICompatibleProvider:
             "messages": [
                 {
                     "role": "system",
-                    "content": system_prompt(request.summary_language, request.tasks),
+                    "content": instructions(request),
                 },
                 {"role": "user", "content": user_message(request)},
             ],
@@ -258,7 +263,7 @@ class AnthropicProvider:
             response = self._client.messages.create(
                 model=self.model,
                 max_tokens=_MAX_OUTPUT_TOKENS,
-                system=system_prompt(request.summary_language, request.tasks),
+                system=instructions(request),
                 messages=[{"role": "user", "content": user_message(request)}],
                 output_config={"format": {"type": "json_schema", "schema": json_schema(request)}},
             )
@@ -282,18 +287,42 @@ class AnthropicProvider:
         raise error from None
 
 
+def instructions(request: ExtractionRequest) -> str:
+    """The instructions that go with `request`: they ask for exactly the fields of its schema."""
+    return system_prompt(
+        request.summary_language,
+        request.tasks,
+        persons=bool(request.persons),
+        labels=bool(request.labels),
+    )
+
+
 @cache
-def system_prompt(summary_language: str = "nl", tasks: frozenset[str] = frozenset(AI_TASKS)) -> str:
+def system_prompt(
+    summary_language: str = "nl",
+    tasks: frozenset[str] = frozenset(AI_TASKS),
+    *,
+    persons: bool = True,
+    labels: bool = True,
+) -> str:
     """The instructions for `tasks` only, with the summary and descriptions asked in
-    `summary_language` (Dutch for a language it does not know)."""
+    `summary_language` (Dutch for a language it does not know). `persons` and `labels`: whether
+    the request holds that list to choose from."""
+    persons = persons and "persons" in tasks
     off = tuple(start for task in AI_TASKS if task not in tasks for start in _TASK_LINES[task])
+    if not persons:
+        off += (_PERSONS_LINE,)
+    if not labels:
+        off += (_LABELS_LINE,)
+    if not persons and not labels:
+        off += (_BOTH_LISTS,)
     lines = _PROMPT.read_text(encoding="utf-8").splitlines(keepends=True)
     kept = []
     for line in lines:
         if line.startswith(off):
             continue
-        if "persons" not in tasks and line.startswith(_BOTH_LISTS):
-            line = _LABELS_ONLY
+        if line.startswith(_BOTH_LISTS) and not (persons and labels):
+            line = _PERSONS_ONLY if persons else _LABELS_ONLY
         elif "summary" not in tasks and line.startswith(_ACTIONS_LINE):
             line = line.rstrip("\n") + _ONLY_DESCRIPTIONS.get(summary_language, "") + "\n"
         kept.append(line)

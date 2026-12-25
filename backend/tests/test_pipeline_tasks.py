@@ -23,7 +23,7 @@ from apps.pipeline.masking import (
 )
 from apps.pipeline.models import PRIVACY_CATEGORIES
 from apps.pipeline.outgoing import Letter, parse_answer, prepare
-from apps.pipeline.providers import MAX_TEXT_CHARS, system_prompt, user_message
+from apps.pipeline.providers import MAX_TEXT_CHARS, instructions, system_prompt, user_message
 from apps.pipeline.schema import ExtractionPayload, json_schema
 from apps.pipeline.settings_service import mask_policy
 
@@ -143,6 +143,47 @@ def test_the_instruction_only_loses_the_lines_of_a_task_that_is_off(
     lost = {"summary": 1, "actions": 1, "payment": 2, "persons": 2}
     assert len(whole) - len(lines) == sum(lost[task] for task in ALL - on)
     assert "{{" not in "\n".join(lines)
+
+
+@pytest.mark.parametrize("labels", [True, False])
+@pytest.mark.parametrize("persons", [True, False])
+@pytest.mark.parametrize("on", EVERY_CHOICE)
+@pytest.mark.parametrize("language", ["nl", "en"])
+def test_the_instruction_asks_for_exactly_the_fields_of_the_schema(
+    language: str, on: frozenset[str], persons: bool, labels: bool
+) -> None:
+    """A list that does not go along is in neither: no labels (switched off, or none may go)
+    and no known person in the letter."""
+    request = replace(
+        REQUEST,
+        tasks=on,
+        summary_language=language,
+        persons=REQUEST.persons if persons else (),
+        labels=REQUEST.labels if labels else (),
+    )
+    properties = cast(dict[str, object], json_schema(request)["properties"])
+    prompt = instructions(request)
+
+    for name in ("samenvatting_b1", "acties", "factuur", "nieuwe_personen", "op_naam_van"):
+        assert (f'"{name}"' in prompt) is (name in properties)
+    assert ('"labels"' in prompt) is ("labels" in properties) is labels
+    assert ('"Labels"' in prompt) is labels
+    if persons and labels:
+        assert prompt == system_prompt(language, on)
+        return
+    # Only the lines about the lists go or change; every other line stays as it is.
+    about_lists = ('- "op_naam_van"', '- "labels"', '- Kies bij "')
+    whole = system_prompt(language, on).splitlines()
+    assert [line for line in prompt.splitlines() if not line.startswith(about_lists)] == [
+        line for line in whole if not line.startswith(about_lists)
+    ]
+    within = [line for line in prompt.splitlines() if line.startswith('- Kies bij "')]
+    if labels:
+        assert within == ['- Kies bij "labels" nooit een label dat niet in de lijst staat.']
+    elif "op_naam_van" in properties:
+        assert within == ['- Kies bij "op_naam_van" nooit een naam die niet in de lijst staat.']
+    else:
+        assert within == []
 
 
 @pytest.mark.parametrize("on", EVERY_CHOICE)
