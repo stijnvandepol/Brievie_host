@@ -97,8 +97,10 @@ the autopilot confirms no letter (see "Automated processing").
 agreement and every choice. While it lasts nothing goes to the AI, on your own network neither,
 and new letters are read as with `off`. A request that is already under way cannot be stopped;
 a usable answer is kept as proposals for a person to check. The autopilot does nothing during a
-pause. A letter that was read without AI because of the pause says so on its page, and **is not
-read again by itself** after the pause. Going on asks for no new agreement. Switching AI off
+pause. A letter that was read without AI because of the pause says so on its page, and **the AI
+cannot read it later any more**: not by itself, and there is no button for it (`retryProcessing`
+is for a letter whose reading failed). A letter that would not have gone without the pause either
+(private, "niet naar AI") does not name the pause. Going on asks for no new agreement. Switching AI off
 ends the pause; another service or model keeps it.
 
 ### Privacy presets (external services only)
@@ -110,8 +112,8 @@ shows the lists with "Labels voorstellen" and "Personen herkennen" on.
 
 | Preset | What goes to the external service |
 |---|---|
-| `masked` ("Gemaskeerd", the default, also for every workspace that existed before) | The letter's text with every name of the workspace's persons, address, postcode, phone number, e-mail address and number (IBAN, customer, policy or invoice number, licence plate) and birth date that Brievie recognises replaced by a code such as `[PERSOON_1]` or `[IBAN_1]`. Dates, amounts and the sender stay. Only the persons the letter names go in the person list, as their code (a name that several persons share puts none of them in it); the label names go along, except of a label whose name holds something that must be a code |
-| `strict` ("Streng") | As `masked`; also a sender of a letter confirmed before becomes `[AFZENDER]`, the addressee `[ONTVANGER]`, and a name after a title ("dhr.", "mevrouw", "t.a.v.") a code. No label names, unless an administrator switches them on; then still not of a label in which Brievie recognises such a name or sender |
+| `masked` ("Gemaskeerd", the default, also for every workspace that existed before) | The letter's text with every name of the workspace's persons, address, postcode, phone number, e-mail address and number (IBAN, customer, policy or invoice number, licence plate) and birth date that Brievie recognises replaced by a code such as `[PERSOON_1]` or `[IBAN_1]`. Dates, amounts and the sender stay. Only the persons the letter names go in the person list, as their code (a name that several persons share puts none of them in it); the label names go along, except of a label whose name holds something that must be a code, or an address, number or contact detail that is a code in this very letter ("Klant 88412907") |
+| `strict` ("Streng") | As `masked`; also a sender of a letter confirmed before becomes `[AFZENDER]`, the addressee `[ONTVANGER]`, and a name after a title ("dhr.", "mevrouw", "t.a.v.") a code. No label names, unless an administrator switches them on; then still not of a label in which Brievie recognises such a name or sender, one word of the name of any person of the workspace (also when the letter does not name them: "zorg piet"), or the street of an address in the letter |
 | `full` ("Volledig") | The text with only a BSN that Brievie recognises masked, the label names, and the names and name variants of the persons Brievie recognises in the letter (everybody who shares such a name included), no longer of all persons. Needs a separate agreement to the current notice; `full` agreed to under notice version 1 runs as `masked` until agreed again |
 
 `masked` and `strict` always mask names; addresses, contact details (phone, e-mail) and
@@ -148,6 +150,14 @@ looser rules reads the whole outgoing message (the letter and both lists). When 
 finds a known name, an IBAN, a postcode, an e-mail address, a phone number, a long number or
 a BSN of a category that should be masked, nothing is sent: the letter is read as with `off`
 and the send log says `blocked_by_guard`, with counts only.
+
+**Checked again right before sending.** Masking takes a moment. Directly before each request
+Brievie reads everything again it was made from: whether the letter may go (private, "niet naar
+AI", its labels, the rules), the pause, the service and its key, the preset, the tasks, the
+persons, the label names and, under `strict`, the senders. When something changed, the request is
+made anew from what holds then; when it changes a second time, the letter waits and is tried again
+later. What is left is the moment of sending itself: a change made while the request is being sent
+does not stop it.
 
 **What the AI would see.** Every member who may read a letter can ask what the AI service
 would get for it now (`previewAiRequest`, web session only): the exact text and lists, the
@@ -299,7 +309,8 @@ confirm them by itself. That is automated processing without a person in between
   text goes to the service than without it. Switching AI off, changing the mode
   (external or local), or agreeing to another address switches both off. Confirming needs
   the AI's tasks, payment details and persons: switching one of them off switches confirming
-  off, and it stays off when they come back. During a pause the autopilot does nothing. A
+  off, and it stays off when they come back. An answer that does not say whether the letter is for
+  somebody Brievie does not know is never confirmed either; it stays as proposals. During a pause the autopilot does nothing. A
   server owner can forbid it for the whole server
   (`BRIEVIE_AI_AUTOPILOT_ALLOWED=false`, see SELFHOST).
 - **What the guard rails check.** A letter is confirmed only when the sender, the date

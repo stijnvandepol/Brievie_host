@@ -7375,8 +7375,19 @@ Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
   added, not only the switch that was pressed.
 - **A missing field that was asked makes the answer unusable** (the summary, the actions, the
   invoice): "no actions" must be said, or the autopilot could confirm a letter whose deadline nobody
-  saw. The lists of persons and labels may be missing, as before. What was not asked is removed
-  before the check, so it cannot spoil the answer.
+  saw. The lists of persons and labels may be missing, as before; but an answer without
+  `nieuwe_personen`, when persons were asked, is never confirmed by itself. What was not asked is
+  removed before the check, so it cannot spoil the answer.
+- **The last look comes after masking, right before each request** (`steps._last_check`), and compares
+  the whole snapshot the request was made from (`_Reading.still_holds`): the stored service with its
+  sealed key, everything of `SendState`, the text, language, persons and labels, and under `strict`
+  new senders. A list of "what may change" would miss the next setting. A difference makes the request
+  anew once; a second one postpones the job (`PostponedError`), so the letter does not fail and nothing
+  loops. A text that already left never goes to another service. Left over: from the end of that
+  check to the bytes on the wire (building the message and the connection). Closing that would need
+  the letter's lock during the call.
+- **The pause is named only where it is the reason** (`_kept_reason`): a letter that is private or
+  marked would not have gone either and has no reason, as without a pause.
 - **Confirming needs the tasks `actions`, `payment` and `persons`.** Without them nobody notices a
   deadline, a payment or an unknown name. `configure_tasks` switches `auto_confirm` off, and a task
   that comes back does not switch it on again. The pipeline judges the tasks of the request itself,
@@ -7384,7 +7395,14 @@ Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
 - **Under `full` everybody who shares a recognised name is listed.** With one of them left out the AI
   could take a known person for a new one. The cost is a few namesakes more.
 - **Under `strict` a label that holds what is a code in the letter stays back**, also when label
-  names are on: else the list would tell what the text hides. A label too many may stay back.
+  names are on: else the list would tell what the text hides. A label too many may stay back: every
+  word of a known person's name counts, also when the letter does not name them, so with a person
+  "Mei Groot" the label "Mei" stays home. The street of an address in the letter counts too.
+- **Under `masked` a label with a value that is a code in this letter stays back** (an address,
+  number or contact detail, not a name). It sends less than 0.10.1, so nobody is asked. Where nothing
+  is masked (`full`, the own network) no label is held back.
+- **The forms of the known names are made once per pass** (`KnownEntities.once`), and the pass that
+  only counts leaves out the labels: 2000 + 500 senders with 100 labels took 86 seconds, now under one.
 - **Leaving the own network with `strict` stored switches label names off**, also by switching AI
   off: nobody chose there that they may go to the internet.
 - **During a pause the autopilot does nothing**, also with an answer that was already under way: it
@@ -7416,9 +7434,13 @@ page name "AI" (17 November).
 
 ### Known limits
 
-- A letter read during a pause cannot be sent to the AI afterwards; part C of the design is about
+- A letter read during a pause cannot be read by the AI afterwards at all: `retry_processing` takes
+  only a failed one (409 `document_not_failed`). Part C of the design is about
   that.
 - A letter that becomes private after an AI service on the internet read it has already gone.
 - A press on a switch that waits for another save is lost when the page is left.
+- A page that stood open during the update cannot give an agreement (409): refresh it.
+- A restore brings back the AI settings of the back-up, also a pause or agreement ended since
+  (SELFHOST, section 8).
 - `shared` is empty in rows from before this version. For those the API derives from the stored
   counts only which of addresses, contact details and numbers were readable.

@@ -64,12 +64,21 @@ Web (`web/`, from the repo root through `cd web &&`; Node 24+ and pnpm):
   raises `EXTERNAL_NOTICE_VERSION` (4), with a `*_FROM_NOTICE` constant for the new part, which
   stays back under an older agreement. Clearer wording that sends nothing more keeps the version.
 - An answer without the summary, the actions or the invoice that was asked is unusable, never
-  "none" (the person and label lists may be missing); what was not asked is dropped before
+  "none" (the person and label lists may be missing, but without `nieuwe_personen` the autopilot never
+  confirms); what was not asked is dropped before
   validation (`parse_answer`). A new task is off until an admin switches it on: no
   migration adds its code to `tasks`.
 - A pause comes before every other check (`provider_for`, `send_state`), and a failure of the
   service during it does not fail the letter: it is read without AI (`Document.ai_kept_reason` `paused`), without a send log row for what did
-  not leave, and is not read again by itself. `autopilot_in_force` is all off then.
+  not leave, and cannot be read by the AI later. A letter that
+  `exclusion` keeps anyway does not say `paused`. `autopilot_in_force` is all off then.
+- Right before every `provider.extract` comes `steps._last_check`: it goes only when everything the
+  request was made from still holds (`_Reading.still_holds`); else it is made anew once, then
+  postponed. What a request is newly made from belongs in `_Reading`. No transaction is open while
+  masking or during the call.
+- `mask_label_list` keeps a label back that would give a code of the letter away: a value under
+  `masked`, under `strict` also a word of any known person's name and a street. Forms of known
+  names are made once per pass (`KnownEntities.once`), never per label.
 - `listDocumentAiRequests` (whoever may read the letter) shows only requests that left, and no
   counts under `strict`: a count could tell of a sender known from a letter the reader may not see.
   `listAiRequestLog` stays for admins.

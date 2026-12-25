@@ -278,6 +278,11 @@ it has not expired). So after a restore:
   only the person can confirm it again; a grant an admin gives comes later.
 - **Controleer de hulpen in Mensen.** A member removed after the back-up is a member again:
   remove again everyone who should no longer help with someone's post.
+- **Controleer de pagina AI en privacy.** A restore brings back the AI settings of the back-up: what
+  you changed after it (a pause, AI switched off, a stricter choice, an agreement that ended) is
+  undone, and new letters may go to the AI at once. When in doubt, run
+  `docker compose exec brievie brievie-manage configure_ai --workspace <id> --mode off` right
+  after the start, and choose again on that page.
 
 ## 9. Cleaning up loose files
 

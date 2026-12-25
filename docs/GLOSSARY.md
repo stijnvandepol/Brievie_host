@@ -211,7 +211,7 @@ the request that creates the workspace and keep that name.
 | Nooit naar AI (label) | Never sent to AI | `Label.never_to_ai`: a letter with the label is not sent to an AI service, once the label is on it (or a rule would give it before reading). |
 | AI en privacy | AI and privacy | The page (it was called "AI"). Its blocks: "Waar" (Where), "1. Wat doet de AI?" (What does the AI do?), "2. Wat gaat mee?" (What goes along?), "3. Welke brieven niet?" (Which letters do not go?), "4. Wat is er verstuurd?" (What was sent?), "Dit staat altijd aan" (This is always on). |
 | Stand | State | Uit, Streng, Gemaskeerd or Volledig: the top of the page. Off is `mode` `off`, the others are `privacy_preset`. |
-| Aangepast | Customised | "Gemaskeerd, aangepast": something differs from the standard of the stand (`differs` of `getAiChoices`). Derived, never stored. |
+| Aangepast | Customized | "Gemaskeerd, aangepast": something differs from the standard of the stand (`differs` of `getAiChoices`). Derived, never stored. |
 | Pauze / Hervatten | Pause / Resume | `AISettings.paused`, `pauseAi`: nothing goes to the AI, every choice stays. A letter read then says "Gelezen zonder AI: de AI stond op pauze." (`Document.ai_kept_reason` `paused`). Not "uitzetten". |
 | Samenvatting | Summary | Task `summary`. |
 | Taken en termijnen | Tasks and deadlines | Task `actions`. |
