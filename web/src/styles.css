@@ -1338,6 +1338,8 @@ input[type="checkbox"]:checked:disabled {
   align-items: center;
   gap: var(--s-s);
   min-height: var(--control-height);
+  /* One line fills the height exactly; a name that wraps keeps the same room above its hint. */
+  padding-block: calc((var(--control-height) - var(--body-line)) / 2);
   cursor: pointer;
 }
 
@@ -2672,6 +2674,19 @@ input[type="checkbox"]:checked:disabled {
   display: flex;
   gap: var(--s-xs);
   align-items: flex-start;
+}
+
+/* The two blocks under a letter that open: who can see it, and what went to the AI. */
+.letter-access {
+  padding: var(--s-m) var(--s-l);
+}
+
+.letter-access > summary {
+  cursor: pointer;
+}
+
+.letter-access[open] > summary {
+  margin-bottom: var(--s-s);
 }
 
 .letter-text {
@@ -4015,11 +4030,6 @@ tr.unread th,
   gap: var(--s-l);
 }
 
-/* It takes the focus only when what had it is gone; the ring is for controls. */
-.ai-stand:focus {
-  outline: none;
-}
-
 .ai-stand-top {
   display: flex;
   flex-wrap: wrap;
@@ -4124,11 +4134,6 @@ tr.unread th,
 .ai-part > h3,
 .ai-part > p {
   margin-block-start: 0;
-}
-
-/* It takes the focus only when what had it is gone; the ring is for controls. */
-.ai-toggles:focus {
-  outline: none;
 }
 
 /* What is fixed, or what a member reads: the name, how it stands, and what that means. */
