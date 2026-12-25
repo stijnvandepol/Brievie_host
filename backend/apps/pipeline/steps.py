@@ -470,7 +470,7 @@ def _ask(
             _record(workspace_id, document_id, provider, sending, outgoing, failed=True)
             raise
         left = True
-        parsed = parse_answer(raw, outgoing.tag_map)
+        parsed = parse_answer(raw, outgoing.tag_map, outgoing.request.tasks)
         # An unusable answer repeats the letter, so it is neither logged nor passed on.
         _record(workspace_id, document_id, provider, sending, outgoing, failed=parsed is None)
         if parsed is None:

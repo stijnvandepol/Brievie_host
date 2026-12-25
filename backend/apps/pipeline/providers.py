@@ -12,7 +12,7 @@ import anthropic
 import httpx
 import httpx2
 
-from apps.pipeline.choices import ExtractionRequest, choices_block
+from apps.pipeline.choices import AI_TASKS, ExtractionRequest, choices_block
 from apps.pipeline.errors import PermanentError, PipelineError, RetryableError
 from apps.pipeline.schema import json_schema
 
@@ -42,6 +42,16 @@ _SUMMARY_LANGUAGE: dict[str, dict[str, str]] = {
         "{{omschrijving_taal}}": 'in eenvoudig Engels, gericht aan de lezer met "you"',
     },
 }
+# The lines of the prompt that belong to a task, by how they start: left out when it is off.
+_TASK_LINES: dict[str, tuple[str, ...]] = {
+    "summary": ('- "samenvatting_b1"',),
+    "actions": ('- "acties"',),
+    "payment": ('- "factuur"', '- In "factuur"'),
+    "persons": ('- "op_naam_van"', '- "nieuwe_personen"'),
+}
+# The one line about both lists, and what is left of it with the persons off.
+_BOTH_LISTS = '- Kies bij "op_naam_van" en "labels"'
+_LABELS_ONLY = '- Kies bij "labels" nooit een label dat niet in de lijst staat.\n'
 
 
 Clock = Callable[[], float]
@@ -153,7 +163,10 @@ class OpenAICompatibleProvider:
             "model": self.model,
             "temperature": 0,
             "messages": [
-                {"role": "system", "content": system_prompt(request.summary_language)},
+                {
+                    "role": "system",
+                    "content": system_prompt(request.summary_language, request.tasks),
+                },
                 {"role": "user", "content": user_message(request)},
             ],
             "response_format": {
@@ -236,7 +249,7 @@ class AnthropicProvider:
             response = self._client.messages.create(
                 model=self.model,
                 max_tokens=_MAX_OUTPUT_TOKENS,
-                system=system_prompt(request.summary_language),
+                system=system_prompt(request.summary_language, request.tasks),
                 messages=[{"role": "user", "content": user_message(request)}],
                 output_config={"format": {"type": "json_schema", "schema": json_schema(request)}},
             )
@@ -261,10 +274,16 @@ class AnthropicProvider:
 
 
 @cache
-def system_prompt(summary_language: str = "nl") -> str:
-    """The instructions, with the summary and descriptions asked in `summary_language`
-    (Dutch for a language it does not know)."""
-    prompt = _PROMPT.read_text(encoding="utf-8")
+def system_prompt(summary_language: str = "nl", tasks: frozenset[str] = frozenset(AI_TASKS)) -> str:
+    """The instructions for `tasks` only, with the summary and descriptions asked in
+    `summary_language` (Dutch for a language it does not know)."""
+    off = tuple(start for task in AI_TASKS if task not in tasks for start in _TASK_LINES[task])
+    lines = _PROMPT.read_text(encoding="utf-8").splitlines(keepends=True)
+    prompt = "".join(
+        _LABELS_ONLY if "persons" not in tasks and line.startswith(_BOTH_LISTS) else line
+        for line in lines
+        if not line.startswith(off)
+    )
     for token, text in _SUMMARY_LANGUAGE.get(summary_language, _SUMMARY_LANGUAGE["nl"]).items():
         prompt = prompt.replace(token, text)
     return prompt

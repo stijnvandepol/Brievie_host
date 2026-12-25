@@ -9,7 +9,7 @@ from typing import cast
 
 from pydantic import BaseModel, ConfigDict, Field
 
-from apps.pipeline.choices import Choice, ExtractionRequest
+from apps.pipeline.choices import AI_TASKS, Choice, ExtractionRequest
 
 
 class _Model(BaseModel):
@@ -79,9 +79,11 @@ class ExtractionPayload(_Model):
     sender: SenderOut = Field(alias="afzender")
     document_type: str = Field(alias="documenttype")
     letter_date: SourcedDate = Field(alias="dagtekening")
-    summary: str = Field(alias="samenvatting_b1")
-    actions: list[ActionOut] = Field(alias="acties")
-    invoice: InvoiceOut | None = Field(alias="factuur")
+    # Absent when the task was not asked (`TASK_FIELDS`). The defaults are for that only:
+    # `outgoing.parse_answer` refuses an answer that leaves out one that was asked.
+    summary: str = Field(default="", alias="samenvatting_b1")
+    actions: list[ActionOut] = Field(default_factory=list, alias="acties")
+    invoice: InvoiceOut | None = Field(default=None, alias="factuur")
     # Who the letter is for when that is nobody in the list (Mensen, Besluit B3): only ever
     # a proposal. Absent in answers of before it was asked.
     new_persons: list[NewNameOut] = Field(default_factory=list, alias="nieuwe_personen")
@@ -90,33 +92,51 @@ class ExtractionPayload(_Model):
     labels: list[LabelPick] = Field(default_factory=list, alias="labels")
 
 
+# The fields of `ExtractionPayload` each task (`choices.AI_TASKS`) asks for.
+TASK_FIELDS: dict[str, tuple[str, ...]] = {
+    "summary": ("summary",),
+    "actions": ("actions",),
+    "payment": ("invoice",),
+    "persons": ("addressees", "new_persons"),
+}
+
+
+def fields_not_asked(tasks: frozenset[str]) -> tuple[str, ...]:
+    """The fields of the tasks that are not in `tasks`."""
+    return tuple(name for task in AI_TASKS if task not in tasks for name in TASK_FIELDS[task])
+
+
 def json_schema(request: ExtractionRequest | None = None) -> dict[str, object]:
     """The JSON schema sent as `response_format`, by alias and without references.
 
     Strict structured output (Mistral, Ollama) wants every object closed, every
     property required and no `$ref`. A list to choose from becomes a property whose
     `id` is an enum of exactly this request's aliases; without a list the property
-    is left out.
+    is left out, as is every property of a task that is off.
     """
     schema = ExtractionPayload.model_json_schema(by_alias=True)
     definitions = cast(dict[str, object], schema.pop("$defs", {}))
     result = cast(dict[str, object], _inline(schema, definitions))
     properties = cast(dict[str, dict[str, object]], result["properties"])
     required = cast(list[str], result["required"])
-    properties["nieuwe_personen"].pop("default", None)
-    # Strict output: every property required and no defaults, also in the invoice's
-    # payment details (the defaults are only for answers of before they were asked).
-    _drop_defaults(properties["factuur"])
+    # Strict output: every property required and no defaults at any level (they are only
+    # for what was not asked, and for answers of before it was).
+    _drop_defaults(result)
+    for field in fields_not_asked(request.tasks if request else frozenset(AI_TASKS)):
+        name = str(ExtractionPayload.model_fields[field].alias)
+        del properties[name]
+        required.remove(name)
     lists: dict[str, tuple[Choice, ...]] = {
         "op_naam_van": request.persons if request else (),
         "labels": request.labels if request else (),
     }
     for name, choices in lists.items():
+        if name not in properties:
+            continue
         if not choices:
             del properties[name]
             required.remove(name)
             continue
-        properties[name].pop("default", None)
         items = cast(dict[str, dict[str, dict[str, object]]], properties[name]["items"])
         items["properties"]["id"]["enum"] = [choice.alias for choice in choices]
     return result

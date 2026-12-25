@@ -40,7 +40,11 @@ from apps.pipeline.masking import (
     restore_payload,
 )
 from apps.pipeline.providers import cut, user_message
-from apps.pipeline.schema import ExtractionPayload
+from apps.pipeline.schema import ExtractionPayload, fields_not_asked
+
+# Without one of these an answer is unusable when it was asked; the lists of persons and
+# labels may be missing.
+_NEVER_MISSING = frozenset({"summary", "actions", "invoice"})
 
 
 @dataclass(frozen=True)
@@ -193,10 +197,14 @@ class Answer:
     dropped: int = 0
 
 
-def parse_answer(raw: str, tag_map: TagMap) -> Answer | None:
+def parse_answer(raw: str, tag_map: TagMap, tasks: frozenset[str]) -> Answer | None:
     """The answer as a payload with every tag restored, or None when it is no JSON of the
     schema. The tags are restored before the schema is checked, so an answer is judged on
-    the letter's own words, as without masking."""
+    the letter's own words, as without masking.
+
+    `tasks` are those of the request. An answer without the summary, the actions or the
+    invoice that was asked is unusable too: "no actions" must be said, or a letter could be
+    confirmed while nobody saw its deadline. What was not asked is emptied."""
     try:
         data: JsonValue = json.loads(strip_code_fence(raw))
     except (ValueError, RecursionError):
@@ -206,6 +214,13 @@ def parse_answer(raw: str, tag_map: TagMap) -> Answer | None:
         payload = ExtractionPayload.model_validate(restored.value)
     except (ValidationError, RecursionError):
         return None
+    off = fields_not_asked(tasks)
+    if _NEVER_MISSING - set(off) - payload.model_fields_set:
+        return None
+    if off:
+        fields = ExtractionPayload.model_fields
+        empty = {name: fields[name].get_default(call_default_factory=True) for name in off}
+        payload = payload.model_copy(update=empty)
     return Answer(payload, len(restored.dropped))
 
 

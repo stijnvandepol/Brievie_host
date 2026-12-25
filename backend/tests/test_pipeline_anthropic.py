@@ -1,13 +1,14 @@
 import json
 import uuid
 from collections.abc import Iterator
+from dataclasses import replace
 
 import anthropic
 import httpx2
 import pytest
 
 from apps.pipeline import settings_service
-from apps.pipeline.choices import Choice, ExtractionRequest
+from apps.pipeline.choices import AI_TASKS, Choice, ExtractionRequest
 from apps.pipeline.errors import PermanentError, RetryableError
 from apps.pipeline.models import AISettings
 from apps.pipeline.providers import (
@@ -19,6 +20,7 @@ from apps.pipeline.providers import (
 from apps.pipeline.schema import json_schema
 from apps.workspaces.context import SYSTEM, workspace_context
 from apps.workspaces.models import Workspace
+from tests.test_pipeline_tasks import FIELDS
 
 API_KEY = "nep-sleutel-voor-tests"
 LETTER = "geheime brieftekst"
@@ -318,6 +320,22 @@ def test_provider_sends_block_after_the_letter_and_enum_schema() -> None:
     schema = body["output_config"]["format"]["schema"]
     assert schema == json_schema(CHOICES)
     assert schema["properties"]["labels"]["items"]["properties"]["id"]["enum"] == ["L1", "L2"]
+
+
+@pytest.mark.parametrize("off", AI_TASKS)
+def test_the_body_leaves_out_a_task_that_is_off(off: str) -> None:
+    transport, seen = answering(message())
+
+    provider(transport).extract(replace(CHOICES, tasks=frozenset(AI_TASKS) - {off}))
+
+    body = json.loads(seen[0].content)
+    instruction = body["system"]
+    schema = body["output_config"]["format"]["schema"]
+    for task, names in FIELDS.items():
+        for name in names:
+            assert (f'"{name}"' in instruction) is (task != off)
+            assert (name in schema["properties"]) is (task != off)
+            assert (name in schema["required"]) is (task != off)
 
 
 def test_long_letter_is_cut_but_the_block_is_whole() -> None:
