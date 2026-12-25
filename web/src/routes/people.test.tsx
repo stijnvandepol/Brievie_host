@@ -67,7 +67,7 @@ describe("Mensen", () => {
     renderApp(path);
     expect(
       await screen.findByText(
-        "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI.",
+        "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI en privacy.",
       ),
     ).toBeInTheDocument();
     expect(screen.queryByText(/gaan (als code )?mee/)).not.toBeInTheDocument();

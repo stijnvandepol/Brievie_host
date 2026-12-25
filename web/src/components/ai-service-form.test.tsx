@@ -2,9 +2,10 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
-import { agree, openWhere } from "../test-ai";
+import { ALL, agree, aiPageServer, external, local, openWhere } from "../test-ai";
 import {
   API,
+  asRole,
   errorBody,
   HttpResponse,
   http,
@@ -426,5 +427,109 @@ describe("the form in Waar", () => {
     await screen.findByRole("alertdialog", { name: "Akkoord voor deze AI-dienst?" });
     await agree(user, "Akkoord");
     await waitFor(() => expect(state.puts).toHaveLength(1));
+  });
+
+  it("saves the key that was there at Opslaan, not one typed while the notice is fetched", async () => {
+    const state = aiServer();
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.post(`${base}/ai/preview`, async () => {
+        await gate;
+        return HttpResponse.json({
+          needs_consent: true,
+          notice: NOTICE,
+          address: MISTRAL,
+          fingerprint: FINGERPRINT,
+        });
+      }),
+    );
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("radio", { name: /Een AI-dienst op internet/ }));
+    const key = screen.getByLabelText(/Sleutel van de dienst/);
+    await user.type(key, KEY);
+    await user.click(screen.getByRole("button", { name: "Opslaan" }));
+    await user.type(key, "-van-een-ander");
+    release();
+    await agree(user, "AI aanzetten");
+    expect(await screen.findByText("Opgeslagen.")).toBeVisible();
+    expect(state.puts).toHaveLength(1);
+    expect(state.puts[0]).toMatchObject({ supplier: "mistral", api_key: KEY });
+    // Not saved, so not thrown away in silence either.
+    expect(key).toHaveValue(`${KEY}-van-een-ander`);
+  });
+
+  it("lets a stored Volledig be lowered before anybody agrees to the service", async () => {
+    const state = aiPageServer({
+      status: { mode: "off" },
+      privacy: { preset: "full", in_force: "full", categories: ["addresses"] },
+    });
+    const user = userEvent.setup();
+    renderApp(path);
+    await user.click(await screen.findByRole("radio", { name: /Een AI-dienst op internet/ }));
+    const warning = "Volledig staat nog ingesteld: namen en gegevens gaan gewoon mee.";
+    expect(await screen.findByText(warning)).toBeVisible();
+    await user.click(screen.getByRole("button", { name: "Zet op Gemaskeerd" }));
+    const done = await screen.findByText("De stand is nu Gemaskeerd.");
+    expect(screen.queryByText(warning)).not.toBeInTheDocument();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.puts).toEqual([
+      {
+        to: "privacy",
+        body: {
+          preset: "masked",
+          categories: ["names", "addresses"],
+          acknowledged: false,
+          consent_fingerprint: "",
+        },
+      },
+    ]);
+    // The button is gone; the focus is where the result stands.
+    expect(document.activeElement).toContainElement(done);
+  });
+
+  it("names the stand on top of the question for a service", async () => {
+    aiPageServer({ status: local, privacy: { preset: "full", in_force: "full" } });
+    const user = userEvent.setup();
+    renderApp(path);
+    await openWhere(user);
+    await user.click(await screen.findByRole("radio", { name: /Een AI-dienst op internet/ }));
+    await user.type(screen.getByLabelText(/Sleutel van de dienst/), KEY);
+    await user.click(screen.getByRole("button", { name: "Opslaan" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "AI aanzetten?" });
+    expect(within(dialog).getByText("De stand is nu Volledig.")).toBeVisible();
+  });
+
+  it("says nothing about a Volledig that somebody agreed to for this service", async () => {
+    aiPageServer({ privacy: { preset: "full", in_force: "full", categories: ALL } });
+    const user = userEvent.setup();
+    renderApp(path);
+    await openWhere(user);
+    await screen.findByRole("radio", { name: /Mistral.*Frankrijk/ });
+    expect(screen.queryByText(/^Volledig staat nog ingesteld/)).not.toBeInTheDocument();
+    // Another service has no agreement yet.
+    await user.click(screen.getByRole("radio", { name: /OpenAI/ }));
+    expect(await screen.findByText(/^Volledig staat nog ingesteld/)).toBeVisible();
+  });
+
+  it.each([
+    ["api.openai.com", /OpenAI/],
+    ["llm.example.com", /Eigen adres.*llm\.example\.com/],
+  ])("opens on the service that waits for an agreement (%s)", async (host, name) => {
+    aiPageServer({ status: { ...external, since: null, supplier: null, host, model: "m" } });
+    renderApp(path);
+    expect(await screen.findByRole("radio", { name })).toBeChecked();
+    expect(screen.getByRole("textbox", { name: /Model/ })).toHaveValue("m");
+  });
+
+  it("tells a member about a cloud model without an advice", async () => {
+    aiPageServer({ status: { ...local, cloud_model: true } });
+    server.use(asRole("member"));
+    renderApp(path);
+    expect(await screen.findByText("Een model op internet")).toBeVisible();
+    expect(screen.queryByText(/kies een ander/)).not.toBeInTheDocument();
   });
 });

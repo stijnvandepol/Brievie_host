@@ -850,8 +850,8 @@ msgid "AI op je eigen netwerk"
 msgstr "AI op je eigen netwerk"
 
 #: src/components/ai-stand.tsx
-msgid "AI op je eigen netwerk leest de hele tekst."
-msgstr "AI op je eigen netwerk leest de hele tekst."
+msgid "AI op je eigen netwerk leest de tekst zonder codes, behalve een BSN."
+msgstr "AI op je eigen netwerk leest de tekst zonder codes, behalve een BSN."
 
 #: src/components/audit-codes.ts
 msgid "AI op pauze"
@@ -1100,6 +1100,10 @@ msgstr "Als serverbeheerder heb je tweestapsverificatie nodig. Zet het aan vóó
 #: src/components/factor-day-note.tsx
 msgid "Als serverbeheerder kan dit meteen na de installatie, in dezelfde sessie. Anders kan het pas een dag nadat je tweestapsverificatie hebt aangezet of naar een nieuwe telefoon hebt gezet. Dat is een veiligheidsregel: zo is er tijd om het te merken als iemand anders je tweestapsverificatie heeft ingesteld."
 msgstr "Als serverbeheerder kan dit meteen na de installatie, in dezelfde sessie. Anders kan het pas een dag nadat je tweestapsverificatie hebt aangezet of naar een nieuwe telefoon hebt gezet. Dat is een veiligheidsregel: zo is er tijd om het te merken als iemand anders je tweestapsverificatie heeft ingesteld."
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Altijd aan bij Gemaskeerd en Streng."
+msgstr "Altijd aan bij Gemaskeerd en Streng."
 
 #: src/components/ai-privacy-panel.tsx
 msgid "Altijd aan bij Gemaskeerd en Streng. Wil je namen meesturen? Kies dan Volledig."
@@ -1899,6 +1903,10 @@ msgstr "Brievie wist het adres en het model van je AI. Automatisch verwerken gaa
 msgid "Brievie wist je sleutel en je akkoord. Automatisch verwerken gaat ook uit. Wil je later weer AI? Dan vul je de sleutel opnieuw in en geef je opnieuw akkoord."
 msgstr "Brievie wist je sleutel en je akkoord. Automatisch verwerken gaat ook uit. Wil je later weer AI? Dan vul je de sleutel opnieuw in en geef je opnieuw akkoord."
 
+#: src/components/ai-stand.tsx
+msgid "Brievie wist je sleutel. Automatisch verwerken gaat ook uit. Wil je later weer AI? Dan vul je de sleutel opnieuw in en geef je akkoord."
+msgstr "Brievie wist je sleutel. Automatisch verwerken gaat ook uit. Wil je later weer AI? Dan vul je de sleutel opnieuw in en geef je akkoord."
+
 #: src/routes/settings.tsx
 msgid "Brievie zet \"Bewaren tot\" op 31 december van het jaar van de brief, plus dit aantal jaren. Een datum die iemand zelf koos, of een langere datum, blijft staan. Een label kan een langere termijn hebben. Brieven van het type informatie of overig krijgen geen termijn, ook niet van een label."
 msgstr "Brievie zet \"Bewaren tot\" op 31 december van het jaar van de brief, plus dit aantal jaren. Een datum die iemand zelf koos, of een langere datum, blijft staan. Een label kan een langere termijn hebben. Brieven van het type informatie of overig krijgen geen termijn, ook niet van een label."
@@ -2111,8 +2119,8 @@ msgid "De afzender"
 msgstr "De afzender"
 
 #: src/components/ai-privacy-panel.tsx
-msgid "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN dat Brievie herkent, wordt vervangen."
-msgstr "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN dat Brievie herkent, wordt vervangen."
+msgid "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent."
+msgstr "De AI draait op het eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent."
 
 #: src/components/ai-stand.tsx
 msgid "de AI kiest geen persoon"
@@ -2131,8 +2139,8 @@ msgid "De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch
 msgstr "De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch."
 
 #: src/components/external-ai-notice.tsx
-msgid "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI."
-msgstr "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI."
+msgid "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI en privacy."
+msgstr "De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI en privacy."
 
 #: src/components/ai-outgoing.tsx
 msgid "De AI staat op pauze. Er gaat niets weg."
@@ -2323,6 +2331,10 @@ msgstr "De scanmap werkt."
 msgid "De serverbeheerder zet noodtoegang aan of uit."
 msgstr "De serverbeheerder zet noodtoegang aan of uit."
 
+#: src/components/ai-service-form.tsx
+msgid "De stand is nu {name}."
+msgstr "De stand is nu {name}."
+
 #: src/routes/language.tsx
 msgid "De taal van Brievie op deze server en in de app. De inhoud van je brieven blijft zoals hij is."
 msgstr "De taal van Brievie op deze server en in de app. De inhoud van je brieven blijft zoals hij is."
@@ -2374,6 +2386,10 @@ msgstr "De tweestapsverificatie van {who} is gewist. {cleared} apparaten zijn on
 #: src/components/autopilot-panel.tsx
 msgid "De uitleg over automatisch verwerken is veranderd. Lees hem en geef opnieuw akkoord. Tot dan zet Brievie geen label van een regel zelf op."
 msgstr "De uitleg over automatisch verwerken is veranderd. Lees hem en geef opnieuw akkoord. Tot dan zet Brievie geen label van een regel zelf op."
+
+#: src/components/ai-stand.tsx
+msgid "De uitleg over een deel van je keuze is veranderd. Na de pauze gaat dat deel niet mee, tot een beheerder de nieuwe uitleg leest en akkoord geeft."
+msgstr "De uitleg over een deel van je keuze is veranderd. Na de pauze gaat dat deel niet mee, tot een beheerder de nieuwe uitleg leest en akkoord geeft."
 
 #: src/components/ai-stand.tsx
 msgid "De uitleg over een deel van je keuze is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat dat deel niet mee."
@@ -2567,6 +2583,10 @@ msgstr "Dit bepaalt welke standaard Brievie voorstelt. Het verandert zelf nieman
 msgid "Dit document wordt nog gelezen."
 msgstr "Dit document wordt nog gelezen."
 
+#: src/components/ai-agreement.tsx
+msgid "Dit gaat ook mee zodra er akkoord is voor de AI-dienst zelf:"
+msgstr "Dit gaat ook mee zodra er akkoord is voor de AI-dienst zelf:"
+
 #: src/components/ai-outgoing.tsx
 msgid "Dit is een eigen document. Een AI leest eigen documenten niet."
 msgstr "Dit is een eigen document. Een AI leest eigen documenten niet."
@@ -2729,6 +2749,10 @@ msgstr "Een langere termijn dan de standaard geldt voor elke brief met dit label
 #: src/routes/backup.tsx
 msgid "Een map"
 msgstr "Een map"
+
+#: src/components/ai-service-form.tsx
+msgid "Een model op internet"
+msgstr "Een model op internet"
 
 #: src/components/ai-service-form.tsx
 msgid "Een model op internet: kies een ander"
@@ -3477,8 +3501,12 @@ msgid "Het geheim ontbreekt. Maak een nieuw geheim."
 msgstr "Het geheim ontbreekt. Maak een nieuw geheim."
 
 #: src/components/ai-status-line.tsx
-msgid "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen."
-msgstr "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen."
+msgid "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI en privacy een ander model kiezen."
+msgstr "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI en privacy een ander model kiezen."
+
+#: src/components/ai-status-line.tsx
+msgid "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij Waar een ander model kiezen."
+msgstr "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij Waar een ander model kiezen."
 
 #: src/routes/recovery-sheet.tsx
 msgid "Het herstelblad is gedownload."
@@ -3489,8 +3517,8 @@ msgid "Het is dezelfde brief"
 msgstr "Het is dezelfde brief"
 
 #: src/components/ai-outgoing.tsx
-msgid "Het model dat bij AI is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen."
-msgstr "Het model dat bij AI is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen."
+msgid "Het model dat bij AI en privacy is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen."
+msgstr "Het model dat bij AI en privacy is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen."
 
 #: src/routes/integrations.tsx
 msgid "Het oude geheim werkt meteen niet meer. Zet het nieuwe geheim daarna in je ontvanger."
@@ -3605,6 +3633,10 @@ msgstr "iemand"
 #: src/components/document-history.tsx
 msgid "Iemand"
 msgstr "Iemand"
+
+#: src/components/ai-privacy-panel.tsx
+msgid "Iemand anders koos intussen een andere stand. Er is niets opgeslagen. Kijk de keuzes na en sla ze opnieuw op."
+msgstr "Iemand anders koos intussen een andere stand. Er is niets opgeslagen. Kijk de keuzes na en sla ze opnieuw op."
 
 #: src/components/person-dialog.tsx
 msgid "Iemand die post krijgt. Wil die zelf inloggen, nodig hem of haar daarna uit."
@@ -3925,8 +3957,8 @@ msgid "Je account, je apparaten en wie je post kan zien."
 msgstr "Je account, je apparaten en wie je post kan zien."
 
 #: src/components/ai-privacy-panel.tsx
-msgid "Je AI draait op je eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN dat Brievie herkent, wordt vervangen. Wat je hier kiest, geldt pas als je overstapt op een AI-dienst op internet."
-msgstr "Je AI draait op je eigen netwerk. Er gaat niets naar internet: die AI leest de hele tekst, alleen een BSN dat Brievie herkent, wordt vervangen. Wat je hier kiest, geldt pas als je overstapt op een AI-dienst op internet."
+msgid "Je AI draait op je eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent. Wat je hier kiest, geldt pas als je overstapt op een AI-dienst op internet."
+msgstr "Je AI draait op je eigen netwerk. Er gaat niets naar internet: die AI leest de tekst zonder codes, behalve een BSN dat Brievie herkent. Wat je hier kiest, geldt pas als je overstapt op een AI-dienst op internet."
 
 #: src/components/person-actions.tsx
 msgid "Je bent de enige beheerder. Maak eerst iemand anders beheerder als je wilt stoppen."
@@ -4715,6 +4747,10 @@ msgstr "Menu"
 msgid "Met de link kiest {name} een nieuw wachtwoord. Daarna moet {name} opnieuw inloggen en de telefoon opnieuw koppelen. Een eerdere herstellink van {name} werkt daarna niet meer."
 msgstr "Met de link kiest {name} een nieuw wachtwoord. Daarna moet {name} opnieuw inloggen en de telefoon opnieuw koppelen. Een eerdere herstellink van {name} werkt daarna niet meer."
 
+#: src/components/ai-stand.tsx
+msgid "Met de pijltjes loop je langs de keuzes, met spatie kies je."
+msgstr "Met de pijltjes loop je langs de keuzes, met spatie kies je."
+
 #: src/routes/server-external-access.tsx
 msgid "Met een VPN (Tailscale, WireGuard) is de verbinding versleuteld van je telefoon tot deze server. Niemand onderweg kan meelezen. Een VPN naar je router werkt zonder instelling hier; draait de VPN op deze server, zet dan BRIEVIE_VPN_HOSTNAME."
 msgstr "Met een VPN (Tailscale, WireGuard) is de verbinding versleuteld van je telefoon tot deze server. Niemand onderweg kan meelezen. Een VPN naar je router werkt zonder instelling hier; draait de VPN op deze server, zet dan BRIEVIE_VPN_HOSTNAME."
@@ -4785,6 +4821,18 @@ msgstr "Mogelijk dubbel"
 #: src/task-time.ts
 msgid "Morgen"
 msgstr "Morgen"
+
+#: src/components/ai-stand.tsx
+msgid "Na akkoord anders dan standaard: {words}."
+msgstr "Na akkoord anders dan standaard: {words}."
+
+#: src/components/ai-stand.tsx
+msgid "Na de pauze anders dan standaard: {words}."
+msgstr "Na de pauze anders dan standaard: {words}."
+
+#: src/components/ai-stand.tsx
+msgid "Na de pauze en na akkoord anders dan standaard: {words}."
+msgstr "Na de pauze en na akkoord anders dan standaard: {words}."
 
 #: src/routes/password.tsx
 msgid "Na het wijzigen word je in je andere browsers uitgelogd. Je gekoppelde telefoon blijft werken."
@@ -5356,8 +5404,8 @@ msgid "Ontvangen"
 msgstr "Ontvangen"
 
 #: src/components/ai-stand.tsx
-msgid "Ook afzenders en onbekende aanhefnamen worden een code."
-msgstr "Ook afzenders en onbekende aanhefnamen worden een code."
+msgid "Ook afzenders en onbekende aanhefnamen worden een code. Namen van labels gaan standaard niet mee. Dan stelt de AI geen labels voor."
+msgstr "Ook afzenders en onbekende aanhefnamen worden een code. Namen van labels gaan standaard niet mee. Dan stelt de AI geen labels voor."
 
 #: src/routes/visibility.tsx
 msgid "Ook de startset labels toevoegen"
@@ -6091,8 +6139,8 @@ msgid "Soort taak"
 msgstr "Soort taak"
 
 #: src/routes/rule-editor.tsx
-msgid "Staat bij AI 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
-msgstr "Staat bij AI 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
+msgid "Staat bij AI en privacy 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
+msgstr "Staat bij AI en privacy 'Brieven zelf onder personen en labels zetten' aan? Dan zet Brievie een voorgesteld label er toch zelf op als de regel het woord in de afzender of bovenaan de brief vond, of als de AI zeker is van hetzelfde label. Staat het woord alleen verderop en is de AI niet zeker? Dan blijft het een voorstel."
 
 #: src/components/task-list.tsx
 msgid "Staat in de brief"
@@ -6914,6 +6962,10 @@ msgid "Volledig"
 msgstr "Volledig"
 
 #: src/components/ai-stand.tsx
+msgid "Volledig is gekozen, maar de uitleg daarover is veranderd. Na de pauze gaat elke brief Gemaskeerd naar de AI-dienst, tot een beheerder de nieuwe uitleg leest en akkoord geeft."
+msgstr "Volledig is gekozen, maar de uitleg daarover is veranderd. Na de pauze gaat elke brief Gemaskeerd naar de AI-dienst, tot een beheerder de nieuwe uitleg leest en akkoord geeft."
+
+#: src/components/ai-stand.tsx
 msgid "Volledig is gekozen, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat elke brief Gemaskeerd naar de AI-dienst."
 msgstr "Volledig is gekozen, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat elke brief Gemaskeerd naar de AI-dienst."
 
@@ -6924,6 +6976,10 @@ msgstr "Volledig kiezen"
 #: src/components/ai-agreement.tsx
 msgid "Volledig kiezen?"
 msgstr "Volledig kiezen?"
+
+#: src/components/ai-service-form.tsx
+msgid "Volledig staat nog ingesteld: namen en gegevens gaan gewoon mee."
+msgstr "Volledig staat nog ingesteld: namen en gegevens gaan gewoon mee."
 
 #: src/components/ai-agreement.tsx
 #: src/components/ai-privacy-panel.tsx
@@ -7512,9 +7568,17 @@ msgstr "Zet het aan bij Instellingen."
 msgid "Zet het alleen in BRIEVIE_TRUSTED_PROXIES als dit je eigen proxy is: elk apparaat in je netwerk kan zo'n verzoek sturen."
 msgstr "Zet het alleen in BRIEVIE_TRUSTED_PROXIES als dit je eigen proxy is: elk apparaat in je netwerk kan zo'n verzoek sturen."
 
+#: src/components/ai-stand.tsx
+msgid "Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dat moment gelezen wordt, kan nog weggaan."
+msgstr "Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dat moment gelezen wordt, kan nog weggaan."
+
 #: src/routes/scan-folder.tsx
 msgid "Zet je scanner op één bestand per brief. Elke PDF, JPG of PNG in de map wordt een brief in Brievie."
 msgstr "Zet je scanner op één bestand per brief. Elke PDF, JPG of PNG in de map wordt een brief in Brievie."
+
+#: src/components/ai-service-form.tsx
+msgid "Zet op Gemaskeerd"
+msgstr "Zet op Gemaskeerd"
 
 #: src/components/ai-label-suggestion.tsx
 msgid "Zet op Nooit naar AI"

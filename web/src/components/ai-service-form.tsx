@@ -1,6 +1,6 @@
 import { t } from "@lingui/core/macro";
-import { useQuery } from "@tanstack/react-query";
-import { useState } from "react";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { useRef, useState } from "react";
 import {
   Button,
   FieldError,
@@ -12,14 +12,16 @@ import {
   Text,
   TextField,
 } from "react-aria-components";
+import { readAiPrivacy, refreshAi } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
-import { aiSuppliersQuery } from "../api/queries";
+import { aiPrivacyQuery, aiStatusQuery, aiSuppliersQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { dateFormat } from "../format";
-import { useAgreement } from "./ai-agreement";
+import { useAgreedSave, useAgreement } from "./ai-agreement";
+import { withNames } from "./ai-choice";
+import { presetName } from "./ai-outgoing";
 import { AiSection } from "./ai-section";
-import { whereOf } from "./ai-stand";
-import { serviceLabel, serviceName } from "./ai-status-line";
+import { serviceLabel, serviceName, whereOf } from "./ai-status-line";
 import { ErrorAlert } from "./page";
 import { Loading, MessageBar } from "./ui";
 
@@ -42,7 +44,7 @@ function isMode(value: string): value is Mode {
 const day = dateFormat({ dateStyle: "long" });
 
 /** The line of "Waar" while it is closed: who reads the letters. */
-function whereSummary(status: AiStatus): string {
+function whereSummary(status: AiStatus, admin: boolean): string {
   const service = serviceLabel(status.supplier, status.host ?? "");
   switch (whereOf(status)) {
     case "off":
@@ -54,7 +56,7 @@ function whereSummary(status: AiStatus): string {
     case "local":
       return t`AI op je eigen netwerk`;
     case "cloud":
-      return t`Een model op internet: kies een ander`;
+      return admin ? t`Een model op internet: kies een ander` : t`Een model op internet`;
   }
 }
 
@@ -78,7 +80,7 @@ export function AiWhere({
   return (
     <AiSection
       title={t`Waar`}
-      summary={whereSummary(status)}
+      summary={whereSummary(status, admin)}
       defaultOpen={!status.paused && where !== "external" && where !== "local"}
     >
       {where === "external" ? <p>{t`Dienst: ${service}, ingesteld op ${since}.`}</p> : null}
@@ -95,6 +97,74 @@ export function AiWhere({
         <p className="muted">{t`Alleen de beheerder van deze werkruimte kan dit veranderen.`}</p>
       )}
     </AiSection>
+  );
+}
+
+/** The service that is set. Without an agreement the server does not name it, so its host tells;
+ * another path or port at the host of a preset cannot be told apart from that preset. */
+function serviceNow(status: AiStatus, suppliers: Supplier[]): string | null {
+  if (status.mode !== "external") return null;
+  if (status.supplier) return status.supplier;
+  if (!status.host) return null;
+  return suppliers.find((option) => option.host === status.host)?.key ?? OWN;
+}
+
+function hostOf(address: string): string {
+  return URL.canParse(address) ? new URL(address).hostname : "";
+}
+
+/** Which stand starts to apply with a service that is switched on. */
+function standNow(preset: string): string {
+  const name = presetName(preset);
+  return t`De stand is nu ${name}.`;
+}
+
+/**
+ * Volledig that is still stored while the chosen service has no agreement: it can be lowered
+ * here, before anybody agrees to it. That sends less, so the server asks nothing.
+ */
+function FullStand({ workspaceId }: { workspaceId: string }) {
+  const queryClient = useQueryClient();
+  const privacy = useQuery(aiPrivacyQuery(workspaceId));
+  const place = useRef<HTMLDivElement>(null);
+  const [lowered, setLowered] = useState(false);
+  const lower = useAgreedSave(workspaceId, {
+    onSaved: () => {
+      setLowered(true);
+      // The button goes with its warning.
+      place.current?.focus();
+    },
+  });
+  const full = privacy.data?.preset === "full";
+  // Pending too: the place must stay while the warning makes way for the result.
+  if (!full && !lowered && !lower.isPending && !lower.error) return null;
+  return (
+    <div ref={place} tabIndex={-1}>
+      {full ? (
+        <MessageBar intent="warning">
+          <p>{t`Volledig staat nog ingesteld: namen en gegevens gaan gewoon mee.`}</p>
+          <Button
+            className="button secondary"
+            isPending={lower.isPending}
+            onPress={() => {
+              lower.reset();
+              lower.start(async () => {
+                const { categories } = await readAiPrivacy(queryClient, workspaceId);
+                return { privacy: { preset: "masked", categories: withNames(categories) } };
+              }, "save");
+            }}
+          >
+            {t`Zet op Gemaskeerd`}
+          </Button>
+        </MessageBar>
+      ) : lowered && privacy.data ? (
+        <MessageBar intent="success" role="status">
+          {standNow(privacy.data.preset)}
+        </MessageBar>
+      ) : null}
+      <ErrorAlert error={lower.error} />
+      {lower.dialog}
+    </div>
   );
 }
 
@@ -115,16 +185,19 @@ export function AiServiceForm({
   status: AiStatus;
   suppliers: Supplier[];
 }) {
+  const queryClient = useQueryClient();
   const [mode, setMode] = useState<Mode | null>(isMode(status.mode) ? status.mode : null);
-  const known = suppliers.some((option) => option.key === status.supplier);
-  const ownNow = status.mode === "external" && status.supplier === OWN;
+  const current = serviceNow(status, suppliers);
+  const known = suppliers.some((option) => option.key === current);
+  const ownNow = current === OWN;
   const fallback = suppliers[0]?.key ?? "mistral";
   // The service in use stays chosen until the admin picks another, an own address too:
   // saving never moves the workspace to a preset on its own.
-  const [supplier, setSupplier] = useState(
-    ownNow ? OWN : known && status.supplier ? status.supplier : fallback,
-  );
+  const [supplier, setSupplier] = useState(ownNow ? OWN : known && current ? current : fallback);
   const [apiKey, setApiKey] = useState("");
+  // The key as it was when "Opslaan" was pressed: one typed later is not for that service. Not
+  // in the change, which stays in the cache of the queries.
+  const submittedKey = useRef("");
   // The server gives the model back but never the address: an own address is typed again.
   const [model, setModel] = useState(status.mode === "external" ? (status.model ?? "") : "");
   const [address, setAddress] = useState("");
@@ -164,7 +237,9 @@ export function AiServiceForm({
         body: {
           ...change,
           // An empty field means: keep the key that is stored.
-          ...(change.mode === "external" && apiKey !== "" ? { api_key: apiKey } : {}),
+          ...(change.mode === "external" && submittedKey.current !== ""
+            ? { api_key: submittedKey.current }
+            : {}),
           consent_address: agreed?.address ?? null,
           // So a yes never counts for something that changed after the notice was read.
           consent_fingerprint: agreed?.fingerprint ?? "",
@@ -179,18 +254,30 @@ export function AiServiceForm({
         body: change,
       });
       if (error !== undefined || !data) throw new ApiFailure(error);
+      // The page behind the question shows what the server has now.
+      await refreshAi(queryClient, workspaceId);
+      const now = queryClient.getQueryData(aiStatusQuery(workspaceId).queryKey) ?? status;
       return {
         preview: data,
         // During a pause nothing goes on: the yes is for the day the pause ends.
-        title: status.paused ? t`Akkoord voor deze AI-dienst?` : t`AI aanzetten?`,
-        confirmLabel: status.paused ? t`Akkoord` : t`AI aanzetten`,
+        title: now.paused ? t`Akkoord voor deze AI-dienst?` : t`AI aanzetten?`,
+        confirmLabel: now.paused ? t`Akkoord` : t`AI aanzetten`,
+        stand: data.needs_consent
+          ? standNow((await readAiPrivacy(queryClient, workspaceId)).preset)
+          : undefined,
       };
     },
     onSaved: (change) => {
-      setApiKey("");
+      const stored = submittedKey.current;
+      submittedKey.current = "";
+      // What was typed after "Opslaan" is not saved, so it stays.
+      setApiKey((typed) => (typed === stored ? "" : typed));
       setSaved(true);
       // Saved with an own address: that is the service in use now, not the preset ticked.
       if (change.mode === "external" && change.base_url !== "") setSupplier(OWN);
+    },
+    onCancel: () => {
+      submittedKey.current = "";
     },
   });
 
@@ -199,9 +286,13 @@ export function AiServiceForm({
   const host = status.host ?? "";
   // The server keeps a key only at the address it is already used for.
   const keepsKey =
-    status.mode === "external" &&
-    status.has_api_key &&
-    (own ? ownNow : status.supplier === supplier);
+    status.mode === "external" && status.has_api_key && (own ? ownNow : current === supplier);
+  // The chosen service is the one somebody agreed to.
+  const agreedTo =
+    whereOf(status) === "external" &&
+    (own
+      ? ownNow && (address.trim() === "" || hostOf(address.trim()) === host)
+      : current === supplier);
   const modelRequired = own || chosen?.default_model === "";
   const modelField = (
     <TextField
@@ -230,7 +321,9 @@ export function AiServiceForm({
           event.preventDefault();
           if (mode === null || agreement.isPending) return;
           setSaved(false);
-          agreement.start(settings(mode), "check");
+          submittedKey.current = apiKey;
+          const change = settings(mode);
+          agreement.start(async () => change, "check");
         }}
       >
         {status.paused ? (
@@ -282,7 +375,7 @@ export function AiServiceForm({
                 if (supplier === OWN && value !== OWN) setAddress("");
                 setSupplier(value);
                 // A model of one service means nothing at another.
-                setModel(value === status.supplier ? (status.model ?? "") : "");
+                setModel(value === current ? (status.model ?? "") : "");
               }}
             >
               <Label className="choice-label">{t`Welke dienst?`}</Label>
@@ -367,6 +460,8 @@ export function AiServiceForm({
             )}
           </>
         ) : null}
+
+        {mode === "external" && !agreedTo ? <FullStand workspaceId={workspaceId} /> : null}
 
         {mode === "external" ? (
           <MessageBar intent="info">

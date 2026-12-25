@@ -407,27 +407,33 @@ describe("what becomes a code", () => {
     });
   });
 
-  it("names what is added against the setting of now, not of an old page", async () => {
+  it("saves nothing when another admin chose another stand, and says so", async () => {
     const state = privacyServer("external");
-    state.asks.always = true;
     const user = userEvent.setup();
     renderApp(path);
     await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
     // Meanwhile another admin chose Streng.
     state.current = { ...state.current, preset: "strict", in_force: "strict" };
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
-    const dialog = await screen.findByRole("alertdialog", { name: "Meer laten meesturen?" });
-    expect(within(dialog).getByText(/^Bekende afzenders/)).toBeVisible();
+    expect(
+      await screen.findByText(/^Iemand anders koos intussen een andere stand\./),
+    ).toBeVisible();
+    expect(state.puts).toEqual([]);
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(screen.getByRole("button", { name: "Privacy opslaan" })).toBeDisabled();
+    expect(screen.getByRole("radio", { name: "Streng" })).toBeChecked();
   });
 
-  it("asks for Volledig by its own dialog when another admin left Volledig", async () => {
-    const state = privacyServer("external", { preset: "full", in_force: "full" });
+  it("changes only the kind that was switched, whatever else changed meanwhile", async () => {
+    const state = privacyServer("external");
     const user = userEvent.setup();
     renderApp(path);
-    await user.click(await screen.findByRole("switch", { name: "Namen van labels meesturen" }));
-    state.current = { ...state.current, preset: "strict", in_force: "strict" };
+    await user.click(await screen.findByRole("switch", { name: "Nummers" }));
+    // Another admin let the addresses go along, which this page does not show yet.
+    state.current = { ...state.current, categories: ["names", "contact", "numbers"] };
     await user.click(screen.getByRole("button", { name: "Privacy opslaan" }));
-    expect(await screen.findByRole("alertdialog", { name: "Volledig kiezen?" })).toBeVisible();
+    await waitFor(() => expect(state.puts).toHaveLength(1));
+    expect(state.puts[0]).toMatchObject({ categories: ["names", "contact"] });
   });
 
   it("asks about the label names only when Volledig is in force already", async () => {
@@ -516,6 +522,10 @@ describe("what becomes a code", () => {
     ).toBeVisible();
     // The kinds can still be chosen for later.
     expect(screen.getByRole("switch", { name: "Nummers" })).toBeEnabled();
+    // Volledig cannot be chosen here, so nothing sends to it.
+    expect(screen.getByRole("switch", { name: "Namen" })).toHaveAccessibleDescription(
+      "Altijd aan bij Gemaskeerd en Streng.",
+    );
   });
 
   it("shows a member what applies and what each preset sends, with nothing to change", async () => {

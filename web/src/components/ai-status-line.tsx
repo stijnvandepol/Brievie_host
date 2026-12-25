@@ -9,6 +9,15 @@ type AiStatus = components["schemas"]["AiStatusOut"];
 
 const day = dateFormat({ dateStyle: "long" });
 
+/** Where the AI stands, apart from a pause: `asleep` is a service nobody agreed to. */
+type Where = "off" | "external" | "asleep" | "local" | "cloud";
+
+export function whereOf(status: AiStatus): Where {
+  if (status.mode === "external") return status.since ? "external" : "asleep";
+  if (status.mode === "local") return status.cloud_model ? "cloud" : "local";
+  return "off";
+}
+
 /** The service as a member knows it: its name and country, or else only its address. */
 export function serviceName(supplier: string | null | undefined, host: string): string {
   switch (supplier) {
@@ -37,9 +46,12 @@ export function serviceLabel(supplier: string | null | undefined, host: string):
   }
 }
 
-/** Why nothing goes out with a model in the cloud under "Eigen netwerk". */
-export function cloudModelWarning(): string {
-  return t`Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen.`;
+/** Why nothing goes out with a model in the cloud under "Eigen netwerk". `onPage`: on the page
+ * "AI en privacy" itself, where the block to go to is named instead of the page. */
+export function cloudModelWarning({ onPage = false } = {}): string {
+  return onPage
+    ? t`Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij Waar een ander model kiezen.`
+    : t`Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI en privacy een ander model kiezen.`;
 }
 
 /** The line itself, for a status that is already known (also one an invitee gets before

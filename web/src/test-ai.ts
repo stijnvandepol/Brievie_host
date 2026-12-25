@@ -101,6 +101,12 @@ export function aiPageServer({
       differs: [],
       ...choices,
     } as Schemas["AiChoicesOut"],
+    autopilot: {
+      allowed: true,
+      auto_organise: false,
+      auto_confirm: false,
+      notice: "",
+    } as Schemas["AiAutopilotOut"],
     /** Whether this change needs a yes; by default Volledig that is not in force. */
     asks: (body: Body): boolean => body.preset === "full" && state.privacy.in_force !== "full",
     /** Of the newest notice; change it for "somebody changed something meanwhile". */
@@ -130,11 +136,22 @@ export function aiPageServer({
     ...loggedInHandlers(),
     http.get(aiBase, () => HttpResponse.json(state.status)),
     http.get(`${aiBase}/suppliers`, () => HttpResponse.json(suppliers)),
-    http.get(`${aiBase}/autopilot`, () =>
-      HttpResponse.json({ allowed: true, auto_organise: false, auto_confirm: false, notice: "" }),
-    ),
+    http.get(`${aiBase}/autopilot`, () => HttpResponse.json(state.autopilot)),
     http.get(`${aiBase}/privacy`, () => HttpResponse.json(state.privacy)),
     http.get(`${aiBase}/choices`, () => HttpResponse.json(state.choices)),
+    // The form in "Waar": a yes for an internet service that has none.
+    http.post(`${aiBase}/preview`, async ({ request }) => {
+      const body = (await request.json()) as Body;
+      const { mode, since, supplier } = state.status;
+      const agreed = mode === "external" && Boolean(since) && supplier === body.supplier;
+      const needs = body.mode === "external" && !agreed;
+      return HttpResponse.json({
+        needs_consent: needs,
+        notice: needs ? NOTICE : "",
+        address: MISTRAL,
+        fingerprint: needs ? state.fingerprint : "",
+      });
+    }),
     http.put(aiBase, async ({ request }) => {
       const body = (await request.json()) as Body;
       state.puts.push({ to: "service", body });

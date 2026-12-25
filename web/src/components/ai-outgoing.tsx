@@ -155,7 +155,7 @@ function keptText(kept: string, isPrivate: boolean | undefined): string {
     case "no_consent":
       return t`Er is nog geen akkoord voor deze AI-dienst. Er gaat niets weg tot een beheerder akkoord geeft.`;
     case "cloud_model":
-      return t`Het model dat bij AI is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen.`;
+      return t`Het model dat bij AI en privacy is ingesteld, draait op internet en niet op je eigen netwerk. Brievie stuurt er niets heen. Een beheerder moet een ander model kiezen.`;
     case "own_document":
       return t`Dit is een eigen document. Een AI leest eigen documenten niet.`;
     default:

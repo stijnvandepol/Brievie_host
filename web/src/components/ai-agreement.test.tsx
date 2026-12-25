@@ -3,7 +3,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { render, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it, vi } from "vitest";
-import { ALL, agree, aiBase, aiPageServer } from "../test-ai";
+import { ALL, agree, aiBase, aiPageServer, external } from "../test-ai";
 import { errorBody, HttpResponse, http, server, workspace } from "../test-utils";
 import { useAgreedSave } from "./ai-agreement";
 import type { AiChange } from "./ai-choice";
@@ -22,7 +22,7 @@ function Asker({
   const agreed = useAgreedSave(workspace.id, { onSaved, onCancel });
   return (
     <>
-      <button type="button" onClick={() => agreed.start(change, "save")}>
+      <button type="button" onClick={() => agreed.start(async () => change, "save")}>
         Bewaar
       </button>
       {agreed.error ? <p>Buiten de vraag: {String(agreed.error)}</p> : null}
@@ -76,6 +76,46 @@ describe("useAgreedSave", () => {
       to: "choices",
       body: { persons: true, acknowledged: true, consent_fingerprint: "f1" },
     });
+  });
+
+  it("does not promise that it goes along to a service nobody agreed to", async () => {
+    const state = aiPageServer({
+      status: { ...external, since: null, supplier: null },
+      choices: { persons: false },
+    });
+    state.asks = (body) => body.persons === true;
+    const { press } = ask(persons);
+    await press();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(
+      within(dialog).getByText("Dit gaat ook mee zodra er akkoord is voor de AI-dienst zelf:"),
+    ).toBeVisible();
+    expect(within(dialog).queryByText(/^Na je akkoord gaat dit ook mee/)).not.toBeInTheDocument();
+  });
+
+  it("reads what is stored after the notice, not before it", async () => {
+    const state = aiPageServer({ choices: { persons: false } });
+    state.asks = (body) => body.persons === true;
+    server.use(
+      http.post(`${aiBase}/privacy/preview`, () => {
+        // Another administrator switched a kind off just before this notice was made.
+        state.privacy = {
+          ...state.privacy,
+          categories: ["names", "addresses", "contact"],
+          notice_outdated: true,
+        };
+        return HttpResponse.json({
+          needs_consent: true,
+          notice: "Lees dit eerst.",
+          address: "",
+          fingerprint: "f1",
+        });
+      }),
+    );
+    const { press } = ask(persons);
+    await press();
+    const dialog = await screen.findByRole("alertdialog");
+    expect(within(dialog).getByText("Nummers, zoals een IBAN")).toBeVisible();
   });
 
   it("previews the switch for labels as label_names", async () => {

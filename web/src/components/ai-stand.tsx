@@ -1,32 +1,23 @@
 import { t } from "@lingui/core/macro";
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useRef, useState } from "react";
+import { type KeyboardEvent, useEffect, useId, useRef, useState } from "react";
 import { Button, Label, Radio, RadioGroup } from "react-aria-components";
-import { refreshAi } from "../api/ai";
+import { readAiPrivacy, readAiStatus, refreshAi } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
 import { aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { useAgreedSave } from "./ai-agreement";
-import { isPreset, type Preset, waitingKinds, withNames } from "./ai-choice";
+import { type AiChange, isPreset, type Preset, waitingKinds, withNames } from "./ai-choice";
 import { presetName } from "./ai-outgoing";
-import { cloudModelWarning, serviceLabel } from "./ai-status-line";
+import { cloudModelWarning, serviceLabel, whereOf } from "./ai-status-line";
 import { ConfirmDialog } from "./confirm-dialog";
 import { Icon } from "./icons";
 import { ErrorAlert } from "./page";
-import { Badge, MessageBar } from "./ui";
+import { Badge, Loading, MessageBar } from "./ui";
 
 type Status = components["schemas"]["AiStatusOut"];
 type Privacy = components["schemas"]["AiPrivacyOut"];
 type Choices = components["schemas"]["AiChoicesOut"];
-
-/** Where the AI stands, apart from a pause: `asleep` is a service nobody agreed to. */
-type Where = "off" | "external" | "asleep" | "local" | "cloud";
-
-export function whereOf(status: Status): Where {
-  if (status.mode === "external") return status.since ? "external" : "asleep";
-  if (status.mode === "local") return status.cloud_model ? "cloud" : "local";
-  return "off";
-}
 
 /** Whether something goes to an AI now that a pause would stop. */
 function canBePaused(status: Status): boolean {
@@ -34,8 +25,13 @@ function canBePaused(status: Status): boolean {
   return where === "external" || where === "local";
 }
 
-/** The one sentence on top. `privacy` undefined: not known, so nothing is said about it. */
-function standSentence(status: Status, privacy: Privacy | undefined, customised: boolean): string {
+/** The one sentence on top. Without `privacy` or `choices` (not known) it says nothing about
+ * them: a page that cannot tell what is customised must not claim the standard. */
+function standSentence(
+  status: Status,
+  privacy: Privacy | undefined,
+  choices: Choices | undefined,
+): string {
   // Before anything else: during a pause nothing goes out, whatever is set or missing.
   if (status.paused) {
     return t`Gepauzeerd: er gaat niets naar de AI. Je dienst, akkoord en keuzes blijven bewaard.`;
@@ -46,14 +42,14 @@ function standSentence(status: Status, privacy: Privacy | undefined, customised:
     case "asleep":
       return t`AI is ingesteld, maar niemand gaf akkoord.`;
     case "cloud":
-      return cloudModelWarning();
+      return cloudModelWarning({ onPage: true });
     case "local":
-      return t`AI op je eigen netwerk leest de hele tekst.`;
+      return t`AI op je eigen netwerk leest de tekst zonder codes, behalve een BSN.`;
     case "external": {
       const service = serviceLabel(status.supplier, status.host ?? "");
-      if (!privacy) return t`Tekst van brieven gaat naar ${service}.`;
+      if (!privacy || !choices) return t`Tekst van brieven gaat naar ${service}.`;
       const preset = presetName(privacy.in_force);
-      return customised
+      return (choices.differs ?? []).length > 0
         ? t`${preset}, aangepast, naar ${service}.`
         : t`${preset}, naar ${service}.`;
     }
@@ -84,6 +80,40 @@ function difference(code: string): string {
     default:
       return code;
   }
+}
+
+/** What differs from the standard, and from when that counts if nothing goes out now. */
+function differsSentence(status: Status, words: string): string {
+  const asleep = whereOf(status) === "asleep";
+  if (status.paused) {
+    return asleep
+      ? t`Na de pauze en na akkoord anders dan standaard: ${words}.`
+      : t`Na de pauze anders dan standaard: ${words}.`;
+  }
+  return asleep
+    ? t`Na akkoord anders dan standaard: ${words}.`
+    : t`Anders dan standaard: ${words}.`;
+}
+
+const STEPS: Partial<Record<string, 1 | -1>> = {
+  ArrowRight: 1,
+  ArrowDown: 1,
+  ArrowLeft: -1,
+  ArrowUp: -1,
+};
+
+/**
+ * The arrows only move the focus here. In a radio group they normally choose as well, but a
+ * choice of this one saves at once or opens a question. Space chooses.
+ */
+function walkStands(event: KeyboardEvent<HTMLElement>) {
+  const step = STEPS[event.key];
+  if (!step || event.altKey || event.ctrlKey || event.metaKey) return;
+  event.preventDefault();
+  event.stopPropagation();
+  const radios = [...event.currentTarget.querySelectorAll<HTMLInputElement>("input[type=radio]")];
+  const at = radios.indexOf(event.target as HTMLInputElement);
+  radios[(at + step + radios.length) % radios.length]?.focus();
 }
 
 /** One stand as a card: its name is the radio's name, its sentence describes it. */
@@ -121,22 +151,32 @@ function StandCard({
 function OutdatedBar({
   privacy,
   choices,
-  isDisabled,
+  paused,
+  isPending,
   onRead,
 }: {
   privacy: Privacy;
   choices: Choices | undefined;
-  isDisabled: boolean;
+  paused: boolean;
+  isPending: boolean;
   onRead: () => void;
 }) {
   const kinds = choices && privacy.preset !== "full" ? waitingKinds(privacy, choices) : [];
   return (
     <MessageBar intent="warning">
       {privacy.preset === "full" ? (
-        <p className="outdated-text">{t`Volledig is gekozen, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat elke brief Gemaskeerd naar de AI-dienst.`}</p>
+        <p className="outdated-text">
+          {paused
+            ? t`Volledig is gekozen, maar de uitleg daarover is veranderd. Na de pauze gaat elke brief Gemaskeerd naar de AI-dienst, tot een beheerder de nieuwe uitleg leest en akkoord geeft.`
+            : t`Volledig is gekozen, maar de uitleg daarover is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat elke brief Gemaskeerd naar de AI-dienst.`}
+        </p>
       ) : (
         <>
-          <p className="outdated-text">{t`De uitleg over een deel van je keuze is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat dat deel niet mee.`}</p>
+          <p className="outdated-text">
+            {paused
+              ? t`De uitleg over een deel van je keuze is veranderd. Na de pauze gaat dat deel niet mee, tot een beheerder de nieuwe uitleg leest en akkoord geeft.`
+              : t`De uitleg over een deel van je keuze is veranderd. Tot een beheerder de nieuwe uitleg leest en akkoord geeft, gaat dat deel niet mee.`}
+          </p>
           {kinds.length > 0 ? (
             <ul>
               {kinds.map((kind) => (
@@ -146,7 +186,8 @@ function OutdatedBar({
           ) : null}
         </>
       )}
-      <Button className="button secondary" isDisabled={isDisabled} onPress={onRead}>
+      {/* Pending, not disabled: a disabled button loses the focus the question gives back. */}
+      <Button className="button secondary" isPending={isPending} onPress={onRead}>
         {t`Nieuwe uitleg lezen`}
       </Button>
     </MessageBar>
@@ -174,6 +215,7 @@ export function AiStand({
   const choices = useQuery(aiChoicesQuery(workspaceId));
   const section = useRef<HTMLElement>(null);
   const pauseHintId = useId();
+  const keysHintId = useId();
   // The stand that is being saved or asked about; without either, the stored one shows.
   const [picked, setPicked] = useState<Preset | null>(null);
   // The status when the question was put: its words must not change while it closes.
@@ -185,6 +227,10 @@ export function AiStand({
   const agreed = useAgreedSave(workspaceId, {
     onSaved: (_change, yes) => {
       if (picked === null && yes) refocus.current = true;
+    },
+    // Read again, and somebody else had agreed: the button is gone with its bar.
+    onNothing: () => {
+      refocus.current = true;
     },
   });
   const busy = agreed.isPending || agreed.isAsking;
@@ -198,6 +244,14 @@ export function AiStand({
       if (error !== undefined) throw new ApiFailure(error);
     },
     onSettled: () => refreshAi(queryClient, workspaceId),
+  });
+  // The question names the service, so it asks which one that is by now.
+  const look = useMutation({
+    mutationFn: () => readAiStatus(queryClient, workspaceId),
+    onSuccess: (now) => {
+      // Else somebody else went on already, and the page shows that.
+      if (now.paused) setResuming(now);
+    },
   });
 
   async function switchOff() {
@@ -231,10 +285,12 @@ export function AiStand({
   const { data } = status;
   const where = whereOf(data);
   const paused = data.paused === true;
-  const differs = where === "off" ? [] : (choices.data?.differs ?? []);
-  // First everything the sentence is about, so it does not change right after it is read.
-  if (where !== "off" && (privacy.isPending || choices.isPending)) return null;
-  const sentence = standSentence(data, privacy.data, differs.length > 0);
+  // Nothing differs in what goes to a cloud model: nothing ever goes there.
+  const differs = where === "off" || where === "cloud" ? [] : (choices.data?.differs ?? []);
+  // First everything the sentence is about, so it does not change right after it is read. Only
+  // the first time: asked again after an error, the stand stays.
+  if (where !== "off" && !(privacy.isFetched && choices.isFetched)) return <Loading />;
+  const sentence = standSentence(data, privacy.data, choices.data);
   const words = differs.map(difference).join(", ");
   const warns = !paused && (where === "asleep" || where === "cloud");
   const canPause = paused || canBePaused(data);
@@ -243,41 +299,32 @@ export function AiStand({
   const shown = busy && picked !== null ? picked : stored;
 
   function choose(value: string) {
-    if (busy || pause.isPending) return;
+    if (busy || pause.isPending || look.isPending) return;
     agreed.reset();
     if (value === "off") {
       setSwitchingOff(data);
       return;
     }
-    if (!isPreset(value) || !privacy.data) return;
+    if (!isPreset(value)) return;
     setPicked(value);
-    const { categories } = privacy.data;
-    agreed.start(
-      {
-        privacy: {
-          preset: value,
-          // As stored, so a switch set before stays; under Volledig they mean nothing.
-          categories: value === "full" ? categories : withNames(categories),
-        },
-      },
-      "save",
-    );
+    agreed.start(() => changeTo(value), "save");
+  }
+
+  /** `preset`, or the stored one, with the switches as they are stored now. */
+  async function changeTo(preset?: Preset): Promise<AiChange | null> {
+    const now = await readAiPrivacy(queryClient, workspaceId);
+    const next = preset ?? now.preset;
+    if (!isPreset(next)) return null;
+    // Under Volledig the switches mean nothing, so they stay exactly as they are.
+    const categories = next === "full" ? now.categories : withNames(now.categories);
+    return { privacy: { preset: next, categories } };
   }
 
   function readNotice() {
-    if (!stored || !privacy.data) return;
-    const { categories } = privacy.data;
+    if (busy) return;
     setPicked(null);
     agreed.reset();
-    agreed.start(
-      {
-        privacy: {
-          preset: stored,
-          categories: stored === "full" ? categories : withNames(categories),
-        },
-      },
-      "reread",
-    );
+    agreed.start(() => changeTo(), "reread");
   }
 
   return (
@@ -288,16 +335,17 @@ export function AiStand({
             {warns ? <Icon name="warning" className="ai-status-icon" /> : null}
             <strong>{sentence}</strong>
           </p>
-          {words ? <p className="muted">{t`Anders dan standaard: ${words}.`}</p> : null}
+          {words ? <p className="muted">{differsSentence(data, words)}</p> : null}
         </div>
         {admin && canPause ? (
           // One button for both, so the focus stays on it.
           <Button
             className={paused ? "button" : "button secondary"}
-            aria-describedby={paused ? undefined : pauseHintId}
-            isPending={pause.isPending}
+            aria-describedby={pauseHintId}
+            isPending={pause.isPending || look.isPending}
             onPress={() => {
-              if (paused) setResuming(data);
+              look.reset();
+              if (paused) look.mutate();
               else pause.mutate(true);
             }}
           >
@@ -305,13 +353,15 @@ export function AiStand({
           </Button>
         ) : null}
       </div>
-      {admin && canPause && !paused ? (
+      {admin && canPause ? (
         <p id={pauseHintId} className="muted small ai-stand-note">
-          {t`Brieven die nu binnenkomen, leest Brievie zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dit moment gelezen wordt, kan nog weggaan.`}
+          {paused
+            ? t`Brieven die nu binnenkomen, leest Brievie zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dit moment gelezen wordt, kan nog weggaan.`
+            : t`Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dat moment gelezen wordt, kan nog weggaan.`}
         </p>
       ) : null}
       {/* A refusal to go on stands in its own question. */}
-      <ErrorAlert error={resuming === null ? pause.error : null} />
+      <ErrorAlert error={resuming === null ? (look.error ?? pause.error) : null} />
 
       {admin && where === "off" ? (
         <p className="ai-stand-note">{t`Kies eerst bij Waar wie je brieven leest.`}</p>
@@ -323,7 +373,8 @@ export function AiStand({
         <OutdatedBar
           privacy={privacy.data}
           choices={choices.data}
-          isDisabled={busy}
+          paused={paused}
+          isPending={busy}
           onRead={readNotice}
         />
       ) : null}
@@ -334,18 +385,24 @@ export function AiStand({
             className="choice"
             value={switchingOff ? "off" : internet ? shown : null}
             onChange={choose}
+            aria-describedby={internet && stored ? keysHintId : undefined}
           >
             <Label className="choice-label">
               {internet ? t`Hoeveel van een brief gaat naar de AI-dienst?` : t`AI uitzetten`}
             </Label>
-            <div className="cards ai-stand-cards">
+            {internet && stored ? (
+              <p id={keysHintId} className="muted small">
+                {t`Met de pijltjes loop je langs de keuzes, met spatie kies je.`}
+              </p>
+            ) : null}
+            <div className="cards ai-stand-cards" role="presentation" onKeyDownCapture={walkStands}>
               <StandCard value="off" title={t`Uit`}>
                 {t`Er gaat niets naar een AI.`}
               </StandCard>
               {internet && stored ? (
                 <>
                   <StandCard value="strict" title={t`Streng`}>
-                    {t`Ook afzenders en onbekende aanhefnamen worden een code.`}
+                    {t`Ook afzenders en onbekende aanhefnamen worden een code. Namen van labels gaan standaard niet mee. Dan stelt de AI geen labels voor.`}
                   </StandCard>
                   <StandCard value="masked" title={t`Gemaskeerd`} recommended>
                     {t`Namen, adressen en nummers die Brievie herkent, worden een code.`}
@@ -357,7 +414,7 @@ export function AiStand({
               ) : null}
             </div>
           </RadioGroup>
-          <ErrorAlert error={agreed.error ?? (internet ? privacy.error : null)} />
+          <ErrorAlert error={agreed.error} />
           {internet ? (
             <MessageBar intent="info">
               {t`Bij elke keuze, ook bij Streng, leest de AI-dienst waar de brief over gaat. Gegevens over gezondheid, geld of schulden gaan dus gewoon mee. Wil je dat niet? Zet de brief op Niet naar AI, of het label op Nooit naar AI.`}
@@ -365,6 +422,10 @@ export function AiStand({
           ) : null}
         </>
       ) : null}
+
+      {where === "off" ? null : (
+        <ErrorAlert error={choices.error ?? (internet ? privacy.error : null)} />
+      )}
 
       {agreed.dialog}
       <ConfirmDialog
@@ -379,7 +440,9 @@ export function AiStand({
         <p>
           {switchingOff?.mode === "local"
             ? t`Brievie wist het adres en het model van je AI. Automatisch verwerken gaat ook uit.`
-            : t`Brievie wist je sleutel en je akkoord. Automatisch verwerken gaat ook uit. Wil je later weer AI? Dan vul je de sleutel opnieuw in en geef je opnieuw akkoord.`}
+            : switchingOff && whereOf(switchingOff) === "asleep"
+              ? t`Brievie wist je sleutel. Automatisch verwerken gaat ook uit. Wil je later weer AI? Dan vul je de sleutel opnieuw in en geef je akkoord.`
+              : t`Brievie wist je sleutel en je akkoord. Automatisch verwerken gaat ook uit. Wil je later weer AI? Dan vul je de sleutel opnieuw in en geef je opnieuw akkoord.`}
         </p>
         {switchingOff && canBePaused(switchingOff) && !switchingOff.paused ? (
           <p>{t`Wil je alleen even stoppen? Kies dan Pauze. Dan blijft alles bewaard.`}</p>

@@ -45,7 +45,7 @@ export function ExternalAiNotice({
   if (paused) {
     return (
       <MessageBar intent="info">
-        {t`De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI.`}
+        {t`De AI staat op pauze. Er gaan nu geen namen naar de AI-dienst. Wat er na de pauze meegaat, staat bij AI en privacy.`}
       </MessageBar>
     );
   }

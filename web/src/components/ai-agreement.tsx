@@ -2,12 +2,12 @@ import { t } from "@lingui/core/macro";
 import { useMutation, useQueryClient } from "@tanstack/react-query";
 import { type ReactNode, useState } from "react";
 import { Button, Dialog, Heading, Modal, ModalOverlay } from "react-aria-components";
-import { refreshAi } from "../api/ai";
+import { readAiChoices, readAiPrivacy, readAiStatus, refreshAi } from "../api/ai";
 import { ApiFailure, api } from "../api/client";
-import { aiChoicesQuery, aiPrivacyQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { type AiChange, addedKinds, choiceAfter, type WholeChoice } from "./ai-choice";
 import { AiSample } from "./ai-sample";
+import { whereOf } from "./ai-status-line";
 import { NoticeText } from "./notice-text";
 import { ErrorAlert } from "./page";
 import { CheckRow, MessageBar } from "./ui";
@@ -19,8 +19,12 @@ export type Question = {
   preview: Preview;
   title: string;
   confirmLabel: string;
+  /** Said first: the stand that starts to apply with this yes. */
+  stand?: string;
   /** What goes along after the yes and does not now, in words. */
   added?: string[];
+  /** `added` waits for one more thing: the agreement of the service itself. */
+  later?: boolean;
   /** The choice the made-up letter is shown with. */
   sample?: WholeChoice;
 };
@@ -28,9 +32,15 @@ export type Question = {
 /** The refusals that mean: this needs a yes to what `ask` shows. */
 const NEEDS_YES = new Set(["ai_privacy_ack_required", "ai_consent_required"]);
 
+/** Makes the change just before it is used, from what the server has then. Null: what the
+ * administrator chose has no meaning any more, so nothing is saved. */
+type Make<Change> = () => Promise<Change | null>;
+
 type Asked<Change> = {
+  make: Make<Change>;
   change: Change;
   question: Question;
+  start: Start;
   /** Something changed after the notice was read (or the form was checked). */
   changed: boolean;
 };
@@ -38,11 +48,11 @@ type Asked<Change> = {
 /**
  * How a change starts. `save`: at once, the server says whether it wants a yes. `check`: the
  * notice first, then the save. `reread`: the notice first, and nothing to save when there is
- * nothing to agree to (any more).
+ * nothing to agree to (any more), also after a yes that came too late.
  */
 type Start = "save" | "check" | "reread";
 
-type Attempt<Change> = { change: Change; yes: Preview | null; start: Start };
+type Attempt<Change> = { make: Make<Change>; yes: Asked<Change> | null; start: Start };
 
 /**
  * Saves a change, and asks for an agreement when the server wants one: `ask` gives the notice
@@ -52,7 +62,8 @@ type Attempt<Change> = { change: Change; yes: Preview | null; start: Start };
  *
  * `save` stores one change with `yes`, the preview that was agreed to (null: nothing was
  * asked). `onSaved` runs before the question closes, `onCancel` when it is closed without a
- * yes. The caller renders `dialog` and shows `error`.
+ * yes, `onNothing` when there turned out to be nothing to save. The caller renders `dialog`
+ * and shows `error`.
  */
 export function useAgreement<Change>({
   workspaceId,
@@ -60,29 +71,38 @@ export function useAgreement<Change>({
   ask,
   onSaved,
   onCancel,
+  onNothing,
 }: {
   workspaceId: string;
   save: (change: Change, yes: Preview | null) => Promise<void>;
   ask: (change: Change) => Promise<Question>;
   onSaved?: (change: Change, agreed: boolean) => void | Promise<void>;
   onCancel?: () => void;
+  onNothing?: () => void;
 }) {
   const queryClient = useQueryClient();
   const [asked, setAsked] = useState<Asked<Change> | null>(null);
   // A new question is a new dialog: its box is not ticked and it is read out again.
   const [round, setRound] = useState(0);
   const run = useMutation({
-    mutationFn: async ({ change, yes, start }: Attempt<Change>): Promise<Asked<Change> | null> => {
-      if (start !== "save") {
+    mutationFn: async ({ make, yes, start }: Attempt<Change>): Promise<Asked<Change> | null> => {
+      const nothing = async () => {
+        await refreshAi(queryClient, workspaceId);
+        onNothing?.();
+        return null;
+      };
+      // A yes is for exactly the change that was asked about.
+      let change = yes ? yes.change : await make();
+      if (change === null) return nothing();
+      if (yes === null && start !== "save") {
         const question = await ask(change);
-        if (question.preview.needs_consent) return { change, question, changed: false };
-        if (start === "reread") {
-          // Another administrator agreed or chose something else meanwhile: only show that.
-          await refreshAi(queryClient, workspaceId);
-          return null;
+        if (question.preview.needs_consent) {
+          return { make, change, question, start, changed: false };
         }
+        // Another administrator agreed or chose something else meanwhile: only show that.
+        if (start === "reread") return nothing();
       }
-      let agreed = yes;
+      let agreed = yes ? yes.question.preview : null;
       let refused: unknown;
       // Twice at most: a refusal whose notice asks nothing any more is saved without a yes.
       for (let attempt = 0; attempt < 2; attempt += 1) {
@@ -94,11 +114,19 @@ export function useAgreement<Change>({
         } catch (error) {
           if (!(error instanceof ApiFailure) || !NEEDS_YES.has(error.code ?? "")) throw error;
           refused = error;
+          // Something is not as this page shows it; the question may be cancelled too.
+          await refreshAi(queryClient, workspaceId);
+          if (start === "reread") {
+            // It agrees to what is stored, so to what is stored by now.
+            change = await make();
+            if (change === null) return nothing();
+          }
           const question = await ask(change);
           if (question.preview.needs_consent) {
             // A refused yes: what was agreed to is not what would be stored now.
-            return { change, question, changed: agreed !== null };
+            return { make, change, question, start, changed: agreed !== null };
           }
+          if (start === "reread") return nothing();
           agreed = null;
         }
       }
@@ -117,6 +145,8 @@ export function useAgreement<Change>({
     setAsked(null);
     run.reset();
     onCancel?.();
+    // The question may have stood open for long.
+    void refreshAi(queryClient, workspaceId);
   }
 
   const dialog: ReactNode = (
@@ -137,9 +167,7 @@ export function useAgreement<Change>({
             changed={asked.changed}
             isPending={run.isPending}
             error={run.error}
-            onAgree={() =>
-              run.mutate({ change: asked.change, yes: asked.question.preview, start: "save" })
-            }
+            onAgree={() => run.mutate({ make: asked.make, yes: asked, start: asked.start })}
             onClose={close}
           />
         ) : null}
@@ -148,7 +176,7 @@ export function useAgreement<Change>({
   );
 
   return {
-    start: (change: Change, start: Start) => run.mutate({ change, yes: null, start }),
+    start: (make: Make<Change>, start: Start) => run.mutate({ make, yes: null, start }),
     isPending: run.isPending,
     isAsking: asked !== null,
     /** For beside the choice; while a question is open the error stands in it. */
@@ -177,7 +205,7 @@ function AgreementDialog({
   onClose: () => void;
 }) {
   const [agreed, setAgreed] = useState(false);
-  const { preview, title, confirmLabel, added = [], sample } = question;
+  const { preview, title, confirmLabel, stand, added = [], later = false, sample } = question;
   return (
     <Dialog role="alertdialog" className="dialog">
       <Heading slot="title" level={2} className="dialog-title">
@@ -188,9 +216,14 @@ function AgreementDialog({
           {t`Er is intussen iets veranderd. Lees de uitleg opnieuw voordat je akkoord geeft.`}
         </MessageBar>
       ) : null}
+      {stand ? <p>{stand}</p> : null}
       {added.length > 0 ? (
         <MessageBar intent="warning">
-          <p>{t`Na je akkoord gaat dit ook mee met een brief die de AI leest:`}</p>
+          <p>
+            {later
+              ? t`Dit gaat ook mee zodra er akkoord is voor de AI-dienst zelf:`
+              : t`Na je akkoord gaat dit ook mee met een brief die de AI leest:`}
+          </p>
           <ul>
             {added.map((kind) => (
               <li key={kind}>{kind}</li>
@@ -229,7 +262,7 @@ function AgreementDialog({
 
 /**
  * Saves a change of what goes along (the stand, a kind of data, label names) or of what the AI
- * does, for the whole page: one change, one endpoint, one yes. `start(change, "save")` for a
+ * does, for the whole page: one change, one endpoint, one yes. `start(make, "save")` for a
  * choice; `start(stored, "reread")` for "Nieuwe uitleg lezen", which agrees to it again.
  */
 export function useAgreedSave(
@@ -237,6 +270,7 @@ export function useAgreedSave(
   handlers: {
     onSaved?: (change: AiChange, agreed: boolean) => void | Promise<void>;
     onCancel?: () => void;
+    onNothing?: () => void;
   } = {},
 ) {
   const queryClient = useQueryClient();
@@ -261,21 +295,23 @@ export function useAgreedSave(
       if (error !== undefined) throw new ApiFailure(error);
     },
     ask: async (change) => {
-      // What is added is named against the server's state of now, never against an old page.
-      const [asked, privacy, choices] = await Promise.all([
-        api.POST("/api/v1/workspaces/{workspace_id}/ai/privacy/preview", {
-          params: { path },
-          body: previewBody(change),
-        }),
-        queryClient.fetchQuery({ ...aiPrivacyQuery(workspaceId), staleTime: 0 }),
-        queryClient.fetchQuery({ ...aiChoicesQuery(workspaceId), staleTime: 0 }),
+      const { data, error } = await api.POST(
+        "/api/v1/workspaces/{workspace_id}/ai/privacy/preview",
+        { params: { path }, body: previewBody(change) },
+      );
+      if (error !== undefined || !data) throw new ApiFailure(error);
+      // What is added is named against the server's state after the notice was made, never
+      // against an older one: a change in between makes the server refuse the yes.
+      const [status, privacy, choices] = await Promise.all([
+        readAiStatus(queryClient, workspaceId),
+        readAiPrivacy(queryClient, workspaceId),
+        readAiChoices(queryClient, workspaceId),
       ]);
-      if (asked.error !== undefined || !asked.data) throw new ApiFailure(asked.error);
       const after = choiceAfter(privacy, choices, change);
       const again = privacy.notice_outdated && after.preset === privacy.preset;
       const toFull = after.preset === "full" && privacy.in_force !== "full" && !again;
       return {
-        preview: asked.data,
+        preview: data,
         title: toFull
           ? t`Volledig kiezen?`
           : again
@@ -283,6 +319,7 @@ export function useAgreedSave(
             : t`Meer laten meesturen?`,
         confirmLabel: toFull ? t`Volledig kiezen` : t`Akkoord`,
         added: addedKinds(privacy, choices, after),
+        later: whereOf(status) === "asleep",
         sample: after,
       };
     },

@@ -1,5 +1,5 @@
 /** The top of "AI en privacy": the sentence, the pause, the stand and Uit. */
-import { screen, waitFor, within } from "@testing-library/react";
+import { act, screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
 import {
@@ -13,11 +13,13 @@ import {
   type Status,
   whereBlock,
 } from "../test-ai";
-import { asRole, errorBody, HttpResponse, http, renderApp, server } from "../test-utils";
+import { asRole, errorBody, HttpResponse, http, renderApp, server, workspace } from "../test-utils";
 
 type Setup = Parameters<typeof aiPageServer>[0];
 
 const PAUSE_NOTE =
+  "Zet je de AI op pauze? Dan leest Brievie nieuwe brieven zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dat moment gelezen wordt, kan nog weggaan.";
+const PAUSED_NOTE =
   "Brieven die nu binnenkomen, leest Brievie zonder AI. De AI leest ze later niet vanzelf alsnog. Een brief die op dit moment gelezen wordt, kan nog weggaan.";
 const PAUSED =
   "Gepauzeerd: er gaat niets naar de AI. Je dienst, akkoord en keuzes blijven bewaard.";
@@ -66,7 +68,7 @@ describe("the stand of each workspace", () => {
     [
       "the own network",
       { status: local },
-      "AI op je eigen netwerk leest de hele tekst.",
+      "AI op je eigen netwerk leest de tekst zonder codes, behalve een BSN.",
       "Pauze",
       ["Uit"],
       false,
@@ -74,7 +76,7 @@ describe("the stand of each workspace", () => {
     [
       "a stored cloud model",
       { status: cloud },
-      /^Het gekozen AI-model draait op internet/,
+      /^Het gekozen AI-model draait op internet.*De beheerder kan bij Waar een ander model kiezen\.$/,
       null,
       ["Uit"],
       true,
@@ -118,6 +120,71 @@ describe("the stand of each workspace", () => {
     ).toBeVisible();
   });
 
+  it.each<[string, Setup, string]>([
+    ["a pause", { status: paused }, "Na de pauze anders dan standaard: geen taken."],
+    ["no agreement", { status: asleep }, "Na akkoord anders dan standaard: geen taken."],
+    [
+      "a pause and no agreement",
+      { status: { ...asleep, paused: true } },
+      "Na de pauze en na akkoord anders dan standaard: geen taken.",
+    ],
+  ])("says from when a difference counts with %s", async (_, setup, sentence) => {
+    aiPageServer({ ...setup, choices: { differs: ["actions_off"] } });
+    renderApp(aiPath);
+    expect(await screen.findByText(sentence)).toBeVisible();
+    expect(screen.queryByText(/^Anders dan standaard/)).not.toBeInTheDocument();
+  });
+
+  it("claims no standard when the choices cannot be read, and says what went wrong", async () => {
+    aiPageServer();
+    server.use(
+      http.get(`${aiBase}/choices`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
+    renderApp(aiPath);
+    const top = await stand();
+    expect(within(top).getByText("Tekst van brieven gaat naar Mistral (Frankrijk).")).toBeVisible();
+    expect(within(top).queryByText(/^Gemaskeerd, naar/)).not.toBeInTheDocument();
+    expect(within(top).getByRole("alert")).toHaveTextContent("Er ging iets mis.");
+  });
+
+  it("stays while something that failed is asked again", async () => {
+    aiPageServer();
+    let fails = true;
+    let release = () => {};
+    const gate = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    server.use(
+      http.get(`${aiBase}/choices`, async () => {
+        if (fails) {
+          return HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 });
+        }
+        await gate;
+        return HttpResponse.json({
+          summary: true,
+          actions: true,
+          payment: true,
+          labels: true,
+          persons: true,
+          paused: false,
+          differs: [],
+        });
+      }),
+    );
+    const { queryClient } = renderApp(aiPath);
+    const top = await stand();
+    fails = false;
+    const again = queryClient.invalidateQueries({ queryKey: ["workspaces", workspace.id, "ai"] });
+    // The error goes when the new read starts; the stand is still the same element.
+    await waitFor(() => expect(within(top).queryByRole("alert")).not.toBeInTheDocument());
+    expect(screen.getByRole("region", { name: "Stand" })).toBe(top);
+    release();
+    await again;
+    expect(await within(top).findByText("Gemaskeerd, naar Mistral (Frankrijk).")).toBeVisible();
+  });
+
   it("shows no internet notice for the own network", async () => {
     aiPageServer({ status: local });
     renderApp(aiPath);
@@ -141,6 +208,9 @@ describe("the stand of each workspace", () => {
     );
     expect(screen.getByRole("radio", { name: "Volledig" })).toHaveAccessibleDescription(
       "Namen en gegevens gaan gewoon mee. Alleen een BSN dat Brievie herkent, wordt een code.",
+    );
+    expect(screen.getByRole("radio", { name: "Streng" })).toHaveAccessibleDescription(
+      "Ook afzenders en onbekende aanhefnamen worden een code. Namen van labels gaan standaard niet mee. Dan stelt de AI geen labels voor.",
     );
   });
 
@@ -182,7 +252,23 @@ describe("the pause", () => {
     expect(await screen.findByText(PAUSED)).toBeVisible();
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
     expect(state.puts).toEqual([{ to: "pause", body: { paused: true } }]);
-    expect(screen.getByRole("button", { name: "Hervatten" })).toHaveFocus();
+    const resume = screen.getByRole("button", { name: "Hervatten" });
+    expect(resume).toHaveFocus();
+    expect(resume).toHaveAccessibleDescription(PAUSED_NOTE);
+  });
+
+  it("asks which service it is now before the question names it", async () => {
+    const state = aiPageServer({ status: paused });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const button = await screen.findByRole("button", { name: "Hervatten" });
+    // Meanwhile another administrator chose another service.
+    state.status = { ...paused, supplier: "openai", host: "api.openai.com" };
+    await user.click(button);
+    const dialog = await screen.findByRole("alertdialog", { name: "AI hervatten?" });
+    expect(
+      within(dialog).getByText("Nieuwe brieven gaan weer naar OpenAI (Verenigde Staten)."),
+    ).toBeVisible();
   });
 
   it.each([
@@ -279,6 +365,16 @@ describe("Uit", () => {
     expect(state.puts).toEqual([]);
   });
 
+  it("speaks of no agreement when nobody gave one", async () => {
+    aiPageServer({ status: asleep });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Uit" }));
+    const dialog = await screen.findByRole("alertdialog", { name: "AI uitzetten?" });
+    expect(within(dialog).getByText(/^Brievie wist je sleutel\. Automatisch/)).toBeVisible();
+    expect(within(dialog).queryByText(/je akkoord\. Automatisch/)).not.toBeInTheDocument();
+  });
+
   it("speaks of the address, not of a key, on the own network", async () => {
     aiPageServer({ status: local });
     const user = userEvent.setup();
@@ -288,7 +384,95 @@ describe("Uit", () => {
   });
 });
 
+describe("the stand by keyboard", () => {
+  it("moves the focus with the arrows, round and round, and chooses with Space only", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const masked = await screen.findByRole("radio", { name: "Gemaskeerd Aanbevolen" });
+    expect(
+      screen.getByRole("radiogroup", { name: "Hoeveel van een brief gaat naar de AI-dienst?" }),
+    ).toHaveAccessibleDescription("Met de pijltjes loop je langs de keuzes, met spatie kies je.");
+    // The stored one: a click chooses nothing new and gives it the focus.
+    await user.click(masked);
+    await user.keyboard("{ArrowRight}");
+    expect(screen.getByRole("radio", { name: "Volledig" })).toHaveFocus();
+    await user.keyboard("{ArrowDown}");
+    expect(screen.getByRole("radio", { name: "Uit" })).toHaveFocus();
+    await user.keyboard("{ArrowUp}");
+    expect(screen.getByRole("radio", { name: "Volledig" })).toHaveFocus();
+    await user.keyboard("{ArrowLeft}{ArrowLeft}");
+    expect(screen.getByRole("radio", { name: "Streng" })).toHaveFocus();
+    expect(masked).toBeChecked();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    expect(state.puts).toEqual([]);
+
+    await user.keyboard(" ");
+    expect(await screen.findByText("Streng, naar Mistral (Frankrijk).")).toBeVisible();
+    // The one save there is: walking past Volledig and Uit asked for nothing.
+    expect(state.puts.map(({ body }) => body.preset)).toEqual(["strict"]);
+  });
+
+  it("does not ask to switch off by an arrow on the own network", async () => {
+    aiPageServer({ status: local });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const off = await screen.findByRole("radio", { name: "Uit" });
+    act(() => off.focus());
+    await user.keyboard("{ArrowRight}{ArrowUp}");
+    expect(off).toHaveFocus();
+    expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    await user.keyboard(" ");
+    expect(await screen.findByRole("alertdialog", { name: "AI uitzetten?" })).toBeVisible();
+  });
+});
+
 describe("another stand", () => {
+  it("shows the service and autopilot of now after a refused yes that is cancelled", async () => {
+    const state = aiPageServer();
+    state.autopilot = { ...state.autopilot, auto_confirm: true };
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    expect(await screen.findByRole("switch", { name: "Brieven zelf bevestigen" })).toBeChecked();
+    await user.click(await screen.findByRole("radio", { name: "Volledig" }));
+    await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });
+    // Another administrator moves to another service, which ends the autopilot.
+    state.status = { ...external, supplier: "openai", host: "api.openai.com" };
+    state.autopilot = { ...state.autopilot, auto_confirm: false };
+    state.fingerprint = "f2";
+    await agree(user, "Volledig kiezen");
+    await screen.findByText(/^Er is intussen iets veranderd\./);
+    await user.click(screen.getByRole("button", { name: "Annuleren" }));
+
+    expect(await screen.findByText("Gemaskeerd, naar OpenAI (Verenigde Staten).")).toBeVisible();
+    await waitFor(() =>
+      expect(screen.getByRole("switch", { name: "Brieven zelf bevestigen" })).not.toBeChecked(),
+    );
+    expect(state.privacy.preset).toBe("masked");
+  });
+
+  it("asks everything again after a question that is only cancelled", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("radio", { name: "Volledig" }));
+    await screen.findByRole("alertdialog", { name: "Volledig kiezen?" });
+    state.status = { ...external, supplier: "openai", host: "api.openai.com" };
+    await user.click(screen.getByRole("button", { name: "Annuleren" }));
+    expect(await screen.findByText("Gemaskeerd, naar OpenAI (Verenigde Staten).")).toBeVisible();
+  });
+
+  it("sends the switches as they are stored now, not as an old page has them", async () => {
+    const state = aiPageServer();
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    const strict = await screen.findByRole("radio", { name: "Streng" });
+    state.privacy = { ...state.privacy, categories: ["names", "contact"] };
+    await user.click(strict);
+    await waitFor(() => expect(state.puts).toHaveLength(1));
+    expect(state.puts[0]?.body).toMatchObject({ categories: ["names", "contact"] });
+  });
+
   it("saves Streng at once, keeps the switches and leaves the label names to the server", async () => {
     const state = aiPageServer({ privacy: { categories: ["names", "numbers"] } });
     const user = userEvent.setup();
@@ -495,5 +679,48 @@ describe("a notice that changed", () => {
     expect(await screen.findByText("Volledig, naar Mistral (Frankrijk).")).toBeVisible();
     expect(state.puts).toEqual([]);
     expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument();
+    // The button is gone with its bar.
+    await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
+  });
+
+  it("does not put an older choice back when the yes came too late", async () => {
+    const state = aiPageServer({
+      privacy: { preset: "full", in_force: "masked", notice_outdated: true },
+    });
+    const user = userEvent.setup();
+    renderApp(aiPath);
+    await user.click(await screen.findByRole("button", { name: "Nieuwe uitleg lezen" }));
+    await screen.findByRole("alertdialog", { name: "Nieuwe uitleg over wat er meegaat" });
+    // Meanwhile another administrator chose Streng.
+    state.privacy = {
+      ...state.privacy,
+      preset: "strict",
+      in_force: "strict",
+      notice_outdated: false,
+    };
+    state.fingerprint = "f2";
+    await agree(user, "Akkoord");
+    expect(await screen.findByText("Streng, naar Mistral (Frankrijk).")).toBeVisible();
+    await waitFor(() => expect(screen.queryByRole("alertdialog")).not.toBeInTheDocument());
+    // Only the yes that was refused.
+    expect(state.puts).toHaveLength(1);
+    expect(state.privacy.preset).toBe("strict");
+    await waitFor(() => expect(screen.getByRole("region", { name: "Stand" })).toHaveFocus());
+  });
+
+  it.each([
+    [
+      { preset: "full", in_force: "masked", notice_outdated: true },
+      "Volledig is gekozen, maar de uitleg daarover is veranderd. Na de pauze gaat elke brief Gemaskeerd naar de AI-dienst, tot een beheerder de nieuwe uitleg leest en akkoord geeft.",
+    ],
+    [
+      { categories: ["names"], notice_outdated: true },
+      "De uitleg over een deel van je keuze is veranderd. Na de pauze gaat dat deel niet mee, tot een beheerder de nieuwe uitleg leest en akkoord geeft.",
+    ],
+  ])("says during a pause what goes out after it (%#)", async (privacy, sentence) => {
+    aiPageServer({ status: paused, privacy });
+    renderApp(aiPath);
+    expect(await screen.findByText(sentence)).toBeVisible();
+    expect(screen.getByRole("button", { name: "Nieuwe uitleg lezen" })).toBeEnabled();
   });
 });
