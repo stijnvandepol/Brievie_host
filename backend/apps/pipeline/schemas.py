@@ -135,6 +135,15 @@ class AiAutopilotIn(InputSchema):
     acknowledged: bool = False
 
 
+_SHARED_DESCRIPTION = (
+    "The kinds that could go along readable under the choice in force for that request: the "
+    "categories that were not masked (`addresses`, `contact`, `names`, `numbers`), `sender`, "
+    "`label_names` and `persons` (the list of persons, with their names). An empty list means "
+    "a service on the own network, nothing readable, or a request from before this was "
+    "recorded."
+)
+
+
 class AiRequestLogEntryOut(Schema):
     """One row of the AI send log: a request to the AI service for a letter, or a letter kept
     from it. Never its text or a name."""
@@ -160,11 +169,10 @@ class AiRequestLogEntryOut(Schema):
     masked_counts: dict[str, int] = Field(default_factory=dict)
     # The version of the external AI notice in force; 0 for a service on the own network.
     notice_version: int = 0
-    # What went along readable: the categories that were not masked (`addresses`, `contact`,
-    # `names`, `numbers`), `sender`, `label_names` and `persons` (the list of persons, with
-    # their names). Empty for a service on the own network, a letter kept from the service
-    # and rows from before this was kept.
-    shared: list[str] = Field(default_factory=list)
+    shared: list[str] = Field(
+        default_factory=list,
+        description=f"{_SHARED_DESCRIPTION} Also empty for a letter kept from the service.",
+    )
 
 
 class AiLetterRequestOut(Schema):
@@ -183,23 +191,24 @@ class AiLetterRequestOut(Schema):
     masked_counts: dict[str, int] = Field(
         default_factory=dict,
         description=(
-            "Per category the preset masks, how many values went as codes, and `bsn`. Under "
-            "`strict` the number of names is left out, and so are those of addresses, contact "
-            "details and numbers: only `bsn` is given."
+            "Under `masked` and `full`: per category the preset masks, how many values went "
+            "as codes, and `bsn`. Under `strict` no counts are given (an empty object)."
         ),
     )
-    shared: list[str] = Field(default_factory=list)
+    shared: list[str] = Field(default_factory=list, description=_SHARED_DESCRIPTION)
 
     @staticmethod
     def resolve_masked_counts(obj: "AIRequestLog | AiLetterRequestOut") -> dict[str, int]:
-        """Under `strict` a known sender counts as a name, also one known only from a letter
-        this reader may not see: the number of names would tell that such a letter exists. So
-        would the others: a sender inside an e-mail address, a street or a number takes it out
-        of that category's count. An administrator's list (`AiRequestLogEntryOut`) has all."""
-        counts = obj.masked_counts
-        if obj.preset != AISettings.Privacy.STRICT:
-            return dict(counts)
-        return {name: value for name, value in counts.items() if name == "bsn"}
+        """Counts for `masked` and `full` only, which mask no known sender. Under `strict` one
+        counts as a name, also a sender known only from a letter this reader may not see: the
+        number of names would tell that such a letter exists. Every other count can change with
+        it: a sender inside an e-mail address, a street or a number takes that out of its
+        category, and a number near the word "BSN" can count as one once a code replaced the
+        long name between them. Any other preset gives nothing either (fail closed). An
+        administrator's list (`AiRequestLogEntryOut`) has all."""
+        if obj.preset not in (AISettings.Privacy.MASKED, AISettings.Privacy.FULL):
+            return {}
+        return dict(obj.masked_counts)
 
 
 def _all_categories() -> list[str]:

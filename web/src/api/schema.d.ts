@@ -1361,7 +1361,7 @@ export interface paths {
         };
         /**
          * List Document Ai Requests
-         * @description When this letter went to an AI service: one row per request that left, newest first, at most 20, with the service, the privacy preset, how many values went as codes (under `strict` only the BSN is counted) and which kinds went readable; never text or names. A letter that was kept from the AI has no row for that. Any member who may read the letter (404 `document_not_found` otherwise, also for a letter in the trash, as for a letter that does not exist). Rows older than 180 days are removed. Web session only (401 for a bearer token). Cache-Control: no-store.
+         * @description When this letter went to an AI service: one row per request that left, newest first, at most 20, with the service, the privacy preset, how many values went as codes (no counts under `strict`) and which kinds went readable; never text or names. A letter that was kept from the AI has no row for that. Any member who may read the letter (404 `document_not_found` otherwise, also for a letter in the trash, as for a letter that does not exist). Rows older than 180 days are removed. Web session only (401 for a bearer token). Cache-Control: no-store.
          */
         get: operations["listDocumentAiRequests"];
         put?: never;
@@ -3325,7 +3325,7 @@ export interface components {
             host: string;
             /**
              * Masked Counts
-             * @description Per category the preset masks, how many values went as codes, and `bsn`. Under `strict` the number of names is left out, and so are those of addresses, contact details and numbers: only `bsn` is given.
+             * @description Under `masked` and `full`: per category the preset masks, how many values went as codes, and `bsn`. Under `strict` no counts are given (an empty object).
              */
             masked_counts?: {
                 [key: string]: number;
@@ -3336,7 +3336,10 @@ export interface components {
             outcome: string;
             /** Preset */
             preset: string;
-            /** Shared */
+            /**
+             * Shared
+             * @description The kinds that could go along readable under the choice in force for that request: the categories that were not masked (`addresses`, `contact`, `names`, `numbers`), `sender`, `label_names` and `persons` (the list of persons, with their names). An empty list means a service on the own network, nothing readable, or a request from before this was recorded.
+             */
             shared?: string[];
         };
         /** AiPauseIn */
@@ -3487,7 +3490,10 @@ export interface components {
             outcome: string;
             /** Preset */
             preset: string;
-            /** Shared */
+            /**
+             * Shared
+             * @description The kinds that could go along readable under the choice in force for that request: the categories that were not masked (`addresses`, `contact`, `names`, `numbers`), `sender`, `label_names` and `persons` (the list of persons, with their names). An empty list means a service on the own network, nothing readable, or a request from before this was recorded. Also empty for a letter kept from the service.
+             */
             shared?: string[];
         };
         /**

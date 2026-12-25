@@ -210,9 +210,10 @@ def test_the_whole_log_stays_an_administrators() -> None:
 
 
 @pytest.mark.parametrize(
-    ("preset", "counts"), [("masked", COUNTS), ("full", COUNTS), ("strict", {"bsn": 1})]
+    ("preset", "counts"),
+    [("masked", COUNTS), ("full", COUNTS), ("strict", {}), ("a_later_preset", {})],
 )
-def test_only_strict_leaves_counts_out(preset: str, counts: dict[str, int]) -> None:
+def test_only_masked_and_full_give_counts(preset: str, counts: dict[str, int]) -> None:
     o = office()
     letter = o.letters["finance_letter"]
     _row(letter, preset=preset)
@@ -228,21 +229,41 @@ def test_only_strict_leaves_counts_out(preset: str, counts: dict[str, int]) -> N
 
 
 @pytest.mark.usefixtures("without_preset_rules")
-def test_a_sender_known_from_a_letter_of_others_changes_nothing() -> None:
+@pytest.mark.parametrize(
+    ("text", "sender", "unknown", "known"),
+    [
+        # The sender is in the e-mail address too.
+        (
+            "Stroomlijn\nMail service@stroomlijn.nl of bel 030-2345678.",
+            "Stroomlijn",
+            {"names": 0, "contact": 2},
+            {"names": 2, "contact": 1},
+        ),
+        # The code is short enough for "BSN" to reach the number behind it.
+        (
+            "Vermeld uw BSN bij Stichting Pensioenfonds Zorg en Welzijn 12345678 a.u.b.",
+            "Stichting Pensioenfonds Zorg en Welzijn",
+            {"names": 0, "bsn": 0},
+            {"names": 1, "bsn": 1},
+        ),
+    ],
+)
+def test_a_sender_known_from_a_letter_of_others_changes_nothing(
+    text: str, sender: str, unknown: dict[str, int], known: dict[str, int]
+) -> None:
     """The same letter is read twice under `strict`: before and after Hans's letter, which
-    Femke may not see, made its sender known. The sender is in the e-mail address too, so
-    more than the number of names changes in the log."""
+    Femke may not see, made its sender known. More than the number of names changes in the
+    log, and nothing in the answer."""
     o = office()
     external_with_consent(o.workspace)
     choose_privacy(o.workspace, "strict")
-    text = "Stroomlijn\nMail service@stroomlijn.nl of bel 030-2345678."
     answers, stored = [], []
-    for known in (False, True):
-        if known:
+    for sender_known in (False, True):
+        if sender_known:
             assert "hr_letter" not in o.visible(o.finance.id)
             with as_actor(o.workspace, SYSTEM):
                 Document.objects.filter(id=o.letters["hr_letter"].id).update(
-                    sender="Stroomlijn", confirmed_at=timezone.now()
+                    sender=sender, confirmed_at=timezone.now()
                 )
         letter = new_letter(
             o.workspace, on=[o.persons["Finance"]], scanned_by=o.finance, status="processing"
@@ -259,10 +280,9 @@ def test_a_sender_known_from_a_letter_of_others_changes_nothing() -> None:
             stored.append(AIRequestLog.objects.get(document_id=letter.id).masked_counts)
 
     # The control: the log itself does tell the two apart, in more than one count.
-    assert (stored[0]["names"], stored[0]["contact"]) == (0, 2)
-    assert (stored[1]["names"], stored[1]["contact"]) == (2, 1)
+    assert [{name: counts[name] for name in unknown} for counts in stored] == [unknown, known]
     assert answers[0] == answers[1]
-    assert (answers[0]["outcome"], answers[0]["masked_counts"]) == ("sent", {"bsn": 0})
+    assert (answers[0]["outcome"], answers[0]["masked_counts"]) == ("sent", {})
 
 
 def test_the_address_on_the_own_network_is_not_told() -> None:

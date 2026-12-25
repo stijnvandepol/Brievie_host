@@ -729,7 +729,7 @@ def preview_ai_request(
     description=(
         "When this letter went to an AI service: one row per request that left, newest first, "
         f"at most {send_log.LETTER_LIMIT}, with the service, the privacy preset, how many values "
-        "went as codes (under `strict` only the BSN is counted) and which kinds went readable; "
+        "went as codes (no counts under `strict`) and which kinds went readable; "
         "never text or names. A letter that was "
         "kept from the AI has no row for that. Any member who may read the letter (404 "
         "`document_not_found` otherwise, also for a letter in the trash, as for a letter that "
