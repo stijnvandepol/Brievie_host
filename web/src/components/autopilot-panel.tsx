@@ -163,14 +163,19 @@ function Switches({ workspaceId, autopilot }: { workspaceId: string; autopilot: 
   );
 }
 
-/** A line for a member: what Brievie does with letters on its own, switch by switch. */
-function MemberLine({ autopilot, paused }: { autopilot: Autopilot; paused: boolean }) {
+/**
+ * A line for a member: what Brievie does with letters on its own, switch by switch. `paused`
+ * is undefined while the AI's status is not known (or could not be read): then nothing is
+ * said about a switch that is on, since a pause would make it untrue.
+ */
+function MemberLine({ autopilot, paused }: { autopilot: Autopilot; paused: boolean | undefined }) {
   const organise = autopilot.allowed && autopilot.auto_organise;
   const confirm = autopilot.allowed && autopilot.auto_confirm;
   const lines = [
     organise ? t`Brievie zet brieven zelf onder personen en labels.` : null,
     confirm ? t`Brievie bevestigt brieven zelf.` : null,
   ].filter((line): line is string => line !== null);
+  if (lines.length > 0 && paused === undefined) return null;
   if (paused && lines.length > 0) {
     return (
       <p className="muted">{t`De AI staat op pauze. Daarom verwerkt Brievie nu geen brieven automatisch.`}</p>
@@ -193,7 +198,8 @@ export function AutopilotPanel({ workspaceId, admin }: { workspaceId: string; ad
   const status = useQuery(aiStatusQuery(workspaceId));
   const autopilot = useQuery(aiAutopilotQuery(workspaceId));
   const data = autopilot.data;
-  const paused = status.data?.paused === true;
+  // An older answer has no `paused`: that is no pause.
+  const paused = status.data ? status.data.paused === true : undefined;
   if (!data) return <ErrorAlert error={autopilot.error} />;
   if (!admin) return <MemberLine autopilot={data} paused={paused} />;
   if (!status.data || status.data.mode === "off") return null;

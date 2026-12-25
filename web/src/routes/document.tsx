@@ -574,7 +574,13 @@ function DocumentView({
         ) : null}
         <DocumentAccess workspaceId={workspaceId} documentId={document.id} />
         {/* No AI reads an own document. */}
-        {own ? null : <AiLetterRequests workspaceId={workspaceId} documentId={document.id} />}
+        {own ? null : (
+          <AiLetterRequests
+            workspaceId={workspaceId}
+            documentId={document.id}
+            status={document.status}
+          />
+        )}
         <DocumentDeliveries
           workspaceId={workspaceId}
           documentId={document.id}

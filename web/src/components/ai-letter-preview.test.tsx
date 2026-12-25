@@ -71,6 +71,9 @@ describe("Wat ziet de AI? on a letter", () => {
         "De laatste controle vond niets meer dat Brievie herkent en een code moest worden. Een naam die Brievie niet kent, kan blijven staan. Zo zou de brief naar de AI-dienst gaan.",
       ),
     ).toBeVisible();
+    expect(
+      within(dialog).getByText(/^Zo zou Brievie deze brief nu naar de AI sturen/),
+    ).toBeVisible();
     expect(within(dialog).getByText("Privacy-instelling: Gemaskeerd.")).toBeVisible();
     expect(within(dialog).getByText("Vervangen door een code: namen 2, nummers 1.")).toBeVisible();
     const codes = within(dialog).getAllByText("[PERSOON_1]", { selector: "mark" });

@@ -1064,6 +1064,10 @@ msgstr "Altijd aan. Telefoons in je eigen netwerk gebruiken dit adres."
 msgid "Andere code"
 msgstr "Andere code"
 
+#: src/components/ai-letter-requests.tsx
+msgid "andere nummers dan telefoonnummers"
+msgstr "andere nummers dan telefoonnummers"
+
 #: src/components/ai-privacy-panel.tsx
 #: src/components/assign-dialog.tsx
 #: src/components/confirm-dialog.tsx
@@ -1799,6 +1803,10 @@ msgstr "Brievie leest post zonder afscherming van het netwerk, omdat deze server
 msgid "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
 msgstr "Brievie maakt in je map een map voor iedereen met een account en voor elke afdeling. Een brief in zo'n map komt direct bij die persoon of afdeling."
 
+#: src/components/ai-letter-requests.tsx
+msgid "Brievie maakte niets tot een code."
+msgstr "Brievie maakte niets tot een code."
+
 #: src/routes/settings.tsx
 msgid "Brievie past de bewaartermijn toe op de bestaande brieven. Dat kan even duren."
 msgstr "Brievie past de bewaartermijn toe op de bestaande brieven. Dat kan even duren."
@@ -2158,10 +2166,6 @@ msgstr "de groep"
 msgid "De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN dat Brievie herkent, wordt een code."
 msgstr "De hele tekst gaat mee, ook namen en gegevens over geld en gezondheid. Alleen een BSN dat Brievie herkent, wordt een code."
 
-#: src/components/ai-letter-requests.tsx
-msgid "De hele tekst ging mee."
-msgstr "De hele tekst ging mee."
-
 #: src/routes/server-external-access.tsx
 msgid "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug."
 msgstr "De HTTPS-poort is anders dan bij de vorige start, en er zijn iPhones gekoppeld. Een gekoppelde iPhone zoekt de server op het adres en de poort van zijn koppeling. Koppel hem opnieuw als hij Brievie niet meer vindt, of zet de oude poort terug."
@@ -2376,10 +2380,15 @@ msgstr "Deze brief noemt meer rekeningnummers. Kijk goed welk je gebruikt."
 msgid "Deze brief staat in de prullenbak."
 msgstr "Deze brief staat in de prullenbak."
 
+#: src/components/ai-letter-requests.tsx
+msgid "Deze brief staat niet in het verzendlogboek van de laatste 180 dagen. Brievie houdt dat logboek bij sinds versie 0.10.0."
+msgstr "Deze brief staat niet in het verzendlogboek van de laatste 180 dagen. Brievie houdt dat logboek bij sinds versie 0.10.0."
+
 #: src/components/ai-outgoing.tsx
 msgid "Deze brief staat op Niet naar AI. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg."
 msgstr "Deze brief staat op Niet naar AI. Brievie stuurt hem naar geen enkele AI. Er gaat niets weg."
 
+#: src/components/ai-letter-requests.tsx
 #: src/routes/document.tsx
 msgid "Deze brief wordt nog gelezen."
 msgstr "Deze brief wordt nog gelezen."
@@ -3367,10 +3376,6 @@ msgstr "Het geheim ontbreekt. Maak een nieuw geheim."
 msgid "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen."
 msgstr "Het gekozen AI-model draait op internet, niet op je eigen netwerk. Brievie stuurt er niets heen en kan nieuwe brieven daarom niet lezen. De beheerder kan bij AI een ander model kiezen."
 
-#: src/components/ai-letter-requests.tsx
-msgid "Het ging om de hele tekst."
-msgstr "Het ging om de hele tekst."
-
 #: src/routes/recovery-sheet.tsx
 msgid "Het herstelblad is gedownload."
 msgstr "Het herstelblad is gedownload."
@@ -3558,10 +3563,6 @@ msgstr "Ik heb ze bewaard"
 #: src/routes/post-access.tsx
 msgid "Ik stop met helpen"
 msgstr "Ik stop met helpen"
-
-#: src/components/ai-letter-requests.tsx
-msgid "In de laatste 180 dagen is deze brief niet naar een AI gestuurd."
-msgstr "In de laatste 180 dagen is deze brief niet naar een AI gestuurd."
 
 #: src/routes/password-reset.tsx
 msgid "In deze link zit geen herstelcode. Open de link uit je bericht opnieuw."
@@ -4014,6 +4015,10 @@ msgstr "Je wordt lid: je kunt post scannen, controleren en ordenen."
 #: src/components/reset-link-dialog.tsx
 msgid "Je ziet de link maar één keer. Geldig tot {expires}."
 msgstr "Je ziet de link maar één keer. Geldig tot {expires}."
+
+#: src/components/ai-letter-requests.tsx
+msgid "Je ziet de nieuwste 20."
+msgstr "Je ziet de nieuwste 20."
 
 #: src/routes/post-access.tsx
 msgid "Je ziet de post van {person} dan niet meer."
@@ -5586,6 +5591,10 @@ msgstr "Post op jouw naam staat hier zodra hij is gescand en verdeeld."
 #: src/routes/visibility.tsx
 msgid "Post zonder naam"
 msgstr "Post zonder naam"
+
+#: src/components/ai-letter-requests.tsx
+msgid "postadressen"
+msgstr "postadressen"
 
 #: src/routes/server-external-access.tsx
 msgid "PostgreSQL {value} draait in deze container."

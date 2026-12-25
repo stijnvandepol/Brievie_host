@@ -2,6 +2,7 @@
 import { screen, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { documentQuery } from "../api/queries";
 import type { components } from "../api/schema";
 import { setLocale } from "../i18n";
 import {
@@ -27,11 +28,17 @@ type Document = components["schemas"]["DocumentOut"];
 const path = `/w/${workspace.id}/post/${documentSummary.id}`;
 const requestsUrl = `*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}/ai-requests`;
 const TITLE = "Wat is er van deze brief naar de AI gestuurd?";
+const NOT_IN_LOG =
+  "Deze brief staat niet in het verzendlogboek van de laatste 180 dagen. Brievie houdt dat logboek bij sinds versie 0.10.0.";
 const PAUSED_READING = "Gelezen zonder AI: de AI stond op pauze.";
 
 /** 14:02 on the clock of whoever runs the test, whatever the time zone. */
 const at = (minute = 2) => new Date(2026, 11, 23, 14, minute).toISOString();
 
+/** What the server stores under Gemaskeerd: every kind counted. */
+const none = { names: 0, addresses: 0, contact: 0, numbers: 0, bsn: 0 };
+
+/** A row under Gemaskeerd from before `shared` was recorded. */
 function request(extra: Partial<Request> = {}): Request {
   return {
     created_at: at(),
@@ -39,71 +46,81 @@ function request(extra: Partial<Request> = {}): Request {
     model: "mistral-small-latest",
     preset: "masked",
     outcome: "sent",
-    masked_counts: { names: 3, addresses: 2, contact: 0, numbers: 1, bsn: 0 },
+    masked_counts: { ...none, names: 3, addresses: 2, numbers: 1 },
     shared: [],
     ...extra,
   };
 }
+
+/** Streng: the server gives no counts, and the standard choice shares nothing. */
+const strict = { preset: "strict", masked_counts: {} };
+
+/** Volledig: only the BSN is counted, and everything is shared. */
+const full = {
+  preset: "full",
+  masked_counts: { bsn: 0 },
+  shared: ["addresses", "contact", "label_names", "names", "numbers", "persons", "sender"],
+};
+
+/** Everything a row could say that the whole text went; a long letter is cut. */
+const WHOLE = /hele tekst/i;
 
 describe("one request in words", () => {
   const sent = "Verstuurd op 23 december 2026 om 14:02 naar api.mistral.ai";
 
   it("counts the codes under Gemaskeerd", () => {
     expect(requestText(request())).toBe(`${sent}, Gemaskeerd. 6 gegevens waren een code.`);
-    expect(requestText(request({ masked_counts: { names: 1 } }))).toBe(
+    expect(requestText(request({ masked_counts: { ...none, names: 1 } }))).toBe(
       `${sent}, Gemaskeerd. 1 gegeven was een code.`,
     );
-    expect(requestText(request({ masked_counts: { names: 0, bsn: 0 } }))).toBe(
+    expect(requestText(request({ masked_counts: none }))).toBe(
       `${sent}, Gemaskeerd. Brievie herkende niets dat een code moest worden.`,
     );
   });
 
-  it("says what could go along readable, never that nothing did", () => {
-    expect(requestText(request({ shared: ["contact", "label_names", "persons", "sender"] }))).toBe(
-      // The list of persons holds codes under Gemaskeerd.
+  it("says what could go along readable, and nothing about it for an empty list", () => {
+    expect(requestText(request({ shared: ["contact", "label_names", "sender"] }))).toBe(
       `${sent}, Gemaskeerd. 6 gegevens waren een code. Leesbaar mee kon gaan: afzender, telefoonnummers en e-mailadressen, namen van labels.`,
     );
-    for (const shared of [[], ["persons"], undefined]) {
-      expect(requestText(request({ shared }))).not.toMatch(/[Ll]eesbaar/);
-    }
+    expect(requestText(request())).not.toMatch(/leesbaar/i);
+    expect(requestText(request({ shared: undefined }))).not.toMatch(/leesbaar/i);
   });
 
   it("gives no number under Streng", () => {
-    expect(requestText(request({ preset: "strict", masked_counts: {}, shared: ["persons"] }))).toBe(
+    expect(requestText(request(strict))).toBe(
       `${sent}, Streng. Wat Brievie herkende aan namen, adressen en nummers, was een code.`,
     );
   });
 
   it.each([
-    [["addresses", "persons"], "namen en nummers", "adressen"],
-    [["numbers"], "namen en adressen", "nummers"],
-    [["contact"], "namen, adressen en nummers", "telefoonnummers en e-mailadressen"],
+    [["addresses"], "namen en nummers", "adressen"],
+    [["label_names", "numbers"], "namen en adressen", "nummers, namen van labels"],
+    [
+      ["contact"],
+      "namen, postadressen en andere nummers dan telefoonnummers",
+      "telefoonnummers en e-mailadressen",
+    ],
     [
       ["addresses", "contact", "numbers"],
       "namen",
       "adressen, telefoonnummers en e-mailadressen, nummers",
     ],
   ])("does not call %o a code under Streng when it was readable", (shared, codes, readable) => {
-    expect(requestText(request({ preset: "strict", masked_counts: {}, shared }))).toBe(
+    expect(requestText(request({ ...strict, shared }))).toBe(
       `${sent}, Streng. Wat Brievie herkende aan ${codes}, was een code. Leesbaar mee kon gaan: ${readable}.`,
     );
   });
 
-  it("claims only the names under Streng for a row that does not say what was readable", () => {
-    expect(requestText(request({ preset: "strict", masked_counts: {}, shared: [] }))).toBe(
-      `${sent}, Streng. Wat Brievie herkende aan namen, was een code.`,
-    );
-  });
-
-  it("says under Volledig that only a BSN was a code, or that all of it went", () => {
-    const full = { preset: "full", shared: ["names", "sender", "persons"] };
-    const readable = "Leesbaar mee kon gaan: namen, afzender, de lijst van personen.";
+  it("says under Volledig whether a BSN was a code, never that the whole text went", () => {
+    const readable =
+      "Leesbaar mee kon gaan: namen, afzender, adressen, telefoonnummers en e-mailadressen, nummers, namen van labels, de lijst van personen.";
     expect(requestText(request({ ...full, masked_counts: { bsn: 2 } }))).toBe(
       `${sent}, Volledig. Alleen een BSN werd een code. ${readable}`,
     );
-    expect(requestText(request({ ...full, masked_counts: { bsn: 0 } }))).toBe(
-      `${sent}, Volledig. De hele tekst ging mee. ${readable}`,
+    expect(requestText(request(full))).toBe(
+      `${sent}, Volledig. Brievie maakte niets tot een code. ${readable}`,
     );
+    expect(requestText(request({ ...full, outcome: "failed" }))).not.toMatch(WHOLE);
   });
 
   it("does not say that a failed request was sent, only that it can be", () => {
@@ -112,16 +129,13 @@ describe("one request in words", () => {
     expect(requestText(request({ outcome: "failed" }))).toBe(
       `${failed} 6 gegevens waren een code.`,
     );
-    expect(
-      requestText(request({ outcome: "failed", preset: "full", masked_counts: { bsn: 0 } })),
-    ).toMatch(/De tekst kan wel verstuurd zijn\. Het ging om de hele tekst\.$/);
   });
 
   it("says that the AI on the own network read it", () => {
-    expect(requestText(request({ host: "local", preset: "full", masked_counts: { bsn: 0 } }))).toBe(
+    expect(requestText(request({ ...full, host: "local", shared: [] }))).toBe(
       "Gelezen op 23 december 2026 om 14:02 door de AI op je eigen netwerk.",
     );
-    expect(requestText(request({ host: "local", outcome: "failed" }))).toBe(
+    expect(requestText(request({ ...full, host: "local", shared: [], outcome: "failed" }))).toBe(
       "Geprobeerd op 23 december 2026 om 14:02 met de AI op je eigen netwerk. Geen bruikbaar antwoord.",
     );
   });
@@ -179,14 +193,66 @@ describe("what went to the AI, on the letter page", () => {
     expect(asked.count).toBe(1);
   });
 
-  it("speaks of the last 180 days when there is nothing, never of never", async () => {
-    letterPage(() => HttpResponse.json([]));
+  it("says of an empty list only what the log knows: a service may have read it before", async () => {
+    letterPage(() => HttpResponse.json([]), {
+      ...documentDetail,
+      proposals: [
+        {
+          group: 0,
+          field: "sender",
+          value: "Gemeente",
+          quote: "",
+          confidence: "0.900",
+          model: "m",
+          needs_attention: false,
+          deadline_rule: "",
+          provider: "api.mistral.ai",
+        },
+      ],
+    });
     const part = await open();
-    expect(
-      await part.findByText("In de laatste 180 dagen is deze brief niet naar een AI gestuurd."),
-    ).toBeVisible();
+    expect(await part.findByText(NOT_IN_LOG)).toBeVisible();
+    expect(part.queryByText(/niet naar een AI gestuurd|nooit/i)).not.toBeInTheDocument();
     expect(part.queryByRole("list")).not.toBeInTheDocument();
-    expect(part.queryByText(/nooit/i)).not.toBeInTheDocument();
+    expect(screen.getByText(/al gelezen door een AI-dienst op internet/)).toBeVisible();
+  });
+
+  it("makes no claim while the letter is read, and asks again when that is done", async () => {
+    let status = "processing";
+    let rows: Request[] = [];
+    server.use(
+      ...loggedInHandlers(),
+      http.get(`*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}`, () =>
+        HttpResponse.json({ ...documentDetail, status }),
+      ),
+      http.get(requestsUrl, () => HttpResponse.json(rows)),
+      ...documentHandlers(),
+    );
+    const { queryClient } = renderApp(path);
+    const part = await open();
+    expect(await part.findByText("Deze brief wordt nog gelezen.")).toBeVisible();
+    expect(part.queryByText(NOT_IN_LOG)).not.toBeInTheDocument();
+
+    status = "needs_review";
+    rows = [request()];
+    // Only the letter itself is asked again, as its own polling does.
+    await queryClient.invalidateQueries({
+      queryKey: documentQuery(workspace.id, documentSummary.id).queryKey,
+      exact: true,
+    });
+    expect(await part.findByRole("listitem")).toHaveTextContent(/^Verstuurd op 23 december 2026/);
+    expect(part.queryByText("Deze brief wordt nog gelezen.")).not.toBeInTheDocument();
+  });
+
+  it.each([
+    [19, false],
+    [20, true],
+  ])("with %i rows says that these are the newest: %s", async (count, says) => {
+    const rows = Array.from({ length: count }, (_, index) => request({ created_at: at(index) }));
+    letterPage(() => HttpResponse.json(rows));
+    const part = await open();
+    expect(await part.findAllByRole("listitem")).toHaveLength(count);
+    expect(part.queryAllByText("Je ziet de nieuwste 20.")).toHaveLength(says ? 1 : 0);
   });
 
   it.each([
@@ -196,7 +262,7 @@ describe("what went to the AI, on the letter page", () => {
     letterPage(() => HttpResponse.json(errorBody(code, message), { status }));
     const part = await open();
     expect(await part.findByRole("alert")).toHaveTextContent(message);
-    expect(part.queryByText(/laatste 180 dagen/)).not.toBeInTheDocument();
+    expect(part.queryByText(NOT_IN_LOG)).not.toBeInTheDocument();
     expect(screen.getByRole("checkbox", { name: "Niet naar AI" })).toBeInTheDocument();
   });
 
@@ -228,7 +294,8 @@ describe("a letter that was read during a pause", () => {
 
   it("answers Wat ziet de AI? with the pause, and not with how it would be sent", async () => {
     server.use(
-      ...aiHandlers("external", { host: "api.mistral.ai", paused: true }),
+      // The page still holds the status from before the pause; the answer decides.
+      ...aiHandlers("external", { host: "api.mistral.ai" }),
       ...loggedInHandlers(),
       http.get(
         `*${API}/workspaces/${workspace.id}/documents/${documentSummary.id}/ai-preview`,

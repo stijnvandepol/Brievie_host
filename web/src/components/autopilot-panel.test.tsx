@@ -1,10 +1,12 @@
 import { screen, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { describe, expect, it } from "vitest";
+import { aiAutopilotQuery, aiStatusQuery } from "../api/queries";
 import {
   API,
   asRole,
   errorBody,
+  gate,
   HttpResponse,
   http,
   loggedInHandlers,
@@ -228,6 +230,43 @@ describe("automatisch verwerken", () => {
       ),
     ).toBeVisible();
     expect(screen.queryByText(/Brievie bevestigt brieven zelf/)).not.toBeInTheDocument();
+  });
+
+  it("claims nothing to a member until it knows whether the AI is paused", async () => {
+    autopilotServer("external", { auto_confirm: true });
+    const { opened, open } = gate();
+    server.use(
+      asRole("member"),
+      http.get(`${base}/ai`, async () => {
+        await opened;
+        return HttpResponse.json({ mode: "external", paused: false });
+      }),
+    );
+    const { queryClient } = renderApp(path);
+    await screen.findByRole("heading", { name: "AI", level: 1 });
+    await waitFor(() =>
+      expect(queryClient.getQueryData(aiAutopilotQuery(workspace.id).queryKey)).toBeDefined(),
+    );
+    expect(screen.queryByText("Brievie bevestigt brieven zelf.")).not.toBeInTheDocument();
+    open();
+    expect(await screen.findByText("Brievie bevestigt brieven zelf.")).toBeVisible();
+  });
+
+  it("claims nothing to a member when the status cannot be read", async () => {
+    autopilotServer("external", { auto_confirm: true });
+    server.use(
+      asRole("member"),
+      http.get(`${base}/ai`, () =>
+        HttpResponse.json(errorBody("server_error", "Er ging iets mis."), { status: 500 }),
+      ),
+    );
+    const { queryClient } = renderApp(path);
+    await waitFor(() => {
+      expect(queryClient.getQueryData(aiAutopilotQuery(workspace.id).queryKey)).toBeDefined();
+      expect(queryClient.getQueryState(aiStatusQuery(workspace.id).queryKey)?.status).toBe("error");
+    });
+    expect(await screen.findByText("Er ging iets mis.")).toBeVisible();
+    expect(screen.queryByText("Brievie bevestigt brieven zelf.")).not.toBeInTheDocument();
   });
 
   it("tells an admin that a switch that is on does nothing during a pause", async () => {
