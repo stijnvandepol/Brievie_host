@@ -34,6 +34,7 @@ export function AiSample({
   categories,
   labelNames,
   persons,
+  waits = false,
 }: {
   workspaceId: string;
   preset: string;
@@ -42,6 +43,8 @@ export function AiSample({
   labelNames?: boolean;
   /** Whether the list of persons goes along; left out: as stored. */
   persons?: boolean;
+  /** Part of what is chosen waits for a newer notice: this is the letter until then. */
+  waits?: boolean;
 }) {
   const headingId = useId();
   const choice = useSettled(
@@ -74,7 +77,9 @@ export function AiSample({
     >
       <h3 id={headingId} className="ai-sample-title">{t`Wat ziet de AI?`}</h3>
       <p className="muted small ai-sample-note">
-        {t`Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt met wat je nu kiest. Er wordt niets opgeslagen of verstuurd.`}
+        {waits
+          ? t`Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt tot er akkoord is voor de nieuwe uitleg. Er wordt niets opgeslagen of verstuurd.`
+          : t`Een verzonnen brief aan de eerste persoon in deze werkruimte, zoals de AI-dienst hem krijgt met wat je nu kiest. Er wordt niets opgeslagen of verstuurd.`}
       </p>
       <ErrorAlert error={sample.error} />
       {sample.data ? <OutgoingView preview={sample.data} level={4} /> : null}

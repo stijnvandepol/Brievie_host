@@ -1,5 +1,5 @@
 import type { QueryClient, QueryKey } from "@tanstack/react-query";
-import { aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "./queries";
+import { aiAutopilotQuery, aiChoicesQuery, aiPrivacyQuery, aiStatusQuery } from "./queries";
 
 /**
  * After a save on the page "AI en privacy", also one that failed: everything the page shows
@@ -15,7 +15,7 @@ async function endRead(queryClient: QueryClient, queryKey: QueryKey): Promise<vo
   await queryClient.cancelQueries({ queryKey, exact: true });
 }
 
-/** The status, privacy setting and choices as the server has them now, never from the cache. */
+/** The status, privacy setting, choices and autopilot as the server has them now, never from the cache. */
 export async function readAiStatus(queryClient: QueryClient, workspaceId: string) {
   const query = aiStatusQuery(workspaceId);
   await endRead(queryClient, query.queryKey);
@@ -30,6 +30,12 @@ export async function readAiPrivacy(queryClient: QueryClient, workspaceId: strin
 
 export async function readAiChoices(queryClient: QueryClient, workspaceId: string) {
   const query = aiChoicesQuery(workspaceId);
+  await endRead(queryClient, query.queryKey);
+  return queryClient.fetchQuery({ ...query, staleTime: 0 });
+}
+
+export async function readAiAutopilot(queryClient: QueryClient, workspaceId: string) {
+  const query = aiAutopilotQuery(workspaceId);
   await endRead(queryClient, query.queryKey);
   return queryClient.fetchQuery({ ...query, staleTime: 0 });
 }

@@ -19,6 +19,12 @@ export function withNames(categories: readonly string[]): string[] {
   return CATEGORIES.filter((name) => name === "names" || categories.includes(name));
 }
 
+/** The kinds that become a code now, without what waits for a newer notice. An older answer has
+ * no `categories_in_force`. */
+export function categoriesInForce(privacy: Privacy): string[] {
+  return privacy.categories_in_force?.length ? privacy.categories_in_force : privacy.categories;
+}
+
 /** What `updateAiPrivacy` saves. `label_names` left out: the server decides (as stored for the
  * same preset, the default of another one). */
 export type PrivacyChange = { preset: Preset; categories: string[]; label_names?: boolean };
@@ -99,10 +105,7 @@ function shared({ preset, categories, labels, persons }: WholeChoice): Set<Kind>
 function sharedNow(privacy: Privacy, choices: Choices): Set<Kind> {
   return shared({
     preset: privacy.in_force,
-    // An older answer has no `categories_in_force`.
-    categories: privacy.categories_in_force?.length
-      ? privacy.categories_in_force
-      : privacy.categories,
+    categories: categoriesInForce(privacy),
     labels: choices.labels,
     persons: choices.persons,
   });
