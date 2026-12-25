@@ -202,6 +202,42 @@ def test_backup_init_new_disk_reaches_the_keepers_command() -> None:
     assert "environment:keeper" in fake.calls
 
 
+AI_KEY = "BRIEVIE_AI_API_KEY"
+
+
+@pytest.mark.parametrize("command", sorted(manage_exec.COMMANDS))
+def test_only_the_ai_key_of_the_caller_reaches_only_configure_ai(
+    command: str, monkeypatch: pytest.MonkeyPatch, capfd: pytest.CaptureFixture[str]
+) -> None:
+    """`docker compose exec -e BRIEVIE_AI_API_KEY brievie brievie-manage configure_ai ...`."""
+    from apps.pipeline.management.commands.configure_ai import KEY_VARIABLE
+
+    assert KEY_VARIABLE == AI_KEY
+    monkeypatch.setenv(AI_KEY, PLANTED_SECRET)
+    monkeypatch.setenv("DJANGO_SETTINGS_MODULE", "planted.settings")
+    monkeypatch.setenv("BRIEVIE_PLANTED", "planted")
+    fake = Fake()
+
+    assert manage_exec.main([command], steps=fake.steps()) == 0
+
+    [(argv, environment)] = fake.spawned
+    extra = {AI_KEY: PLANTED_SECRET} if command == "configure_ai" else {}
+    assert environment == {**fake.environment, **extra}
+    # In the environment only: no argument, no log line, no output.
+    assert argv == [oneoff.PYTHON, oneoff.MANAGE, command]
+    out, err = capfd.readouterr()
+    assert PLANTED_SECRET not in "".join([out, err, *fake.logged])
+
+
+def test_an_empty_ai_key_is_no_key(monkeypatch: pytest.MonkeyPatch) -> None:
+    monkeypatch.setenv(AI_KEY, "")
+    fake = Fake()
+
+    assert manage_exec.main(["configure_ai"], steps=fake.steps()) == 0
+
+    assert fake.spawned[0][1] == fake.environment
+
+
 def test_the_borrowed_groups_include_db_for_every_command() -> None:
     """Peer authentication as that process's role: the socket is for group `db` only."""
     for process in set(manage_exec.COMMANDS.values()):

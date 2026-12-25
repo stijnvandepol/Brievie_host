@@ -196,6 +196,11 @@ docker compose exec brievie brievie-manage configure_ai \
   --workspace <workspace-id> --mode external [--supplier mistral|openai|claude]
 ```
 
+It asks for the API key. A script puts the key in the variable `BRIEVIE_AI_API_KEY` and names
+only the variable, so the key is never on a command line:
+`docker compose exec -T -e BRIEVIE_AI_API_KEY brievie brievie-manage configure_ai ...`, with
+`--accept-external-ai` to agree to the notice.
+
 The default supplier is Mistral (Paris). Any OpenAI-compatible service works with
 `--base-url` and `--model`; `--mode local --base-url http://<host>:11434/v1 --model <name>`
 uses a model on your own network (for example Ollama), and `--mode off` switches AI off.

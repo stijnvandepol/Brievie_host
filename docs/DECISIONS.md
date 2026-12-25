@@ -7400,6 +7400,13 @@ Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
   names are on: else the list would tell what the text hides. A label too many may stay back: every
   word of a known person's name counts, also when the letter does not name them, so with a person
   "Mei Groot" the label "Mei" stays home. The street of an address in the letter counts too.
+- **A label with only a part of a sender's name goes along under `strict`**, because only recognised
+  names count: a sender "Zorg en Welzijn" would otherwise keep the label "Zorg" home.
+- **`brievie-manage` passes one variable of the caller on**, `BRIEVIE_AI_API_KEY`, and only to
+  `configure_ai` (`manage_exec.FROM_CALLER`): the command advises it, and an argument would show the
+  key in the process list and the shell's history.
+- **The instruction asks for a list only when it goes along**, as the schema does: no labels, or no
+  known person in the letter, then no line about them (`providers.instructions`).
 - **Under `masked` a label with a value that is a code in this letter stays back** (an address,
   number or contact detail, not a name). It sends less than 0.10.1, so nobody is asked. Where nothing
   is masked (`full`, the own network) no label is held back.
