@@ -1924,7 +1924,7 @@ msgstr "Note: the BSN has been removed from the text and the details. On the pho
 msgid "Dit bestand is niet versleuteld zodra je het hebt gedownload. Bewaar het op een veilige plek en verwijder het als je het niet meer nodig hebt."
 msgstr "This file is not encrypted once you have downloaded it. Keep it in a safe place and delete it when you no longer need it."
 
-#: apps/documents/handle.py apps/documents/own.py apps/documents/review.py apps/documents/services.py apps/documents/trash.py
+#: apps/documents/handle.py apps/documents/own.py apps/documents/review.py apps/documents/services.py apps/documents/trash.py apps/pipeline/send_log.py
 msgid "We kunnen dit document niet vinden."
 msgstr "We can't find this document."
 

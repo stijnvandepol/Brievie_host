@@ -1352,6 +1352,26 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/ai-requests": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * List Document Ai Requests
+         * @description When this letter went to an AI service: one row per request that left, newest first, at most 20, with the service, the privacy preset, how many values went as codes and which kinds went readable; never text or names. A letter that was kept from the AI has no row for that. Any member who may read the letter (404 `document_not_found` otherwise, also for a letter in the trash, as for a letter that does not exist). Rows older than 180 days are removed. Web session only (401 for a bearer token). Cache-Control: no-store.
+         */
+        get: operations["listDocumentAiRequests"];
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/workspaces/{workspace_id}/documents/{document_id}/confirm": {
         parameters: {
             query?: never;
@@ -3290,6 +3310,32 @@ export interface components {
             /** Summary */
             summary: boolean;
         };
+        /**
+         * AiLetterRequestOut
+         * @description One request about a letter that left for the AI service, for whoever may read the
+         *     letter. Never its text or a name.
+         */
+        AiLetterRequestOut: {
+            /**
+             * Created At
+             * Format: date-time
+             */
+            created_at: string;
+            /** Host */
+            host: string;
+            /** Masked Counts */
+            masked_counts?: {
+                [key: string]: number;
+            };
+            /** Model */
+            model: string;
+            /** Outcome */
+            outcome: string;
+            /** Preset */
+            preset: string;
+            /** Shared */
+            shared?: string[];
+        };
         /** AiPauseIn */
         AiPauseIn: {
             /** Paused */
@@ -3438,6 +3484,8 @@ export interface components {
             outcome: string;
             /** Preset */
             preset: string;
+            /** Shared */
+            shared?: string[];
         };
         /**
          * AiRequestPreviewOut
@@ -12928,6 +12976,56 @@ export interface operations {
                 };
                 content: {
                     "application/json": components["schemas"]["AiRequestPreviewOut"];
+                };
+            };
+            /** @description Unauthorized */
+            401: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Not Found */
+            404: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+            /** @description Too Many Requests */
+            429: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["ErrorOut"];
+                };
+            };
+        };
+    };
+    listDocumentAiRequests: {
+        parameters: {
+            query?: never;
+            header?: never;
+            path: {
+                workspace_id: string;
+                document_id: string;
+            };
+            cookie?: never;
+        };
+        requestBody?: never;
+        responses: {
+            /** @description OK */
+            200: {
+                headers: {
+                    [name: string]: unknown;
+                };
+                content: {
+                    "application/json": components["schemas"]["AiLetterRequestOut"][];
                 };
             };
             /** @description Unauthorized */

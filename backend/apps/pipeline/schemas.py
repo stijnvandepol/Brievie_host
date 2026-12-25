@@ -160,6 +160,28 @@ class AiRequestLogEntryOut(Schema):
     masked_counts: dict[str, int] = Field(default_factory=dict)
     # The version of the external AI notice in force; 0 for a service on the own network.
     notice_version: int = 0
+    # What went along readable: the categories that were not masked (`addresses`, `contact`,
+    # `names`, `numbers`), `sender`, `label_names` and `persons` (the list of persons, with
+    # their names). Empty for a service on the own network, a letter kept from the service
+    # and rows from before this was kept.
+    shared: list[str] = Field(default_factory=list)
+
+
+class AiLetterRequestOut(Schema):
+    """One request about a letter that left for the AI service, for whoever may read the
+    letter. Never its text or a name."""
+
+    created_at: datetime
+    # The service's host, or `local` for a service on the own network (never its address).
+    host: str
+    model: str
+    # As in `AiRequestLogEntryOut`.
+    preset: str
+    # `sent`, or `failed`: the request was made but gave no usable answer, so text may have
+    # left.
+    outcome: str
+    masked_counts: dict[str, int] = Field(default_factory=dict)
+    shared: list[str] = Field(default_factory=list)
 
 
 def _all_categories() -> list[str]:

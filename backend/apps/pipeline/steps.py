@@ -548,6 +548,8 @@ def _record(
         outcome=Outcome.FAILED if failed else Outcome.SENT,
         preset=outgoing.preset,
         counts=outgoing.masked_counts(),
+        # Read just before this request, with the choices `outgoing` was made from.
+        shared=sending.shared,
     )
 
 

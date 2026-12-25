@@ -153,7 +153,8 @@ class AIRequestLog(WorkspaceModel):
     """One request to the AI service for a letter, or a letter kept from it and why. A letter
     asked about twice has two rows.
 
-    The send log an administrator reads (`listAiRequestLog`). Counts and codes only: never
+    The send log an administrator reads (`listAiRequestLog`); whoever may read a letter sees
+    the requests about it that left (`listDocumentAiRequests`). Counts and codes only: never
     the letter's text, the prompt, the key, a name or the full address. Append-only for
     the application's role (migration 0006); rows older than `send_log.RETENTION_DAYS` go
     only through the purge function of that migration. Written only by
@@ -199,8 +200,8 @@ class AIRequestLog(WorkspaceModel):
     # The version of the external AI notice in force (0 for a service on the own network,
     # which needs no consent).
     notice_version = models.PositiveSmallIntegerField(default=0)
-    # What went along readable: codes of `settings_service.shared_items`. Empty for rows from
-    # before it was kept.
+    # `sent` and `failed`: what went along readable, codes of `settings_service.shared_items`.
+    # Empty for the own network, a letter kept back and rows from before it was kept.
     shared = models.JSONField(default=list, blank=True)
 
     class Meta:

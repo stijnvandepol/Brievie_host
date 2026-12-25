@@ -722,6 +722,10 @@ def moved_to(mode: str, before: Privacy, chosen: "Choice") -> "Choice":
     return chosen
 
 
+# Every code `shared_items` can give: the only ones the send log takes (`send_log.record`).
+SHARED_CODES = frozenset({*PRIVACY_CATEGORIES, "sender", "label_names", "persons"})
+
+
 def shared_items(
     preset: str, categories: Iterable[str], label_names: bool, tasks: Iterable[str]
 ) -> frozenset[str]:

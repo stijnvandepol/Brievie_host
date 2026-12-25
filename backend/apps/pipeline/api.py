@@ -22,6 +22,7 @@ from apps.pipeline.schemas import (
     AiAutopilotOut,
     AiChoicesIn,
     AiChoicesOut,
+    AiLetterRequestOut,
     AiPauseIn,
     AiPrivacyChangePreviewIn,
     AiPrivacyIn,
@@ -717,3 +718,27 @@ def preview_ai_request(
     response["Cache-Control"] = "no-store"
     found = preview.letter_preview(membership, document_id, today=timezone.localdate())
     return _preview_out(found)
+
+
+@router.get(
+    "/workspaces/{workspace_id}/documents/{document_id}/ai-requests",
+    response={200: list[AiLetterRequestOut], 404: ErrorOut, 429: ErrorOut, **AUTH_ERRORS},
+    auth=session_auth,
+    throttle=CallerThrottle("ai_letter_requests", "60/10m"),
+    operation_id="listDocumentAiRequests",
+    description=(
+        "When this letter went to an AI service: one row per request that left, newest first, "
+        f"at most {send_log.LETTER_LIMIT}, with the service, the privacy preset, how many values "
+        "went as codes and which kinds went readable; never text or names. A letter that was "
+        "kept from the AI has no row for that. Any member who may read the letter (404 "
+        "`document_not_found` otherwise, also for a letter in the trash, as for a letter that "
+        f"does not exist). Rows older than {send_log.RETENTION_DAYS} days are removed. Web "
+        "session only (401 for a bearer token). Cache-Control: no-store."
+    ),
+)
+def list_document_ai_requests(
+    request: HttpRequest, response: HttpResponse, workspace_id: UUID, document_id: UUID
+) -> list[AIRequestLog]:
+    membership = workspace_member(request, workspace_id)
+    response["Cache-Control"] = "no-store"
+    return send_log.letter_entries(membership, document_id)

@@ -258,6 +258,55 @@
         "title": "AiChoicesOut",
         "type": "object"
       },
+      "AiLetterRequestOut": {
+        "description": "One request about a letter that left for the AI service, for whoever may read the\nletter. Never its text or a name.",
+        "properties": {
+          "created_at": {
+            "format": "date-time",
+            "title": "Created At",
+            "type": "string"
+          },
+          "host": {
+            "title": "Host",
+            "type": "string"
+          },
+          "masked_counts": {
+            "additionalProperties": {
+              "type": "integer"
+            },
+            "title": "Masked Counts",
+            "type": "object"
+          },
+          "model": {
+            "title": "Model",
+            "type": "string"
+          },
+          "outcome": {
+            "title": "Outcome",
+            "type": "string"
+          },
+          "preset": {
+            "title": "Preset",
+            "type": "string"
+          },
+          "shared": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared",
+            "type": "array"
+          }
+        },
+        "required": [
+          "created_at",
+          "host",
+          "model",
+          "preset",
+          "outcome"
+        ],
+        "title": "AiLetterRequestOut",
+        "type": "object"
+      },
       "AiPauseIn": {
         "properties": {
           "paused": {
@@ -531,6 +580,13 @@
           "preset": {
             "title": "Preset",
             "type": "string"
+          },
+          "shared": {
+            "items": {
+              "type": "string"
+            },
+            "title": "Shared",
+            "type": "array"
           }
         },
         "required": [
@@ -15117,6 +15173,89 @@
           }
         ],
         "summary": "Preview Ai Request",
+        "tags": [
+          "ai"
+        ]
+      }
+    },
+    "/api/v1/workspaces/{workspace_id}/documents/{document_id}/ai-requests": {
+      "get": {
+        "description": "When this letter went to an AI service: one row per request that left, newest first, at most 20, with the service, the privacy preset, how many values went as codes and which kinds went readable; never text or names. A letter that was kept from the AI has no row for that. Any member who may read the letter (404 `document_not_found` otherwise, also for a letter in the trash, as for a letter that does not exist). Rows older than 180 days are removed. Web session only (401 for a bearer token). Cache-Control: no-store.",
+        "operationId": "listDocumentAiRequests",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "workspace_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Workspace Id",
+              "type": "string"
+            }
+          },
+          {
+            "in": "path",
+            "name": "document_id",
+            "required": true,
+            "schema": {
+              "format": "uuid",
+              "title": "Document Id",
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/AiLetterRequestOut"
+                  },
+                  "title": "Response",
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "401": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Unauthorized"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "429": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ErrorOut"
+                }
+              }
+            },
+            "description": "Too Many Requests"
+          }
+        },
+        "security": [
+          {
+            "SessionAuth": []
+          }
+        ],
+        "summary": "List Document Ai Requests",
         "tags": [
           "ai"
         ]
