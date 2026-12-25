@@ -2685,10 +2685,6 @@ input[type="checkbox"]:checked:disabled {
   cursor: pointer;
 }
 
-.letter-access[open] > summary {
-  margin-bottom: var(--s-s);
-}
-
 .letter-text {
   padding: 0;
 }
@@ -2701,6 +2697,10 @@ input[type="checkbox"]:checked:disabled {
   font-weight: var(--weight-semibold);
   cursor: pointer;
   list-style: none;
+}
+
+.letter-access[open] > summary {
+  margin-bottom: var(--s-s);
 }
 
 .letter-text summary::-webkit-details-marker {
