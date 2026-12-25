@@ -172,9 +172,9 @@ def note_names(
 ) -> None:
     """One audit row when `person`, just saved, got other names (`names_of`; `before` is empty
     for a new person) and that changes what counts for somebody on "Nooit naar AI": it is their
-    own name, or a name of theirs that is shared now. For whoever made the change nothing is
-    different: no lock is taken, and nothing of it is in an answer. Every writer of a person's
-    names calls this (`people.services`)."""
+    own name, or `person` has a name of theirs (also when they shared one before). For whoever
+    made the change nothing is different: no lock is taken, and nothing of it is in an answer.
+    Every writer of a person's names calls this (`people.services`)."""
     now = names_of(person)
     if frozenset(before) == frozenset(now):
         return

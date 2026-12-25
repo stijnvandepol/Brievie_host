@@ -4106,10 +4106,6 @@ msgstr "iemand"
 msgid "Iemand"
 msgstr "Iemand"
 
-#: src/components/audit-codes.ts
-msgid "Iemand anders heeft nu ook een voornaam of achternaam van een persoon op de lijst"
-msgstr "Iemand anders heeft nu ook een voornaam of achternaam van een persoon op de lijst"
-
 #: src/components/ai-stand.tsx
 msgid "Iemand anders koos intussen {other}. Jouw keuze {own} is daarna opgeslagen."
 msgstr "Iemand anders koos intussen {other}. Jouw keuze {own} is daarna opgeslagen."
@@ -5743,6 +5739,10 @@ msgstr "Nieuwe link"
 #: src/components/open-invitations.tsx
 msgid "Nieuwe link: {name}"
 msgstr "Nieuwe link: {name}"
+
+#: src/components/audit-codes.ts
+msgid "Nieuwe of gewijzigde naam: iemand anders heeft een voornaam of achternaam van een persoon op de lijst"
+msgstr "Nieuwe of gewijzigde naam: iemand anders heeft een voornaam of achternaam van een persoon op de lijst"
 
 #: src/components/person-picker.tsx
 msgid "Nieuwe persoon"

@@ -270,8 +270,9 @@ is in Brievie by one word ("Roos") counts only with a capital, or right after a 
 two characters ("HR") only as it stands in Brievie or in capitals. A surname that several
 persons share counts only with an initial or first name that fits: with Jan and Eva de Vries in the
 workspace, "J. de Vries" and "De Vries, Jan" count for Jan, and so does "Johannes de Vries" as long as
-nobody known is called that (another first name with the same letter counts too); "Familie de Vries" and "Geachte heer De
-Vries" count for nobody, so **that letter goes**. A first name that several persons share does not
+nobody known is called that. Any other word with a capital and the same first letter near that surname
+counts too, so with Jan on the list "Jaarafrekening Eva de Vries" stays home; "Familie de Vries" and
+"Geachte heer De Vries" count for nobody, so **that letter goes**. A first name that several persons share does not
 count by itself either. With a shared surname some forms are still missed, such as "(J.) de Vries",
 "DE VRIES (J.P.)" and "Naam de Vries Voorletters J.P.", and so is a name that was read wrongly from the
 scan. In a letter that holds surnames of the workspace thousands of times, everybody with a

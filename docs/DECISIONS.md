@@ -7520,7 +7520,7 @@ Design: `docs/superpowers/specs/2026-12-23-ai-en-privacy-design.md`; plan:
 - **At most 4,000 places of surnames are read in a letter** (`initials._MAX_PLACES`); past that everybody
   with a surname that still stands there counts.
 - **A name of two characters counts as stored or in capitals** ("HR", not "hr."), like a short sender; one
-  of one word in a script without capitals counts wherever it stands.
+  of one word, two or more characters long, in a script without capitals counts wherever it stands.
 - **Deleting a person removes the choice, with an audit row; archiving keeps it.** Lock order: the
   person, then `AISettings`.
 - **Fail closed.** A choice that cannot be read or judged fails the letter (`internal_error`); nothing

@@ -311,7 +311,7 @@ export function auditDetail(code: string, values: Record<string, string>): strin
     if (values.reason === "renamed")
       return t`Een persoon op de lijst heeft een andere naam of andere naamvarianten`;
     if (values.reason === "namesake")
-      return t`Iemand anders heeft nu ook een voornaam of achternaam van een persoon op de lijst`;
+      return t`Nieuwe of gewijzigde naam: iemand anders heeft een voornaam of achternaam van een persoon op de lijst`;
     return "";
   }
   if (code !== "ai_privacy_changed") return "";

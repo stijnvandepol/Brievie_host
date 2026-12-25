@@ -64,7 +64,7 @@ describe("audit table helpers", () => {
       "Een persoon op de lijst heeft een andere naam of andere naamvarianten",
     );
     expect(detail("namesake")).toBe(
-      "Iemand anders heeft nu ook een voornaam of achternaam van een persoon op de lijst",
+      "Nieuwe of gewijzigde naam: iemand anders heeft een voornaam of achternaam van een persoon op de lijst",
     );
   });
 
