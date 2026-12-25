@@ -4,21 +4,23 @@ A miss here sends a letter to a service that should have stayed home.
 """
 
 import time
-from collections.abc import Callable
+from collections.abc import Callable, Iterator
 from uuid import UUID, uuid4
 
 import pytest
 
 from apps.common import text as common_text
 from apps.people.matching import PersonNames
+from apps.pipeline import initials
 from apps.pipeline.choice_rules import (
     Choices,
     LetterFacts,
     kept_by,
     named_persons,
     names_sender,
+    share_a_name,
 )
-from apps.pipeline.initials import _Kind, _known, _tokens
+from apps.pipeline.initials import _Kind, _known, _tokens, _Written, by_initial
 
 
 def person(*names: str) -> PersonNames:
@@ -353,8 +355,76 @@ def test_a_person_known_by_an_initial_counts_for_a_name_that_starts_with_it() ->
         assert named_persons(text, [short, EVA]) == ids(short), text
     for text in ("Geachte heer De Vries", "Familie de Vries", "Eva de Vries"):
         assert short.person_id not in named_persons(text, [short, EVA]), text
-    # Jan has an initial among his variants, but is known by his name.
-    assert named_persons("Joost de Vries", [JAN, EVA]) == frozenset()
+    # Jan is known by his name, but nobody else here is a Joost.
+    assert named_persons("Joost de Vries", [JAN, EVA]) == ids(JAN)
+    assert named_persons("Joost de Vries", [JAN, EVA, person("Joost de Vries")]) != ids(JAN)
+
+
+@pytest.mark.parametrize(
+    ("text", "who"),
+    [
+        # As official post writes who is called Jan, Jo or Theo.
+        ("Johannes de Vries", {"Jan", "Jo"}),
+        ("De heer Johannes de Vries", {"Jan", "Jo"}),
+        ("mevrouw Johanna de Vries", {"Jan", "Jo"}),
+        ("JOHANNES DE VRIES", {"Jan", "Jo"}),
+        ("De Vries, Johannes", {"Jan", "Jo"}),
+        ("Vries, Johannes de", {"Jan", "Jo"}),
+        ("Theodorus de Vries", {"Theo"}),
+        ("Mevrouw Johanna Bakker-de Vries", {"Jan", "Jo"}),
+        # More first names, or the first one and an initial.
+        ("Johannes Petrus de Vries", {"Jan", "Jo"}),
+        ("Johannes P. de Vries", {"Jan", "Jo"}),
+        # The name of somebody known is that person, however the others are called.
+        ("Eva de Vries", {"Eva"}),
+        ("EVA DE VRIES", {"Eva"}),
+        ("De Vries, Eva", {"Eva"}),
+        ("mevrouw Jo de Vries", {"Jo"}),
+        ("Bastiaan de Vries", set()),
+        # No first name: a title, a small word, a street behind the surname.
+        ("Familie de Vries", set()),
+        ("Geachte heer De Vries", set()),
+        ("De Vries Jansstraat 1", set()),
+    ],
+)
+def test_a_first_name_written_out_counts_by_its_first_letter(text: str, who: set[str]) -> None:
+    family = [person(f"{first} de Vries") for first in ("Jan", "Jo", "Theo", "Eva", "Erik")]
+    named = named_persons(text, family)
+    assert {p.names[0].split()[0] for p in family if p.person_id in named} == who
+
+
+def test_a_first_name_somebody_has_as_a_variant_is_theirs() -> None:
+    jan, joop = person("Jan de Vries"), person("Joop de Vries", "Johannes de Vries")
+    assert named_persons("Johannes de Vries", [jan, joop]) == ids(joop)
+    # Only among those with the surname: Johannes Smit is no De Vries.
+    others = [person("Eva de Vries"), person("Johannes Smit")]
+    assert jan.person_id in named_persons("Johannes de Vries", [jan, *others])
+
+
+def test_only_so_many_places_are_read_and_past_that_everybody_counts(
+    monkeypatch: pytest.MonkeyPatch,
+) -> None:
+    read: list[int] = []
+    real = initials._before
+
+    def counted(text: str, start: int) -> Iterator[_Written]:
+        read.append(start)
+        return real(text, start)
+
+    monkeypatch.setattr(initials, "_before", counted)
+    monkeypatch.setattr(initials, "_MAX_PLACES", 10)
+    smits = [person("Karel Smit"), person("Lotte Smit")]
+    family = [JAN, EVA, *smits]
+    few, many = "de Vries. " * 5, "de Vries. " * 100
+
+    assert by_initial(few, family) == frozenset()
+    read.clear()
+    # Nobody is called Smit in it, so that name is not in doubt.
+    assert by_initial(many, family) == ids(JAN, EVA)
+    # Each place is read twice at most: with and without its abbreviations.
+    assert 0 < len(read) <= 2 * 10
+    # A name behind the last place that is read is in doubt too.
+    assert by_initial(many + "K. Smit", family) == ids(*family)
 
 
 def test_two_capitals_are_a_first_name_and_initials_at_once() -> None:
@@ -540,6 +610,53 @@ def test_the_month_of_a_date_is_nobody(date: str) -> None:
         assert named_persons(f"Datum: {date}\nBeste Mei,", [mei, JAN]) == ids(mei)
 
 
+@pytest.mark.parametrize(
+    ("text", "name", "found"),
+    [
+        # Two characters are a piece of ordinary Dutch too: as stored, or in capitals.
+        ("T.a.v. afdeling HR", "HR", True),
+        ("Afdeling HR\nPostbus 1", "HR", True),
+        ("HR-afdeling", "HR", True),
+        ("geachte hr. Jansen", "HR", False),
+        ("Hr. Jansen", "HR", False),
+        ("Bo\nDorpsstraat 1", "Bo", True),
+        ("BO\nDORPSSTRAAT 1", "Bo", True),
+        ("de bo is stuk", "Bo", False),
+        ("Boek 3, HBO", "Bo", False),
+        ("aan bo", "bo", True),
+        # A script without capitals: as written.
+        ("\u674e\u4f1f\nDorpsstraat 1", "\u674e\u4f1f", True),
+        ("T.a.v. \u0645\u062d\u0645\u062f", "\u0645\u062d\u0645\u062f", True),
+        ("\u10d2\u10d8\u10dd\u10e0\u10d2\u10d8 1", "\u10d2\u10d8\u10dd\u10e0\u10d2\u10d8", True),
+    ],
+)
+def test_a_short_name_or_one_without_capitals(text: str, name: str, found: bool) -> None:
+    wanted = person(name)
+    assert (named_persons(text, [wanted, JAN]) == ids(wanted)) is found
+
+
+@pytest.mark.parametrize(
+    ("one", "other", "shared"),
+    [
+        (("Jan Bakker",), ("Piet Bakker",), True),
+        (("Jan Bakker",), ("Jan de Vries",), True),
+        (("Jan Bakker",), ("Afdeling Bakker",), True),
+        (("Jan Bakker",), ("BAKKER",), True),
+        (("Eva van den Berg-Jansen",), ("Piet Jansen",), True),
+        (("Eva Smit", "E. Jansen"), ("Piet Jansen",), True),
+        (("Jo Ng",), ("Lan Ng",), True),
+        (("Jan Bakker",), ("Piet Smit",), False),
+        (("Jan van Dijk",), ("Eva van Vliet",), False),
+        (("Jan Bakker (2)",), ("Eva Smit (2)",), False),
+        (("Jan Bakker",), (), False),
+    ],
+)
+def test_two_persons_share_a_name(
+    one: tuple[str, ...], other: tuple[str, ...], shared: bool
+) -> None:
+    assert share_a_name(one, other) is share_a_name(other, one) is shared
+
+
 # --- Senders ------------------------------------------------------------------------------
 
 
@@ -570,6 +687,18 @@ def test_the_month_of_a_date_is_nobody(date: str) -> None:
         ("x" * 989 + " Vattenfalls", "Vattenfall", False),
         ("Vattenfall", "", False),
         ("", "Vattenfall", False),
+        # Broken over a line.
+        ("Belasting-\ndienst\nPostbus 1", "Belastingdienst", True),
+        ("BELASTING-\n  DIENST", "Belastingdienst", True),
+        ("Belasting\u00ad\ndienst", "Belastingdienst", True),
+        ("Coca-\nCola Nederland", "Coca-Cola", True),
+        ("Gemeente Test-\nstad", "Gemeente Teststad", True),
+        ("Belasting- dienst", "Belastingdienst", False),
+        ("Belasting-\ndiensten", "Belastingdienst", False),
+        # The same first 1,000 characters, with the hyphen and the line break counted.
+        ("x" * 987 + " Vatten-\nfall", "Vattenfall", True),
+        ("x" * 987 + " Vatten-\nfalls", "Vattenfall", False),
+        ("x" * 988 + " Vatten-\nfall", "Vattenfall", False),
     ],
 )
 def test_a_sender_counts_at_the_top_of_the_letter(text: str, sender: str, found: bool) -> None:

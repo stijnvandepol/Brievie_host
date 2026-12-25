@@ -20,9 +20,9 @@ from apps.common.text import Prepared, find_all_phrases, find_phrase, normalise,
 from apps.people.matching import PersonNames, match_addressees
 from apps.pipeline.initials import by_initial, letters
 from apps.pipeline.masking import Category, KnownEntities, KnownPerson, MaskPolicy, mask_text
-from apps.pipeline.masking.dictionary import is_month_beside_digits, name_context
+from apps.pipeline.masking.dictionary import is_month_beside_digits, name_context, name_forms
 from apps.pipeline.masking.lists import without_legal_form
-from apps.pipeline.subjects import SUBJECTS, subjects_in
+from apps.pipeline.subjects import SUBJECTS, join_broken, subjects_in
 
 # A sender counts within this many characters: not only in the first block, as many
 # letters start with the address of the reader.
@@ -30,6 +30,8 @@ SENDER_REACH: Final[int] = 1_000
 # Up to this length a sender's name is a piece of ordinary Dutch as well ("ING" and "ing.",
 # "NS" and "ns"): it counts only as the administrator typed it, or in capitals.
 _SHORT_SENDER: Final[int] = 3
+# The same for the name of a person or department of one word ("HR", "Bo").
+_SHORT_NAME: Final[int] = 2
 
 # Only names: with the other categories on, a name inside an address or an e-mail address
 # is masked as part of that and stands for nobody.
@@ -98,6 +100,23 @@ def named_persons(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
     return _by_whole_name(text, persons) | _by_own_name(text, persons) | by_initial(text, persons)
 
 
+def share_a_name(one: Sequence[str], other: Sequence[str]) -> bool:
+    """Whether two persons with these names (`PersonNames.names`) have a surname, a part of it,
+    a first name or a whole name in common: such a name counts less for each of them. As the
+    masker takes names apart, which `_by_own_name` goes by."""
+    return not _name_parts(one).isdisjoint(_name_parts(other))
+
+
+def _name_parts(names: Sequence[str]) -> frozenset[str]:
+    if not names:
+        return frozenset()
+    nobody = UUID(int=0)
+    forms = name_forms([KnownPerson(nobody, names[0], tuple(names[1:]))])
+    parts = (letters(form.phrase) for form in forms)
+    # Not the number of "Jan Bakker (2)".
+    return frozenset(part for part in parts if not part.isdigit())
+
+
 def _with_spaced_dates(text: str) -> str:
     """`text`, as long as it was, with "12-Mei-2027" as "12 Mei 2027": a date, no name."""
 
@@ -119,7 +138,8 @@ def _has_capital(written: str) -> bool:
 def _by_whole_name(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
     """By a name as the workspace has it. One of a single word ("Mei", "Roos") is often an
     ordinary word too: it needs a capital, or a salutation, title or initial right before it
-    ("Beste roos,"), and may not be the month of a date."""
+    ("Beste roos,"), and may not be the month of a date. One of two characters ("HR", "Bo") counts
+    only as stored or in capitals, one in a script without capitals wherever it stands."""
     longer = [
         replace(person, names=tuple(name for name in person.names if not _is_one_word(name)))
         for person in persons
@@ -134,10 +154,29 @@ def _by_whole_name(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]
 
 def _stands_alone(prepared: Prepared, name: str) -> bool:
     text = prepared.original
-    return len(normalise(name)) >= 3 and any(
-        (_has_capital(text[start:end]) or name_context(text, start, frozenset()))
-        and not is_month_beside_digits(text, start, end)
-        for start, end in find_all_phrases(prepared, name, whole_words=True)
+    length = len(normalise(name))
+    if length < _SHORT_NAME:
+        return False
+    # One way of writing in both: no upper and lower case.
+    caseless = all(char.title() == char.lower() for char in name)
+
+    def counts(start: int, end: int) -> bool:
+        written = text[start:end]
+        if caseless:
+            return True
+        if length == _SHORT_NAME:
+            return _as_typed_or_capitals(written, name)
+        return (
+            _has_capital(written) or name_context(text, start, frozenset())
+        ) and not is_month_beside_digits(text, start, end)
+
+    return any(counts(*span) for span in find_all_phrases(prepared, name, whole_words=True))
+
+
+def _as_typed_or_capitals(written: str, name: str) -> bool:
+    """How a short name counts, which is a piece of ordinary Dutch as well: "HR", not "hr."."""
+    return written.isupper() or unicodedata.normalize("NFC", written) == unicodedata.normalize(
+        "NFC", name
     )
 
 
@@ -182,18 +221,28 @@ def _is_month(word: str) -> bool:
 def names_sender(text: str, sender: str) -> bool:
     """Whether the first `SENDER_REACH` characters of `text` name `sender`: whole words,
     without its legal form, in any case, but a short name only as it was typed
-    or in capitals."""
+    or in capitals. A name that a hyphen breaks at the end of a line counts too."""
     return _names_sender(_head(text), sender)
 
 
-def _head(text: str) -> Prepared:
-    """The part of `text` that may name a sender, normalised once for every sender. One
-    character more than counts, to see whether the last word ends there."""
-    return prepare(text[: SENDER_REACH + 1])
+@dataclass(frozen=True)
+class _Head:
+    """The part of a letter that may name a sender, normalised once for every sender: as it
+    is, and with the words that a line breaks in one piece ("Belasting-/dienst"), also with
+    their hyphen ("Coca-/Cola")."""
+
+    forms: tuple[Prepared, ...] = field(repr=False)
+    # Whether the letter goes on: then the last character only tells whether a word ends there.
+    is_cut: bool
 
 
-def _names_sender(head: Prepared, sender: str) -> bool:
-    text = head.original
+def _head(text: str) -> _Head:
+    top = text[: SENDER_REACH + 1]
+    forms = dict.fromkeys((top, join_broken(top), join_broken(top, "-")))
+    return _Head(tuple(prepare(form) for form in forms), len(top) > SENDER_REACH)
+
+
+def _names_sender(head: _Head, sender: str) -> bool:
     # The name as typed, so with its capitals, without the legal form.
     bare = find_phrase(sender, without_legal_form(sender), whole_words=True)
     if bare is None:
@@ -201,13 +250,10 @@ def _names_sender(head: Prepared, sender: str) -> bool:
     name = unicodedata.normalize("NFC", sender[bare[0] : bare[1]])
     short = len(name) <= _SHORT_SENDER
     return any(
-        end <= SENDER_REACH
-        and (
-            not short
-            or text[start:end].isupper()
-            or unicodedata.normalize("NFC", text[start:end]) == name
-        )
-        for start, end in find_all_phrases(head, name, whole_words=True)
+        end <= len(form.original) - head.is_cut
+        and (not short or _as_typed_or_capitals(form.original[start:end], name))
+        for form in head.forms
+        for start, end in find_all_phrases(form, name, whole_words=True)
     )
 
 

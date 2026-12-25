@@ -53,7 +53,6 @@ class _Words:
 _HEALTH = _Words(
     strong=(
         # Places and organisations.
-        "academisch ziekenhuis",
         "arbodienst…",
         "bloedbank",
         "CAK",
@@ -123,7 +122,6 @@ _HEALTH = _Words(
         "orthoped…",
         "osteopa…",
         "patholo…",
-        "plastisch chirurg…",
         "podolo…",
         "podotherap…",
         "praktijkondersteuner",
@@ -667,7 +665,6 @@ _JUSTICE = _Words(
         "vrijgesproken",
         "vrijspraak",
         "werkstraf…",
-        "wetboek van strafrecht",
         "zwijgrecht",
     ),
     weak=(
@@ -739,9 +736,15 @@ def _spaced(text: str) -> str:
     return f" {' '.join(_WORD.findall(normalise(text)))} "
 
 
-def _join(match: re.Match[str]) -> str:
-    gap = match.group()
-    return gap if _LINE_BREAKS.isdisjoint(gap) else ""
+def join_broken(text: str, hyphen: str = "") -> str:
+    """`text` with every word that a hyphen breaks at the end of a line in one piece, with
+    `hyphen` where it was broken."""
+
+    def join(match: re.Match[str]) -> str:
+        gap = match.group()
+        return gap if _LINE_BREAKS.isdisjoint(gap) else hyphen
+
+    return _HYPHEN.sub(join, text)
 
 
 @dataclass(frozen=True)
@@ -835,5 +838,5 @@ def subjects_in(text: str) -> frozenset[str]:
     A word broken by a hyphen at the end of a line is looked at both ways: joined
     ("zieken-/huis") and as two words ("GGZ-/instelling").
     """
-    forms = {_spaced(text), _spaced(_HYPHEN.sub(_join, text))}
+    forms = {_spaced(text), _spaced(join_broken(text))}
     return frozenset(subject for subject in SUBJECTS if _is_about(_LOOKUPS[subject], forms))

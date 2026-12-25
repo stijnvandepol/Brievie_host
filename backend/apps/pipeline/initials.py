@@ -5,7 +5,8 @@ does. Letters write the two in many ways: "J.P. de Vries", "HR JP DE VRIES", "DE
 "Vries J. de", "J. en E. de Vries", "Mevrouw E. Bakker-de Vries". So every place the surname
 stands is read word by word, outwards: to the left for what stands before it, to the right
 for what stands behind it. Each side is at most `_REACH` characters, which keeps the time
-linear in the length of the letter.
+linear in the length of the letter. After `_MAX_PLACES` places in one letter nothing more is
+read: everybody with a surname that stands there after that counts.
 
 The first initial decides: "P.J. de Vries" is not Jan. In doubt a person counts, as a letter
 kept home by mistake costs a summary and a missed one goes to a service.
@@ -28,6 +29,11 @@ from apps.pipeline.masking.dictionary import PARTICLES, surname_halves, surname_
 _REACH: Final = 90
 # How many people one surname may stand for: "J., E. en K. de Vries".
 _MAX_PEOPLE: Final = 4
+# At most this many places are read in one letter, for all surnames together. A long letter about
+# one family has some hundreds; this many take about half a second.
+_MAX_PLACES: Final = 4_000
+# How many first names in a row are read before a surname: "Johannes Petrus Maria de Vries".
+_MAX_NAMES: Final = 4
 
 _PARTICLES = PARTICLES | titled.PARTICLES
 # Words before a name that are no part of it.
@@ -90,7 +96,7 @@ def letters(value: str) -> str:
 class _Kind(Enum):
     INITIAL = 1  # "J", "Th": the first name starts with it
     CAPITALS = 2  # "JP", "TH", "JAN": initials without dots, or a first name
-    NAME = 3  # "Jan": the first name itself, or one that fits a person known as "J."
+    NAME = 3  # "Jan": the first name itself, or "Johannes", when nobody known is called that
     SURELY = 4  # as NAME, but only the first name itself
 
 
@@ -122,12 +128,13 @@ class _Known:
             return self._starts(word)
         if word in self.names:
             return True
+        if kind is not _Kind.NAME:
+            return False
         # Known as "J. de Vries" only: any name with a J may be this person.
-        return (
-            kind is _Kind.NAME
-            and not self.names
-            and any(word.startswith(initial) for initial in self.initials)
-        )
+        if not self.names and any(word.startswith(initial) for initial in self.initials):
+            return True
+        # Official post writes "Johannes" to who is called Jan here.
+        return word not in family and self._starts(word[0])
 
     def _starts(self, word: str) -> bool:
         return any(name.startswith(word) for name in self.names) or any(
@@ -167,7 +174,8 @@ def _surnames(names: Sequence[str]) -> Iterator[str]:
 
 def by_initial(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
     """Who of `persons` stands in `text` with a surname, or half of a double one, and an
-    initial or first name beside it that fits."""
+    initial or first name beside it that fits. Of a surname that stands there past
+    `_MAX_PLACES` everybody."""
     letter = _Letter(text)
     known = {person.person_id: _known(person) for person in persons}
     surnames = {
@@ -175,20 +183,26 @@ def by_initial(text: str, persons: Sequence[PersonNames]) -> frozenset[UUID]:
         for person in persons
     }
     families: dict[str, set[str]] = {}
+    spelled: dict[str, str] = {}
     for person_id, own in surnames.items():
+        spelled.update(own)
         for needle in own:
             families.setdefault(needle, set()).update(known[person_id].names)
-    # Once per surname: a family shares it.
-    beside: dict[str, frozenset[_Written]] = {}
-    found: set[UUID] = set()
-    for person_id, own in surnames.items():
-        for needle, surname in own.items():
-            if needle not in beside:
-                beside[needle] = letter.beside(surname)
-            if any(known[person_id].fits(one, families[needle]) for one in beside[needle]):
-                found.add(person_id)
-                break
-    return frozenset(found)
+    # Once per surname: a family shares it. In a fixed order, as only so many places are read
+    # and the persons come in any.
+    beside = {needle: letter.beside(spelled[needle]) for needle in sorted(spelled)}
+
+    def stands(person_id: UUID, needle: str) -> bool:
+        written = beside[needle]
+        if written is None:
+            return True
+        return any(known[person_id].fits(one, families[needle]) for one in written)
+
+    return frozenset(
+        person_id
+        for person_id, own in surnames.items()
+        if any(stands(person_id, needle) for needle in own)
+    )
 
 
 # --- Reading the letter -------------------------------------------------------------------
@@ -210,9 +224,10 @@ def _spelled(words: Sequence[str]) -> str:
 
 
 class _Letter:
-    """A letter, ready to read what stands beside a surname."""
+    """A letter, ready to read what stands beside a surname, at `_MAX_PLACES` places in all."""
 
     def __init__(self, text: str) -> None:
+        self._places_left = _MAX_PLACES
         # Without accents, but in the case of the letter: "\u00c9." is an E.
         self._text = "".join(
             char
@@ -232,13 +247,16 @@ class _Letter:
             _ABBREVIATION.sub(blank, self._text),
         }
 
-    def beside(self, surname: str) -> frozenset[_Written]:
-        """The initials and first names at every place `surname` stands."""
+    def beside(self, surname: str) -> frozenset[_Written] | None:
+        """The initials and first names at every place `surname` stands. None when it stands
+        at a place that is not read any more: then it can be with any first name."""
         found: set[_Written] = set()
         words = surname.split()
         if not letters(surname):
             return frozenset()
         for start, end in self._places(words):
+            if not self._may_read():
+                return None
             for text in self._readings:
                 found.update(_before(text, start))
                 found.update(written for written, _stop in _behind(text, end))
@@ -250,6 +268,8 @@ class _Letter:
             particles = re.compile(r"\s{0,2}" + _spelled(words[:lead]))
             between = re.compile(r" {0,2},? {0,2}" + _spelled(words[:lead]) + r"\.?(?= {0,2},)")
             for _start, end in self._places(words[lead:]):
+                if not self._may_read():
+                    return None
                 for text in self._readings:
                     middle = between.match(text, end)
                     if middle is not None:
@@ -258,6 +278,11 @@ class _Letter:
                     if any(particles.match(text, stop) for _written, stop in people):
                         found.update(written for written, _stop in people)
         return frozenset(found)
+
+    def _may_read(self) -> bool:
+        """Whether one more place may be read; counts it."""
+        self._places_left -= 1
+        return self._places_left >= 0
 
     def _places(self, words: Sequence[str]) -> Iterator[tuple[int, int]]:
         for match in re.finditer(_spelled(words), self._text):
@@ -370,7 +395,7 @@ def _folded(tokens: Sequence[_Token], place: int) -> str:
 
 
 def _before(text: str, start: int) -> Iterator[_Written]:
-    """The first initial or the first name of everybody named right before `start`."""
+    """The first initial or the first names of everybody named right before `start`."""
     low = max(0, start - _REACH)
     while 0 < low < start and text[low - 1].isalnum() and text[low].isalnum():
         low += 1  # the rest of a word that was cut
@@ -396,12 +421,13 @@ def _before(text: str, start: int) -> Iterator[_Written]:
                 place -= 1  # "J.-P."
         if first is not None:
             yield first
-        if place >= 0:
-            # "Jan P. de Vries", and "Jan en Eva de Vries".
-            name = tokens[place].as_name(_Kind.NAME if first is None else _Kind.SURELY)
-            if name is not None:
-                yield name
-                place -= 1
+        # "Jan P. de Vries", "Johannes Petrus de Vries", and "Jan en Eva de Vries".
+        for _name in range(_MAX_NAMES):
+            name = tokens[place].as_name(_Kind.NAME) if place >= 0 else None
+            if name is None:
+                break
+            yield name
+            place -= 1
         while place >= 0 and tokens[place].is_title():
             place -= 1
         if place == begin or _folded(tokens, place) not in _JOINERS:
