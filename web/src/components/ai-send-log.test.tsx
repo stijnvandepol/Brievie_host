@@ -111,16 +111,19 @@ describe("4. Wat is er verstuurd?", () => {
         entry(2, { outcome: "excluded_private", masked_counts: {} }),
         entry(3, { host: "local", model: "llama3", outcome: "excluded_label", notice_version: 0 }),
         entry(4, { preset: "masked", outcome: "blocked_by_guard", masked_counts: { names: 1 } }),
+        entry(5, { host: "local", outcome: "excluded_private", masked_counts: {} }),
       ],
     ]);
     renderApp(path);
     const log = await screen.findByRole("region", { name: "Verzendlogboek AI" });
     const rows = within(log).getAllByRole("row").slice(1);
-    expect(rows).toHaveLength(4);
-    const [sent, kept, local, blocked] = rows.map((row) => within(row).getAllByRole("cell"));
+    expect(rows).toHaveLength(5);
+    const [sent, kept, local, blocked, localKept] = rows.map((row) =>
+      within(row).getAllByRole("cell"),
+    );
     const links = within(log).getAllByRole("link");
     const names = links.map((link) => link.getAttribute("aria-label"));
-    expect(new Set(names).size).toBe(4);
+    expect(new Set(names).size).toBe(5);
     expect(within(log).getByRole("columnheader", { name: "Codes" })).toBeInTheDocument();
     expect(sent?.map((cell) => cell.textContent)).toEqual([
       "Brief bekijken",
@@ -135,6 +138,7 @@ describe("4. Wat is er verstuurd?", () => {
     expect(local?.[1]).toHaveTextContent("Eigen netwerk");
     expect(local?.[3]).toHaveTextContent("Zonder codes, behalve een BSN");
     expect(local?.[4]).toHaveTextContent("Niet verstuurd: label Nooit naar AI");
+    expect(localKept?.[4]).toHaveTextContent("Niet verstuurd: Niet naar AI of label Nooit naar AI");
     expect(blocked?.[3]).toHaveTextContent("Gemaskeerd");
     expect(blocked?.[5]).toHaveTextContent("Gevonden: namen 1");
     const top = rows[0] as HTMLElement;

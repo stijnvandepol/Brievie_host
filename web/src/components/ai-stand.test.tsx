@@ -399,7 +399,7 @@ describe("the pause", () => {
     expect(changed).toHaveTextContent(
       "De AI is intussen anders ingesteld. Lees opnieuw wat er gebeurt als je hervat.",
     );
-    expect(changed).toHaveFocus();
+    await waitFor(() => expect(changed).toHaveFocus());
     expect(within(dialog).getByText(sentence)).toBeVisible();
     expect(state.puts).toEqual([]);
     await waitFor(() => expect(yes).not.toHaveAttribute("data-pending"));
